@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -133,6 +134,8 @@ public sealed partial class TicketLibraryStore
                     using (var reader = query.ExecuteReader())
                     {
                         string? previousKey = null, previousHash = null;
+                        var budgetBuffer = new ArrayBufferWriter<byte>();
+                        using var budgetWriter = new Utf8JsonWriter(budgetBuffer, new JsonWriterOptions { Encoder = RelaisJsonBudget.Encoder });
                         while (reader.Read())
                         {
                             ct.ThrowIfCancellationRequested();
@@ -142,7 +145,11 @@ public sealed partial class TicketLibraryStore
                             if (Encoding.UTF8.GetByteCount(body) > limits.BodyBytes)
                                 throw new InvalidDataException("Un fragment dépasse la taille de corps admise par Relais. Aucun fichier partiel n’a été publié.");
                             // Relaxed escaping preserves French/Unicode byte sizes. Retained null integers and array separators conservatively exceed the consumer's row budget.
-                            jsonBytes = checked(jsonBytes + JsonSerializer.SerializeToUtf8Bytes(row, RelaisJsonBudget).LongLength + 1);
+                            budgetBuffer.Clear();
+                            budgetWriter.Reset(budgetBuffer);
+                            JsonSerializer.Serialize(budgetWriter, row, RelaisJsonBudget);
+                            budgetWriter.Flush();
+                            jsonBytes = checked(jsonBytes + budgetBuffer.WrittenCount + 1L);
                             if (jsonBytes > limits.JsonBytes) throw new InvalidDataException("L’export dépasse la taille JSON admise par Relais. Aucun fichier partiel n’a été publié.");
                             var key = (string)row["ticket_key"]!; var hash = (string)row["content_hash"]!;
                             if (key != previousKey)

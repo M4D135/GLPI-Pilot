@@ -36,7 +36,9 @@ try
     await Check("Texts citations privacy NULLs Unicode and 64-bit identities preserve the actual SQL projections", async () =>
     {
         var store = await RelaisFixture.Mixed(Path.Combine(root, "exact.db"));
-        var result = await store.ExportRelaisAsync(Path.Combine(root, "exact.relais"), RelaisFixture.Installation);
+        long measuredJsonBytes = 0;
+        var result = await store.ExportRelaisAsync(Path.Combine(root, "exact.relais"), RelaisFixture.Installation,
+            new RelaisInlineProgress(progress => measuredJsonBytes = progress.JsonBytes));
         var columns = string.Join(',', RelaisExportFormat.TextColumns);
         var expected = ReadRows(store.DatabasePath, "SELECT " + columns + " FROM ticket_library_knowledge_v1_texts WHERE installation=$installation AND version_id='selected' AND version_kind='selected' AND detail_complete=1 AND content_confirmed=1 AND confirmation_pending=0 AND has_content=1 AND conflict_count=0 AND body<>'' ORDER BY citation_key",
             ("$installation", RelaisFixture.Installation));
@@ -44,6 +46,9 @@ try
             foreach (var name in new[] { "local_revision", "central_revision" }) if (row[name] is long value) row[name] = value.ToString(CultureInfo.InvariantCulture);
         var actual = ReadRows(result.Path, "SELECT " + columns + " FROM ticket_library_knowledge_v1_texts ORDER BY citation_key");
         Require(JsonSerializer.Serialize(expected) == JsonSerializer.Serialize(actual), "Source projection fidelity");
+        var jsonOptions = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        var expectedBytes = 2L + expected.Sum(row => JsonSerializer.SerializeToUtf8Bytes(row, jsonOptions).LongLength + 1);
+        Require(measuredJsonBytes == expectedBytes, "Exact UTF-8 JSON budget including Unicode and NULLs");
         var large = actual.First(row => row["ticket_id"] as string == RelaisFixture.LargeId);
         Require(large["local_revision"] as string == "9007199254740993" && large["central_revision"] as string == "9223372036854775807", "Exact revisions");
         Require(actual.Any(row => row["text_visibility"] as string == "private") && actual.Any(row => row["text_visibility"] as string == "unknown")

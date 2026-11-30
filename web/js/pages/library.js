@@ -176,7 +176,7 @@ export async function renderLibrary(ctx) {
       [report.ticketCount, 'Tickets exportés'], [report.textCount, 'Fragments exportés'], [report.excludedTicketCount, 'Fiches non incluses']
     ].map(([value, label]) => el('div', {}, el('dt', { text: label }), el('dd', { text: count(value) })))),
       el('p', { class: 'library-storage-path', text: report.path }),
-      el('p', { text: 'Dans Relais, ouvrez « Importer les connaissances » et choisissez ce fichier .relais.' }));
+      el('p', { text: 'Pour importer les tickets, choisissez ce fichier .relais dans « Importer les connaissances ». Pour obtenir une FAQ, préparez d’abord cet export sur le Spark, puis importez le fichier .relais-kb produit.' }));
     const excluded = [
       [report.missingContentCount, 'sans contenu'], [report.incompleteCount, 'incomplètes'],
       [report.unconfirmedCount, 'non confirmées'], [report.pendingCount, 'en attente de confirmation'], [report.conflictCount, 'avec conflit']
