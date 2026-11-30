@@ -42,6 +42,8 @@ Le fichier contient quatre tables métier et deux vues publiques :
 
 Des index SQLite ordinaires et les auto-index des clés primaires sont autorisés. Aucun déclencheur, table virtuelle, FTS, vue d’historique, `document_json`, `seed_json` ou table opérationnelle de GLPI-Pilot n’est copié. Les deux vues publiques n’exécutent que des `SELECT` sur leurs tables respectives.
 
+Le bilan affiché après l’export indique combien de tickets exportés ont le statut GLPI « Résolu » ou « Clos », en comptant chaque ticket une fois. Le code GLPI fait foi. Lorsque le code manque, GLPI-Pilot utilise le libellé reconnu et signale les statuts indéterminés. Le Spark vérifie séparément si les faits décrivent une solution reproductible. La marge en fragments correspond au plafond de 200 000 moins le nombre exporté. Les plafonds en octets s’appliquent en parallèle. Ces indicateurs sont calculés dans la lecture de l’export et ne modifient pas le format v1.
+
 ### Manifeste
 
 `relais_manifest` contient exactement une ligne. Tous ses champs sont obligatoires et non nuls.

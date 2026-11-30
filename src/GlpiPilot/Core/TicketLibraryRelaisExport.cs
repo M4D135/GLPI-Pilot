@@ -24,7 +24,13 @@ public sealed record RelaisExportProgress(string Phase, long Tickets, long Texts
 public sealed record RelaisExportResult(string Path, string Installation, DateTimeOffset ExportedAt,
     long TicketCount, long TextCount, long SourceTicketCount, long ExcludedTicketCount,
     long MissingContentCount, long IncompleteCount, long UnconfirmedCount, long PendingCount, long ConflictCount,
-    long FileBytes, string Sha256);
+    long FileBytes, string Sha256)
+{
+    public long SolvedTickets { get; init; }
+    public long ClosedTickets { get; init; }
+    public long UnknownStatusTickets { get; init; }
+    public long RemainingFragments => RelaisExportFormat.MaximumTexts - TextCount;
+}
 
 /// <summary>A bounded, allowlisted SQLite exchange file, never a backup of an operational database.</summary>
 public static class RelaisExportFormat
@@ -110,6 +116,7 @@ public sealed partial class TicketLibraryStore
         try
         {
             RelaisExportPreview preview; long ticketCount = 0, textCount = 0, jsonBytes = 2;
+            long solvedTickets = 0, closedTickets = 0, unknownStatusTickets = 0;
             var exportedAt = DateTimeOffset.UtcNow;
             using (var source = OpenRelaisSource())
             using (var snapshot = source.BeginTransaction(deferred: true))
@@ -128,12 +135,17 @@ public sealed partial class TicketLibraryStore
                     using var transaction = target.BeginTransaction(); Execute(target, transaction, RelaisExportFormat.SchemaSql);
                     using var insertText = RelaisInsert(target, transaction, "relais_texts", RelaisExportFormat.TextColumns);
                     using var insertTicket = RelaisInsert(target, transaction, "relais_tickets", RelaisExportFormat.TicketColumns);
+                    // Earlier v1 projections may only carry the columns required for exchange.
+                    var hasNativeStatuses = ScalarLong(source, snapshot, "SELECT COUNT(*) FROM pragma_table_info('ticket_library_knowledge_v1_texts') WHERE name IN ('status_code','status')") == 2;
+                    var statusProjection = hasNativeStatuses ? ",status_code,status" : ",NULL AS status_code,NULL AS status";
                     using (var query = Command(source, snapshot, "SELECT " + string.Join(',', RelaisExportFormat.TextColumns)
-                        + " FROM ticket_library_knowledge_v1_texts WHERE installation=$installation AND " + RelaisEligibleSql
+                        + statusProjection + " FROM ticket_library_knowledge_v1_texts WHERE installation=$installation AND " + RelaisEligibleSql
                         + " AND body<>'' ORDER BY ticket_key,citation_key LIMIT $limit", ("$installation", installation), ("$limit", (long)limits.Texts + 1)))
                     using (var reader = query.ExecuteReader())
                     {
                         string? previousKey = null, previousHash = null;
+                        var codeColumn = reader.GetOrdinal("status_code");
+                        var labelColumn = reader.GetOrdinal("status");
                         var row = new Dictionary<string, object?>(RelaisExportFormat.TextColumns.Length, StringComparer.Ordinal);
                         var budgetBuffer = new ArrayBufferWriter<byte>();
                         using var budgetWriter = new Utf8JsonWriter(budgetBuffer, new JsonWriterOptions { Encoder = RelaisJsonBudget.Encoder });
@@ -157,6 +169,12 @@ public sealed partial class TicketLibraryStore
                             {
                                 BindRelaisRow(insertTicket, RelaisExportFormat.TicketColumns, row); insertTicket.ExecuteNonQuery();
                                 previousKey = key; previousHash = hash; ticketCount++;
+                                var code = reader.IsDBNull(codeColumn) ? 0L : reader.GetInt64(codeColumn);
+                                if ((code is < 1 or > 6) && !reader.IsDBNull(labelColumn))
+                                    code = LibraryCollectionScopePlanner.ParseStatusCode(reader.GetString(labelColumn)) ?? 0;
+                                if (code == 5) solvedTickets++;
+                                else if (code == 6) closedTickets++;
+                                else if (code is < 1 or > 6) unknownStatusTickets++;
                             }
                             else if (hash != previousHash) throw new InvalidDataException("Les fragments d’un ticket ne portent pas la même version. Aucun fichier n’a été publié.");
                             BindRelaisRow(insertText, RelaisExportFormat.TextColumns, row); insertText.ExecuteNonQuery();
@@ -202,7 +220,10 @@ public sealed partial class TicketLibraryStore
             File.Move(transferTemporary!, full, overwrite: false); transferTemporary = null;
             return new RelaisExportResult(full, installation, exportedAt, ticketCount, textCount, preview.SourceTicketCount,
                 preview.SourceTicketCount - ticketCount, preview.MissingContentCount, preview.IncompleteCount, preview.UnconfirmedCount,
-                preview.PendingCount, preview.ConflictCount, fileBytes, digest);
+                preview.PendingCount, preview.ConflictCount, fileBytes, digest)
+            {
+                SolvedTickets = solvedTickets, ClosedTickets = closedTickets, UnknownStatusTickets = unknownStatusTickets
+            };
         }
         catch (SqliteException error) when (error.SqliteErrorCode == 13)
         { throw new InvalidDataException("L’espace disponible ou la taille maximale du fichier Relais ne permet pas cet export. Aucun fichier partiel n’a été publié.", error); }

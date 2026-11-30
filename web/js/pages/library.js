@@ -177,6 +177,13 @@ export async function renderLibrary(ctx) {
     ].map(([value, label]) => el('div', {}, el('dt', { text: label }), el('dd', { text: count(value) })))),
       el('p', { class: 'library-storage-path', text: report.path }),
       el('p', { text: 'Pour importer les tickets, choisissez ce fichier .relais dans « Importer les connaissances ». Pour obtenir une FAQ, préparez d’abord cet export sur le Spark, puis importez le fichier .relais-kb produit.' }));
+    if (result.exported && Number.isSafeInteger(report.solvedTickets) && Number.isSafeInteger(report.closedTickets)) {
+      const unknown = report.unknownStatusTickets > 0 ? ` Statuts indéterminés : ${count(report.unknownStatusTickets)}.` : '';
+      outcome.append(el('p', { class: 'help', text: `Statuts GLPI parmi les tickets exportés · Résolus : ${count(report.solvedTickets)} · Clos : ${count(report.closedTickets)}.${unknown} Le Spark vérifie ensuite si une solution est documentée.` }));
+    }
+    if (result.exported && Number.isSafeInteger(report.remainingFragments)) outcome.append(el('p', {
+      class: 'help', text: `Marge sur le plafond de fragments de cet export : ${count(report.remainingFragments)}. Les limites de taille s’appliquent aussi.`
+    }));
     const excluded = [
       [report.missingContentCount, 'sans contenu'], [report.incompleteCount, 'incomplètes'],
       [report.unconfirmedCount, 'non confirmées'], [report.pendingCount, 'en attente de confirmation'], [report.conflictCount, 'avec conflit']

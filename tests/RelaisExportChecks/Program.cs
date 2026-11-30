@@ -25,12 +25,31 @@ try
             && preview.MissingContentCount == 1 && preview.IncompleteCount == 2 && preview.UnconfirmedCount == 4 && preview.PendingCount == 1 && preview.ConflictCount == 1, "Native quality counts");
         var result = await store.ExportRelaisAsync(Path.Combine(root, "quality.relais"), RelaisFixture.Installation);
         Require(result.TicketCount == 2 && result.TextCount > 2 && result.SourceTicketCount == 7 && result.ExcludedTicketCount == 5, "Export counts");
+        Require(result.SolvedTickets == 2 && result.ClosedTickets == 0 && result.UnknownStatusTickets == 0
+            && result.RemainingFragments == RelaisExportFormat.MaximumTexts - result.TextCount, "Exported ticket statuses and remaining fragments");
         var manifest = ReadRows(result.Path, "SELECT * FROM relais_manifest").Single();
         Require((string)manifest["protocol"]! == "glpi-pilot-relais" && (string)manifest["scope"]! == "installation-admissible"
             && (long)manifest["complete"]! == 1 && (long)manifest["source_ticket_count"]! == 7 && (long)manifest["conflict_count"]! == 1, "Manifest scope/counts");
         var ids = ReadRows(result.Path, "SELECT DISTINCT ticket_id FROM relais_texts ORDER BY ticket_id").Select(row => (string)row["ticket_id"]!).ToArray();
         Require(ids.SequenceEqual(["2", RelaisFixture.LargeId]), "Ticket selection");
         Require(ReadRows(result.Path, "SELECT DISTINCT installation FROM relais_texts").Single()["installation"] as string == RelaisFixture.Installation, "Installation isolation");
+    });
+
+    await Check("Status counts use native codes, then labels, and preserve an older exchange projection", async () =>
+    {
+        var store = new TicketLibraryStore(Path.Combine(root, "statuses.db"));
+        var examples = new (int? Code, string Label)[] { (1, "Clos"), (null, "Closed"), (5, "Autre"), (null, "Inconnu") };
+        for (var index = 0; index < examples.Length; index++)
+        {
+            var seed = RelaisFixture.Seed((index + 1).ToString(CultureInfo.InvariantCulture));
+            (seed.StatusCode, seed.Status) = examples[index];
+            await store.SaveDetailAsync(seed, RelaisFixture.Detail(seed), RelaisFixture.Coverage(), "synthetic");
+        }
+        var result = await store.ExportRelaisAsync(Path.Combine(root, "statuses.relais"), RelaisFixture.Installation);
+        Require(result.TicketCount == 4 && result.SolvedTickets == 1 && result.ClosedTickets == 1 && result.UnknownStatusTickets == 1, "Statuses belong to distinct exported tickets");
+        var legacy = new TicketLibraryStore(result.Path);
+        var copy = await legacy.ExportRelaisAsync(Path.Combine(root, "legacy-statuses.relais"), RelaisFixture.Installation);
+        Require(copy.TicketCount == result.TicketCount && copy.TextCount == result.TextCount && copy.UnknownStatusTickets == 4, "Missing status metadata does not block a v1 source");
     });
 
     await Check("Texts citations privacy NULLs Unicode and 64-bit identities preserve the actual SQL projections", async () =>

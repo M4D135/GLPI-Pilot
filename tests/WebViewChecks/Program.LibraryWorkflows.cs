@@ -226,6 +226,8 @@ internal static partial class Program
                 && manifest.GetInt64(2) == relaisReply.GetProperty("result").GetProperty("textCount").GetInt64()
                 && relaisReply.GetProperty("exported").GetBoolean()
                 && (await relaisOutcome.InnerTextAsync()).Contains("Fragments exportés", StringComparison.Ordinal)
+                && (await relaisOutcome.InnerTextAsync()).Contains("Statuts GLPI parmi les tickets exportés", StringComparison.Ordinal)
+                && (await relaisOutcome.InnerTextAsync()).Contains("Marge sur le plafond de fragments", StringComparison.Ordinal)
                 && (await relaisOutcome.InnerTextAsync()).Contains("Importer les connaissances", StringComparison.Ordinal)
                 && !(await relaisOutcome.InnerTextAsync()).Contains("Bilan de la synchronisation", StringComparison.Ordinal)
                 && portal.AllIndexRequests == requestsBeforeRelais && portal.DetailRequests.Count == readsBeforeRelais

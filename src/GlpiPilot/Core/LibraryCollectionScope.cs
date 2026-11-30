@@ -274,7 +274,7 @@ public static class LibraryCollectionScopePlanner
             var status = roles["status"].Index is { } statusColumn ? row[statusColumn] : "";
             var seed = new TicketLibrarySeed
             {
-                Ticket = references[pair.Key], Title = title, Status = status, StatusCode = StatusCode(status),
+                Ticket = references[pair.Key], Title = title, Status = status, StatusCode = ParseStatusCode(status),
                 Category = roles["category"].Index is { } categoryColumn ? row[categoryColumn] : "",
                 LastModifiedRaw = modified, LastModifiedAt = modifiedAt, LastModifiedReliable = modification.Reliable && modifiedAt.HasValue,
                 LastModifiedPrecision = modification.Precision, ObservedAt = data.ExtractedAt,
@@ -402,7 +402,7 @@ public static class LibraryCollectionScopePlanner
         : string.IsNullOrWhiteSpace(value) ? Array.Empty<string>() : new[] { value.Trim() };
     private static string[] Terms(string text, bool meaningful) => DashboardService.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Where(term => !meaningful || term.Length > 2 && !StopWords.Contains(term)).Distinct(StringComparer.Ordinal).ToArray();
-    private static int? StatusCode(string value) => DashboardService.Normalize(value) switch
+    internal static int? ParseStatusCode(string value) => DashboardService.Normalize(value) switch
     {
         "1" or "nouveau" or "new" => 1, "2" or "en cours attribue" or "processing assigned" => 2,
         "3" or "en cours planifie" or "processing planned" => 3, "4" or "en attente" or "pending" => 4,
