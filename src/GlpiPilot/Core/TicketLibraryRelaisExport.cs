@@ -134,13 +134,14 @@ public sealed partial class TicketLibraryStore
                     using (var reader = query.ExecuteReader())
                     {
                         string? previousKey = null, previousHash = null;
+                        var row = new Dictionary<string, object?>(RelaisExportFormat.TextColumns.Length, StringComparer.Ordinal);
                         var budgetBuffer = new ArrayBufferWriter<byte>();
                         using var budgetWriter = new Utf8JsonWriter(budgetBuffer, new JsonWriterOptions { Encoder = RelaisJsonBudget.Encoder });
                         while (reader.Read())
                         {
                             ct.ThrowIfCancellationRequested();
                             if (++textCount > limits.Texts) throw new InvalidDataException("L’export dépasse la limite de fragments Relais. Aucun fichier partiel n’a été publié.");
-                            var row = ReadRelaisRow(reader); ValidateRelaisRow(row, installation);
+                            ReadRelaisRow(reader, row); ValidateRelaisRow(row, installation);
                             var body = (string)row["body"]!;
                             if (Encoding.UTF8.GetByteCount(body) > limits.BodyBytes)
                                 throw new InvalidDataException("Un fragment dépasse la taille de corps admise par Relais. Aucun fichier partiel n’a été publié.");
@@ -267,9 +268,8 @@ public sealed partial class TicketLibraryStore
         return full;
     }
 
-    private static Dictionary<string, object?> ReadRelaisRow(SqliteDataReader reader)
+    private static void ReadRelaisRow(SqliteDataReader reader, Dictionary<string, object?> row)
     {
-        var row = new Dictionary<string, object?>(RelaisExportFormat.TextColumns.Length, StringComparer.Ordinal);
         for (var i = 0; i < RelaisExportFormat.TextColumns.Length; i++)
         {
             var name = RelaisExportFormat.TextColumns[i]; var value = reader.IsDBNull(i) ? null : reader.GetValue(i);
@@ -280,9 +280,8 @@ public sealed partial class TicketLibraryStore
                 if (name is "local_revision" or "central_revision" && value is long revision) value = revision.ToString(CultureInfo.InvariantCulture);
                 else throw new InvalidDataException("Une métadonnée de connaissance n’est pas un texte exact.");
             }
-            row.Add(name, value);
+            row[name] = value;
         }
-        return row;
     }
 
     private static void ValidateRelaisRow(IReadOnlyDictionary<string, object?> row, string installation)
@@ -337,8 +336,11 @@ public sealed partial class TicketLibraryStore
         command.Prepare(); return command;
     }
 
-    private static void BindRelaisRow(SqliteCommand command, IEnumerable<string> columns, IReadOnlyDictionary<string, object?> row)
-    { foreach (var name in columns) command.Parameters["$" + name].Value = row[name] ?? DBNull.Value; }
+    private static void BindRelaisRow(SqliteCommand command, IReadOnlyList<string> columns, IReadOnlyDictionary<string, object?> row)
+    {
+        // RelaisInsert creates the parameters in this exact column order.
+        for (var i = 0; i < columns.Count; i++) command.Parameters[i].Value = row[columns[i]] ?? DBNull.Value;
+    }
 
     private static void WriteRelaisManifest(SqliteConnection target, SqliteTransaction transaction, RelaisExportPreview preview,
         DateTimeOffset exportedAt, long tickets, long texts)

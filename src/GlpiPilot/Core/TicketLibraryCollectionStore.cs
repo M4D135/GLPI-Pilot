@@ -60,7 +60,7 @@ public sealed partial class TicketLibraryStore
             ("$context", context), ("$revision", state.Revision), ("$json", TicketLibraryRules.Serialize(state)));
 
     /// <summary>Reopens the same durable journal. Never copies a device identity or another capture's proof.</summary>
-    public Task ResumeCaptureAsync(string runId, TicketLibraryCaptureContext context, CancellationToken ct = default)
+    public Task<bool> ResumeCaptureAsync(string runId, TicketLibraryCaptureContext context, CancellationToken ct = default)
     {
         ValidateRunId(runId); ValidateCaptureContext(context);
         return Run(c =>
@@ -68,17 +68,19 @@ public sealed partial class TicketLibraryStore
             using var tx = c.BeginTransaction(); RecoverAbandonedCaptures(c, tx);
             if (ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_library_capture_runs WHERE status='running'") != 0)
                 throw new InvalidOperationException("Une collecte utilise déjà cette bibliothèque.");
-            using (var query = Command(c, tx, "SELECT installation,context_hash,reader_signature FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
+            bool missingOnly;
+            using (var query = Command(c, tx, "SELECT installation,context_hash,reader_signature,mode FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
             using (var reader = query.ExecuteReader())
             {
                 if (!reader.Read() || reader.GetString(0) != context.Installation || reader.GetString(1) != context.Fingerprint || !TicketLibraryAcquisition.Continues(reader.GetString(2), context.ReaderSignature))
                     throw new InvalidOperationException("Cette reprise ne correspond pas à la source, au lecteur ou aux réglages de date actuels.");
+                missingOnly = reader.GetString(3) == "retry-missing";
             }
             Execute(c, tx, "UPDATE ticket_library_capture_runs SET status='running',completed_at=NULL,owner_process=$process,owner_start=$start,final_scope_verified=0 WHERE run_id=$run",
                 ("$run", runId), ("$process", CaptureProcessId), ("$start", CaptureProcessStart));
             ct.ThrowIfCancellationRequested(); ActiveCaptures[runId] = 0;
             try { tx.Commit(); } catch { ReleaseCapture(runId); throw; }
-            return true;
+            return missingOnly;
         }, ct);
     }
 

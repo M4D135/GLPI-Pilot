@@ -187,8 +187,8 @@ public sealed partial class PilotApplication
                 });
             if (mode == "resume")
             {
-                runId = resumeId; await local.ResumeCaptureAsync(runId, context, ct).ConfigureAwait(false);
-                missingOnly = (await local.GetCaptureAsync(runId, ct).ConfigureAwait(false)).MissingOnly;
+                runId = resumeId;
+                missingOnly = await local.ResumeCaptureAsync(runId, context, ct).ConfigureAwait(false);
             }
             else runId = await local.BeginCaptureAsync(context, mode, parent, ct, retryTargets: targets, missingOnly: missingOnly).ConfigureAwait(false);
             journal.Bind(runId);
