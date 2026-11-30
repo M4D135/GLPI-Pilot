@@ -1,5 +1,7 @@
 # Fichier d’export pour Relais — version 1
 
+Pour préparer une FAQ, conserver le fichier natif `.relais`, le traiter sur le Spark puis sélectionner le paquet `.relais-kb` v2 dans l’administration de Relais. La procédure couvre les compteurs d’export, les transferts et leurs empreintes, la qualification du paquet et l’import. [Guide d’exploitation GLPI-Pilot → Spark → Relais](https://github.com/M4D135/relais/blob/4595216/docs/EXPORT-GLPI-FAQ-RELAIS.md) · [Prompt autonome pour le Spark](https://github.com/M4D135/relais/blob/4595216/docs/PROMPT-EXPORT-FAQ-SPARK.txt)
+
 Un fichier **`.relais`** est une base SQLite autonome, créée de zéro par GLPI-Pilot. Il contient les connaissances admissibles d’une seule installation GLPI et les métadonnées nécessaires à leur vérification et à leurs citations. Il ne contient ni copie de la base active, ni profil, paramètres de connexion, session, données d’équipe, archives ou versions en conflit.
 
 Le fichier conserve du contenu métier confidentiel. `access_basis = 'collecting-session'` indique son origine, sans attester des droits actuels d’un destinataire. Les fragments restent `private` ou `unknown` ; l’absence de marque privée ne devient jamais une autorisation publique. Ce format n’est pas un procédé d’expurgation des secrets éventuellement écrits dans les tickets.

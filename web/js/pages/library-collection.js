@@ -106,7 +106,7 @@ export async function renderLibraryCollection(ctx) {
     el('div', {}, el('p', { class: 'collection-retry-intro', text: 'Cette liste concerne les tickets déjà identifiés dont le contenu doit être relu ou confirmé. Les erreurs de préparation et de lecture de l’index figurent dans le journal de la collecte.' }),
       el('div', { class: 'collection-retry-action' }, toolbar(missing, retry)),
       el('p', { class: 'help collection-retry-help', text: offline
-        ? 'Le cache est consulté hors connexion. Vous pouvez lire les contenus conservés ci-dessous ; une reprise en ligne nécessite une source GLPI active.'
+        ? 'Les contenus conservés ci-dessous sont consultables hors connexion. La reprise de la collecte nécessite une source GLPI active.'
         : 'Compléter les contenus absents conserve toutes les fiches déjà lues. « Reprendre les erreurs » peut aussi relire les fiches partielles ou dont la version reste à confirmer.' }), retryHost));
   const transfer = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Transférer une bibliothèque préparée' }), transferHost);
   const shell = el('section', { class: 'collection-workspace', 'aria-label': 'Collecte des tickets' },

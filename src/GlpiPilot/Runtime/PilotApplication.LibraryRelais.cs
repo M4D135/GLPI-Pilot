@@ -80,7 +80,7 @@ public sealed partial class PilotApplication
                 // Only the exporter's own bounded validation message reaches UI.
                 var message = error is InvalidDataException or InvalidOperationException
                     ? AppPaths.SafeError(error)
-                    : "Le fichier Relais n’a pas pu être créé. Vérifiez le dossier de destination, son espace disponible et vos droits d’écriture. Les fichiers existants sont conservés.";
+                    : "Le fichier Relais n’a pas pu être créé. Vérifier le dossier de destination, l’espace disponible et les droits d’écriture. Les fichiers existants sont conservés.";
                 _journal.Finish(entry, "Échec", OperationJournal.ErrorCode(error), message);
                 throw new InvalidOperationException(message);
             }
