@@ -243,7 +243,8 @@ public sealed partial class PilotApplication
                 else await local.SetCaptureIndexAsync(runId, index, targets, ct).ConfigureAwait(false);
                 limits.AddRange(index.Limitations);
                 CollectionDiagnostic(journal, "index", "Index enregistré", index.Complete ? "index-saved" : "index-partial",
-                    $"{index.Tickets.Count:N0} tickets indexés et enregistrés dans le point de reprise. " + (index.Complete ? "Pagination confirmée." : "Index partiel : les limites sont conservées."), index.Complete ? "info" : "warning");
+                    (index.ExpectedTotal is int total ? $"GLPI annonce {total:N0} tickets tous statuts hors corbeille. " : "") +
+                    $"{index.Tickets.Count:N0} tickets distincts enregistrés dans le point de reprise. " + (index.Complete ? "Pagination confirmée." : "Index partiel : les limites sont conservées."), index.Complete ? "info" : "warning");
                 var selected = resumedKeys?.ToHashSet(StringComparer.Ordinal) ?? targets?.Select(t => t.TicketKey).ToHashSet(StringComparer.Ordinal);
                 var tickets = index.Tickets.Where(s => selected is null || selected.Contains(TicketLibraryRules.Key(s.Ticket))).ToList();
                 CheckCollectionDates(tickets, preferences, journal, limits);
@@ -310,13 +311,18 @@ public sealed partial class PilotApplication
                     var final = await Browser.ReadTicketLibraryIndexAsync(settings, Progress(), ct, preferences.SourceDateOrder,
                         p => CollectionDiagnostic(journal, "verification-" + p.Phase, "Confirmation finale · " + p.PhaseLabel, p.Category, p.Message,
                             p.Category == "restore-unconfirmed" ? "warning" : "info")).ConfigureAwait(false);
-                    finalVerified = final.AllStatuses && final.Complete && index.Complete && final.ScopeFingerprint == index.ScopeFingerprint;
+                    finalVerified = final.ConfirmsGlobalInventory(index);
                     if (!final.AllStatuses || ObjectIdentity.Installation(final.SourceUrl) != context.Installation)
                         throw new GlpiLibraryIndexException("all-status", "index-scope", "Le périmètre de la confirmation finale diffère. Les contenus reçus restent conservés sans confirmation de fraîcheur.");
                     foreach (var seed in final.Tickets.Where(seed => selected is null || selected.Contains(TicketLibraryRules.Key(seed.Ticket))))
                     { NormalizeLibraryDate(seed, preferences); await local.ConfirmCaptureTicketAsync(runId, seed, finalVerified, ct).ConfigureAwait(false); }
                     finalRead = true; limits.AddRange(final.Limitations);
-                    if (!finalVerified) limits.Add("Le périmètre reste partiel ou a changé. Aucune absence n’est traitée comme une suppression.");
+                    if (!finalVerified)
+                    {
+                        const string message = "L’une des deux listes est partielle ou leurs identifiants diffèrent. Relancer « Mettre à jour » pour vérifier les changements.";
+                        limits.Add(message);
+                        CollectionDiagnostic(journal, "verification", "Confirmation finale", "index-unconfirmed", message, "warning");
+                    }
                 }
                 catch (Exception error) when (IsLibraryCaptureFailure(error) && error is not (SqliteException or IOException or UnauthorizedAccessException or NpgsqlException or LibraryCollectorLeaseException))
                 {

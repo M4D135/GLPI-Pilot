@@ -62,12 +62,13 @@ export async function renderDataWorkspace(ctx) {
   });
   signal.addEventListener('abort', () => { stopSettings(); stopSession(); }, { once: true });
   const live = card(simulation ? 'Collecter dans la simulation' : 'GLPI en direct', field('Recherche mémorisée', source), connection.element,
-    toolbar(button(simulation ? 'Collecter la simulation' : 'Lancer la collecte', async () => {
+    toolbar(button(simulation ? 'Collecter la simulation' : 'Exporter la recherche affichée', async () => {
       // Retrying replaces this card's previous failure, without clearing the journal or other alerts.
       for (const notice of live.querySelectorAll(':scope > .notice.danger[role="alert"]')) notice.remove();
       await saveConnection(); await call('collect.run'); await ctx.refresh();
-    }, { primary: true, icon: 'download' })),
-    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'La collecte ouvre la connexion GLPI. En cas de demande SSO, terminer la connexion dans le navigateur.' }),
+    }, { primary: true, icon: 'download' }),
+      simulation ? null : button('Préparer la collecte pour Relais', async () => { await prepareConnection(); await openTool('collection', { fullHistory: true }); }, { icon: 'layers' })),
+    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'L’export de la recherche affichée conserve les filtres GLPI. Pour inclure les tickets clos dans la FAQ, ouvrez « Préparer la collecte pour Relais » et choisissez « Historique complet GLPI ».' }),
     toolbar(button('Recherches mémorisées', manageSearches, { icon: 'layers', attributes: { 'data-open-panel': 'sources' } }),
       button('Collecter plusieurs recherches', () => openGroupedCollection(ctx, { beforeOpen: prepareConnection, onSaved: savedSettings, manageSources: () => openTool('sources') }), { icon: 'layers' }),
       button('Inspection et reprise', () => openTool('collect'), { attributes: { 'data-open-panel': 'collect' } })));

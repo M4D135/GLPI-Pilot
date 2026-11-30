@@ -14,11 +14,11 @@ internal static class CollectionScopeRuntimeChecks
         var scope = new LibraryCollectionScope { Enabled = true, FromDate = "2025-03-01", Fields = [new() { Column = "Attribué à - Groupe", Values = ["N2"] }] };
         try
         {
-            await check("Targeted collection starts with an unavailable inventory, never an implicit global preview", async () =>
+            await check("Full history is offered without a local inventory and opens no browser before confirmation", async () =>
             {
                 await using var app = new PilotApplication(new NullHost(), (_, _) => { }, settings);
                 var model = await Call(app, "library.collection.get", new { });
-                Require(!model.GetProperty("available").GetBoolean() && model.GetProperty("scope").GetProperty("enabled").GetBoolean(), "A missing inventory silently selected global collection.");
+                Require(!model.GetProperty("available").GetBoolean() && !model.GetProperty("scope").GetProperty("enabled").GetBoolean(), "Full history required a local inventory.");
                 Require(app.Browser.ActivePage is null, "Reading the scope opened a browser.");
             });
             await check("A local collection preview combines date and group and computes the exact selected denominator without GLPI", async () =>

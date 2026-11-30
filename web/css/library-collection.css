@@ -38,10 +38,9 @@
 .collection-scope-chips:empty{display:none}
 .collection-scope-chips .button{font-size:12px;min-height:30px;padding:5px 9px;border-radius:20px;background:var(--accent-soft);color:var(--accent)}
 .collection-scope-chips .icon{width:13px;height:13px;flex:none}
-.collection-scope-advanced,.collection-scope-teams details{border-top:1px solid var(--border);padding-top:12px;min-width:0}
-.collection-scope :is(.collection-scope-advanced,.collection-scope-teams) summary{cursor:pointer;font-weight:550;font-size:13px}
-.collection-scope-teams details[open]>summary,.collection-scope-advanced[open]>summary{margin-bottom:12px}
-.collection-scope-advanced[open]{display:grid;gap:12px}
+.collection-scope-teams details{border-top:1px solid var(--border);padding-top:12px;min-width:0}
+.collection-scope-teams summary{cursor:pointer;font-weight:550;font-size:13px}
+.collection-scope-teams details[open]>summary{margin-bottom:12px}
 .collection-scope-teams:empty{display:none}
 .collection-scope-teams input{margin:10px 0}
 .collection-scope-team-list{display:flex;flex-wrap:wrap;gap:8px;max-height:180px;overflow:auto}

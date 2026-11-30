@@ -96,7 +96,7 @@ test('a 180000-ticket source opens in targeted mode without reading any remote t
   const f = await fixture(idle());
   assert.match(f.byClass('collection-scope-source').textContent, /180000.*2026-11-18.*https:\/\/fixture.invalid/);
   assert.equal(f.button('Mettre à jour').disabled, true);
-  assert.equal(f.fieldControl('Parcourir toute la liste GLPI accessible').checked, false);
+  assert.equal(f.fieldControl('Source des tickets').value, 'selection');
   assert.equal(countCalls(f, 'library.capture'), 0);
   assert.equal(countCalls(f, 'library.collection.preview'), 0);
   await fill(f.fieldControl('Historique à partir du'), '2026-01-01');
@@ -196,12 +196,14 @@ test('resuming a frozen run sends its identity without the draft, while another 
   await f.button('Préparer un autre périmètre').emit('click');
   assert.equal(f.byClass('collection-scope-controls').disabled, false);
   assert.equal(f.button('Mettre à jour').disabled, true);
+  const source = f.fieldControl('Source des tickets'); source.value = 'selection'; await source.emit('change');
   await fill(f.fieldControl('Historique à partir du'), '2026-10-01');
   await f.button('Revenir à la reprise').emit('click');
   assert.equal(f.byClass('collection-scope-controls').disabled, true);
   assert.equal(f.fieldControl('Historique à partir du').value, '');
   assert.equal(f.button('Reprendre').hidden, false);
   await f.button('Préparer un autre périmètre').emit('click');
+  source.value = 'selection'; await source.emit('change');
   await fill(f.fieldControl('Historique à partir du'), '2026-11-01');
   await preview(f);
   await f.button('Mettre à jour').emit('click'); await f.flush();
@@ -252,14 +254,14 @@ test('remote facet search can select a rare user outside initial values without 
   f.dispose();
 });
 
-test('missing dates and titles are unavailable, a partial inventory is named, and global discovery is only an explicit advanced choice', async () => {
+test('missing dates and titles are unavailable, a partial inventory is named, and full history can be selected explicitly', async () => {
   const model = scopeModel(); model.catalog = { ...catalog(), dateRoles: [], titleAvailable: false, inventoryComplete: false }; model.inventory.complete = false;
   const f = await fixture(idle({ scopeModel: model }));
   assert.equal(f.fieldControl('Historique à partir du').disabled, true);
   assert.equal(f.fieldControl('Sujet proche').disabled, true);
   assert.equal(f.fieldControl('Sujet contenant').disabled, true);
   assert.match(f.byClass('collection-scope-note').textContent, /Relevé partiel.*tickets connus/);
-  const global = f.fieldControl('Parcourir toute la liste GLPI accessible'); global.checked = true; await global.emit('change');
+  const global = f.fieldControl('Source des tickets'); global.value = 'global'; await global.emit('change');
   assert.equal(countCalls(f, 'library.capture'), 0);
   f.handlers.set('library.collection.preview', args => ({ scope: args.scope, available: true, previewToken: 'global-token', coverage: null }));
   await preview(f);
@@ -303,14 +305,43 @@ test('preparing a new run never borrows another scope’s saved coverage', async
   f.dispose();
 });
 
-test('an older held global run is shown as global and switching to a new draft does not silently preserve that mode', async () => {
+test('a new full-history draft still needs its own preview after a held run', async () => {
   const f = await fixture(idle({ state: { revision: 1, state: 'paused', runId: runA, options, scope: { ...scope(), enabled: false } } }));
-  assert.equal(f.fieldControl('Parcourir toute la liste GLPI accessible').checked, true);
+  assert.equal(f.fieldControl('Source des tickets').value, 'global');
   assert.match(f.byClass('collection-scope-source').textContent, /Toute la liste GLPI accessible/);
   assert.equal(f.byClass('collection-scope-controls').disabled, true);
   await f.button('Préparer un autre périmètre').emit('click');
-  assert.equal(f.fieldControl('Parcourir toute la liste GLPI accessible').checked, false);
+  assert.equal(f.fieldControl('Source des tickets').value, 'global');
   assert.equal(f.button('Mettre à jour').disabled, true);
   assert.equal(countCalls(f, 'library.capture'), 0);
   f.dispose();
+});
+
+test('a fresh full-history collection does not inherit a filtered CSV or require one', async () => {
+  for (const available of [true, false]) {
+    const model = { ...scopeModel(), available, scope: { ...scope(), enabled: false } };
+    if (!available) { model.catalog = null; model.inventory = null; }
+    const f = await fixture(idle({ scopeModel: model }));
+    assert.equal(f.fieldControl('Source des tickets').value, 'global');
+    assert.equal(f.byClass('collection-scope-unavailable').hidden, true);
+    assert.equal(f.button('Mettre à jour').disabled, true);
+    f.handlers.set('library.collection.preview', ({ scope }) => ({ scope, previewToken: 'full', available: true }));
+    await preview(f);
+    assert.equal(countCalls(f, 'library.capture'), 0);
+    f.handlers.set('library.capture', () => ({ collectionState: 'completed' }));
+    await f.button('Mettre à jour').emit('click'); await f.flush();
+    const sent = f.calls.find(call => call.operation === 'library.capture').args;
+    assert.equal(sent.scope.enabled, false); assert.equal(sent.confirmedGlobal, true);
+    f.dispose();
+  }
+});
+
+test('the Relais shortcut proposes full history after a targeted pass and preserves a paused selection', async () => {
+  for (const [state, expected] of [['completed', 'global'], ['paused', 'selection']]) {
+    const f = await fixture(idle({ params: { fullHistory: true }, state: { revision: 1, state, runId: runA, options, scope: scope() } }));
+    assert.equal(f.fieldControl('Source des tickets').value, expected);
+    assert.equal(countCalls(f, 'library.collection.preview'), 0);
+    assert.equal(countCalls(f, 'library.capture'), 0);
+    f.dispose();
+  }
 });

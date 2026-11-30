@@ -3,7 +3,7 @@ import { teamScopeCatalog } from './team-scope.js';
 
 const clone = value => structuredClone(value);
 const scopeKey = value => JSON.stringify(value);
-const emptyScope = () => ({ enabled: true, dateRole: 'created', fromDate: '', toDate: '', ticketIds: [], text: '', similarSubject: '', fields: [] });
+const emptyScope = () => ({ enabled: false, dateRole: 'created', fromDate: '', toDate: '', ticketIds: [], text: '', similarSubject: '', fields: [] });
 const normalizeScope = value => ({ ...emptyScope(), ...clone(value || {}), fields: clone(value?.fields || []), ticketIds: [...(value?.ticketIds || [])] });
 const sourceKey = data => data?.catalog?.sourceFingerprint || data?.inventory?.sourceFingerprint || '';
 
@@ -18,7 +18,7 @@ export function collectionCoverage(value) {
 
 export function createCollectionScope({ preview: requestPreview, search: requestValues, onChange = () => {}, onError = () => {}, onDateSettings }) {
   let data = null, draft = emptyScope(), initialized = false, dirty = false, locked = false, held = false, disposed = false;
-  let preview = null, previewRequest = null, revision = 0, liveCoverage = null, liveCoverageVerifiedAt = null, fieldRows = [], modeConfirmed = false;
+  let preview = null, previewRequest = null, revision = 0, liveCoverage = null, liveCoverageVerifiedAt = null, fieldRows = [];
   let preflightKey = '', livePreflight = null;
   const heading = el('h2', { text: 'Périmètre de collecte' });
   const source = el('p', { class: 'collection-scope-source' });
@@ -48,10 +48,11 @@ export function createCollectionScope({ preview: requestPreview, search: request
   }, { icon: 'plus' });
   const teamsHost = el('div', { class: 'collection-scope-teams' });
   const fieldsNotice = el('p', { class: 'help collection-scope-fields-notice' });
-  const globalCheck = input('', { type: 'checkbox', checked: false });
-  const advanced = el('details', { class: 'collection-scope-advanced' }, el('summary', { text: 'Collecte sans filtre du relevé' }),
-    field('Parcourir toute la liste GLPI accessible', globalCheck),
-    el('p', { class: 'help', text: 'Ce choix peut lire un très grand nombre de tickets. Le volume et le taux ne seront connus qu’après la découverte de la liste GLPI.' }));
+  const scopeChoice = select([
+    { value: 'global', label: 'Historique complet GLPI' },
+    { value: 'selection', label: 'Tickets du relevé chargé' }
+  ], 'global');
+  const scopeField = field('Source des tickets', scopeChoice);
   const previewButton = action('Prévisualiser le périmètre', async () => {
     if (!editable() || previewRequest || !canPreview()) return;
     if (!validate()) return;
@@ -87,7 +88,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
   }, { icon: 'search' });
   const reset = action('Effacer les filtres', async () => {
     if (!editable()) return;
-    draft = emptyScope(); modeConfirmed = false; chooseDateRole(); fieldRows = []; invalidate(); draw();
+    draft = { ...emptyScope(), enabled: draft.enabled }; chooseDateRole(); fieldRows = []; invalidate(); draw();
   });
   const coverageHost = el('div', { class: 'collection-scope-coverage', hidden: true });
   const warnings = el('ul', { class: 'collection-scope-warnings', hidden: true });
@@ -97,7 +98,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     el('div', { class: 'collection-scope-filter-heading' }, el('h3', { text: 'Groupes, utilisateurs et autres critères' }),
       el('p', { class: 'help', text: 'Les filtres se cumulent. Dans un même filtre, une seule des valeurs choisies suffit.' })),
     filters, toolbar(fieldChoice, addFilter), fieldsNotice, teamsHost);
-  controls.append(mainFields, advanced, toolbar(previewButton, reset));
+  controls.append(scopeField, mainFields, toolbar(previewButton, reset));
   const element = el('section', { class: 'card collection-scope', 'aria-label': 'Périmètre de collecte' },
     heading, source, sourceNote, unavailable, frozen, controls, previewStatus, preflightHost, coverageHost, warnings);
   dateRole.addEventListener('change', () => change('dateRole', dateRole.value));
@@ -106,16 +107,16 @@ export function createCollectionScope({ preview: requestPreview, search: request
   text.addEventListener('input', () => change('text', text.value));
   similar.addEventListener('input', () => change('similarSubject', similar.value));
   ids.addEventListener('input', () => change('ticketIds', [...new Set(ids.value.split(/[\s,;]+/).filter(Boolean))]));
-  globalCheck.addEventListener('change', () => {
+  scopeChoice.addEventListener('change', () => {
     if (!editable()) return;
-    modeConfirmed = globalCheck.checked; draft.enabled = !globalCheck.checked; invalidate(); paint();
+    draft.enabled = scopeChoice.value === 'selection'; invalidate(); draw();
   });
   function editable() { return !disposed && !locked; }
-  function canPreview() { return !!data && (draft.enabled ? data.available !== false && !!data.catalog : modeConfirmed); }
+  function canPreview() { return !!data && (!draft.enabled || data.available !== false && !!data.catalog); }
   function ready() {
     const coverage = collectionCoverage(preview?.coverage);
     return !!preview?.previewToken && !dirty && !previewRequest && !locked
-      && (!draft.enabled ? modeConfirmed : !!coverage && coverage.selected > 0);
+      && (!draft.enabled || !!coverage && coverage.selected > 0);
   }
   function action(label, handler, options = {}) {
     const node = button(label, null, options);
@@ -262,8 +263,8 @@ export function createCollectionScope({ preview: requestPreview, search: request
       : catalog || shown ? `${formatNumber(count)} tickets dans le relevé${observedAt ? ` · relevé du ${formatDate(observedAt)}` : ' · date du relevé non disponible'}${installation ? ` · ${installation}` : ''}`
         : locked ? 'Le périmètre est conservé avec le passage en cours.' : !initialized ? 'Chargement du périmètre…' : 'Aucun relevé de tickets disponible pour préparer la collecte.';
     const complete = shown?.complete ?? catalog?.inventoryComplete;
-    sourceNote.textContent = !draft.enabled ? 'Le relevé chargé et ses filtres ne limitent pas cette collecte.'
-      : catalog || shown ? `${complete === false ? 'Relevé partiel : le taux porte seulement sur les tickets connus. ' : complete !== true ? 'Complétude du relevé non confirmée. ' : ''}Les filtres utilisent ce relevé. Les changements GLPI plus récents nécessitent son actualisation.` : '';
+    sourceNote.textContent = !draft.enabled ? 'GLPI-Pilot demande tous les statuts à GLPI, y compris les tickets résolus et clos, dans les entités accessibles au compte et hors corbeille.'
+      : catalog || shown ? `${complete === false ? 'Relevé partiel : le taux porte seulement sur les tickets connus. ' : complete !== true ? 'Complétude du relevé non confirmée. ' : ''}La sélection porte uniquement sur les tickets de ce relevé, qui peut provenir d’une recherche GLPI filtrée. Les changements GLPI plus récents nécessitent son actualisation.` : '';
   }
   function draw() {
     const catalog = data?.catalog;
@@ -287,7 +288,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     text.placeholder = hasTitle ? 'Mots à chercher dans le titre' : 'Colonne de titre indisponible';
     similar.placeholder = hasTitle ? 'Ex. connexion imprimante réseau' : 'Colonne de titre indisponible';
     fieldsNotice.textContent = catalog?.fields?.length ? 'Seules les colonnes présentes dans le relevé sont proposées.' : 'Aucune colonne utilisable pour les filtres de groupe ou d’utilisateur.';
-    globalCheck.checked = !draft.enabled; advanced.open = !draft.enabled;
+    scopeChoice.value = draft.enabled ? 'selection' : 'global';
     drawFilters(); drawTeams(); drawCoverage(); paint();
   }
   function drawCoverage() {
@@ -316,10 +317,10 @@ export function createCollectionScope({ preview: requestPreview, search: request
   function paint() {
     controls.disabled = locked || !initialized;
     mainFields.hidden = !draft.enabled || !initialized;
-    advanced.hidden = !initialized;
-    unavailable.hidden = data?.available !== false || locked && held && !!data?.inventory;
+    scopeField.hidden = !initialized;
+    unavailable.hidden = !draft.enabled || data?.available !== false || locked && held && !!data?.inventory;
     previewButton.disabled = locked || !!previewRequest || !canPreview();
-    reset.disabled = locked || !initialized;
+    reset.hidden = !draft.enabled; reset.disabled = locked || !initialized || !draft.enabled;
     addFilter.disabled = locked || !fieldChoice.value || fieldRows.length >= 12;
     frozen.hidden = !locked;
     frozen.textContent = held ? 'Périmètre conservé pour la reprise. Préparer un autre périmètre pour démarrer une collecte différente.' : 'Le périmètre reste fixe pendant ce passage.';
@@ -329,14 +330,14 @@ export function createCollectionScope({ preview: requestPreview, search: request
   draw();
   return {
     element,
-    setModel(next, { preserveSaved = false } = {}) {
+    setModel(next, { preserveSaved = false, preferGlobal = false } = {}) {
       if (disposed) return;
       const changedSource = data && sourceKey(data) !== sourceKey(next); data = next;
       if (!initialized) {
         draft = normalizeScope(preserveSaved ? next.state?.scope || next.scope : next.scope || next.state?.scope);
-        if (!preserveSaved && draft.enabled === false) { draft.enabled = true; dirty = true; }
+        if (preferGlobal && draft.enabled) { draft = emptyScope(); dirty = true; }
         initialized = true; chooseDateRole(); fieldRows = draft.fields.map(filter => filter.column);
-        if (!previewStatus.textContent) previewStatus.textContent = 'Prévisualiser pour afficher le nombre de tickets et les contenus déjà disponibles.';
+        if (!previewStatus.textContent) previewStatus.textContent = draft.enabled ? 'Prévisualiser pour afficher le nombre de tickets et les contenus déjà disponibles.' : 'Prévisualiser ce périmètre, puis lancer la collecte pour lire le total annoncé par GLPI.';
         if (!preserveSaved && next.catalog?.sourceFingerprint && next.inventory?.sourceFingerprint
           && next.catalog.sourceFingerprint !== next.inventory.sourceFingerprint) dirty = true;
       } else if (changedSource) { revision++; preview = null; dirty = true; liveCoverage = null; livePreflight = null;
@@ -354,16 +355,16 @@ export function createCollectionScope({ preview: requestPreview, search: request
       livePreflight = state.preflight || null;
       drawSource(); drawCoverage(); paint();
     },
-    beginDraft() { if (disposed) return; locked = false; held = false; draft.enabled = true; modeConfirmed = false; invalidate(); draw(); },
+    beginDraft() { if (disposed) return; locked = false; held = false; draft = emptyScope(); fieldRows = []; chooseDateRole(); invalidate(); draw(); },
     restoreSaved() {
       if (disposed) return;
-      revision++; preview = null; dirty = false; modeConfirmed = false;
+      revision++; preview = null; dirty = false;
       draft = normalizeScope(data?.state?.scope || data?.scope); fieldRows = draft.fields.map(filter => filter.column);
       previewStatus.textContent = ''; draw(); onChange();
     },
     invalidatePreview() { if (disposed) return; invalidate(); previewStatus.textContent = 'Prévisualiser à nouveau ce périmètre avant de relancer la collecte.'; },
     ready,
-    args() { return ready() ? { scope: clone(draft), previewToken: preview.previewToken, confirmedGlobal: !draft.enabled && modeConfirmed } : null; },
+    args() { return ready() ? { scope: clone(draft), previewToken: preview.previewToken, confirmedGlobal: !draft.enabled } : null; },
     preflightState() { return currentPreflight()?.state || 'unknown'; },
     dispose() { disposed = true; revision++; previewRequest = null; }
   };

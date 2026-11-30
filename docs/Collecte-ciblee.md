@@ -1,11 +1,13 @@
 # Collecter les contenus d’un périmètre de tickets
 
-La liste GLPI chargée dans l’application sert d’inventaire. La collecte de bibliothèque utilise ses identifiants et ses colonnes pour sélectionner les fiches à lire. Un relevé de 180 000 lignes peut ainsi fournir une sélection de quelques dizaines ou centaines de tickets, sans ouvrir les autres fiches.
+Depuis **Données**, ouvrez **Préparer la collecte pour Relais**. Pour une nouvelle bibliothèque, **Source des tickets** propose **Historique complet GLPI**. Cliquez sur **Prévisualiser le périmètre**, puis **Mettre à jour**. GLPI-Pilot demande tous les statuts à GLPI, y compris les tickets résolus et clos, dans les entités actives du compte et hors corbeille. La connexion GLPI active suffit, même sans relevé ou après une recherche filtrée. Si un fichier CSV/Excel est la source active, revenez d’abord à la source GLPI dans **Données**.
+
+Le journal indique le total annoncé par GLPI et le nombre de tickets distincts enregistrés. La vérification finale compare les identifiants des deux lectures. Si le périmètre change ou si une limite interrompt la pagination, vérifiez le journal avant d’exporter pour Relais. **Reprendre** conserve le périmètre du passage interrompu. Pour passer d’un ancien passage ciblé à l’historique complet, utilisez **Préparer un autre périmètre** si le choix de source est verrouillé.
 
 ## Préparer la sélection
 
 1. Charger un relevé actuel de la liste GLPI. Il peut déjà correspondre à une recherche filtrée dans GLPI. Sa date et son caractère complet ou partiel restent visibles ; la collecte de contenus ne découvre pas les tickets absents de cet inventaire.
-2. Ouvrir **Données → Collecte** puis **Périmètre de collecte**.
+2. Dans **Périmètre de collecte → Source des tickets**, choisir **Tickets du relevé chargé**.
 3. Choisir la **Date utilisée** et renseigner **Historique à partir du**. La borne de début et la borne de fin éventuelle sont incluses. Les dates disponibles dépendent des colonnes reconnues : ouverture, modification, résolution, clôture ou échéance.
 4. Ajouter les critères utiles : numéros de ticket, sujet, groupe attribué, demandeur, technicien, statut, catégorie ou toute autre colonne proposée. Une équipe configurée sélectionne ses groupes. Les valeurs d’un même filtre sont reliées par OU ; les filtres différents sont reliés par ET.
 5. Cliquer sur **Prévisualiser le périmètre**, vérifier le volume et les états des contenus, puis sur **Mettre à jour**.

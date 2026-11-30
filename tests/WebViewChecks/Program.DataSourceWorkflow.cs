@@ -235,13 +235,21 @@ internal static partial class Program
         await Button("Collecter depuis GLPI").ClickAsync(); await WaitForNavigationTargetAsync(page, "data");
         await page.Locator(".data-workspace[data-ready=true]").WaitForAsync();
         Require(await page.Locator(".workspace-live-source").GetByRole(AriaRole.Heading, new() { Name = "GLPI en direct", Exact = true }).IsVisibleAsync()
-            && await Button("Lancer la collecte").EvaluateAsync<bool>("node=>node.classList.contains('primary')&&node.getBoundingClientRect().bottom<innerHeight-35")
+            && await Button("Exporter la recherche affichée").EvaluateAsync<bool>("node=>node.classList.contains('primary')&&node.getBoundingClientRect().bottom<innerHeight-35")
             && await Button("Importer CSV / Excel").EvaluateAsync<bool>("node=>!node.classList.contains('primary')")
             && await Button("Se connecter").CountAsync() == 0
             && await page.GetByLabel("Colonnes avant la collecte", new() { Exact = true }).InputValueAsync() == "supervision"
             && await page.Locator("select[name=columnPreparationMode] option:checked").InnerTextAsync() == "Colonnes utiles à ma configuration"
             && await page.Locator(".workspace-live-source").EvaluateAsync<bool>("node=>!!(node.compareDocumentPosition(document.querySelector('[data-source-method=file]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&node.getBoundingClientRect().top<document.querySelector('.workspace-data-metrics').getBoundingClientRect().top"),
             "GLPI is the first data workflow with useful configuration columns selected by default and a visible primary collection action; file import remains available as a secondary action.");
+        await Button("Préparer la collecte pour Relais").ClickAsync();
+        var historyDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Collecte des tickets", Exact = true });
+        var historyChoice = historyDialog.GetByLabel("Source des tickets", new() { Exact = true });
+        await ReadyAsync(historyChoice);
+        Require(await historyChoice.InputValueAsync() == "global"
+            && await historyDialog.GetByRole(AriaRole.Button, new() { Name = "Mettre à jour", Exact = true }).IsDisabledAsync(),
+            "Opening the Relais export path prepares full GLPI history without launching a collection.");
+        await CloseDialog(historyDialog);
         await Capture("data-glpi-first-light");
         await Button("Collecter plusieurs recherches").ClickAsync(); await Group().WaitForAsync();
         Require(await Group().GetByText("Aucune recherche mémorisée", new() { Exact = true }).IsVisibleAsync()
@@ -315,7 +323,7 @@ internal static partial class Program
         Require(app.IsFileSource && !app.IsTestMode && app.Result!.Rows.Count == 2, "The secondary CSV action still imports a real file through the production C# importer.");
         await DataPage();
         Require((await page.Locator("[data-current-origin]").InnerTextAsync()).Contains("Source CSV / Excel", StringComparison.Ordinal)
-            && await Button("Lancer la collecte").IsEnabledAsync(), "A loaded CSV keeps its explicit provenance while the live GLPI collection action remains available.");
+            && await Button("Exporter la recherche affichée").IsEnabledAsync(), "A loaded CSV keeps its explicit provenance while the live GLPI collection action remains available.");
         await Capture("data-csv-provenance-dark");
         await Call(app, "cache.restore"); File.Delete(csv);
         await OpenApplication(reload: true); await DataPage();

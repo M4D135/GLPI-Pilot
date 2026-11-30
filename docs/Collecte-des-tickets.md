@@ -2,7 +2,7 @@
 
 ## Le parcours quotidien
 
-Dans **Données**, ouvrir **Collecte et reprise**. Le look et les animations existants sont conservés. L'écran présente l'état, la dernière activité et l'action pertinente ; les réglages, les transferts et le journal se déplient uniquement à la demande.
+Dans **Données**, ouvrir **Préparer la collecte pour Relais**. Vérifier que **Source des tickets** indique **Historique complet GLPI**, puis cliquer sur **Prévisualiser le périmètre**. La commande **Exporter la recherche affichée** conserve les filtres du tableau GLPI et peut donc omettre les anciens tickets.
 
 **Mettre à jour** lit l'index des tickets autorisés de l'installation courante, tous statuts lorsque ce périmètre est effectivement confirmé. Le premier passage récupère les contenus manquants ; les passages suivants conservent les contenus complets et confirmés dont la date de modification fiable est inchangée. Une date absente, ambiguë, un contenu incomplet ou un changement de lecteur peuvent nécessiter une relecture. L'index peut être relu : « différentiel » concerne les contenus, pas une absence de requêtes pour découvrir les changements.
 

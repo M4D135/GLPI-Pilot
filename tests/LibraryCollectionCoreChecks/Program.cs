@@ -38,6 +38,17 @@ try
 #if !COLLECTION_CORE_ONLY
     await CollectionScopeRuntimeChecks.RunAsync(root, Check);
 #endif
+    await Check("A global confirmation accepts reordered IDs and rejects a replaced ID, a changed total and partial reads", () =>
+    {
+        TicketLibraryIndex Index(params string[] ids) => new() { ScopeFingerprint = "same", AllStatuses = true,
+            Complete = true, ExpectedTotal = ids.Length, Tickets = ids.Select(id => Seed(id)).ToList() };
+        var first = Index("41", "42");
+        Require(Index("42", "41").ConfirmsGlobalInventory(first) && !Index("41", "43").ConfirmsGlobalInventory(first)
+            && !Index("41").ConfirmsGlobalInventory(first));
+        var partial = Index("41", "42"); partial.Complete = false;
+        Require(!partial.ConfirmsGlobalInventory(first));
+        return Task.CompletedTask;
+    });
     await Check("A finished pass succeeds only when every target and the final scope were verified", () =>
     {
         TicketLibraryCaptureReport Complete() => new()

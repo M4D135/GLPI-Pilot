@@ -16,6 +16,17 @@ public sealed class TicketLibraryIndex
     public bool Complete { get; set; }
     public bool SearchRestored { get; set; }
     public List<string> Limitations { get; set; } = new();
+
+    public bool ConfirmsGlobalInventory(TicketLibraryIndex initial)
+    {
+        if (!AllStatuses || !initial.AllStatuses || IsTargeted || initial.IsTargeted || !Complete || !initial.Complete
+            || ScopeFingerprint.Length == 0 || ScopeFingerprint != initial.ScopeFingerprint
+            || Tickets.Count != ExpectedTotal || initial.Tickets.Count != initial.ExpectedTotal || Tickets.Count != initial.Tickets.Count)
+            return false;
+        // The scope fingerprint includes the installation. Within that scope the native ticket ID is the identity.
+        var remaining = initial.Tickets.Select(seed => seed.Ticket.Id).ToHashSet(StringComparer.Ordinal);
+        return remaining.Count == Tickets.Count && Tickets.All(seed => remaining.Remove(seed.Ticket.Id));
+    }
 }
 
 /// <summary>Completeness covers readable ticket sections and document references, never attachment binaries.</summary>

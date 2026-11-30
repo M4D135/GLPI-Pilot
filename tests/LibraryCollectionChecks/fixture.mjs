@@ -84,7 +84,7 @@ export async function fixture(patch = {}) {
     setInterval: callback => { const id = ++timerId; timers.set(id, callback); return id; }, clearInterval: id => timers.delete(id)
   });
   vm.runInContext(production + '\nglobalThis.render = renderLibraryCollection; globalThis.coveragePolicy = collectionCoverage;', context);
-  const dispose = await context.render({ root, api, signal: controller.signal, state: { session: data.session || {} }, notify: (...args) => notifications.push(args), navigate: (...args) => navigations.push(structuredClone(args)) });
+  const dispose = await context.render({ root, api, signal: controller.signal, state: { session: data.session || {} }, params: data.params || {}, notify: (...args) => notifications.push(args), navigate: (...args) => navigations.push(structuredClone(args)) });
   function all(node = root) { return [node, ...node.children.filter(child => child instanceof Element).flatMap(child => all(child))]; }
   const find = predicate => all().find(predicate);
   async function flush() {

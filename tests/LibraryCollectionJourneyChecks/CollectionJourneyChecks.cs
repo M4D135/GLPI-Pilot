@@ -16,7 +16,7 @@ internal static class CollectionJourneyChecks
         var settings = new AppSettings { PortalUrl = portal, SelectorOrigin = "https://collection-journey.example", TimeoutSeconds = 15, ListTimeoutSeconds = 5, DetailTimeoutSeconds = 5, MaxPages = 5, MaxRows = 100, ResumePagination = false };
         var reads = new ConcurrentDictionary<string, int>(); var requests = 0; var expanded = false;
         var indexFailureStatus = 0; var gateUsed = 0;
-        var indexDateOverride = ""; var finalIndexFailureAfterReads = 0;
+        var indexDateOverride = ""; var finalIndexFailureAfterReads = 0; var replaceIdentityAfterReads = 0;
         TaskCompletionSource? indexReached = null, releaseIndex = null;
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"), Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -38,9 +38,11 @@ internal static class CollectionJourneyChecks
                     if (arrived is not null && release is not null && Interlocked.Exchange(ref gateUsed, 1) == 0)
                     { arrived.TrySetResult(); await release.Task; }
                     var all = query["criteria[0][value]"] == "all";
-                    var ids = expanded ? new[] { "41", "42", "43" } : new[] { "41", "42" };
-                    var rows = string.Join("", ids.Select(id => $"<tr><td><a href='ticket.form.php?id={id}'>Incident synthétique {id}</a></td><td>{(indexDateOverride.Length > 0 ? indexDateOverride : expanded && id == "42" ? "2025-01-02 12:00" : "2025-01-01 12:00")}</td><td>Résolu</td></tr>"));
-                    body = $"<html><title>GLPI</title><body><form name='searchformticket' method='get' action='ticket.php'><select name='criteria[0][field]'><option value='12' selected>Statut</option></select><select name='criteria[0][searchtype]'><option value='equals'>est</option></select><select name='criteria[0][value]'><option value='notold' {(!all ? "selected" : "")}>Non clos</option><option value='all' {(all ? "selected" : "")}>Tous</option><option value='5'>Résolu</option></select><input name='is_deleted' value='0' type='hidden'><input name='as_map' value='0' type='hidden'><input name='browse' value='0' type='hidden'><a class='search-reset' href='ticket.php?reset=reset'>Réinitialiser</a></form><form data-search-itemtype='Ticket' data-count='{ids.Length}' data-start='0' data-limit='100'><table class='search-results'><thead><tr><th data-searchopt-id='1'>Titre</th><th data-searchopt-id='19'>Dernière modification</th><th data-searchopt-id='12'>Statut</th></tr></thead><tbody>{rows}</tbody></table></form></body></html>";
+                    var ids = !all ? new[] { "41" } : expanded ? new[] { "41", "42", "43" } : new[] { "41", "42" };
+                    if (all && replaceIdentityAfterReads > 0 && reads.Values.Sum() >= replaceIdentityAfterReads)
+                        ids = ids.Select(id => id == "42" ? "44" : id).ToArray();
+                    var rows = string.Join("", ids.Select(id => $"<tr><td><a href='ticket.form.php?id={id}'>Incident synthétique {id}</a></td><td>{(indexDateOverride.Length > 0 ? indexDateOverride : expanded && id == "42" ? "2025-01-02 12:00" : "2025-01-01 12:00")}</td><td>{(id == "42" ? "Clos" : "Résolu")}</td></tr>"));
+                    body = $"<html><title>GLPI</title><body><form name='searchformticket' method='get' action='ticket.php'><select name='criteria[0][field]'><option value='12' selected>Statut</option></select><select name='criteria[0][searchtype]'><option value='equals'>est</option></select><select name='criteria[0][value]'><option value='notold' {(!all ? "selected" : "")}>Non clos</option><option value='all' {(all ? "selected" : "")}>Tous</option><option value='5'>Résolu</option><option value='6'>Clos</option></select><input name='is_deleted' value='0' type='hidden'><input name='as_map' value='0' type='hidden'><input name='browse' value='0' type='hidden'><a class='search-reset' href='ticket.php?reset=reset'>Réinitialiser</a></form><form data-search-itemtype='Ticket' data-count='{ids.Length}' data-start='0' data-limit='100'><table class='search-results'><thead><tr><th data-searchopt-id='1'>Titre</th><th data-searchopt-id='19'>Dernière modification</th><th data-searchopt-id='12'>Statut</th></tr></thead><tbody>{rows}</tbody></table></form></body></html>";
                 }
                 else if (uri.AbsolutePath.EndsWith("/ticket.form.php", StringComparison.Ordinal))
                 {
@@ -72,11 +74,21 @@ internal static class CollectionJourneyChecks
         await check("Production controller pauses after one real synthetic browser read and persists its journal", async () =>
         {
             await using var app = await Open("pause");
+            app.LoadTargetedCollectionFixture(new ExtractionResult
+            {
+                SourceUrl = portal, Complete = true, ExpectedTotal = 1, Headers = ["ID", "Titre", "Statut"],
+                Rows = [["41", "Incident synthétique 41", "Résolu"]],
+                Provenance = new() { RequestedUrl = portal, SourceKind = "browser", SearchVerified = true, ScopeVerified = true, ScopeFingerprint = "filtered" }
+            });
             var page = await Call(app, "library.collection.get", new { });
             var options = page.GetProperty("state").GetProperty("options").Deserialize<LibraryCollectionOptions>(PilotApplication.Json)!;
             options.DelayMilliseconds = 1000; options.BatchPauseSeconds = 0; options.MaximumMinutes = 5;
             await Call(app, "library.collection.settings", new { revision = page.GetProperty("state").GetProperty("revision").GetInt64(), options });
-            var result = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true }); runId = result.GetProperty("runId").GetString()!;
+            var scope = page.GetProperty("scope");
+            Require(!scope.GetProperty("enabled").GetBoolean() && page.GetProperty("catalog").GetProperty("inventoryCount").GetInt32() == 1,
+                "Fresh collection incorrectly inherited the filtered inventory.");
+            var preview = await Call(app, "library.collection.preview", new { scope });
+            var result = await Call(app, "library.capture", new { mode = "incremental", scope, previewToken = preview.GetProperty("previewToken").GetString(), confirmedGlobal = true }); runId = result.GetProperty("runId").GetString()!;
             Require(result.GetProperty("collectionState").GetString() == "paused" && reads.GetValueOrDefault("41") == 1 && reads.GetValueOrDefault("42") == 0, "Pause did not preserve the first-only read boundary.");
         });
         await check("Reopening the production controller resumes the same run without rereading the saved body", async () =>
@@ -379,6 +391,22 @@ internal static class CollectionJourneyChecks
             }
             var status = await Call(app, "library.collection.status", new { });
             Require(status.GetProperty("errorCode").GetString() == "collection-incomplete", "The incomplete terminal state has no explicit quality diagnosis.");
+        });
+        await check("An equally large final GLPI index with a replaced ticket cannot certify the collection", async () =>
+        {
+            preferences.LocalFolder = Path.Combine(root, "scope-change-journey-library"); new LibraryPreferencesStore().Save(preferences);
+            await using var app = await Open();
+            var page = await Call(app, "library.collection.get", new { });
+            await Call(app, "library.collection.settings", new { revision = page.GetProperty("state").GetProperty("revision").GetInt64(),
+                options = new LibraryCollectionOptions { DelayMilliseconds = 1000, BatchPauseSeconds = 0, MaximumMinutes = 5 } });
+            replaceIdentityAfterReads = reads.Values.Sum() + 3;
+            try
+            {
+                var result = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+                Require(result.GetProperty("read").GetInt32() == 3 && !result.GetProperty("isSuccessful").GetBoolean()
+                    && result.GetProperty("collectionState").GetString() == "attention", "A different final list was accepted as complete.");
+            }
+            finally { replaceIdentityAfterReads = 0; }
         });
     }
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }

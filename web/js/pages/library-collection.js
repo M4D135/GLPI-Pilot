@@ -111,7 +111,7 @@ export async function renderLibraryCollection(ctx) {
   const transfer = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Transférer une bibliothèque préparée' }), transferHost);
   const shell = el('section', { class: 'collection-workspace', 'aria-label': 'Collecte des tickets' },
     el('header', { class: 'collection-header' }, button('Bibliothèque', () => navigate('library'), { icon: 'layers' }), el('h1', { text: 'Collecte des tickets' })),
-    el('p', { class: 'collection-intro', text: 'Choisir les tickets à partir du relevé chargé, vérifier le volume, puis collecter seulement les contenus manquants ou à actualiser.' }),
+    el('p', { class: 'collection-intro', text: 'Pour alimenter la FAQ, choisissez l’historique complet GLPI. « Mettre à jour » récupère les contenus manquants ou modifiés, y compris ceux des tickets clos.' }),
     errors, modelError, localCard, scope.element, statusCard, journal, retries, settings, transfer);
   root.replaceChildren(shell);
   function controlButton(label, handler, options) {
@@ -284,7 +284,9 @@ export async function renderLibraryCollection(ctx) {
     if (disposed || stamp !== generation) return false;
     modelError.hidden = true;
     model = data; if (modelActivityRevision === activityRevision) { activity = data.activity || current; activityRevision++; }
-    scope.setModel(data, { preserveSaved: heldStates.has(collectionView().state) && !newScope });
+    const view = collectionView();
+    scope.setModel(data, { preserveSaved: heldStates.has(view.state) && !newScope,
+      preferGlobal: ctx.params?.fullHistory === true && !offline && !view.running && !heldStates.has(view.state) });
     if (!settingsDirty) drawSettings(); drawTransfer(); paint(); drawJournalReport();
     if (journal.open) await loadJournal();
     if (retries.open) await loadRetries();

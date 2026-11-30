@@ -221,7 +221,7 @@ export async function renderLibrary(ctx) {
     actionButtons.find(entry=>entry.control===relaisControl).disabled=model.relaisExport?.available!==true;
     relaisControl.disabled=busy||model.relaisExport?.available!==true;
     relaisHelp.textContent=model.relaisExport?.available
-      ? `Pour Relais : ${model.relaisExport.installation}. Un seul fichier .relais, préparé depuis les contenus déjà collectés. Les filtres affichés ne limitent pas cet export.`
+      ? `Pour Relais : ${model.relaisExport.installation}. Le fichier .relais contient les fiches déjà collectées. Pour y inclure les anciens tickets, mettez d’abord la bibliothèque à jour avec « Historique complet GLPI ».`
       : model.relaisExport?.message||'L’export pour Relais sera disponible dans la bibliothèque GLPI.';
     overviewDetails.replaceChildren(
       el('div', { class: 'library-overline' }, icon('layers'), badge(simulation?'Stockage de simulation':'Stockage local', 'info')),

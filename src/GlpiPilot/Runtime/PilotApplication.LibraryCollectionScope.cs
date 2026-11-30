@@ -81,7 +81,7 @@ public sealed partial class PilotApplication
         var coverage = plan is not null ? await TicketLibrary.CollectionPlanCoverageAsync(state.RunId, context, ct).ConfigureAwait(false) : null;
         return new()
         {
-            Scope = plan?.Scope ?? (state.Scope.Enabled ? state.Scope : new() { Enabled = true }),
+            Scope = plan?.Scope ?? state.Scope,
             Catalog = catalog, Coverage = coverage, Preflight = LibraryCollectionPreflight.Preview(plan?.Tickets, LibrarySettings),
             Inventory = plan is not null ? CollectionInventory(plan) : catalog is null ? null : new
             {
