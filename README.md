@@ -30,6 +30,10 @@ Extraire **tout le ZIP** dans un dossier local puis ouvrir **GLPI-Pilot.exe**. G
 | `wad/docs/`, `wad/support/`, `wad/licenses/` | Guides, diagnostics et licences des composants |
 | `wad/version.json`, `wad/SHA256SUMS.txt` | Version, provenance, dépendances et inventaire d’intégrité |
 
+## 4.0.20 · Collecter l’historique complet pour Relais
+
+Dans **Données → Préparer la collecte pour Relais**, la prévisualisation efface les filtres de la session GLPI, sélectionne tous les statuts et affiche le nombre de tickets avant et après. Le journal indique si un plafond empêche de couvrir toute la liste. [Notes de version et procédure de collecte](docs/RELEASE-4.0.20.md).
+
 ## 4.0.19 · Lecture des onglets vides
 
 La version 4.0.19 corrige la lecture des onglets paginés vides de GLPI 9.5. Une fiche dont tous les autres onglets sont complets peut désormais passer la vérification finale. [Notes 4.0.19 et procédure de vérification](docs/RELEASE-4.0.19.md).
