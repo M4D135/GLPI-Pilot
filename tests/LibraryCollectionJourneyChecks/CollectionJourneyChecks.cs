@@ -70,6 +70,63 @@ internal static class CollectionJourneyChecks
             }, settings, service);
             return app;
         }
+        await check("Relais preview reads 816 then 180361 from the GLPI 9.5 pager without opening tickets and saves both counts in the journal", async () =>
+        {
+            const string address = "https://glpi95.test/front/ticket.php";
+            var fixtures = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../fixtures/glpi95"));
+            var filtered = await File.ReadAllTextAsync(Path.Combine(fixtures, "list-default.html"));
+            var unfiltered = await File.ReadAllTextAsync(Path.Combine(fixtures, "list-all-start0.html"));
+            static string WithPager(string html, int nativeTotal, int total) =>
+                System.Text.RegularExpressions.Regex.Replace(
+                    html.Replace($"De 1 à 10 sur {nativeTotal}", $"De 1 à 20 sur {total}"),
+                    """<select name="glpilist_limit"[^>]*>.*?</select>""",
+                    m => m.Value.Replace("<option value=\"10\" selected=\"\"", "<option value=\"10\"")
+                        .Replace("<option value=\"20\">", "<option value=\"20\" selected>"),
+                    System.Text.RegularExpressions.RegexOptions.Singleline);
+            filtered = WithPager(filtered, 20, 816); unfiltered = WithPager(unfiltered, 30, 180361);
+            var totalAfterReset = 180361; var resetSeen = false; var resets = 0; var searches = 0; var detailReads = 0; var nextPages = 0;
+            await using var isolated = await browser.NewContextAsync();
+            await isolated.RouteAsync("**/*", async route =>
+            {
+                var uri = new Uri(route.Request.Url);
+                if (uri.AbsolutePath != "/front/ticket.php" || route.Request.ResourceType != "document")
+                {
+                    if (uri.AbsolutePath.EndsWith("ticket.form.php", StringComparison.Ordinal)) detailReads++;
+                    await route.AbortAsync(); return;
+                }
+                var query = HttpUtility.ParseQueryString(uri.Query);
+                if (query["start"] is not (null or "0")) nextPages++;
+                if (query.Count == 1 && query["reset"] == "reset") { resets++; resetSeen = true; }
+                var all = resetSeen && query["reset"] is null && query["criteria[0][value]"] == "all";
+                if (all) { searches++; resetSeen = false; }
+                await route.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = all ? unfiltered.Replace("sur 180361", $"sur {totalAfterReset}") : filtered });
+            });
+            var search = await isolated.NewPageAsync(); await search.GotoAsync(address);
+            var legacySettings = new AppSettings { PortalUrl = address, ListTimeoutSeconds = 5, MaxRows = 100000 };
+            var service = new BrowserService(); service.AttachForTesting(isolated, address);
+            await service.FindBestPageAsync(legacySettings, search, CancellationToken.None);
+            await using var app = new PilotApplication(new NullHost(), (_, _) => { }, legacySettings, service);
+            var preview = await Call(app, "library.collection.preview", new { scope = new { enabled = false }, countGlobal = true });
+            Require(preview.GetProperty("globalTotal").GetInt32() == 180361 && preview.GetProperty("message").GetString()!.Contains("816")
+                && preview.GetProperty("previewToken").GetString() == "" && preview.GetProperty("warnings").GetArrayLength() > 0,
+                "The preview lost the filtered/GLPI total or authorized the 100000-row cap.");
+            var result = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+            var events = await Call(app, "library.collection.events", new { runId = result.GetProperty("runId").GetString() });
+            var eventsList = events.GetProperty("items").EnumerateArray().ToArray();
+            Require(eventsList.Any(e => e.GetProperty("code").GetString() == "global-count")
+                && eventsList.Any(e => e.GetProperty("code").GetString() == "index-limit")
+                && !result.GetProperty("isSuccessful").GetBoolean() && resets == 2 && searches == 2 && detailReads == 0 && nextPages == 0,
+                "The truncated capture was accepted, read bodies, lost its counts or skipped the independent native reset.");
+            app.Settings.MaxRows = 200000; app.Settings.ExpectedTotal = 180361;
+            var larger = await Call(app, "library.collection.preview", new { scope = new { enabled = false }, countGlobal = true });
+            Require(larger.GetProperty("globalTotal").GetInt32() == 180361 && larger.GetProperty("previewToken").GetString()!.Length > 0,
+                "The full count was refused after increasing the row limit.");
+            totalAfterReset = 816;
+            var restricted = await Call(app, "library.collection.preview", new { scope = new { enabled = false }, countGlobal = true });
+            Require(restricted.GetProperty("globalTotal").GetInt32() == 816 && restricted.GetProperty("previewToken").GetString() == ""
+                && restricted.GetProperty("warnings").GetArrayLength() > 0 && detailReads == 0 && nextPages == 0,
+                "A session still exposing only 816 tickets bypassed the expected total.");
+        });
         var runId = "";
         await check("Production controller pauses after one real synthetic browser read and persists its journal", async () =>
         {

@@ -235,7 +235,7 @@ async Task<FixtureSession> Setup(FixtureOptions? configuration = null)
                     if (options.RedirectIndex) { await route.FulfillAsync(new() { Status = 302, Headers = new Dictionary<string, string> { ["Location"] = "/glpi/front/login.php" } }); return; }
                     if (options.IndexDelayMilliseconds > 0 && Query(uri, "start") == "") await Task.Delay(options.IndexDelayMilliseconds);
                 }
-                else if (Query(uri, "reset") == "reset")
+                else if (Query(uri, "reset") == "reset" && Query(uri, "criteria[0][value]").Length > 0)
                 {
                     if (options.RestoreStatus >= 400) { await route.FulfillAsync(new() { Status = options.RestoreStatus, Body = "NEVER_RESTORE_ERROR_CONTENT" }); return; }
                     if (options.RestoreDelayMilliseconds > 0) await Task.Delay(options.RestoreDelayMilliseconds);
@@ -629,13 +629,14 @@ async Task ChangedScope()
 {
     await using var s = await Setup(new() { ChangeScope = true }); var result = await Index(s);
     Require(!result.Complete && result.Tickets.Count == 2 && result.Limitations.Count > 0, "Changement de périmètre ignoré.");
-    Require(!result.SearchRestored && !s.Requests.Any(url => Query(new Uri(url), "criteria[0][value]") != "all" && Query(new Uri(url), "reset") == "reset"),
+    Require(!result.SearchRestored && !s.Requests.Any(url => Query(new Uri(url), "criteria[0][value]").Length != 0 && Query(new Uri(url), "criteria[0][value]") != "all" && Query(new Uri(url), "reset") == "reset"),
         "L’ancien filtre a été réappliqué dans un contexte d’entités différent.");
 }
 async Task LimitsAndDuplicates()
 {
-    await using var limited = await Setup(); limited.Settings.MaxRows = 1; var first = await Index(limited);
-    Require(!first.Complete && first.Tickets.Count == 1, "Limite de lignes ignorée.");
+    await using var limited = await Setup(); limited.Settings.MaxRows = 1;
+    try { await Index(limited); throw new Exception("Le plafond de lignes aurait produit un index tronqué."); }
+    catch (GlpiLibraryIndexException error) when (error.Category == "index-limit") { }
     await using var duplicate = await Setup(new() { Duplicate = true }); var second = await Index(duplicate);
     Require(!second.Complete && second.Tickets.Count == 2, "Doublon d’identité déclaré complet.");
 }

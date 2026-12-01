@@ -36,8 +36,9 @@ export async function renderLibraryCollection(ctx) {
   const safe = fn => async (...args) => { try { await fn(...args); } catch (error) { reportError(error); } };
   const errors = el('div', { class: 'collection-errors', 'aria-live': 'polite' });
   const scope = createCollectionScope({
-    preview: selected => call('library.collection.preview', { scope: selected }),
+    preview: selected => call('library.collection.preview', { scope: selected, countGlobal: !selected.enabled }),
     search: args => call('library.collection.scope', args),
+    onLimitSettings: () => navigate('settings', { section: 'collecte', setting: 'maxRows' }),
     onDateSettings: () => navigate('library', { view: 'connection', focus: 'source-dates' }),
     onChange: () => { if (!disposed) paint(); },
     onError: reportError

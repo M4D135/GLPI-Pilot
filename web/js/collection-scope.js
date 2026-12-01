@@ -16,7 +16,7 @@ export function collectionCoverage(value) {
     percent: value.selected ? Math.round(value.complete * 1000 / value.selected) / 10 : null };
 }
 
-export function createCollectionScope({ preview: requestPreview, search: requestValues, onChange = () => {}, onError = () => {}, onDateSettings }) {
+export function createCollectionScope({ preview: requestPreview, search: requestValues, onChange = () => {}, onError = () => {}, onDateSettings, onLimitSettings }) {
   let data = null, draft = emptyScope(), initialized = false, dirty = false, locked = false, held = false, disposed = false;
   let preview = null, previewRequest = null, revision = 0, liveCoverage = null, liveCoverageVerifiedAt = null, fieldRows = [];
   let preflightKey = '', livePreflight = null;
@@ -57,7 +57,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     if (!editable() || previewRequest || !canPreview()) return;
     if (!validate()) return;
     const request = { revision, key: scopeKey(draft), source: sourceKey(data) }; previewRequest = request;
-    previewStatus.textContent = 'Calcul du périmètre et des contenus déjà disponibles…'; paint();
+    previewStatus.textContent = draft.enabled ? 'Calcul du périmètre et des contenus déjà disponibles…' : 'Réinitialisation de la recherche et lecture du compteur GLPI…'; paint();
     try {
       const result = await requestPreview(draft.enabled ? clone(draft) : { ...emptyScope(), enabled: false });
       if (disposed || previewRequest !== request || request.revision !== revision || request.key !== scopeKey(draft)
@@ -76,7 +76,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
         ? result.coverage?.selected === 0 ? 'Aucun ticket ne correspond à ces filtres.'
           : result.coverage?.toRead === 0 ? 'Tous les contenus connus sont complets. « Mettre à jour » vérifiera les versions dans GLPI et relira les fiches qui le nécessitent.'
             : 'Périmètre prêt. La collecte démarre uniquement avec le bouton de lancement.'
-        : 'Collecte de toute la liste GLPI préparée. Son volume reste inconnu avant la découverte.';
+        : result.message || 'Collecte de toute la liste GLPI préparée. Son volume reste inconnu avant la découverte.';
     } catch (error) {
       if (!disposed && previewRequest === request && request.revision === revision) {
         preview = null; previewStatus.textContent = 'Le périmètre n’a pas pu être confirmé. Aucun ticket n’a été collecté.'; onError(error);
@@ -91,6 +91,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     draft = { ...emptyScope(), enabled: draft.enabled }; chooseDateRole(); fieldRows = []; invalidate(); draw();
   });
   const coverageHost = el('div', { class: 'collection-scope-coverage', hidden: true });
+  const limitSettings = onLimitSettings ? button('Régler les limites de collecte', onLimitSettings, { icon: 'settings' }) : null;
   const warnings = el('ul', { class: 'collection-scope-warnings', hidden: true });
   const preflightHost = el('section', { class: 'collection-preflight', 'aria-label': 'Vérification des dates avant collecte', hidden: true });
   const dateSettingsButton = onDateSettings ? button('Régler les dates GLPI', onDateSettings, { icon: 'settings' }) : null;
@@ -100,7 +101,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     filters, toolbar(fieldChoice, addFilter), fieldsNotice, teamsHost);
   controls.append(scopeField, mainFields, toolbar(previewButton, reset));
   const element = el('section', { class: 'card collection-scope', 'aria-label': 'Périmètre de collecte' },
-    heading, source, sourceNote, unavailable, frozen, controls, previewStatus, preflightHost, coverageHost, warnings);
+    heading, source, sourceNote, unavailable, frozen, controls, previewStatus, preflightHost, coverageHost, warnings, limitSettings);
   dateRole.addEventListener('change', () => change('dateRole', dateRole.value));
   from.addEventListener('input', () => change('fromDate', from.value));
   to.addEventListener('input', () => change('toDate', to.value));
@@ -298,6 +299,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     const applicable = draft.enabled && (locked || !dirty);
     coverageHost.hidden = !applicable || !coverage;
     warnings.hidden = !preview?.warnings?.length;
+    if (limitSettings) limitSettings.hidden = locked || !Number.isInteger(preview?.globalTotal) || !preview?.warnings?.length;
     warnings.replaceChildren(...(preview?.warnings || []).map(message => el('li', { text: message })));
     if (!applicable || !coverage) { coverageHost.replaceChildren(); return; }
     const meter = el('progress', { max: Math.max(1, coverage.selected), value: coverage.complete, 'aria-label': 'Contenus complets dans le périmètre' });
@@ -337,7 +339,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
         draft = normalizeScope(preserveSaved ? next.state?.scope || next.scope : next.scope || next.state?.scope);
         if (preferGlobal && draft.enabled) { draft = emptyScope(); dirty = true; }
         initialized = true; chooseDateRole(); fieldRows = draft.fields.map(filter => filter.column);
-        if (!previewStatus.textContent) previewStatus.textContent = draft.enabled ? 'Prévisualiser pour afficher le nombre de tickets et les contenus déjà disponibles.' : 'Prévisualiser ce périmètre, puis lancer la collecte pour lire le total annoncé par GLPI.';
+        if (!previewStatus.textContent) previewStatus.textContent = draft.enabled ? 'Prévisualiser pour afficher le nombre de tickets et les contenus déjà disponibles.' : 'Prévisualiser pour lire le total tous statuts dans GLPI avant de collecter les fiches.';
         if (!preserveSaved && next.catalog?.sourceFingerprint && next.inventory?.sourceFingerprint
           && next.catalog.sourceFingerprint !== next.inventory.sourceFingerprint) dirty = true;
       } else if (changedSource) { revision++; preview = null; dirty = true; liveCoverage = null; livePreflight = null;

@@ -345,3 +345,20 @@ test('the Relais shortcut proposes full history after a targeted pass and preser
     f.dispose();
   }
 });
+
+test('the full-history preview shows the verified GLPI count and links to the limits before a truncated run can start', async () => {
+  const f = await fixture(idle({ scopeModel: { ...scopeModel(), scope: { ...scope(), enabled: false } } }));
+  f.handlers.set('library.collection.preview', args => {
+    assert.equal(args.countGlobal, true);
+    return { scope: args.scope, globalTotal: 180361, message: '816 avant réinitialisation. Après réinitialisation : 180361 tickets.',
+      warnings: ['Limite de 100000 lignes.'], previewToken: '' };
+  });
+  await preview(f);
+  assert.match(f.byClass('collection-scope-status').textContent, /816.*180361/);
+  assert.equal(f.button('Mettre à jour').disabled, true);
+  await f.button('Régler les limites de collecte').emit('click');
+  assert.equal(f.navigations.at(-1)[0], 'settings');
+  assert.equal(f.navigations.at(-1)[1].setting, 'maxRows');
+  assert.equal(countCalls(f, 'library.capture'), 0);
+  f.dispose();
+});

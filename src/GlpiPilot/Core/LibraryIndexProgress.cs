@@ -12,6 +12,7 @@ public sealed record LibraryIndexProgress(string Phase, string Category, string 
         "ticket-id" => "Préparation du critère Identifiant",
         "targeted" => "Recherche des tickets sélectionnés",
         "scope" => "Vérification du périmètre GLPI",
+        "reset" => "Réinitialisation des filtres GLPI",
         "all-status" => "Recherche de tous les statuts",
         "page-limit" => "Réglage du nombre de tickets par page",
         "page" => "Lecture de la pagination des tickets",

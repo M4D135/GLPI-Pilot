@@ -21,6 +21,7 @@ public sealed partial class PilotApplication
         public LibraryCollectionPreflight? Preflight { get; init; }
         public object? Inventory { get; init; }
         public bool Available { get; init; }
+        public int? GlobalTotal { get; init; }
         public string Message { get; init; } = "";
         public string PreviewToken { get; init; } = "";
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
@@ -101,11 +102,34 @@ public sealed partial class PilotApplication
         var scope = Read<LibraryCollectionScope>(args.GetProperty("scope")); scope.Validate();
         if (!scope.Enabled)
         {
-            var token = Guid.NewGuid().ToString("N");
-            _collectionScopePreview = new(token, Revision, context.Fingerprint, Result, TicketLibraryRules.Copy(scope), null);
-            return new CollectionScopeModel { Scope = scope, Available = true, PreviewToken = token,
-                Preflight = LibraryCollectionPreflight.Preview(null, LibrarySettings),
-                Message = "La collecte globale examine tous les tickets accessibles. Son volume sera connu après lecture de la liste GLPI ; aucun taux ciblé ne peut être calculé à cet aperçu." };
+            _collectionScopePreview = null;
+            int? globalTotal = null;
+            string? limit = null;
+            var warnings = new List<string>();
+            var globalMessage = "Le total sera vérifié au démarrage dans la session GLPI.";
+            if (Flag(args, "countGlobal"))
+            {
+                if (IsSimulationInstance || IsFileSource || IsCachedSource || IsHistorical)
+                    throw new InvalidOperationException("Le comptage demande une connexion GLPI active.");
+                var globalSettings = Settings.Copy();
+                var index = await Browser.CountGlobalLibraryTicketsAsync(globalSettings, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                globalTotal = index.ExpectedTotal ?? throw new InvalidOperationException("GLPI n’a pas confirmé le total de la recherche.");
+                var before = index.FilteredTotal is int filtered ? $"Avant réinitialisation : {filtered:N0}. " : "";
+                globalMessage = before + $"Après réinitialisation : {globalTotal:N0} tickets tous statuts, hors corbeille, dans les entités actives.";
+                limit = BrowserService.GlobalCountLimit(globalSettings, globalTotal.Value);
+                if (limit is not null) warnings.Add(limit);
+                if (index.InitialPageSize is int size && (long)size * globalSettings.MaxPages < globalTotal.Value)
+                {
+                    var pages = (globalTotal.Value + size - 1) / size;
+                    warnings.Add($"GLPI affiche {size:N0} lignes par page. Si cette taille est conservée, il faudra {pages:N0} pages. Le réglage « Pages maximales » est de {globalSettings.MaxPages:N0}.");
+                }
+                warnings.AddRange(index.Limitations);
+            }
+            var token = limit is null ? Guid.NewGuid().ToString("N") : "";
+            if (limit is null) _collectionScopePreview = new(token, Revision, context.Fingerprint, Result, TicketLibraryRules.Copy(scope), null);
+            return new CollectionScopeModel { Scope = scope, Available = true, GlobalTotal = globalTotal, PreviewToken = token, Warnings = warnings,
+                Preflight = LibraryCollectionPreflight.Preview(null, LibrarySettings), Message = globalMessage };
         }
         if (!HasCollectionInventory(out var message)) throw new InvalidOperationException(message);
         var source = RequireResult(); var revision = Revision; var settings = EffectiveSettings.Copy(); var preferences = LibrarySettings.Copy();

@@ -45,6 +45,40 @@ public sealed partial class BrowserService
             for(const e of controls){const values=e instanceof HTMLSelectElement?[...e.selectedOptions].map(o=>o.value):[e.value];for(const v of values)restore.searchParams.append(e.name,v)}
             if(restore.href.length<=8192)restoreUrl=restore.href;
           }
+          const scopeControls=[...document.querySelectorAll('select[name],input[name]')].filter(e=>/^(active_entity|entities_id|newprofile|profiles_id)$/.test(e.name));
+          const scope=JSON.stringify({context:scopeControls.map(e=>[e.name,e.value]).sort(),header:[...document.querySelectorAll('body > .page > header.navbar,body > .page > aside.navbar,#header_top,#c_ssmenu2')].map(text)});
+          if(scope.length>64000 || scopeControls.length>100)return fail('Le périmètre de session ne peut pas être borné.');
+          function readPager(){
+            // GLPI 10 marks its result container; GLPI 9.5 puts the native table in its mass-action form and writes the range in its pager.
+            let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
+            const legacy=owners.length===0;
+            if(legacy)owners=[...document.querySelectorAll('form[name="massformTicket"]')].filter(f=>visible(f)&&f.querySelector('table.tab_cadrehov'));
+            state.push(owners.length);
+            if(owners.length!==1)return fail('Le conteneur natif des résultats Ticket est absent ou ambigu.');
+            const owner=owners[0], tables=[...owner.querySelectorAll(legacy?'table.tab_cadrehov':'table.search-results')].filter(visible);
+            state.push(tables.length);
+            if(tables.length!==1)return fail('Le tableau natif des tickets est absent ou ambigu.');
+            const table=tables[0], number=name=>{const v=owner.getAttribute(name);return /^\d+$/.test(v||'')&&Number.isSafeInteger(Number(v))?Number(v):null};
+            state.push(table.rows.length,number('data-count'),number('data-start'),number('data-limit'));
+            if(table.classList.contains('deleted-results'))return fail('La liste affichée correspond à la corbeille.');
+            const legacyPagers=legacy?[...document.querySelectorAll('table.tab_cadre_pager')].filter(visible):[];
+            const legacyRange=()=>{
+              const ranges=legacyPagers.flatMap(p=>[...p.querySelectorAll('td.b')].filter(visible).map(e=>{const n=(text(e).match(/\d[\d \u00a0\u202f]*/g)||[]).map(v=>Number(v.replace(/[ \u00a0\u202f]/g,'')));return n.length===3&&n.every(Number.isSafeInteger)&&n[0]>=1&&n[0]<=n[1]&&n[1]<=n[2]?n:null}).filter(Boolean));
+              // GLPI 9.5 replaces this native select with a select2 widget and hides the original: read the native value inside the visible pagers.
+              const limits=legacyPagers.flatMap(p=>[...p.querySelectorAll('select[name="glpilist_limit"]')]).map(e=>e.value);
+              if(ranges.length===0||ranges.some(r=>JSON.stringify(r)!==JSON.stringify(ranges[0]))||limits.length===0||limits.some(v=>v!==limits[0])||!/^\d+$/.test(limits[0]))return [null,null,null];
+              const [from,to,total]=ranges[0],size=Number(limits[0]);
+              return size>=1&&to===Math.min(from-1+size,total)?[total,from-1,size]:[null,null,null];
+            };
+            const [count,start,limit]=legacy?legacyRange():[number('data-count'),number('data-start'),number('data-limit')];
+            if(count===null||start===null||limit===null||limit<1||count>10000000)return fail('La pagination native n’expose pas un total et une plage valides.');
+            if(table.closest('[aria-busy="true"]')||[...owner.querySelectorAll('.loadingindicator,[aria-busy="true"]')].some(visible))return fail('Le tableau est en cours de chargement.');
+            return {ready:true,table,owner,legacy,legacyPagers,count,start,limit};
+          }
+          if(arg.mode==='reset'){
+            if(resets.length!==1)return fail('Le lien natif de réinitialisation de la recherche des tickets est absent ou ambigu.');
+            return {ready:true,resetUrl:resets[0].href,observedTotal:readPager().count??null,restoreUrl,scope,documentReady:document.readyState!=='loading',progress:JSON.stringify(state)};
+          }
           const targets=Array.isArray(arg.targetIds)?arg.targetIds:[],targeted=targets.length>0;
           const fieldControls=allFields.filter(e=>e instanceof HTMLSelectElement && /^criteria\[\d+\]\[field\]$/.test(e.name));
           const statusField=fieldControls.find(e=>e.value==='12')||fieldControls.find(e=>[...e.options].some(o=>o.value==='12'));
@@ -78,7 +112,7 @@ public sealed partial class BrowserService
           const selectedPairs=allFields.filter(e=>!['checkbox','radio'].includes(e.type)||e.checked).map(e=>[e.name,e.value]);
           const expected=new Map();
           if(targeted){for(let i=0;i<targets.length;i++){const key='criteria['+i+']';expected.set(key+'[field]',nativeField);expected.set(key+'[searchtype]',nativeSearchType);expected.set(key+'[value]',targets[i]);if(i>0)expected.set(key+'[link]','OR');}}
-          else {expected.set(prefix+'[field]','12');expected.set(prefix+'[searchtype]','equals');expected.set(prefix+'[value]','all');}
+          else {expected.set('criteria[0][field]','12');expected.set('criteria[0][searchtype]','equals');expected.set('criteria[0][value]','all');}
           const targetCriteriaObserved=!targeted||targets.every((_,i)=>{
             const controls=suffix=>allFields.filter(e=>e.name==='criteria['+i+']'+suffix),fields=controls('[field]'),types=controls('[searchtype]'),values=controls('[value]');
             return fields.length===1&&fields[0] instanceof HTMLSelectElement&&!fields[0].matches(':disabled')&&fields[0].value===nativeField
@@ -87,9 +121,10 @@ public sealed partial class BrowserService
           });
           const flagsOk=['is_deleted','as_map','browse'].every(name=>{const controls=[...form.elements].filter(e=>e.name===name);return controls.length<=1&&controls.every(e=>e.value==='0')});
           const optionalLink=targeted?'criteria[0][link]':prefix+'[link]';
-          const exact=observed && targetCriteriaObserved && flagsOk && selectedPairs.length>=expected.size && selectedPairs.length<=expected.size+1 && [...expected].every(([k,v])=>selectedPairs.filter(p=>p[0]===k&&p[1]===v).length===1) && selectedPairs.every(([k,v])=>expected.get(k)===v || k===optionalLink&&v==='AND');
+          const savedSearchCleared=[...form.elements].filter(e=>e.name==='savedsearches_id'&&!e.disabled).every(e=>e.value===''||e.value==='0');
+          const exact=observed && savedSearchCleared && targetCriteriaObserved && flagsOk && selectedPairs.length>=expected.size && selectedPairs.length<=expected.size+1 && [...expected].every(([k,v])=>selectedPairs.filter(p=>p[0]===k&&p[1]===v).length===1) && selectedPairs.every(([k,v])=>expected.get(k)===v || k===optionalLink&&v==='AND');
           const action=new URL(form.getAttribute('action'),document.baseURI);
-          if(observed){action.searchParams.set('reset','reset');for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
+          if(observed){if(targeted)action.searchParams.set('reset','reset');for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
           const queryOk=[...new URL(location.href).searchParams].every(([k,v])=>{
             if(/^(?:meta)?criteria\[/.test(k))return selectedPairs.some(p=>p[0]===k&&p[1]===v);
             if(['is_deleted','as_map','browse'].includes(k))return v==='0';
@@ -97,37 +132,14 @@ public sealed partial class BrowserService
             if(/^(?:start|list_limit|glpilist_limit|sort(?:\[\d+\])?)$/.test(k))return /^\d+$/.test(v);
             return /^order(?:\[\d+\])?$/.test(k)&&/^(ASC|DESC)$/i.test(v);
           });
-          const scopeControls=[...document.querySelectorAll('select[name],input[name]')].filter(e=>/^(active_entity|entities_id|newprofile|profiles_id)$/.test(e.name));
-          const scope=JSON.stringify({context:scopeControls.map(e=>[e.name,e.value]).sort(),header:[...document.querySelectorAll('body > .page > header.navbar,body > .page > aside.navbar,#header_top,#c_ssmenu2')].map(text)});
-          if(scope.length>64000 || scopeControls.length>100)return fail('Le périmètre de session ne peut pas être borné.');
           const response={ready:true,reason:'',formSelector:css(form),fieldSelector:css(selected),statusFieldSelector:statusField?css(statusField):'',statusOptions,nativeField,nativeSearchType,statusSelected:selected.value===nativeField,allUrl:observed?action.href:'',allStatuses:exact&&queryOk,scope,restoreUrl,progress:JSON.stringify(state),documentReady:document.readyState!=='loading'};
-          if(arg.mode!=='read')return response;
+          if(arg.mode!=='read'&&arg.mode!=='count')return response;
           if(targeted&&!response.allStatuses)return fail('La recherche ne confirme pas les seuls identifiants sélectionnés sans autre filtre.',true,'index-scope');
           if(!response.allStatuses)return fail('La recherche ne confirme pas Statut = Tous sans autre filtre.');
-          // GLPI 10 marks its result container; GLPI 9.5 puts the native table in its mass-action form and writes the range in its pager.
-          let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
-          const legacy=owners.length===0;
-          if(legacy)owners=[...document.querySelectorAll('form[name="massformTicket"]')].filter(f=>visible(f)&&f.querySelector('table.tab_cadrehov'));
-          state.push(owners.length);
-          if(owners.length!==1)return fail('Le conteneur natif des résultats Ticket est absent ou ambigu.');
-          const owner=owners[0], tables=[...owner.querySelectorAll(legacy?'table.tab_cadrehov':'table.search-results')].filter(visible);
-          state.push(tables.length);
-          if(tables.length!==1)return fail('Le tableau natif des tickets est absent ou ambigu.');
-          const table=tables[0], number=name=>{const v=owner.getAttribute(name);return /^\d+$/.test(v||'')&&Number.isSafeInteger(Number(v))?Number(v):null};
-          state.push(table.rows.length,number('data-count'),number('data-start'),number('data-limit'));
-          if(table.classList.contains('deleted-results'))return fail('La liste affichée correspond à la corbeille.');
-          const legacyPagers=legacy?[...document.querySelectorAll('table.tab_cadre_pager')].filter(visible):[];
-          const legacyRange=()=>{
-            const ranges=legacyPagers.flatMap(p=>[...p.querySelectorAll('td.b')].filter(visible).map(e=>{const n=(text(e).match(/\d[\d \u00a0\u202f]*/g)||[]).map(v=>Number(v.replace(/[ \u00a0\u202f]/g,'')));return n.length===3&&n.every(Number.isSafeInteger)&&n[0]>=1&&n[0]<=n[1]&&n[1]<=n[2]?n:null}).filter(Boolean));
-            // GLPI 9.5 replaces this native select with a select2 widget and hides the original: read the native value inside the visible pagers.
-            const limits=legacyPagers.flatMap(p=>[...p.querySelectorAll('select[name="glpilist_limit"]')]).map(e=>e.value);
-            if(ranges.length===0||ranges.some(r=>JSON.stringify(r)!==JSON.stringify(ranges[0]))||limits.length===0||limits.some(v=>v!==limits[0])||!/^\d+$/.test(limits[0]))return [null,null,null];
-            const [from,to,total]=ranges[0],size=Number(limits[0]);
-            return size>=1&&to===Math.min(from-1+size,total)?[total,from-1,size]:[null,null,null];
-          };
-          const [count,start,limit]=legacy?legacyRange():[number('data-count'),number('data-start'),number('data-limit')];
-          if(count===null||start===null||limit===null||limit<1||count>10000000)return fail('La pagination native n’expose pas un total et une plage valides.');
-          if(table.closest('[aria-busy="true"]')||[...owner.querySelectorAll('.loadingindicator,[aria-busy="true"]')].some(visible))return fail('Le tableau est en cours de chargement.');
+          const pager=readPager();
+          if(!pager.ready)return pager;
+          const {table,owner,legacy,legacyPagers,count,start,limit}=pager;
+          if(arg.mode==='count')return {...response,count,start,limit};
           const headerRows=[...table.querySelectorAll('thead > tr')].filter(r=>r.closest('table')===table);
           if(headerRows.length!==1)return fail('Les colonnes du tableau sont ambiguës.');
           const headings=[...headerRows[0].children].filter(e=>e.matches('th,td'));
@@ -187,6 +199,8 @@ public sealed partial class BrowserService
         [JsonPropertyName("nativeField")] public string NativeField { get; set; } = "";
         [JsonPropertyName("nativeSearchType")] public string NativeSearchType { get; set; } = "";
         [JsonPropertyName("statusSelected")] public bool StatusSelected { get; set; }
+        [JsonPropertyName("observedTotal")] public int? ObservedTotal { get; set; }
+        [JsonPropertyName("resetUrl")] public string ResetUrl { get; set; } = "";
         [JsonPropertyName("allUrl")] public string AllUrl { get; set; } = "";
         [JsonPropertyName("restoreUrl")] public string RestoreUrl { get; set; } = "";
         [JsonPropertyName("allStatuses")] public bool AllStatuses { get; set; }
@@ -224,9 +238,12 @@ public sealed partial class BrowserService
         IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder = "", Action<LibraryIndexProgress>? diagnostic = null) =>
         ReadTicketLibraryIndexCoreAsync(settings, progress, ct, sourceDateOrder, diagnostic);
 
+    public Task<TicketLibraryIndex> CountGlobalLibraryTicketsAsync(AppSettings settings, CancellationToken ct) =>
+        ReadTicketLibraryIndexCoreAsync(settings, null, ct, "", null, countOnly: true);
+
     private async Task<TicketLibraryIndex> ReadTicketLibraryIndexCoreAsync(AppSettings settings,
         IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder, Action<LibraryIndexProgress>? diagnostic,
-        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null)
+        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null, bool countOnly = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (sourceDateOrder is not ("" or "dmy" or "mdy" or "ymd"))
@@ -281,7 +298,7 @@ public sealed partial class BrowserService
             {
                 try
                 {
-                    var previous = await ReadLibraryIndexDomAsync(active, source, "form", ct);
+                    var previous = await ReadLibraryIndexDomAsync(active, source, targeted ? "form" : "reset", ct);
                     restoreUrl = previous.RestoreUrl;
                     if (previous.Ready && previous.DocumentReady) scope = previous.Scope;
                 }
@@ -294,7 +311,7 @@ public sealed partial class BrowserService
             OwnTicketPage(page);
             activity = new(page, source, settings.ListTimeoutSeconds, Report);
             await NavigateLibraryListAsync(page, source.AbsoluteUri, "open-list", activity, ct);
-            var form = await WaitLibraryIndexDomAsync(page, source, "form", activity, ct, targetIds);
+            var form = await WaitLibraryIndexDomAsync(page, source, targeted ? "form" : "reset", activity, ct, targetIds);
             if (scope is not null && scope != form.Scope)
             {
                 restoreAllowed = false;
@@ -302,6 +319,18 @@ public sealed partial class BrowserService
             }
             scope = form.Scope;
             if (restoreUrl.Length == 0) restoreUrl = form.RestoreUrl;
+            if (!targeted)
+            {
+                result.FilteredTotal = form.ObservedTotal;
+                ValidateLibraryListUrl(form.ResetUrl, source, allowReset: true);
+                await NavigateLibraryListAsync(page, form.ResetUrl, "reset", activity, ct);
+                form = await WaitLibraryIndexDomAsync(page, source, "form", activity, ct);
+                if (form.Scope != scope)
+                {
+                    restoreAllowed = false;
+                    throw new GlpiLibraryIndexException("reset", "index-scope", "Le profil ou les entités ont changé pendant la réinitialisation des filtres.");
+                }
+            }
             if (targeted && form.StatusOptions.Count == 0)
             {
                 // Preserve the same native status codes as the global reader.
@@ -331,13 +360,14 @@ public sealed partial class BrowserService
             IReadOnlyList<LibraryStatusOption>? statusOptions = targeted ? form.StatusOptions : null;
             if (targeted && statusOptions!.Count == 0)
                 throw new GlpiLibraryPageException("Les codes de statut natifs n’ont pas pu être observés. Aucun contenu n’a été relu.");
+            var searchScope = form.Scope;
             if (!form.StatusSelected)
             {
                 await LibraryCollectionPacer.BeforeNavigationAsync(ct).ConfigureAwait(false);
                 var verifiedForm = await activity.AwaitAsync(ReadLibraryIndexDomAsync(page, source, "form", ct, targetIds), ct);
                 if (!verifiedForm.Ready || verifiedForm.FormSelector != form.FormSelector || verifiedForm.FieldSelector != form.FieldSelector || verifiedForm.NativeField != form.NativeField)
                     throw new GlpiLibraryPageException("Le formulaire de recherche a changé pendant la temporisation. Aucun critère n’a été modifié.");
-                if (verifiedForm.Scope != scope)
+                if (verifiedForm.Scope != form.Scope)
                 {
                     restoreAllowed = false;
                     throw new GlpiLibraryIndexException("open-list", "index-scope", "Le profil ou le périmètre d’entités a changé pendant la temporisation. Aucun critère n’a été modifié.");
@@ -346,6 +376,11 @@ public sealed partial class BrowserService
                 activity.BeginPhase(targeted ? "ticket-id" : "status");
                 await activity.AwaitAsync(page.Locator(form.FieldSelector).SelectOptionAsync(form.NativeField, new() { Force = true, Timeout = 0 }), ct);
                 form = await WaitLibraryIndexDomAsync(page, source, "status", activity, ct, targetIds);
+            }
+            if (form.Scope != searchScope)
+            {
+                restoreAllowed = false;
+                throw new GlpiLibraryIndexException("status", "index-scope", "Le profil ou les entités ont changé pendant le choix du critère.");
             }
             if (!form.Ready || form.AllUrl.Length == 0)
                 throw new GlpiLibraryPageException(targeted
@@ -356,11 +391,24 @@ public sealed partial class BrowserService
             await NavigateLibraryListAsync(page, form.AllUrl, targeted ? "targeted" : "all-status", activity, ct);
             // Confirm the native search before touching its pager. Changing the
             // page size is optional; the normal reader still validates every page.
-            var firstPage = await WaitLibraryIndexDomAsync(page, source, "read", activity, ct, targetIds, statusOptions, targetSearchType);
+            var firstPage = await WaitLibraryIndexDomAsync(page, source, targeted ? "read" : "count", activity, ct, targetIds, statusOptions, targetSearchType);
             if (firstPage.Scope != scope)
             {
                 restoreAllowed = false;
                 throw new GlpiLibraryIndexException("scope", "index-scope", "Le profil ou le périmètre d’entités a changé avant le réglage de la pagination. Aucune préférence n’a été modifiée.");
+            }
+            if (!targeted)
+            {
+                if (firstPage.Start != 0)
+                    throw new GlpiLibraryIndexException("all-status", "index-page", "La recherche réinitialisée ne démarre pas à la première page.");
+                result.InitialPageSize = firstPage.Limit;
+                result.ExpectedTotal = firstPage.Count;
+                result.AllStatuses = true;
+                var before = result.FilteredTotal is int filtered ? $"{filtered:N0} avant réinitialisation. " : "";
+                Report(new("all-status", "global-count", $"{before}GLPI annonce {firstPage.Count:N0} tickets tous statuts hors corbeille dans les entités actives."));
+                if (countOnly) return result;
+                if (GlobalCountLimit(settings, firstPage.Count) is { } problem)
+                    throw new GlpiLibraryIndexException("all-status", "index-limit", problem);
             }
             // The optional pager command has its own exact request observer.
             // Do not turn its recoverable AJAX refusal into a permanent failure
@@ -399,6 +447,11 @@ public sealed partial class BrowserService
                 var snapshot = await WaitLibraryIndexDomAsync(page, source, "read", activity, ct, targetIds, statusOptions, targetSearchType);
                 ValidateLibraryListUrl(page.Url, source, allowReset: true);
                 if (!snapshot.AllStatuses) throw new GlpiLibraryPageException("Le filtre attendu a changé pendant la lecture de la bibliothèque.");
+                if (!targeted && result.PagesRead == 0 && (long)maxPages * snapshot.Limit < snapshot.Count)
+                {
+                    var needed = (snapshot.Count + snapshot.Limit - 1) / snapshot.Limit;
+                    throw new GlpiLibraryIndexException("page", "index-limit", $"GLPI annonce {snapshot.Count:N0} tickets et affiche {snapshot.Limit:N0} lignes par page. Il faut {needed:N0} pages pour cette taille. La limite « Pages maximales » est de {maxPages:N0}.");
+                }
                 if (targeted && snapshot.Count > targetIds!.Count)
                     throw new GlpiLibraryPageException("Le total GLPI dépasse la liste d’identifiants demandée. La recherche ciblée n’a pas été confirmée.");
                 if (scope != snapshot.Scope)
@@ -503,6 +556,15 @@ public sealed partial class BrowserService
         }
         ct.ThrowIfCancellationRequested();
         return result;
+    }
+
+    internal static string? GlobalCountLimit(AppSettings settings, int total)
+    {
+        if (settings.ExpectedTotal is int expected && total != expected)
+            return $"GLPI annonce {total:N0} tickets après réinitialisation pour un total attendu configuré de {expected:N0}. Vérifiez les entités actives, les droits du compte et le réglage « Total attendu ».";
+        if (total > settings.MaxRows)
+            return $"GLPI annonce {total:N0} tickets pour une limite de {settings.MaxRows:N0} lignes. Dans les réglages de collecte, augmentez « Lignes maximales » à au moins {total:N0}.";
+        return null;
     }
 
     private static Uri ValidateLibraryListUrl(string value, Uri source, bool allowReset)

@@ -8,6 +8,8 @@ public sealed class TicketLibraryIndex
     public string ScopeFingerprint { get; set; } = "";
     public DateTimeOffset ObservedAt { get; set; } = DateTimeOffset.UtcNow;
     public List<TicketLibrarySeed> Tickets { get; set; } = new();
+    public int? InitialPageSize { get; set; }
+    public int? FilteredTotal { get; set; }
     public int? ExpectedTotal { get; set; }
     public int PagesRead { get; set; }
     public bool IsTargeted { get; set; }
