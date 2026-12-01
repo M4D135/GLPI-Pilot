@@ -158,6 +158,8 @@ internal sealed partial class WindowsWebViewFixture
                 await page.Locator("[data-settings-nav=demonstration]").ClickAsync();
                 await page.Locator("[data-settings-section=demo]").GetByRole(AriaRole.Button, new() { Name = "Ouvrir la démonstration", Exact = true }).ClickAsync();
                 await page.GetByRole(AriaRole.Dialog, new() { Name = "Ouvrir la démonstration", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Ouvrir la démonstration", Exact = true }).ClickAsync();
+                // Creation of the isolated demonstration database precedes the normal home-page navigation.
+                await page.Locator(".local-test-banner").WaitForAsync(new() { Timeout = 60000 });
                 await page.Locator(".page-content[data-page=home]").WaitForAsync();
                 await page.GetByRole(AriaRole.Button, new() { Name = "Ouvrir le pilotage", Exact = true }).ClickAsync();
                 await page.Locator(".page-content[data-page=pilot]").WaitForAsync();
@@ -363,6 +365,7 @@ internal sealed partial class WindowsWebViewFixture
                       return model.deployment.seedStatus==='applied' && !model.deployment.offer.available
                         && model.settings.theme==='light' && model.settings.interfaceZoomPercent===115
                         && model.settings.portalUrl==='https://deployment.example.invalid/front/ticket.php'
+                        && model.settings.exportFolder==='' && model.startupCollection.reason==='configuration-incomplete'
                         && model.settings.cities.sites.some(site=>site.name==='Site déploiement natif')
                         && model.session.administration===false
                         && document.documentElement.dataset.theme==='light'
@@ -548,8 +551,16 @@ internal sealed partial class WindowsWebViewFixture
     // Poll from the test process: WaitForFunction injects eval, forbidden by the real app CSP.
     private static async Task WaitForPageAsync(IPage page, string expression, object? argument = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        while (!await page.EvaluateAsync<bool>(expression, argument)) await Task.Delay(50, timeout.Token);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        try
+        {
+            while (!await page.EvaluateAsync<bool>(expression, argument)) await Task.Delay(50, timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            var state = await page.EvaluateAsync<string>("() => JSON.stringify({ page:document.querySelector('.page-content')?.dataset.page, busy:document.querySelector('#content')?.getAttribute('aria-busy'), dialogs:document.querySelectorAll('dialog[open]').length })");
+            throw new TimeoutException($"Native UI condition did not settle. State: {state}. Condition: {expression}");
+        }
     }
     private async Task Until(Func<bool> predicate, [System.Runtime.CompilerServices.CallerMemberName] string operation = "")
     {

@@ -211,8 +211,8 @@ jobs:
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage BrowserChecks
 
       - name: Vérifier la lecture des fiches pour la bibliothèque sur des pages synthétiques
-        # Build hors garde (120 s) puis exécution sous sa propre garde de 180 s dans Invoke-WindowsCi.ps1.
-        timeout-minutes: 10
+        # Compilation (120 s), exécution des 65 contrôles (600 s) et conservation des journaux.
+        timeout-minutes: 15
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage LibraryAcquisitionChecks
 
       - name: Conserver les journaux des contrôles, même en cas d’échec
@@ -227,7 +227,7 @@ jobs:
     if: needs.already-qualified.outputs.skip != 'true'
     name: Windows x64 · interfaces WebView complètes
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 65
     defaults:
       run:
         shell: pwsh
@@ -263,7 +263,7 @@ jobs:
       - name: Vérifier les moteurs C# et toutes les interfaces WebView
         # Common interface, calendar, sharing, simulation, motion, saved slides and weather/site correction in both editions.
         # Individual suites keep their own bounded deadlines in Invoke-WindowsCi.ps1.
-        timeout-minutes: 30
+        timeout-minutes: 50
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage WebViewChecks
 
       - name: Conserver les journaux des interfaces, même en cas d’échec

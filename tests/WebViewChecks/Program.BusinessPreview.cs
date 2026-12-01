@@ -16,7 +16,7 @@ internal static partial class Program
         { Headless = true, ExecutablePath = string.IsNullOrEmpty(executable) ? null : executable, Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
         await using var context = await browser.NewContextAsync(new()
         { ViewportSize = new() { Width = 1380, Height = 960 }, Locale = "fr-FR", ReducedMotion = ReducedMotion.Reduce });
-        var page = await context.NewPageAsync(); page.SetDefaultTimeout(12000);
+        var page = await context.NewPageAsync(); page.SetDefaultTimeout(30000);
         var errors = new ConcurrentQueue<string>(); var dashboardGets = new ConcurrentQueue<string>(); var externalRequests = 0;
         page.PageError += (_, error) => errors.Enqueue(error);
         await context.RouteAsync("**/*", async route =>

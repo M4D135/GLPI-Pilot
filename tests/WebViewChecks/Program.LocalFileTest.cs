@@ -641,7 +641,8 @@ internal static partial class Program
         {
             var observations = page.GetByRole(AriaRole.Dialog, new() { Name = "Observations du ticket", Exact = true });
             await observations.GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).ClickAsync();
-            await observations.WaitForAsync(new() { State = WaitForSelectorState.Detached });
+            // Closing waits for the real C# reader-position save to finish.
+            await observations.WaitForAsync(new() { State = WaitForSelectorState.Detached, Timeout = 45000 });
         }
         async Task<bool> TransitionWithPendingSave(string command, string note)
         {

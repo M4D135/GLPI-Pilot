@@ -12,7 +12,9 @@ public static class DeploymentConfigurationChecks
         try
         {
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", root);
-            var settings = new AppSettings { Theme = "light", InterfaceZoomPercent = 115, PortalUrl = "https://deployment.example.invalid/front/ticket.php" };
+            // A fresh workstation keeps its own CollectOnStartup default. Leave the export folder for
+            // the operator so that this offline deployment test never launches a browser toward the fictitious portal.
+            var settings = new AppSettings { Theme = "light", InterfaceZoomPercent = 115, PortalUrl = "https://deployment.example.invalid/front/ticket.php", ExportFolder = "" };
             settings.Interface.OnboardingCompleted = true; settings.Automation.ScheduledExtraction = false; settings.Automation.RunCampaign = false;
             settings.History.RestoreLastOnStartup = false; settings.Cities.Sites = [new() { Name = "Site déploiement natif" }]; settings.Normalize();
             new UpdatePolicy { RequireSignature = true, TrustedPublisherSha256 = new('1', 64) }.Save(Path.Combine(root, "update-policy.json"));
