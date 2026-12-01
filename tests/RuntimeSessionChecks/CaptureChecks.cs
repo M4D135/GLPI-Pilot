@@ -73,7 +73,8 @@ internal static class LibraryCaptureRuntimeChecks
         Require(glpi.DetailRequests.Skip(before).SequenceEqual(["43"]));
         var entries = await f.Call("library.capture.entries", new { runId = retry.GetProperty("runId").GetString(), retryOnly = true });
         Require(entries.GetProperty("total").GetInt32() == 1 && entries.GetProperty("items")[0].GetProperty("ticketId").GetString() == "42"
-            && entries.GetProperty("items")[0].GetProperty("category").GetString() == "no-longer-visible");
+            && entries.GetProperty("items")[0].GetProperty("category").GetString() == "no-longer-visible",
+            "The inaccessible synthetic ticket should be the only retry entry. Received " + entries.GetRawText());
         Require(glpi.Context.Pages.All(p => ReferenceEquals(p, glpi.Page) || ReferenceEquals(p, glpi.Service.TicketPage))
             && glpi.Page.Url == SessionFixture.SourceA && ReferenceEquals(glpi.Service.ActivePage, initialActivePage));
     }

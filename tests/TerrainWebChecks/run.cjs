@@ -213,6 +213,7 @@ function timeout(promise, milliseconds, label) { let timer; return Promise.race(
     await panel.waitFor({ state: 'hidden' });
     await page.locator('.maps-selection-panel[data-total="3"]').waitFor();
     await page.getByRole('button', { name: 'Voir les 3 tickets', exact: true }).click();
+    await page.waitForFunction(() => window.lastNavigation?.id === 'records');
     ok(await page.evaluate(async () => { const context=(await import('/web/js/ticket-search-context.js')).ticketSearchContext(window.currentTerrainState); return window.lastNavigation.id==='records' && window.lastNavigation.params.returnToSearch && context.query.indices.length===3 && context.query.revision===window.lastNavigation.params.revision; }), 'the map transfers all three exact source rows and the revision to the existing search');
     await page.evaluate(() => window.renderTerrain('terrain-map', { technicianKeys: ['ALICE'] }));
     await page.locator('.maps-selection-panel[data-total="2"]').waitFor();

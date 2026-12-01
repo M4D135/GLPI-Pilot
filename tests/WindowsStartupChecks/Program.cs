@@ -60,7 +60,7 @@ internal sealed partial class WindowsWebViewFixture
             var initial = JsonSerializer.Serialize(new { PortalUrl = "https://glpi.example.invalid/front/ticket.php", Theme = "dark", InterfaceZoomPercent = 100,
                 ExportFolder = exportFolder, Interface = new { OnboardingCompleted = true },
                 Cities = new { Enabled = true, Sites = new[] { new { Id = retainedSiteId, Name = "Site fictif Nord", Aliases = new[] { "Repère local Nord" }, Address = "Adresse fictive conservée" } } },
-                Automation = new { ScheduledExtraction = false, ResumeAfterReconnect = false }, History = new { RestoreLastOnStartup = false } });
+                Automation = new { CollectOnStartup = false, ScheduledExtraction = false, ResumeAfterReconnect = false }, History = new { RestoreLastOnStartup = false } });
             var settingsPath = Path.Combine(_state, "settings.json"); File.WriteAllText(settingsPath, initial, new UTF8Encoding(false));
             var initialHash = Digest(settingsPath); var archiveHash = Digest(_pack);
             var deploymentPath = Path.Combine(folder, "wad", "GLPI-Pilot.deployment.json");
