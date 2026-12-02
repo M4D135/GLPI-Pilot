@@ -1,0 +1,116 @@
+name: Relais v5 sur Windows x64
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  relais:
+    name: Relais · moteur Windows et portail de test
+    runs-on: windows-2025
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      RELAIS_OUTPUT: tests/RelaisLiveChecks/bin/Release/net10.0/wad/relais
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+
+      - name: Compiler GLPI Pilot et les contrôles Relais
+        run: |
+          "PLAYWRIGHT_BROWSERS_PATH=$(Join-Path $env:RUNNER_TEMP 'relais-v5-browsers')" >> $env:GITHUB_ENV
+          dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release
+          if ($LASTEXITCODE) { throw 'Échec de compilation de GLPI Pilot.' }
+          foreach ($project in 'RelaisLiveChecks','RelaisDecisionChecks','RuntimeSessionChecks','TicketResolutionChecks') {
+            dotnet build "tests/$project/$project.csproj" -c Release -p:PlaywrightPlatform=win
+            if ($LASTEXITCODE) { throw "Échec de compilation de $project." }
+          }
+
+      - name: Installer Chromium et vérifier le pack moteur de production
+        run: |
+          & ./tests/RelaisLiveChecks/bin/Release/net10.0/playwright.ps1 install chromium --no-shell
+          if ($LASTEXITCODE) { throw 'Installation de Chromium incomplète.' }
+          $driver = Join-Path $PWD 'tests/RelaisLiveChecks/bin/Release/net10.0/.playwright'
+          $module = Join-Path $driver 'package'
+          $node = Join-Path $driver 'node/win32_x64/node.exe'
+          $browser = & $node -e 'process.stdout.write(require(process.argv[1]).chromium.executablePath())' $module
+          if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Chromium de Playwright introuvable.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          "GLPI_TEST_PLAYWRIGHT_MODULE=$module" >> $env:GITHUB_ENV
+          $cache = Join-Path $env:RUNNER_TEMP 'relais-v5-inputs'
+          python build-tools/relais_pack.py runtime --download --cache "$cache" --output "$env:RELAIS_OUTPUT"
+          if ($LASTEXITCODE) { throw 'Le runtime llama.cpp ou OpenVINO diffère du manifeste de production.' }
+
+      - name: Tester les actions, le catalogue et les écrans sans modèle
+        run: |
+          dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-actions-only
+          if ($LASTEXITCODE) { throw 'Échec des confirmations et du pilotage.' }
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks
+          if ($LASTEXITCODE) { throw 'Échec du catalogue, des citations ou des imports de poids.' }
+          dotnet run --no-build -c Release --project tests/RelaisLiveChecks
+          if ($LASTEXITCODE) { throw 'Le portail de test sans modèle a échoué.' }
+          $driver = Join-Path $PWD 'tests/RelaisLiveChecks/bin/Release/net10.0/.playwright'
+          & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs
+          if ($LASTEXITCODE) { throw 'Échec de l’interface Relais dans Chromium.' }
+
+      - name: Comparer le classifieur CPU au graphe OpenVINO et tester le repli NPU
+        run: |
+          # The production runtime carries the NPU plugin. Compare CPU logits using
+          # the matching CPU plugin from the same SHA-verified wheel in isolation.
+          $cache = Join-Path $env:RUNNER_TEMP 'relais-v5-inputs'
+          $native = Join-Path $cache 'openvino-test'
+          python -m zipfile -e (Join-Path $cache 'openvino-windows.whl') "$native"
+          if ($LASTEXITCODE) { throw 'Échec de préparation du plugin CPU OpenVINO.' }
+          dotnet run --no-build -c Release --project tests/RelaisDecisionChecks -- "$env:RELAIS_OUTPUT" --native (Join-Path $native 'openvino/libs/openvino_c.dll')
+          if ($LASTEXITCODE) { throw 'Échec du backend de décision ou de la parité CPU.' }
+
+      - name: Télécharger les poids 2B vérifiés dans le profil temporaire
+        run: |
+          $env:TMP = $env:RUNNER_TEMP
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" qwen3.5-2b
+          if ($LASTEXITCODE) { throw 'Le téléchargement et le contrôle SHA-256 du GGUF 2B ont échoué.' }
+          $weights = Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models/qwen3.5-2b-q4_k_m.gguf'
+          $models = New-Item -ItemType Directory -Path (Join-Path $env:RELAIS_OUTPUT 'models') -Force
+          New-Item -ItemType HardLink -Path (Join-Path $models.FullName 'qwen3.5-2b-q4_k_m.gguf') -Target $weights | Out-Null
+
+      - name: Vérifier le pipe Windows et les citations avec le modèle réel
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" qwen3.5-2b fast
+          if ($LASTEXITCODE) { throw 'Le moteur Windows doit rendre un plan JSON et une citation acceptés.' }
+
+      - name: Piloter le portail synthétique avec Chromium et Qwen
+        run: |
+          dotnet run --no-build -c Release --project tests/RelaisLiveChecks -- --with-model
+          if ($LASTEXITCODE) { throw 'Le parcours GLPI synthétique avec le modèle physique a échoué.' }
+          "Relais v5 validé sur Windows x64 pour $($env:GITHUB_SHA). Chromium, transport local llama.cpp b12921, Qwen3.5-2B Q4_K_M et repli CPU vérifiés sur fixtures." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Retirer les poids et fichiers de qualification
+        if: always()
+        run: |
+          $paths = @(
+            (Join-Path $env:RELAIS_OUTPUT 'models/qwen3.5-2b-q4_k_m.gguf'),
+            (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'),
+            (Join-Path $env:RUNNER_TEMP 'relais-v5-browsers'),
+            (Join-Path $env:RUNNER_TEMP 'relais-v5-inputs')
+          )
+          foreach ($path in $paths) {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+          }

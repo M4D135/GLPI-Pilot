@@ -12,7 +12,7 @@ const ok = (condition, label) => { assert.ok(condition, label); console.log(`PAS
 const html = fs.readFileSync(path.join(project, 'web/index.html'), 'utf8')
   .replaceAll('href="css/', 'href="/web/css/').replaceAll('href="vendor/', 'href="/web/vendor/')
   .replace('src="vendor/', 'src="/web/vendor/').replace('<script type="module" src="js/app.js"></script>', '')
-  .replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI Pilot…</div>', '<main class="workspace" id="root"></main>');
+  .replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI-AIPilot…</div>', '<main class="workspace" id="root"></main>');
 (async () => {
   try {
     const origin = 'https://glpi-ergonomics.test';

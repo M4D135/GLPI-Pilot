@@ -383,6 +383,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             { try { await simulation.DisposeAsync().ConfigureAwait(false); } finally { _simulation = null; } }
             using var storageScope = _simulationRoot is null ? null : AppPaths.EnterSimulation(_simulationRoot);
             try { ClearLibraryBootstrapPreview(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            _relaisDecision?.Dispose();
             await Browser.DisposeAsync().ConfigureAwait(false);
         }
         finally

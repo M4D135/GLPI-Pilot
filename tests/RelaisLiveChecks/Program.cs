@@ -1,0 +1,154 @@
+using GlpiPilot.Core;
+using Microsoft.Playwright;
+using System.Net;
+
+using var playwright = await Playwright.CreateAsync();
+await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"),
+    Headless = true, Args = ["--no-sandbox"] });
+if (args.Contains("--only-select2"))
+{
+    await Select2ClaimsChecks.Run(browser, Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") ?? throw new Exception("Set GLPI_TEST_SELECT2_DIR"));
+    return;
+}
+await using var context = await browser.NewContextAsync();
+const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
+var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
+var service = new BrowserService(); var scenarios = 0; var calls = new List<string>();
+var mode = ""; string lastScope = "Nord"; bool legacy = false;
+static string H(string s) => WebUtility.HtmlEncode(s);
+static string Select(string name, string selected, params (string Key,string Label)[] options) =>
+    "<select name='" + H(name) + "'>" + string.Concat(options.Select(o => "<option value='" + H(o.Key) + "' " + (o.Key == selected ? "selected" : "") + ">" + H(o.Label) + "</option>")) + "</select>";
+const string criteria = "criteria[";
+await context.RouteAsync("**/*", async r =>
+{
+    var uri = new Uri(r.Request.Url);
+    if (r.Request.Method != "GET" || uri.Host != "glpi-live.invalid") { await r.AbortAsync(); throw new Exception("Unexpected external request"); }
+    var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(p => p.Key, p => p.Value);
+    calls.Add(uri.PathAndQuery);
+    string Q(int i,string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
+    bool filtered = Q(0,"value") != "" && Q(0,"value") != "notold";
+    var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope) + "</div>";
+    if(uri.AbsolutePath.EndsWith("ticket.form.php"))
+    {
+        if (mode == "denied") { await r.FulfillAsync(new() { Status = 403, Body = "Accès refusé" }); return; }
+        var detailId = query["id"];
+        await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body = $$"""
+            <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
+            <div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id={{detailId}}'>
+            <input type=hidden name=id value='{{detailId}}'><label for=name>Titre</label><input id=name name=name value='Imprimante {{detailId}}'>
+            <label for=content>Description</label><textarea id=content name=content>Diagnostic visible et vérifié</textarea>
+            <label for=pass>Mot de passe</label><input id=pass name=password type=password value='' hidden></form></div>
+            """ }); return;
+    }
+    if (!uri.AbsolutePath.EndsWith("ticket.php")) { await r.AbortAsync(); return; }
+    var fields = new (string,string)[]{("1","Titre"),("2","ID"),("12","Statut"),("3","Priorité"),("15","Date d'ouverture"),("5","Technicien"),("8","Groupe de techniciens"),("7","Catégorie"),("80","Entité")};
+    var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
+    var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
+    var controls = "";
+    string idFilter = "";
+    for(int i=0;i<count;i++)
+    {
+        var prefix=criteria+i+"]"; var field=Q(i,"field"); var val=Q(i,"value");
+        if(field=="") {field="12";val="notold";}
+        var op=Q(i,"searchtype"); if(op=="")op="equals";
+        controls+=Select(prefix+"[field]",field,fields);
+        if(i>0)controls+=Select(prefix+"[link]",Q(i,"link"),("AND","Et"),("AND NOT","Et pas"));
+        controls+=Select(prefix+"[searchtype]",op,field switch { "1"=>[("contains","contient")], "2"=>[("contains","est")],
+            "15"=>[("lessthan","avant")], _=>[("equals","est")] });
+        controls+=field switch {
+            "12"=>Select(prefix+"[value]",val,statuses), "3"=>Select(prefix+"[value]",val,("1","Très basse"),("4","Haute")),
+            "5" or "8" or "7" or "80"=>Select(prefix+"[value]",val,("0","-----"),("17","Atelier")),
+            _=>"<input name='"+prefix+"[value]' value='"+H(mode=="ignored"&&filtered?"":val)+"'>" };
+        if(field=="2")idFilter=val;
+    }
+    var total=idFilter!=""?(idFilter=="404"?0:1):180000; int size=mode=="large"?2000:mode=="size25"?25:30;
+    int start=int.Parse(query.GetValueOrDefault("start")??"0");
+    if(mode=="wrong-offset"&&start>0)start=0;
+    var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();
+    var h1=legacy?"<a href='ticket.php?sort=1'>Titre</a>":"Titre";var h2=legacy?"<a href='ticket.php?sort=12'>Statut</a>":"Statut";
+    var rows=string.Concat(ids.Select(id=>"<tr><td><a href='ticket.form.php?id="+id+"'>Imprimante "+id+"</a></td><td>Clos</td></tr>"));
+    if(mode=="date-ajax"&&filtered&&query.Values.Contains("15"))
+        controls+="<script>window.jQuery={active:1};let date=document.querySelector('input[value^=\\\"2025-01-01\\\"]');if(date){let label=date.name;date.removeAttribute('name');setTimeout(()=>{date.name=label;window.jQuery.active=0;},180);}</script>";
+    var pager=legacy?"<table class=tab_cadre_pager><tr><td class=b>Affichage de "+(start+1)+" à "+(start+ids.Length)+" sur "+total+"</td><td><select name=glpilist_limit><option value="+size+">"+size+"</option></select></td></tr></table>":"";
+    var owner=legacy?"":"<form data-search-itemtype=Ticket data-start="+start+" data-limit="+size+" data-count="+total+">";
+    await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body="<!doctype html><meta charset=utf-8>"+header+
+        "<form name=searchformticket method=get action='ticket.php'>"+controls+"<input name=is_deleted type=hidden value=0><a class=search-reset href='ticket.php?reset=reset'>Recommencer</a></form>"+
+        pager+owner+"<table class="+(legacy?"tab_cadrehov":"search-results")+"><thead><tr><th data-searchopt-id=1>"+h1+"</th><th data-searchopt-id=12>"+h2+"</th></tr></thead><tbody>"+rows+"</tbody></table>"+(legacy?"":"</form>") });
+});
+var page = await context.NewPageAsync(); await page.GotoAsync(source); service.AttachForTesting(context,source);
+void Require(bool condition,string name) { if(!condition)throw new Exception(name); Console.WriteLine("PASS "+name);scenarios++; }
+async Task Reject(Func<Task> call,string name) {
+    try {await call();}catch(Exception e) when (e is InvalidOperationException or InvalidDataException)
+        {Console.WriteLine("PASS "+name);scenarios++;return;} throw new Exception("Unexpected acceptance: "+name);
+}
+Task<RelaisLivePage> Search(RelaisLiveQuery q,string? cursor=null)=>service.SearchRelaisLiveAsync(settings,q,cursor,CancellationToken.None);
+var request=new RelaisLiveQuery(Text:"Imprimante",StatusGroup:"closed",Priority:4,Technician:"Atelier",Group:"Atelier",Entity:"Atelier",Category:"Atelier",DateFrom:"2025-01-01",DateTo:"2025-12-31");
+var first=await Search(request);
+Require(first.Total==180000&&first.Rows.Count==25&&first.Rows[0].Url.EndsWith("id=1")&&first.NextCursor!=""&&calls.Count<14,"Server count and bounded page for 180000 authorized tickets");
+Require(calls.Any(p=>Uri.UnescapeDataString(p).Contains("[link]=AND NOT")&&Uri.UnescapeDataString(p).Contains("2026-01-01")),"Inclusive creation dates using verified native operators");
+Require(calls.Last().Contains("notold"),"Previously displayed criteria restored");
+var second=await Search(request,first.NextCursor);
+Require(second.Start==25&&second.Rows.Count==25&&second.Rows[0].Id=="26"&&second.Rows[^1].Id=="50"&&second.NextCursor!="","At most one following slice per action, unique references");
+await Reject(()=>Search(request,first.NextCursor),"Consumed cursor rejected");
+await Reject(()=>Search(new(Technician:"Introuvable")),"Unknown dropdown label rejected");
+mode="ignored";await Reject(()=>Search(new(Text:"Imprimante")),"Ignored filter rejected");mode="";
+mode="wrong-id";await Reject(()=>Search(new(TicketId:"42")),"Rows contradicting the native ID rejected");mode="";
+mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change during a search rejected");mode="";
+mode="large";await Reject(()=>Search(new(Text:"Imprimante")),"Unexpected native page above ceiling refused");mode="";
+await Reject(()=>Search(new(StatusCode:1,StatusGroup:"active")),"Conflicting status rejected");
+mode="size25"; var pagedQuery=new RelaisLiveQuery(Text:"Imprimante"); var slice=await Search(pagedQuery);
+for(int pageNumber=1; pageNumber<=BrowserService.RelaisMaximumPages; pageNumber++)
+{
+    int offset=(pageNumber-1)*25;
+    if(slice.Start!=offset||slice.Rows.Count!=25||slice.Rows[0].Id!=(offset+1).ToString()||slice.Rows[^1].Id!=(offset+25).ToString())
+        throw new Exception("Wrong native 25-row pagination slice");
+    if (pageNumber<BrowserService.RelaisMaximumPages) slice=await Search(pagedQuery,slice.NextCursor);
+}
+Require(slice.NextCursor==""&&slice.Total==180000,"10 user-requested pages of 25, no skipped row or automatic full inventory"); mode="";
+mode="date-ajax"; var dated=await Search(new(Text:"Imprimante",DateFrom:"2025-01-01"));
+Require(dated.Total==180000,"Delayed native date control verified after AJAX"); mode="";
+legacy=true;
+var old=await Search(new(Text:"Imprimante",StatusCode:6));
+Require(old.Total==180000&&old.Rows.Count==25,"GLPI 9.5 read-only legacy pager and table");
+legacy=false;
+var no=await Search(new(TicketId:"404"));
+Require(no.Total==0&&no.Rows.Count==0&&no.NextCursor=="","Native empty range for missing ID");
+var ticket=await Search(new(TicketId:"42"));
+var detail=await service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default);
+Require(detail.Url==source.Replace("ticket.php","ticket.form.php?id=42")&&detail.Evidence.Any(e=>e.Text.Contains("Diagnostic visible")),"Detail evidence and native citation");
+mode="denied";await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default),"403 on ticket detail");mode="";
+mode="detail-scope";await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42",ticket.Scope,default),"Detail is in the same live entity");mode="";
+await Reject(()=>service.ReadRelaisLiveTicketAsync(settings,"42","unrelated-scope",default),"Foreign scope rejected before detail");
+Require(context.Pages.Count==1&&page.Url==source,"Original search tab preserved and all temporary tabs closed");
+await service.VerifyRelaisScopeAsync(settings,ticket.Scope,default);
+Require(!calls[^1].Contains('?'),"Fresh scope verification uses a plain list GET");
+lastScope="Sud";
+await Reject(()=>service.VerifyRelaisScopeAsync(settings,ticket.Scope,default),"Server-side change while original tab is stale");
+await Reject(()=>service.ShowRelaisQueryAsync(settings,request,ticket.Scope,default),"Aggregate citation cannot cross scope");
+lastScope="Nord"; await service.ShowRelaisQueryAsync(settings,request,first.Scope,default);
+Require(context.Pages.Count==2&&context.Pages.Any(p=>p.Url==first.SourceUrl),"Explicitly opened citation keeps original structured query in the browser");
+await AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model"));
+await using (var captured = await browser.NewContextAsync())
+{
+    const string native95 = "http://glpi95.test/front/ticket.php";
+    await captured.RouteAsync("**/*", async r => {
+        var address = new Uri(r.Request.Url);
+        if (address.Host != "glpi95.test" || address.AbsolutePath != "/front/ticket.php" || r.Request.ResourceType != "document")
+        { await r.AbortAsync(); return; }
+        var pairs = TicketReferenceResolver.ParseQuery(address).ToDictionary(p => p.Key, p => p.Value);
+        string name = pairs.GetValueOrDefault("criteria[0][value]") == "all" ? "list-all-start" + pairs.GetValueOrDefault("start", "0") : "list-default";
+        if (name is not ("list-default" or "list-all-start0" or "list-all-start10" or "list-all-start20")) throw new Exception("Unexpected fixture " + name);
+        var html = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "fixtures", "glpi95", name + ".html"));
+        await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = html });
+    });
+    var nativePage=await captured.NewPageAsync(); await nativePage.GotoAsync(native95);
+    var client=new BrowserService(); client.AttachForTesting(captured,native95);
+    var opts=new AppSettings {PortalUrl=native95,ListTimeoutSeconds=5,DetailTimeoutSeconds=5};
+    var one=await client.SearchRelaisLiveAsync(opts,new(),null,default);
+    var two=await client.SearchRelaisLiveAsync(opts,new(),one.NextCursor,default);
+    var three=await client.SearchRelaisLiveAsync(opts,new(),two.NextCursor,default);
+    Require(one.Total==30&&one.Rows.Count==10&&two.Start==10&&two.Rows.Count==10&&three.Start==20&&three.Rows.Count==10&&three.NextCursor==""&&one.Rows.Select(x=>x.Id).Intersect(two.Rows.Select(x=>x.Id)).Count()==0,
+        "Archived native GLPI 9.5 HTML: Tous, counts, authenticated controls and distinct pages");
+}
+if (Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") is { Length: >0 } widgetAssets) await Select2ClaimsChecks.Run(browser,widgetAssets);
+Console.WriteLine(scenarios+" live browser checks passed.");

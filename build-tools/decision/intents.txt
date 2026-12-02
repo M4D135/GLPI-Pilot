@@ -1,0 +1,119 @@
+[search]
+cherche les tickets imprimante
+quels tickets sont ouverts
+liste les incidents en attente
+affiche les tickets du groupe réseau
+retrouve les tickets VPN de lundi
+combien de demandes sont closes
+montre les tickets récents
+filtre les incidents de la semaine
+rechercher des tickets par entité
+les tickets urgents du technicien
+lister toutes les demandes de support
+tickets créés hier
+y a-t-il des signalements de panne
+quelles demandes concernent la messagerie
+affiche les incidents résolus au mois de mars
+donne les tickets ouverts pour cette catégorie
+[read]
+lis le ticket 123
+ouvre la fiche du ticket 42
+détaille le ticket numéro 18
+résume ce ticket
+affiche le contenu de cette fiche
+quel est le statut du ticket 100
+montre les suivis du ticket 65
+qui est affecté à cette fiche
+donne le détail du dossier 523
+que contient la description du ticket
+lis la chronologie de ce ticket
+ouvre le premier ticket trouvé
+quelles tâches figurent dans ce dossier
+donne moi le résumé du ticket 934
+consulter la fiche 27
+quel suivi a été ajouté au ticket 44
+[next]
+suite
+la suite
+continue
+page suivante
+affiche la page suivante
+les résultats suivants
+montre les suivants
+encore des résultats
+poursuis la recherche
+et après
+continue la liste
+affiche le lot suivant
+voir davantage de résultats
+la prochaine page
+passe à la page d'après
+afficher les autres réponses
+[solutions]
+comment résoudre les coupures vpn
+quelle solution a été appliquée
+cherche des solutions similaires
+trouve les précédents de cette panne
+comment les autres ont-ils réparé cela
+quelles résolutions ont fonctionné
+quelle procédure corrige ce problème
+j'ai besoin d'une solution documentée
+qu'ont fait les collègues pour cet incident
+recherche un cas résolu dans l'historique
+y a-t-il un correctif connu
+retrouve une méthode de dépannage
+comment rétablir l'impression dans les cas précédents
+aide-moi à résoudre cette anomalie
+quelles interventions ont résolu les coupures
+quel contournement a marché dans les tickets passés
+[modules]
+quels modules sont accessibles
+liste les rubriques glpi
+affiche le menu
+quels modules contient le portail
+montre les sections disponibles
+où puis-je naviguer dans glpi
+inventorie les modules
+quelles rubriques sont autorisées pour mon profil
+ouvre le menu principal
+quels types d'objets puis-je consulter
+liste les familles disponibles
+montre les domaines accessibles
+affiche les entrées du menu
+donne la liste des modules visibles
+parcourir les modules glpi
+que propose le menu
+[objects]
+liste les ordinateurs
+affiche les imprimantes du parc
+quels contrats expirent
+je cherche un équipement réseau
+inventaire du matériel
+montre les logiciels installés
+recherche un ordinateur dans le parc
+liste les applications du catalogue
+quelles licences sont enregistrées
+quels consommables reste-t-il
+afficher les écrans connus
+parcours les actifs matériels
+trouve les équipements téléphoniques
+liste les périphériques
+cherche un document du parc
+consulter les contrats du fournisseur
+[clarify]
+bonjour
+merci
+je ne sais pas
+et ça
+peux-tu préciser
+pourquoi
+il y a un souci
+je ne comprends pas
+je veux autre chose
+fais le nécessaire
+super
+j'ai une question
+ce truc
+peux tu m'aider
+on verra demain
+je ne suis pas sûr

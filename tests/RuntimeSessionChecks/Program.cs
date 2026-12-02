@@ -286,6 +286,7 @@ Add("Busy events finish one operation before announcing the next", async f =>
     Check(events.Length == 4 && !events[1].GetProperty("busy").GetBoolean() && events[1].GetProperty("operation").GetString() == "test.first" && events[2].GetProperty("busy").GetBoolean());
 });
 
+tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(OfflineImportChecks.Create());
 tests.AddRange(FileSourceChecks.Create());
 tests.AddRange(SourceCacheChecks.Create());
@@ -326,6 +327,7 @@ if (args.Contains("--objects-only", StringComparer.Ordinal))
     if (string.IsNullOrWhiteSpace(chromium)) throw new InvalidOperationException("Set GLPI_TEST_CHROMIUM to exercise the object archive in a local browser.");
     tests = tests.Where(test => test.Name.StartsWith("Object archive:", StringComparison.Ordinal)).ToList();
 }
+if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais actions:", StringComparison.Ordinal)).ToList();
 int failures = 0;
 foreach (var test in tests)
 {

@@ -7,10 +7,11 @@ public sealed partial class PilotApplication
 {
     private void RegisterLibraryResolutionOperations()
     {
+        RegisterRelaisAgentOperations();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
-            return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisLocalModel.ModelName };
+            return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisModel().Name };
         });
         Register("library.relais.ask", async (args, ct) =>
         {

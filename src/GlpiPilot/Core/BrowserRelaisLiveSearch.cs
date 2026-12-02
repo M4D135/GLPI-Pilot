@@ -1,0 +1,164 @@
+using System.Globalization;
+using System.IO;
+using Microsoft.Playwright;
+
+namespace GlpiPilot.Core;
+
+public sealed partial class BrowserService
+{
+    private sealed record NativeChoice(string Value, string Label);
+    private sealed record LiveControl(string Field, string Operator, List<NativeChoice> Choices, bool Remote);
+    private const string LiveFormSelector = "form[name=searchformticket i],form.search-form-container";
+
+    private async Task<List<LiveCriterion>> ResolveLiveCriteriaAsync(RelaisLiveQuery q, IPage initial, IPage page, Uri source, AppSettings settings,
+        string scope, Action changed, CancellationToken ct)
+    {
+        var criteria = new List<LiveCriterion>();
+        if (q.Text.Length != 0) criteria.Add(new("1", "contains", q.Text));
+        if (q.StatusCode != null || q.StatusGroup != "")
+            criteria.Add(new("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? (q.StatusGroup == "active" ? "notold" : "old")));
+        if (q.Priority != null) criteria.Add(new("3", "equals", q.Priority.Value.ToString(CultureInfo.InvariantCulture)));
+        foreach (var (field, label) in new[] { ("2", q.TicketId), ("5", q.Technician), ("8", q.Group), ("80", q.Entity), ("7", q.Category) })
+        {
+            if (label.Length == 0) continue;
+            var id = field == "2";
+            var observation = await ReadControl(initial, field);
+            if (observation.Field != field || !id && (observation.Remote || observation.Choices.All(c => !SameLabel(c.Label, label))))
+            {
+                // Ask the verified native GET form to render this criterion. GLPI
+                // supplies its number operator or authorized value dropdown.
+                changed();
+                var probe = source.AbsoluteUri + "?reset=reset&is_deleted=0&" + QueryPair("criteria[0][field]", field)
+                    + "&" + QueryPair("criteria[0][searchtype]", id ? "contains" : "equals")
+                    + "&" + QueryPair("criteria[0][value]", id ? label : "0");
+                await LiveGotoAsync(page, probe, settings, ct); await CheckLiveScopeAsync(page, source, scope, ct);
+                observation = await ReadControl(page, field);
+                if ((observation.Field == "" || !id && !observation.Remote && observation.Choices.All(c => !SameLabel(c.Label, label)))
+                    && await LiveFormSettledAsync(page, ct)) observation = await ReadControl(page, field);
+                if (!id && observation.Remote)
+                {
+                    if (!await RelaisFindSelect2Async(page, source, label, ct))
+                        throw new InvalidDataException("Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.");
+                    observation = await ReadControl(page, field);
+                }
+            }
+            if (observation.Field != field || observation.Operator == "")
+                throw new InvalidDataException("GLPI ne propose pas ce critère et son opérateur natif.");
+            if (id) criteria.Add(new(field, observation.Operator, label));
+            else
+            {
+                var matches = observation.Choices.Where(c => SameLabel(c.Label, label) && c.Value.Length is > 0 and <= 20
+                    && c.Value.All(char.IsAsciiDigit)).ToArray();
+                if (matches.Length != 1) throw new InvalidDataException("Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.");
+                criteria.Add(new(field, "equals", matches[0].Value, Label: matches[0].Label));
+            }
+        }
+        if (criteria.Count == 0 && (q.DateFrom != "" || q.DateTo == "")) criteria.Add(new("12", "equals", "all"));
+        // GLPI's before is strictly less than. NOT before the first day and
+        // before the following midnight include the full interval in GLPI's locale.
+        if (q.DateFrom != "") criteria.Add(new("15", "lessthan", q.DateFrom, "AND NOT"));
+        if (q.DateTo != "") criteria.Add(new("15", "lessthan", DateOnly.ParseExact(q.DateTo, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            .AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        return criteria;
+
+        Task<LiveControl> ReadControl(IPage p, string key) => ReadJsonAsync<LiveControl>(p.MainFrame, LiveControlScript,
+            new { field = key, url = source.AbsoluteUri }, ct);
+        static bool SameLabel(string a, string b) => string.Equals(a.Trim().Normalize(), b.Trim().Normalize(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> RelaisFindSelect2Async(IPage page, Uri source, string label, CancellationToken ct)
+    {
+        var prefix = source.AbsolutePath[..^"front/ticket.php".Length] + "ajax/";
+        bool IsResponse(IResponse response)
+        {
+            if (!Uri.TryCreate(response.Url, UriKind.Absolute, out var u) || !TicketReferenceResolver.SameOrigin(u, source)
+                || !new[] { prefix + "getDropdownUsers.php", prefix + "getDropdownValue.php" }.Contains(u.AbsolutePath, StringComparer.OrdinalIgnoreCase)
+                || response.Status != 200 || response.Request.ResourceType is not ("xhr" or "fetch")) return false;
+            var query = response.Request.Method == "POST" ? response.Request.PostData : u.Query.TrimStart('?');
+            if (query is null || query.Length > 65536) return false;
+            return query.Split('&').Any(pair => pair.StartsWith("searchText=", StringComparison.Ordinal)
+                && System.Net.WebUtility.UrlDecode(pair["searchText=".Length..]) == label);
+        }
+        var picker = page.Locator(LiveFormSelector).Locator("select:is([name='criteria[0][value]'],[name='criteria[0][value][]']) + .select2-container .select2-selection");
+        if (await picker.CountAsync().WaitAsync(ct) != 1) return false;
+        await picker.ClickAsync(new() { Timeout = 3000 }).WaitAsync(ct);
+        var menu = page.Locator(".select2-container--open .select2-dropdown");
+        if (await menu.CountAsync().WaitAsync(ct) != 1) return false;
+        var search = menu.Locator("input.select2-search__field");
+        var list = menu.Locator(".select2-results > ul.select2-results__options");
+        if (await list.CountAsync().WaitAsync(ct) != 1) return false;
+        var more = list.Locator(".select2-results__option--load-more");
+        var exact = list.Locator("li.select2-results__option[aria-selected],li.select2-results__option--selectable").Filter(new() {
+            HasTextRegex = new System.Text.RegularExpressions.Regex(@"^\s*" + System.Text.RegularExpressions.Regex.Escape(label) + @"\s*$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase) });
+        try
+        {
+            if (await search.CountAsync().WaitAsync(ct) == 1 && await search.IsVisibleAsync().WaitAsync(ct))
+            {
+                var response = await page.RunAndWaitForResponseAsync(() => search.FillAsync(label, new() { Timeout = 3000 }),
+                    IsResponse, new() { Timeout = 5000 }).WaitAsync(ct);
+                await response.FinishedAsync().WaitAsync(ct);
+            }
+            // Select2 appends to this same list. Resolve an exact label across
+            // up to three native option pages, including homonyms in later pages.
+            for (var optionPage = 1; optionPage <= 3; optionPage++)
+            {
+                await list.Locator(".loading-results").First.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 3500 }).WaitAsync(ct);
+                await list.Locator("li.select2-results__option:not(.loading-results)").First.WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 3500 }).WaitAsync(ct);
+                var count = await exact.CountAsync().WaitAsync(ct);
+                if (count > 1) return false;
+                if (await more.CountAsync().WaitAsync(ct) == 0)
+                {
+                    if (count != 1 || await exact.Locator("a,button,input").CountAsync().WaitAsync(ct) != 0) return false;
+                    await exact.ClickAsync(new() { Timeout = 3000 }).WaitAsync(ct); return true;
+                }
+                if (optionPage == 3) return false;
+                var before = await list.Locator("li[aria-selected],li.select2-results__option--selectable").CountAsync().WaitAsync(ct);
+                var response = await page.RunAndWaitForResponseAsync(async () => {
+                    await list.EvaluateAsync("e=>{e.scrollTop=e.scrollHeight;e.dispatchEvent(new Event('scroll'));}");
+                }, IsResponse, new() { Timeout = 3500 }).WaitAsync(ct);
+                await response.FinishedAsync().WaitAsync(ct);
+                await using var rendered = await page.WaitForFunctionAsync("""
+                    before => { const ul=document.querySelector('.select2-container--open .select2-dropdown .select2-results > ul');
+                    return ul && (!ul.querySelector('.select2-results__option--load-more') || ul.querySelectorAll('li[aria-selected],li.select2-results__option--selectable').length>before); }
+                    """, before, new() { Timeout = 3500 }).WaitAsync(ct);
+            }
+        }
+        catch (TimeoutException) { return false; }
+        return false;
+    }
+
+    private static async Task<bool> LiveFormSettledAsync(IPage page, CancellationToken ct)
+    {
+        // GLPI 9.5 inserts the actual date control from ajax/genericdate.php
+        // after DOMContentLoaded. A stable native form with different values fails immediately.
+        const string busy = "()=>document.readyState==='loading'||Number(window.jQuery?.active||0)>0||!!document.querySelector('[aria-busy=true]')";
+        if (!await page.EvaluateAsync<bool>(busy).WaitAsync(ct)) return false;
+        try
+        {
+            await using var settled = await page.WaitForFunctionAsync("()=>!(" + busy + ")()", null, new() { Timeout = 4000 }).WaitAsync(ct);
+            return true;
+        }
+        catch (TimeoutException) { return false; }
+    }
+
+    private sealed record LiveReadResult(string Error, int Total, int Size, List<RelaisLiveHit> Rows);
+    private static async Task<LiveRows> LiveResultsAsync(IPage page, Uri source, List<LiveCriterion> criteria, int nativeStart, int start, int take, CancellationToken ct)
+    {
+        if (!TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri)) throw new InvalidOperationException("La réponse GLPI ne provient pas de la liste des tickets.");
+        Task<LiveReadResult> Read() => ReadJsonAsync<LiveReadResult>(page.MainFrame, LiveResultScript, new { url = source.AbsoluteUri, nativeStart, start,
+            take, cap = RelaisNativePageCap, criteria = criteria.Select(c => new { field = c.Field, op = c.Operator, value = c.Value, link = c.Link, label = c.Label }).ToArray() }, ct);
+        var response = await Read();
+        if (response.Error is "criteria" or "pager" && await LiveFormSettledAsync(page, ct)) response = await Read();
+        if (response.Error != "")
+            throw new InvalidOperationException(response.Error switch
+            {
+                "criteria" => "GLPI n’a pas confirmé les filtres demandés dans son formulaire de recherche.",
+                "rights" => "La session GLPI ne permet pas de lire cette liste de tickets.",
+                "limit" => "La page GLPI dépasse la limite de consultation de 1 000 lignes.",
+                "mismatch" => "Les tickets affichés contredisent les filtres confirmés par GLPI.",
+                _ => "Le total ou la plage des tickets ne sont pas vérifiables dans cette page GLPI."
+            });
+        return new(response.Total, response.Size, response.Rows);
+    }
+}

@@ -15,7 +15,7 @@ const {chromium}=require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE||require.resolv
   let file=path.resolve(project,url.pathname==='/'?'web/index.html':url.pathname.startsWith('/web/')?'.'+url.pathname:'web'+url.pathname);
   if(!file.startsWith(path.join(project,'web')+path.sep)||!fs.existsSync(file))return route.fulfill({status:404,body:'Unknown fixture'});
   let body=fs.readFileSync(file);
-  if(url.pathname==='/')body=body.toString().replaceAll('href="css/','href="/web/css/').replaceAll('href="vendor/','href="/web/vendor/').replace('src="vendor/','src="/web/vendor/').replace('<script type="module" src="js/app.js"></script>','').replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI Pilot…</div>','<main id="root"></main>');
+  if(url.pathname==='/')body=body.toString().replaceAll('href="css/','href="/web/css/').replaceAll('href="vendor/','href="/web/vendor/').replace('src="vendor/','src="/web/vendor/').replace('<script type="module" src="js/app.js"></script>','').replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI-AIPilot…</div>','<main id="root"></main>');
   return route.fulfill({body,contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.html')?'text/html':file.endsWith('.png')?'image/png':'application/octet-stream'});
  });
  try{

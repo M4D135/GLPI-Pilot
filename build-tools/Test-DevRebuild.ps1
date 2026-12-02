@@ -182,7 +182,7 @@ try {
     if (@(Get-ChildItem -LiteralPath $childPackages -Force).Count -ne 0) { throw 'The child NuGet cache must start empty.' }
     Write-Host "SDK=$sdk; OFFLINE_NUPKG_COUNT=$packageCount; CHILD_NUGET_CACHE=Empty; CI_GIT_ENV=Removed; SIGNING_NETWORK=Disabled."
     $release = Join-Path $temporary 'release'
-    [void](Invoke-DevRebuildProcess -Executable (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-NonInteractive', '-File', (Join-Path $sources 'build.ps1'), '-IncludeRebuildFixture', '-OutputDirectory', $release, '-RuntimePath', $RuntimePath, '-NuGetOfflineSource', $feed, '-DotNetPath', $DotNetPath) -WorkingDirectory $sources -Environment $childEnvironment -TimeoutSeconds 600 -ExpectedSummary 'EXE_SHA256=')
+    [void](Invoke-DevRebuildProcess -Executable (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-NonInteractive', '-File', (Join-Path $sources 'build.ps1'), '-IncludeRebuildFixture', '-OutputDirectory', $release, '-RuntimePath', $RuntimePath, '-NuGetOfflineSource', $feed, '-DotNetPath', $DotNetPath, '-RelaisRuntimePack', $DevPack) -WorkingDirectory $sources -Environment $childEnvironment -TimeoutSeconds 600 -ExpectedSummary 'EXE_SHA256=')
     Write-Host 'PASS: real exported build.ps1 completed with the same SDK, fixed runtime and an isolated offline restore.'
 
     $rebuilt = @{}; $rebuiltPaths = @{}

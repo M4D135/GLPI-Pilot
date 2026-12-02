@@ -16,6 +16,7 @@ on:
       - '.github/actions/retain-evidence/**'
       - '.github/workflows/windows.yml'
       - '.github/workflows/library-collection-check.yml'
+      - '.github/workflows/relais-v5-check.yml'
       - '.github/workflows/library-compatibility-check.yml'
       - '.github/workflows/ergonomics-check.yml'
       - '.github/workflows/terrain-interface-check.yml'
@@ -72,6 +73,11 @@ jobs:
             done
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+  relais-v5:
+    needs: already-qualified
+    if: needs.already-qualified.outputs.skip != 'true'
+    uses: ./.github/workflows/relais-v5-check.yml
 
   ergonomics:
     needs: already-qualified

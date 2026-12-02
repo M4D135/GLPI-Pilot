@@ -26,6 +26,7 @@ function Test-GlpiBuildSourceSelection([string]$Path) {
     }
     if ($parts[0] -notin @('src', 'tests', 'web', 'docs', 'support', 'licenses', '.github', 'build-tools')) { return $false }
     foreach ($part in $parts[0..($parts.Count - 2)]) { if ($part -in @('.git', 'bin', 'obj', 'node_modules', 'artifacts', '__pycache__')) { return $false } }
+    if ($Path -in @('build-tools/decision/intents.txt', 'build-tools/decision/README.md', 'build-tools/relais/llama.cpp-MIT.txt', 'build-tools/relais/Qwen3.5-2B-Apache-2.0.txt')) { return $true }
     return ($parts[0] -ine 'build-tools' -or [IO.Path]::GetExtension($Path) -in @('.py', '.ps1', '.sh', '.json', '.sha256'))
 }
 

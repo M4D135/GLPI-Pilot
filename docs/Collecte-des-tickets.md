@@ -69,7 +69,18 @@ Dans **Données → Assistant Relais**, choisir l’installation puis décrire l
 
 Le rafraîchissement ordinaire rend les références recherchables. Pour répondre à une question de dépannage, Relais utilise des fiches détaillées résolues ou closes portant une solution GLPI confirmée. **Mettre à jour** dans la collecte des tickets complète les fiches manquantes. La recherche lit directement l’index SQLite du poste et respecte l’installation choisie. Une synchronisation ou une modification de la bibliothèque peut changer les résultats.
 
-Le pack facultatif **Relais local** se décompresse dans le dossier contenant `GLPI-Pilot.exe`. Rouvrir le panneau puis cocher **Utiliser le modèle local**. Pilot charge Qwen3-4B-Instruct-2507 quantifié Q4_K_M pour la durée de la question. Le modèle reçoit la question et jusqu’à trois extraits sur ce poste. Pilot vérifie la citation et la version de tous les tickets utilisés avant d’afficher la proposition. Les solutions consignées restent lisibles si le pack manque ou si la citation échoue à la vérification.
+La version 5 fonctionne aussi avec la recherche et les consultations intégrées seules. Pour ajouter un modèle, choisir **Importer le pack LLM…** avec le ZIP de la release ou lancer le téléchargement du modèle proposé dans Relais. L’import conserve le ZIP. Les poids vérifiés sont placés dans `%LOCALAPPDATA%/GLPI-Pilot/Relais/models`. Une interruption du téléchargement permet une reprise. La sélection reconnaît également les anciens poids présents dans `wad/relais/models`.
+
+| Modèle local | Poids à télécharger | Usage sur un portable |
+| --- | ---: | --- |
+| [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) Q4_K_M | 1,28 Go | Pack rapide pour les recherches et les réponses courtes. |
+| [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) Q4_K_M | 2,50 Go | Réutilise les poids de l’ancien pack Relais. |
+| [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) Q4_K_M | 5,68 Go | Choix équilibré lorsque les poids sont installés. |
+| [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) UD-IQ3_XXS | 10,93 Go | Choix expert explicite. Compter aussi la mémoire du moteur et du contexte. |
+
+Le quantificateur Unsloth publie le Qwen3.8-27B en plusieurs tailles. Les poids Q4_K_M occupent déjà 16,56 Go. La variante proposée à 10,93 Go laisse davantage de mémoire au moteur. La latence et la mémoire des modèles 9B et 27B doivent encore être mesurées sur le PC cible. [Fichiers GGUF publiés par Unsloth](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/main)
+
+Le mode **Rapide** produit chaque décision ou synthèse en une génération JSON. Pour les modèles Qwen3.5 et Qwen3.8, **Équilibré** accorde une préparation privée de 80 tokens au maximum et **Approfondi** en accorde 256, avant une réponse JSON limitée au schéma demandé. Le Qwen3-4B-Instruct-2507 utilise une réponse directe en mode équilibré et une seconde validation de la proposition en mode approfondi. Le contexte est fixé à 4 096 tokens. Les processus llama.cpp se terminent après chaque génération et les préparations privées restent en mémoire. [Moteur llama.cpp b12921](https://github.com/ggml-org/llama.cpp/releases/tag/b12921)
 
 ## Vérifications et limites
 

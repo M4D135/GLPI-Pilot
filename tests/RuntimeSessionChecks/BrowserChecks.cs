@@ -13,6 +13,12 @@ public static class SessionBrowserChecks
         _browser = await _playwright.Chromium.LaunchAsync(new() { ExecutablePath = executable, Headless = true, Args = new[] { "--no-sandbox", "--disable-dev-shm-usage" } });
         return new (string, Func<Task>)[]
         {
+            ("Relais actions: end-to-end typed question, changed rights, one native submission and readback", () => RelaisActionChecks.NativeWrite(_browser)),
+            ("Relais actions: GLPI 10 hidden followup is revealed, previewed, then submitted exactly once", () => RelaisActionChecks.NativeWrite(_browser, "modern")),
+            ("Relais actions: GLPI 9.5 AJAX loads only the exact empty followup form before confirmation", () => RelaisActionChecks.NativeWrite(_browser, "legacy")),
+            ("Relais actions: an open modal leaves the background form untouched", () => RelaisActionChecks.NativeWrite(_browser, "modal")),
+            ("Relais actions: GLPI 10 dropdown exposes a declared native action", () => RelaisActionChecks.NativeWrite(_browser, "dropdown")),
+            ("Relais actions: ambiguous or submitting reveal controls keep the manual fallback", () => RelaisActionChecks.NativeWrite(_browser, "ambiguous")),
             ("Object archive: native module, transactional resume, search and origin", () => ObjectArchiveChecks.ArchiveAndResume(_browser)),
             ("Inspection uses the chosen page object when an earlier browser tab closes", StablePageChoice),
             ("A refreshed page list and a source change both invalidate earlier browser choices", StaleChoices),

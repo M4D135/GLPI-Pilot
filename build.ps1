@@ -6,6 +6,8 @@ param(
     [string]$RuntimePath = '',
     [string[]]$NuGetOfflineSource = @(),
     [string]$DotNetPath = '',
+    [string]$RelaisInputsDirectory = '',
+    [string]$RelaisRuntimePack = '',
     [switch]$IncludeRebuildFixture,
     [switch]$AllowOnlineRestore
 )
@@ -112,6 +114,20 @@ if ($LASTEXITCODE -ne 0) { throw "Le build Firefox embarque n'a pas pu etre prep
 Copy-Item -LiteralPath $env:PLAYWRIGHT_BROWSERS_PATH -Destination $prodWad -Recurse -Force
 if (-not (Get-ChildItem -LiteralPath (Join-Path $prodWad '.local-browsers') -Recurse -File -Filter 'firefox.exe' -ErrorAction SilentlyContinue)) { throw 'Le pack complet ne contient aucun executable Firefox.' }
 Copy-Item -LiteralPath (Join-Path $publish 'wad/web') -Destination $prodWad -Recurse
+
+# Python stages only release-pinned Windows libraries and the small decision model.
+# The separate Qwen weights ZIP never enters the executable distribution or updater.
+$python = (Get-Command python -ErrorAction Stop).Source
+$relaisArguments = @((Join-Path $PSScriptRoot 'build-tools/relais_pack.py'), 'runtime', '--output', (Join-Path $prodWad 'relais'))
+if ($RelaisRuntimePack) { $relaisArguments += @('--from-pack', $RelaisRuntimePack) }
+else {
+    if (-not $RelaisInputsDirectory) { $RelaisInputsDirectory = Join-Path $OutputDirectory '.relais-inputs' }
+    $relaisArguments += @('--cache', $RelaisInputsDirectory)
+    if ($AllowOnlineRestore) { $relaisArguments += '--download' }
+}
+& $python @relaisArguments
+if ($LASTEXITCODE -ne 0) { throw 'Les composants natifs de Relais ne correspondent pas aux empreintes publiées.' }
+
 $runtimeDestination = Join-Path $prodWad 'runtime/webview2'
 New-Item -ItemType Directory -Path $runtimeDestination -Force | Out-Null
 Get-ChildItem -LiteralPath $runtime.Path -Force | Copy-Item -Destination $runtimeDestination -Recurse

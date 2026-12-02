@@ -442,7 +442,7 @@ internal sealed partial class WindowsWebViewFixture
         await Until(() =>
         {
             process.Refresh();
-            return !process.HasExited && process.MainWindowTitle == "GLPI Pilot — affichage interrompu"
+            return !process.HasExited && process.MainWindowTitle == "GLPI-AIPilot — affichage interrompu"
                 && Directory.EnumerateFiles(Path.Combine(_state, "Logs"), "*.log")
                     .Any(path => File.ReadAllText(path).Contains("Incident du moteur d’affichage : " + kind, StringComparison.Ordinal));
         });

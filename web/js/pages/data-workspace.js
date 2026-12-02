@@ -142,7 +142,7 @@ export async function renderDataWorkspace(ctx) {
     el('div', { class: 'workspace-section-grid' }, toolEntry('Chercher une fiche', 'Explorer les tickets et leurs contenus déjà conservés.', 'library', 'folder'),
       !simulation && !isFileSource(state.session) ? toolEntry('Objets GLPI', 'Parcourir les modules, archiver leurs listes et récupérer les documents.', 'objects', 'layers') : null,
       toolEntry('Collecte et reprise', 'Date, filtres, couverture et reprise des contenus.', 'collection', 'download'),
-      isFileSource(state.session) ? null : toolEntry('Assistant Relais', 'Poser une question sur les solutions des tickets résolus et clos.', 'relais', 'spark'),
+      isFileSource(state.session) ? null : toolEntry('Assistant Relais', 'Interroger GLPI en direct, préparer une action sur un ticket ou rechercher une solution dans le cache.', 'relais', 'spark'),
       toolEntry('Retrouver une solution', 'Rechercher parmi les résolutions avec leur ticket source.', 'resolution', 'search'),
       toolEntry('Échanges de l’équipe', 'Contributions, partages et conflits à examiner.', 'team', 'users'),
       toolEntry('Relevés partagés', 'Retrouver la liste exacte de tickets recueillie sur un autre poste.', 'shared-records', 'layers'),

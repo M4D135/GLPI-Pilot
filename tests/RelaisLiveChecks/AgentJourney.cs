@@ -1,0 +1,69 @@
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+using System.Text.Json;
+
+internal static class AgentJourney
+{
+    internal static async Task RunAsync(BrowserService browser,AppSettings settings,List<string> calls,Action<string> changeScope,bool useModel)
+    {
+        var root = Path.Combine(Path.GetTempPath(),"GLPI-Pilot-Checks-Agent-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE","1");
+        Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT",root);
+        var steps = new List<string>();
+        try
+        {
+            await using var app = new PilotApplication(new NoDialogs(),(name,data) => {
+                if (name == "relais.agent.progress") steps.Add(JsonSerializer.SerializeToElement(data,PilotApplication.Json).GetProperty("tool").GetString()!);
+            },settings,browser);
+            async Task<JsonElement> Call(string name,object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(input)),PilotApplication.Json);
+            static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
+            var status = await Call("relais.agent.status",new {});
+            Ensure(status.GetProperty("available").GetBoolean(), "Live assistant must work before collecting tickets.");
+            var modelId = useModel ? RelaisModelCatalog.FastId : RelaisModelCatalog.ExpertId;
+            var first = await Call("relais.agent.ask",new { question="Lis le ticket #42", reasoning="fast",modelId,requestId="1" });
+            Ensure(steps.Contains("read") && first.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString()=="42"
+                && s.GetProperty("text").GetString()!.Contains("Diagnostic visible")), "Missing detail or citation.");
+            var conversationId = first.GetProperty("conversationId").GetString();
+            Ensure(PilotApplication.SplitRelaisRequest("Trouve un ticket puis ferme-le").Action == "ferme ce ticket", "Compound command lost.");
+            Ensure(PilotApplication.SplitRelaisRequest("Explique le message « puis ferme le ticket 42 »").Action == "", "Quoted text turned into a command.");
+            if (useModel)
+            {
+                Ensure(RelaisModelCatalog.List(RelaisModelCatalog.PackDirectory).Single(m=>m.Id==modelId).Installed,"The requested physical model must be installed.");
+                steps.Clear(); var before = calls.Count;
+                var result = await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="2",conversationId });
+                var citations = result.GetProperty("sources").EnumerateArray().ToArray();
+                var sent = calls.Skip(before).Select(url => Uri.UnescapeDataString(url)).ToArray();
+                Ensure(steps.Contains("plan") && steps.Contains("search") && citations.Length >= 2 && result.GetProperty("hasMore").GetBoolean(),"The model did not use the live search tool.");
+                Ensure(sent.Any(url => url.Contains("Imprimante",StringComparison.OrdinalIgnoreCase) && url.Contains("=6") && url.Contains("[field]=12")), "The model omitted the requested status or title: " + string.Join(" | ",sent));
+                Ensure(result.GetProperty("answer").GetString()!.Length>0,"No grounded response.");
+                var next = await Call("relais.agent.ask",new {question="La suite", modelId,reasoning="fast",requestId="3",conversationId});
+                Ensure(next.GetProperty("sources").EnumerateArray().Any(s=>s.GetProperty("ticketId").GetString()=="26"), "The next turn lost or skipped the result cursor.");
+                Console.WriteLine("PASS Agent GUI bridge + real 2B planner + native AND search + sourced answer + continuation");
+            }
+            changeScope("Sud");
+            try { await Call("relais.agent.ask",new {question="Lis le ticket #42",modelId,reasoning="fast",conversationId}); }
+            catch (InvalidOperationException) { Console.WriteLine("PASS Expired GLPI scope cannot replay observed ticket context"); return; }
+            throw new InvalidDataException("A previous GLPI profile was accepted.");
+        }
+        finally
+        {
+            changeScope("Nord");
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(root,true);
+        }
+    }
+
+    private sealed class NoDialogs : IPilotHost
+    {
+        public Task<string?> OpenFileAsync(string t,string f) => throw new NotSupportedException();
+        public Task<string?> SaveFileAsync(string t,string f,string n) => throw new NotSupportedException();
+        public Task<string?> PickFolderAsync(string t) => throw new NotSupportedException();
+        public Task SetClipboardAsync(string t) => throw new NotSupportedException();
+        public Task OpenExternalAsync(string u) => throw new NotSupportedException();
+        public Task CloseAsync() => Task.CompletedTask;
+        public Task<byte[]> CapturePngAsync() => throw new NotSupportedException();
+        public Task PrintPdfAsync(string p) => throw new NotSupportedException();
+        public Task<bool> NotifyAsync(string t,string m) => Task.FromResult(false);
+    }
+}

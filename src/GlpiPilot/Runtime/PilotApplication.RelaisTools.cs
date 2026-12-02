@@ -1,0 +1,167 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+public sealed partial class PilotApplication
+{
+    private static void BindRelaisScope(RelaisConversation chat,string scope)
+    {
+        if (scope.Length == 0 || chat.Scope.Length > 0 && scope != chat.Scope)
+            throw new InvalidOperationException("Les droits ou les entités de la session GLPI ont changé. Recommencez la conversation.");
+        chat.Scope = scope;
+    }
+
+    private static RelaisAgentCitation CiteRelais(RelaisConversation chat,string label,string text,string ticketId = "",string url = "")
+    {
+        var item = new RelaisAgentCitation("S" + (++chat.Sequence).ToString(CultureInfo.InvariantCulture), ClipRelais(label,200), ClipRelais(text,1400),ticketId,url);
+        chat.Citations.Add(item); return item;
+    }
+
+    private async Task ExecuteRelaisMoveAsync(RelaisConversation chat,RelaisAgentMove plan,string question,Action<string,string> trace,CancellationToken ct)
+    {
+        var settings = Settings.Copy();
+        switch (plan.Tool)
+        {
+            case "search":
+            case "next" when chat.Module.Length == 0:
+                var next = plan.Tool == "next";
+                if (next && (chat.Query is null || string.IsNullOrEmpty(chat.Page?.NextCursor)))
+                {
+                    CiteRelais(chat,"Pagination","Aucune page suivante disponible pour cette recherche."); break;
+                }
+                var query = next ? chat.Query! : new RelaisLiveQuery(plan.Text,plan.StatusCode,plan.TicketId,plan.DateFrom,plan.DateTo,
+                    plan.Priority,plan.Technician,plan.Group,plan.Entity,plan.Category,plan.StatusGroup);
+                var criteria = DescribeRelaisQuery(query);
+                trace("search",(next ? "Page suivante" : "Recherche GLPI") + " · " + criteria);
+                var page = await Browser.SearchRelaisLiveAsync(settings,query,next ? chat.Page!.NextCursor : null,ct);
+                BindRelaisScope(chat,page.Scope);
+                chat.Query = query; chat.Page = page; chat.Module = ""; chat.ObjectNext = -1;
+                chat.SelectedTicket = page.Total == 1 && page.Rows.Count == 1 ? page.Rows[0].Id : "";
+                var summary = CiteRelais(chat,"Recherche GLPI · " + criteria,
+                    $"{page.Total} tickets correspondent. {page.Rows.Count} tickets lus à partir de la position {page.Start + 1}.",url:page.SourceUrl);
+                chat.Searches[summary.Key] = query;
+                foreach (var hit in page.Rows)
+                    CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url);
+                foreach (var hit in page.Rows.Take(plan.ReadTop))
+                    await ReadAgentTicketAsync(chat,hit.Id,settings,trace,ct);
+                if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
+                break;
+            case "read":
+                var id = plan.TicketId.Length > 0 ? plan.TicketId : chat.SelectedTicket;
+                if (!Regex.IsMatch(id,@"\A[1-9][0-9]{0,19}\z") || !(chat.SelectedTicket == id || chat.Page?.Rows.Any(row => row.Id == id) == true
+                    || Regex.IsMatch(question,@"(?<![0-9])" + Regex.Escape(id) + @"(?![0-9])")))
+                    throw new InvalidOperationException("Précisez le numéro du ticket à lire ou sélectionnez une fiche trouvée.");
+                await ReadAgentTicketAsync(chat,id,settings,trace,ct);
+                chat.SelectedTicket = id;
+                if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
+                break;
+            case "solutions":
+                var searchTerms = plan.Text.Length > 0 ? plan.Text : question;
+                var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
+                if (matched == 0 && plan.Text.Length > 0)
+                {
+                    // A first installation can have an empty library. Retrieve the
+                    // matching live tickets and their bodies for this question.
+                    await ExecuteRelaisMoveAsync(chat,new("search",Text:plan.Text,ReadTop:2),question,trace,ct);
+                }
+                break;
+            case "modules":
+                trace("modules","Lecture du menu GLPI");
+                var modules = await Browser.DiscoverObjectModulesAsync(settings,ct);
+                CiteRelais(chat,"Modules visibles", modules.Length > 0 ? string.Join(", ",modules.Select(m => m.Key + " (" + m.Label + ")")) : "Aucun module reconnu dans le menu GLPI.");
+                chat.SelectedTicket = "";
+                break;
+            case "objects":
+            case "next":
+                await ReadAgentObjectsAsync(chat,plan,trace,ct);
+                break;
+            default: throw new InvalidDataException("Action de lecture inconnue.");
+        }
+    }
+
+    private async Task ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct)
+    {
+        trace("read","Lecture de la fiche GLPI #" + id);
+        var detail = await Browser.ReadRelaisLiveTicketAsync(settings,id,chat.Scope,ct);
+        BindRelaisScope(chat,detail.Scope);
+        foreach (var evidence in detail.Evidence.Take(12))
+            CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url);
+        if (detail.Evidence.Count == 0) CiteRelais(chat,"Ticket #" + detail.Id,"Fiche accessible, sans texte lisible.",detail.Id,detail.Url);
+    }
+
+    private async Task<int> ReadRelaisSolutionsAsync(RelaisConversation chat,string terms,Action<string,string> trace,CancellationToken ct)
+    {
+        trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
+        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct);
+        var retained = 0;
+        foreach (var source in local.Sources)
+        {
+            // The archive can outlive a permission. In a live conversation only cite
+            // a cached body if the current GLPI identity can still read this ticket.
+            var check = await Browser.SearchRelaisLiveAsync(Settings.Copy(),new(TicketId:source.Ticket.Id),null,ct);
+            BindRelaisScope(chat,check.Scope);
+            if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url) continue;
+            RelaisLiveDetail visible;
+            try { visible = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(),source.Ticket.Id,chat.Scope,ct); }
+            catch (InvalidOperationException)
+            {
+                await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
+                continue;
+            }
+            BindRelaisScope(chat,visible.Scope);
+            // Ticket visibility alone does not establish visibility of a formerly
+            // readable follow-up or solution. Return only contiguous, visible text.
+            var excerpt = source.Excerpt.Trim();
+            if (!visible.Evidence.Any(e => e.Text.Contains(excerpt,StringComparison.Ordinal)))
+            {
+                excerpt = excerpt.Split(new[] { ". ", "\n" },StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault(sentence => sentence.Length >= 20 && visible.Evidence.Any(e => e.Text.Contains(sentence,StringComparison.Ordinal))) ?? "";
+            }
+            if (visible.Url != source.Ticket.Url || excerpt.Length == 0) continue;
+            CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url);
+            retained++;
+        }
+        if (retained == 0) CiteRelais(chat,"Recherche de solutions","Aucune solution du cache n’a pu être corroborée dans les fiches GLPI actuelles.");
+        return retained;
+    }
+
+    private async Task ReadAgentObjectsAsync(RelaisConversation chat,RelaisAgentMove plan,Action<string,string> trace,CancellationToken ct)
+    {
+        var next = plan.Tool == "next";
+        var module = next ? chat.Module : plan.Module;
+        if (next && chat.ObjectNext < 0) { CiteRelais(chat,"Pagination","Aucune autre page d’objets disponible."); return; }
+        var filter = next ? chat.ObjectFilter : plan.Text;
+        var start = next ? chat.ObjectNext : 0;
+        trace("objects","Lecture du module GLPI · " + module);
+        var page = await Browser.ReadRelaisObjectsAsync(Settings.Copy(),module,start,ct);
+        if (next && (page.Total != chat.ObjectTotal || page.Scope != chat.ObjectScope))
+            throw new InvalidOperationException("Le module ou son périmètre a changé. Relancez la recherche.");
+        chat.Module = module; chat.ObjectFilter = filter; chat.ObjectScope = page.Scope; chat.ObjectTotal = page.Total;
+        chat.ObjectNext = page.Start + page.Rows.Length < page.Total ? page.Start + page.Rows.Length : -1;
+        chat.Page = null; chat.Query = null; chat.SelectedTicket = "";
+        var rows = page.Rows.Where(row => filter.Length == 0 || row.Title.Contains(filter,StringComparison.CurrentCultureIgnoreCase)
+            || row.Cells.Any(c => c.Contains(filter,StringComparison.CurrentCultureIgnoreCase))).ToArray();
+        var summary = CiteRelais(chat,"Module GLPI · " + module,$"{page.Total} objets dans la liste native. {page.Rows.Length} lignes examinées sur cette page, {rows.Length} correspondances. {Math.Min(rows.Length,25)} fiches citées.");
+        chat.Objects[summary.Key] = (module,"");
+        foreach (var row in rows.Take(25))
+        {
+            var fields = string.Join(" · ",page.Headers.Zip(row.Cells,(header,cell) => header + " = " + ClipRelais(cell,150)).Take(10));
+            var item = CiteRelais(chat,module + " #" + row.Id + " · " + row.Title,fields);
+            chat.Objects[item.Key] = (module,row.Id);
+        }
+    }
+
+    private static string DescribeRelaisQuery(RelaisLiveQuery q)
+    {
+        var filters = new List<string>();
+        void Add(string name,string? value) { if (!string.IsNullOrWhiteSpace(value)) filters.Add(name + " " + value); }
+        Add("titre",q.Text); Add("ticket",q.TicketId); Add("statut",q.StatusCode?.ToString()); Add("statuts",q.StatusGroup switch { "closed" => "résolus et clos", "active" => "actifs", _ => "" });
+        Add("du",q.DateFrom); Add("au",q.DateTo); Add("priorité",q.Priority?.ToString()); Add("technicien",q.Technician);
+        Add("groupe",q.Group); Add("entité",q.Entity); Add("catégorie",q.Category);
+        return filters.Count > 0 ? string.Join(", ",filters) : "tous les tickets accessibles";
+    }
+}

@@ -1,0 +1,146 @@
+namespace GlpiPilot.Core;
+
+public sealed partial class BrowserService
+{
+    private const string LiveScopeScript = """
+        a => {
+          if(location.origin!==a.origin || !location.pathname.startsWith(a.prefix) || !['ticket.php','ticket.form.php'].includes(location.pathname.slice(a.prefix.length)))return '';
+          const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
+          if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible))return '';
+          const controls=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id]')].map(e=>[e.name,e.value]);
+          const context=[...document.querySelectorAll('#header_top,#global_entity_select,.user-menu,.user-dropdown,.user-actions,[data-testid=user-menu],#profile-selector,.entity-select,.entity-dropdown')].filter(visible)
+            .map(e=>[e.innerText.trim(),e.title||'',e.getAttribute('aria-label')||'',...[...e.querySelectorAll('.user-menu-dropdown-toggle .pe-2,.dropdown-header,.dropdown-item.active[href*="newprofile="]')].map(x=>(x.textContent||'').trim()),...[...e.querySelectorAll('[title],[aria-label]')].map(x=>x.title||x.getAttribute('aria-label')).filter(Boolean)]);
+          if(!context.length)for(const e of document.querySelectorAll('body>.page>header.navbar,body>.page>aside.navbar')) {
+            const user=e.querySelector('.dropdown-toggle-split .avatar,.avatar,.navbar-nav .dropdown-user,.user-menu');
+            if(user&&visible(user))context.push([user.closest('.dropdown')?.innerText.trim()||'',user.title||'',user.getAttribute('aria-label')||'']);
+          }
+          if(!controls.some(c=>c[1])&&!context.some(c=>c.some(Boolean)))return '';
+          return JSON.stringify([controls,context]);
+        }
+        """;
+    private const string LiveOversizedPager = """
+        () => [...document.querySelectorAll('form[data-search-itemtype="Ticket"][data-limit],table.tab_cadre_pager select[name=glpilist_limit]')]
+          .some(e=>Number(e.dataset.limit||e.value)>1000)
+        """;
+    private const string LiveFormHelpers = """
+          const visible=e=>e&&e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
+          const norm=s=>(s||'').normalize('NFKD').replace(/\p{M}/gu,'').replace(/\s+/g,' ').trim().toLowerCase();
+          const forms=[...document.querySelectorAll('form[name=searchformticket i],form.search-form-container')].filter(f=>f.method.toLowerCase()==='get'&&f.action===arg.url);
+          const f=forms.length===1?forms[0]:null;
+          const controls=n=>f?[...f.elements].filter(e=>e.name===n&&!e.matches(':disabled')):[];
+          const only=n=>controls(n).length===1?controls(n)[0]:null;
+          const valFor=n=>{const values=[...controls(n),...controls(n+'[]')];return values.length===1?values[0]:null};
+          const opt=(e,v)=>e instanceof HTMLSelectElement?[...e.options].filter(o=>o.value===v&&!o.matches(':disabled')&&!o.hidden):[];
+          const nativeField=(e,id)=>e instanceof HTMLSelectElement&&e.value===id&&opt(e,id).length===1;
+          const equalId=o=>o.value==='equals'||o.value==='contains'&&/^(est|is)$/.test(norm(o.label));
+        """;
+    private const string LiveControlScript = """
+        arg => {
+        """ + LiveFormHelpers + """
+          const field=only('criteria[0][field]'),type=only('criteria[0][searchtype]'),value=valFor('criteria[0][value]');
+          const empty={Field:'',Operator:'',Choices:[],Remote:false};
+          if(!f||!nativeField(field,arg.field)||!(type instanceof HTMLSelectElement))return empty;
+          if(arg.field==='2'){
+            const options=[...type.options].filter(o=>!o.disabled&&!o.hidden&&equalId(o));
+            if(!/^(id|identifiant|identifier|ticket id)$/.test(norm(field.selectedOptions[0].label))||!(value instanceof HTMLInputElement)||!['text','number','search'].includes(value.type)||options.length!==1)return empty;
+            return {...empty,Field:arg.field,Operator:options[0].value};
+          }
+          if(!(value instanceof HTMLSelectElement)||value.options.length>2000||opt(type,'equals').length!==1)return empty;
+          const widget=typeof window.jQuery==='function'&&window.jQuery(value).data('select2');
+          const remote=widget?.options?.get?.('ajax')||value.hasAttribute('data-ajax--url')||
+            (!widget&&value.options.length<=1&&value.nextElementSibling?.classList.contains('select2-container'));
+          return {Field:arg.field,Operator:'equals',Remote:!!remote,
+            Choices:[...value.options].filter(o=>!o.disabled&&!o.hidden).map(o=>({Value:o.value,Label:o.label}))};
+        }
+        """;
+    private const string LiveResultScript = """
+        arg => {
+        """ + LiveFormHelpers + """
+          const fail=Error=>({Error,Total:0,Size:0,Rows:[]});
+          if(!f||location.origin+location.pathname!==arg.url)return fail('rights');
+          const expected=new Set(), statuses=new Map(), codes=[];
+          for(const [i,c] of arg.criteria.entries()){
+            const prefix='criteria['+i+']',field=only(prefix+'[field]'),type=only(prefix+'[searchtype]'),value=valFor(prefix+'[value]'),link=only(prefix+'[link]');
+            for(const suffix of ['field','searchtype'])expected.add(prefix+'['+suffix+']');if(value)expected.add(value.name);
+            if(!nativeField(field,c.field)||!(type instanceof HTMLSelectElement)||type.value!==c.op||opt(type,c.op).length!==1||!value)return fail('criteria');
+            if(i||link){if(!link||link.value!==c.link||!(link instanceof HTMLSelectElement)&&link.type!=='hidden')return fail('criteria');expected.add(prefix+'[link]');}
+            if(value instanceof HTMLSelectElement&&value.selectedOptions.length!==1)return fail('criteria');
+            if(c.field==='15'){
+              if(!new RegExp('^'+c.value+'(?:[ T]00:00(?::00)?)?$').test(value.value))return fail('criteria');
+            }else if(value.value!==c.value)return fail('criteria');
+            if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
+            if(c.field==='1'&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
+            if(['3','5','7','8','12','80'].includes(c.field)){
+              const choices=opt(value,c.value);if(choices.length!==1||c.label&&norm(choices[0].label)!==norm(c.label))return fail('criteria');
+              if(c.field==='12')for(const o of value.options)if(/^[1-6]$/.test(o.value))statuses.set(norm(o.label),o.value);
+            }
+          }
+          if([...f.elements].some(e=>!e.matches(':disabled')&&(/^(?:meta)?criteria\[/.test(e.name)&&!expected.has(e.name)||
+             /^(?:is_deleted|as_map|browse|savedsearches_id)$/.test(e.name)&&e.value!==''&&e.value!=='0')))return fail('criteria');
+          if([...new URL(location.href).searchParams].some(([k,v])=>/^(?:meta)?criteria\[/.test(k)&&(!expected.has(k)&&!expected.has(k+'[]')||(only(k)||only(k+'[]'))?.value!==v&&!(k.endsWith('[value]')&&arg.criteria.some(c=>c.field==='15'&&c.value===v)))))return fail('criteria');
+          let owners=[...document.querySelectorAll('form[data-search-itemtype="Ticket"]')].filter(visible);
+          const legacy=!owners.length;
+          if(legacy)owners=[...document.querySelectorAll('form[name=massformTicket i]')].filter(visible);
+          if(owners.length>1)return fail('pager');
+          const owner=owners[0]||document;
+          const tables=[...owner.querySelectorAll(legacy?'table.tab_cadrehov,table.tab_cadre_fixehov':'table.search-results')].filter(visible);
+          if(legacy&&!tables.length&&arg.nativeStart===0&&[...document.querySelectorAll('div.center.b')].filter(visible).filter(e=>/^(no item found|aucun element trouve)$/.test(norm(e.innerText))).length===1)
+            return {Error:'',Total:0,Size:1,Rows:[]};
+          if(tables.length!==1||tables[0].classList.contains('deleted-results')||tables[0].closest('[aria-busy=true]'))return fail('pager');
+          const table=tables[0]; let total,start,size;
+          if(legacy){
+            const pagers=[...document.querySelectorAll('table.tab_cadre_pager')].filter(visible);
+            const ranges=pagers.flatMap(p=>[...p.querySelectorAll('td.b')].map(e=>(e.innerText.match(/\d[\d \u00a0\u202f]*/g)||[]).map(v=>Number(v.replace(/\s/g,''))))).filter(a=>a.length===3);
+            const sizes=pagers.flatMap(p=>[...p.querySelectorAll('[name=glpilist_limit]')].map(e=>Number(e.value)));
+            if(!ranges.length||!sizes.length||ranges.some(r=>r.join()!==ranges[0].join())||sizes.some(v=>v!==sizes[0]))return fail('pager');
+            [start,,total]=ranges[0];start=total===0?0:start-1;size=sizes[0]; if(ranges[0][1]!==Math.min(total,start+size))return fail('pager');
+          }else{
+            const num=n=>/^\d+$/.test(owner.dataset[n]||'')?Number(owner.dataset[n]):-1;
+            start=num('start');total=num('count');size=num('limit');
+          }
+          if(![start,total,size].every(Number.isSafeInteger)||start!==arg.nativeStart||start<0||total<0||start>total||size<1||arg.start<start||arg.start>=start+size)return fail('pager');
+          if(size>arg.cap)return fail('limit');
+          const headings=[...table.querySelectorAll('thead>tr')].filter(r=>r.closest('table')===table);
+          if(headings.length!==1)return fail('pager');
+          const columns=[...headings[0].cells];
+          const colId=e=>{
+            if(!visible(e)||e.colSpan!==1)return '';
+            if(!legacy)return e.getAttribute('data-searchopt-id');
+            const links=[...e.querySelectorAll('a[href]')].map(a=>new URL(a.href)).filter(u=>u.origin+u.pathname===arg.url&&u.searchParams.getAll('sort').length===1);
+            return links.length===1?links[0].searchParams.get('sort'):'';
+          };
+          const optionIds=columns.map(colId),statusIndex=optionIds.indexOf('12');
+          const entries=[...table.querySelectorAll('tbody>tr')].filter(r=>visible(r)&&r.closest('table')===table&&!Array.from(r.cells).every(c=>c.localName==='th'));
+          if(total===0){if(entries.some(r=>r.querySelector('a[href*="ticket.form.php"]')))return fail('pager');return {Error:'',Total:0,Size:size,Rows:[]};}
+          if(entries.length!==Math.min(size,total-start))return fail('pager');
+          const result=[], ids=new Set(), path=new URL(arg.url).pathname.replace(/\.php$/,'.form.php');
+          for(const [ix,row] of entries.entries()){
+            const links=[...row.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.closest('tr')===row).map(a=>[a,new URL(a.href)]).filter(([,u])=>u.origin===location.origin&&u.pathname===path&&!u.hash&&!u.username&&!u.password&&u.searchParams.getAll('id').length===1&&/^[1-9]\d{0,19}$/.test(u.searchParams.get('id'))&&[...u.searchParams.keys()].every(k=>['id','forcetab','_glpi_tab'].includes(k)));
+            if(!links.length||row.cells.length!==columns.length||new Set(links.map(([,u])=>u.searchParams.get('id'))).size!==1)return fail('pager');
+            const id=links[0][1].searchParams.get('id');
+            if(ids.has(id))return fail('pager'); ids.add(id);
+            const title=(links.find(([a])=>a.innerText.trim())||links[0])[0].innerText.trim();
+            const statusCell=statusIndex<0?null:row.cells[statusIndex];
+            const status=statusCell?.innerText.trim()||[...(statusCell?.querySelectorAll('[title]')||[])].filter(visible).map(e=>e.title).filter(Boolean).join(' ');
+            for(const c of arg.criteria){
+              if(c.field==='2'&&id!==c.value||c.field==='1'&&!norm(title).includes(norm(c.value)))return fail('mismatch');
+              if(['5','7','8','80'].includes(c.field)){
+                const col=optionIds.indexOf(c.field), cell=col<0?null:row.cells[col];
+                const relation={'5':'user','7':'itilcategory','8':'group','80':'entity'}[c.field];
+                const pathFor=path.replace(/ticket\.form\.php$/,relation+'.form.php');
+                const related=cell?[...cell.querySelectorAll('a[href]')].filter(visible).map(a=>new URL(a.href)).filter(u=>u.origin===location.origin&&u.pathname===pathFor&&/^\d+$/.test(u.searchParams.get('id')||'')):[];
+                if(related.length&&!related.some(u=>u.searchParams.get('id')===c.value))return fail('mismatch');
+              }
+              if(c.field==='12'&&c.value!=='all'&&statusCell){
+                const code=statuses.get(norm(status));
+                if(!code||!(c.value==='old'?['5','6']:c.value==='notold'?['1','2','3','4']:[c.value]).includes(code))return fail('mismatch');
+              }
+            }
+            if(start+ix>=arg.start&&result.length<arg.take)
+              result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id});
+          }
+          if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
+          return {Error:'',Total:total,Size:size,Rows:result};
+        }
+        """;
+}

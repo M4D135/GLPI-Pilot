@@ -277,7 +277,7 @@ internal static partial class Program
             await Navigate(route);
             var label = await page.Locator($".nav-item[data-page='{route}'] .nav-label").InnerTextAsync();
             Require(await page.Locator(".nav-item[aria-current=page]").CountAsync() == 1
-                && (await page.Locator(".breadcrumb-home").InnerTextAsync()).Trim() == "GLPI Pilot"
+                && (await page.Locator(".breadcrumb-home").InnerTextAsync()).Trim() == "GLPI-AIPilot"
                 && (await page.Locator("#breadcrumb-page").InnerTextAsync()).Trim() == label.Trim()
                 && await page.Locator(".page-content > .notice.danger").CountAsync() == 0,
                 "The " + route + " workspace opens through its real main action with an accurate breadcrumb and no page failure.");

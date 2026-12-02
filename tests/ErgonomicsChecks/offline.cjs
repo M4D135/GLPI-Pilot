@@ -23,7 +23,7 @@ let html = fs.readFileSync(path.join(project, 'web/index.html'), 'utf8')
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
   .replace(/<script[^>]*src="[^"]*"[^>]*><\/script>/g, '')
   .replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, file) => '<style>' + fs.readFileSync(path.join(project, 'web', file), 'utf8') + '</style>')
-  .replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI Pilot…</div>', '<main class="workspace" id="root"></main>');
+  .replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI-AIPilot…</div>', '<main class="workspace" id="root"></main>');
 const leaflet = fs.readFileSync(path.join(project, 'web/vendor/leaflet/leaflet.js'), 'utf8');
 module.exports = async function offline(page) {
   await page.goto('about:blank');

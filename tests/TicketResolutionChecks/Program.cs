@@ -6,6 +6,27 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--relais-import-check", var importPack, var archive])
+    {
+        if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
+        var imported = await RelaisModelCatalog.ImportPackAsync(importPack, archive, default);
+        if (!RelaisModelCatalog.List(importPack).Single(option => option.Id == imported).Installed)
+            throw new InvalidOperationException("Les poids importés ne sont pas reconnus.");
+        Console.WriteLine("Import ZIP et poids vérifiés " + imported + " · sélection automatique " + RelaisModelCatalog.SelectedId(importPack));
+        return;
+    }
+    if (args is ["--relais-install-check", var installPack, var installId])
+    {
+        if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
+        await RelaisModelCatalog.InstallAsync(installPack, installId, default);
+        Console.WriteLine("Téléchargement vérifié " + RelaisModelCatalog.Get(installId).Name);
+        return;
+    }
+    if (args is ["--relais-model-agent", var agentPack, var agentId, var reasoning])
+    {
+        await RelaisModelChecks.RealAsync(agentPack, agentId, reasoning);
+        return;
+    }
     if (args is ["--relais-model", var pack])
     {
         await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
@@ -24,6 +45,7 @@ try
         Environment.ExitCode = passed == total ? 0 : 1;
         return;
     }
+    await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
     await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
     {
         var store = Store("relais-local"); var solved = Seed("300", "Imprimante Delta E42", 6);

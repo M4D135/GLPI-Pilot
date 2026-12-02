@@ -41,14 +41,17 @@ public sealed partial class BrowserService
         'requesttypes_id','tickettemplates_id','_tickettemplates_id','_skip_default_actor','_read_date_mod','global_validation',
         'slas_id_tto','slas_id_ttr','olas_id_tto','olas_id_ttr','is_recursive','_from_helpdesk','_predefined_fields',...actorFields];
       const fieldsByForm = {
-        ticket: ticketFields, assignment: ['type', ...actorFields], followup: ['content','is_private','requesttypes_id','_no_message_link'],
-        task: ['content','is_private','taskcategories_id','actiontime','state','users_id_tech','groups_id_tech','plan[begin]','plan[end]','_no_message_link'],
+        ticket: ticketFields, assignment: ['type', ...actorFields], followup: ['content','is_private','requesttypes_id','itilfollowuptemplates_id','_no_message_link','_status','pending','pendingreasons_id','followup_frequency','followups_before_resolution','kb_linked_id','_fup_to_kb'],
+        task: ['content','is_private','taskcategories_id','actiontime','state','users_id_tech','groups_id_tech','plan[begin]','plan[end]','_no_message_link','date','tasktemplates_id','_status','pending','pendingreasons_id','followup_frequency','followups_before_resolution','kb_linked_id','_task_to_kb'],
         solution: ['content','solutiontypes_id','solutiontemplates_id','_no_message_link','_sol_to_kb','kb_linked_id']
       };
       const css = e => { const id=e.getAttribute('id'); if(id && document.querySelectorAll('#'+CSS.escape(id)).length===1) return '#'+CSS.escape(id); const parts=[]; for(let p=e;p && p!==document.documentElement;p=p.parentElement) { const siblings=[...p.parentElement.children].filter(x=>x.tagName===p.tagName); parts.unshift(p.tagName.toLowerCase()+':nth-of-type('+(siblings.indexOf(p)+1)+')'); } return 'html>'+parts.join('>'); };
       const result=[];
       for(const form of [...document.forms].slice(0,100)) {
         if (!visible(form) || form.target && form.target !== '_self') continue;
+        // On 9.5 the processing tab can replace the ticket header form. A
+        // new subform must then belong to the native timeline's AJAX container.
+        if (arg.timelineOnly && !form.closest('#tabsbody .ajax_box[id^="viewitem"]')) continue;
         let url;
         try { url = new URL(form.action, location.href); } catch { continue; }
         if(url.origin!==installation.origin || url.username || url.password || url.hash || form.method.toLowerCase()!=='post') continue;
@@ -73,7 +76,10 @@ public sealed partial class BrowserService
         controls=controls.filter(e=>!['submit','button','reset','file'].includes(e.type));
         if(controls.some(e=>!allowed.has(e.name) && !/^(?:_glpi_csrf_token|csrf(?:_token)?|_token|token)$/i.test(e.name))) continue;
         const publicFields=controls.filter(e=>allowed.has(e.name));
-        if(formKind==='solution' && publicFields.some(e=>['_sol_to_kb','kb_linked_id'].includes(e.name)
+        const statusRadios=publicFields.filter(e=>e.name==='_status');
+        if(statusRadios.length && (statusRadios.filter(e=>e.checked).length!==1
+          || statusRadios.some(e=>e.type!=='radio'|| !e.closest('.x-split-button .x-button-drop-menu') || e.checked!==e.defaultChecked))) continue;
+        if(publicFields.some(e=>['_sol_to_kb','_fup_to_kb','_task_to_kb','kb_linked_id','pending'].includes(e.name)
           && (!['checkbox','radio'].includes(e.type) || e.checked) && !['','0'].includes(e.value))) continue;
         const isSelect=e=>e.tagName==='SELECT' && !e.multiple;
         const actors=publicFields.filter(e=>actorFields.includes(e.name) && isSelect(e));
@@ -116,10 +122,11 @@ public sealed partial class BrowserService
         foreach (var frame in await TicketFramesAsync(page, ticket, ct))
         {
             var inspection = await ReadTicketJsonAsync<TicketDomInspection>(frame, "arg => window.__glpiPilotTicket.inspect(arg)", new { id = ticket.Id, origin = Origin(ticket.Url), selectors = Array.Empty<string>() }, ct);
-            if (inspection.WrongId || inspection.Authentication || !inspection.IdentityConfirmed) continue;
-            var json = await frame.EvaluateAsync<string>(InspectActionFormsScript, new { id = ticket.Id, installation = TicketActionService.Installation(ticket) }).WaitAsync(ct);
+            if (inspection.WrongId || inspection.Authentication || !inspection.IdentityConfirmed && frame != page.MainFrame) continue;
+            var json = await frame.EvaluateAsync<string>(InspectActionFormsScript,
+                new { id = ticket.Id, installation = TicketActionService.Installation(ticket), timelineOnly = !inspection.IdentityConfirmed }).WaitAsync(ct);
             var forms = JsonSerializer.Deserialize<List<TicketFormState>>(json, ActionJson) ?? new();
-            output.AddRange(forms.Select(state => (frame, state)));
+            output.AddRange(forms.Where(state => inspection.IdentityConfirmed || state.Kind is "followup" or "task" or "solution").Select(state => (frame, state)));
         }
         EnsureTicketPageIdentity(page, ticket);
         return output;
@@ -129,8 +136,19 @@ public sealed partial class BrowserService
     arg => {
       const norm = s => String(s??'').replace(/\s+/g,' ').trim();
       const visible=e=>!!e&&!e.closest('[hidden],[aria-hidden="true"]')&&!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);
-      const nodes=[...document.querySelectorAll(arg.kind==='solution'?'.h_item:has(.ITILSolution),.timeline-item[data-itemtype="ITILSolution"],.timeline-item[data-type="solution"],.timeline-item.ITILSolution':arg.kind==='task'?'.h_item:has(.ITILTask),.timeline-item[data-itemtype="TicketTask"],.timeline-item[data-type="task"]':'.h_item:has(.ITILFollowup),.timeline-item[data-itemtype="ITILFollowup"],.timeline-item[data-type="followup"]')];
-      return JSON.stringify(nodes.filter(visible).map(e=>({id:e.getAttribute('data-items-id')||e.getAttribute('data-id')||e.id||'',text:norm(e.querySelector('.rich_text_container,.timeline-content,.item_content')?.innerText||'')})).filter(e=>e.id && e.text));
+      const legacy = { followup:'.ITILFollowup', task:'.ITILTask,.TicketTask', solution:'.ITILSolution,.Solution' }[arg.kind];
+      const modern = { followup:'ITILFollowup', task:'TicketTask', solution:'ITILSolution' }[arg.kind];
+      if (!legacy || !modern) return JSON.stringify([]);
+      const nodes = [...document.querySelectorAll('.h_item')].filter(item => item.querySelector(legacy))
+        .map(item => [...item.children].find(e => e.matches('.h_content') && e.matches(legacy)) || item);
+      const selector = '.timeline-item[data-itemtype="'+modern+'"],.timeline-item[data-type="'+arg.kind+'"]'
+        + (arg.kind === 'solution' ? ',.timeline-item.ITILSolution' : '');
+      nodes.push(...document.querySelectorAll(selector));
+      return JSON.stringify(nodes.filter(visible).map(e => {
+        const id=e.getAttribute('data-items-id') || e.getAttribute('data-id') || e.id || (e.matches('.h_content') ? e.parentElement.id : '');
+        const body=e.querySelector('.rich_text_container') || e.querySelector('.item_content') || e.querySelector('.timeline-content');
+        return {id, text:norm(body?.innerText)};
+      }).filter(entry => entry.id && entry.text));
     }
     """;
     private sealed record ActionReadbackEntry(string Id, string Text);

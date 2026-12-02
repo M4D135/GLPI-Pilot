@@ -53,6 +53,11 @@ if digest != os.environ['EXPECTED_LIGHT_SHA256']:
     raise SystemExit(f'{edition}: downloaded bytes differ from the independently inspected archive')
 (root / 'SHA256SUMS.txt').write_text(digest + '  ' + path.name + '\n', encoding='utf-8')
 PY
+# This model is independent of the Windows build. Reassemble its deterministic
+# archive and verify its release-pinned outer checksum before promoting any asset.
+model_name='GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip'
+python3 build-tools/relais_pack.py model --download --cache "$published_dir/model-inputs" --output "$release_dir/$model_name" >/dev/null
+python3 build-tools/relais_pack.py verify-model "$release_dir/$model_name" >> "$release_dir/SHA256SUMS.txt"
 python3 build-tools/verify-release-packs.py "$release_dir" "$version" "$GITHUB_SHA" --output "$evidence_dir/candidate-archives.json"
 # Both download names publish the same verified bytes. The checksum keeps the versioned filename.
 ln -- "$release_dir/$name" "$release_dir/$stable_name"
@@ -68,13 +73,13 @@ check_refs() {
 download_and_compare() {
   local output="$1" original
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$output" \
-    --pattern 'SHA256SUMS.txt' --pattern "$name" --pattern "$stable_name"
+    --pattern 'SHA256SUMS.txt' --pattern "$name" --pattern "$stable_name" --pattern "$model_name"
   for original in "$release_dir"/*; do cmp "$original" "$output/${original##*/}"; done
 }
 check_inventory() {
   local draft="$1" metadata
   metadata=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets)
-  python3 - "$draft" "$GITHUB_SHA" "$metadata" "$name" "$stable_name" <<'PYINV'
+  python3 - "$draft" "$GITHUB_SHA" "$metadata" "$name" "$stable_name" "$model_name" <<'PYINV'
 import json, sys
 state, commit, metadata, *archives = sys.argv[1:]
 release = json.loads(metadata)
@@ -89,7 +94,7 @@ new_publication=true
 existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets 2>/dev/null || true)
 if [[ -n "$existing" ]]; then
   # An old draft must not silently reintroduce a withdrawn edition.
-  python3 - "$existing" "$name" "$stable_name" <<'PYASSETS'
+  python3 - "$existing" "$name" "$stable_name" "$model_name" <<'PYASSETS'
 import json, sys
 release = json.loads(sys.argv[1])
 allowed = {'SHA256SUMS.txt', *sys.argv[2:]}
@@ -118,7 +123,7 @@ PYASSETS
     done
   fi
 else
-  gh release create "$tag" "$release_dir"/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GLPI Pilot $version · Windows PROD-LIGHT" --notes-file "$notes" --draft
+  gh release create "$tag" "$release_dir"/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "GLPI-AIPilot $version · Windows x64" --notes-file "$notes" --draft
 fi
 if [[ "$new_publication" == true ]]; then
   mkdir "$published_dir/draft"

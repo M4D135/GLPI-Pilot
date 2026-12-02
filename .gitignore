@@ -29,6 +29,16 @@ __pycache__/
 !/build-tools/*.md
 !/build-tools/WebView2Runtime.json
 !/build-tools/WebView2Runtime.files.sha256
+!/build-tools/relais/
+/build-tools/relais/*
+!/build-tools/relais/runtime.sha256
+!/build-tools/relais/llama.cpp-MIT.txt
+!/build-tools/relais/Qwen3.5-2B-Apache-2.0.txt
+!/build-tools/decision/
+/build-tools/decision/*
+!/build-tools/decision/prepare.py
+!/build-tools/decision/intents.txt
+!/build-tools/decision/README.md
 
 # Local application state, browser profiles and extracted user data
 /settings.json

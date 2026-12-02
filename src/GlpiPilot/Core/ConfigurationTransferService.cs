@@ -13,7 +13,7 @@ public static class ConfigurationTransferService
     public static string ApplicationVersion => AppPaths.ApplicationVersion;
     public const int MaximumFileBytes = 16 * 1024 * 1024;
 
-    // SchemaVersion 1 remained portable across the last supported 3.x release and 4.0.
+    // SchemaVersion 1 remained portable across versions 3.x, 4.x and 5.0.
     // Compare patch levels too: newer, untested application formats must still be refused.
     private static bool SupportsPortableAppVersion(string? raw)
     {
@@ -24,7 +24,8 @@ public static class ConfigurationTransferService
             1 => version.Minor is >= 0 and <= 5,
             2 => version.Minor is >= 0 and <= 1,
             3 => version.CompareTo(running.Major == 3 ? running : new Version(3, 15, 1)) <= 0,
-            4 => running.Major == 4 && version.CompareTo(running) <= 0,
+            4 => running.Major >= 4 && version.CompareTo(running.Major == 4 ? running : new Version(4, 1, 0)) <= 0,
+            5 => running.Major == 5 && version.CompareTo(running) <= 0,
             _ => false
         };
     }

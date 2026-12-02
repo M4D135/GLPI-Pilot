@@ -147,3 +147,11 @@
 .library-business-review td:first-child{min-width:140px;max-width:260px}
 .library-business-review .library-detail-text{max-height:240px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:680px){.library-business-heading,.library-business-conflict{flex-direction:column;align-items:stretch}.library-business-heading>.button,.library-business-conflict>.button{align-self:flex-start}}
+
+.relais-console, .relais-messages, .relais-message { min-width: 0; }
+.relais-console textarea { width: 100%; resize: vertical; }
+.relais-console pre, .relais-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.relais-message { border-inline-start: 3px solid var(--accent); overflow-wrap: anywhere; }
+.relais-message .relais-question { margin-block: 0 .5rem; }
+.relais-message details { padding-block: .4rem; }
+.relais-message summary { cursor: pointer; }

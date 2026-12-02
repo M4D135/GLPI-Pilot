@@ -182,6 +182,32 @@ public sealed partial class BrowserService
         }
         """;
 
+    private static async Task<GlpiObjectListPage> ReadNativeObjectPageAsync(IPage page, string baseUrl, string key, int start,
+        bool includeFields, AppSettings settings, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        await page.GotoAsync(start == 0 ? baseUrl : baseUrl + "?start=" + start.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = settings.ListTimeoutSeconds * 1000 }).WaitAsync(ct);
+        await page.Locator("form[data-search-itemtype] table.search-results,table.tab_cadrehov,table.tab_cadre_fixehov").First.WaitForAsync(new() { Timeout = settings.ListTimeoutSeconds * 1000 }).WaitAsync(ct);
+        var pageJson = await page.EvaluateAsync<string>(ReadObjectList, new { baseUrl, key, start, includeFields }).WaitAsync(ct);
+        var data = JsonSerializer.Deserialize<GlpiObjectListPage>(pageJson) ?? throw new InvalidDataException("La liste reçue est vide.");
+        if (data.Scope.Length > 100000) throw new InvalidDataException("Le contexte de cette liste GLPI est trop volumineux.");
+        return data with { Scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.Scope))) };
+    }
+
+    internal async Task<GlpiObjectListPage> ReadRelaisObjectsAsync(AppSettings settings, string key, int offset, CancellationToken ct)
+    {
+        if (!(await DiscoverObjectModulesAsync(settings, ct)).Any(module => module.Key == key))
+            throw new InvalidOperationException("Ce module ne figure pas dans le menu GLPI du profil actif.");
+        var url = ObjectListUrl(settings.PortalUrl, key);
+        var context = await ObjectSessionAsync(settings, ct);
+        var page = await context.NewPageAsync();
+        OwnTicketPage(page);
+        try { return await ReadNativeObjectPageAsync(page, url, key, offset, false, settings, ct); }
+        catch (PlaywrightException) { throw new InvalidOperationException("GLPI ne confirme pas la liste et les droits de ce module."); }
+        finally { if (!page.IsClosed) await CloseTicketPageAsync(page); }
+    }
+
     public async Task ArchiveObjectModuleAsync(AppSettings settings, string key, TicketLibraryStore store,
         bool restart, Action<string> progress, CancellationToken ct, bool includeFields = false)
     {
@@ -190,17 +216,7 @@ public sealed partial class BrowserService
         var context = await ObjectSessionAsync(settings, ct).ConfigureAwait(false);
         var page = await context.NewPageAsync().ConfigureAwait(false);
         OwnTicketPage(page);
-        async Task<GlpiObjectListPage> ReadPage(int start)
-        {
-            ct.ThrowIfCancellationRequested();
-            await page.GotoAsync(start == 0 ? baseUrl : baseUrl + "?start=" + start.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = settings.ListTimeoutSeconds * 1000 }).WaitAsync(ct);
-            await page.Locator("form[data-search-itemtype] table.search-results,table.tab_cadrehov,table.tab_cadre_fixehov").First.WaitForAsync(new() { Timeout = settings.ListTimeoutSeconds * 1000 }).WaitAsync(ct);
-            var pageJson = await page.EvaluateAsync<string>(ReadObjectList, new { baseUrl, key, start, includeFields }).WaitAsync(ct);
-            var data = JsonSerializer.Deserialize<GlpiObjectListPage>(pageJson) ?? throw new InvalidDataException("La liste reçue est vide.");
-            if (data.Scope.Length > 100000) throw new InvalidDataException("Le contexte de cette liste GLPI est trop volumineux.");
-            return data with { Scope = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data.Scope))) };
-        }
+        Task<GlpiObjectListPage> ReadPage(int start) => ReadNativeObjectPageAsync(page, baseUrl, key, start, includeFields, settings, ct);
         IPage? detail = null;
         try
         {

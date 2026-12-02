@@ -13,7 +13,7 @@ public sealed class SessionFixture : IAsyncDisposable
     public SessionHost Host { get; } = new();
     public ConcurrentQueue<(string Name, object? Data)> Events { get; } = new();
     public PilotApplication App { get; }
-    public SessionFixture(BrowserService? browser = null)
+    public SessionFixture(BrowserService? browser = null, bool loadResult = true)
     {
         Directory.CreateDirectory(Root); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", Root);
         var settings = new AppSettings { PortalUrl = SourceA, ActiveSourceId = ProfileA, ExportFolder = Path.Combine(Root, "exports"), Dashboard = MappingA() };
@@ -25,7 +25,7 @@ public sealed class SessionFixture : IAsyncDisposable
             Events.Enqueue((name, data));
             if (name == "operation.progress") Console.WriteLine("TRACE runtime progress " + JsonSerializer.Serialize(data, PilotApplication.Json));
         }, settings, browser, new SnapshotStore(Path.Combine(Root, "history")));
-        App.LoadSessionFixture(Data());
+        if (loadResult) App.LoadSessionFixture(Data());
     }
     public static DashboardSettings MappingA() => new() { ColumnMappings = new() { ["id"] = "ID", ["title"] = "Titre", ["status"] = "Statut" } };
     public static DashboardSettings MappingB() => new() { ColumnMappings = new() { ["id"] = "Autre ID", ["title"] = "Autre titre", ["status"] = "Statut" } };

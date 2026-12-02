@@ -283,7 +283,7 @@ void CheckEnvelope()
     Equal(Sample().InterfaceZoomPercent, current.InterfaceZoomPercent);
     var version31 = ConfigurationTransferService.Import(Write("{\"Schema\":\"glpi-pilot.configuration\",\"SchemaVersion\":1,\"AppVersion\":\"3.1.0\",\"Settings\":{}}"), Sample());
     Equal(Sample().InterfaceZoomPercent, version31.InterfaceZoomPercent);
-    foreach (var version in new[] { "3.2.0", "3.2.1", "3.2.2", "3.3.0", "3.3.1", "3.4.0", "3.4.1", "3.5.0", "3.5.1", "3.6.0", "3.7.0", "3.8.0", "3.8.1", "3.9.0", "3.10.0", "3.11.0", "3.12.0", "3.13.0", "3.13.5", ConfigurationTransferService.ApplicationVersion })
+    foreach (var version in new[] { "3.2.0", "3.2.1", "3.2.2", "3.3.0", "3.3.1", "3.4.0", "3.4.1", "3.5.0", "3.5.1", "3.6.0", "3.7.0", "3.8.0", "3.8.1", "3.9.0", "3.10.0", "3.11.0", "3.12.0", "3.13.0", "3.13.5", "4.0.20", "4.1.0", ConfigurationTransferService.ApplicationVersion })
     {
         var version32 = ConfigurationTransferService.Import(Write(JsonSerializer.Serialize(new
             { Schema = "glpi-pilot.configuration", SchemaVersion = 1, AppVersion = version, Settings = new { } })), Sample());

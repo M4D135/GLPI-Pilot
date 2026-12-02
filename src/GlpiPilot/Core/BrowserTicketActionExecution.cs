@@ -8,7 +8,7 @@ public sealed partial class BrowserService
     private sealed record PendingTicketAction(IPage Page, IFrame Frame, TicketReference Ticket, TicketActionRequest Request, TicketFormState State, TicketActionPreview Preview, IReadOnlySet<string> ExistingIds);
     private readonly Dictionary<string, PendingTicketAction> _pendingTicketActions = new(StringComparer.Ordinal);
 
-    public async Task<IReadOnlyList<TicketActionCandidate>> LearnTicketActionsAsync(TicketReference ticket, AppSettings settings, CancellationToken ct)
+    public async Task<IReadOnlyList<TicketActionCandidate>> LearnTicketActionsAsync(TicketReference ticket, AppSettings settings, CancellationToken ct, string revealKind = "")
     {
         ticket = ValidateTicketReference(ticket, settings);
         await _ticketReadGate.WaitAsync(ct);
@@ -17,6 +17,8 @@ public sealed partial class BrowserService
             _pendingTicketActions.Clear();
             var page = TicketPage ?? throw new InvalidOperationException("Ouvrez la fiche dans GLPI puis affichez le formulaire correspondant à l’action à inspecter.");
             var forms = await InspectActionFormsAsync(page, ticket, ct);
+            if (revealKind is ("followup" or "task" or "solution") && forms.All(item => item.State.Kind != revealKind))
+                forms = await RevealTicketFormAsync(page, ticket, revealKind, forms, ct);
             return forms.Select(item => new TicketActionCandidate(new TicketActionAdapter
             {
                 Name = TicketActionService.Operation(item.State.Kind) + " · " + item.State.FieldName,

@@ -31,10 +31,10 @@ internal sealed class MainForm : Form, IPilotHost
     public MainForm(string[] args, bool backupPrepared)
     {
         _args = args; _backupPrepared = backupPrepared;
-        Text = "GLPI Pilot"; MinimumSize = new Size(800, 560); Size = new Size(1440, 940);
+        Text = "GLPI-AIPilot"; MinimumSize = new Size(800, 560); Size = new Size(1440, 940);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Color.FromArgb(13, 22, 37);
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
-        _notification.Icon = Icon; _notification.Text = "GLPI Pilot";
+        _notification.Icon = Icon; _notification.Text = "GLPI-AIPilot";
         Controls.Add(_web);
         _application = new PilotApplication(this, Publish);
         _application.Browser.BackgroundLaunchStateChanged += BrowserLaunchPresentationChanged;
@@ -85,7 +85,7 @@ internal sealed class MainForm : Form, IPilotHost
                     runtime = AppPaths.TestDataRoot is null ? InstallSocleWebView2() : null;
                     if (runtime is null)
                         throw new FileNotFoundException("Aucun moteur WebView2 sur ce poste. Installez le runtime WebView2 Evergreen de Microsoft ou utilisez le Socle. "
-                            + PackComponents.SocleSourceInstructions + ", puis choisissez-le au prochain démarrage de GLPI Pilot.", error);
+                            + PackComponents.SocleSourceInstructions + ", puis choisissez-le au prochain démarrage de GLPI-AIPilot.", error);
                 }
             }
             foreach (var name in new[] { "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_USER_DATA_FOLDER", "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER" })
@@ -152,7 +152,7 @@ internal sealed class MainForm : Form, IPilotHost
     private string? InstallSocleWebView2()
     {
         if (MessageBox.Show(this, "Aucun moteur WebView2 n’est installé sur ce poste.\n\n"
-                + PackComponents.SocleSourceInstructions + ". Choisir ce ZIP maintenant ?", "GLPI Pilot · moteur WebView2", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                + PackComponents.SocleSourceInstructions + ". Choisir ce ZIP maintenant ?", "GLPI-AIPilot · moteur WebView2", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return null;
         using var dialog = new OpenFileDialog { Title = "ZIP WebView2 du Socle", Filter = "ZIP WebView2 du Socle|Socle_WebView2-*_Windows-x64.zip|ZIP|*.zip" };
         if (dialog.ShowDialog(this) != DialogResult.OK) return null;
@@ -168,7 +168,7 @@ internal sealed class MainForm : Form, IPilotHost
         {
             // The browser starts on a worker thread. Briefly protect the already
             // active application until CDP has minimized its dedicated window.
-            // Never activate GLPI Pilot over another application or hold this
+            // Never activate GLPI-AIPilot over another application or hold this
             // shield throughout collection, an application switch or a user-operated SSO challenge.
             UiAsync(() =>
             {
@@ -331,13 +331,13 @@ internal sealed class MainForm : Form, IPilotHost
         // A failed renderer cannot display an error or acknowledge the draft
         // handshake. Keep a native escape route; never replay a business action.
         _web.Visible = false;
-        Text = "GLPI Pilot — affichage interrompu";
+        Text = "GLPI-AIPilot — affichage interrompu";
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(28), ColumnCount = 1, RowCount = 4,
             BackColor = SystemColors.Window, ForeColor = SystemColors.WindowText, AccessibleName = "Affichage interrompu" };
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.Controls.Add(new Label { AutoSize = true, Text = message, Margin = new Padding(0, 0, 0, 20) }, 0, 0);
-        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Les brouillons dont la sauvegarde n’a pas été confirmée peuvent être perdus.\n\nFermez GLPI Pilot puis relancez-le. Le diagnostic est conservé dans le journal de l’application.", Margin = new Padding(0, 0, 0, 20) }, 0, 1);
+        panel.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Les brouillons dont la sauvegarde n’a pas été confirmée peuvent être perdus.\n\nFermez GLPI-AIPilot puis relancez-le. Le diagnostic est conservé dans le journal de l’application.", Margin = new Padding(0, 0, 0, 20) }, 0, 1);
         var status = new Label { AutoSize = true, Text = "Arrêt des traitements en cours…", Margin = new Padding(0, 0, 0, 20) };
         panel.Controls.Add(status, 0, 2);
         var close = new Button { AutoSize = true, Text = "Fermer l’application", Padding = new Padding(12, 6, 12, 6) };

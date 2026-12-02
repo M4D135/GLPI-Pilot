@@ -15,7 +15,7 @@ function ok(value, text) { assert.ok(value, text); console.log(`PASS ${++count} 
     await page.route('**/*', route => {
       const url = new URL(route.request().url()); if (url.origin !== origin) { external++; return route.abort(); }
       if (url.pathname === '/') {
-        const html = fs.readFileSync(path.join(project, 'web/index.html'), 'utf8').replaceAll('href="css/', 'href="/web/css/').replaceAll('href="vendor/', 'href="/web/vendor/').replace('src="vendor/', 'src="/web/vendor/').replace('<script type="module" src="js/app.js"></script>', '').replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI Pilot…</div>', '<main class="workspace" id="root"></main>');
+        const html = fs.readFileSync(path.join(project, 'web/index.html'), 'utf8').replaceAll('href="css/', 'href="/web/css/').replaceAll('href="vendor/', 'href="/web/vendor/').replace('src="vendor/', 'src="/web/vendor/').replace('<script type="module" src="js/app.js"></script>', '').replace('<div id="app" class="app-loading" role="status">Ouverture de GLPI-AIPilot…</div>', '<main class="workspace" id="root"></main>');
         return route.fulfill({ contentType: 'text/html', body: html });
       }
       const file = path.resolve(project, '.' + url.pathname);

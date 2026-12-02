@@ -3,11 +3,16 @@
 from __future__ import annotations
 import argparse
 import hashlib
+import importlib.util
 import json
 import pathlib
 import re
 import stat
 import zipfile
+
+_spec = importlib.util.spec_from_file_location('relais_pack', pathlib.Path(__file__).with_name('relais_pack.py'))
+relais = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(relais)
 
 EDITIONS = ('PROD-LIGHT',)
 
@@ -75,6 +80,11 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
         info = json.loads(archive.read('wad/version.json'))
         if (info.get('version'), info.get('source_commit'), info.get('distribution')) != (version, commit, edition):
             raise ValueError('Version, source commit or distribution mismatch')
+        if int(version.split('.')[0]) >= 5:
+            expected_runtime = {'wad/relais/' + k: v for k, v in relais.runtime_hashes().items()}
+            declared_runtime = {k: v for k, v in manifest.items() if k.startswith('wad/relais/')}
+            if declared_runtime != expected_runtime or any(name.lower().endswith('.gguf') for name in names):
+                raise ValueError('The Windows inference runtime or weightless application inventory differs from the release lock')
         # PROD and DEV carry the fixed WebView2 runtime; PROD-LIGHT relies on the runtime installed on Windows.
         bundled = any(name.startswith('wad/runtime/') for name in names)
         if edition == 'PROD-LIGHT':
@@ -134,9 +144,13 @@ def main() -> None:
         parser.error('A release version and exact commit are required')
     result = [verify_pack(args.directory / f'GLPI-Pilot_{args.version}_{edition}_Windows-x64.zip', args.version, args.commit, edition)
               for edition in EDITIONS]
+    if int(args.version.split('.')[0]) >= 5:
+        model = args.directory / relais.MODEL_ZIP
+        result.append({'name': model.name, 'sha256': relais.verify_model(model), 'size': model.stat().st_size,
+                       'distribution': 'RELAIS-QWEN3.5-2B', 'gguf_sha256': relais.ASSETS['model'][2]})
     expected = sums((args.directory / 'SHA256SUMS.txt').read_text(encoding='utf-8-sig'))
     if expected != {item['name']: item['sha256'] for item in result}:
-        raise ValueError('SHA256SUMS must identify exactly the original PROD-LIGHT ZIP file')
+        raise ValueError('SHA256SUMS must identify exactly the verified distribution archives')
     report = json.dumps({'packs': result, 'executed_binaries': False}, indent=2) + '\n'
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

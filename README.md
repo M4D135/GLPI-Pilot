@@ -1,4 +1,4 @@
-# GLPI Pilot · Windows x64
+# GLPI-AIPilot · Windows x64
 
 ![Logo GLPI Pilot](web/brand/glpi-pilot-logo.png)
 
@@ -29,6 +29,10 @@ Extraire **tout le ZIP** dans un dossier local puis ouvrir **GLPI-Pilot.exe**. G
 | `wad/.playwright/` | Pilote Windows de la connexion au navigateur GLPI |
 | `wad/docs/`, `wad/support/`, `wad/licenses/` | Guides, diagnostics et licences des composants |
 | `wad/version.json`, `wad/SHA256SUMS.txt` | Version, provenance, dépendances et inventaire d’intégrité |
+
+## 5.0.0 · Un agent pour interroger et piloter GLPI
+
+Ouvrir **Agent GLPI** pour poser une question, appliquer des filtres dans la session native, lire les fiches et demander une intervention. Les étapes, les sources et les aperçus des modifications sont visibles dans la conversation. Le réglage de raisonnement et le choix du modèle se font dans le logiciel. L’application fonctionne aussi sans modèle de langue. Le pack rapide s’importe depuis le bouton **Importer le pack LLM…**. [Guide de la v5](docs/RELEASE-5.0.0.md) · [Pack LLM facultatif](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip)
 
 ## 4.1.0 · Historique dans la recherche et assistant local
 

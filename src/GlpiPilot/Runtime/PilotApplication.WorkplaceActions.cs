@@ -26,6 +26,7 @@ public sealed partial class PilotApplication
     }
     private void RegisterWorkplaceActions()
     {
+        Register("library.relais.action.prepare", RelaisPrepareActionAsync);
         Register("workplace.document.download", WorkDownloadDocumentAsync);
         Register("workplace.relation.open", WorkOpenRelationAsync);
         WorkRegister("workplace.draft.save", a => { var doc = WorkDocument().Copy(); var p = doc.Tickets.Single(t => t.Key == WorkPersonal(a).Key); p.FollowupDraft = Text(a, "text", 20000); WorkSave(doc); return new { saved = true }; });
@@ -36,7 +37,13 @@ public sealed partial class PilotApplication
         WorkRegister("workplace.actions.adapter.save", WorkSaveAdapter);
         WorkRegister("workplace.actions.adapter.remove", a => { var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url)); var key = Text(a, "adapterKey", 100); var saved = TicketActionProfileStore.Load(DataPath("ticket-action-adapters.json")); TicketActionProfileStore.Save(DataPath("ticket-action-adapters.json"), saved.Where(adapter => adapter.Key != key || adapter.Installation != TicketActionService.Installation(ticket))); return WorkActionsState(a); });
         Register("workplace.actions.preview", WorkPreviewActionAsync);
-        WorkRegister("workplace.actions.invalidate", a => { _workplacePreviews.Clear(); return new { invalidated = true }; });
+        WorkRegister("workplace.actions.invalidate", a =>
+        {
+            var token = Text(a, "token", 64);
+            if (token.Length == 0) _workplacePreviews.Clear();
+            else _workplacePreviews.Remove(token);
+            return new { invalidated = true };
+        });
         Register("workplace.actions.confirm", WorkConfirmActionAsync);
         WorkRegister("workplace.actions.review", WorkReviewReceipt);
     }
@@ -113,16 +120,20 @@ public sealed partial class PilotApplication
                 && SourceMappingPolicy.Resolve(source, Settings, false) == SourceMappingTarget.CurrentConfiguration
         };
     }
-    private async Task<object?> WorkInspectActionsAsync(JsonElement a, CancellationToken ct)
+    private Task<object?> WorkInspectActionsAsync(JsonElement a, CancellationToken ct)
     {
-        RequireCurrentResult(); var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url));
+        RequireCurrentResult(); return InspectWorkFormsAsync(a, ct);
+    }
+    private async Task<object?> InspectWorkFormsAsync(JsonElement a, CancellationToken ct, string revealKind = "")
+    {
+        var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url));
         var settings = Settings.Copy();
         if (Flag(a, "openTicket"))
         {
-            settings.TicketDetails.AutoReadTreatment = false;
+            settings.TicketDetails.AutoReadTreatment = revealKind is "followup" or "task" or "solution";
             await Browser.ReadTicketDetailsAsync(ticket, settings, null, ct);
         }
-        var candidates = await Browser.LearnTicketActionsAsync(ticket, settings, ct);
+        var candidates = await Browser.LearnTicketActionsAsync(ticket, settings, ct, revealKind);
         _workplaceCandidates.Clear(); _workplacePreviews.Clear(); _workplaceCandidateTicket = p.Key;
         foreach (var candidate in candidates.Take(100)) _workplaceCandidates[candidate.Adapter.Key] = candidate;
         return WorkActionsState(a);
@@ -136,9 +147,13 @@ public sealed partial class PilotApplication
         TicketActionProfileStore.Save(DataPath("ticket-action-adapters.json"), saved.Where(item => !(item.Installation == adapter.Installation && item.Kind == adapter.Kind && item.FormSelector == adapter.FormSelector)).Append(adapter));
         return WorkActionsState(a);
     }
-    private async Task<object?> WorkPreviewActionAsync(JsonElement a, CancellationToken ct)
+    private Task<object?> WorkPreviewActionAsync(JsonElement a, CancellationToken ct)
     {
-        RequireCurrentResult(); var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url));
+        RequireCurrentResult(); return PrepareWorkActionAsync(a, ct);
+    }
+    private async Task<object?> PrepareWorkActionAsync(JsonElement a, CancellationToken ct)
+    {
+        var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url));
         if (WorkReceipts().Any(r => r.TicketKey == p.Key && r.State is "pending" or "unknown" && r.ReviewedAt is null))
             throw new InvalidOperationException("Un reçu de ce ticket reste indéterminé. Vérifiez sa référence dans GLPI puis confirmez cette vérification avant de préparer un autre envoi.");
         var key = Text(a, "adapterKey", 100);
@@ -150,10 +165,16 @@ public sealed partial class PilotApplication
     }
     private async Task<object?> WorkConfirmActionAsync(JsonElement a, CancellationToken ct)
     {
-        RequireCurrentResult(); var p = WorkPersonal(a); var token = Text(a, "token", 64);
+        var p = WorkPersonal(a); var token = Text(a, "token", 64);
         if (!Flag(a, "confirmed")) throw new InvalidOperationException("Une confirmation explicite de cet aperçu est obligatoire.");
         if (!_workplacePreviews.Remove(token, out var preview) || WorkplaceStore.TicketKey(preview.Ticket) != p.Key || preview.ExpiresAt <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException("Aperçu absent, expiré ou déjà consommé. Aucun envoi n’a été effectué.");
+        if (_relaisActionProof is { } proof && proof.Token == token)
+        {
+            _relaisActionProof = null;
+            await VerifyRelaisActionTicketAsync(p.Id, proof.Installation, proof.Scope, ct);
+        }
+        else RequireCurrentResult();
         WorkValidateReference(preview.Ticket); var receipts = WorkReceipts();
         if (receipts.Any(r => r.TicketKey == p.Key && r.State is "pending" or "unknown" && r.ReviewedAt is null)) throw new InvalidOperationException("Un précédent envoi reste à vérifier.");
         var receipt = new WorkActionReceipt { Id = token, TicketKey = p.Key, TicketId = p.Id, Operation = preview.Operation, Before = preview.Before, After = preview.After, OtherFields = preview.OtherFields, RequestedAt = DateTimeOffset.Now, Message = "Envoi demandé ; résultat à vérifier si l’application s’interrompt. Aucune relance automatique." };
