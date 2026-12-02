@@ -9,6 +9,12 @@ L’application Windows x64 réunit la recherche historique, la collecte maître
 3. Pour ajouter la génération de texte, télécharger le **pack LLM Qwen3.5-2B** de la même release, puis choisir **Importer le pack LLM…** dans l’interface et sélectionner le ZIP entier. L’import vérifie l’empreinte des poids et les installe dans les données locales. L’application classique fonctionne aussi seule.
 4. Dans le sélecteur de modèles, choisir un modèle déjà présent ou lancer un téléchargement. Le 2B privilégie les réponses courtes. Le 9B offre une autre option pour un portable avec environ 16 Gio libres. Le Qwen3.8-27B quantifié UD-IQ3_XXS occupe environ 10,2 Gio sur disque ; il faut aussi de la mémoire pour le moteur et le contexte. Les performances dépendent du processeur, de la mémoire disponible et du réglage sélectionné. [Catalogue Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) · [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) · [Quantification du 27B](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF)
 
+## Retrouver les anciens tickets et collecter tout l’historique
+
+Dans **Données**, choisir **Actualiser tout l’historique** pour charger le relevé de tous les statuts visibles dans les entités actives, hors corbeille. Dans **Tickets**, le sélecteur permet de retrouver les tickets actifs, l’historique ou le périmètre choisi. **Rechercher dans les tickets du cache** recharge la bibliothèque après un export filtré. **Chercher dans les fiches** étend la recherche aux contenus déjà collectés, notamment aux solutions.
+
+Pour collecter les fiches, ouvrir **Données → Choisir les tickets à collecter**, sélectionner **Historique complet GLPI**, puis **Grand volume** dans **Rythme et programmation**. Prévisualiser le total et lancer un **nouveau passage**. La reprise d’un passage conserve son périmètre d’origine, y compris si ce passage avait été limité à 8 000 tickets. Le bilan distingue les identifiants recensés, les fiches examinées et les contenus confirmés. [Guide de collecte](https://github.com/M4D135/GLPI-Pilot/blob/v5.0.0/docs/Collecte-des-tickets.md)
+
 ## Demander, vérifier, poursuivre
 
 | Demande | Ce que fait l’agent |

@@ -66,7 +66,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Le portail de test sans modèle a échoué.' }
           $driver = Join-Path $PWD 'tests/RelaisLiveChecks/bin/Release/net10.0/.playwright'
           & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs
-          if ($LASTEXITCODE) { throw 'Échec de l’interface Relais dans Chromium.' }
+          if ($LASTEXITCODE) { throw 'Le test de Relais dans Chromium a échoué.' }
 
       - name: Comparer le classifieur CPU au graphe OpenVINO et tester le repli NPU
         run: |

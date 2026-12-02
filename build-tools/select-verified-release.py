@@ -17,6 +17,8 @@ def qualify(run, jobs, commit, run_id, attempt, version):
             run_id, attempt, commit, '.github/workflows/windows.yml', 'completed', 'success'):
         raise ValueError('The selected complete run has not qualified this commit')
     required = {'Windows x64 · contrôles réels et packs', 'PostgreSQL 17 · synchronisation réelle'}
+    if int(version.split('.')[0]) >= 5:
+        required.add('relais-v5 / Relais · moteur Windows et portail de test')
     if not required <= {job['name'] for job in jobs} or any(
             job['status'] != 'completed' or job['conclusion'] != 'success' for job in jobs):
         raise ValueError('Missing, failed, cancelled or skipped qualification job')

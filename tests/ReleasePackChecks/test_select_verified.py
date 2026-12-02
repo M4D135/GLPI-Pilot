@@ -28,6 +28,17 @@ class VerifiedReleaseChecks(unittest.TestCase):
         self.assertEqual(selection.EDITIONS, ('PROD-LIGHT',))
         self.assertEqual(self.choose(), {'PROD-LIGHT': 100})
 
+    def test_v5_requires_the_successful_called_relais_job(self):
+        def qualify(jobs):
+            selection.qualify(self.run, jobs, self.commit, 12, 1, '5.0.0')
+        name = 'relais-v5 / Relais · moteur Windows et portail de test'
+        relais = dict(name=name, status='completed', conclusion='success')
+        qualify([*self.jobs, relais])
+        for extra in ([], [dict(relais, name='Relais · moteur Windows et portail de test')],
+                      [dict(relais, conclusion='skipped')], [dict(relais, conclusion='failure')]):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                qualify([*self.jobs, *extra])
+
     def test_internal_prod_and_dev_artifacts_are_not_selected(self):
         for edition in ('PROD', 'DEV'):
             self.artifacts.append(dict(self.artifacts[0], id=999, name=f'GLPI-Pilot_3.13.1_{edition}_Windows-x64.zip',

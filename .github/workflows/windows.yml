@@ -464,16 +464,18 @@ jobs:
           python3 - <<'PY'
           import pathlib, re
           root = pathlib.Path('artifacts/postgres-ci/logs')
-          suites = [('ticket-library-postgres-checks.log', 'ticket library', 58, 11), ('shared-workspace-postgres-checks.log', 'shared workspace', 44, 19)]
-          for name, label, expected_total, expected_postgres in suites:
+          suites = [('ticket-library-postgres-checks.log', 'ticket library', 62, 11), ('shared-workspace-postgres-checks.log', 'shared workspace', 44, 19)]
+          for name, label, minimum_total, minimum_postgres in suites:
               report = (root / name).read_text(encoding='utf-8')
+              passed = re.findall(r'^PASS (.+)$', report, re.M)
+              count = len(passed)
               summaries = re.findall(r'^(\d+)/(\d+) ' + re.escape(label) + r' checks passed\.$', report, re.M)
-              if summaries != [(str(expected_total), str(expected_total))]:
-                  raise SystemExit(f'{name}: expected one {expected_total}/{expected_total} successful summary')
-              real = len(re.findall(r'^PASS PostgreSQL:', report, re.M))
-              if real != expected_postgres:
-                  raise SystemExit(f'{name}: expected {expected_postgres} real PostgreSQL scenarios, found {real}')
-              print(f'{name}: {summaries[0][0]}/{summaries[0][1]} checks, including {real} real PostgreSQL scenarios')
+              if count < minimum_total or len(set(passed)) != count or summaries != [(str(count), str(count))]:
+                  raise SystemExit(f'{name}: expected at least {minimum_total} distinct passes and one matching complete summary')
+              real = sum(case.startswith('PostgreSQL:') for case in passed)
+              if real < minimum_postgres:
+                  raise SystemExit(f'{name}: expected at least {minimum_postgres} real PostgreSQL scenarios, found {real}')
+              print(f'{name}: {count}/{count} checks, including {real} real PostgreSQL scenarios')
           PY
       - name: Vérifier le corpus SQL exploitable et la parité SQLite/PostgreSQL
         run: |

@@ -432,7 +432,7 @@ try {
                 @{ Project = 'TourPlanningChecks'; Log = 'tour-planning-checks.log'; Summary = '87/87' },
                 @{ Project = 'QueryChecks'; Log = 'query-checks.log'; Summary = '99/99 vérifications réussies.' },
                 @{ Project = 'AnalyticsChecks'; Log = 'analytics-checks.log'; Summary = '39/39 vérifications réussies.' },
-                @{ Project = 'CompletionChecks'; Log = 'completion-checks.log'; Summary = '44/44 Completion checks passed.' },
+                @{ Project = 'CompletionChecks'; Log = 'completion-checks.log'; Summary = '46/46 Completion checks passed.' },
                 @{ Project = 'AdministrationChecks'; Log = 'administration-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 administration checks passed\.\r?$' },
                 @{ Project = 'ComponentChecks'; Log = 'component-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 vérifications de composants réussies\.\r?$' },
                 @{ Project = 'UpdateChecks'; Log = 'update-checks.log'; Summary = ''; Pattern = '\d+/\d+ update checks passed\.' },
@@ -518,7 +518,7 @@ try {
             $detailAssembly = Join-Path $repository 'tests/TicketDetailChecks/bin/Release/net10.0/TicketDetailChecks.dll'
             if (-not (Test-Path -LiteralPath $detailAssembly -PathType Leaf)) { throw 'Missing compiled ticket detail checks.' }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @($detailAssembly) `
-                -LogName 'ticketdetailchecks.log' -TimeoutSeconds 180 -ExpectedSummary '36/36 contrôles de lecture de fiche réussis.'
+                -LogName 'ticketdetailchecks.log' -TimeoutSeconds 180 -ExpectedSummary '38/38 contrôles de lecture de fiche réussis.'
             $driver = Join-Path $repository 'tests/AutomationChecks/bin/Release/net10.0/.playwright'
             $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
             Invoke-CheckedProcess -Executable (Join-Path $driver 'node/win32_x64/node.exe') `
@@ -529,14 +529,14 @@ try {
             # Own stage: acquisition and infrastructure-latency regressions share the same native browser.
             Set-TestBrowser
             # Les cas lents attendent réellement leurs réponses, dont une navigation de plus de vingt secondes.
-            # Le budget du banc couvre les 65 cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
+            # Le budget du banc couvre les 66 cas et l’arrêt du navigateur. Les délais de collecte sont exercés séparément dans chaque cas.
             $suite = 'tests/TicketLibraryAcquisitionChecks'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('build', "$suite/TicketLibraryAcquisitionChecks.csproj", '-c', 'Release', '-p:PlaywrightPlatform=win') `
                 -LogName 'ticket-library-acquisition-build.log' -TimeoutSeconds 120
             $assembly = Join-Path $repository "$suite/bin/Release/net10.0/TicketLibraryAcquisitionChecks.dll"
             if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) { throw 'Missing compiled ticket library acquisition checks.' }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @($assembly) `
-                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedSummary "65/65 contrôles d’acquisition de bibliothèque réussis."
+                -LogName 'ticket-library-acquisition-checks.log' -TimeoutSeconds 600 -ExpectedSummary "66/66 contrôles d’acquisition de bibliothèque réussis."
         }
         'WebViewChecks' {
             Set-TestBrowser
