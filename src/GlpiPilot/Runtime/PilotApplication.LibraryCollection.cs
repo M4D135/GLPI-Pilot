@@ -150,6 +150,14 @@ public sealed partial class PilotApplication
             ? "Aucun contenu manquant à lire dans ce passage. Les fiches déjà conservées restent disponibles, même si leur version est à confirmer."
             : "Aucune fiche à reprendre dans cet essai.");
         var plan = await ResolveCollectionPlanAsync(args, mode, resumeId, parent, state, context, targets, requestCancellation).ConfigureAwait(false);
+        var allTabs = plan is null && (mode is "resume" or "retry"
+            ? await local.CaptureReadsAllTabsAsync(mode == "resume" ? resumeId : parent, context, requestCancellation).ConfigureAwait(false)
+            : state.Options.AllTicketTabs);
+        if (allTabs) context = context with { ReaderSignature = TicketLibraryAcquisition.AllTabsReader };
+        if (plan is null || state.Options.LargeInventory)
+        {
+            TicketLibraryAcquisition.SetFullInventoryCapacity(settings);
+        }
         if (plan is { Selected: 0 }) throw new InvalidOperationException("Aucun ticket ne correspond à ce périmètre. Modifier les filtres puis prévisualiser la sélection.");
         state.Options.Validate();
         if (plan is not null && mode == "resume")
@@ -236,7 +244,7 @@ public sealed partial class PilotApplication
                 void IndexDiagnostic(LibraryIndexProgress p) => CollectionDiagnostic(journal, p.Phase, p.PhaseLabel, p.Category, p.Message,
                     p.Category == "restore-unconfirmed" ? "warning" : "info");
                 var index = await Browser.ReadTicketLibraryIndexAsync(settings, indexProgress, ct, preferences.SourceDateOrder, IndexDiagnostic).ConfigureAwait(false);
-                if (!index.AllStatuses) throw new GlpiLibraryIndexException("all-status", "index-scope", "Le filtre de tous les statuts n’est pas confirmé. Aucune fiche n’a été lue.");
+                index.RequireFullInventory();
                 foreach (var seed in index.Tickets) NormalizeLibraryDate(seed, preferences);
                 IReadOnlyCollection<string>? resumedKeys = null;
                 if (mode == "resume") resumedKeys = await local.ReconcileCaptureIndexAsync(runId, index, ct).ConfigureAwait(false);
@@ -267,7 +275,7 @@ public sealed partial class PilotApplication
                             if (mode == "resume" && index.Complete) await local.ConfirmCaptureTicketAsync(runId, seed, true, ct).ConfigureAwait(false);
                             var observed = await local.ObserveCaptureSeedAsync(runId, seed, ct).ConfigureAwait(false); policy.Now = DateTimeOffset.UtcNow;
                             policy.ForceRefresh = mode == "all" || requiredReads?.Contains(key) == true;
-                            if (TicketLibraryStore.CanSkip(seed, observed.Document, TicketLibraryAcquisition.ReaderSignature, policy))
+                            if (TicketLibraryStore.CanSkip(seed, observed.Document, context.ReaderSignature, policy))
                             {
                                 var awaiting = !TicketLibraryRules.IsContentConfirmed(observed.Document);
                                 if (mode == "resume") await local.RecordCollectionResumeReuseAsync(runId, key, ct, awaiting).ConfigureAwait(false);
@@ -277,7 +285,7 @@ public sealed partial class PilotApplication
                             else
                             {
                                 await local.RecordCaptureReadingAsync(runId, key, ct).ConfigureAwait(false);
-                                var detail = await Browser.ReadTicketLibraryDetailsAsync(seed.Ticket, settings, Progress(), ct).ConfigureAwait(false);
+                                var detail = await Browser.ReadTicketLibraryDetailsAsync(seed.Ticket, settings, Progress(), ct, allTabs || observed.Document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader).ConfigureAwait(false);
                                 await local.SaveCaptureDetailAsync(runId, seed, detail, observed.Document.LocalRevision, ct).ConfigureAwait(false);
                                 lastRead = seed.Ticket;
                             }
@@ -311,15 +319,22 @@ public sealed partial class PilotApplication
                     var final = await Browser.ReadTicketLibraryIndexAsync(settings, Progress(), ct, preferences.SourceDateOrder,
                         p => CollectionDiagnostic(journal, "verification-" + p.Phase, "Confirmation finale · " + p.PhaseLabel, p.Category, p.Message,
                             p.Category == "restore-unconfirmed" ? "warning" : "info")).ConfigureAwait(false);
+                    final.RequireFullInventory();
+                    if (ObjectIdentity.Installation(final.SourceUrl) != context.Installation || final.ScopeFingerprint != index.ScopeFingerprint)
+                        throw new GlpiLibraryIndexException("all-status", "index-scope", "Le profil ou le périmètre d’entités a changé lors de la confirmation finale. Les contenus reçus restent conservés.");
                     finalVerified = final.ConfirmsGlobalInventory(index);
-                    if (!final.AllStatuses || ObjectIdentity.Installation(final.SourceUrl) != context.Installation)
-                        throw new GlpiLibraryIndexException("all-status", "index-scope", "Le périmètre de la confirmation finale diffère. Les contenus reçus restent conservés sans confirmation de fraîcheur.");
-                    foreach (var seed in final.Tickets.Where(seed => selected is null || selected.Contains(TicketLibraryRules.Key(seed.Ticket))))
-                    { NormalizeLibraryDate(seed, preferences); await local.ConfirmCaptureTicketAsync(runId, seed, finalVerified, ct).ConfigureAwait(false); }
+                    // The store only confirms an initial member with its exact version and body proof.
+                    // Another ticket arriving during a long passage changes inventory coverage,
+                    // but does not invalidate two observations of this ticket in the same scope.
+                    foreach (var batch in final.Tickets.Where(seed => selected is null || selected.Contains(TicketLibraryRules.Key(seed.Ticket))).Chunk(256))
+                    {
+                        foreach (var seed in batch) NormalizeLibraryDate(seed, preferences);
+                        await local.ConfirmCaptureBatchAsync(runId, batch, scopeVerified: true, ct).ConfigureAwait(false);
+                    }
                     finalRead = true; limits.AddRange(final.Limitations);
                     if (!finalVerified)
                     {
-                        const string message = "L’une des deux listes est partielle ou leurs identifiants diffèrent. Relancer « Mettre à jour » pour vérifier les changements.";
+                        const string message = "La liste des identifiants a changé pendant le passage. Les fiches retrouvées avec la même version ont été contrôlées individuellement. Relancer « Mettre à jour » pour collecter les arrivées.";
                         limits.Add(message);
                         CollectionDiagnostic(journal, "verification", "Confirmation finale", "index-unconfirmed", message, "warning");
                     }
@@ -417,7 +432,7 @@ public sealed partial class PilotApplication
         using var reportBudget = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var report = await local.GetCaptureAsync(runId, reportBudget.Token).ConfigureAwait(false);
         var finalReadiness = await local.CaptureKnowledgeReadinessAsync(runId, reportBudget.Token).ConfigureAwait(false);
-        return new { report.RunId, report.Message, report.Status, report.StatusLabel, report.StartedAt, report.CompletedAt, report.Mode,
+        return new { report.RunId, report.Message, report.Status, report.StatusLabel, report.StartedAt, report.CompletedAt, report.Mode, report.AllTicketTabs,
             report.Observed, report.Targeted, report.Processed, report.Read, report.Reused, report.Failed, report.Partial,
             report.Conflicts, report.Unconfirmed, report.RetryCount, report.Scope, report.FinalScopeVerified, report.Limitations,
             isSuccessful = report.IsSuccessful && finalReadiness.IsReady && outcome == "completed",

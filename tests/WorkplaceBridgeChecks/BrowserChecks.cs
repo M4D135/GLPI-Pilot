@@ -306,7 +306,7 @@ public static class WorkBrowserChecks
         await list.GetByRole(AriaRole.Button, new() { Name = "ID", Exact = true }).ClickAsync();
         await list.GetByRole(AriaRole.Button, new() { Name = "ID ↑ 1", Exact = true }).ClickAsync();
         await list.GetByRole(AriaRole.Button, new() { Name = "ID ↓ 1", Exact = true }).WaitForAsync();
-        await list.Locator("select").SelectOptionAsync("50");
+        await list.Locator(".tickets-list-footer select").SelectOptionAsync("50");
         await ui.Page.WaitForFunctionAsync("()=>workLastRecords?.result.limit===50");
         await list.GetByRole(AriaRole.Button, new() { Name = "Suivant", Exact = true }).ClickAsync();
         await ui.Page.WaitForFunctionAsync("()=>workLastRecords?.result.offset===50");

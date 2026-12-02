@@ -17,6 +17,9 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
         actionState.candidates = [
           { key: 'followup-1', kind: 'followup', name: 'Suivi reconnu', choices: [], otherFields: 'is_private : Oui' },
           { key: 'task-1', kind: 'task', name: 'Tâche reconnue', choices: [], otherFields: 'is_private : Oui' },
+          { key: 'status-1', kind: 'status', name: 'Changer le statut', choices: [{ value: '2', label: 'En cours' },{ value: '6', label: 'Clos' }], currentValue: '2' },
+          { key: 'priority-1', kind: 'priority', name: 'Changer la priorité', choices: [{ value: '4', label: 'Haute' }], currentValue: '4' },
+          { key: 'solution-1', kind: 'solution', name: 'Documenter une solution', choices: [] },
           { key: 'assign-1', kind: 'assignment', name: 'Affectation reconnue', choices: [{ value: '2', label: 'Technicien fictif' }], currentValue: '2', otherFields: 'Groupe inchangé' }
         ]; return structuredClone(actionState);
       }
@@ -76,11 +79,18 @@ module.exports = async function ticketChecks({ page, reset, ok, capture }) {
   await page.evaluate(() => { slowPreview = false; finishPreview(); });
   await page.waitForFunction(() => ticketNotices.some(n => n.message.includes('saisie a changé')));
   ok(await page.getByRole('dialog', { name: 'Relire l’action GLPI', exact: true }).count() === 0 && await sent() === 2, 'Text edited during a delayed preview rejects that stale preview without sending');
+  for (const [command, label] of [['status', 'Statut proposé par GLPI'], ['priority', 'Priorité proposée'], ['solution', 'Texte à ajouter']]) {
+    await page.locator(`[data-ticket-command=${command}]`).click();
+    ok(await page.getByLabel(label, { exact: true }).count() === 1 && await sent() === 2, `Native ${command} selects its matching editor without submitting`);
+  }
+  await page.getByRole('button', { name: 'Charger les actions du ticket', exact: true }).click();
+  ok(await page.evaluate(() => actionCalls.some(x => x.op === 'workplace.actions.inspect' && x.args.openTicket && x.args.ticketKey === ticketFixture.personal.key)) && await sent() === 2, 'The same ticket can be explicitly inspected from Pilot');
+  await page.locator('[data-ticket-command=task]').click();
   await page.locator('.ticket-control-local > summary').click();
   for (const command of ['plan', 'materials', 'personal', 'draft']) await page.locator(`[data-ticket-command=${command}]`).click();
   ok(await page.evaluate(() => ticketNavigation.length === 4 && ticketNavigation.every(x => (x.args.ticketKey || x.args.fieldTicketKey) === ticketFixture.personal.key) && ticketNavigation[1].args.tab === 'preparation') && await sent() === 2, 'Local planning, material, notes and draft shortcuts retain the exact ticket and make no GLPI write');
   await page.locator('[data-ticket-command=native]').click();
-  ok(await page.evaluate(() => actionCalls.filter(x => x.op === 'workplace.ticket.browser').length === 1 && ticketNotices.some(n => n.message.includes('aucune modification'))) && await sent() === 2, 'Status/priority/resolution command opens the native GLPI ticket and never submits a form');
+  ok(await page.evaluate(() => actionCalls.filter(x => x.op === 'workplace.ticket.browser').length === 1 && ticketNotices.some(n => n.message.includes('Fiche ouverte dans GLPI'))) && await sent() === 2, 'The full ticket command opens the native GLPI ticket and never submits a form');
   for (const [width, height] of [[1280, 800], [1093, 614], [390, 800]]) {
     await page.setViewportSize({ width, height });
     ok(await page.locator('dialog').evaluate(node => node.scrollWidth <= node.clientWidth + 1) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Ticket commands remain bounded at ${width}×${height}`);

@@ -126,6 +126,19 @@ public sealed partial class TicketLibraryStore
         tx.Commit(); return result;
     }, ct);
 
+    public Task<bool> CaptureReadsAllTabsAsync(string runId, TicketLibraryCaptureContext context, CancellationToken ct)
+    {
+        ValidateRunId(runId);
+        return Run(c =>
+        {
+            using var query = Command(c, null, "SELECT reader_signature FROM ticket_library_capture_runs WHERE run_id=$run AND installation=$installation AND context_hash=$context",
+                ("$run", runId), ("$installation", context.Installation), ("$context", context.Fingerprint));
+            if (query.ExecuteScalar() is not string signature)
+                throw new InvalidOperationException("Le passage à reprendre ne correspond pas à cette source.");
+            return signature == TicketLibraryAcquisition.AllTabsReader;
+        }, ct);
+    }
+
     public Task<TicketLibraryCaptureReport> GetCaptureAsync(string runId, CancellationToken ct = default)
     {
         ValidateRunId(runId);
@@ -287,7 +300,7 @@ public sealed partial class TicketLibraryStore
             using var tx = c.BeginTransaction(); RequireCaptureEntry(c, tx, runId, candidate.Key);
             RequireCaptureSeed(c, tx, runId, seed);
             var result = SaveCore(c, tx, candidate, expectedLocalRevision, ct);
-            var conflict = result.Document.Conflicts > 0 || result.Outcome is not ("identical" or "inserted" or "content-added" or "newer-source-version");
+            var conflict = result.Document.Conflicts > 0 || result.Outcome is not ("identical" or "inserted" or "content-added" or "newer-source-version" or "partial-extension");
             var partial = !candidate.DetailComplete;
             Execute(c, tx, """
                 INSERT INTO ticket_library_capture_pending VALUES($key,$run,$hash,$revision,$conflicts)
@@ -318,104 +331,124 @@ public sealed partial class TicketLibraryStore
 
     public Task ConfirmCaptureTicketAsync(string runId, TicketLibrarySeed finalSeed, bool scopeVerified, CancellationToken ct = default)
     {
-        ValidateRunId(runId); var metadata = TicketLibraryRules.FromSeed(finalSeed);
+        return ConfirmCaptureBatchAsync(runId, [finalSeed], scopeVerified, ct);
+    }
+
+    public Task ConfirmCaptureBatchAsync(string runId, IReadOnlyList<TicketLibrarySeed> seeds, bool scopeVerified, CancellationToken ct)
+    {
+        ValidateRunId(runId);
+        if (seeds.Count > 256) throw new ArgumentOutOfRangeException(nameof(seeds));
         return Run(c =>
         {
-            using var tx = c.BeginTransaction(); RequireRunningCapture(c, tx, runId);
-            var missingOnly = false;
-            using (var installation = Command(c, tx, "SELECT installation,mode FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
-            using (var reader = installation.ExecuteReader())
+            using var tx = c.BeginTransaction();
+            RequireRunningCapture(c, tx, runId);
+            foreach (var seed in seeds)
             {
-                if (!reader.Read() || reader.GetString(0) != metadata.Installation)
-                    throw new InvalidDataException("Le contrôle final ne correspond pas à l’installation de cet essai.");
-                missingOnly = reader.GetString(1) == "retry-missing";
+                ct.ThrowIfCancellationRequested();
+                ConfirmCaptureSeed(c, tx, runId, seed, scopeVerified, ct);
             }
-            string initialHash; bool read; bool reused; bool partial;
-            var preserved = false;
-            using (var command = Command(c, tx, "SELECT seed_hash,read_count,reused,partial,category FROM ticket_library_capture_entries WHERE run_id=$run AND ticket_key=$key", ("$run", runId), ("$key", metadata.Key)))
-            using (var reader = command.ExecuteReader())
-            {
-                if (!reader.Read()) { tx.Commit(); return true; }
-                initialHash = reader.GetString(0); read = reader.GetBoolean(1); reused = reader.GetBoolean(2); partial = reader.GetBoolean(3);
-                preserved = missingOnly && reader.GetString(4) == "stored-preserved";
-            }
-            if (preserved)
-            {
-                // The final index proves this target was seen, not that a preserved
-                // older/partial body is current. Keep every document byte and proof.
-                Execute(c, tx, "UPDATE ticket_library_capture_entries SET final_seen=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key", ("$run", runId), ("$key", metadata.Key));
-                ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
-            }
-            // Check membership before observing metadata: a broad final index cannot
-            // update or invalidate documents outside the explicitly selected retry.
-            var before = Read(c, tx, metadata.Key);
-            var observed = SaveCore(c, tx, metadata, null, ct);
-            Execute(c, tx, "UPDATE ticket_library_capture_entries SET final_seen=1,conflicts=MAX(conflicts,$conflict) WHERE run_id=$run AND ticket_key=$key",
-                ("$conflict", observed.Document.Conflicts > 0 ? 1 : 0), ("$run", runId), ("$key", metadata.Key));
-            if (!read && !reused) { tx.Commit(); return true; }
-            string? category = null;
-            if (initialHash != metadata.ContentHash) category = "changed-during-capture";
-            else if (!scopeVerified && read) category = "scope-not-confirmed";
-            else if (read && (!finalSeed.LastModifiedReliable || finalSeed.LastModifiedAt is null || finalSeed.LastModifiedPrecision == "unknown")) category = "missing-last-modified";
-            if (category is not null)
-            {
-                Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=CASE WHEN partial=1 THEN 'partial' ELSE 'unconfirmed' END,category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
-                    ("$category", category), ("$run", runId), ("$key", metadata.Key));
-                tx.Commit(); return true;
-            }
-            if (reused)
-            {
-                // A read by the previous reader is kept rather than read again (TicketLibraryRules.CanSkip). While it still awaits its
-                // confirmation, a complete, dated final check with the same GLPI token stands in for the one its own run never reached,
-                // provided the body was read after that token's interval and safety margin; any conflict on that version would have
-                // cleared its pending state. Body, hash and ConfirmationId are unchanged, so every workstation merges the confirmation
-                // the same way. Otherwise the entry says why the copy is not current.
-                var kept = observed.Document;
-                if (TicketLibraryAcquisition.IsEarlierReader(kept.ReaderSignature) && !TicketLibraryRules.IsContentConfirmed(kept))
-                {
-                    var unconfirmed = EarlierReadUnconfirmed(kept, finalSeed, scopeVerified);
-                    if (unconfirmed is null) ConfirmEarlierRead(c, tx, kept, runId, ct);
-                    else Execute(c, tx, "UPDATE ticket_library_capture_entries SET state='unconfirmed',category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
-                        ("$category", unconfirmed), ("$run", runId), ("$key", metadata.Key));
-                }
-                tx.Commit(); return true;
-            }
-            string hash; long revision; int conflicts;
-            using (var command = Command(c, tx, "SELECT content_hash,local_revision,conflict_count FROM ticket_library_capture_pending WHERE ticket_key=$key AND run_id=$run", ("$run", runId), ("$key", metadata.Key)))
-            using (var reader = command.ExecuteReader())
-            {
-                if (!reader.Read()) { tx.Commit(); return true; }
-                hash = reader.GetString(0); revision = reader.GetInt64(1); conflicts = reader.GetInt32(2);
-            }
-            var document = observed.Document;
-            var canConfirm = before is not null && before.LocalRevision == revision && before.Conflicts == conflicts
-                && document.ContentHash == hash && document.ConfirmationPending && document.ConfirmationId == runId;
-            var alreadyConfirmed = document.ContentHash == hash && document.DetailsCurrent && document.ConfirmedContentHash == hash && document.ConfirmationId == runId;
-            if (canConfirm || alreadyConfirmed)
-            {
-                if (!alreadyConfirmed)
-                {
-                    AddHistory(c, tx, document, "capture-confirmed");
-                    document.DetailsCurrent = true; document.ConfirmationPending = false; document.ConfirmedContentHash = document.ContentHash; document.LocalRevision++;
-                    Write(c, tx, document, ct); Queue(c, tx, document);
-                }
-                Execute(c, tx, "DELETE FROM ticket_library_capture_pending WHERE ticket_key=$key AND run_id=$run", ("$key", metadata.Key), ("$run", runId));
-                Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=$state,category=$category,confirmed=1,retryable=$retry WHERE run_id=$run AND ticket_key=$key",
-                    ("$state", partial ? "partial" : "confirmed"), ("$category", partial ? "incomplete-content" : "confirmed"), ("$retry", partial ? 1 : 0), ("$run", runId), ("$key", metadata.Key));
-            }
-            // A body the previous reader read before a pause no longer matches its own pending record once a sync has rewritten
-            // it; like any kept earlier read, it is confirmed under the rule above.
-            else if (TicketLibraryAcquisition.IsEarlierReader(document.ReaderSignature) && !TicketLibraryRules.IsContentConfirmed(document)
-                && EarlierReadUnconfirmed(document, finalSeed, scopeVerified) is null)
-                ConfirmEarlierRead(c, tx, document, runId, ct);
-            else
-            {
-                var conflicting = document.ContentHash != hash || !document.ConfirmationPending;
-                Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=$state,category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
-                    ("$state", partial ? "partial" : conflicting ? "conflict" : "unconfirmed"), ("$category", partial ? "incomplete-content" : conflicting ? "conflicting-version" : "local-changed"), ("$run", runId), ("$key", metadata.Key));
-            }
-            ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+            ct.ThrowIfCancellationRequested();
+            tx.Commit();
+            return true;
         }, ct);
+    }
+
+    private void ConfirmCaptureSeed(SqliteConnection c, SqliteTransaction tx, string runId, TicketLibrarySeed finalSeed, bool scopeVerified, CancellationToken ct)
+    {
+        var metadata = TicketLibraryRules.FromSeed(finalSeed);
+        var missingOnly = false;
+        using (var installation = Command(c, tx, "SELECT installation,mode FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
+        using (var reader = installation.ExecuteReader())
+        {
+            if (!reader.Read() || reader.GetString(0) != metadata.Installation)
+                throw new InvalidDataException("Le contrôle final ne correspond pas à l’installation de cet essai.");
+            missingOnly = reader.GetString(1) == "retry-missing";
+        }
+        string initialHash; bool read; bool reused; bool partial;
+        var preserved = false;
+        using (var command = Command(c, tx, "SELECT seed_hash,read_count,reused,partial,category FROM ticket_library_capture_entries WHERE run_id=$run AND ticket_key=$key", ("$run", runId), ("$key", metadata.Key)))
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) { return; }
+            initialHash = reader.GetString(0); read = reader.GetBoolean(1); reused = reader.GetBoolean(2); partial = reader.GetBoolean(3);
+            preserved = missingOnly && reader.GetString(4) == "stored-preserved";
+        }
+        if (preserved)
+        {
+            // The final index proves this target was seen, not that a preserved
+            // older/partial body is current. Keep every document byte and proof.
+            Execute(c, tx, "UPDATE ticket_library_capture_entries SET final_seen=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key", ("$run", runId), ("$key", metadata.Key));
+            ct.ThrowIfCancellationRequested(); return;
+        }
+        // Check membership before observing metadata: a broad final index cannot
+        // update or invalidate documents outside the explicitly selected retry.
+        var before = Read(c, tx, metadata.Key);
+        var observed = SaveCore(c, tx, metadata, null, ct);
+        Execute(c, tx, "UPDATE ticket_library_capture_entries SET final_seen=1,conflicts=MAX(conflicts,$conflict) WHERE run_id=$run AND ticket_key=$key",
+            ("$conflict", observed.Document.Conflicts > 0 ? 1 : 0), ("$run", runId), ("$key", metadata.Key));
+        if (!read && !reused) { return; }
+        string? category = null;
+        if (initialHash != metadata.ContentHash) category = "changed-during-capture";
+        else if (!scopeVerified && read) category = "scope-not-confirmed";
+        else if (read && (!finalSeed.LastModifiedReliable || finalSeed.LastModifiedAt is null || finalSeed.LastModifiedPrecision == "unknown")) category = "missing-last-modified";
+        if (category is not null)
+        {
+            Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=CASE WHEN partial=1 THEN 'partial' ELSE 'unconfirmed' END,category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
+                ("$category", category), ("$run", runId), ("$key", metadata.Key));
+            return;
+        }
+        if (reused)
+        {
+            // A read by the previous reader is kept rather than read again (TicketLibraryRules.CanSkip). While it still awaits its
+            // confirmation, a complete, dated final check with the same GLPI token stands in for the one its own run never reached,
+            // provided the body was read after that token's interval and safety margin; any conflict on that version would have
+            // cleared its pending state. Body, hash and ConfirmationId are unchanged, so every workstation merges the confirmation
+            // the same way. Otherwise the entry says why the copy is not current.
+            var kept = observed.Document;
+            if (TicketLibraryAcquisition.IsEarlierReader(kept.ReaderSignature) && !TicketLibraryRules.IsContentConfirmed(kept))
+            {
+                var unconfirmed = EarlierReadUnconfirmed(kept, finalSeed, scopeVerified);
+                if (unconfirmed is null) ConfirmEarlierRead(c, tx, kept, runId, ct);
+                else Execute(c, tx, "UPDATE ticket_library_capture_entries SET state='unconfirmed',category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
+                    ("$category", unconfirmed), ("$run", runId), ("$key", metadata.Key));
+            }
+            return;
+        }
+        string hash; long revision; int conflicts;
+        using (var command = Command(c, tx, "SELECT content_hash,local_revision,conflict_count FROM ticket_library_capture_pending WHERE ticket_key=$key AND run_id=$run", ("$run", runId), ("$key", metadata.Key)))
+        using (var reader = command.ExecuteReader())
+        {
+            if (!reader.Read()) { return; }
+            hash = reader.GetString(0); revision = reader.GetInt64(1); conflicts = reader.GetInt32(2);
+        }
+        var document = observed.Document;
+        var canConfirm = before is not null && before.LocalRevision == revision && before.Conflicts == conflicts
+            && document.ContentHash == hash && document.ConfirmationPending && document.ConfirmationId == runId;
+        var alreadyConfirmed = document.ContentHash == hash && document.DetailsCurrent && document.ConfirmedContentHash == hash && document.ConfirmationId == runId;
+        if (canConfirm || alreadyConfirmed)
+        {
+            if (!alreadyConfirmed)
+            {
+                AddHistory(c, tx, document, "capture-confirmed");
+                document.DetailsCurrent = true; document.ConfirmationPending = false; document.ConfirmedContentHash = document.ContentHash; document.LocalRevision++;
+                Write(c, tx, document, ct); Queue(c, tx, document);
+            }
+            Execute(c, tx, "DELETE FROM ticket_library_capture_pending WHERE ticket_key=$key AND run_id=$run", ("$key", metadata.Key), ("$run", runId));
+            Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=$state,category=$category,confirmed=1,retryable=$retry WHERE run_id=$run AND ticket_key=$key",
+                ("$state", partial ? "partial" : "confirmed"), ("$category", partial ? "incomplete-content" : "confirmed"), ("$retry", partial ? 1 : 0), ("$run", runId), ("$key", metadata.Key));
+        }
+        // A body the previous reader read before a pause no longer matches its own pending record once a sync has rewritten
+        // it; like any kept earlier read, it is confirmed under the rule above.
+        else if (TicketLibraryAcquisition.IsEarlierReader(document.ReaderSignature) && !TicketLibraryRules.IsContentConfirmed(document)
+            && EarlierReadUnconfirmed(document, finalSeed, scopeVerified) is null)
+            ConfirmEarlierRead(c, tx, document, runId, ct);
+        else
+        {
+            var conflicting = document.ContentHash != hash || !document.ConfirmationPending;
+            Execute(c, tx, "UPDATE ticket_library_capture_entries SET state=$state,category=$category,retryable=1,confirmed=0 WHERE run_id=$run AND ticket_key=$key",
+                ("$state", partial ? "partial" : conflicting ? "conflict" : "unconfirmed"), ("$category", partial ? "incomplete-content" : conflicting ? "conflicting-version" : "local-changed"), ("$run", runId), ("$key", metadata.Key));
+        }
+
     }
 
     // Why a kept read by the previous reader cannot be confirmed by this final check, or null when it can (ConfirmCaptureTicketAsync).
@@ -491,7 +524,7 @@ public sealed partial class TicketLibraryStore
     private static TicketLibraryCaptureReport ReadCapture(SqliteConnection c, SqliteTransaction? tx, string runId)
     {
         var report = new TicketLibraryCaptureReport { RunId = runId };
-        using (var command = Command(c, tx, "SELECT status,started_at,completed_at,mode,scope,observed,final_scope_verified,limitations_json FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
+        using (var command = Command(c, tx, "SELECT status,started_at,completed_at,mode,scope,observed,final_scope_verified,limitations_json,reader_signature FROM ticket_library_capture_runs WHERE run_id=$run", ("$run", runId)))
         using (var reader = command.ExecuteReader())
         {
             if (!reader.Read()) throw new InvalidOperationException("Cet essai n’est plus présent dans le journal local.");
@@ -499,6 +532,7 @@ public sealed partial class TicketLibraryStore
             report.CompletedAt = reader.IsDBNull(2) ? null : DateTimeOffset.Parse(reader.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
             report.Mode = reader.GetString(3); report.Scope = reader.GetString(4); report.Observed = reader.GetInt32(5); report.FinalScopeVerified = reader.GetBoolean(6);
             report.Limitations = JsonSerializer.Deserialize<List<string>>(reader.GetString(7), TicketLibraryRules.Json) ?? new();
+            report.AllTicketTabs = reader.GetString(8) == TicketLibraryAcquisition.AllTabsReader;
         }
         using var count = Command(c, tx, $"""
             SELECT COUNT(*),COALESCE(SUM(processed),0),COALESCE(SUM(read_count),0),COALESCE(SUM(reused),0),COALESCE(SUM(failed),0),

@@ -41,26 +41,32 @@ public static class TicketActionService
     }
     public static TicketActionAdapter Validate(TicketActionAdapter adapter, TicketReference? ticket = null)
     {
-        if (adapter == null || adapter.Kind is not ("assignment" or "followup" or "task")
+        if (adapter == null || adapter.Kind is not ("assignment" or "followup" or "task" or "status" or "priority" or "solution")
             || new[] { adapter.Key, adapter.Name, adapter.Installation, adapter.FormSelector, adapter.FieldName, adapter.SubmitName, adapter.SubmitValue, adapter.ActionPath, adapter.StructureHash }.Any(value => value == null || value.Length > 2000 || value.Any(char.IsControl))
             || adapter.FormSelector.Length == 0 || adapter.FieldName.Length == 0 || adapter.SubmitName.Length == 0
             || adapter.StructureHash.Length != 64 || !adapter.StructureHash.All(Uri.IsHexDigit))
             throw new InvalidDataException("L’adaptateur de formulaire est incomplet ou invalide. Inspectez à nouveau le formulaire GLPI ouvert.");
         if (!Uri.TryCreate(adapter.Installation, UriKind.Absolute, out var installation) || installation.Scheme is not ("http" or "https") || installation.UserInfo.Length > 0 || installation.Query.Length > 0 || installation.Fragment.Length > 0 || !installation.AbsolutePath.EndsWith('/'))
             throw new InvalidDataException("L’installation de l’adaptateur est invalide.");
-        var allowed = adapter.Kind switch { "assignment" => new[] { "ticket_user.form.php", "ticket_group.form.php", "ticket.form.php" }, "followup" => new[] { "itilfollowup.form.php" }, _ => new[] { "tickettask.form.php" } };
+        var allowed = adapter.Kind switch { "assignment" => new[] { "ticket_user.form.php", "ticket_group.form.php", "ticket.form.php" }, "followup" => new[] { "itilfollowup.form.php" }, "task" => new[] { "tickettask.form.php" },
+            "solution" => new[] { "itilsolution.form.php" }, _ => new[] { "ticket.form.php" } };
         if (!allowed.Any(file => adapter.ActionPath == installation.AbsolutePath + "front/" + file)) throw new InvalidDataException("La destination de ce formulaire n’est pas autorisée pour cette opération.");
+        if (adapter.Kind is "status" or "priority" && (adapter.FieldName != adapter.Kind || adapter.SubmitName != "update")
+            || adapter.Kind == "solution" && (adapter.FieldName != "content" || adapter.SubmitName != "add"))
+            throw new InvalidDataException("Le champ ou le bouton ne correspond pas à cette opération GLPI.");
         if (ticket != null && Installation(ticket) != adapter.Installation) throw new InvalidDataException("Cet adaptateur appartient à une autre installation GLPI.");
         return adapter.Copy();
     }
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-    public static string Operation(string kind) => kind switch { "assignment" => "Affectation GLPI", "task" => "Ajouter une tâche GLPI", _ => "Ajouter un suivi GLPI" };
+    public static bool UsesChoices(string kind) => kind is "assignment" or "status" or "priority";
+    public static string Operation(string kind) => kind switch { "assignment" => "Affectation GLPI", "task" => "Ajouter une tâche GLPI", "status" => "Modifier le statut GLPI",
+        "priority" => "Modifier la priorité GLPI", "solution" => "Ajouter une solution GLPI", "followup" => "Ajouter un suivi GLPI", _ => throw new InvalidDataException("Opération GLPI inconnue.") };
     public static string ValidateValue(string kind, string value)
     {
         value = (value ?? "").Replace("\r\n", "\n").Trim();
         if (value.Length == 0 || value.Length > 20000 || value.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
             throw new InvalidDataException("Saisissez une valeur de 1 à 20 000 caractères sans caractère de contrôle.");
-        if (kind == "assignment" && (!value.All(char.IsAsciiDigit) || value == "0")) throw new InvalidDataException("Choisissez une affectation proposée par le formulaire GLPI.");
+        if (UsesChoices(kind) && (!value.All(char.IsAsciiDigit) || value == "0")) throw new InvalidDataException("Choisissez une valeur proposée par le formulaire GLPI.");
         return value;
     }
 }

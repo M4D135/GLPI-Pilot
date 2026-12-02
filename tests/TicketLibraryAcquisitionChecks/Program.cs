@@ -54,6 +54,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Détails : pagination GLPI 9.5 avec second compteur illisible", () => CheckLegacyPager(EmptyHistoryPanel() + "<table class='tab_cadre_pager'><tr><td class='b'>…</td></tr></table>", complete: false)),
     ("Détails : références des documents sans téléchargement binaire", DocumentReferences),
     ("Détails : onglet étranger et action métier ne sont jamais cliqués", UnsafeTabs),
+    ("Détails : tous les onglets, avec coûts et vue Tous", AllTabsArchive),
     ("Détails : onglets sans intérêt (coûts, Tous) jamais ouverts, couverture complète", SkippedTabs),
     ("Détails : fiche rouverte par GLPI sur un onglet vide, onglet Ticket ouvert puis lecture complète", RememberedEmptyTab),
     ("Détails : fiche rouverte par GLPI sur la vue Tous, onglet Ticket ouvert et vue Tous non conservée", RememberedSkippedTab),
@@ -808,6 +809,28 @@ async Task UnsafeTabs()
     await using var s = await Setup(new() { ForeignTab = true }); var result = await Detail(s);
     Require(!result.Coverage.Complete && !s.Requests.Any(url => url.Contains("foreign.test", StringComparison.Ordinal)) && await s.Service.TicketPage!.EvaluateAsync<int>("window.business") == 0, "Onglet étranger ou action ouverte.");
 }
+async Task AllTabsArchive()
+{
+    await using var s = await Setup(new() { SkippedTabs = true });
+    var basic = await Detail(s);
+    var result = await s.Service.ReadTicketLibraryDetailsAsync(new("42", ticketUrl), s.Settings, null, default, allTabs: true);
+    Require(result.ReaderSignature == TicketLibraryAcquisition.AllTabsReader && result.Coverage.Complete && result.Coverage.TabsDiscovered == 6
+        && result.Detail.Tabs.Count == 6 && result.Detail.Tabs.All(tab => tab.Loaded),
+        "Les onglets de la lecture intégrale ne correspondent pas aux onglets de la fiche : " + string.Join(" | ", result.Coverage.Limitations));
+    foreach (var tab in new[] { "TicketCost$1", "-1" })
+        Require(s.Requests.Any(url => url.Contains("common.tabs.php", StringComparison.Ordinal) && Query(new Uri(url), "_glpi_tab") == tab),
+            "Onglet absent de l’archive : " + tab);
+    Require(JsonSerializer.Serialize(result.Detail).Contains("NEVER_SKIPPED", StringComparison.Ordinal), "Contenu supplémentaire absent.");
+    var modified = new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero);
+    var seed = new TicketLibrarySeed { Ticket = result.Detail.Ticket, Title = result.Detail.Title, LastModifiedRaw = "2026-10-20 12:00",
+        LastModifiedAt = modified, LastModifiedPrecision = "minutes", LastModifiedReliable = true };
+    var narrow = TicketLibraryRules.FromDetail(seed, basic.Detail, basic.Coverage, basic.ReaderSignature);
+    var wide = TicketLibraryRules.FromDetail(seed, result.Detail, result.Coverage, result.ReaderSignature);
+    var enrichment = TicketLibraryRules.Merge(narrow, wide);
+    Require(!enrichment.Conflict && enrichment.Document.ReaderSignature == wide.ReaderSignature,
+        "La collection réelle des deux périmètres ne s’enrichit pas : " + enrichment.Outcome);
+}
+
 async Task SkippedTabs()
 {
     await using var s = await Setup(new() { SkippedTabs = true }); var result = await Detail(s);

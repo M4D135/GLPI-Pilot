@@ -7,6 +7,13 @@ Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", root);
 var total = 0; var passed = 0;
 try
 {
+    if (args.Contains("--volume", StringComparer.Ordinal))
+    {
+        var tinyPages = args.Contains("--tiny-pages", StringComparer.Ordinal);
+        await HistoryVolumeChecks.RunAsync(root, args.Contains("--short", StringComparer.Ordinal) ? 8453 : 180453,
+            args.Contains("--broken", StringComparer.Ordinal) || tinyPages, tinyPages ? 10 : 1000);
+        return 0;
+    }
     await CollectionJourneyChecks.RunAsync(root, async (name, test) =>
     {
         total++;
@@ -22,7 +29,7 @@ try
 }
 finally
 {
-    Console.WriteLine($"{passed}/{total} resumable collection browser journeys passed.");
+    if (total > 0) Console.WriteLine($"{passed}/{total} resumable collection browser journeys passed.");
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(root, true);
     Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", null);
     Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", null);

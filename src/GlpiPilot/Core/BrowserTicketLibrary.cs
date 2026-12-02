@@ -124,7 +124,8 @@ public sealed partial class BrowserService
           const savedSearchCleared=[...form.elements].filter(e=>e.name==='savedsearches_id'&&!e.disabled).every(e=>e.value===''||e.value==='0');
           const exact=observed && savedSearchCleared && targetCriteriaObserved && flagsOk && selectedPairs.length>=expected.size && selectedPairs.length<=expected.size+1 && [...expected].every(([k,v])=>selectedPairs.filter(p=>p[0]===k&&p[1]===v).length===1) && selectedPairs.every(([k,v])=>expected.get(k)===v || k===optionalLink&&v==='AND');
           const action=new URL(form.getAttribute('action'),document.baseURI);
-          if(observed){if(targeted)action.searchParams.set('reset','reset');for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
+          if(observed){if(targeted)action.searchParams.set('reset','reset');
+            else if(idFields.length===1){action.searchParams.set('sort',idFields[0]);action.searchParams.set('order','ASC');}for(const [k,v] of expected)action.searchParams.set(k,v);for(const key of ['is_deleted','as_map','browse'])action.searchParams.set(key,'0');}
           const queryOk=[...new URL(location.href).searchParams].every(([k,v])=>{
             if(/^(?:meta)?criteria\[/.test(k))return selectedPairs.some(p=>p[0]===k&&p[1]===v);
             if(['is_deleted','as_map','browse'].includes(k))return v==='0';
@@ -168,19 +169,19 @@ public sealed partial class BrowserService
             const stat=status>=0?(values[status]||[...cells[status].querySelectorAll('[title]')].filter(visible).map(e=>e.getAttribute('title')).filter(Boolean).join(' ')):'';
             const knownStatuses=targeted&&Array.isArray(arg.statusOptions)?arg.statusOptions:statusOptions;
             const codes=knownStatuses.filter(o=>Number.isInteger(o.code)&&o.code>=1&&o.code<=6&&o.label===stat).map(o=>o.code);
-            rows.push({id:link.id,url:link.url,title:link.title,status:stat,statusCode:codes.length===1?codes[0]:null,category:category>=0?values[category]:'',modified:modification>=0?values[modification]:'',modificationProven:modification>=0&&visible(cells[modification]),headers,values});
+            rows.push({id:link.id,url:link.url,title:link.title,status:stat,statusCode:codes.length===1?codes[0]:null,category:category>=0?values[category]:'',modified:modification>=0?values[modification]:'',modificationProven:modification>=0&&visible(cells[modification]),values});
           }
           if(legacy){
             // The same "next" link is printed above and below the list.
             const hrefs=[...new Set(legacyPagers.flatMap(p=>[...p.querySelectorAll('a[href]')].filter(a=>visible(a)&&a.querySelector(':scope > i.fa-chevron-right'))).map(a=>a.href))];
             if(hrefs.length>1)return fail('Plusieurs pages suivantes sont possibles.');
             const nextStart=hrefs.length?Number(new URL(hrefs[0]).searchParams.get('start')):null;
-            return {...response,count,start,limit,rows,invalidRows,nextUrl:hrefs[0]||'',nextStart:Number.isSafeInteger(nextStart)?nextStart:null};
+            return {...response,count,start,limit,headers,rows,invalidRows,nextUrl:hrefs[0]||'',nextStart:Number.isSafeInteger(nextStart)?nextStart:null};
           }
           const next=[...owner.querySelectorAll('.search-pager .page-link-next[href]')].filter(a=>visible(a)&&!a.closest('table'));
           const enabled=next.filter(a=>a.getAttribute('aria-disabled')!=='true'&&!a.closest('.disabled'));
           if(enabled.length>1)return fail('Plusieurs pages suivantes sont possibles.');
-          return {...response,count,start,limit,rows,invalidRows,nextUrl:enabled.length?enabled[0].href:'',nextStart:enabled.length?Number(enabled[0].getAttribute('data-start')):null};
+          return {...response,count,start,limit,headers,rows,invalidRows,nextUrl:enabled.length?enabled[0].href:'',nextStart:enabled.length?Number(enabled[0].getAttribute('data-start')):null};
         }
         """;
 
@@ -211,6 +212,7 @@ public sealed partial class BrowserService
         [JsonPropertyName("invalidRows")] public int InvalidRows { get; set; }
         [JsonPropertyName("nextUrl")] public string NextUrl { get; set; } = "";
         [JsonPropertyName("nextStart")] public int? NextStart { get; set; }
+        [JsonPropertyName("headers")] public List<string> Headers { get; set; } = new();
         [JsonPropertyName("rows")] public List<LibraryIndexRow> Rows { get; set; } = new();
     }
 
@@ -230,7 +232,6 @@ public sealed partial class BrowserService
         [JsonPropertyName("category")] public string Category { get; set; } = "";
         [JsonPropertyName("modified")] public string Modified { get; set; } = "";
         [JsonPropertyName("modificationProven")] public bool ModificationProven { get; set; }
-        [JsonPropertyName("headers")] public List<string> Headers { get; set; } = new();
         [JsonPropertyName("values")] public List<string> Values { get; set; } = new();
     }
 
@@ -439,8 +440,10 @@ public sealed partial class BrowserService
             }
             var ids = new HashSet<string>(StringComparer.Ordinal);
             var expectedStart = 0;
-            var maxPages = Math.Min(Math.Clamp(settings.MaxPages, 1, 10000), pageLimit ?? 10000);
-            var maxRows = Math.Min(Math.Clamp(settings.MaxRows, 1, 1000000), rowLimit ?? 1000000);
+            ulong lastId = 0;
+            var ascendingIds = true;
+            var maxRows = Math.Clamp(Math.Min(settings.MaxRows, rowLimit ?? int.MaxValue), 1, TicketLibraryStore.CaptureTicketLimit);
+            var maxPages = Math.Clamp(Math.Min(settings.MaxPages, pageLimit ?? int.MaxValue), 1, maxRows);
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -465,12 +468,26 @@ public sealed partial class BrowserService
                 result.ScopeFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.GetLeftPart(UriPartial.Path) + "\n" + scope)));
                 result.AllStatuses = true;
                 result.ExpectedTotal ??= snapshot.Count;
+                foreach (var row in snapshot.Rows)
+                {
+                    if (!ulong.TryParse(row.Id, out var currentId) || currentId <= lastId) ascendingIds = false;
+                    lastId = currentId;
+                }
+                // A new ticket can arrive while a long ascending inventory is being read.
+                // Only advance the target for a monotonic contiguous sequence of distinct IDs.
+                if (!targeted && ascendingIds && snapshot.Count > result.ExpectedTotal) result.ExpectedTotal = snapshot.Count;
                 if (snapshot.Count != result.ExpectedTotal || snapshot.Start != expectedStart)
-                { result.Limitations.Add("Le total ou la plage de pagination a changé pendant la lecture."); break; }
+                {
+                    result.Limitations.Add($"Page attendue à {expectedStart:N0}, reçue à {snapshot.Start:N0}. Total précédent {result.ExpectedTotal:N0}, total reçu {snapshot.Count:N0}.");
+                    break;
+                }
                 if (snapshot.InvalidRows > 0)
                     result.Limitations.Add("Certaines lignes ne possèdent pas une identité de ticket et des colonnes univoques.");
                 if (snapshot.Rows.Count != Math.Min(snapshot.Limit, Math.Max(0, snapshot.Count - snapshot.Start)))
                     result.Limitations.Add("Le nombre de lignes de cette page ne correspond pas à la plage annoncée par GLPI.");
+                var columns = snapshot.Headers.Select((name, position) => (name, position))
+                    .Where(column => column.name.Length > 0).GroupBy(column => column.name, StringComparer.Ordinal)
+                    .Where(group => group.Count() == 1).Select(group => group.First()).ToArray();
                 foreach (var row in snapshot.Rows)
                 {
                     var reference = ValidateTicketReference(new(row.Id, row.Url), settings);
@@ -484,18 +501,16 @@ public sealed partial class BrowserService
                         Ticket = reference, Title = row.Title, Status = row.Status, StatusCode = row.StatusCode, Category = row.Category,
                         LastModifiedRaw = row.Modified, LastModifiedReliable = modification.Reliable,
                         LastModifiedPrecision = modification.Precision, LastModifiedAt = modification.Instant,
-                        ObservedAt = result.ObservedAt, IndexHeaders = row.Headers, IndexValues = row.Values
+                        ObservedAt = result.ObservedAt, IndexHeaders = snapshot.Headers, IndexValues = row.Values
                     };
-                    for (var index = 0; index < Math.Min(row.Headers.Count, row.Values.Count); index++)
-                        if (row.Headers[index].Length > 0 && row.Headers.Count(name => name == row.Headers[index]) == 1)
-                            seed.Fields[row.Headers[index]] = row.Values[index];
+                    foreach (var (name, position) in columns) seed.Fields[name] = row.Values[position];
                     result.Tickets.Add(seed);
                 }
                 result.PagesRead++;
                 progress?.Report(new(result.PagesRead, result.Tickets.Count, result.ExpectedTotal,
                     targeted ? "Vérification des tickets sélectionnés…" : "Indexation des tickets de tous les statuts…"));
                 if (result.Limitations.Count > 0) break;
-                if (snapshot.NextUrl.Length == 0)
+                if (snapshot.NextUrl.Length == 0 && (targeted || snapshot.Start + snapshot.Rows.Count >= snapshot.Count))
                 {
                     result.Complete = result.Tickets.Count == result.ExpectedTotal;
                     if (!result.Complete) result.Limitations.Add("La pagination s’est arrêtée avant le total annoncé par GLPI.");
@@ -503,9 +518,20 @@ public sealed partial class BrowserService
                 }
                 if (result.PagesRead >= maxPages || result.Tickets.Count >= maxRows)
                 { result.Limitations.Add("La limite de pages ou de tickets configurée a été atteinte."); break; }
-                var next = ValidateLibraryListUrl(snapshot.NextUrl, source, allowReset: true);
                 expectedStart = snapshot.Start + snapshot.Limit;
-                if (snapshot.NextStart != expectedStart || !TicketReferenceResolver.ParseQuery(next).Any(pair => pair.Key == "start" && pair.Value == expectedStart.ToString(CultureInfo.InvariantCulture)))
+                // Some themes omit the next link in the middle of a large list.
+                // Use the observed search's native offset and verify the returned
+                // criteria, entity scope, start, identities and count on arrival.
+                var nextAddress = snapshot.NextUrl;
+                if (nextAddress.Length == 0)
+                {
+                    var current = ValidateLibraryListUrl(page.Url, source, allowReset: true);
+                    var parameters = TicketReferenceResolver.ParseQuery(current).Where(p => p.Key != "start")
+                        .Select(p => QueryPair(p.Key, p.Value)).Append(QueryPair("start", expectedStart.ToString(CultureInfo.InvariantCulture)));
+                    nextAddress = new UriBuilder(current) { Query = string.Join('&', parameters) }.Uri.AbsoluteUri;
+                }
+                var next = ValidateLibraryListUrl(nextAddress, source, allowReset: true);
+                if (snapshot.NextUrl.Length > 0 && snapshot.NextStart != expectedStart || !TicketReferenceResolver.ParseQuery(next).Any(pair => pair.Key == "start" && pair.Value == expectedStart.ToString(CultureInfo.InvariantCulture)))
                 { result.Limitations.Add("Le lien Suivant ne correspond pas à la plage suivante attendue."); break; }
                 await NavigateLibraryListAsync(page, next.AbsoluteUri, "page", activity, ct);
             }

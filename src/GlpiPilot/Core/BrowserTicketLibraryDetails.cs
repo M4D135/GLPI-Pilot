@@ -108,15 +108,14 @@ public sealed partial class BrowserService
     }
 
     public async Task<TicketLibraryDetailRead> ReadTicketLibraryDetailsAsync(TicketReference ticket, AppSettings settings,
-        IProgress<ExtractionProgress>? progress, CancellationToken ct)
+        IProgress<ExtractionProgress>? progress, CancellationToken ct, bool allTabs = false)
     {
         var coverage = new TicketLibraryCoverage();
-        var detail = await ReadTicketDetailsCoreAsync(ticket, settings, null, progress, ct, coverage);
-        return new() { Detail = detail, Coverage = coverage };
+        var detail = await ReadTicketDetailsCoreAsync(ticket, settings, null, progress, ct, coverage, allTabs);
+        return new() { Detail = detail, Coverage = coverage, ReaderSignature = allTabs ? TicketLibraryAcquisition.AllTabsReader : TicketLibraryAcquisition.ReaderSignature };
     }
 
-    // GLPI tabs that add nothing to the ticket library: statistics, costs, links to projects, problems, changes and
-    // knowledge base articles, and the "All" view (-1) that repeats every other tab. Each skipped tab saves a page load.
+    // The standard knowledge collection omits these additional tabs. Full archiving reads them, including the aggregate All view.
     private static readonly HashSet<string> LibrarySkippedTabs = new(StringComparer.Ordinal)
         { "Ticket$4", "TicketCost$1", "Itil_Project$1", "ProjectTask_Ticket$1", "KnowbaseItem_Item$1", "Problem_Ticket$1", "Change_Ticket$1", "-1" };
 
@@ -142,11 +141,11 @@ public sealed partial class BrowserService
 
     private async Task ReadLibraryConsultationTabsAsync(IPage page, TicketReference ticket, AppSettings settings,
         TicketDetailSettings options, TicketDetailResult result, TicketLibraryCoverage coverage,
-        IProgress<ExtractionProgress>? progress, CancellationToken ct)
+        IProgress<ExtractionProgress>? progress, CancellationToken ct, bool allTabs)
     {
         var initial = await ReadLibraryTabInventoryAsync(page, ticket, ct);
         var inventoried = initial.Sum(item => item.Discovered);
-        coverage.TabsDiscovered = inventoried - initial.SelectMany(item => item.Keys).Count(LibrarySkipsTab);
+        coverage.TabsDiscovered = allTabs ? inventoried : inventoried - initial.SelectMany(item => item.Keys).Count(LibrarySkipsTab);
         var knownKeys = result.Tabs.Select(tab => tab.Key).ToHashSet(StringComparer.Ordinal);
         if (initial.Any(item => item.Unsupported > 0 || item.Overflow || !item.Ready) || !knownKeys.SetEquals(initial.SelectMany(item => item.Keys)))
             coverage.Limitations.Add("Certains onglets de consultation sont absents, ambigus, non reconnus ou au-delà de la limite de 60 onglets.");
@@ -154,7 +153,7 @@ public sealed partial class BrowserService
             coverage.Limitations.Add("Une pagination de la fiche ne possède pas de panneau de consultation reconnu.");
         if (result.Warnings.Count > 0)
             coverage.Limitations.Add("Certaines sections configurées de la fiche n’ont pas pu être lues complètement.");
-        result.Tabs.RemoveAll(tab => LibrarySkipsTab(tab.Key));
+        if (!allTabs) result.Tabs.RemoveAll(tab => LibrarySkipsTab(tab.Key));
         var hasDocuments = false;
         // The ticket opens on its form tab (forcetab, or the opening check in WaitForTicketAsync): read it first, without a click.
         var home = FormTab(result.Tabs);

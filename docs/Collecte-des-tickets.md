@@ -6,11 +6,17 @@ Dans **Données**, ouvrir **Préparer la collecte pour Relais**. Vérifier que *
 
 **Mettre à jour** lit l'index des tickets autorisés de l'installation courante, tous statuts lorsque ce périmètre est effectivement confirmé. Le premier passage récupère les contenus manquants ; les passages suivants conservent les contenus complets et confirmés dont la date de modification fiable est inchangée. Une date absente, ambiguë, un contenu incomplet ou un changement de lecteur peuvent nécessiter une relecture. L'index peut être relu : « différentiel » concerne les contenus, pas une absence de requêtes pour découvrir les changements.
 
+Après une actualisation réussie de l’historique, GLPI Pilot conserve sur le poste les lignes, les colonnes et le périmètre constatés. Au redémarrage, la recherche retrouve aussi les tickets clos. Les grands relevés sont enregistrés par blocs compressés. Un changement d’entité ou de liste de tickets remplace le périmètre consultable dans ce cache.
+
 Configurer le fuseau et le format des dates source dans les réglages de bibliothèque. Un horodatage inexploitable ne permet pas de certifier qu'un ticket n'a pas changé. La confirmation finale contrôle à nouveau les dates et le périmètre ; un résultat partiel n'efface pas une ancienne copie complète et une absence ne devient jamais une suppression automatique.
 
 Une copie complète et confirmée dont le jeton GLPI reste identique est réutilisée sans limite d’âge, en lecture live automatique comme pendant une collecte globale ou ciblée. L’ancien seuil de sept jours ne déclenche plus de relecture. La collecte lit toujours l’index pour repérer les changements, puis conserve les détails inchangés et leurs dates de lecture ; les fiches absentes, modifiées, incomplètes ou sans version comparable restent à lire. Une relecture forcée demeure une action explicite distincte.
 
 Cette règle s’appuie sur le repère de modification effectivement fourni par GLPI. Une modification que le portail ne répercute pas dans ce repère ne peut pas être déduite de la seule comparaison de dates ; **Relire tous les contenus** reste disponible pour une vérification volontaire.
+
+Dans les réglages de la collecte, activer **Tous les onglets des tickets** puis enregistrer le réglage avant un passage global. Le lecteur ajoute les onglets accessibles de coûts, statistiques, projets, problèmes, changements, articles de la base de connaissances et la vue **Tous** lorsque le profil GLPI les affiche. Le rapport indique la couverture obtenue. La reprise conserve le choix du passage initial.
+
+Lorsque la version GLPI reste identique, la première lecture complète de ces onglets enrichit la fiche si elle retrouve aussi le contenu précédemment enregistré. Une lecture ultérieure peut réutiliser cette fiche pour une recherche de solutions ou un nouveau passage. Des contenus contradictoires restent visibles dans les conflits de la bibliothèque.
 
 ## Pause, arrêt et reprise
 
@@ -57,14 +63,24 @@ Les contenus non confirmés ne deviennent pas confirmés du seul fait du transfe
 
 **Le paquet n'est pas chiffré et peut contenir des informations privées accessibles au collecteur.** Le diffuser exclusivement par un canal interne protégé à des destinataires habilités au même périmètre. Il ne doit jamais être joint à une issue, une PR, une release GitHub ou un pack PROD/DEV public. Les empreintes détectent une altération ; elles ne remplacent ni le chiffrement ni le contrôle des destinataires.
 
-## Base du futur assistant
+## Poser une question à Relais
 
-La bibliothèque conserve les descriptions et les rubriques réellement disponibles, notamment suivis, tâches et solutions, avec leurs références et leur provenance. Les références et métadonnées des pièces jointes sont conservées ; leurs fichiers binaires ne sont pas téléchargés automatiquement. Les contenus privés ou absents ne sont jamais inventés.
+Dans **Données → Assistant Relais**, choisir l’installation puis décrire le symptôme. Un code d’erreur, le logiciel ou le matériel concerné aident à retrouver des cas précis. **Lire la fiche conservée** ouvre le ticket cité, même hors connexion. Pour préciser une demande, cocher **Tenir compte de ma question précédente**. La fermeture du panneau efface cet échange.
 
-L'export de corpus JSONL existant reste distinct du paquet de transfert. Il peut servir de source à une future indexation et à des réponses citant leurs tickets d'origine. Cette version n'ajoute pas un chatbot distant ni une transmission automatique des tickets vers un modèle. Toute exploitation ultérieure doit maintenir les habilitations, la fraîcheur et les limites des documents.
+Le rafraîchissement ordinaire rend les références recherchables. Pour répondre à une question de dépannage, Relais utilise des fiches détaillées résolues ou closes portant une solution GLPI confirmée. **Mettre à jour** dans la collecte des tickets complète les fiches manquantes. La recherche lit directement l’index SQLite du poste et respecte l’installation choisie. Une synchronisation ou une modification de la bibliothèque peut changer les résultats.
+
+Le pack facultatif **Relais local** se décompresse dans le dossier contenant `GLPI-Pilot.exe`. Rouvrir le panneau puis cocher **Utiliser le modèle local**. Pilot charge Qwen3-4B-Instruct-2507 quantifié Q4_K_M pour la durée de la question. Le modèle reçoit la question et jusqu’à trois extraits sur ce poste. Pilot vérifie la citation et la version de tous les tickets utilisés avant d’afficher la proposition. Les solutions consignées restent lisibles si le pack manque ou si la citation échoue à la vérification.
 
 ## Vérifications et limites
 
 La livraison exige les tests de persistance/reprise/transfert sur SQLite, les parcours du contrôleur et du lecteur de production sur portail fictif, le menu sous la CSP de production, les régressions ergonomiques Standard/Admin, les contrôles PostgreSQL et les parcours des véritables EXE. Le menu et la sauvegarde de son rythme sont exercés dans les hôtes Windows empaquetés sans déclencher de collecte privée.
 
 La qualification ne teste pas le GLPI ou le SSO de l'organisation, ses autorisations SMB ou ses imprimantes. Vérifier le périmètre et la compatibilité du portail lors du premier passage réel. Le résultat complet de la chaîne CI et la concordance du commit dans les manifestes, tags et archives restent nécessaires avant d'annoncer une livraison.
+
+## Modules GLPI et documents
+
+Dans **Données → Objets GLPI**, **Lire le menu GLPI** repère les listes natives reconnues pour le profil connecté, par exemple les ordinateurs, les imprimantes, les logiciels, les contrats ou les problèmes. Sélectionner un module ou **Tous les modules**, puis **Archiver ou reprendre**. Le lecteur conserve les colonnes affichées avec les filtres de la session. L’option **Inclure les champs visibles du formulaire principal** ajoute une lecture par objet. Les onglets supplémentaires, listes de plugins et configurations non reconnues se consultent dans GLPI. **Ouvrir dans GLPI** ouvre la fiche avec les actions offertes par le profil.
+
+L’archive SQLite enregistre chaque page en une transaction. Une reprise vérifie le contexte, le total et l’identité des pages de contrôle. **Recommencer le module** lance un nouveau relevé du module sélectionné. Les commandes de recherche et d’export JSON Lines sont disponibles sur le cache local. L’export précise le nombre d’objets enregistrés et le total annoncé par module.
+
+**Enregistrer les pièces jointes** parcourt les liens de documents conservés dans les fiches de tickets de l’installation. Choisir un dossier privé. GLPI contrôle l’accès à chaque téléchargement et le lecteur accepte les fichiers jusqu’à 50 Mio. Un nouveau passage dans le même dossier vérifie l’empreinte des copies avant de reprendre. Les références en échec sont comptées dans le bilan. Les binaires restent dans le dossier choisi.

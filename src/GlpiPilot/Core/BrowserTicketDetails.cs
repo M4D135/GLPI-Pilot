@@ -101,7 +101,7 @@ public sealed partial class BrowserService
     }
 
     private async Task<TicketDetailResult> ReadTicketDetailsCoreAsync(TicketReference ticket, AppSettings settings, TicketDetailTab? requestedTab,
-        IProgress<ExtractionProgress>? progress, CancellationToken ct, TicketLibraryCoverage? libraryCoverage = null)
+        IProgress<ExtractionProgress>? progress, CancellationToken ct, TicketLibraryCoverage? libraryCoverage = null, bool allLibraryTabs = false)
     {
         ArgumentNullException.ThrowIfNull(ticket);
         ArgumentNullException.ThrowIfNull(settings);
@@ -196,7 +196,7 @@ public sealed partial class BrowserService
                 else if (treatment != null) treatment.Loaded = true;
             }
             if (libraryCoverage != null)
-                await ReadLibraryConsultationTabsAsync(page, reference, settings, options, result, libraryCoverage, progress, ct);
+                await ReadLibraryConsultationTabsAsync(page, reference, settings, options, result, libraryCoverage, progress, ct, allLibraryTabs);
             ct.ThrowIfCancellationRequested();
             EnsureTicketPageIdentity(page!, reference);
             if (result.Sections.Count == 0) result.Warnings.Add("Aucune section exploitable n’a été trouvée. Les sélecteurs peuvent être ajustés dans les réglages des tickets.");

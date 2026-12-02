@@ -109,13 +109,20 @@ public sealed partial class PilotApplication
             candidates = _workplaceCandidateTicket == p.Key ? _workplaceCandidates.Values.Select(c => new { c.Adapter.Key, c.Adapter.Name, c.Adapter.Kind, c.Choices, c.CurrentValue, c.OtherFields }).ToArray() : null,
             receipts = WorkReceipts().Where(r => r.TicketKey == p.Key).OrderByDescending(r => r.RequestedAt).ToArray(),
             legacyReceipt = p.LastActionReceipt,
-            canWrite = Result is not null && !IsHistorical && Result.Provenance is { SearchVerified: true, ScopeVerified: true } && Result.Provenance.SourceKind is not ("demo" or "local")
+            canWrite = Result is { } source && !IsHistorical && !IsLocalResult(source) && source.Provenance is { SearchVerified: true, ScopeVerified: true }
+                && SourceMappingPolicy.Resolve(source, Settings, false) == SourceMappingTarget.CurrentConfiguration
         };
     }
     private async Task<object?> WorkInspectActionsAsync(JsonElement a, CancellationToken ct)
     {
         RequireCurrentResult(); var p = WorkPersonal(a); var ticket = WorkValidateReference(new(p.Id, p.Url));
-        var candidates = await Browser.LearnTicketActionsAsync(ticket, Settings.Copy(), ct);
+        var settings = Settings.Copy();
+        if (Flag(a, "openTicket"))
+        {
+            settings.TicketDetails.AutoReadTreatment = false;
+            await Browser.ReadTicketDetailsAsync(ticket, settings, null, ct);
+        }
+        var candidates = await Browser.LearnTicketActionsAsync(ticket, settings, ct);
         _workplaceCandidates.Clear(); _workplacePreviews.Clear(); _workplaceCandidateTicket = p.Key;
         foreach (var candidate in candidates.Take(100)) _workplaceCandidates[candidate.Adapter.Key] = candidate;
         return WorkActionsState(a);

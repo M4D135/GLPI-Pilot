@@ -7,6 +7,18 @@ internal static class TicketLibraryCaptureChecks
     public static async Task Run(string root, Func<string, Func<Task>, Task> check)
     {
         TicketLibraryStore Store(string name) => new(Path.Combine(root, "capture-" + name + ".db"));
+        await check("Capture: an identical concurrent basic refresh keeps the pending read confirmable", async () =>
+        {
+            var store = Store("concurrent-index"); var seed = Seed(); var run = await Start(store, seed);
+            await Read(store, run, seed);
+            var pending = (await store.GetAsync(seed.Ticket))!;
+            var repeat = TicketLibraryRules.Copy(seed); repeat.ObservedAt = repeat.ObservedAt.AddHours(1);
+            await new TicketLibraryStore(store.DatabasePath).ObserveInventoryAsync([repeat], default);
+            var observed = (await store.GetAsync(seed.Ticket))!;
+            Require(observed.ConfirmationPending && observed.ConfirmationId == run && observed.LocalRevision == pending.LocalRevision);
+            await store.ConfirmCaptureTicketAsync(run, seed, true);
+            Require(TicketLibraryRules.IsContentConfirmed(await store.GetAsync(seed.Ticket)));
+        });
         await check("Capture: received content remains durable but unconfirmed after final verification failure", async () =>
         {
             var store = Store("failed-final"); var seed = Seed(); var run = await Start(store, seed);
@@ -34,6 +46,35 @@ internal static class TicketLibraryCaptureChecks
             Require(report.Read == 1 && report.Partial == 1 && report.Processed == 1 && report.RetryCount == 1 && saved.DetailComplete);
             Require(saved.Detail!.Sections[0].Data.Rows[0][3] == "Solution synthétique originale");
             Require((await store.CaptureEntriesAsync(run)).Items.Single().Message.Contains("ancienne copie complète", StringComparison.Ordinal));
+        });
+        await check("Capture: all-tabs extension retains a confirmed narrow body through a partial pass, then confirms the complete archive", async () =>
+        {
+            var store = Store("expand-then-confirm"); var seed = Seed();
+            var basic = (await store.SaveDetailAsync(seed, Detail(seed), Coverage(), TicketLibraryAcquisition.ReaderSignature)).Document;
+            var context = Context() with { ReaderSignature = TicketLibraryAcquisition.AllTabsReader };
+            foreach (var complete in new[] { false, true })
+            {
+                var run = await store.BeginCaptureAsync(context, "incremental");
+                await store.SetCaptureIndexAsync(run, Index(seed));
+                var before = await store.ObserveCaptureSeedAsync(run, seed);
+                var expanded = Detail(seed);
+                expanded.Tabs.Add(new() { Key = "cost", Name = "Coûts", Loaded = complete });
+                expanded.Sections.Add(new() { Name = "Coûts", Kind = "table", TabKey = "cost",
+                    Data = new() { Headers = ["Montant"], Rows = [["42"]], Complete = complete } });
+                var coverage = new TicketLibraryCoverage { TabsDiscovered = 2, TabsLoaded = complete ? 2 : 1, Complete = complete };
+                await store.RecordCaptureReadingAsync(run, basic.Key);
+                var saved = await store.SaveCaptureDetailAsync(run, seed, new() { Detail = expanded, Coverage = coverage, ReaderSignature = context.ReaderSignature }, before.Document.LocalRevision);
+                Require(!saved.ConflictCreated && (complete ? saved.Document.ConfirmationPending : TicketLibraryRules.IsContentConfirmed(saved.Document)));
+                await store.ConfirmCaptureTicketAsync(run, seed, true);
+                await store.FinishCaptureVerificationAsync(run, true, true);
+                await store.FinishCaptureAsync(run, "completed", []);
+                var reopened = Store("expand-then-confirm");
+                var doc = (await reopened.GetAsync(seed.Ticket))!; var report = await reopened.GetCaptureAsync(run);
+                Require(report.AllTicketTabs && await reopened.CaptureReadsAllTabsAsync(run, Context(), default));
+                Require(report.Conflicts == 0 && TicketLibraryRules.IsContentConfirmed(doc) && doc.Conflicts == 0);
+                if (complete) Require(report.IsSuccessful && doc.ConfirmationId == run && doc.ReaderSignature == context.ReaderSignature && doc.Detail!.Tabs.Count == 2);
+                else Require(!report.IsSuccessful && report.Partial == 1 && report.RetryCount == 1 && doc.ContentHash == basic.ContentHash && doc.ReaderSignature == basic.ReaderSignature);
+            }
         });
         await check("Capture: the exact confirmation creates an outbox mutation and reaches another SQLite client", async () =>
         {

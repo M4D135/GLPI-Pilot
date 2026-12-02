@@ -19,6 +19,13 @@ public sealed class ExtractionResult
     public ExtractionProvenance Provenance { get; set; } = new();
     // Absent in older archives. Never infer these observations from a warning's wording.
     public ExtractionQuality? Quality { get; set; }
+
+    internal ExtractionResult WithoutRows()
+    {
+        var header = (ExtractionResult)MemberwiseClone();
+        header.Rows = [];
+        return header;
+    }
 }
 
 /// <summary>Independent receipt and comparison observations; no cell contents or identifiers.</summary>

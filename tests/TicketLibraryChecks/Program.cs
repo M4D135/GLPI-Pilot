@@ -7,6 +7,32 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--inventory-benchmark", var count] && int.TryParse(count, out var size) && size is >= 1 and <= 200000)
+    {
+        await InventoryBenchmark.RunAsync(new TicketLibraryStore(Path.Combine(root, "inventaire.db")), size);
+        return 0;
+    }
+    await Check("Inventory refresh updates metadata clocks without replacing confirmed detail, local revisions or queue entries", async () =>
+    {
+        var store = Store("inventory"); var a = Seed("300"); var b = Seed("301");
+        await store.ObserveInventoryAsync([a, b], default);
+        var original = (await store.GetAsync(a.Ticket))!;
+        var saved = (await store.SaveDetailAsync(b, Detail(b), Coverage(), "reader")).Document;
+        var count = await store.GetStateAsync();
+        a.ObservedAt = a.ObservedAt.AddHours(1); b.ObservedAt = a.ObservedAt;
+        await store.ObserveInventoryAsync([a, b], default);
+        var observed = (await store.GetAsync(a.Ticket))!; var kept = (await store.GetAsync(b.Ticket))!;
+        Require(observed.Seed.ObservedAt == a.ObservedAt && observed.LocalRevision == original.LocalRevision && observed.ContentHash == original.ContentHash);
+        Require(kept.LocalRevision == saved.LocalRevision && kept.ConfirmationId == saved.ConfirmationId && kept.ConfirmedContentHash == saved.ContentHash
+            && kept.Seed.ObservedAt == saved.Seed.ObservedAt && kept.ReadAt == saved.ReadAt && TicketLibraryRules.IsContentConfirmed(kept));
+        Require((await store.GetStateAsync()).PendingCount == count.PendingCount);
+        var mutations = await store.Run(c => TicketLibraryStore.ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_outbox"), default);
+        Require(mutations == 3);
+        b.LastModifiedRaw = "2026-10-25 16:00:00"; b.LastModifiedAt = b.LastModifiedAt!.Value.AddDays(5); b.Title += " actualisé";
+        await store.ObserveInventoryAsync([b], default);
+        var changed = (await store.GetAsync(b.Ticket))!;
+        Require(changed.Seed.Title == b.Title && !changed.DetailsCurrent && changed.Detail is not null);
+    });
     await Check("Real SQLite persists complete original content and citations after reopening", async () =>
     {
         var path = Path.Combine(root, "persistent.db"); var store = new TicketLibraryStore(path); var seed = Seed();
@@ -370,6 +396,32 @@ try
         var sibling = new TicketLibraryStore(Path.Combine(sandbox + "-other", "library.db"));
         await RejectAsync<InvalidOperationException>(() => sibling.SeedSimulationDetailsAsync([], "reader-1"));
         Require(!File.Exists(store.DatabasePath) && !File.Exists(sibling.DatabasePath));
+    });
+    await Check("All-tabs archive extends an unchanged ticket without losing either its original evidence or later full coverage", async () =>
+    {
+        var seed = Seed(); var store = Store("all-tabs");
+        var narrow = TicketLibraryAcquisition.ReaderSignature;
+        var wide = TicketLibraryAcquisition.AllTabsReader;
+        var basic = await store.SaveDetailAsync(seed, Detail(seed), Coverage(), narrow);
+        Require(!TicketLibraryStore.CanSkip(seed, basic.Document, wide));
+        var expanded = Detail(seed);
+        expanded.Tabs.Add(new() { Key = "cost", Name = "Coûts", Loaded = true });
+        expanded.Sections.Add(new() { Name = "Coûts", Kind = "table", TabKey = "cost", Data = new() { Headers = ["Montant"], Rows = [["42"]], Complete = true } });
+        var coverage = new TicketLibraryCoverage { TabsDiscovered = 2, TabsLoaded = 2, Complete = true };
+        var archived = await store.SaveDetailAsync(seed, expanded, coverage, wide);
+        Require(!archived.ConflictCreated && archived.Document.ReaderSignature == wide && archived.Document.Detail!.Sections.Count == 2);
+        Require(TicketLibraryStore.CanSkip(seed, archived.Document, narrow) && TicketLibraryStore.CanSkip(seed, archived.Document, wide));
+        var replay = await store.SaveDetailAsync(seed, Detail(seed), Coverage(), narrow);
+        Require(!replay.ConflictCreated && replay.Document.ReaderSignature == wide && replay.Document.ContentHash == archived.Document.ContentHash);
+        var changed = await store.SaveDetailAsync(seed, Detail(seed, "Solution incompatible"), Coverage(), narrow);
+        Require(changed.ConflictCreated && (await store.GetConflictsAsync(changed.Document.Key)).Count == 1);
+
+        var context = new TicketLibraryCaptureContext(archived.Document.Installation, new string('b', 64), wide);
+        var run = await store.BeginCaptureAsync(context, "incremental");
+        await store.FinishCaptureAsync(run, "paused", []);
+        var reopened = Store("all-tabs");
+        Require(await reopened.CaptureReadsAllTabsAsync(run, context with { ReaderSignature = narrow }, default));
+        Require((await reopened.GetCaptureAsync(run)).AllTicketTabs);
     });
     await TicketLibraryCaptureChecks.Run(root, Check);
     if (args.Contains("--postgres", StringComparer.Ordinal)) await TicketLibraryPostgresChecks.Run(root, Check);

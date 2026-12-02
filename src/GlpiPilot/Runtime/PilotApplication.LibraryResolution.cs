@@ -1,3 +1,4 @@
+using System.IO;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -6,6 +7,23 @@ public sealed partial class PilotApplication
 {
     private void RegisterLibraryResolutionOperations()
     {
+        Register("library.relais.status", async (_, ct) =>
+        {
+            var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+            return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisLocalModel.ModelName };
+        });
+        Register("library.relais.ask", async (args, ct) =>
+        {
+            var installation = Text(args, "installation", 3000);
+            var allowed = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+            if (!allowed.Contains(installation, StringComparer.Ordinal))
+                throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
+            var model = RelaisModel();
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
+                Text(args, "previous", 600), Flag(args, "useModel") && !IsSimulationInstance && model.Installed ? model.GenerateAsync : null, ct).ConfigureAwait(false);
+            if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+            return answer;
+        });
         Register("library.reference", async (args, ct) =>
         {
             var reference = new TicketReference(Text(args, "id", 20), Text(args, "url", 8192));
@@ -16,5 +34,15 @@ public sealed partial class PilotApplication
         });
         Register("library.resolution", async (args, ct) => await TicketLibraryResolutionService.FindAsync(
             TicketLibrary, Text(args, "key", 200), args.TryGetProperty("text", out _) ? Text(args, "text", 300) : null, ct).ConfigureAwait(false));
+    }
+    private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
+
+    private async Task<IReadOnlyList<string>> RelaisInstallationsAsync(CancellationToken ct)
+    {
+        if (SessionLocked || IsFileSource) return [];
+        var sources = await TicketLibrary.ReadSourcesAsync(ct).ConfigureAwait(false);
+        if (!IsCachedSource) return sources;
+        var active = CachedCollectionInstallation();
+        return sources.Contains(active, StringComparer.Ordinal) ? [active] : [];
     }
 }

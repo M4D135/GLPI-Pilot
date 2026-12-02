@@ -41,7 +41,7 @@ public sealed partial class TicketLibraryStore
             return new(new()
             {
                 Key = owner.Key, Ticket = owner.Seed.Ticket, Installation = owner.Installation,
-                Title = owner.Seed.Title, Status = owner.Seed.Status, StatusCode = owner.Seed.StatusCode,
+                Conflicts = owner.Conflicts, Title = owner.Seed.Title, Status = owner.Seed.Status, StatusCode = owner.Seed.StatusCode,
                 Category = owner.Seed.Category, ReadAt = owner.ReadAt, DetailsCurrent = true, DetailComplete = true
             }, citations);
         }, ct);

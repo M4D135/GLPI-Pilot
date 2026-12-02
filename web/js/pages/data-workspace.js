@@ -4,7 +4,9 @@ import { navigationVisible } from '../navigation.js';
 import { createWorkspacePanels } from '../workspace-panels.js';
 import { renderSources, browserOptions } from './foundation.js';
 import { renderQuality, renderMapping } from './records.js';
+import { renderObjectArchive } from './object-archive.js';
 import { renderLibrary } from './library.js';
+import { renderRelais } from './relais.js';
 import { renderLibraryCollection } from './library-collection.js';
 import { renderEnrichment } from './workplace-day.js';
 import { sourceCacheCard } from '../source-cache.js';
@@ -65,10 +67,12 @@ export async function renderDataWorkspace(ctx) {
     toolbar(button(simulation ? 'Collecter la simulation' : 'Exporter la recherche affichée', async () => {
       // Retrying replaces this card's previous failure, without clearing the journal or other alerts.
       for (const notice of live.querySelectorAll(':scope > .notice.danger[role="alert"]')) notice.remove();
-      await saveConnection(); await call('collect.run'); await ctx.refresh();
-    }, { primary: true, icon: 'download' }),
+      await saveConnection(); await call('collect.run', { displayedSearch: true }); await ctx.refresh();
+    }, { primary: simulation, icon: 'download' }),
+      simulation ? null : button('Actualiser tout l’historique', async () => { await saveConnection(); await call('collect.run'); await ctx.refresh(); }, { primary: true, icon: 'refresh' }),
+      simulation ? null : button('Ouvrir GLPI complet', async () => { await prepareConnection(); await call('collect.connect'); }, { icon: 'arrow' }),
       simulation ? null : button('Préparer la collecte pour Relais', async () => { await prepareConnection(); await openTool('collection', { fullHistory: true }); }, { icon: 'layers' })),
-    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'L’export de la recherche affichée conserve les filtres GLPI. Pour inclure les tickets clos dans la FAQ, ouvrez « Préparer la collecte pour Relais » et choisissez « Historique complet GLPI ».' }),
+    el('p', { class: 'help data-connection-help', text: simulation ? 'Connexion et téléchargements simulés. Profil habituel inchangé.' : 'L’actualisation charge tous les statuts dans la recherche et le cache. L’export de la recherche affichée conserve les filtres GLPI. La collecte maître ajoute les contenus des fiches pour la recherche de solutions et Relais.' }),
     toolbar(button('Recherches mémorisées', manageSearches, { icon: 'layers', attributes: { 'data-open-panel': 'sources' } }),
       button('Collecter plusieurs recherches', () => openGroupedCollection(ctx, { beforeOpen: prepareConnection, onSaved: savedSettings, manageSources: () => openTool('sources') }), { icon: 'layers' }),
       button('Inspection et reprise', () => openTool('collect'), { attributes: { 'data-open-panel': 'collect' } })));
@@ -136,7 +140,9 @@ export async function renderDataWorkspace(ctx) {
     el('p', { class: 'help', text: 'Les contenus conservés restent consultables, y compris lorsque le ticket sort du relevé courant.' })),
     button(simulation ? 'Actualiser le cache simulé' : 'Choisir les tickets à collecter', async () => { if(!simulation)return openTool('collection');const captureResult = await call('library.capture', { mode: 'incremental' }); await openTool('library', { captureResult }); }, { icon: 'refresh', disabled:isFileSource(state.session)||state.session.cachedSource, title:state.session.cachedSource?'Une nouvelle collecte GLPI est nécessaire pour relire les fiches en ligne.':isFileSource(state.session)?fileSourceDetailHelp:'' })),
     el('div', { class: 'workspace-section-grid' }, toolEntry('Chercher une fiche', 'Explorer les tickets et leurs contenus déjà conservés.', 'library', 'folder'),
+      !simulation && !isFileSource(state.session) ? toolEntry('Objets GLPI', 'Parcourir les modules, archiver leurs listes et récupérer les documents.', 'objects', 'layers') : null,
       toolEntry('Collecte et reprise', 'Date, filtres, couverture et reprise des contenus.', 'collection', 'download'),
+      isFileSource(state.session) ? null : toolEntry('Assistant Relais', 'Poser une question sur les solutions des tickets résolus et clos.', 'relais', 'spark'),
       toolEntry('Retrouver une solution', 'Rechercher parmi les résolutions avec leur ticket source.', 'resolution', 'search'),
       toolEntry('Échanges de l’équipe', 'Contributions, partages et conflits à examiner.', 'team', 'users'),
       toolEntry('Relevés partagés', 'Retrouver la liste exacte de tickets recueillie sur un autre poste.', 'shared-records', 'layers'),
@@ -160,10 +166,12 @@ export async function renderDataWorkspace(ctx) {
     }, { panel: 'reference', embedded: true });
     if (name === 'enrichment' && !navigationVisible('enrichment', state.settings.interface)) return;
     const definitions = {
+      objects: ['Objets GLPI', renderObjectArchive],
       quality: ['Vérifier la qualité des données', renderQuality], mapping: ['Relier les colonnes aux champs métier', renderMapping],
       sources: ['Recherches GLPI mémorisées', renderSources], collect: ['Inspecter et reprendre la collecte', inspectCollection],
       collection: ['Collecte des tickets', renderLibraryCollection],
       library: ['Rechercher une fiche conservée', ctx.params?.view === 'collection' ? renderLibraryCollection : renderLibrary], resolution: ['Retrouver une résolution', renderLibrary],
+      relais: ['Assistant Relais', renderRelais],
       team: ['Échanges et contributions', renderLibrary], connection: ['Configurer le partage entre postes', renderLibrary],
       'shared-records': ['Relevés disponibles dans l’espace commun', renderSharedRecords],
       enrichment: ['Compléter les fiches sélectionnées', renderEnrichment]

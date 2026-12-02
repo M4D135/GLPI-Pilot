@@ -58,6 +58,8 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Menu : autre installation GLPI et cible secondaire ambiguë refusées", SameInstallation),
     ("Observations : échéances rôles attentes relations et documents explicites", StructuredObservations),
     ("Actions : aperçu sans mutation puis une seule soumission vérifiée", AssistedPreviewAndOneWrite),
+    ("Actions : statut, clôture et priorité sur le formulaire natif partagé", AssistedTicketFields),
+    ("Actions : choix fermé ou retiré et refus de la transition au serveur", AssistedStatusRefusals),
     ("Actions : installation identité structure et aperçu périmé refusés", AssistedRejectsUnsafeAndStale),
     ("Actions : résultat ambigu sans aucune relance automatique", AssistedAmbiguousNeverRetries),
     ("Documents : téléchargement explicite authentifié et refus du HTML SSO", AuthenticatedDocumentDownload)
@@ -556,12 +558,14 @@ async Task StructuredObservations()
 
 static string ActionFixture(string kind, string existingContent = "", string selected = "7", string extraFields = "", string actionOverride = "")
 {
-    var path = actionOverride.Length > 0 ? actionOverride : kind == "assignment" ? "/glpi/front/ticket.form.php" : kind == "task" ? "/glpi/front/tickettask.form.php" : "/glpi/front/itilfollowup.form.php";
+    var path = actionOverride.Length > 0 ? actionOverride : kind == "assignment" ? "/glpi/front/ticket.form.php" : kind == "task" ? "/glpi/front/tickettask.form.php" : kind == "solution" ? "/glpi/front/itilsolution.form.php" : "/glpi/front/itilfollowup.form.php";
     var fields = kind == "assignment" ? $"<input type='hidden' name='id' value='42'><label for='actor'>Attribué à</label><select id='actor' name='_users_id_assign' class='select2-hidden-accessible' style='display:none'><option value='7' {(selected == "7" ? "selected" : "")}>Alice</option><option value='8' {(selected == "8" ? "selected" : "")}>Bob</option></select><span class='select2-container'>{(selected == "8" ? "Bob" : "Alice")}</span>"
         : "<input type='hidden' name='items_id' value='42'><input type='hidden' name='itemtype' value='Ticket'><label for='action-content'>Contenu</label><textarea id='action-content' name='content'></textarea><label for='privacy'>Privé</label><input id='privacy' type='checkbox' name='is_private' value='1' checked>";
+    if (kind == "solution") fields = fields[..fields.IndexOf("<label for='privacy'>", StringComparison.Ordinal)]
+        + "<select name='solutiontypes_id'><option value='4'>Intervention</option></select><input name='_no_message_link' value='1' type='hidden'>";
     if (kind == "task") fields = fields.Replace("id='action-content' name='content'", "id='action-content' name='content' style='display:none'", StringComparison.Ordinal)
         + "<div class='tox-tinymce'><iframe id='action-content_ifr' style='width:600px;height:150px'></iframe></div><script>const f=document.getElementById('action-content_ifr'); f.contentDocument.body.contentEditable='true'; window.tinymce={get:id=>id==='action-content'?{getContent:()=>f.contentDocument.body.innerText,save:()=>document.getElementById(id).value=f.contentDocument.body.innerText}:null};</script>";
-    var eventClass = kind == "task" ? "ITILTask" : "ITILFollowup";
+    var eventClass = kind == "task" ? "ITILTask" : kind == "solution" ? "ITILSolution" : "ITILFollowup";
     return "<!doctype html><html><head><meta charset='utf-8'><title>Fiche synthétique</title></head><body><a href='/glpi/front/logout.php'>Déconnexion</a><form id='itil-form'><input type='hidden' name='id' value='42'><label for='name'>Titre</label><input id='name' name='name' value='Fiche de test'></form>"
         + $"<form id='action-form' method='post' action='{path}'>{fields}{extraFields}<input type='hidden' name='_glpi_csrf_token' value='NEVER_ACTION_CSRF'><button name='{(kind == "assignment" ? "update" : "add")}' value='1' type='submit'>Enregistrer</button></form>"
         + "<div class='timeline_history'>" + (existingContent.Length == 0 ? "" : $"<div class='h_item' id='entry-501'><div class='h_content {eventClass}'><div class='rich_text_container'>{System.Net.WebUtility.HtmlEncode(existingContent)}</div></div></div>") + "</div></body></html>";
@@ -569,7 +573,7 @@ static string ActionFixture(string kind, string existingContent = "", string sel
 
 async Task AssistedPreviewAndOneWrite()
 {
-    foreach (var kind in new[] { "followup", "task", "assignment" })
+    foreach (var kind in new[] { "followup", "task", "assignment", "solution" })
     {
         var posted = ""; var selected = "7"; var submissions = 0;
         await using var session = await Setup(ActionFixture(kind), async (route, uri) =>
@@ -602,10 +606,99 @@ async Task AssistedPreviewAndOneWrite()
     }
 }
 
+static string TicketFieldsForm(string status, string priority)
+{
+    return $"""
+        <!doctype html><meta charset="utf-8"><title>Ticket 42</title><a href="/glpi/front/logout.php">Déconnexion</a>
+        <form id="itil-form" method="post" action="/glpi/front/ticket.form.php?id=42">
+          <input type="hidden" name="id" value="42"><input type="hidden" name="_glpi_csrf_token" value="NEVER_ACTION_CSRF">
+          <label for="name">Titre</label><input id="name" name="name" value="Incident de test">
+          <label for="status">Statut</label><select name="status" id="status">
+            <option value="2" {(status == "2" ? "selected" : "")}>En cours</option>
+            <option value="5" disabled>Résolu</option><option value="6" {(status == "6" ? "selected" : "")}>Clos</option>
+          </select>
+          <label for="priority">Priorité</label><select name="priority" id="priority">
+            <option value="2" {(priority == "2" ? "selected" : "")}>Basse</option><option value="4" {(priority == "4" ? "selected" : "")}>Haute</option>
+          </select>
+        </form>
+        <button form="itil-form" type="submit" name="update">Enregistrer</button>
+        <button form="itil-form" type="submit" name="purge">Purger</button>
+        """;
+}
+
+async Task AssistedTicketFields()
+{
+    var status = "2"; var priority = "2"; var submissions = 0;
+    await using var session = await Setup(TicketFieldsForm(status, priority), async (route, uri) =>
+    {
+        if (uri.AbsolutePath != "/glpi/front/ticket.form.php") return false;
+        if (route.Request.Method == "POST")
+        {
+            submissions++;
+            var form = TicketReferenceResolver.ParseQuery(new Uri("http://glpi-ticket.test/?" + route.Request.PostData));
+            Require(uri.Query == "?id=42" && form.Contains(new("id","42")) && form.Contains(new("_glpi_csrf_token","NEVER_ACTION_CSRF"))
+                && form.Any(p => p.Key == "update") && !form.Any(p => p.Key == "purge"), "Destination ou bouton de mise à jour inattendu.");
+            status = form.Single(p => p.Key == "status").Value;
+            priority = form.Single(p => p.Key == "priority").Value;
+            await route.FulfillAsync(new() { Status = 303, Headers = new Dictionary<string, string> { ["Location"] = detailUrl } });
+        }
+        else
+        {
+            var html = TicketFieldsForm(status, priority);
+            if (status == "6") html = html.Replace("name=\"status\" id=\"status\"", "disabled name=\"status\" id=\"status\"").Replace("name=\"update\"", "disabled name=\"update\"");
+            await route.FulfillAsync(new() { ContentType = "text/html", Body = html });
+        }
+        return true;
+    });
+    await Read(session);
+    var ticket = new TicketReference("42", detailUrl);
+    foreach (var (kind, value, label) in new[] { ("priority", "4", "Haute"), ("status", "6", "Clos") })
+    {
+        var candidates = await session.Service.LearnTicketActionsAsync(ticket, session.Settings, default);
+        Require(candidates.Count == 2, "Statut et priorité doivent rester deux actions distinctes.");
+        var selected = candidates.Single(c => c.Adapter.Kind == kind);
+        Require(selected.Choices.All(c => c.Value != "5"), "Statut désactivé proposé.");
+        var preview = await session.Service.PreviewTicketActionAsync(ticket, new(selected.Adapter, value, ""), session.Settings, default);
+        Require(preview.After.Contains(label) && !preview.OtherFields.Contains("NEVER_ACTION_CSRF"), "Choix ou confidentialité de l’aperçu.");
+        var before = submissions;
+        var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
+        Require(receipt.Verified && submissions == before + 1, "Valeur native non confirmée pour " + kind + " : " + receipt.Message);
+        await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
+    }
+    Require(submissions == 2 && status == "6" && priority == "4", "Les deux changements n’ont pas été appliqués exactement une fois.");
+}
+
+async Task AssistedStatusRefusals()
+{
+    var submissions = 0;
+    await using var session = await Setup(TicketFieldsForm("2", "2"), async (route, _) =>
+    {
+        if (route.Request.Method != "POST") return false;
+        submissions++;
+        await route.FulfillAsync(new() { Status = 403, Body = "Droit retiré." }); return true;
+    });
+    await Read(session); var ticket = new TicketReference("42", detailUrl);
+    var action = (await session.Service.LearnTicketActionsAsync(ticket, session.Settings, default)).Single(c => c.Adapter.Kind == "status");
+    await Reject(() => session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "5", ""), session.Settings, default), "choix");
+    var preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
+    await session.Service.TicketPage!.Locator("#status option[value='6']").EvaluateAsync("o => o.disabled = true");
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "changé");
+    Require(submissions == 0, "Transition non proposée quand même envoyée.");
+    await session.Service.TicketPage.Locator("#status option[value='6']").EvaluateAsync("o => o.disabled = false");
+    preview = await session.Service.PreviewTicketActionAsync(ticket, new(action.Adapter, "6", ""), session.Settings, default);
+    var receipt = await session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default);
+    Require(submissions == 1 && !receipt.Verified, "Transition refusée déclarée appliquée.");
+    await Reject(() => session.Service.ConfirmTicketActionAsync(preview.Token, true, session.Settings, default), "consommé");
+}
+
 async Task AssistedRejectsUnsafeAndStale()
 {
     foreach (var unsafeHtml in new[]
     {
+        TicketFieldsForm("2","2").Replace("action=\"/glpi/front/ticket.form.php?id=42\"", "action=\"/glpi/front/ticket.form.php?id=43\"", StringComparison.Ordinal),
+        TicketFieldsForm("2","2").Replace("name=\"update\"", "name=\"update\" formaction=\"/glpi/front/ticket.form.php?id=99\"", StringComparison.Ordinal),
+        ActionFixture("solution", extraFields:"<input type='hidden' name='id' value='5'>"),
+        ActionFixture("solution", extraFields:"<input type='checkbox' name='_sol_to_kb' value='1' checked>"),
         ActionFixture("followup", actionOverride:"http://foreign-ticket.test/glpi/front/itilfollowup.form.php"),
         ActionFixture("followup", actionOverride:"/other/front/itilfollowup.form.php"),
         ActionFixture("followup", extraFields:"<input type='hidden' name='delete' value='1'>"),

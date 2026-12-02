@@ -52,7 +52,7 @@ export async function renderActions(ctx, root, ticket, onApplied) {
   function showEditor() {
     invalidate(); selected = available().find(candidate => candidate.key === choice.value);
     if (!selected) {
-      const label = { followup: 'ajout de suivi', task: 'ajout de tâche', assignment: 'affectation' }[requestedKind];
+      const label = { followup: 'ajout de suivi', task: 'ajout de tâche', assignment: 'affectation', status: 'édition du statut', priority: 'édition de la priorité', solution: 'ajout de solution' }[requestedKind];
       editor.replaceChildren(note(label ? `Aucun formulaire d’${label} reconnu. Ouvrez ce formulaire dans GLPI puis inspectez-le. Aucune autre action ne sera choisie à sa place.`
         : simulation ? 'Inspectez les formulaires de simulation pour choisir une action.' : 'Affichez la fiche GLPI, ouvrez le formulaire voulu puis inspectez-le.'));
       return;
@@ -67,7 +67,7 @@ export async function renderActions(ctx, root, ticket, onApplied) {
     const advanced = el('details', { class: 'ticket-action-settings' }, el('summary', { text: 'Réglages du formulaire reconnu' }), toolbar(
       button('Mémoriser cet adaptateur', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.save', { ticketKey, adapterKey: selected.key }); if (active()) ctx.notify('Adaptateur mémorisé pour cette installation.'); }), { disabled: !(state.candidates || []).some(c => c.key === selected.key) }),
       button('Retirer l’adaptateur mémorisé', run(ctx, async () => { state = await call(ctx, 'workplace.actions.adapter.remove', { ticketKey, adapterKey: selected.key }); if (active()) updateChoices(); }))));
-    editor.replaceChildren(field(selected.kind === 'status' ? 'Statut simulé' : selected.kind === 'priority' ? 'Priorité proposée' : selected.kind === 'assignment' ? (simulation ? 'Affectation simulée' : 'Affectation proposée par GLPI') : 'Texte à ajouter', usesChoices(selected) ? assignment : text), detail,
+    editor.replaceChildren(field(selected.kind === 'status' ? (simulation ? 'Statut simulé' : 'Statut proposé par GLPI') : selected.kind === 'priority' ? 'Priorité proposée' : selected.kind === 'assignment' ? (simulation ? 'Affectation simulée' : 'Affectation proposée par GLPI') : 'Texte à ajouter', usesChoices(selected) ? assignment : text), detail,
       toolbar(button('Prévisualiser l’action…', run(ctx, preview), { primary: true, disabled: !state.canWrite || needsChoices })), advanced);
   }
   function updateChoices() {
@@ -108,7 +108,7 @@ export async function renderActions(ctx, root, ticket, onApplied) {
       previewToken = result.token;
       const content = el('div', { class: 'work-write-plan' }, badge(simulation ? 'Aperçu de la simulation' : 'Aperçu · aucune soumission'), el('h3', { text: `Ticket ${result.ticket.id} · ${result.operation}` }),
         note(result.ticket.url), field('Avant', pre(result.before)), field('Après', pre(result.after)), field('Autres champs transmis par le formulaire', pre(result.otherFields)),
-        note('Vérifiez les destinataires et la visibilité du suivi. Valable jusqu’au ' + date(result.expiresAt) + '. Le formulaire sera contrôlé une nouvelle fois.'));
+        note('Vérifiez la valeur et les autres champs transmis. Valable jusqu’au ' + date(result.expiresAt) + '. Le formulaire sera contrôlé une nouvelle fois.'));
       previewDialog = dialog(simulation ? 'Relire la modification simulée' : 'Relire l’action GLPI', content, [
         { label: 'Fermer', action: close => close() },
         { label: simulation ? 'Appliquer dans la simulation…' : 'Confirmer l’aperçu et envoyer une fois…', danger: !simulation, primary: simulation, action: run(ctx, async close => {
@@ -141,6 +141,17 @@ export async function renderActions(ctx, root, ticket, onApplied) {
       previewDialog.element.addEventListener('pilot:closed', () => { previewDialog = null; invalidate(); }, { once: true });
     } finally { preparing = false; editor.removeAttribute('aria-busy'); }
   }
+  async function inspect(openTicket) {
+    if (closing || inspectBusy || busy || preparing) return;
+    inspectBusy = true; invalidate();
+    try {
+      state = await call(ctx, 'workplace.actions.inspect', { ticketKey, openTicket });
+      if (active()) {
+        updateChoices();
+        status.replaceChildren(note(`${available().length} formulaire(s) reconnu(s) pour l’action choisie.`));
+      }
+    } finally { inspectBusy = false; }
+  }
   replaceChildren(root, hub.element,
     note(simulation ? 'Simulation locale : les essais ne modifient pas GLPI.' : 'Un formulaire reconnu, un aperçu, puis une confirmation. Droits de la session GLPI conservés. Aucun envoi automatique ni groupé.'),
     !state.canWrite ? note(simulation ? 'Ouvrez une fiche du relevé de simulation pour préparer une action.' : 'Chargez un relevé GLPI actuel et vérifié pour préparer une écriture. Les archives et imports restent en lecture seule.') : null,
@@ -148,12 +159,9 @@ export async function renderActions(ctx, root, ticket, onApplied) {
       await call(ctx, 'workplace.ticket.browser', { ticketKey });
       if (simulation) { state = await call(ctx, 'workplace.actions.inspect', { ticketKey }); if (active()) updateChoices(); }
       else ctx.notify('Ouvrez le formulaire natif voulu dans la fiche, puis revenez l’inspecter.');
-    }), { disabled: !ticket.canRead }), button(simulation ? 'Inspecter les formulaires simulés' : 'Inspecter le formulaire ouvert', run(ctx, async () => {
-      if (closing || inspectBusy || busy || preparing) return;
-      inspectBusy = true; invalidate();
-      try { state = await call(ctx, 'workplace.actions.inspect', { ticketKey }); if (active()) { updateChoices(); status.replaceChildren(note(`${available().length} formulaire(s) reconnu(s) pour l’action choisie.`)); } }
-      finally { inspectBusy = false; }
-    }), { disabled: !state.canWrite })), field('Adaptateur de formulaire', choice), editor, status, receipts);
+    }), { disabled: !ticket.canRead }),
+      !simulation ? button('Charger les actions du ticket', run(ctx, () => inspect(true)), { disabled: !state.canWrite }) : null,
+      button(simulation ? 'Inspecter les formulaires simulés' : 'Inspecter le formulaire ouvert', run(ctx, () => inspect(false)), { disabled: !state.canWrite })), field('Adaptateur de formulaire', choice), editor, status, receipts);
   updateChoices();
   const aborted = () => { disposed = true; previewDialog?.close(); invalidate(); };
   ctx.signal?.addEventListener('abort', aborted, { once: true });

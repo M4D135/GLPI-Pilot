@@ -108,8 +108,10 @@ internal static class CollectionJourneyChecks
             await using var app = new PilotApplication(new NullHost(), (_, _) => { }, legacySettings, service);
             var preview = await Call(app, "library.collection.preview", new { scope = new { enabled = false }, countGlobal = true });
             Require(preview.GetProperty("globalTotal").GetInt32() == 180361 && preview.GetProperty("message").GetString()!.Contains("816")
-                && preview.GetProperty("previewToken").GetString() == "" && preview.GetProperty("warnings").GetArrayLength() > 0,
-                "The preview lost the filtered/GLPI total or authorized the 100000-row cap.");
+                && preview.GetProperty("previewToken").GetString()!.Length > 0,
+                "The full inventory inherited the displayed-search row limit or lost the observed totals.");
+            // A separate explicitly expected count must still reject an unexpected scope.
+            app.Settings.ExpectedTotal = 100000;
             var result = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
             var events = await Call(app, "library.collection.events", new { runId = result.GetProperty("runId").GetString() });
             var eventsList = events.GetProperty("items").EnumerateArray().ToArray();
@@ -462,9 +464,49 @@ internal static class CollectionJourneyChecks
                 var result = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
                 Require(result.GetProperty("read").GetInt32() == 3 && !result.GetProperty("isSuccessful").GetBoolean()
                     && result.GetProperty("collectionState").GetString() == "attention", "A different final list was accepted as complete.");
+                var local = new TicketLibraryStore(preferences.DatabasePath);
+                foreach (var id in new[] { "41", "42", "43" })
+                {
+                    var ticket = new TicketReference(id, portal.Replace("ticket.php", "ticket.form.php", StringComparison.Ordinal) + "?id=" + id);
+                    var doc = await local.GetAsync(ticket);
+                    Require(doc?.Detail is not null && TicketLibraryRules.IsContentConfirmed(doc) == (id != "42"),
+                        "The final verification used another ticket's presence or absence to certify this body: " + id);
+                }
             }
             finally { replaceIdentityAfterReads = 0; }
         });
+        await check("Global all-tabs coverage survives a pause, settings change and host restart", async () =>
+        {
+            preferences.LocalFolder = Path.Combine(root, "full-tabs-journey-library"); new LibraryPreferencesStore().Save(preferences);
+            string run;
+            async Task Configure(PilotApplication app, bool enabled)
+            {
+                var page = await Call(app, "library.collection.get", new { });
+                await Call(app, "library.collection.settings", new { revision = page.GetProperty("state").GetProperty("revision").GetInt64(),
+                    options = new LibraryCollectionOptions { AllTicketTabs = enabled, LargeInventory = true, DelayMilliseconds = 100, BatchPauseSeconds = 0, MaximumMinutes = 5 } });
+            }
+            await using (var app = await Open("pause"))
+            {
+                await Configure(app, true);
+                var paused = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+                Require(paused.GetProperty("collectionState").GetString() == "paused" && paused.GetProperty("allTicketTabs").GetBoolean(), "The first full-coverage checkpoint was not saved.");
+                run = paused.GetProperty("runId").GetString()!;
+                await Configure(app, false);
+            }
+            await using var reopened = await Open();
+            var resumed = await Call(reopened, "library.capture", new { mode = "resume", runId = run });
+            Require(resumed.GetProperty("collectionState").GetString() == "completed" && resumed.GetProperty("allTicketTabs").GetBoolean()
+                && resumed.GetProperty("retryCount").GetInt32() == 0, "Resume lost the saved coverage or confirmation.");
+            var local = new TicketLibraryStore(preferences.DatabasePath);
+            foreach (var id in expanded ? new[] { "41", "42", "43" } : new[] { "41", "42" })
+            {
+                var doc = await local.GetAsync(new TicketReference(id, portal.Replace("ticket.php", "ticket.form.php", StringComparison.Ordinal) + "?id=" + id));
+                Require(doc?.ReaderSignature == TicketLibraryAcquisition.AllTabsReader && TicketLibraryRules.IsContentConfirmed(doc), "The resumed run read a narrower body.");
+            }
+            var next = await Call(reopened, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+            Require(!next.GetProperty("allTicketTabs").GetBoolean() && next.GetProperty("read").GetInt32() == 0, "A new standard run did not reuse fully archived bodies.");
+        });
+
     }
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static async Task<JsonElement> Call(PilotApplication app, string operation, object args) =>

@@ -96,6 +96,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 }
             }
             if (!IsHistorical) copy.Dashboard.PersonalTechnician = Settings.Dashboard.PersonalTechnician;
+            if (Result?.Provenance is { SourceKind: "browser", Method: "ticket-history-index" })
+                copy.TicketDetails.IdColumn = "ID";
             return copy;
         }
     }

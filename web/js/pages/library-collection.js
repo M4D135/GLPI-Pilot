@@ -217,7 +217,7 @@ export async function renderLibraryCollection(ctx) {
     if (qualityHost.hidden) return;
     const metrics = el('div', { class: 'collection-scope-metrics' }, ...collectionQualityCounts(report).map(item =>
       el('div', { class: 'collection-scope-metric' }, el('strong', { text: item.value == null ? '—' : formatNumber(item.value) }), el('span', { text: item.label }))));
-    qualityHost.append(el('h3', { text: 'Qualité du passage' }), metrics,
+    qualityHost.append(el('h3', { text: report.allTicketTabs ? 'Qualité du passage · tous les onglets' : 'Qualité du passage' }), metrics,
       el('p', { class: 'help', text: 'Les tickets examinés et les contenus lus mesurent le travail effectué. Ils ne prouvent pas que les contenus sont complets et confirmés. Les motifs peuvent concerner une même fiche.' }));
     if (readiness?.available === true) {
       const count = value => Number.isSafeInteger(value) && value >= 0 ? formatNumber(value) : '—';
@@ -344,6 +344,15 @@ export async function renderLibraryCollection(ctx) {
     const automatic = el('input', { type: 'checkbox', checked: options.automatic, disabled: !canSchedule && !options.automatic });
     const form = el('form', { class: 'collection-settings-form' });
     const numbers = {};
+    const allTabs = input('', { type: 'checkbox', checked: !!options.allTicketTabs });
+    const large = input('', { type: 'checkbox', checked: !!options.largeInventory });
+    large.addEventListener('change', () => {
+      Object.assign(numbers.delayMilliseconds, { min: large.checked ? 100 : 1000, value: large.checked ? 150 : 3000 });
+      numbers.batchSize.value = large.checked ? 500 : 25;
+      numbers.batchPauseSeconds.value = large.checked ? 0 : 30;
+      numbers.maximumMinutes.value = large.checked ? 1440 : 60;
+      settingsDirty = true;
+    });
     const numeric = (key, title, min, max, help) => {
       const control = input(options[key], { type: 'number', min, max, step: 1, required: true }); numbers[key] = control; return field(title, control, help);
     };
@@ -355,19 +364,21 @@ export async function renderLibraryCollection(ctx) {
         numeric('maximumMinutes', 'Budget par passage (minutes)', 1, 1440), numeric('consecutiveErrorLimit', 'Arrêt après erreurs consécutives', 1, 10),
         field('Début du créneau automatique', from), field('Fin du créneau automatique', to), field('Fuseau du créneau automatique', zone, 'Ce fuseau règle la programmation. Le fuseau et le format des dates affichées dans GLPI se règlent dans la bibliothèque.')));
     form.append(el('p', { text: 'Désignez un seul poste collecteur par périmètre. Les autres postes peuvent importer la bibliothèque et synchroniser le partage sans solliciter GLPI. Ces réglages ne changent pas la fréquence du partage entre postes.' }),
+      field('Tous les onglets des tickets', allTabs, 'En collecte globale, inclure aussi les coûts, statistiques, relations, articles liés et la vue Tous. Une reprise conserve le choix du passage initial.'),
+      field('Grand volume · jusqu’à un million de tickets', large, 'Pour une première aspiration de 180 000 tickets. Le profil propose 150 ms entre navigations, sans pause de lot, avec un budget de 24 h par passage. Vous pouvez ajuster ces valeurs.'),
       field('Ce poste effectue les mises à jour automatiques', automatic, canSchedule
         ? 'La programmation utilise le dernier périmètre lancé. Modifier les filtres de l’aperçu ne change pas ce périmètre.'
         : 'Lancer une première collecte ciblée pour enregistrer son périmètre avant de programmer les suivantes.'),
       el('div', { class: 'collection-fields' },
         numeric('intervalMinutes', 'Intervalle entre passages (minutes)', 5, 10080),
-        numeric('delayMilliseconds', 'Délai minimal entre navigations (millisecondes)', 1000, 60000, '3 000 ms = 3 secondes. Une seule lecture à la fois ; ce délai ne limite pas les sous-requêtes HTTP du navigateur.'),
+        numeric('delayMilliseconds', 'Délai minimal entre navigations (millisecondes)', large.checked ? 100 : 1000, 60000, '3 000 ms = 3 secondes. Une seule lecture à la fois ; ce délai ne limite pas les sous-requêtes HTTP du navigateur.'),
         ), tuning,
       el('p', { text: '00:00 à 00:00 autorise toute la journée. La programmation nécessite GLPI Pilot ouvert. Pause et Arrêter bloquent toute relance jusqu’à une reprise explicite.' }),
       button('Enregistrer le rythme', safe(async () => {
         if (!form.reportValidity()) return;
         if (automatic.checked && !await confirm('Activer la collecte sur ce poste ?', 'Confirmez que ce poste est le collecteur désigné pour le périmètre GLPI actuel. La première exécution est différée ; aucune collecte ne démarre par cette confirmation.', 'Activer la programmation')) return;
         await call('library.collection.settings', { revision: settingsRevision, confirmedCollector: automatic.checked,
-          options: { ...options, ...Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, Number(value.value)])), automatic: automatic.checked, startMinute: minute(from.value), endMinute: minute(to.value) || 1440, timeZone: zone.value } });
+          options: { ...options, largeInventory: large.checked, allTicketTabs: allTabs.checked, ...Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, Number(value.value)])), automatic: automatic.checked, startMinute: minute(from.value), endMinute: minute(to.value) || 1440, timeZone: zone.value } });
         settingsDirty = false; await reload(); notify('Rythme enregistré. Les réglages restent propres à ce poste et à cette source.');
       }), { primary: true }));
     form.addEventListener('input', () => { settingsDirty = true; });

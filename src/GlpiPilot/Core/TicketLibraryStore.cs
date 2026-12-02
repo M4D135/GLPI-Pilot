@@ -81,6 +81,66 @@ public sealed partial class TicketLibraryStore
         return Run(c => Save(c, candidate, null, ct), ct);
     }
 
+    public Task ObserveInventoryAsync(IReadOnlyList<TicketLibrarySeed> seeds, CancellationToken ct) => Run(c =>
+    {
+        foreach (var batch in seeds.Chunk(256))
+        {
+            // The immediate transaction holds the writer lock from the metadata check
+            // through the update. A capture or replica cannot change the row in between.
+            using var tx = c.BeginTransaction();
+            using var lookup = Command(c, tx, "SELECT seed_json,has_content FROM ticket_library_tickets WHERE ticket_key=$key", ("$key", ""));
+            using var touch = Command(c, tx, """
+                UPDATE ticket_library_tickets SET
+                    seed_json=json_set(seed_json,'$.observedAt',$date),
+                    document_json=json_set(document_json,'$.seed.observedAt',$date)
+                WHERE ticket_key=$key AND has_content=0 AND length(CAST(document_json AS BLOB)) <= $safeBytes
+                """, ("$key", ""), ("$date", ""), ("$safeBytes", TicketLibraryRules.MaximumDocumentBytes - 48));
+            foreach (var seed in batch)
+            {
+                ct.ThrowIfCancellationRequested();
+                TicketLibraryRules.ValidateSeed(seed);
+                var key = TicketLibraryRules.Key(seed.Ticket);
+                lookup.Parameters["$key"].Value = key;
+                TicketLibrarySeed? known = null;
+                var hasDetail = false;
+                using (var row = lookup.ExecuteReader())
+                {
+                    if (row.Read())
+                    {
+                        known = System.Text.Json.JsonSerializer.Deserialize<TicketLibrarySeed>(row.GetString(0), TicketLibraryRules.Json)
+                            ?? throw new InvalidDataException("Métadonnées de ticket illisibles dans la bibliothèque.");
+                        hasDetail = row.GetBoolean(1);
+                    }
+                }
+                if (known is null)
+                {
+                    var first = TicketLibraryRules.FromSeed(seed);
+                    first.LocalRevision = 1;
+                    Write(c, tx, first, ct);
+                    Queue(c, tx, first);
+                }
+                else if (TicketLibraryRules.SameSeed(known, seed))
+                {
+                    // A detailed document keeps the seed timestamp bound to its capture.
+                    // Identical index-only observations advance the clock but never
+                    // invalidate an in-flight read or enqueue the same content again.
+                    if (!hasDetail && seed.ObservedAt > known.ObservedAt)
+                    {
+                        touch.Parameters["$key"].Value = key;
+                        touch.Parameters["$date"].Value = seed.ObservedAt.ToString("O", CultureInfo.InvariantCulture);
+                        // Near the document-size limit, let the canonical writer check
+                        // the final UTF-8 bytes before committing a longer timestamp.
+                        if (touch.ExecuteNonQuery() != 1) SaveCore(c, tx, TicketLibraryRules.FromSeed(seed), null, ct);
+                    }
+                }
+                else SaveCore(c, tx, TicketLibraryRules.FromSeed(seed), null, ct);
+            }
+            ct.ThrowIfCancellationRequested();
+            tx.Commit();
+        }
+        return true;
+    }, ct);
+
     internal Task<int> SeedSimulationAsync(IEnumerable<TicketLibrarySeed> seeds, CancellationToken ct = default)
     {
         RequireSimulationStorage();
@@ -151,10 +211,10 @@ public sealed partial class TicketLibraryStore
     public Task<IReadOnlyList<TicketLibrarySeed>> ReadSeedsAsync(string installation = "", CancellationToken ct = default) => Run<IReadOnlyList<TicketLibrarySeed>>(c =>
     {
         var list = new List<TicketLibrarySeed>();
-        using var command = Command(c, null, "SELECT seed_json FROM ticket_library_tickets WHERE ($installation='' OR installation=$installation) ORDER BY ticket_key LIMIT 100001", ("$installation", installation));
+        using var command = Command(c, null, "SELECT seed_json FROM ticket_library_tickets WHERE ($installation='' OR installation=$installation) ORDER BY ticket_key LIMIT $limit", ("$installation", installation), ("$limit", CaptureTicketLimit + 1));
         using var reader = command.ExecuteReader();
         while (reader.Read()) { ct.ThrowIfCancellationRequested(); list.Add(TicketLibraryRules.ValidateSeed(System.Text.Json.JsonSerializer.Deserialize<TicketLibrarySeed>(reader.GetString(0), TicketLibraryRules.Json)!)); }
-        if (list.Count > 100000) throw new InvalidDataException("Le relevé de bibliothèque dépasse 100 000 tickets. Choisissez une installation.");
+        if (list.Count > CaptureTicketLimit) throw new InvalidDataException("Le relevé de bibliothèque dépasse un million de tickets. Choisissez une installation.");
         return list;
     }, ct);
 
@@ -284,6 +344,7 @@ public sealed partial class TicketLibraryStore
             throw new InvalidOperationException("La fiche locale a changé pendant sa lecture. Relisez son état avant de l’enregistrer.");
         var merge = TicketLibraryRules.Merge(current, candidate);
         var conflictCreated = merge.Conflict && current is not null && AddConflict(c, tx, current, candidate, merge.Outcome);
+        if (merge.Outcome == "partial-extension") AddHistory(c, tx, candidate, merge.Outcome);
         var changed = current is null || current.ContentHash != merge.Document.ContentHash || current.DetailsCurrent != merge.Document.DetailsCurrent
             || current.ConfirmationPending != merge.Document.ConfirmationPending || current.ConfirmedContentHash != merge.Document.ConfirmedContentHash || current.ConfirmationId != merge.Document.ConfirmationId
             || current.ReadAt != merge.Document.ReadAt || current.ReaderSignature != merge.Document.ReaderSignature;

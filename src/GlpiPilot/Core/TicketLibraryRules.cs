@@ -40,7 +40,7 @@ public static class TicketLibraryRules
             return stored.DetailComplete && stored.Detail is not null && Key(seed.Ticket) == stored.Key && seed.LastModifiedRaw.Length > 0
                 && stored.DetailModifiedRaw == seed.LastModifiedRaw && stored.Seed.LastModifiedRaw == seed.LastModifiedRaw;
         if (policy.ForceRefresh || stored is null || !stored.DetailComplete || !IsContentConfirmed(stored)
-            || string.IsNullOrEmpty(readerSignature) || stored.ReaderSignature != readerSignature
+            || string.IsNullOrEmpty(readerSignature) || !TicketLibraryAcquisition.Continues(stored.ReaderSignature, readerSignature)
             || !seed.LastModifiedReliable || !stored.Seed.LastModifiedReliable || seed.LastModifiedAt is not { } modified
             || stored.ReadAt is not { } read || seed.LastModifiedRaw.Length == 0 || stored.DetailModifiedRaw != seed.LastModifiedRaw
             || stored.DetailModifiedAt != modified || stored.Seed.LastModifiedPrecision != seed.LastModifiedPrecision
@@ -174,6 +174,10 @@ public static class TicketLibraryRules
         return document;
     }
 
+    private static object SectionContent(TicketDetailSection s) => new { s.Name, s.Kind, s.TabName, s.TabKey, s.Data.Headers, s.Data.Rows, s.Data.Complete };
+    private static object TabContent(TicketDetailTab t) => new { t.Key, t.Name, t.Category, t.Loaded };
+    private static object ObservationContent(TicketObservedItem i) => new { i.Kind, i.Identity, i.SourceSection, i.Title, i.Date, i.Author, i.AuthorRole, i.Owner, i.Status, i.Due, i.PlannedStart, i.PlannedEnd, i.CompletedAt, i.RequestedAt, i.WaitingStart, i.WaitingEnd, i.WaitingReason, i.Url, i.RelatedType };
+
     internal static string Hash(TicketLibraryDocument document)
     {
         // Observation clocks, DOM selectors and local/central revisions do not define GLPI content.
@@ -185,9 +189,9 @@ public static class TicketLibraryRules
             Detail = d is null ? null : new
             {
                 d.Title,
-                Sections = d.Sections.Select(s => new { s.Name, s.Kind, s.TabName, s.TabKey, s.Data.Headers, s.Data.Rows, s.Data.Complete }),
-                Tabs = d.Tabs.Select(t => new { t.Key, t.Name, t.Category, t.Loaded }),
-                Observed = d.ObservedItems.Select(i => new { i.Kind, i.Identity, i.SourceSection, i.Title, i.Date, i.Author, i.AuthorRole, i.Owner, i.Status, i.Due, i.PlannedStart, i.PlannedEnd, i.CompletedAt, i.RequestedAt, i.WaitingStart, i.WaitingEnd, i.WaitingReason, i.Url, i.RelatedType })
+                Sections = d.Sections.Select(SectionContent),
+                Tabs = d.Tabs.Select(TabContent),
+                Observed = d.ObservedItems.Select(ObservationContent)
             },
             Coverage = new { document.Coverage.TabsDiscovered, document.Coverage.TabsLoaded, document.Coverage.Complete, document.Coverage.Limitations }
         };
@@ -219,12 +223,42 @@ public static class TicketLibraryRules
         return document;
     }
 
+    private static bool ExtendsTabCoverage(TicketLibraryDocument narrow, TicketLibraryDocument wide)
+    {
+        if (wide.ReaderSignature != TicketLibraryAcquisition.AllTabsReader
+            || !(narrow.ReaderSignature == TicketLibraryAcquisition.ReaderSignature || TicketLibraryAcquisition.IsEarlierReader(narrow.ReaderSignature))
+            || narrow.Detail is not { } oldDetail || wide.Detail is not { } expanded
+            || narrow.Conflicts != 0 || wide.Conflicts != 0 || oldDetail.Title != expanded.Title
+            || narrow.DetailModifiedRaw != wide.DetailModifiedRaw || narrow.DetailModifiedAt != wide.DetailModifiedAt
+            || CompareVersion(wide.Seed, narrow.Seed) != 0 || !SameSeed(wide.Seed, narrow.Seed)) return false;
+        // Match multisets, including repeated identical sections or observations.
+        // Clocks, transient DOM selectors and journal proofs do not define business content.
+        static bool ContainsAll<T>(IEnumerable<T> oldRows, IEnumerable<T> newRows, Func<T, object> shape)
+        {
+            var counts = newRows.GroupBy(row => Serialize(shape(row)), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            foreach (var row in oldRows)
+            {
+                var key = Serialize(shape(row));
+                if (!counts.TryGetValue(key, out var count) || count == 0) return false;
+                counts[key] = count - 1;
+            }
+            return true;
+        }
+        return ContainsAll(oldDetail.Tabs, expanded.Tabs, TabContent)
+            && ContainsAll(oldDetail.Sections, expanded.Sections, SectionContent)
+            && ContainsAll(oldDetail.ObservedItems, expanded.ObservedItems, ObservationContent);
+    }
+
     internal static LibraryMerge Merge(TicketLibraryDocument? current, TicketLibraryDocument candidate)
     {
         Validate(candidate); candidate = QualifyLegacy(candidate);
         if (current is not null) current = QualifyLegacy(current);
         if (current is null) return new(Copy(candidate), "inserted", false);
         if (current.Key != candidate.Key) throw new InvalidDataException("Les deux versions ne désignent pas le même ticket.");
+        if (ExtendsTabCoverage(current, candidate))
+            return candidate.DetailComplete ? new(Copy(candidate), "content-added", false) : new(Copy(current), "partial-extension", false);
+        if (ExtendsTabCoverage(candidate, current))
+            return current.DetailComplete ? new(Copy(current), "identical", false) : new(Copy(candidate), "content-added", false);
         if (current.ContentHash == candidate.ContentHash)
         {
             var same = Copy(current);

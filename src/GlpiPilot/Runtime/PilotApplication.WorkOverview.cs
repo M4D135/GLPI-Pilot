@@ -16,6 +16,23 @@ public sealed partial class PilotApplication
 
     private int[]? RecordScopedRows(JsonElement args, int[]? indices, CancellationToken ct)
     {
+        var statusScope = Text(args, "statusScope", 20, "all");
+        if (statusScope != "all")
+        {
+            if (statusScope is not ("active" or "completed" or "unknown")) throw new InvalidOperationException("Périmètre de statut inconnu.");
+            var data = RequireResult();
+            var column = DashboardService.ResolveColumns(data.Headers, EffectiveSettings.Dashboard).Single(role => role.Role == "status").Index;
+            var statusCodes = new Dictionary<string, int>(StringComparer.Ordinal);
+            var candidates = indices?.AsEnumerable() ?? Enumerable.Range(0, data.Rows.Count);
+            indices = candidates.Where(index =>
+            {
+                ct.ThrowIfCancellationRequested();
+                var cells = data.Rows[index];
+                var status = column is int pos && pos < cells.Length ? cells[pos] ?? "" : "";
+                if (!statusCodes.TryGetValue(status, out var code)) statusCodes[status] = code = DashboardService.Status(status);
+                return statusScope switch { "active" => code is >= 1 and <= 4, "completed" => code is 5 or 6, _ => code == 0 };
+            }).ToArray();
+        }
         var hasTeams = args.TryGetProperty("focusKeys", out var teams) && !(teams.ValueKind == JsonValueKind.Array && teams.GetArrayLength() == 0);
         var hasTechnicians = args.TryGetProperty("technicianKeys", out var technicians) && !(technicians.ValueKind == JsonValueKind.Array && technicians.GetArrayLength() == 0);
         if (!hasTeams && !hasTechnicians && !Flag(args, "mine")) return indices;

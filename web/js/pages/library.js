@@ -1,7 +1,7 @@
 import { el, replaceChildren, button, toolbar, empty, badge, input, select, field, table, dialog, confirm, formatNumber, formatDate, icon, showError, isSimulation, simulationNotice, fileSourceUnavailable, isFileSource, fileSourceDetailHelp } from '../ui.js';
 
 import { sharedOperationKinds, reviewSharedOperation } from './shared-operations.js';
-import { openLibraryTicket } from '../library-ticket.js';
+import { openCachedTicketSearch, openLibraryTicket } from '../library-ticket.js';
 import { sharedBusinessKinds, renderSharedBusinessStatus, reviewSharedBusinessConflict } from './shared-business.js';
 import { collectionQuality, collectionResultLabel, collectionQualityCounts } from '../collection-quality.js';
 
@@ -273,7 +273,9 @@ export async function renderLibrary(ctx) {
       el('div', {}, el('h2', { text: resolved ? 'Retrouver une solution déjà appliquée' : 'Explorer la bibliothèque' }),
         el('p', { class: 'help', text: resolved ? 'Les rapprochements proviennent des tickets résolus ou clos recueillis. Chaque extrait garde son ticket, sa rubrique et sa date d’observation.' : 'Recherchez dans les titres et les contenus conservés, même sans ouvrir GLPI.' })),
       el('div', { class: 'library-search-controls' }, field('Rechercher dans la bibliothèque', search), field('Installation GLPI', sources), button('Rechercher', () => submit(), { primary: true, icon: 'search' })),
-      el('div', { class: 'library-search-footer' }, summary, action('Utiliser le cache comme relevé', async () => { await call('library.loadRecords', { installation }); await navigate('dashboard'); }, { icon: 'chart' })));
+      el('div', { class: 'library-search-footer' }, summary,
+        action('Rechercher dans les tickets du cache', () => openCachedTicketSearch(ctx, model.sources || [], sources.value), { icon: 'search' }),
+        action('Utiliser le cache comme relevé', async () => { await call('library.loadRecords', { installation: sources.value }); await navigate('dashboard'); }, { icon: 'chart' })));
     content.replaceChildren(searchForm, results, pager);
     async function submit() { query = search.value; installation = sources.value; offset = 0; await load(); }
     async function load() {

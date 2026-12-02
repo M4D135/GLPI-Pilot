@@ -29,6 +29,7 @@
     <Compile Include="../../src/GlpiPilot/Core/DashboardService.cs" Link="Core/DashboardService.cs" />
     <Compile Include="../../src/GlpiPilot/Core/DashboardModels.cs" Link="Core/DashboardModels.cs" />
     <Compile Include="../../src/GlpiPilot/Core/ExportService.cs" Link="Core/ExportService.cs" />
+    <Compile Include="../../src/GlpiPilot/Core/SnapshotStore.Inventory.cs" Link="Core/SnapshotStore.Inventory.cs" />
     <Compile Include="../../src/GlpiPilot/Core/SnapshotStore.cs" Link="Core/SnapshotStore.cs" />
     <Compile Include="../../src/GlpiPilot/Core/AnalyticsPopulationStore.cs" Link="Core/AnalyticsPopulationStore.cs" />
     <Compile Include="../../src/GlpiPilot/Core/DashboardGeography.cs" Link="Core/DashboardGeography.cs" />

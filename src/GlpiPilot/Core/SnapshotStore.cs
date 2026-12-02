@@ -63,6 +63,12 @@ public sealed class SnapshotLocationEvidence
     public string DepartmentColumn { get; set; } = "";
     public string SectorColumn { get; set; } = "";
     public List<SnapshotLocationMatch> Matches { get; set; } = new();
+    internal SnapshotLocationEvidence WithoutMatches()
+    {
+        var header = (SnapshotLocationEvidence)MemberwiseClone();
+        header.Matches = [];
+        return header;
+    }
     public static SnapshotLocationEvidence? Capture(ExtractionResult data, CityEnrichmentResult? report)
     {
         if (report is null) return null;
@@ -140,14 +146,20 @@ public sealed class SnapshotComparison
 }
 
 /// <summary>Immutable compressed receipts with an independently readable, bounded metadata catalogue.</summary>
-public sealed class SnapshotStore
+public sealed partial class SnapshotStore
 {
     public const int MaximumUncompressedBytes = 512 * 1024 * 1024;
     private const int MaximumChanges = 100000;
     private readonly string _root;
+    private readonly int _legacyByteLimit;
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions Json = new() { MaxDepth = 32, WriteIndented = false };
-    public SnapshotStore(string? root = null) => _root = Path.GetFullPath(root ?? Path.Combine(AppPaths.DataRoot, "History"));
+    public SnapshotStore(string? root = null) : this(root, MaximumUncompressedBytes) { }
+    internal SnapshotStore(string? root, int legacyByteLimit)
+    {
+        _root = Path.GetFullPath(root ?? Path.Combine(AppPaths.DataRoot, "History"));
+        _legacyByteLimit = Math.Clamp(legacyByteLimit, 1, MaximumUncompressedBytes);
+    }
 
     public IReadOnlyList<SnapshotMetadata> List(int limit = 5000)
     {
@@ -164,7 +176,7 @@ public sealed class SnapshotStore
                     var cached = JsonSerializer.Deserialize<CatalogueIndex>(File.ReadAllText(indexPath), Json);
                     if (cached is { Version: 1 } && cached.Stamp == stamp && cached.Entries is { Count: <= 10000 }
                         && cached.Checksum == Hash(JsonSerializer.Serialize(cached.Entries, Json))
-                        && cached.Entries.All(e => e != null && ValidId(e.Id) && ValidMetadata(e) && File.Exists(PayloadPath(e.Id))))
+                        && cached.Entries.All(e => e != null && ValidId(e.Id) && ValidMetadata(e) && File.Exists(PayloadPath(e))))
                         return cached.Entries.OrderByDescending(e => e.CapturedAt).Take(Math.Clamp(limit, 1, 5000)).ToArray();
                 }
             }
@@ -193,7 +205,7 @@ public sealed class SnapshotStore
         var path = MetadataPath(id);
         if (!File.Exists(path) || new FileInfo(path).Length > 512 * 1024) return null;
         var metadata = JsonSerializer.Deserialize<SnapshotMetadata>(File.ReadAllText(path), Json);
-        return metadata is { Version: 1 } && metadata.Id == id && ValidMetadata(metadata) && File.Exists(PayloadPath(id)) ? metadata : null;
+        return metadata is not null && metadata.Id == id && ValidMetadata(metadata) && File.Exists(PayloadPath(metadata)) ? metadata : null;
     }
 
     private sealed class CatalogueIndex
@@ -223,7 +235,7 @@ public sealed class SnapshotStore
     }
     private TicketIndex BuildTicketIndex(SnapshotDocument document)
     {
-        var payload = new FileInfo(PayloadPath(document.Metadata.Id));
+        var payload = new FileInfo(PayloadPath(document.Metadata));
         var index = new TicketIndex { PayloadSha256 = document.Metadata.PayloadSha256, PayloadBytes = payload.Length, PayloadModifiedTicks = payload.LastWriteTimeUtc.Ticks };
         if (TryIdentityIndex(document.Data, document.Metadata.IdColumn, out var rows))
             foreach (var pair in rows)
@@ -246,7 +258,7 @@ public sealed class SnapshotStore
                 if (File.Exists(path) && new FileInfo(path).Length <= 64 * 1024 * 1024)
                 {
                     index = JsonSerializer.Deserialize<TicketIndex>(File.ReadAllText(path), Json);
-                    var payload = new FileInfo(PayloadPath(metadata.Id));
+                    var payload = new FileInfo(PayloadPath(metadata));
                     if (index is not { Version: 2 } || !payload.Exists || index.PayloadBytes != payload.Length || index.PayloadModifiedTicks != payload.LastWriteTimeUtc.Ticks || index.PayloadSha256 != metadata.PayloadSha256
                         || index.Tickets == null || index.Tickets.Count > 1000000 || index.Tickets.Any(p => p.Value is not { Length: 2 } || p.Value.Any(v => v == null || v.Length > 16000))
                         || index.Checksum != Hash(JsonSerializer.Serialize(index.Tickets, Json))) index = null;
@@ -262,6 +274,14 @@ public sealed class SnapshotStore
 
     public SnapshotMetadata Save(ExtractionResult data, AppSettings settings, CancellationToken ct = default,
         CityEnrichmentResult? locations = null, IReadOnlyList<SitePopulationEntry>? populations = null, string? sourceKeyOverride = null)
+        => SaveCore(data, settings, ct, locations, populations, sourceKeyOverride, null, indexTickets: true);
+
+    internal SnapshotMetadata SaveSourceCache(ExtractionResult data, AppSettings settings, CancellationToken ct,
+        SnapshotLocationEvidence? evidence, IReadOnlyList<SitePopulationEntry>? populations, string sourceKey)
+        => SaveCore(data, settings, ct, null, populations, sourceKey, evidence, indexTickets: false);
+
+    private SnapshotMetadata SaveCore(ExtractionResult data, AppSettings settings, CancellationToken ct, CityEnrichmentResult? locations,
+        IReadOnlyList<SitePopulationEntry>? populations, string? sourceKeyOverride, SnapshotLocationEvidence? evidence, bool indexTickets)
     {
         ArgumentNullException.ThrowIfNull(data); ArgumentNullException.ThrowIfNull(settings);
         ct.ThrowIfCancellationRequested();
@@ -276,7 +296,7 @@ public sealed class SnapshotStore
             var existing = List().FirstOrDefault(item => item.RunId.Length > 0 && item.RunId == provenance.RunId);
             if (existing != null) return existing;
             Directory.CreateDirectory(_root);
-            var locationEvidence = SnapshotLocationEvidence.Capture(data, locations);
+            var locationEvidence = evidence ?? SnapshotLocationEvidence.Capture(data, locations);
             if (populations is not null) AnalyticsPopulationStore.Validate(populations);
             var datedPopulations = populations?.Where(e => e.SourceKey == sourceKey).Select(e => e.Copy()).ToList();
             var document = new SnapshotDocument { Data = data, Dashboard = settings.Dashboard.Copy(), Cities = settings.Cities.Copy(), Queries = settings.Queries.Copy(),
@@ -288,7 +308,7 @@ public sealed class SnapshotStore
             int Column(string role) => dashboard.Columns.FirstOrDefault(column => column.Role == role)?.Index ?? -1;
             var metadata = new SnapshotMetadata
             {
-                RunId = provenance.RunId, CapturedAt = data.ExtractedAt, SourceLabel = AppPaths.SafeUrl(data.SourceUrl),
+                Version = IsVerifiedInventory(data) && data.ExpectedTotal == data.Rows.Count ? 2 : 1, RunId = provenance.RunId, CapturedAt = data.ExtractedAt, SourceLabel = AppPaths.SafeUrl(data.SourceUrl),
                 RequestedUrl = provenance.SearchVerified ? TargetUrlPolicy.PersistedTarget(provenance.RequestedUrl) : "",
                 SourceKey = sourceKey,
                 RulesFingerprint = RulesFingerprint(settings), SchemaFingerprint = SchemaFingerprint(data.Headers),
@@ -305,15 +325,26 @@ public sealed class SnapshotStore
             try
             {
                 using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                using (var gzip = new GZipStream(file, CompressionLevel.Fastest))
-                using (var bounded = new BoundedStream(gzip, MaximumUncompressedBytes, reading: false))
-                    JsonSerializer.SerializeAsync(bounded, document, Json, ct).GetAwaiter().GetResult();
+                {
+                    if (metadata.Version == 2) WriteInventory(file, document, ct);
+                    else
+                    {
+                        using var gzip = new GZipStream(file, CompressionLevel.Fastest);
+                        using var bounded = new BoundedStream(gzip, _legacyByteLimit, reading: false);
+                        JsonSerializer.SerializeAsync(bounded, document, Json, ct).GetAwaiter().GetResult();
+                    }
+                }
                 ct.ThrowIfCancellationRequested();
-                using (var input = File.OpenRead(temporary)) metadata.PayloadSha256 = Convert.ToHexString(SHA256.HashData(input));
-                metadata.CompressedBytes = new FileInfo(temporary).Length;
-                File.Move(temporary, PayloadPath(metadata.Id));
+                using (var input = File.OpenRead(temporary))
+                {
+                    metadata.CompressedBytes = input.Length;
+                    if (input.Length > (metadata.Version == 2 ? MaximumInventoryBytes : _legacyByteLimit))
+                        throw new InvalidDataException("Le fichier du relevé dépasse la taille autorisée.");
+                    metadata.PayloadSha256 = Convert.ToHexString(SHA256.HashDataAsync(input, ct).AsTask().GetAwaiter().GetResult());
+                }
+                File.Move(temporary, PayloadPath(metadata));
                 WriteMetadata(metadata);
-                try { BuildTicketIndex(document); }
+                try { if (indexTickets) BuildTicketIndex(document); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
@@ -322,23 +353,35 @@ public sealed class SnapshotStore
         }
     }
 
-    public SnapshotDocument Load(string id, CancellationToken ct = default)
+    public SnapshotDocument Load(string id, CancellationToken ct = default) => Read(id, ct, verifyOnly: false);
+
+    internal SnapshotDocument VerifyCacheReceipt(string id, CancellationToken ct) => Read(id, ct, verifyOnly: true);
+
+    private SnapshotDocument Read(string id, CancellationToken ct, bool verifyOnly)
     {
         RequireId(id); ct.ThrowIfCancellationRequested();
         var metadata = ReadMetadata(id) ?? throw new FileNotFoundException("Le relevé historique n’est plus disponible.");
-        var path = PayloadPath(id);
+        var path = PayloadPath(metadata);
         using var file = File.OpenRead(path);
-        if (file.Length > MaximumUncompressedBytes) throw new InvalidDataException("Le relevé historique dépasse la taille autorisée.");
-        var digest = Convert.ToHexString(SHA256.HashData(file));
+        if (file.Length != metadata.CompressedBytes || file.Length > (metadata.Version == 2 ? MaximumInventoryBytes : _legacyByteLimit))
+            throw new InvalidDataException("La taille du relevé historique ne correspond pas à son catalogue ou dépasse la limite autorisée.");
+        var digest = Convert.ToHexString(SHA256.HashDataAsync(file, ct).AsTask().GetAwaiter().GetResult());
         if (!string.Equals(digest, metadata.PayloadSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("L’empreinte du relevé historique ne correspond plus au fichier enregistré.");
         file.Position = 0;
-        using var gzip = new GZipStream(file, CompressionMode.Decompress);
-        using var bounded = new BoundedStream(gzip, MaximumUncompressedBytes, reading: true);
-        var document = JsonSerializer.DeserializeAsync<SnapshotDocument>(bounded, Json, ct).GetAwaiter().GetResult()
-            ?? throw new InvalidDataException("Le relevé historique est vide.");
+        SnapshotDocument document;
+        if (metadata.Version == 2) document = ReadInventory(file, metadata, ct, verifyOnly);
+        else
+        {
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            using var bounded = new BoundedStream(gzip, _legacyByteLimit, reading: true);
+            document = JsonSerializer.DeserializeAsync<SnapshotDocument>(bounded, Json, ct).GetAwaiter().GetResult()
+                ?? throw new InvalidDataException("Le relevé historique est vide.");
+        }
         var stored = document.Metadata;
-        if (stored.Id != id || document.Data.Rows.Count != metadata.Rows || document.Data.Headers.Count != metadata.Columns
+        bool hasRows = metadata.Version != 2 || !verifyOnly;
+        if (stored is null || stored.Id != id || stored.Version != metadata.Version || stored.Rows != metadata.Rows || document.Data.Headers.Count != metadata.Columns
+            || hasRows && document.Data.Rows.Count != metadata.Rows
             || stored.SourceKey != metadata.SourceKey || stored.RulesFingerprint != metadata.RulesFingerprint || stored.SchemaFingerprint != metadata.SchemaFingerprint
             || stored.Complete != metadata.Complete || stored.SearchVerified != metadata.SearchVerified || stored.ScopeVerified != metadata.ScopeVerified
             || stored.IdentityReliable != metadata.IdentityReliable || stored.IdColumn != metadata.IdColumn || stored.StatusColumn != metadata.StatusColumn
@@ -346,7 +389,7 @@ public sealed class SnapshotStore
             || SchemaFingerprint(document.Data.Headers) != metadata.SchemaFingerprint)
             throw new InvalidDataException("Le contenu du relevé historique ne correspond pas à son catalogue.");
         document.Metadata = metadata;
-        document.LocationEvidence?.Validate(document.Data);
+        if (hasRows) document.LocationEvidence?.Validate(document.Data);
         if (document.Populations is not null) AnalyticsPopulationStore.Validate(document.Populations);
         return document;
     }
@@ -378,7 +421,7 @@ public sealed class SnapshotStore
                     || (entry.CapturedAt >= DateTimeOffset.Now.AddDays(-settings.RetentionDays)
                         && retained < settings.MaximumSnapshots && bytes + entry.CompressedBytes <= settings.StorageBudgetMb * 1024L * 1024L);
                 if (keep) { bytes += entry.CompressedBytes; retained++; continue; }
-                try { File.Delete(MetadataPath(entry.Id)); File.Delete(PayloadPath(entry.Id)); File.Delete(Path.Combine(_root, entry.Id + ".tickets.json")); }
+                try { File.Delete(MetadataPath(entry.Id)); File.Delete(PayloadPath(entry)); File.Delete(Path.Combine(_root, entry.Id + ".tickets.json")); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             }
         }
@@ -493,14 +536,14 @@ public sealed class SnapshotStore
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private static bool ValidId(string id) => Guid.TryParseExact(id, "N", out var guid) && guid != Guid.Empty;
     private static bool ValidMetadata(SnapshotMetadata metadata) =>
-        metadata.RunId != null && metadata.SourceLabel != null && metadata.SourceKey != null && metadata.RequestedUrl != null
+        metadata.Version is 1 or 2 && metadata.RunId != null && metadata.SourceLabel != null && metadata.SourceKey != null && metadata.RequestedUrl != null
         && metadata.RulesFingerprint != null && metadata.SchemaFingerprint != null && metadata.Method != null && metadata.ApplicationVersion != null
         && metadata.Rows is >= 0 and <= 1000000 && metadata.Columns is >= 0 and <= 16384
-        && metadata.ExpectedTotal is null or >= 0 && metadata.CompressedBytes is > 0 and <= MaximumUncompressedBytes
+        && metadata.ExpectedTotal is null or >= 0 && metadata.CompressedBytes > 0 && metadata.CompressedBytes <= (metadata.Version == 2 ? MaximumInventoryBytes : MaximumUncompressedBytes)
         && metadata.PayloadSha256 is { Length: 64 } && metadata.PayloadSha256.All(Uri.IsHexDigit)
         && metadata.Metrics != null && metadata.Metrics.Values.All(value => value is null || double.IsFinite(value.Value));
     private static void RequireId(string id) { if (!ValidId(id)) throw new InvalidDataException("Identifiant de relevé invalide."); }
-    private string PayloadPath(string id) { RequireId(id); return Path.Combine(_root, id + ".json.gz"); }
+    private string PayloadPath(SnapshotMetadata metadata) { RequireId(metadata.Id); return Path.Combine(_root, metadata.Id + (metadata.Version == 2 ? ".history.zip" : ".json.gz")); }
     private string MetadataPath(string id) { RequireId(id); return Path.Combine(_root, id + ".meta.json"); }
     private void WriteMetadata(SnapshotMetadata metadata)
     {

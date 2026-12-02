@@ -45,6 +45,31 @@ Check("Identity: invalid object types, zero and credential URLs rejected", () =>
 { Reject<InvalidDataException>(() => ObjectIdentity.Key(target, "../ticket", "1")); Reject<InvalidDataException>(() => ObjectIdentity.Key(target, "Ticket", "0")); Reject<InvalidDataException>(() => ObjectIdentity.Key("https://user:pass@glpi.test/front/ticket.php", "Ticket", "1")); });
 Check("Browser profiles: separate portal paths and browsers", () =>
 { Assert(AppPaths.Profile("msedge", target) != AppPaths.Profile("msedge", target.Replace("instance-a", "instance-b"))); Assert(AppPaths.Profile("msedge", target) != AppPaths.Profile("chrome", target)); });
+Check("Identity: bare deployment reuses existing ticket keys and browser profile", () =>
+{
+    const string installation = "https://glpi.test/instance-a";
+    const string existingKey = "cd5665c0406ab6cdbc45aa97";
+    foreach (var suffix in new[] { "", "/", "?view=helpdesk", "/index.php", "/front/ticket.php", "/ajax/common.tabs.php", "/apirest.php", "/apirest.php/Ticket/42", "/api.php/v1" })
+    {
+        Equal(installation, ObjectIdentity.Installation(installation + suffix));
+        Equal(existingKey + ":ticket:42", ObjectIdentity.Key(installation + suffix, "Ticket", "42"));
+        Equal(Path.Combine(AppPaths.Profile("msedge"), existingKey), AppPaths.Profile("msedge", installation + suffix));
+    }
+});
+Check("Identity: sibling deployments keep their own profiles without a trailing slash", () =>
+{
+    const string origin = "https://glpi.test:8443";
+    Equal(origin, ObjectIdentity.Installation(origin + "/front/ticket.php"));
+    var profiles = new HashSet<string>();
+    foreach (var suffix in new[] { "", "/site", "/site/A", "/site/a", "/site/B", "/site/api.php-archive" })
+    {
+        var installation = origin + suffix;
+        Equal(installation, ObjectIdentity.Installation(installation));
+        var canonical = AppPaths.Profile("msedge", installation + "/front/ticket.php");
+        Equal(canonical, AppPaths.Profile("msedge", installation));
+        Assert(profiles.Add(canonical));
+    }
+});
 Check("Schema: explicit rename proposals never apply themselves", () =>
 { var diff = SourceSchemaStore.Compare(new[] { "ID", "Date création", "Catégorie" }, new[] { "ID", "Date création ticket", "Categorie" }); Equal(2, diff.Added.Length); Equal(2, diff.Removed.Length); Assert(diff.ProposedRenames.Any(r => r.Previous == "Catégorie" && r.Current == "Categorie")); });
 Check("Schema: acceptance establishes a new per-source baseline", () =>

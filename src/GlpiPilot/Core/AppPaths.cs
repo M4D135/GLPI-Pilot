@@ -100,9 +100,15 @@ public static class ObjectIdentity
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || uri.UserInfo.Length > 0) throw new InvalidDataException("Adresse d’installation GLPI invalide.");
         var path = uri.AbsolutePath;
-        var segments = new[] { "/front/", "/ajax/", "/apirest.php", "/api.php" };
-        var boundary = segments.Select(segment => path.IndexOf(segment, StringComparison.OrdinalIgnoreCase)).Where(index => index >= 0).DefaultIfEmpty(path.LastIndexOf('/')).Min();
-        return uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant() + path[..Math.Max(0, boundary)];
+        var segments = new[] { "/front/", "/ajax/", "/apirest.php/", "/api.php/" };
+        var route = path + "/";
+        var boundary = segments.Select(segment => route.IndexOf(segment, StringComparison.OrdinalIgnoreCase)).Where(index => index >= 0).DefaultIfEmpty(-1).Min();
+        if (boundary < 0 && path.EndsWith(".php", StringComparison.OrdinalIgnoreCase))
+            boundary = path.LastIndexOf('/');
+        // A bare deployment path must select the existing profile and cached ticket
+        // keys for its own /front/ URLs. An old parent-path profile can belong to a sibling.
+        var deployment = boundary >= 0 ? path[..boundary] : path.TrimEnd('/');
+        return uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant() + deployment;
     }
     public static string InstallationKey(string url) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Installation(url)))).ToLowerInvariant()[..24];
     public static string Key(string url, string objectType, string id)

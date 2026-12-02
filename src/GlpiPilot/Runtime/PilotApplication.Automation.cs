@@ -88,7 +88,8 @@ public sealed partial class PilotApplication
         Publish("operation.state", new { busy = true, operation });
         try
         {
-            var result = await _handlers[operation](args, ct).ConfigureAwait(false);
+            var arguments = operation == "collect.run" ? JsonSerializer.SerializeToElement(new { displayedSearch = true }) : args;
+            var result = await _handlers[operation](arguments, ct).ConfigureAwait(false);
             return new { ran = true, result };
         }
         finally

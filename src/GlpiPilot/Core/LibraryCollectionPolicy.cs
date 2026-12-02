@@ -7,6 +7,8 @@ namespace GlpiPilot.Core;
 public sealed class LibraryCollectionOptions
 {
     public int Version { get; set; } = 1;
+    public bool AllTicketTabs { get; set; }
+    public bool LargeInventory { get; set; }
     public bool Automatic { get; set; }
     public int IntervalMinutes { get; set; } = 120;
     public int DelayMilliseconds { get; set; } = 3000;
@@ -20,7 +22,7 @@ public sealed class LibraryCollectionOptions
     public LibraryCollectionOptions Copy() => (LibraryCollectionOptions)MemberwiseClone();
     public void Validate()
     {
-        if (Version != 1 || IntervalMinutes is < 5 or > 10080 || DelayMilliseconds is < 1000 or > 60000
+        if (Version != 1 || IntervalMinutes is < 5 or > 10080 || DelayMilliseconds < (LargeInventory ? 100 : 1000) || DelayMilliseconds > 60000
             || BatchSize is < 1 or > 500 || BatchPauseSeconds is < 0 or > 3600 || MaximumMinutes is < 1 or > 1440
             || StartMinute is < 0 or > 1439 || EndMinute is < 1 or > 1440 || StartMinute == EndMinute
             || ConsecutiveErrorLimit is < 1 or > 10 || TimeZone is null || TimeZone.Length > 200)

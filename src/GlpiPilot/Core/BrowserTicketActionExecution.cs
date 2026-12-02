@@ -15,7 +15,7 @@ public sealed partial class BrowserService
         try
         {
             _pendingTicketActions.Clear();
-            var page = TicketPage ?? throw new InvalidOperationException("Ouvrez la fiche dans GLPI puis affichez le formulaire d’affectation, de suivi ou de tâche à inspecter.");
+            var page = TicketPage ?? throw new InvalidOperationException("Ouvrez la fiche dans GLPI puis affichez le formulaire correspondant à l’action à inspecter.");
             var forms = await InspectActionFormsAsync(page, ticket, ct);
             return forms.Select(item => new TicketActionCandidate(new TicketActionAdapter
             {
@@ -45,9 +45,11 @@ public sealed partial class BrowserService
             var (frame, state) = matches[0];
             var token = Guid.NewGuid().ToString("N");
             var display = value;
-            if (adapter.Kind == "assignment")
+            if (TicketActionService.UsesChoices(adapter.Kind))
             {
-                var choice = state.Choices.SingleOrDefault(choice => choice.Value == value) ?? throw new InvalidOperationException("Cette affectation n’est pas un choix actuellement proposé par GLPI.");
+                var choice = state.Choices.SingleOrDefault(choice => choice.Value == value) ?? throw new InvalidOperationException("Cette valeur ne figure pas parmi les choix actuellement proposés par GLPI.");
+                if (adapter.Kind is "status" or "priority" && choice.Value == state.Current)
+                    throw new InvalidOperationException("Cette valeur est déjà appliquée à ce ticket.");
                 display = choice.Label + " (identifiant " + choice.Value + ")";
             }
             else
@@ -56,8 +58,8 @@ public sealed partial class BrowserService
                 value += "\n\n[Référence GLPI Pilot : " + token[..12] + "]";
                 display = value;
             }
-            var before = adapter.Kind == "assignment" ? state.Choices.FirstOrDefault(choice => choice.Value == state.Current)?.Label ?? state.Current : state.Current;
-            var evidence = await ReadActionEvidenceAsync(page, ticket, adapter.Kind, ct);
+            var before = TicketActionService.UsesChoices(adapter.Kind) ? state.Choices.FirstOrDefault(choice => choice.Value == state.Current)?.Label ?? state.Current : state.Current;
+            IReadOnlyList<ActionReadbackEntry> evidence = TicketActionService.UsesChoices(adapter.Kind) ? [] : await ReadActionEvidenceAsync(page, ticket, adapter.Kind, ct);
             var preview = new TicketActionPreview(token, ticket, TicketActionService.Operation(adapter.Kind), before.Length == 0 ? "(vide)" : before, display, state.OtherFields, DateTimeOffset.UtcNow.AddMinutes(2));
             _pendingTicketActions[token] = new(page, frame, ticket, new(adapter, value, display), state, preview, evidence.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal));
             return preview;
@@ -86,9 +88,13 @@ public sealed partial class BrowserService
             var matches = forms.Where(item => ReferenceEquals(item.Frame, pending.Frame) && MatchesAdapter(item.State, pending.Request.Adapter)).ToArray();
             if (matches.Length != 1 || matches[0].State.Snapshot != pending.State.Snapshot) throw new InvalidOperationException("Les valeurs ou la structure du formulaire ont changé depuis l’aperçu. Prévisualisez-les à nouveau avant confirmation.");
             var state = matches[0].State; var adapter = pending.Request.Adapter;
-            var form = pending.Frame.Locator("css=" + state.Selector);
-            var field = form.Locator("css=[name='" + state.FieldName + "']");
-            if (adapter.Kind == "assignment") await field.SelectOptionAsync(pending.Request.Value, new() { Timeout = 10000, Force = state.HiddenSelectWidget }).WaitAsync(ct);
+            var field = pending.Frame.Locator("css=" + state.FieldSelector);
+            if (TicketActionService.UsesChoices(adapter.Kind))
+            {
+                var proposed = pending.State.Choices.Single(choice => choice.Value == pending.Request.Value);
+                if (!state.Choices.Contains(proposed)) throw new InvalidOperationException("Le choix proposé par GLPI a changé. Prévisualisez le formulaire à nouveau.");
+                await field.SelectOptionAsync(proposed.Value, new() { Timeout = 10000, Force = state.HiddenSelectWidget }).WaitAsync(ct);
+            }
             else if (state.EditorId.Length > 0)
             {
                 // The inspector proved the textarea/TinyMCE/iframe association. Locate that same iframe by its DOM id.
@@ -106,7 +112,7 @@ public sealed partial class BrowserService
             if (!beforeFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair)).SequenceEqual(afterFields.Where(pair => pair[0] != state.FieldName).Select(pair => string.Join("\0", pair))))
                 throw new InvalidOperationException("Un autre champ a changé pendant la préparation. Aucun envoi n’a été déclenché ; inspectez le formulaire.");
             ct.ThrowIfCancellationRequested();
-            var submit = form.Locator("css=[name='" + state.SubmitName + "']").Filter(new() { Visible = true });
+            var submit = pending.Frame.Locator("css=" + final[0].State.SubmitSelector).Filter(new() { Visible = true });
             if (await submit.CountAsync().WaitAsync(ct) != 1 || await submit.GetAttributeAsync("value").WaitAsync(ct) is string actual && actual != state.SubmitValue)
                 throw new InvalidOperationException("Le bouton de soumission a changé. Aucun envoi n’a été déclenché.");
             submitted = true; // From here any interruption is ambiguous and must never trigger an automatic retry.
@@ -114,7 +120,9 @@ public sealed partial class BrowserService
             await NavigateTicketAsync(pending.Page, pending.Ticket.Url, ct);
             await WaitForTicketAsync(pending.Page, pending.Ticket, settings, settings.TicketDetails, null, ct);
             var verified = false;
-            if (adapter.Kind == "assignment") verified = await VerifyAssignmentAsync(pending.Page, pending.Ticket, adapter.FieldName, pending.Request.Value, ct);
+            if (adapter.Kind is "status" or "priority")
+                verified = await VerifyTicketFieldAsync(pending.Page, pending.Ticket, adapter.FieldName, pending.Request.Value, ct);
+            else if (adapter.Kind == "assignment") verified = await VerifyAssignmentAsync(pending.Page, pending.Ticket, adapter.FieldName, pending.Request.Value, ct);
             else
             {
                 var tabs = await DiscoverTicketTabsAsync(pending.Page, pending.Ticket, ct);
@@ -135,6 +143,36 @@ public sealed partial class BrowserService
         finally { _ticketReadGate.Release(); }
     }
     private static string NormalizeActionText(string value) => Regex.Replace(value, @"\s+", " ").Trim();
+
+    private async Task<bool> VerifyTicketFieldAsync(IPage page, TicketReference ticket, string field, string expected, CancellationToken ct)
+    {
+        // A successful close can make the native form read-only. Read the bound field even when GLPI removed its submit button.
+        var values = new List<string>();
+        foreach (var frame in await TicketFramesAsync(page, ticket, ct))
+        {
+            var fields = await frame.EvaluateAsync<string[]>("""
+                arg => {
+                  const visible=e=>!!e&&!e.closest('[hidden],[aria-hidden="true"]')&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+                  const result=[];
+                  for(const form of document.forms) {
+                    const url=new URL(form.action,location.href);
+                    if(!visible(form)||url.origin!==location.origin||url.pathname!==arg.path||url.username||url.password||url.hash||
+                       url.search&&([...url.searchParams].length!==1||url.searchParams.get('id')!==arg.id))continue;
+                    const controls=[...form.elements],ids=controls.filter(e=>e.name==='id');
+                    if(ids.length!==1||ids[0].value!==arg.id)continue;
+                    for(const select of controls.filter(e=>e.name===arg.field&&e.tagName==='SELECT'&&!e.multiple)) {
+                      const widgets=[select.previousElementSibling,select.nextElementSibling,select.id?document.getElementById('s2id_'+select.id):null];
+                      if(visible(select)||select.matches('.select2-hidden-accessible,.select2-offscreen,[data-select2-id]')&&widgets.some(e=>e?.matches('.select2,.select2-container')&&form.contains(e)&&visible(e)))result.push(select.value);
+                    }
+                  }
+                  return result;
+                }
+                """, new { id = ticket.Id, field, path = new Uri(ticket.Url).AbsolutePath }).WaitAsync(ct);
+            values.AddRange(fields);
+        }
+        EnsureTicketPageIdentity(page, ticket);
+        return values.Count == 1 && values[0] == expected;
+    }
 
     private async Task<bool> VerifyAssignmentAsync(IPage page, TicketReference ticket, string fieldName, string value, CancellationToken ct)
     {

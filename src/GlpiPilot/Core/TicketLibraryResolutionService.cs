@@ -80,6 +80,21 @@ public static class TicketLibraryResolutionService
         return result;
     }
 
+    private static readonly HashSet<string> QuestionWords = new(StringComparer.Ordinal)
+    {
+        "comment", "quel", "quelle", "quels", "quelles", "quoi", "pourquoi", "peux", "peut", "faire",
+        "resoudre", "resolu", "regler", "trouve", "trouver", "solution", "precedent", "obtenir", "moi"
+    };
+
+    internal static string RelaisTerms(string text) => string.Join(' ', Words(text).Where(w => !QuestionWords.Contains(w.Key))
+        .OrderByDescending(w => w.Code).Take(MaximumTerms).Select(w => w.Text));
+
+    internal static bool RelaisMatches(TicketLibraryResolutionEvidence evidence, string terms)
+    {
+        var words = Words(terms).ToList();
+        return Accept(Rank(evidence.Ticket, evidence.Citations, "", words), true, words.Count);
+    }
+
     private static IOrderedEnumerable<Ranked> Order(IEnumerable<Ranked> candidates) => candidates
         .OrderByDescending(candidate => candidate.CodeCount).ThenByDescending(candidate => candidate.TitleTerms.Count)
         .ThenByDescending(candidate => candidate.TermCount).ThenByDescending(candidate => candidate.SameCategory)

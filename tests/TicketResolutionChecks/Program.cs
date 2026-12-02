@@ -6,6 +6,61 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--relais-model", var pack])
+    {
+        await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
+        {
+            var model = new RelaisLocalModel(pack);
+            Require(model.Installed);
+            var store = Store("relais-real");
+            var seed = Seed("240", "Imprimante laser Aster P14 · erreur A42", 6);
+            const string solution = "Le remplacement du galet bleu a rétabli l’impression sur Aster P14.";
+            await Save(store, seed, solution);
+            var result = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url),
+                "Quelle solution a rétabli l’impression sur Aster P14 après erreur A42 ?", "", model.GenerateAsync, default);
+            Console.WriteLine($"Mode={result.Mode}, ticket={result.Sources.SingleOrDefault()?.Ticket.Id}, réponse={result.Answer}, citation={result.Quote}");
+            Require(result.Mode == "model" && result.SourceKey == TicketLibraryRules.Key(seed.Ticket) && solution.Contains(result.Quote, StringComparison.Ordinal));
+        });
+        Environment.ExitCode = passed == total ? 0 : 1;
+        return;
+    }
+    await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
+    {
+        var store = Store("relais-local"); var solved = Seed("300", "Imprimante Delta E42", 6);
+        await Save(store, solved, "Remplacer le galet de l’imprimante Delta.");
+        await Save(store, Seed("301", "Imprimante Delta E42", 2));
+        var other = Seed("302", "Imprimante Delta E42", 6); other.Ticket = new("302", "https://ailleurs.example/front/ticket.form.php?id=302");
+        await Save(store, other);
+        var installation = ObjectIdentity.Installation(solved.Ticket.Url);
+        var result = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment réparer l’imprimante Delta E42 ?", "", null, default);
+        Require(result.Mode == "sources" && result.Sources.Count == 1 && result.Sources[0].Ticket.Id == "300");
+        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Satellite Orion", "", (_, _) => throw new Exception("Le moteur ne doit pas démarrer"), default);
+        Require(absent.Mode == "empty");
+    });
+    await Check("Relais local · citations exactes, espaces reformattés, citations ambiguës ou inventées", () =>
+    {
+        var source = new RelaisSolutionSource("test", new("300", "https://resolution.example/glpi/front/ticket.form.php?id=300"), "Titre", "Solution", null, "chunk", "hash", "Remplacer le galet.\nRelancer l’impression.");
+        var known = new[] { source };
+        var result = TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S1","quote":"le galet. Relancer","answer":"Vérifiez le galet."}""", known);
+        Require(result?.Quote == "le galet.\nRelancer" && result.SourceKey == "test");
+        Require(TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S9","quote":"Remplacer le galet.","answer":"Changer le galet."}""", known) is null);
+        Require(TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S1","quote":"Supprimer le port","answer":"Supprimer le port."}""", known) is null);
+        Require(TicketLibraryRelaisAssistant.ResolveQuote("galet galet", "galet") is null);
+        Require(TicketLibraryRelaisAssistant.ResolveQuote("a a a", "a\na") is null);
+        return Task.CompletedTask;
+    });
+    await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
+    {
+        var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);
+        await Save(store, seed, "Remplacer le galet bleu.");
+        var result = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), "Imprimante Delta E42", "", async (_, ct) =>
+        {
+            seed.LastModifiedAt = At(11); seed.LastModifiedRaw = "2026-10-20 11:00:00";
+            await store.ObserveSeedAsync(seed, ct);
+            return """{"source":"S1","quote":"Remplacer le galet bleu.","answer":"Changer le galet."}""";
+        }, default);
+        Require(result.Mode == "changed" && result.Answer.Length == 0 && result.Sources.Count == 0);
+    });
     await Check("Shared title terms lead the ranking and category-only or one-word automatic suggestions are refused", async () =>
     {
         var store = Store("ranking"); var source = Seed("1", "Erreur imprimante laser", 2); source.Category = "Imprimante laser";

@@ -19,6 +19,15 @@ public sealed class TicketLibraryIndex
     public bool SearchRestored { get; set; }
     public List<string> Limitations { get; set; } = new();
 
+    public void RequireFullInventory()
+    {
+        if (AllStatuses && !IsTargeted && Complete && ScopeFingerprint.Length > 0 && ExpectedTotal == Tickets.Count) return;
+        var expected = ExpectedTotal?.ToString("N0") ?? "inconnu";
+        var cause = string.Join(" ", Limitations.Distinct());
+        throw new GlpiLibraryIndexException("page", "index-incomplete",
+            $"Inventaire interrompu après {PagesRead:N0} page(s) : {Tickets.Count:N0} références distinctes, total GLPI {expected}. {cause} La lecture des fiches attend un inventaire complet.");
+    }
+
     public bool ConfirmsGlobalInventory(TicketLibraryIndex initial)
     {
         if (!AllStatuses || !initial.AllStatuses || IsTargeted || initial.IsTargeted || !Complete || !initial.Complete
@@ -45,9 +54,19 @@ public static class TicketLibraryAcquisition
     // without ticket knowledge: statistics, costs, links and the All view.
     public const string ReaderSignature = "glpi-browser-library-v4-confirmed";
 
+    public const string AllTabsReader = "glpi-browser-library-v4-all-tabs";
+
+    internal static void SetFullInventoryCapacity(AppSettings settings)
+    {
+        settings.MaxRows = TicketLibraryStore.CaptureTicketLimit;
+        // A portal may expose only a single row per page. The inventory still
+        // stops at the verified total, at a repeated range or at cancellation.
+        settings.MaxPages = TicketLibraryStore.CaptureTicketLimit;
+    }
+
     // A complete read by an earlier reader is kept until GLPI modifies the ticket (TicketLibraryRules.CanSkip),
     // and a collection it paused can be resumed by the current reader.
     public static bool IsEarlierReader(string signature) => signature is "glpi-browser-library-v2-confirmed" or "glpi-browser-library-v3-confirmed";
 
-    public static bool Continues(string runReader, string reader) => runReader == reader || reader == ReaderSignature && IsEarlierReader(runReader);
+    public static bool Continues(string runReader, string reader) => runReader == reader || reader == ReaderSignature && (IsEarlierReader(runReader) || runReader == AllTabsReader);
 }

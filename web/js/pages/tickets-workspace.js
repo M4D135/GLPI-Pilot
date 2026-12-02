@@ -1,6 +1,7 @@
 import { el, replaceChildren, button, toolbar, badge, empty, dialog, input, isSimulation, formatNumber, extractionStatus, isFileSource, fileSourceDetailHelp } from '../ui.js';
 import { importLocalTestFile } from '../local-file-test.js';
 import { renderRecordList } from './records.js';
+import { openCachedTicketSearch } from '../library-ticket.js';
 import { renderTicketReader } from './workplace-tickets.js';
 import { bindTicketNavigation } from '../ticket-navigation.js';
 
@@ -18,10 +19,13 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
   const receipt = extractionStatus(source);
   const heading = el('header', { class: 'tickets-workspace-heading' },
     el('div', { class: 'tickets-source-summary' },
-      el('p', { text: source.loaded ? `${formatNumber(source.rows)} lignes · ${isSimulation(source) ? source.demo ? 'démonstration fictive' : 'fichier local en simulation' : isFileSource(source) ? 'source CSV / Excel' : source.historical ? 'relevé archivé' : 'relevé courant'}` : 'Aucun relevé chargé.' }),
+      el('p', { text: source.loaded ? `${formatNumber(source.rows)} lignes · ${isSimulation(source) ? source.demo ? 'démonstration fictive' : 'fichier local en simulation' : isFileSource(source) ? 'source CSV / Excel' : source.provenance?.method === 'ticket-library' ? 'historique en cache' : source.historical ? 'relevé archivé' : 'relevé courant'}` : 'Aucun relevé chargé.' }),
       source.loaded ? el('div', { class: 'tickets-receipt' }, badge(receipt.receipt, receipt.tone),
         receipt.attention ? el('span', { class: 'tickets-receipt-attention', text: receipt.attention }) : null) : null),
-    toolbar(button('Dossiers conservés', () => savedDossiers(), { icon: 'folder', disabled:isFileSource(source), title:isFileSource(source)?fileSourceDetailHelp:'' }), button('Importer un fichier', () => importLocalTestFile(ctx), { icon: 'folder' }),
+    toolbar(!isSimulation(source) ? button('Rechercher dans les tickets du cache', () => openCachedTicketSearch(ctx),
+      { icon: 'search', title: 'Remplacer le relevé affiché par les tickets conservés pour une installation GLPI' }) : null,
+      !source.loaded && !isSimulation(source) ? button('Chercher dans les fiches', () => ctx.navigate('data', { panel: 'library' }), { icon: 'folder' }) : null,
+      button('Dossiers conservés', () => savedDossiers(), { icon: 'folder', disabled:isFileSource(source), title:isFileSource(source)?fileSourceDetailHelp:'' }), button('Importer un fichier', () => importLocalTestFile(ctx), { icon: 'folder' }),
       button(isSimulation(source) ? 'Simuler une collecte' : 'Collecter', () => ctx.navigate('collect'), { icon: 'refresh' })));
   detail.append(path, readerRoot);
   shell.append(heading, resumeHost, el('div', { class: 'tickets-split' }, list, detail));

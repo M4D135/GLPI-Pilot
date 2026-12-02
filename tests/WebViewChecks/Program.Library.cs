@@ -305,6 +305,10 @@ internal static partial class Program
         await WaitForPageAsync(page, "!document.querySelector('.library-settings button[aria-busy=true]')");
 
         await View("Bibliothèque");
+        await Button("Rechercher dans les tickets du cache").ClickAsync(); await Ready("records");
+        Require(app.Result?.Rows.Count == 3 && await page.GetByLabel("Recherche du relevé", new() { Exact = true }).IsVisibleAsync(),
+            "Opening the local cache enters the classic ticket search and exposes its complete retained index.");
+        await View("Bibliothèque");
         await Button("Utiliser le cache comme relevé").ClickAsync(); await Ready("dashboard");
         Require(app.Result?.Rows.Count == 3 && app.Result.Headers.Contains("ID") && !app.Result.Complete,
             "The local library can populate a real analytical source while retaining its non-certified collection status.");

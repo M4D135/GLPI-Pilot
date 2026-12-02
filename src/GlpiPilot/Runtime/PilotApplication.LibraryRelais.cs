@@ -34,6 +34,7 @@ public sealed partial class PilotApplication
 
     private void RegisterLibraryRelaisOperations()
     {
+        RegisterObjectArchiveOperations();
         Register("library.relais.export", async (_, ct) =>
         {
             var context = RelaisLibraryContext();

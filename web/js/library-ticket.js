@@ -1,5 +1,34 @@
-import {el, button, empty, dialog, formatNumber, formatDate, showError, isSimulation, simulationNotice} from './ui.js';
+import {el, button, empty, dialog, field, select, formatNumber, formatDate, showError, isSimulation, simulationNotice} from './ui.js';
 import {createTicketResolution} from './library-resolution.js';
+
+// Opening a cached index selects a local source for the ordinary Tickets grid.
+export async function openCachedTicketSearch(ctx, sources, selected = '') {
+  const { api, signal, state, navigate, notify } = ctx;
+  sources ??= (await api.call('library.get', {}, { signal })).sources || [];
+  if (signal?.aborted) return;
+  if (!sources.length) { notify('Le cache local ne contient aucun ticket.', 'info'); return; }
+  let installation = sources.find(source => source.installation === selected)?.installation;
+  if (!installation && sources.length === 1) installation = sources[0].installation;
+  if (!installation) {
+    const picker = select([{ value: '', label: 'Choisir une installation…' }, ...sources.map(source => ({
+      value: source.installation, label: source.label || source.installation
+    }))]);
+    picker.required = true;
+    const modal = dialog('Choisir l’installation de l’historique', field('Installation GLPI', picker), [{
+      label: 'Afficher les tickets du cache', primary: true,
+      action: close => { if (picker.reportValidity()) close(picker.value); }
+    }]);
+    const abort = () => modal.close();
+    signal?.addEventListener('abort', abort, { once: true });
+    installation = await new Promise(resolve => modal.element.addEventListener('pilot:closed', event => resolve(event.detail), { once: true }));
+    signal?.removeEventListener('abort', abort);
+    if (!installation || signal?.aborted) return;
+  }
+  const result = await api.call('library.loadRecords', { installation }, { signal });
+  if (signal?.aborted) return;
+  state.session = result.session;
+  await navigate('records', { identityView: { statusScope: 'all', focusKeys: [], technicianKeys: [] } });
+}
 
 /** Work tickets use their own storage key. Resolve the validated ID and URL as a
  * pair, so the same number on another GLPI installation can never stand in. */

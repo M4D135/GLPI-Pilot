@@ -99,9 +99,13 @@ function ok(value, text) { assert.ok(value, text); console.log(`PASS ${++count} 
     await page.waitForFunction(() => state.state === 'stopped');
     ok(await page.evaluate(() => calls.filter(c => c.op === 'library.collection.control').every(c => c.args.sessionId === 'b'.repeat(32))), 'Control requests target only the active collection session');
     await page.getByText('Rythme et programmation', { exact: true }).click();
+    const allTabs = page.getByRole('checkbox', { name: 'Tous les onglets des tickets', exact: true });
+    ok(!await allTabs.isChecked(), 'A standard collection keeps its original tab coverage by default');
+    await allTabs.check();
     await page.getByLabel('Délai minimal entre navigations (millisecondes)', { exact: true }).fill('5000');
     await page.getByRole('button', { name: 'Enregistrer le rythme', exact: true }).click();
     await page.waitForFunction(() => state.options.delayMilliseconds === 5000);
+    ok(await allTabs.isChecked() && await page.evaluate(() => state.options.allTicketTabs === true), 'Explicit full tab coverage survives saving and rendering the settings');
     ok(await page.evaluate(() => calls.filter(c => c.op === 'library.capture').length === 2 && !state.options.automatic), 'Saving the pace neither resumes a stop nor enables automatic collection');
     await page.getByText('Transférer une bibliothèque préparée', { exact: true }).click();
     await page.getByRole('button', { name: 'Importer une bibliothèque préparée', exact: true }).click();

@@ -1,8 +1,8 @@
-# Bibliothèque : contrat SQL pour une future intégration de chatbot
+# Contrat SQL de la bibliothèque de tickets
 
 ## Ce qui est disponible
 
-Les données de tickets recueillies par GLPI-Pilot restent dans **la base SQLite locale existante**. Lorsque le partage PostgreSQL est configuré, les documents sont répliqués dans **la base centrale existante**. Le contrat décrit ici expose leurs champs, leurs textes et leur provenance sous forme de vues SQL consultables directement. Aucun chatbot, modèle, fournisseur IA, service réseau supplémentaire ou base vectorielle n’est connecté par cette fonctionnalité.
+Les données de tickets recueillies par GLPI-Pilot restent dans **la base SQLite locale existante**. Lorsque le partage PostgreSQL est configuré, les documents sont répliqués dans **la base centrale existante**. Le contrat décrit ici expose leurs champs, leurs textes et leur provenance sous forme de vues SQL consultables directement. L’assistant Relais de Pilot interroge directement l’index de cette bibliothèque SQLite et revérifie les documents qui étayent sa réponse. Son mode d’emploi figure dans [Collecte des tickets](Collecte-des-tickets.md#poser-une-question-à-relais).
 
 Le document de ticket reste la source de référence : les vues ne créent pas une seconde copie métier et ne décident pas quelle version doit remplacer une autre. Elles reflètent les écritures, les confirmations, les importations et la synchronisation qui utilisent déjà les règles de la bibliothèque. Le protocole de documents et le schéma de synchronisation restent en version 1.
 

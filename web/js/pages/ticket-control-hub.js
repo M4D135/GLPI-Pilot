@@ -11,13 +11,16 @@ export function ticketControlHub(ctx, ticket, chooseAction) {
   const actions = toolbar(...[
     ['followup', 'Ajouter un suivi', 'log'],
     ['task', 'Ajouter une tâche', 'check'],
-    ['assignment', 'Affecter', 'users']
+    ['assignment', 'Affecter', 'users'],
+    ['status', 'Changer le statut ou clôturer', 'check'],
+    ['priority', 'Changer la priorité', 'settings'],
+    ['solution', 'Ajouter une solution', 'log']
   ].map(([kind, label, icon]) => button(label, () => chooseAction(kind), {
     icon, attributes: { 'data-ticket-command': kind, 'aria-pressed': 'false' }
   })), button('Toutes les actions', () => chooseAction(''), { attributes: { 'data-ticket-command': 'all', 'aria-pressed': 'true' } }));
-  const native = button(simulated ? 'Consulter la fiche simulée' : 'Statut, priorité, résolution dans GLPI', run(ctx, async () => {
+  const native = button(simulated ? 'Consulter la fiche simulée' : 'Ouvrir la fiche complète dans GLPI', run(ctx, async () => {
     await call(ctx, 'workplace.ticket.browser', { ticketKey });
-    ctx.notify(simulated ? 'La fiche de simulation a été ouverte. Aucun échange GLPI.' : 'Fiche ouverte dans GLPI : vérifiez puis validez la modification dans son formulaire. Pilot n’a envoyé aucune modification.', 'info');
+    ctx.notify(simulated ? 'La fiche de simulation a été ouverte. Aucun échange GLPI.' : 'Fiche ouverte dans GLPI. Les commandes disponibles dépendent de vos droits sur ce ticket.', 'info');
   }), { icon: 'ticket', disabled: !ticket.canRead, title: ticket.canRead ? 'Ouvrir la fiche, sans soumission automatique' : ticket.readReason || 'La fiche ne peut pas être ouverte dans cette source', attributes: { 'data-ticket-command': 'native' } });
   const local = el('details', { class: 'ticket-control-local' },
     el('summary', { text: 'Organiser l’intervention : planning, matériel et rappels' }),

@@ -170,9 +170,11 @@ public sealed partial class PilotApplication
         return new[]
         {
             Candidate("followup", "Ajouter un suivi", "followup"), Candidate("task", "Ajouter une tâche", "task"),
-            Candidate("solution", "Documenter une solution", "followup"),
+            Candidate("solution", "Documenter une solution", "solution"),
             Candidate("assignee", "Affecter un technicien", "assignment", "assignee", Choices("assignee", "Technicien exemple de simulation")),
             Candidate("group", "Affecter un groupe", "assignment", "group", Choices("group", "Groupe exemple de simulation")),
+            Candidate("priority", "Changer la priorité", "priority", "priority", new[] { new TicketActionChoice("1", "Très basse"),
+                new TicketActionChoice("2", "Basse"), new TicketActionChoice("3", "Moyenne"), new TicketActionChoice("4", "Haute"), new TicketActionChoice("5", "Très haute"), new TicketActionChoice("6", "Majeure") }),
             Candidate("status", "Changer le statut", "status", "status", new[] { new TicketActionChoice("1", "Nouveau"), new TicketActionChoice("2", "En cours (attribué)"),
                 new TicketActionChoice("3", "En cours (planifié)"), new TicketActionChoice("4", "En attente"), new TicketActionChoice("5", "Résolu"), new TicketActionChoice("6", "Clos") })
         };
@@ -189,7 +191,7 @@ public sealed partial class PilotApplication
         var choice = candidate.Choices.FirstOrDefault(item => item.Value == value);
         if (candidate.Choices.Count > 0 && choice is null) throw new InvalidDataException("Choisissez une valeur proposée pour cette simulation.");
         var field = candidate.Adapter.FieldName; var rowIndex = _simulationRows[p.Key];
-        var before = field is "status" or "assignee" or "group" ? SimulationCell(rowIndex, field) : "";
+        var before = field is "status" or "priority" or "assignee" or "group" ? SimulationCell(rowIndex, field) : "";
         var after = choice?.Label ?? value;
         var token = Guid.NewGuid().ToString("N"); var expires = DateTimeOffset.UtcNow.AddMinutes(5);
         _workplacePreviews.Clear(); _simulationActions.Clear();
@@ -224,8 +226,8 @@ public sealed partial class PilotApplication
             }
             changed.Rows[rowIndex][column.Value] = content;
         }
-        if (action.Kind is "status" or "assignee" or "group")
-            SetCell(action.Kind, action.Kind == "status" ? "Statut" : action.Kind == "assignee" ? "Attribué à - Technicien" : "Attribué à - Groupe de techniciens", action.Value);
+        if (action.Kind is "status" or "priority" or "assignee" or "group")
+            SetCell(action.Kind, action.Kind == "status" ? "Statut" : action.Kind == "priority" ? "Priorité" : action.Kind == "assignee" ? "Attribué à - Technicien" : "Attribué à - Groupe de techniciens", action.Value);
         else
         {
             var kind = action.Kind == "task" ? "Tâche" : action.Kind == "solution" ? "Solution" : "Suivi";

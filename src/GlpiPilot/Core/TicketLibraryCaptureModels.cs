@@ -20,6 +20,7 @@ public sealed class TicketLibraryCaptureReport
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public string Mode { get; set; } = "incremental";
+    public bool AllTicketTabs { get; set; }
     public bool MissingOnly => Mode == "retry-missing";
     public string Scope { get; set; } = "";
     public int Observed { get; set; }

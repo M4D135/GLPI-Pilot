@@ -13,6 +13,7 @@ public static class SessionBrowserChecks
         _browser = await _playwright.Chromium.LaunchAsync(new() { ExecutablePath = executable, Headless = true, Args = new[] { "--no-sandbox", "--disable-dev-shm-usage" } });
         return new (string, Func<Task>)[]
         {
+            ("Object archive: native module, transactional resume, search and origin", () => ObjectArchiveChecks.ArchiveAndResume(_browser)),
             ("Inspection uses the chosen page object when an earlier browser tab closes", StablePageChoice),
             ("A refreshed page list and a source change both invalidate earlier browser choices", StaleChoices),
             ("Native navigation invalidates inspected and selected tables before extraction", ChangedSearch),

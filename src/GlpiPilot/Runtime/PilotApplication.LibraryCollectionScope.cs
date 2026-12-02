@@ -112,6 +112,7 @@ public sealed partial class PilotApplication
                 if (IsSimulationInstance || IsFileSource || IsCachedSource || IsHistorical)
                     throw new InvalidOperationException("Le comptage demande une connexion GLPI active.");
                 var globalSettings = Settings.Copy();
+                TicketLibraryAcquisition.SetFullInventoryCapacity(globalSettings);
                 var index = await Browser.CountGlobalLibraryTicketsAsync(globalSettings, ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 globalTotal = index.ExpectedTotal ?? throw new InvalidOperationException("GLPI n’a pas confirmé le total de la recherche.");

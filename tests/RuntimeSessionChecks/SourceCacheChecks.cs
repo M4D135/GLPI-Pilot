@@ -291,6 +291,89 @@ public static class SourceCacheChecks
             Check(observations.GetProperty("widgets").EnumerateArray().Any(widget => widget.TryGetProperty("history", out var series)
                 && series.ValueKind == JsonValueKind.Object && series.GetProperty("points").GetArrayLength() > 0));
         });
+        Add("a required history refresh cannot report success when its durable cache is busy", async f =>
+        {
+            await OfflineImportChecks.WriteCsv(f); await f.Call("records.import");
+            var previous = CacheBytes(f); var previousData = f.App.Result;
+            var data = SessionFixture.Data();
+            data.Provenance.SourceKind = "browser"; data.Provenance.Method = "ticket-history-index";
+            data.Provenance.InitialScopeVerified = true; data.ExpectedTotal = data.Rows.Count;
+            using var busy = File.Open(Path.Combine(f.Root, "LastSource", ".cache.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            try { await f.App.RememberSourceCacheFixtureAsync(data, requireCache: true); }
+            catch (IOException error) when (error.Message.Contains("L’actualisation ne peut pas être validée", StringComparison.Ordinal))
+            {
+                Check(ReferenceEquals(f.App.Result, previousData) && previous.SequenceEqual(CacheBytes(f)));
+                return;
+            }
+            throw new InvalidOperationException("A required cache write cannot be reported as a successful refresh.");
+        });
+        Add("a full history exceeding the import byte limit survives startup with its exact rows, source and decisions", async f =>
+        {
+            await OfflineImportChecks.WriteCsv(f); await f.Call("records.import");
+            var cache = new LastSourceCacheStore(Path.Combine(f.Root, "LastSource"), 256 * 1024);
+            var old = cache.Describe()!;
+            var data = SessionFixture.Data();
+            data.Title = "Historique GLPI";
+            data.Scope = "Entité synthétique A · tous statuts hors corbeille";
+            data.Provenance.Method = "ticket-history-index";
+            data.Provenance.InitialScopeVerified = true;
+            data.Provenance.SourceKind = "file";
+            var note = string.Concat(Enumerable.Repeat("Échange synthétique pour le test de volume. ", 32));
+            data.Rows = Enumerable.Range(1, 620).Reverse().Select(id =>
+                new[] { id.ToString(), "Ticket " + id, id % 2 == 0 ? "Clos" : "Nouveau", "", note }).ToList();
+            data.ExpectedTotal = data.Rows.Count;
+            data.Quality = new() { SourceRows = data.Rows.Count, FinalTotalVerified = true, ScopeStable = true };
+            await Refuse(() => Task.Run(() => cache.Save(data, f.App.Settings)));
+            data.Provenance.SourceKind = "browser"; data.Provenance.ScopeVerified = false;
+            await Refuse(() => Task.Run(() => cache.Save(data, f.App.Settings)));
+            Check(cache.Describe() == old);
+            data.Provenance.ScopeVerified = true;
+            var report = new CityEnrichmentResult { Data = data, Source = data, Applied = false,
+                Matches = Enumerable.Range(0, data.Rows.Count).Select(row =>
+                    new CityMatch(row, null, null, CityMatchState.Unmatched, Array.Empty<string>())).ToArray() };
+            var receipt = cache.Save(data, f.App.Settings, report);
+            var payload = Path.Combine(f.Root, "LastSource", receipt.Generation, receipt.SnapshotId + ".history.zip");
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(payload))
+                Check(zip.Entries.Count(e => e.FullName.StartsWith("rows/", StringComparison.Ordinal)) >= 3
+                    && zip.Entries.Sum(e => e.Length) > 256 * 1024);
+            var loaded = cache.Load()!;
+            Check(!loaded.Recovered && loaded.Document.Metadata.SourceKey == SnapshotStore.SourceKey(data)
+                && loaded.Document.Data.Scope == data.Scope && loaded.Document.Data.Provenance.ScopeFingerprint == data.Provenance.ScopeFingerprint
+                && loaded.Document.LocationEvidence!.Matches.Select(m => m.Row).SequenceEqual(Enumerable.Range(0, data.Rows.Count))
+                && loaded.Document.Data.Quality?.FinalTotalVerified == true);
+            await using var reopened = Reopen(f); await Call(reopened, "app.bootstrap");
+            Check(reopened.IsCachedSource && reopened.Result!.Rows.Select(row => row[0]).SequenceEqual(data.Rows.Select(row => row[0]))
+                && reopened.Result.Rows.All(row => row[4] == note));
+            await File.AppendAllTextAsync(payload, "corruption");
+            await Refuse(() => Task.Run(() => cache.Load()));
+            var settings = f.App.Settings.Copy(); settings.History.RestoreLastOnStartup = true;
+            var otherHistory = new SnapshotStore(Path.Combine(f.Root, "older-unrelated-history"));
+            otherHistory.Save(SessionFixture.Data(), settings);
+            await using var offline = new PilotApplication(new SessionHost(), (_, _) => { }, settings, snapshots: otherHistory);
+            await Call(offline, "app.bootstrap");
+            Check(offline.Result is null);
+        });
+        Add("a narrower scope cannot restore a previous entitlement and can recover an identical ticket membership", async f =>
+        {
+            var cache = new LastSourceCacheStore();
+            var data = SessionFixture.Data();
+            data.Provenance.SourceKind = "browser"; data.Provenance.Method = "ticket-history-index"; data.Provenance.InitialScopeVerified = true;
+            data.Rows.Add(["43", "Entité A", "Clos", "", ""]); data.ExpectedTotal = 2;
+            cache.Save(data, f.App.Settings);
+            data.Rows.RemoveAt(0); data.ExpectedTotal = 1;
+            data.Provenance.RunId = Guid.NewGuid().ToString("N"); data.Provenance.ScopeFingerprint = "entite-reduite";
+            var second = cache.Save(data, f.App.Settings);
+            var restored = cache.Load()!;
+            Check(restored.Document.Data.Rows.Single()[0] == "43" && restored.Document.Data.Provenance.ScopeFingerprint == "entite-reduite");
+            Check(Directory.EnumerateDirectories(Path.Combine(f.Root, "LastSource")).Count() == 1);
+            await File.WriteAllTextAsync(Path.Combine(f.Root, "LastSource", "current.json"), "corrupt primary index");
+            Check(cache.Load() is { Recovered: true } mirrored && mirrored.Entry == second);
+            data.Provenance.RunId = Guid.NewGuid().ToString("N"); data.Rows[0][1] = "Titre actualisé";
+            var third = cache.Save(data, f.App.Settings);
+            await File.AppendAllTextAsync(Path.Combine(f.Root, "LastSource", third.Generation, third.SnapshotId + ".history.zip"), "damaged");
+            restored = cache.Load()!;
+            Check(restored.Recovered && restored.Entry == second && restored.Document.Data.Rows.Single()[1] == "Entité A");
+        });
         Add("bounded serialization failure preserves the previous atomic pointer and a corrupt cache never blocks startup", async f =>
         {
             await OfflineImportChecks.WriteCsv(f); await f.Call("records.import"); var before = CacheBytes(f);
@@ -333,9 +416,9 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         public void ReplaceSourceCacheFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => _handlers[name] = handler;
-        public async Task RememberSourceCacheFixtureAsync(ExtractionResult data)
+        public async Task RememberSourceCacheFixtureAsync(ExtractionResult data, bool requireCache = false)
         {
-            await RememberSourceAsync(data, Settings.Copy(), null, CancellationToken.None);
+            await RememberSourceAsync(data, Settings.Copy(), null, CancellationToken.None, requireCache: requireCache);
             SetResult(data);
         }
     }

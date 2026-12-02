@@ -48,7 +48,7 @@ public sealed partial class PilotApplication
                 : "Copie locale du dernier relevé réussi, avec sa date et son interprétation. Aucun fichier original ni réseau nécessaire. Les données ne sont pas actualisées pendant cette consultation."
         };
     }
-    private async Task RememberSourceAsync(ExtractionResult source, AppSettings settings, CityEnrichmentResult? locations, CancellationToken ct, bool realFileImport = false)
+    private async Task RememberSourceAsync(ExtractionResult source, AppSettings settings, CityEnrichmentResult? locations, CancellationToken ct, bool realFileImport = false, bool requireCache = false)
     {
         if (IsSimulationInstance || IsTestMode && !realFileImport || source.Provenance.SourceKind is not ("file" or "glpi" or "browser" or "unknown")) return;
         try
@@ -59,8 +59,10 @@ public sealed partial class PilotApplication
         }
         catch (Exception error) when (LastSourceCacheStore.IsStorageError(error))
         {
-            _cacheError = "Le relevé est chargé, mais sa copie hors connexion n’a pas pu être enregistrée. Le cache précédent reste conservé. " + AppPaths.SafeError(error);
+            _cacheError = (requireCache ? "L’actualisation ne peut pas être validée. " : "Le relevé est chargé. ")
+                + "La copie hors connexion n’a pas pu être enregistrée. Le cache précédent reste conservé. " + AppPaths.SafeError(error);
             Log(_cacheError); Publish("cache.changed", new { saved = false, message = _cacheError });
+            if (requireCache) throw new IOException(_cacheError, error);
         }
     }
     private async Task<bool> RestoreSourceCacheAsync(CancellationToken ct)
@@ -78,7 +80,7 @@ public sealed partial class PilotApplication
             _fileSource = null; _fileRecordBasket.Clear();
             SetResult(_cachedDocument.Data, projection?.Locations ?? _cachedDocument.LocationEvidence?.ToReport(_cachedDocument.Data), _cachedDocument);
             _analyticsRun = null; _analyticsQueryRun = null; _cacheError = "";
-            if (loaded.Recovered) Log("CACHE · le dernier relevé était illisible ; la copie précédente vérifiée a été restaurée.");
+            if (loaded.Recovered) Log("CACHE · le relevé a été restauré à partir d’une copie de secours vérifiée.");
             return true;
         }
         catch (Exception error) when (LastSourceCacheStore.IsStorageError(error))
@@ -88,7 +90,8 @@ public sealed partial class PilotApplication
     {
         if (IsTestMode || _cacheStartupAttempted || Result is not null) return;
         _cacheStartupAttempted = true;
-        if (!await RestoreSourceCacheAsync(ct).ConfigureAwait(false)) await RestoreLastHistoryOnStartupAsync(ct).ConfigureAwait(false);
+        if (!await RestoreSourceCacheAsync(ct).ConfigureAwait(false) && _cacheError.Length == 0)
+            await RestoreLastHistoryOnStartupAsync(ct).ConfigureAwait(false);
     }
     private void EnsureCachedSourceOperationAllowed(string operation)
     {

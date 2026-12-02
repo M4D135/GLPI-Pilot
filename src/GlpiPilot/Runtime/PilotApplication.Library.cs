@@ -196,6 +196,21 @@ public sealed partial class PilotApplication
         if (installation.Length == 0 && (await TicketLibrary.ReadSourcesAsync(ct).ConfigureAwait(false)).Count > 1)
             throw new InvalidDataException("Choisissez une installation dans le filtre de bibliothèque avant de charger le relevé. Les identifiants de portails différents doivent garder leur contexte.");
         var seeds = await TicketLibrary.ReadSeedsAsync(installation, ct).ConfigureAwait(false);
+        var data = ProjectLibrarySeeds(seeds, ct);
+        data.Status = $"Bibliothèque locale · {data.Rows.Count:N0} tickets";
+        data.Warnings.Add("Ce relevé rassemble les observations conservées localement ; il ne certifie pas l’état exhaustif actuel de GLPI.");
+        var mapping = Settings.Dashboard.Copy();
+        SetInventoryColumnMappings(mapping);
+        _localMappings.Set(data, mapping); SetResult(data); return new { session = SessionState(), rows = data.Rows.Count };
+    }
+
+    private static void SetInventoryColumnMappings(DashboardSettings mapping)
+    {
+        foreach (var pair in new[] { ("id", "ID"), ("title", "Titre"), ("status", "Statut"), ("category", "Catégorie"), ("updated", "Dernière modification") }) mapping.ColumnMappings[pair.Item1] = pair.Item2;
+    }
+
+    private static ExtractionResult ProjectLibrarySeeds(IReadOnlyList<TicketLibrarySeed> seeds, CancellationToken ct)
+    {
         var baseHeaders = new[] { "ID", "Titre", "Statut", "Catégorie", "Dernière modification" };
         var headers = baseHeaders.ToList(); var headerPositions = headers.Select((header, index) => (header, index)).ToDictionary(pair => pair.header, pair => pair.index, StringComparer.Ordinal);
         var schemas = new Dictionary<string, (int Input, int Output)[]>(StringComparer.Ordinal);
@@ -239,13 +254,8 @@ public sealed partial class PilotApplication
                 if (column.Input < seed.IndexValues.Count) row[column.Output] = seed.IndexValues[column.Input];
             data.Rows.Add(row);
         }
-        data.Status = $"Bibliothèque locale · {data.Rows.Count:N0} tickets";
-        data.Warnings.Add("Ce relevé rassemble les observations conservées localement ; il ne certifie pas l’état exhaustif actuel de GLPI.");
-        var mapping = Settings.Dashboard.Copy();
-        foreach (var pair in new[] { ("id", "ID"), ("title", "Titre"), ("status", "Statut"), ("category", "Catégorie"), ("updated", "Dernière modification") }) mapping.ColumnMappings[pair.Item1] = pair.Item2;
-        _localMappings.Set(data, mapping); SetResult(data); return new { session = SessionState(), rows = data.Rows.Count };
+        return data;
     }
-
     private async Task<object?> LibraryConflictsAsync(JsonElement args, CancellationToken ct)
     {
         var conflicts = await TicketLibrary.GetConflictsAsync(Text(args, "key", 200), 3, ct).ConfigureAwait(false);

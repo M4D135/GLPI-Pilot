@@ -1,5 +1,6 @@
 'use strict';
 module.exports = async ({page,reset,ok,capture}) => {
+ await cachedHistorySearch({page,reset,ok});
  await page.setViewportSize({width:1440,height:1000});await reset();
  await page.evaluate(async()=>{
   const {renderTicketsWorkspace}=await window.importProduction('/web/js/pages/tickets-workspace.js');
@@ -93,3 +94,58 @@ module.exports = async ({page,reset,ok,capture}) => {
  ok(await page.evaluate(()=>{const q=calendarCalls.findLast(c=>c.op==='calendar.get').args.ticketSearch;return q.focusKeys[0]==='team:new-scope'&&q.search==='';}),'An explicit team deep link replaces the previous shared search');
  await page.evaluate(()=>calendarCleanup());
 };
+
+async function cachedHistorySearch({ page, reset, ok }) {
+ await reset();
+ await page.evaluate(async () => {
+  const { renderTicketsWorkspace } = await window.importProduction('/web/js/pages/tickets-workspace.js');
+  const headers = ['ID', 'Titre', 'Statut'];
+  const state = { session: { loaded: true, revision: 3, rows: 844 }, settings: { dashboard: {}, interface: {} } };
+  window.archiveTest = { state, sources: [], calls: [], messages: [] };
+  const ctx = { root: document.querySelector('#root'), state, signal: controller.signal, params: {}, notify: text => archiveTest.messages.push(text),
+    navigate: async (target, params) => {
+      if (target !== 'records') throw Error('Unexpected navigation: ' + target);
+      await archiveTest.cleanup(); ctx.params = params; archiveTest.cleanup = await renderTicketsWorkspace(ctx);
+    },
+    api: { on: () => () => {}, call: async (op, args = {}) => {
+     archiveTest.calls.push({op,args});
+     if (op === 'library.get') return {sources:archiveTest.sources};
+     if (op === 'library.loadRecords') return {rows:180000, session:{loaded:true, rows:180000, revision:state.session.revision+1, provenance:{method:'ticket-library'}}};
+     if (op === 'workplace.scope') return {technicians:[], profile:{}};
+     if (op === 'records.schema') return {available:false};
+     if (op === 'records.list') {
+      const archived = state.session.provenance?.method === 'ticket-library';
+      const index = args.search ? state.session.rows-1 : 0;
+      const row = { index, key:'row-'+index, cells:[String(index+1), index ? 'Ancienne solution réseau' : 'Ticket courant', index ? 'Clos' : 'Nouveau'] };
+      const total = args.search ? archived ? 1 : 0 : state.session.rows;
+      return {headers, rows:total ? [row] : [], total, sourceTotal:state.session.rows, revision:state.session.revision, offset:0, limit:100,
+        columns:headers.map((_,sourceIndex)=>({sourceIndex,displayIndex:sourceIndex,visible:true})),session:state.session};
+     }
+     throw Error('Unexpected archive operation: '+op);
+    }}
+  };
+  window.archiveTest.cleanup = await renderTicketsWorkspace(ctx);
+ });
+ const button=page.getByRole('button',{name:'Rechercher dans les tickets du cache',exact:true});
+ await button.click();
+ ok(await page.evaluate(()=>archiveTest.state.session.rows===844 && archiveTest.messages.length===1 && !archiveTest.calls.some(c=>c.op==='library.loadRecords')), 'An empty cache leaves all 844 rows of the filtered export in place');
+ await page.evaluate(()=>archiveTest.sources=[{installation:'https://a.test/glpi',label:'Site A'},{installation:'https://b.test/glpi',label:'Site B'}]);
+ await button.click();
+ let modal=page.getByRole('dialog',{name:'Choisir l’installation de l’historique'});
+ await modal.getByRole('button',{name:'Fermer',exact:true}).click();
+ ok(await page.evaluate(()=>!archiveTest.calls.some(c=>c.op==='library.loadRecords')), 'Closing the installation picker preserves the displayed export');
+ await button.click();
+ await modal.getByLabel('Installation GLPI').selectOption('https://b.test/glpi');
+ await modal.getByRole('button',{name:'Afficher les tickets du cache'}).click();
+ await page.waitForFunction(()=>archiveTest.calls.some(c=>c.op==='records.list'&&c.args.revision===4));
+ ok(await page.evaluate(()=>archiveTest.calls.filter(c=>c.op==='library.loadRecords').map(c=>c.args.installation).join(',')==='https://b.test/glpi'
+  && archiveTest.state.session.rows===180000 && !archiveTest.calls.findLast(c=>c.op==='records.list').args.indices), 'The selected installation replaces the filtered export with all 180000 local ticket references');
+ await page.getByLabel('Recherche du relevé',{exact:true}).fill('Ancienne solution');
+ await page.getByText('Ancienne solution réseau',{exact:true}).first().waitFor();
+ ok(await page.getByRole('button',{name:'Chercher dans les fiches',exact:true}).isVisible() && await page.evaluate(()=>archiveTest.calls.every(c=>['library.get','library.loadRecords','records.list','records.schema','workplace.scope'].includes(c.op))), 'Classic search finds a closed historical ticket offline and retains the separate full-text dossier entry');
+ await page.evaluate(()=>archiveTest.sources=[{installation:'https://a.test/glpi',label:'Site A'}]);
+ await button.click();
+ await page.waitForFunction(()=>archiveTest.calls.some(c=>c.op==='records.list'&&c.args.revision===5));
+ ok(await page.evaluate(()=>archiveTest.calls.findLast(c=>c.op==='library.loadRecords').args.installation==='https://a.test/glpi' && !document.querySelector('dialog[open]')), 'A single installation opens directly with a fresh search');
+ await page.evaluate(()=>archiveTest.cleanup());
+}

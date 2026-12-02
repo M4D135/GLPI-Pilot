@@ -321,6 +321,11 @@ if (args.Contains("--deployment-only", StringComparer.Ordinal)) tests = tests.Wh
 if (args.Contains("--startup-collection-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Startup collection:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--collection-scheduling-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Collection scheduling:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-export-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais export:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--objects-only", StringComparer.Ordinal))
+{
+    if (string.IsNullOrWhiteSpace(chromium)) throw new InvalidOperationException("Set GLPI_TEST_CHROMIUM to exercise the object archive in a local browser.");
+    tests = tests.Where(test => test.Name.StartsWith("Object archive:", StringComparison.Ordinal)).ToList();
+}
 int failures = 0;
 foreach (var test in tests)
 {

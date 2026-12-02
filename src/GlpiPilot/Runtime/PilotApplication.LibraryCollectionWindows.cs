@@ -91,7 +91,7 @@ public sealed partial class PilotApplication
                         else
                         {
                             await local.RecordCaptureReadingAsync(runId, key, ct).ConfigureAwait(false);
-                            var detail = await Browser.ReadTicketLibraryDetailsAsync(seed.Ticket, settings, Progress(), ct).ConfigureAwait(false);
+                            var detail = await Browser.ReadTicketLibraryDetailsAsync(seed.Ticket, settings, Progress(), ct, observed.Document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader).ConfigureAwait(false);
                             await local.SaveCaptureDetailAsync(runId, seed, detail, observed.Document.LocalRevision, ct).ConfigureAwait(false);
                             lastRead = seed.Ticket;
                         }

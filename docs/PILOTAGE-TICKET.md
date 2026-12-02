@@ -4,9 +4,9 @@ Le centre ticket est intégré au chantier 3.13.0 avec la refonte ergonomique. L
 
 ## Commandes
 
-Le centre « Piloter le ticket » se trouve dans Tickets > Actions assistées. Il réunit Ajouter un suivi, Ajouter une tâche, Affecter et Toutes les actions. L'ouverture ne déclenche ni collecte, ni inspection de formulaire, ni écriture dans GLPI. Choisir une opération non reconnue ne la remplace jamais par une opération différente.
+Dans **Tickets → Actions assistées**, choisissez **Charger les actions du ticket** pour lire les formulaires disponibles. Sélectionnez **Ajouter un suivi**, **Ajouter une tâche**, **Affecter**, **Changer le statut ou clôturer**, **Changer la priorité** ou **Ajouter une solution**. Pour clôturer un ticket, sélectionnez **Clos** si la session GLPI le propose. L’aperçu indique le ticket, la valeur actuelle, la valeur demandée et les autres champs du formulaire.
 
-Le moteur existant peut préparer les formulaires natifs GLPI d'affectation, de suivi et de tâche. Le technicien ouvre le formulaire voulu dans sa session GLPI, demande son inspection, prépare un aperçu puis confirme l'envoi. Les droits et les champs réellement proposés dépendent de l'installation GLPI. Ce chantier n'ajoute pas d'adaptateur d'écriture pour le statut, la priorité ou la résolution : leur commande ouvre la fiche native, où la validation reste explicite.
+Pour un formulaire de suivi ou de solution que GLPI affiche après un clic, choisissez **Ouvrir la fiche complète dans GLPI**, affichez le formulaire, puis revenez dans Pilot et choisissez **Inspecter le formulaire ouvert**. La fiche native donne accès aux autres fonctions de l’installation et aux formulaires personnalisés.
 
 « Organiser l'intervention » regroupe planning, matériel et fiches terrain, notes/checklist/rappels et compte rendu. Ces raccourcis conservent la clé du ticket validé. Ils ne prétendent pas changer son statut ou son affectation GLPI.
 
@@ -23,9 +23,9 @@ Aucun ticket privé n'a été ouvert, modifié ou clôturé pendant le développ
 
 ## Vérifications et limites
 
-`tests/TicketControlChecks/run.cjs` couvre 18 vérifications, avec les modules JS/CSS de production et des réponses API synthétiques. Ouverture sans mutation, opération indisponible sans substitution, inspection explicite, aperçu, annulation, confirmation unique, reçu indéterminé, saisie conservée, aperçu tardif, navigation locale et accès au formulaire natif sont couverts. Fenêtres 1280x800, 1093x614 et 390x800.
+`tests/TicketControlChecks/run.cjs` couvre les vérifications, avec les modules JS/CSS de production et des réponses API synthétiques. Ouverture sans mutation, opération indisponible sans substitution, inspection explicite, aperçu, annulation, confirmation unique, reçu indéterminé, saisie conservée, aperçu tardif, navigation locale et accès au formulaire natif sont couverts. Fenêtres 1280x800, 1093x614 et 390x800.
 
-Ces 18 vérifications passent localement en mode `GLPI_TEST_OFFLINE_BLOBS=1`. Le navigateur du conteneur refuse la navigation vers les URL de test : ce mode charge les modules locaux en mémoire sans désactiver cette politique. Il ne qualifie pas la CSP de production, le pont C#, le SSO privé ni les vrais EXE Windows.
+Ces vérifications passent localement en mode `GLPI_TEST_OFFLINE_BLOBS=1`. Le navigateur du conteneur refuse la navigation vers les URL de test : ce mode charge les modules locaux en mémoire sans désactiver cette politique. Il ne qualifie pas la CSP de production, le pont C#, le SSO privé ni les vrais EXE Windows.
 
 Le workflow `library-collection-check.yml` utilise les mêmes tests sans ce mode ; `ergonomics-check.yml` exécute les contrôles WorkplaceBridgeChecks sur Windows. Ces deux workflows sont appelés par la qualification complète `windows.yml`, via `library-compatibility-check.yml`. Leurs résultats doivent être vérifiés sur le commit concerné. Aucun succès CI, publication ou qualification des packs n'est anticipé par ce document.
 

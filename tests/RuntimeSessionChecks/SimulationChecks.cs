@@ -11,7 +11,7 @@ internal static class SimulationChecks
         var tests = new List<(string, Func<Task>)>();
         void Add(string name, Func<SessionFixture, Task> run) => tests.Add(("Simulation: " + name, async () => { await using var f = new SessionFixture(); await run(f); }));
         Add("all stores and settings are isolated and the original bytes survive exit", IsolatedStores);
-        Add("followups, tasks, assignments, solutions and statuses mutate the imported copy and its indicators", TicketActions);
+        Add("followups, tasks, priorities, assignments, solutions and statuses mutate the imported copy and its indicators", TicketActions);
         Add("duplicate and missing IDs keep independent editable source occurrences", DuplicateOccurrences);
         Add("preview tokens reject replay, wrong tickets, stale data and cancellation", ActionTokens);
         Add("library capture and team synchronization operate on real local outboxes", LibraryAndTeam);
@@ -99,7 +99,7 @@ internal static class SimulationChecks
         await Import(f); var originalCells = f.App.Result!.Rows.Select(row => row.ToArray()).ToArray(); var key = await Open(f);
         var view = await f.Call("workplace.ticket.read", new { ticketKey = key }); Check(view.GetProperty("loaded").GetBoolean());
         var revision = f.App.Revision;
-        foreach (var (field, value) in new[] { ("followup", "Diagnostic local confirmé"), ("task", "Tester le branchement"), ("solution", "Réinstaller le pilote et confirmer l’impression") })
+        foreach (var (field, value) in new[] { ("followup", "Diagnostic local confirmé"), ("task", "Tester le branchement"), ("priority", "4"), ("solution", "Réinstaller le pilote et confirmer l’impression") })
             Check((await Apply(f, key, field, value)).GetProperty("state").GetString() == "verified");
         var inspected = await f.Call("workplace.actions.inspect", new { ticketKey = key });
         var assignment = inspected.GetProperty("candidates").EnumerateArray().Single(value => value.GetProperty("key").GetString() == "simulation-assignee");
@@ -109,6 +109,7 @@ internal static class SimulationChecks
         Check(receipt.GetProperty("simulated").GetBoolean() && f.App.Revision > revision);
         var source = f.App.Result!; var roles = DashboardService.ResolveColumns(source.Headers, f.App.EffectiveSettings.Dashboard);
         var statusColumn = roles.Single(role => role.Role == "status").Index!.Value;
+        Check(source.Rows[0][roles.Single(role => role.Role == "priority").Index!.Value] == "Haute");
         Check(source.Rows.Count == 2 && source.Rows[0][statusColumn] == "Résolu" && source.Rows[1].Take(originalCells[1].Length).SequenceEqual(originalCells[1]));
         Check(source.Rows[0][roles.Single(role => role.Role == "assignee").Index!.Value] == choice.GetProperty("label").GetString());
         var snapshot = DashboardService.Calculate(source, f.App.EffectiveSettings.Dashboard);

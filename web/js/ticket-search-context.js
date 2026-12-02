@@ -7,7 +7,7 @@ const identity=state=>`${workspaceContextKey(state)}:${state.session?.revision}`
 export function ticketSearchContext(state){const value=contexts.get(state);return value?.identity===identity(state)?structuredClone(value):null;}
 export function publishTicketSearch(state,args,total,selectedRows=[],labels=[],locationScope=null){
  const query={revision:state.session.revision,search:args.search||'',transform:structuredClone(args.transform||{filters:[],sorts:[]}),
-  focusKeys:[...(args.focusKeys||[])],technicianKeys:[...(args.technicianKeys||[])],mine:!!args.mine,basketOnly:!!args.basketOnly};
+  ...(args.statusScope && args.statusScope!=='all'?{statusScope:args.statusScope}:{}),focusKeys:[...(args.focusKeys||[])],technicianKeys:[...(args.technicianKeys||[])],mine:!!args.mine,basketOnly:!!args.basketOnly};
  if(Array.isArray(args.indices))query.indices=[...args.indices];
  const value={identity:identity(state),query,total,selectedRows:[...selectedRows],labels:[...labels],locationScope:locationScope?structuredClone(locationScope):null};
  contexts.set(state,value);return structuredClone(value);

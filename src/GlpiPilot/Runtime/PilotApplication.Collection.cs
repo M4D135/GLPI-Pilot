@@ -54,7 +54,14 @@ public sealed partial class PilotApplication
             return new { selected = true, revision = _collectionRevision, table.Label };
         });
         Register("collect.pick", async (a, ct) => { var page = Browser.ActivePage ?? throw new InvalidOperationException("Ouvrez d’abord le navigateur."); var kind = Text(a, "kind", 20); if (kind is not ("ready" or "next" or "table")) throw new InvalidDataException("Repère non pris en charge."); await Browser.ShowBrowserAsync(page, ct).ConfigureAwait(false); var picked = await Browser.PickAsync(page, kind, _selectedTable?.Frame, ct).ConfigureAwait(false); if (!picked.Pick.Cancelled) { if (kind == "ready") { Settings.ReadySelector = picked.Pick.Selector; Settings.SelectorOrigin = picked.Origin; } else if (kind == "next") { Settings.NextSelector = picked.Pick.Selector; Settings.SelectorOrigin = picked.Origin; } else { Settings.TableSelector = picked.Pick.Selector; Settings.TableFrameOrigin = picked.Origin; Settings.TableTargetUrl = Settings.PortalUrl; } CaptureCurrentSource(); SaveSettings(); } return picked.Pick; });
-        Register("collect.run", async (_, ct) => await RunCollectionAsync(Settings.Copy(), true, ct).ConfigureAwait(false));
+        Register("collect.run", async (args, ct) =>
+        {
+            var settings = Settings.Copy();
+            var ticketSource = TargetUrlPolicy.IsPortalRoot(settings.PortalUrl) || TargetUrlPolicy.IsTicketList(settings.PortalUrl, settings.PortalUrl);
+            return !IsSimulationInstance && ticketSource && !Flag(args, "displayedSearch")
+                ? await RefreshTicketHistoryAsync(settings, ct).ConfigureAwait(false)
+                : await RunCollectionAsync(settings, true, ct).ConfigureAwait(false);
+        });
         Register("collect.selection", (a, ct) =>
         {
             CheckRevision(a);
