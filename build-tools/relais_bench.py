@@ -105,6 +105,10 @@ def summary(report):
     lines.extend(engine_lines(questions))
     if expected := expected_tickets(questions):
         lines.append(f'Ticket attendu parmi les sources : {expected[0]} sur {expected[1]} ({expected[0] / expected[1]:.0%})')
+    stops = collections.Counter(q.get('reponse', {}).get('arret') or 'non renseigné' for q in questions if q['verdict'] not in ('erreur', 'ignoree'))
+    if any(reason != 'non renseigné' for reason in stops):
+        retries = sum(q.get('reponse', {}).get('reprisesPlan', 0) + q.get('reponse', {}).get('reprisesSynthese', 0) for q in questions)
+        lines.append('Arrêts de la boucle : ' + ', '.join(f'{count} {reason}' for reason, count in stops.most_common()) + f' · {retries} reprises')
     origins = collections.Counter(d['origine'] for q in questions for d in q.get('decisions', []))
     if origins:
         lines.append('Décisions : ' + ', '.join(f'{count} {origin}' for origin, count in origins.most_common()))

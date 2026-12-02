@@ -23,7 +23,7 @@ internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
 internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<RelaisBenchStep> Steps, IReadOnlyList<RelaisBenchPlan> Plans, string Answer,
     IReadOnlyList<RelaisAgentCitation> Sources, bool SynthesisTried, bool SynthesisVerified, bool Draft, bool Workspace, bool HasMore,
     string Intent, double Confidence, string Backend, string ErrorType = "", string ErrorMessage = "", string Skipped = "",
-    IReadOnlyList<RelaisGenerationMeasure>? Generations = null);
+    IReadOnlyList<RelaisGenerationMeasure>? Generations = null, string StopReason = "", int PlanRetries = 0, int AnswerRetries = 0);
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
 
@@ -349,7 +349,9 @@ internal static class RelaisBench
         {
             ["nature"] = Nature(seen), ["caracteres"] = seen.Answer.Length, ["sources"] = seen.Sources.Count,
             ["solutionsVerifiees"] = seen.Sources.Count(source => source.VerifiedSolution), ["ticketsDistincts"] = seen.Sources.Select(s => s.TicketId).Where(id => id.Length > 0).Distinct().Count(),
-            ["syntheseTentee"] = seen.SynthesisTried, ["syntheseVerifiee"] = seen.SynthesisVerified, ["suiteDisponible"] = seen.HasMore
+            ["syntheseTentee"] = seen.SynthesisTried, ["syntheseVerifiee"] = seen.SynthesisVerified, ["suiteDisponible"] = seen.HasMore,
+            // Why the agent loop stopped, and how many times a rejected plan or citation was asked again.
+            ["arret"] = seen.StopReason, ["reprisesPlan"] = seen.PlanRetries, ["reprisesSynthese"] = seen.AnswerRetries
         };
         if (texts)
         {

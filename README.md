@@ -90,7 +90,7 @@ L’agent utilise la session SSO de la personne connectée. L’hôte exécute l
 
 L’agent sait également préparer tâches, solutions, changements de priorité, de statut et d’affectation. Les menus et droits du compte ainsi que les champs exposés par la version de GLPI déterminent les possibilités. Une commande ou un filtre invérifiable est signalé à l’écran.
 
-**Rapide**, **Équilibré** et **Approfondi** règlent le budget de calcul et d’exploration. Un bouton interrompt la tâche en cours. **Fiches conservées hors connexion** permet de consulter les solutions archivées pendant une coupure réseau.
+**Rapide**, **Équilibré** et **Approfondi** règlent le budget de calcul et d’exploration. Depuis la version 5.2.0, l’agent observe le résultat de chaque opération avant de décider de la suivante : une opération en mode Rapide, trois au plus en Équilibré, six en Approfondi, dans un temps limité. Un plan invalide ou une citation introuvable est redemandé une fois au modèle. Quand la recherche s’arrête sur une limite, la conversation le dit. Un bouton interrompt la tâche en cours. **Fiches conservées hors connexion** permet de consulter les solutions archivées pendant une coupure réseau.
 
 ### Modèles locaux
 
@@ -119,6 +119,8 @@ Chaque passage produit deux sorties dans les données locales du poste :
 
 - `rapport-a-transmettre.json` et `rapport-a-transmettre.md` : verdicts, durées, outils choisis et compteurs. Ce rapport ne contient aucun texte lu dans GLPI, sauf si l’option **Inclure le texte des réponses et des sources dans le rapport à transmettre** est cochée ; adresses, liens et numéros de téléphone y sont alors masqués. Il reprend le texte des questions qui ne sont pas marquées confidentielles.
 - `journal-complet-PRIVE.jsonl` : réponses, sources et textes lus dans GLPI. Ce journal reste sur le poste.
+
+Depuis la version 5.2.0, le banc génère aussi ses questions depuis les tickets résolus de la bibliothèque, mesure les temps réels du moteur (chargement, lecture du prompt, génération) et permet d’essayer un réglage du moteur le temps d’un passage.
 
 Le format des questions et la procédure sont décrits dans la [notice du banc d’essai](docs/Banc-Relais.md). Code : [`src/GlpiPilot/Core/RelaisBench.cs`](src/GlpiPilot/Core/RelaisBench.cs), [`web/js/pages/relais-bench.js`](web/js/pages/relais-bench.js).
 

@@ -139,6 +139,7 @@ Pour chaque question, le rapport donne :
 - `etapes` : la durée de chaque étape en millisecondes. `plan` est le temps de planification du modèle, `answer` celui de la vérification des sources et de la synthèse ;
 - `reponse` : la nature de la réponse (`modele`, `liste`, `brouillon`, `navigation`, `clarification`, `aucune`), le nombre de sources et de solutions vérifiées, et si une synthèse a été tentée puis vérifiée ;
 - `routeur` : l’intention reconnue, sa confiance et le moteur qui a répondu ;
+- `arret`, dans `reponse` : pourquoi la boucle de l’agent s’est arrêtée. `done` pour une opération unique, `finish` quand le modèle a jugé ses preuves suffisantes, `steps` ou `time` quand un budget est atteint, `loop` quand le modèle a répété la même opération, `invalid-plan` après deux plans refusés. `reprisesPlan` et `reprisesSynthese` comptent les nouvelles demandes faites au modèle après un plan invalide ou une citation refusée ;
 - `generations` : une entrée par lancement du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
 - `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false`.
 

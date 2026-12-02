@@ -241,6 +241,7 @@ public sealed partial class PilotApplication
         long total = probe.Clock.ElapsedMilliseconds;
         var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
-            probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray());
+            probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
+            StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries);
     }
 }
