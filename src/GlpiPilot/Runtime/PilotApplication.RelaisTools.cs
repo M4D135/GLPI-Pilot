@@ -21,9 +21,13 @@ public sealed partial class PilotApplication
         chat.Citations.Add(item); return item;
     }
 
-    private async Task ExecuteRelaisMoveAsync(RelaisConversation chat,RelaisAgentMove plan,string question,Action<string,string> trace,CancellationToken ct)
+    // Returns what the planner may learn from the move: counts and read tickets, never the GLPI texts.
+    private async Task<RelaisAgentObservation> ExecuteRelaisMoveAsync(RelaisConversation chat,RelaisAgentMove plan,string question,Action<string,string> trace,CancellationToken ct)
     {
         var settings = Settings.Copy();
+        var read = new List<string>(); var sections = 0;
+        async Task Read(string ticket) { sections += await ReadAgentTicketAsync(chat,ticket,settings,trace,ct); read.Add(ticket); }
+        RelaisAgentObservation Seen(int results,int total = 0) => new(plan.Tool,results,total,string.Join(",",read.Take(6)),sections);
         switch (plan.Tool)
         {
             case "search":
@@ -31,7 +35,7 @@ public sealed partial class PilotApplication
                 var next = plan.Tool == "next";
                 if (next && (chat.Query is null || string.IsNullOrEmpty(chat.Page?.NextCursor)))
                 {
-                    CiteRelais(chat,"Pagination","Aucune page suivante disponible pour cette recherche."); break;
+                    CiteRelais(chat,"Pagination","Aucune page suivante disponible pour cette recherche."); return Seen(0);
                 }
                 var query = next ? chat.Query! : new RelaisLiveQuery(plan.Text,plan.StatusCode,plan.TicketId,plan.DateFrom,plan.DateTo,
                     plan.Priority,plan.Technician,plan.Group,plan.Entity,plan.Category,plan.StatusGroup);
@@ -46,19 +50,18 @@ public sealed partial class PilotApplication
                 chat.Searches[summary.Key] = query;
                 foreach (var hit in page.Rows)
                     CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url);
-                foreach (var hit in page.Rows.Take(plan.ReadTop))
-                    await ReadAgentTicketAsync(chat,hit.Id,settings,trace,ct);
+                foreach (var hit in page.Rows.Take(plan.ReadTop)) await Read(hit.Id);
                 if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
-                break;
+                return Seen(page.Rows.Count,page.Total);
             case "read":
                 var id = plan.TicketId.Length > 0 ? plan.TicketId : chat.SelectedTicket;
                 if (!Regex.IsMatch(id,@"\A[1-9][0-9]{0,19}\z") || !(chat.SelectedTicket == id || chat.Page?.Rows.Any(row => row.Id == id) == true
                     || Regex.IsMatch(question,@"(?<![0-9])" + Regex.Escape(id) + @"(?![0-9])")))
                     throw new InvalidOperationException("Précisez le numéro du ticket à lire ou sélectionnez une fiche trouvée.");
-                await ReadAgentTicketAsync(chat,id,settings,trace,ct);
+                await Read(id);
                 chat.SelectedTicket = id;
                 if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
-                break;
+                return Seen(1,1);
             case "solutions":
                 var searchTerms = plan.Text.Length > 0 ? plan.Text : question;
                 var nativeTerms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(searchTerms));
@@ -68,10 +71,10 @@ public sealed partial class PilotApplication
                     var articles = await Browser.SearchPublicFaqAsync(settings,nativeTerms,ct);
                     foreach (var article in articles)
                         CiteRelais(chat,"FAQ GLPI · " + article.Title,article.Text,url:article.Url,verifiedSolution:true);
-                    if (articles.Count > 0) break;
+                    if (articles.Count > 0) return Seen(articles.Count);
                 }
                 var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
-                if (chat.Audience == "user") break;
+                if (chat.Audience == "user") return Seen(matched);
                 if (matched == 0)
                 {
                     // A first installation can have an empty library. The joined terms would
@@ -83,33 +86,36 @@ public sealed partial class PilotApplication
                         await ExecuteRelaisMoveAsync(chat,new("search",Text:word,StatusGroup:"closed"),question,trace,ct);
                         if (chat.Page is not { Rows.Count: > 0 } found) continue;
                         foreach (var hit in found.Rows.OrderByDescending(row => words.Count(w => DashboardService.Normalize(row.Title).Contains(w,StringComparison.Ordinal))).Take(2))
-                            await ReadAgentTicketAsync(chat,hit.Id,settings,trace,ct);
+                            await Read(hit.Id);
                         break;
                     }
                 }
-                break;
+                return Seen(matched);
             case "modules":
                 trace("modules","Lecture du menu GLPI");
                 var modules = await Browser.DiscoverObjectModulesAsync(settings,ct);
                 CiteRelais(chat,"Modules visibles", modules.Length > 0 ? string.Join(", ",modules.Select(m => m.Key + " (" + m.Label + ")")) : "Aucun module reconnu dans le menu GLPI.");
                 chat.SelectedTicket = "";
-                break;
+                return Seen(modules.Length);
             case "objects":
             case "next":
-                await ReadAgentObjectsAsync(chat,plan,trace,ct);
-                break;
+                var (matches,objects) = await ReadAgentObjectsAsync(chat,plan,trace,ct);
+                return Seen(matches,objects);
             default: throw new InvalidDataException("Action de lecture inconnue.");
         }
     }
 
-    private async Task ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct)
+    // Returns the number of cited sections.
+    private async Task<int> ReadAgentTicketAsync(RelaisConversation chat,string id,AppSettings settings,Action<string,string> trace,CancellationToken ct)
     {
         trace("read","Lecture de la fiche GLPI #" + id);
         var detail = await Browser.ReadRelaisLiveTicketAsync(settings,id,chat.Scope,ct);
         BindRelaisScope(chat,detail.Scope);
+        var cited = 0;
         foreach (var evidence in detail.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).OrderByDescending(e => e.IsSolution).Take(12))
-            CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url,chat.Query?.StatusGroup == "closed" && evidence.IsSolution);
+        { CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url,chat.Query?.StatusGroup == "closed" && evidence.IsSolution); cited++; }
         if (detail.Evidence.Count == 0) CiteRelais(chat,"Ticket #" + detail.Id,"Fiche accessible, sans texte lisible.",detail.Id,detail.Url);
+        return cited;
     }
 
     private async Task<int> ReadRelaisSolutionsAsync(RelaisConversation chat,string terms,Action<string,string> trace,CancellationToken ct)
@@ -144,11 +150,12 @@ public sealed partial class PilotApplication
         return retained;
     }
 
-    private async Task ReadAgentObjectsAsync(RelaisConversation chat,RelaisAgentMove plan,Action<string,string> trace,CancellationToken ct)
+    // Returns the matching rows of the examined page and the module total.
+    private async Task<(int Matches,int Total)> ReadAgentObjectsAsync(RelaisConversation chat,RelaisAgentMove plan,Action<string,string> trace,CancellationToken ct)
     {
         var next = plan.Tool == "next";
         var module = next ? chat.Module : plan.Module;
-        if (next && chat.ObjectNext < 0) { CiteRelais(chat,"Pagination","Aucune autre page d’objets disponible."); return; }
+        if (next && chat.ObjectNext < 0) { CiteRelais(chat,"Pagination","Aucune autre page d’objets disponible."); return (0,0); }
         var filter = next ? chat.ObjectFilter : plan.Text;
         var start = next ? chat.ObjectNext : 0;
         trace("objects","Lecture du module GLPI · " + module);
@@ -168,6 +175,7 @@ public sealed partial class PilotApplication
             var item = CiteRelais(chat,module + " #" + row.Id + " · " + row.Title,fields);
             chat.Objects[item.Key] = (module,row.Id);
         }
+        return (rows.Length,page.Total);
     }
 
     private static string DescribeRelaisQuery(RelaisLiveQuery q)
