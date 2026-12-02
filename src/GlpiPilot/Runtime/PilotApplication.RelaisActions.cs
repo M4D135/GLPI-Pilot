@@ -37,6 +37,8 @@ public sealed partial class PilotApplication
             if (kind == "close") value = "6";
             if (kind == "status") value = DashboardService.Normalize(value) switch
             {
+                // GLPI labels 2 and 3 "En cours (Attribué)" and "En cours (Planifié)"; a bare "en cours" stays ambiguous.
+                "attribue" or "cours attribue" or "en cours attribue" => "2", "planifie" or "cours planifie" or "en cours planifie" => "3",
                 "attente" or "en attente" => "4", "resolu" => "5", "clos" or "cloture" => "6", "nouveau" => "1", _ => value
             };
             return new(kind == "close" ? "status" : kind, match.Groups["id"].Value, match.Groups["current"].Success, value);

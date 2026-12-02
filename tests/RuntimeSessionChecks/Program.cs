@@ -287,6 +287,7 @@ Add("Busy events finish one operation before announcing the next", async f =>
 });
 
 tests.AddRange(RelaisActionChecks.Create());
+tests.AddRange(RelaisStatusChecks.Create());
 tests.AddRange(OfflineImportChecks.Create());
 tests.AddRange(FileSourceChecks.Create());
 tests.AddRange(SourceCacheChecks.Create());
