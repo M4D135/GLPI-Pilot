@@ -115,6 +115,7 @@ try
         return Task.CompletedTask;
     });
     await Check("Agent Relais · citation à espaces près, tranche exacte affichée, citations ambiguës ou inventées refusées", RelaisAgentQuoteChecks.Run);
+    await Check("Harnais Relais · budgets, observations, reprises uniques, boucle, échecs récupérables ou non et annulation", RelaisAgentHarnessChecks.Run);
     await Check("Moteur Relais · une sortie au-delà de 64 Kio est signalée comme trop longue", () => RelaisModelOutputChecks.RunAsync(root));
     await Check("Moteur Relais · le banc lit seulement les nombres des lignes de mesure de llama.cpp, et seulement pendant sa question", () => RelaisEngineMeasureChecks.RunAsync(root));
     await Check("Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui", () => RelaisEngineMeasureChecks.TuningAsync(root));
