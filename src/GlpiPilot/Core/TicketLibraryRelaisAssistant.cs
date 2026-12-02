@@ -87,6 +87,8 @@ public static class TicketLibraryRelaisAssistant
         var keys = await store.RelaisCandidateKeysAsync(installation, terms, ct, publicOnly).ConfigureAwait(false);
         var match = TicketLibraryResolutionService.RelaisFts(terms);
         var candidates = new List<(int Score, RelaisSolutionSource Source)>();
+        // bm25 favours a short chunk repeating one term. Score every key the SQL
+        // window returned (at most 24) so relevance, not FTS rank, picks the three.
         foreach (var key in keys)
         {
             var evidence = await store.ReadResolutionEvidenceAsync(key, terms, ct, publicOnly, match).ConfigureAwait(false);
@@ -97,7 +99,6 @@ public static class TicketLibraryRelaisAssistant
             if (citation is null) continue;
             candidates.Add((score, new(key, evidence.Ticket.Ticket, publicOnly ? "Solution publiée" : evidence.Ticket.Title, citation.Section, citation.ObservedAt,
                 citation.ChunkKey, citation.ContentHash, Utf8Prefix(citation.Excerpt, 850))));
-            if (candidates.Count == 8) break;
         }
         var sources = candidates.OrderByDescending(c => c.Score).Take(3).Select(c => c.Source).ToList();
         if (sources.Count == 0) return new("empty", "Aucune solution confirmée ne correspond aux termes recherchés dans cette bibliothèque. Précisez le symptôme ou collectez les fiches détaillées.", []);

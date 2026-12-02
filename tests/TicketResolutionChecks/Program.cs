@@ -62,6 +62,7 @@ try
         var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Satellite Orion", "", (_, _) => throw new Exception("Le moteur ne doit pas démarrer"), default);
         Require(absent.Mode == "empty");
     });
+    await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
     {
         var store = Store("relais-audiences");
