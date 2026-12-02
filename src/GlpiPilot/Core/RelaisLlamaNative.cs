@@ -1,0 +1,436 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace GlpiPilot.Core;
+
+/// <summary>llama.cpp b12921 through the llama.dll of the pack, driven as llama-completion drives one request of
+/// <see cref="RelaisLocalModel"/>: same prompt, tokens, batches, greedy choice under the grammar, stop rules and printed bytes.</summary>
+internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
+{
+    // include/llama.h at b12921. The ABI check of the Windows CI compares their size and defaults with the shipped llama.dll.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ModelParams
+    {
+        public IntPtr Devices, TensorBuftOverrides;
+        public int NGpuLayers, SplitMode, LoadMode, LazyMode, MainGpu;
+        public IntPtr TensorSplit, ProgressCallback, ProgressCallbackUserData, KvOverrides;
+        public byte VocabOnly, CheckTensors, UseExtraBufts, NoHost, NoAlloc, LoadMtp;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ContextParams
+    {
+        public uint NCtx, NBatch, NUbatch, NSeqMax, NRsSeq, NOutputsMax, NOutputsMaxPerSeq;
+        public int NThreads, NThreadsBatch, CtxType, RopeScalingType, PoolingType, AttentionType, FlashAttnType;
+        public float RopeFreqBase, RopeFreqScale, YarnExtFactor, YarnAttnFactor, YarnBetaFast, YarnBetaSlow;
+        public uint YarnOrigCtx;
+        public IntPtr CbEval, CbEvalUserData;
+        public int TypeK, TypeV;
+        public nuint MoeCacheSize;
+        public float MoeCacheCpuShare;
+        public IntPtr AbortCallback, AbortCallbackData;
+        public byte Embeddings, OffloadKqv, NoPerf, OpOffload, SwaFull, KvUnified;
+        public IntPtr Samplers;
+        public nuint NSamplers;
+        public IntPtr CtxOther;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PerfData { public double StartMs, LoadMs, PromptMs, EvalMs; public int PromptTokens, EvalRuns, Reused, ReallocsSame, ReallocsDiff; }
+    [StructLayout(LayoutKind.Sequential)] private struct TokenData { public int Id; public float Logit, P; }
+    [StructLayout(LayoutKind.Sequential)] private struct TokenArray { public IntPtr Data; public nuint Size; public long Selected; public byte Sorted; }
+    [StructLayout(LayoutKind.Sequential)] private struct ChatMessage { public IntPtr Role, Content; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Run();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Make();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void LogCallback(int level, IntPtr text, IntPtr user);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void LogSet(LogCallback callback, IntPtr user);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void LoadBackends([MarshalAs(UnmanagedType.LPUTF8Str)] string folder);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate ModelParams ModelDefaults();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate ContextParams ContextDefaults();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr LoadModelFn([MarshalAs(UnmanagedType.LPUTF8Str)] string path, ModelParams parameters);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr InitContext(IntPtr model, ContextParams parameters);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Release(IntPtr handle);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Handle(IntPtr owner);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint ContextSize(IntPtr context);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int MetaValue(IntPtr model, [MarshalAs(UnmanagedType.LPUTF8Str)] string key, byte[] buffer, nuint size);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Template(IntPtr model, IntPtr name);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ApplyTemplate(IntPtr template, ChatMessage[] chat, nuint count, [MarshalAs(UnmanagedType.U1)] bool assistant, byte[] buffer, int length);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Tokenize(IntPtr vocab, byte[] text, int length, int[] tokens, int capacity, [MarshalAs(UnmanagedType.U1)] bool special, [MarshalAs(UnmanagedType.U1)] bool parseSpecial);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Piece(IntPtr vocab, int token, byte[] buffer, int length, int strip, [MarshalAs(UnmanagedType.U1)] bool special);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool TokenTest(IntPtr vocab, int token);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Count(IntPtr vocab);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Suppressed(IntPtr vocab, out int count);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void MemoryClear(IntPtr memory, [MarshalAs(UnmanagedType.U1)] bool data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AddToken(IntPtr batch, int sequence, int token);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool SetPosition(IntPtr batch, int index, int[] position);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool SetOutput(IntPtr batch, int index, [MarshalAs(UnmanagedType.U1)] bool value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ProcessFn(IntPtr context, int type, IntPtr batch);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Logits(IntPtr context, int index);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate PerfData Perf(IntPtr context);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr ChainInit(byte noPerf); // llama_sampler_chain_params is one bool
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ChainAdd(IntPtr chain, IntPtr sampler);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr TopK(int k);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Grammar(IntPtr vocab, [MarshalAs(UnmanagedType.LPUTF8Str)] string grammar, [MarshalAs(UnmanagedType.LPUTF8Str)] string root);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Apply(IntPtr sampler, ref TokenArray candidates);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Accept(IntPtr sampler, int token);
+
+    [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadLibraryEx(string path, IntPtr reserved, uint flags);
+    [DllImport("kernel32.dll", EntryPoint = "SetDllDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetDllDirectory(string path);
+
+    /// <summary>Every export the engine binds, from llama.dll then ggml.dll. llama_set_abort_callback stays for cooperative cancellation.</summary>
+    internal static readonly string[] Exports = ["llama_log_set", "llama_backend_init", "llama_model_default_params", "llama_context_default_params",
+        "llama_model_load_from_file", "llama_model_free", "llama_init_from_model", "llama_free", "llama_n_ctx", "llama_model_get_vocab", "llama_get_memory",
+        "llama_model_meta_val_str", "llama_model_chat_template", "llama_chat_apply_template", "llama_tokenize", "llama_token_to_piece", "llama_vocab_is_eog",
+        "llama_vocab_n_tokens", "llama_vocab_get_suppress_tokens", "llama_memory_clear", "llama_batch_ext_init", "llama_batch_ext_free", "llama_batch_ext_clear",
+        "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
+        "llama_perf_context", "llama_perf_context_reset", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
+        "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback"];
+    internal const string BackendExport = "ggml_backend_load_all_from_path";
+    private const int DecodeProcess = 1; // LLAMA_PROCESS_TYPE_DECODE
+
+    private static readonly LogCallback Silent = (_, _, _) => { }; // Diagnostics may quote the request: none is written.
+    private readonly IntPtr _llama;
+    private readonly ModelDefaults _modelDefaults; private readonly ContextDefaults _contextDefaults;
+    private readonly LoadModelFn _loadModel; private readonly InitContext _initContext;
+    private readonly Release _freeModel, _freeContext, _freeBatch, _clearBatch, _freeSampler, _resetPerf;
+    private readonly Handle _vocabOf, _memoryOf, _batchInit; private readonly Make _greedy;
+    private readonly ContextSize _contextSize; private readonly MetaValue _meta; private readonly Template _template; private readonly ApplyTemplate _applyTemplate;
+    private readonly Tokenize _tokenize; private readonly Piece _piece; private readonly TokenTest _isEog; private readonly Count _vocabSize; private readonly Suppressed _suppressed;
+    private readonly MemoryClear _clearMemory; private readonly AddToken _addToken; private readonly SetPosition _setPosition; private readonly SetOutput _setOutput;
+    private readonly ProcessFn _process; private readonly Logits _logitsOf; private readonly Perf _perf;
+    private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
+    private readonly Apply _apply; private readonly Accept _accept;
+
+    private string? _weights;
+    private IntPtr _model, _vocab, _chain, _context, _batch, _grammar;
+    private string? _refusal;
+    private (int, int, int, int) _settings;
+    private int _contextTokens, _vocabTokens;
+    private float[] _logits = [];
+    private TokenData[] _candidates = [];
+    private GCHandle _pinned;
+
+    internal RelaisLlamaNative(string bin)
+    {
+        bin = Path.GetFullPath(bin);
+        var library = Path.Combine(bin, "llama.dll");
+        if (!File.Exists(library)) throw new FileNotFoundException("Bibliothèque llama.cpp absente.");
+        // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: ggml.dll and ggml-base.dll come from the pack.
+        _llama = OperatingSystem.IsWindows() ? LoadLibraryEx(library, IntPtr.Zero, 0x1100) : NativeLibrary.Load(library);
+        if (_llama == IntPtr.Zero) throw new DllNotFoundException("Le moteur llama.cpp local ne peut pas être chargé.");
+        var ggml = OperatingSystem.IsWindows() ? LoadLibraryEx(Path.Combine(bin, "ggml.dll"), IntPtr.Zero, 0x1100) : NativeLibrary.Load(Path.Combine(bin, "ggml.dll"));
+        if (ggml == IntPtr.Zero) throw new DllNotFoundException("Le moteur llama.cpp local ne peut pas être chargé.");
+        _modelDefaults = Function<ModelDefaults>("llama_model_default_params"); _contextDefaults = Function<ContextDefaults>("llama_context_default_params");
+        _loadModel = Function<LoadModelFn>("llama_model_load_from_file"); _initContext = Function<InitContext>("llama_init_from_model");
+        _freeModel = Function<Release>("llama_model_free"); _freeContext = Function<Release>("llama_free"); _freeBatch = Function<Release>("llama_batch_ext_free");
+        _clearBatch = Function<Release>("llama_batch_ext_clear"); _freeSampler = Function<Release>("llama_sampler_free"); _resetPerf = Function<Release>("llama_perf_context_reset");
+        _vocabOf = Function<Handle>("llama_model_get_vocab"); _memoryOf = Function<Handle>("llama_get_memory"); _batchInit = Function<Handle>("llama_batch_ext_init");
+        _contextSize = Function<ContextSize>("llama_n_ctx"); _meta = Function<MetaValue>("llama_model_meta_val_str");
+        _template = Function<Template>("llama_model_chat_template"); _applyTemplate = Function<ApplyTemplate>("llama_chat_apply_template");
+        _tokenize = Function<Tokenize>("llama_tokenize"); _piece = Function<Piece>("llama_token_to_piece"); _isEog = Function<TokenTest>("llama_vocab_is_eog");
+        _vocabSize = Function<Count>("llama_vocab_n_tokens"); _suppressed = Function<Suppressed>("llama_vocab_get_suppress_tokens");
+        _clearMemory = Function<MemoryClear>("llama_memory_clear"); _addToken = Function<AddToken>("llama_batch_ext_add_token");
+        _setPosition = Function<SetPosition>("llama_batch_ext_set_pos"); _setOutput = Function<SetOutput>("llama_batch_ext_set_output_logits");
+        _process = Function<ProcessFn>("llama_process"); _logitsOf = Function<Logits>("llama_get_logits_ith"); _perf = Function<Perf>("llama_perf_context");
+        _chainInit = Function<ChainInit>("llama_sampler_chain_init"); _chainAdd = Function<ChainAdd>("llama_sampler_chain_add"); _topK = Function<TopK>("llama_sampler_init_top_k");
+        _greedy = Function<Make>("llama_sampler_init_greedy");
+        _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
+        if (!NativeLibrary.TryGetExport(_llama, "llama_set_abort_callback", out _)) throw new EntryPointNotFoundException("llama_set_abort_callback");
+        Function<LogSet>("llama_log_set")(Silent, IntPtr.Zero);
+        // ggml loads each backend with a plain LoadLibraryW. llama-completion finds libomp.dll beside its executable;
+        // this worker runs from the application folder, so the pack folder comes right after it.
+        if (OperatingSystem.IsWindows() && !SetDllDirectory(bin)) throw new DllNotFoundException("Le moteur llama.cpp local ne peut pas être chargé.");
+        // llama-completion loads the backends of its own folder: the CPU variant chosen for this processor, then the others.
+        Marshal.GetDelegateForFunctionPointer<LoadBackends>(NativeLibrary.GetExport(ggml, BackendExport))(bin);
+        Function<Run>("llama_backend_init")();
+    }
+
+    private T Function<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_llama, name));
+    // For the ABI check: the defaults as this engine receives them, and the sizes of every structure crossing the boundary.
+    internal ModelParams ModelDefaultsValue => _modelDefaults();
+    internal ContextParams ContextDefaultsValue => _contextDefaults();
+    internal static int[] Sizes => [Marshal.SizeOf<ModelParams>(), Marshal.SizeOf<ContextParams>(), Marshal.SizeOf<PerfData>(),
+        Marshal.SizeOf<TokenData>(), Marshal.SizeOf<TokenArray>(), Marshal.SizeOf<ChatMessage>()];
+    internal static bool IsRuntimeError(Exception e) => e is InvalidOperationException or IOException or UnauthorizedAccessException
+        or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidDataException;
+
+    public RelaisLlamaReply Generate(RelaisLlamaRequest request)
+    {
+        var clock = Stopwatch.StartNew();
+        bool loaded = false, prepared = false;
+        if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal)) { Unload(); LoadModel(request.Weights); loaded = true; }
+        if (_refusal is not null) { Unload(); return new("unsupported", []); }
+        var settings = (request.Threads, request.BatchThreads, request.Batch, request.MicroBatch);
+        if (_context == IntPtr.Zero || _settings != settings) { CreateContext(settings); prepared = true; }
+        double loading = loaded || prepared ? clock.Elapsed.TotalMilliseconds : 0;
+        var prompt = Prompt(request);
+        if (prompt is null) { Unload(); return new("unsupported", []); }
+        var tokens = Tokens(prompt, special: true);
+        // llama-completion refuses a longer prompt with exit code 1: the short process gives that error.
+        if (tokens.Length == 0 || tokens.Length > _contextTokens - 4) return new("declined", []);
+        if (request.Grammar is not null)
+        {
+            _grammar = _grammarInit(_vocab, request.Grammar, "root");
+            if (_grammar == IntPtr.Zero) throw new InvalidDataException("Grammaire du moteur résident illisible.");
+        }
+        _clearMemory(_memoryOf(_context), true);
+        _resetPerf(_context);
+        var (output, first) = Complete(tokens, request, clock);
+        var perf = _perf(_context);
+        return new("ok", Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
+            Math.Round(perf.EvalMs, 2), Math.Round(first, 1));
+    }
+
+    /// <summary>Forgets the request: context memory, grammar state and the logits of its last token.</summary>
+    public void Clear()
+    {
+        if (_grammar != IntPtr.Zero) { _freeSampler(_grammar); _grammar = IntPtr.Zero; }
+        if (_context != IntPtr.Zero) _clearMemory(_memoryOf(_context), true);
+        Array.Clear(_logits); Array.Clear(_candidates);
+    }
+
+    private void LoadModel(string weights)
+    {
+        var parameters = _modelDefaults();
+        parameters.NGpuLayers = 0; // -ngl 0: the only value RelaisLocalModel passes without a device
+        _model = _loadModel(weights, parameters);
+        if (_model == IntPtr.Zero) throw new InvalidOperationException("Le modèle local n’a pas pu être chargé.");
+        _weights = weights;
+        _vocab = _vocabOf(_model);
+        _vocabTokens = _vocabSize(_vocab);
+        if (_vocabTokens <= 0) throw new InvalidDataException("Vocabulaire du modèle local invalide.");
+        _logits = new float[_vocabTokens];
+        _candidates = new TokenData[_vocabTokens];
+        _pinned = GCHandle.Alloc(_candidates, GCHandleType.Pinned);
+        _refusal = Sampling(out int topK);
+        _suppressed(_vocab, out int suppressed);
+        if (suppressed > 0) _refusal = "suppress";
+        // With --temp 0, common_sampler_init ends the chain with greedy. Only top_k reorders the candidates before it:
+        // penalties, DRY, typical, top-p, min-p, XTC and temperature keep the first maximum where it is.
+        _chain = _chainInit(1);
+        _chainAdd(_chain, _topK(topK));
+        _chainAdd(_chain, _greedy());
+    }
+
+    // common_init_sampler_from_model applies these GGUF keys over the defaults of llama-completion. A key that changes the
+    // greedy token sends the model to the short process.
+    private string? Sampling(out int topK)
+    {
+        topK = 40;
+        string? Value(string key)
+        {
+            var buffer = new byte[512];
+            int length = _meta(_model, "general.sampling." + key, buffer, (nuint)buffer.Length);
+            return length < 0 ? null : Encoding.UTF8.GetString(buffer, 0, Math.Min(length, buffer.Length - 1));
+        }
+        static bool Number(string? text, double neutral) => text is null
+            || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value == neutral;
+        if (Value("sequence") is not null || !Number(Value("mirostat"), 0) || !Number(Value("xtc_probability"), 0) || !Number(Value("penalty_repeat"), 1))
+            return "sampling";
+        if (Value("top_k") is { } k)
+        {
+            if (!int.TryParse(k, NumberStyles.Integer, CultureInfo.InvariantCulture, out topK) || topK <= 0) return "sampling";
+        }
+        return null;
+    }
+
+    private void CreateContext((int Threads, int BatchThreads, int Batch, int MicroBatch) settings)
+    {
+        FreeContext();
+        // common_context_params_to_llama for the arguments of RelaisLocalModel.EngineArguments. no_perf and swa_full are
+        // the two defaults of llama-completion that differ from llama_context_default_params.
+        var parameters = _contextDefaults();
+        parameters.NCtx = 4096; parameters.NBatch = (uint)settings.Batch; parameters.NUbatch = (uint)settings.MicroBatch;
+        parameters.NThreads = settings.Threads; parameters.NThreadsBatch = settings.BatchThreads;
+        parameters.NoPerf = 0; parameters.SwaFull = 0;
+        _context = _initContext(_model, parameters);
+        if (_context == IntPtr.Zero) throw new InvalidOperationException("Le contexte du modèle local n’a pas pu être créé.");
+        _settings = settings;
+        _contextTokens = (int)_contextSize(_context);
+        _batch = _batchInit(_context);
+        if (_batch == IntPtr.Zero) throw new InvalidOperationException("Le contexte du modèle local n’a pas pu être créé.");
+    }
+
+    private byte[]? Prompt(RelaisLlamaRequest request)
+    {
+        // The application's own template (with --jinja) renders ChatML, then the suffix of the reasoning mode.
+        if (request.Suffix is not null) return Encoding.UTF8.GetBytes(ChatMl(request.System, request.Prompt) + request.Suffix);
+        // Without --jinja, llama-completion formats the GGUF template with llama_chat_apply_template (common/chat.cpp).
+        var template = _template(_model, IntPtr.Zero);
+        var source = template == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(template);
+        if (string.IsNullOrEmpty(source) || source == "chatml") return null; // llama-completion would pick another template
+        var texts = new List<IntPtr>();
+        try
+        {
+            IntPtr Text(string value) { var pointer = Marshal.StringToCoTaskMemUTF8(value); texts.Add(pointer); return pointer; }
+            var chat = new List<ChatMessage>();
+            if (request.System.Length > 0) chat.Add(new() { Role = Text("system"), Content = Text(request.System) });
+            chat.Add(new() { Role = Text("user"), Content = Text(request.Prompt) });
+            int size = Encoding.UTF8.GetByteCount(request.System) + Encoding.UTF8.GetByteCount(request.Prompt) + 10;
+            var buffer = new byte[size + size / 4];
+            int length = _applyTemplate(template, chat.ToArray(), (nuint)chat.Count, true, buffer, buffer.Length);
+            if (length < 0) return null;
+            if (length > buffer.Length) { buffer = new byte[length]; length = _applyTemplate(template, chat.ToArray(), (nuint)chat.Count, true, buffer, buffer.Length); }
+            return buffer[..length];
+        }
+        finally { foreach (var pointer in texts) Marshal.FreeCoTaskMem(pointer); }
+    }
+
+    internal static string ChatMl(string system, string user) =>
+        (system.Length > 0 ? "<|im_start|>system\n" + system + "<|im_end|>\n" : "") + "<|im_start|>user\n" + user + "<|im_end|>\n<|im_start|>assistant\n";
+
+    private int[] Tokens(byte[] text, bool special)
+    {
+        // common_tokenize: add_special as given, special tokens of the text parsed.
+        var tokens = new int[text.Length + (special ? 2 : 0)];
+        int count = _tokenize(_vocab, text, text.Length, tokens, tokens.Length, special, true);
+        if (count == int.MinValue) throw new InvalidDataException("Demande trop longue pour le moteur local.");
+        if (count < 0) { tokens = new int[-count]; count = _tokenize(_vocab, text, text.Length, tokens, tokens.Length, special, true); }
+        return tokens[..Math.Max(count, 0)];
+    }
+
+    private byte[] PieceOf(int token, bool special)
+    {
+        var buffer = new byte[64];
+        int length = _piece(_vocab, token, buffer, buffer.Length, 0, special);
+        if (length < 0) { buffer = new byte[-length]; length = _piece(_vocab, token, buffer, buffer.Length, 0, special); }
+        return buffer[..Math.Max(length, 0)];
+    }
+
+    // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
+    // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
+    private (List<byte> Output, double First) Complete(int[] prompt, RelaisLlamaRequest request, Stopwatch clock)
+    {
+        var output = new List<byte>(4096);
+        double first = 0;
+        var history = new List<int>(prompt.Length + request.Tokens);
+        byte[]? stop = request.Stop is null ? null : Encoding.UTF8.GetBytes(request.Stop);
+        int stopToken = stop is null ? -1 : Tokens(stop, special: false) is [var single] ? single : -1;
+        var pending = new List<int>();
+        int consumed = 0, past = 0, remaining = request.Tokens;
+        bool reverse = false;
+        while (remaining != 0 && !reverse)
+        {
+            if (pending.Count > 0)
+            {
+                if (past + pending.Count >= _contextTokens) break; // context full and no context shift
+                Decode(pending, past);
+                past += pending.Count;
+            }
+            pending.Clear();
+            if (consumed >= prompt.Length)
+            {
+                int token = Sample();
+                if (_grammar != IntPtr.Zero) _accept(_grammar, token);
+                history.Add(token); pending.Add(token); remaining--;
+                // Printed with LOG("%s"): a piece ends at its first NUL byte.
+                var piece = PieceOf(token, special: false);
+                int end = Array.IndexOf(piece, (byte)0);
+                output.AddRange(end < 0 ? piece : piece[..end]);
+                if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
+            }
+            else
+                while (consumed < prompt.Length)
+                {
+                    pending.Add(prompt[consumed]); history.Add(prompt[consumed]); consumed++;
+                    if (pending.Count == request.Batch) break;
+                }
+            if (consumed >= prompt.Length && stop is not null) reverse = Reverse(history, stop, stopToken);
+            // As llama-completion, an end-of-generation token closes the output, even at the end of a prompt chunk.
+            if (pending.Count > 0 && _isEog(_vocab, pending[^1])) { output.AddRange(" [end of text]\n"u8.ToArray()); break; }
+        }
+        output.AddRange("\n\n"u8.ToArray());
+        return (output, first);
+    }
+
+    // common_sampler_prev_str over the last 32 tokens, searched near its end, then the single-token form of the reverse prompt.
+    private bool Reverse(List<int> history, byte[] stop, int stopToken)
+    {
+        var last = new List<byte>();
+        foreach (var token in history.Skip(Math.Max(0, history.Count - 32))) last.AddRange(PieceOf(token, special: true));
+        int from = last.Count > stop.Length + 2 ? last.Count - (stop.Length + 2) : 0;
+        for (int i = from; i + stop.Length <= last.Count; i++)
+            if (last.Skip(i).Take(stop.Length).SequenceEqual(stop)) return true;
+        return last.Count > 0 && stopToken >= 0 && history[^1] == stopToken;
+    }
+
+    private void Decode(List<int> tokens, int start)
+    {
+        _clearBatch(_batch);
+        var position = new int[4]; // GGML_MROPE_SECTIONS, only the first one used for text, as common_batch fills it
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            int index = _addToken(_batch, 0, tokens[i]);
+            position[0] = start + i;
+            // common_batch_get_one: logits for the last token of each batch only.
+            if (index != i || !_setPosition(_batch, index, position) || i == tokens.Count - 1 && !_setOutput(_batch, index, true))
+                throw new InvalidOperationException("Le lot du moteur local a été refusé.");
+        }
+        int status = _process(_context, DecodeProcess, _batch);
+        if (status != 0) throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+    }
+
+    // common_sampler_sample without reasoning budget: the greedy token stays when the grammar accepts it, otherwise the
+    // grammar filters every candidate and the chain chooses again.
+    private int Sample()
+    {
+        var logits = _logitsOf(_context, -1);
+        if (logits == IntPtr.Zero) throw new InvalidOperationException("Le moteur local n’a pas rendu de logits.");
+        Marshal.Copy(logits, _logits, 0, _vocabTokens);
+        int token = Choose(filter: false);
+        if (_grammar == IntPtr.Zero) return token;
+        var single = new[] { new TokenData { Id = token, Logit = 1f } };
+        var handle = GCHandle.Alloc(single, GCHandleType.Pinned);
+        try
+        {
+            var candidates = new TokenArray { Data = handle.AddrOfPinnedObject(), Size = 1, Selected = -1 };
+            _apply(_grammar, ref candidates);
+        }
+        finally { handle.Free(); }
+        return float.IsNegativeInfinity(single[0].Logit) ? Choose(filter: true) : token;
+    }
+
+    private int Choose(bool filter)
+    {
+        for (int i = 0; i < _vocabTokens; i++) _candidates[i] = new TokenData { Id = i, Logit = _logits[i] };
+        var candidates = new TokenArray { Data = _pinned.AddrOfPinnedObject(), Size = (nuint)_vocabTokens, Selected = -1 };
+        if (filter) _apply(_grammar, ref candidates);
+        _apply(_chain, ref candidates);
+        if (candidates.Selected < 0 || candidates.Selected >= (long)candidates.Size) throw new InvalidOperationException("Le moteur local n’a choisi aucun token.");
+        return Marshal.ReadInt32(candidates.Data, checked((int)candidates.Selected * Marshal.SizeOf<TokenData>()));
+    }
+
+    /// <summary>llama-completion prints through the C runtime in text mode: on Windows every "\n" leaves as "\r\n".</summary>
+    internal static byte[] Printed(List<byte> output)
+    {
+        var printed = new List<byte>(output.Count + 64);
+        foreach (var value in output) { if (value == (byte)'\n') printed.Add((byte)'\r'); printed.Add(value); }
+        return printed.ToArray();
+    }
+
+    private void FreeContext()
+    {
+        if (_batch != IntPtr.Zero) { _freeBatch(_batch); _batch = IntPtr.Zero; }
+        if (_context != IntPtr.Zero) { _freeContext(_context); _context = IntPtr.Zero; }
+    }
+
+    // Never two models: the previous one and its context are freed before the next one loads.
+    private void Unload()
+    {
+        Clear();
+        FreeContext();
+        if (_chain != IntPtr.Zero) { _freeSampler(_chain); _chain = IntPtr.Zero; }
+        if (_model != IntPtr.Zero) { _freeModel(_model); _model = IntPtr.Zero; }
+        if (_pinned.IsAllocated) _pinned.Free();
+        _logits = []; _candidates = []; _weights = null; _refusal = null; _vocab = IntPtr.Zero;
+    }
+
+    public void Dispose() => Unload();
+}

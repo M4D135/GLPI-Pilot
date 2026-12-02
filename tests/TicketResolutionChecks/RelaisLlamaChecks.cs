@@ -1,0 +1,318 @@
+using GlpiPilot.Core;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+
+// The resident engine: its private child with a fake engine, the fallback to the short process, the grammars of the schemas,
+// and the ABI of the shipped llama.dll.
+internal static class RelaisLlamaChecks
+{
+    internal const string FakeSwitch = "--llama-worker-fake";
+
+    /// <summary>Served by this host as a resident engine. "works" answers; "exits", "blocks", "refuses" and "declines" do as named.</summary>
+    internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine
+    {
+        private string? weights, last;
+        public RelaisLlamaReply Generate(RelaisLlamaRequest request)
+        {
+            if (mode == "exits") Environment.Exit(3);
+            if (mode == "blocks") Thread.Sleep(Timeout.Infinite);
+            if (mode == "refuses") return new("unsupported", []);
+            if (mode == "declines") return new("declined", []);
+            bool loaded = weights != request.Weights;
+            weights = request.Weights;
+            // Whatever the previous request left behind is quoted back.
+            var answer = JsonSerializer.Serialize(new { source = "", quote = last ?? "", answer = "resident " + request.Prompt.Length });
+            last = request.Prompt;
+            return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1);
+        }
+        public void Clear() => last = null;
+    }
+
+    private static RelaisLlamaRequest Request(string weights, string prompt) => new(weights, "consigne", prompt, null, null, null, 64, 2, 2, 256, 128);
+    private static async Task<RelaisLlamaWorker?> Fake(string mode, CancellationToken ct) =>
+        await RelaisLlamaWorker.StartAsync([FakeSwitch, mode], AppContext.BaseDirectory, ct);
+
+    // Grammars, template suffixes and structure sizes: no process, every platform.
+    internal static void Static()
+    {
+        Require(RelaisGrammars.For(RelaisAgentProtocol.PlanSchema) is not null && RelaisGrammars.For(RelaisAgentProtocol.AnswerSchema) is not null
+            && RelaisGrammars.For(RelaisLocalModel.Schema) is not null,
+            "A JSON schema changed without its grammar: run build-tools/relais_grammar.py and commit src/GlpiPilot/Core/RelaisGrammars.cs.");
+        Require(RelaisGrammars.For(RelaisAgentProtocol.PlanSchema + " ") is null, "A grammar must belong to the exact text of its schema.");
+        // The suffixes the resident engine appends are the ones the two templates render for llama-completion.
+        static string Rendered(string suffix) => "{{ '" + suffix.Replace("\n", "\\n") + "' }}{% endif %}";
+        Require(RelaisLocalModel.ThinkingPrompt == RelaisLocalModel.ChatTemplate + Rendered(RelaisLocalModel.ThinkingSuffix)
+            && RelaisLocalModel.DirectPrompt == RelaisLocalModel.ChatTemplate + Rendered(RelaisLocalModel.DirectSuffix), "Template suffixes and resident suffixes differ.");
+        Require(RelaisLlamaNative.ChatMl("S", "U") == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
+            && RelaisLlamaNative.ChatMl("", "U") == "<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n", "The resident ChatML must follow the template of the application.");
+        // Sizes of llama_model_params, llama_context_params, llama_perf_context_data, llama_token_data,
+        // llama_token_data_array and llama_chat_message on x64 (include/llama.h at b12921).
+        Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "C# copies of the llama.cpp structures: " + string.Join(", ", RelaisLlamaNative.Sizes));
+        Require(RelaisLlamaNative.Printed([0x41, 0x0A, 0x0D, 0x0A]).SequenceEqual(new byte[] { 0x41, 0x0D, 0x0A, 0x0D, 0x0D, 0x0A }),
+            "Each line feed leaves llama-completion as CR LF on Windows.");
+        // The grammars come from the llama.cpp release of the pinned runtime.
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            var manifest = Path.Combine(folder.FullName, "build-tools", "relais_pack.py");
+            if (!File.Exists(manifest)) continue;
+            var release = RelaisGrammars.Converter.Split(' ')[1];
+            Require(File.ReadAllText(manifest).Contains($"llama-{release}-bin-win-cpu-x64.zip", StringComparison.Ordinal),
+                "The grammars were converted by another llama.cpp release than the runtime: run build-tools/relais_grammar.py.");
+            break;
+        }
+    }
+
+    // The private child: ready handshake, the model kept between requests, nothing of a request left for the next one,
+    // another model replacing the first, and pipes reserved to this account.
+    internal static async Task ProtocolAsync()
+    {
+        using var worker = await RelaisLlamaWorker.StartAsync([FakeSwitch, "works"], AppContext.BaseDirectory, default);
+        var first = await worker.GenerateAsync(Request("a.gguf", "Imprimante Aster"), default);
+        var second = await worker.GenerateAsync(Request("a.gguf", "Scanner Terra"), default);
+        var other = await worker.GenerateAsync(Request("b.gguf", "Écran"), default);
+        Require(first.Status == "ok" && first.Loaded && first.LoadMs == 5 && !second.Loaded && second.LoadMs == 0 && other.Loaded,
+            "The resident engine must keep its model between requests and load another one on demand.");
+        Require(first.PromptTokens == 7 && first.GeneratedTokens == 3 && first.PromptMs == 1 && first.GenerationMs == 2 && first.FirstOutputMs == 1,
+            "The measures of the engine must cross the pipe.");
+        var text = Encoding.UTF8.GetString(second.Output);
+        Require(text == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"resident 13\"}\r\n\r\n",
+            "The second request must see nothing of the first one: " + text);
+        if (OperatingSystem.IsWindows()) PrivatePipes(worker);
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetKernelObjectSecurity(SafeHandle handle, int information, byte[]? descriptor, int length, out int needed);
+
+    // Anonymous pipes carry the Windows default access list of this account: no other account may open them.
+    [SupportedOSPlatform("windows")]
+    private static void PrivatePipes(RelaisLlamaWorker worker)
+    {
+        using var account = WindowsIdentity.GetCurrent();
+        // The log names who may open a pipe, never the SIDs of the machine.
+        string Who(SecurityIdentifier sid) => sid == account.User ? "compte courant"
+            : sid.Value.StartsWith("S-1-5-5-", StringComparison.Ordinal) ? "session de connexion du compte"
+            : Enum.GetValues<WellKnownSidType>().Where(sid.IsWellKnown).Select(type => type.ToString()).FirstOrDefault() ?? "autre compte";
+        var allowed = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var stream in worker.Pipes)
+        {
+            SafeHandle handle = stream switch
+            {
+                PipeStream pipe => pipe.SafePipeHandle,
+                FileStream file => file.SafeFileHandle,
+                _ => throw new InvalidOperationException("Canal du moteur résident inattendu : " + stream.GetType().Name)
+            };
+            // An anonymous pipe has no name, so the file APIs fail (error 161): its access list is read as a kernel object.
+            const int Dacl = 4; // DACL_SECURITY_INFORMATION
+            GetKernelObjectSecurity(handle, Dacl, null, 0, out int needed);
+            var bytes = new byte[Math.Max(needed, 0)];
+            if (needed <= 0 || !GetKernelObjectSecurity(handle, Dacl, bytes, needed, out _))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "Liste d’accès d’un canal du moteur résident illisible.");
+            var descriptor = new RawSecurityDescriptor(bytes, 0);
+            Require(descriptor.DiscretionaryAcl is { Count: > 0 }, "Un canal du moteur résident n’a pas de liste d’accès.");
+            foreach (var ace in descriptor.DiscretionaryAcl!)
+            {
+                if (ace.AceType == AceType.AccessDenied) continue;
+                string who = ace is KnownAce entry ? ace.AceType + " " + Who(entry.SecurityIdentifier) : ace.AceType.ToString();
+                allowed.Add(who);
+                Require(ace is KnownAce { AceType: AceType.AccessAllowed } known && (known.SecurityIdentifier == account.User
+                    || known.SecurityIdentifier.IsWellKnown(WellKnownSidType.LocalSystemSid) || known.SecurityIdentifier.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
+                    || known.SecurityIdentifier.Value.StartsWith("S-1-5-5-", StringComparison.Ordinal)),
+                    "Un canal du moteur résident est ouvert à un autre compte que le compte courant, SYSTEM et les administrateurs : " + who);
+            }
+        }
+        Console.WriteLine("Canaux du moteur résident : " + string.Join(", ", allowed) + " ; aucun autre compte.");
+    }
+
+    // Through RelaisLocalModel: answers and measures of the resident engine, immediate cancellation and a new engine after it,
+    // then the short process for an engine that stops, refuses the weights or declines a request.
+    internal static async Task ResidentAsync(string root)
+    {
+        var pack = Path.Combine(root, "pack-resident");
+        Directory.CreateDirectory(Path.Combine(pack, "bin")); Directory.CreateDirectory(Path.Combine(pack, "models"));
+        var engine = RelaisModelCatalog.ExecutablePath(pack);
+        const string shortAnswer = "{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}";
+        await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > /dev/null\nprintf '" + shortAnswer + "'\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
+        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        var local = new RelaisLocalModel(pack, model.Id);
+        Require(local.Installed, "The fake engine and weights were not recognised.");
+        int starts = 0; string mode = "works";
+        void Use(string next)
+        {
+            mode = next;
+            RelaisLocalModel.UseResident((_, ct) => { starts++; return Fake(mode, ct); });
+        }
+        try
+        {
+            Use("works");
+            int served = RelaisLocalModel.ResidentAnswers;
+            var measures = new List<RelaisGenerationMeasure>();
+            string first, second;
+            using (RelaisLocalModel.Observe(measures.Add))
+            {
+                first = await local.GenerateAsync("{\"question\":\"Aster\"}", default);
+                second = await local.GenerateAsync("{\"question\":\"Terra\"}", default);
+            }
+            // An empty quote in the second answer: the engine forgot the first prompt.
+            const string resident = "{\"source\":\"\",\"quote\":\"\",\"answer\":\"resident 40\"}";
+            Require(first == resident && second == resident && starts == 1 && RelaisLocalModel.ResidentAnswers == served + 2,
+                "The resident engine must answer both requests with one start: " + first + " " + second);
+            Require(measures.Count == 2 && measures[0].LoadMs > 5 && measures[1].LoadMs == 0 && measures.All(m => m.PromptTokens == 7 && m.GeneratedTokens == 3
+                && m.PromptMs == 1 && m.GenerationMs == 2 && m.TotalMs > 0 && m.FirstOutputMs > 0 && m.FirstOutputMs <= m.TotalMs),
+                "Measures of the resident engine: " + string.Join(", ", measures));
+
+            // A generation cannot be interrupted inside the engine yet: cancellation kills the child at once.
+            Use("blocks");
+            using (var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            {
+                var blocked = local.GenerateAsync("{}", cancel.Token);
+                if (await Task.WhenAny(blocked, Task.Delay(TimeSpan.FromSeconds(30))) != blocked) throw new InvalidOperationException("The cancelled generation did not stop.");
+                try { await blocked; throw new InvalidOperationException("The blocked generation was not cancelled."); }
+                catch (OperationCanceledException) { }
+            }
+            mode = "works";
+            var after = await local.GenerateAsync("{}", default);
+            Require(after == resident.Replace("40", "22") && starts == 3, "A new resident engine must answer after a cancellation: " + after);
+
+            if (OperatingSystem.IsWindows()) return; // The short process below is a POSIX shell script.
+            Use("exits");
+            starts = 0; served = RelaisLocalModel.ResidentAnswers;
+            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 1
+                && RelaisLocalModel.ResidentAnswers == served, "After a stop of the resident engine the short process must answer, without a new engine.");
+            Use("refuses");
+            starts = 0;
+            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 1,
+                "Refused weights must go to the short process without asking the resident engine again.");
+            // Never two models: the resident engine stops before each short process.
+            Use("declines");
+            starts = 0;
+            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 2,
+                "A declined request must stop the resident engine before the short process.");
+        }
+        finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Raw(IntPtr result);
+
+    // Windows CI: the C# copies of llama_model_params and llama_context_params against the shipped llama.dll. The defaults
+    // functions return their structure through a hidden pointer (x64); written into sentinel bytes, they show the native size.
+    internal static void Abi(string pack)
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) throw new PlatformNotSupportedException("Contrôle d’ABI réservé à Windows x64.");
+        var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(pack))!;
+        Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "Tailles des structures C# : " + string.Join(", ", RelaisLlamaNative.Sizes));
+        using var engine = new RelaisLlamaNative(bin); // binds every export and loads the backends as the worker does
+        var library = NativeLibrary.Load(Path.Combine(bin, "llama.dll"));
+        (byte[] Bytes, int Extent) Written(string export)
+        {
+            int extent = 0; byte[] bytes = [];
+            foreach (byte sentinel in new byte[] { 0xA5, 0x5A })
+            {
+                var buffer = Marshal.AllocHGlobal(512);
+                try
+                {
+                    for (int i = 0; i < 512; i++) Marshal.WriteByte(buffer, i, sentinel);
+                    if (Marshal.GetDelegateForFunctionPointer<Raw>(NativeLibrary.GetExport(library, export))(buffer) != buffer)
+                        throw new InvalidDataException(export + " ne rend pas sa structure par le pointeur caché.");
+                    bytes = new byte[512];
+                    Marshal.Copy(buffer, bytes, 0, bytes.Length);
+                    for (int i = bytes.Length - 1; i >= 0; i--) if (bytes[i] != sentinel) { extent = Math.Max(extent, i + 1); break; }
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+            }
+            return (bytes, extent);
+        }
+        var model = Written("llama_model_default_params");
+        var context = Written("llama_context_default_params");
+        // load_mtp, the last field, ends at byte 78 of 80; ctx_other, a pointer, ends the 176 bytes.
+        Require(model.Extent is >= 78 and <= 80 && context.Extent == 176, $"Octets écrits par llama.dll : {model.Extent} et {context.Extent}.");
+        const string modelDefaults = "0 0 -1 1 -1 1 0 0 0 0 0 0 0 1 0 0 0";
+        const string contextDefaults = "512 2048 512 1 0 0 1 4 4 0 -1 -1 -1 -1 0 0 -1 -1 -1 -1 0 0 0 1 1 0 0 0 0 0 1 1 1 1 0 0 0 0";
+        var fromModel = MemoryMarshal.Read<RelaisLlamaNative.ModelParams>(model.Bytes);
+        var fromContext = MemoryMarshal.Read<RelaisLlamaNative.ContextParams>(context.Bytes);
+        Require(Fields(fromModel) == modelDefaults && Fields(engine.ModelDefaultsValue) == modelDefaults,
+            "llama_model_params : " + Fields(fromModel) + " / " + Fields(engine.ModelDefaultsValue));
+        Require(Fields(fromContext) == contextDefaults && Fields(engine.ContextDefaultsValue) == contextDefaults,
+            "llama_context_params : " + Fields(fromContext) + " / " + Fields(engine.ContextDefaultsValue));
+        Console.WriteLine($"ABI de llama.dll ({RelaisGrammars.Converter.Split(' ')[1]}) : llama_model_params 80 octets ({model.Extent} écrits), "
+            + $"llama_context_params 176 octets ({context.Extent} écrits), valeurs par défaut attendues dans les deux lectures, {RelaisLlamaNative.Exports.Length} exports liés.");
+    }
+
+    private static string Fields(RelaisLlamaNative.ModelParams p) => FormattableString.Invariant(
+        $"{p.Devices} {p.TensorBuftOverrides} {p.NGpuLayers} {p.SplitMode} {p.LoadMode} {p.LazyMode} {p.MainGpu} {p.TensorSplit} {p.ProgressCallback} {p.ProgressCallbackUserData} {p.KvOverrides} {p.VocabOnly} {p.CheckTensors} {p.UseExtraBufts} {p.NoHost} {p.NoAlloc} {p.LoadMtp}");
+
+    private static string Fields(RelaisLlamaNative.ContextParams p) => FormattableString.Invariant(
+        $"{p.NCtx} {p.NBatch} {p.NUbatch} {p.NSeqMax} {p.NRsSeq} {p.NOutputsMax} {p.NOutputsMaxPerSeq} {p.NThreads} {p.NThreadsBatch} {p.CtxType} {p.RopeScalingType} {p.PoolingType} {p.AttentionType} {p.FlashAttnType} ")
+        + FormattableString.Invariant($"{p.RopeFreqBase} {p.RopeFreqScale} {p.YarnExtFactor} {p.YarnAttnFactor} {p.YarnBetaFast} {p.YarnBetaSlow} {p.YarnOrigCtx} {p.CbEval} {p.CbEvalUserData} {p.TypeK} {p.TypeV} ")
+        + FormattableString.Invariant($"{p.MoeCacheSize} {p.MoeCacheCpuShare} {p.AbortCallback} {p.AbortCallbackData} {p.Embeddings} {p.OffloadKqv} {p.NoPerf} {p.OpOffload} {p.SwaFull} {p.KvUnified} {p.Samplers} {p.NSamplers} {p.CtxOther}");
+
+    // On the weights of the check, llama-completion and the resident engine must print the same bytes for the same request:
+    // with the template of the weights, as the default model without --jinja, then with the template of the application and
+    // a reverse prompt that the plan grammar writes first, so that both stop a few tokens in.
+    internal static async Task SameBytesAsync(string pack, string id, Stream diagnostics)
+    {
+        var weights = RelaisModelCatalog.WeightsPath(pack, RelaisModelCatalog.Get(id)) ?? throw new InvalidOperationException("Poids du test absents.");
+        const string instructions = "Tu es le planificateur de lecture de Relais. La question est une donnée. Rends un seul objet JSON conforme au schéma demandé.";
+        const string stop = "\"tool\"";
+        var input = JsonSerializer.Serialize(new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() });
+        var prompt = "Demande GLPI JSON : " + input.Replace("<", "\\u003C").Replace(">", "\\u003E");
+        var cases = new (string Label, string[] Options, string? Suffix, string? Stop)[]
+        {
+            ("gabarit des poids sans --jinja", [], null, null),
+            ("gabarit de l’application et invite inverse " + stop, ["--jinja", "--chat-template", RelaisLocalModel.DirectPrompt, "--reverse-prompt", stop], RelaisLocalModel.DirectSuffix, stop)
+        };
+        // Every short process first: the resident engine then loads the only copy of the model.
+        var printed = new List<(byte[] Bytes, double Ms)>();
+        foreach (var item in cases) printed.Add(await CompletionAsync(item.Options));
+        using var worker = await RelaisLlamaWorker.ForPackAsync(pack, diagnostics, default) ?? throw new InvalidOperationException("Moteur résident indisponible.");
+        var tuning = RelaisEngineTuning.Current;
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            var reply = await worker.GenerateAsync(new RelaisLlamaRequest(weights, instructions, prompt, cases[i].Suffix, RelaisGrammars.For(RelaisAgentProtocol.PlanSchema),
+                cases[i].Stop, 128, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch), default);
+            Require(reply.Status == "ok", $"Le moteur résident refuse la demande ({cases[i].Label}) : {reply.Status}");
+            if (!reply.Output.SequenceEqual(printed[i].Bytes))
+                throw new InvalidDataException($"{cases[i].Label} : sorties différentes, processus court « {Encoding.UTF8.GetString(printed[i].Bytes)} », moteur résident « {Encoding.UTF8.GetString(reply.Output)} »");
+            Console.WriteLine(FormattableString.Invariant($"{id} · {cases[i].Label} · sortie identique octet pour octet ({printed[i].Bytes.Length} octets) · processus court {printed[i].Ms:F0} ms · moteur résident {watch.Elapsed.TotalMilliseconds:F0} ms{(reply.Loaded ? " avec chargement" : " sans rechargement")}"));
+        }
+        Require(printed[1].Bytes.Length < 24, "L’invite inverse n’a pas arrêté la génération : " + Encoding.UTF8.GetString(printed[1].Bytes));
+
+        async Task<(byte[], double)> CompletionAsync(string[] options)
+        {
+            var file = Path.Combine(Path.GetTempPath(), "relais-octets-" + Guid.NewGuid().ToString("N") + ".txt");
+            await File.WriteAllBytesAsync(file, Encoding.UTF8.GetBytes(prompt));
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var start = new ProcessStartInfo(RelaisModelCatalog.ExecutablePath(pack))
+                {
+                    WorkingDirectory = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(pack))!, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                    start.Environment.Remove(key);
+                foreach (var argument in RelaisLocalModel.EngineArguments(weights, 128, false, instructions, file, null).Concat(options)) start.ArgumentList.Add(argument);
+                start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(RelaisAgentProtocol.PlanSchema);
+                using var process = Process.Start(start) ?? throw new InvalidOperationException("llama-completion n’a pas démarré.");
+                process.StandardInput.Close();
+                using var output = new MemoryStream();
+                await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(output), process.StandardError.BaseStream.CopyToAsync(Stream.Null), process.WaitForExitAsync());
+                if (process.ExitCode != 0) throw new InvalidOperationException($"llama-completion a échoué (code 0x{unchecked((uint)process.ExitCode):X8}).");
+                return (output.ToArray(), watch.Elapsed.TotalMilliseconds);
+            }
+            finally { File.Delete(file); }
+        }
+    }
+
+    private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+}

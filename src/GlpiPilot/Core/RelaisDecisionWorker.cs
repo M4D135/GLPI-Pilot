@@ -134,11 +134,11 @@ internal sealed class RelaisDecisionWorker : IDisposable
     }
 
     [DllImport("kernel32.dll")]
-    private static extern uint SetErrorMode(uint mode);
+    internal static extern uint SetErrorMode(uint mode);
 
-    private static Process? WatchOwner()
+    internal static Process? WatchOwner(string variable = ParentLifetime)
     {
-        var identity = Environment.GetEnvironmentVariable(ParentLifetime)?.Split('/');
+        var identity = Environment.GetEnvironmentVariable(variable)?.Split('/');
         if (identity is not [var pid, var ticks] || !int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             || !long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out var born) || id == Environment.ProcessId) return null;
         try
