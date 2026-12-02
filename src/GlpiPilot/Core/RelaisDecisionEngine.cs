@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,18 +20,21 @@ public sealed class RelaisDecisionEngine : IDisposable
     private readonly string _folder;
     private readonly object _gate = new();
     private Model? _model;
-    private RelaisDecisionOpenVino? _native;
+    private readonly Func<string,CancellationToken,RelaisDecisionWorker?> _startNative;
+    private RelaisDecisionWorker? _native;
     private bool _checkedNative, _npuFailed, _disposed;
     private string _lastBackend = "";
     private sealed record Model(float[] Weights, string Stamp);
-    public RelaisDecisionEngine(string packRoot) => _folder = Path.GetFullPath(Path.Combine(packRoot, "decision"));
+    public RelaisDecisionEngine(string packRoot) : this(packRoot, RelaisDecisionWorker.ForPack) { }
+    internal RelaisDecisionEngine(string packRoot, Func<string,CancellationToken,RelaisDecisionWorker?> startNative)
+    { _folder = Path.GetFullPath(Path.Combine(packRoot, "decision")); _startNative = startNative; }
 
     public RelaisDecisionStatus Status()
     {
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var model = ReadModel(); var native = Native();
+            var model = ReadModel(); var native = model is null ? null : Native(default);
             var (memory, devices) = RelaisDecisionHardware.Detect();
             if (native is not null) devices.AddRange(native.Devices.Where(d => d.StartsWith("NPU", StringComparison.Ordinal)));
             return new((memory + " " + (model is null ? "Modèle de décision absent ou invalide." : "Routeur d’intentions français disponible.")).Trim(),
@@ -52,10 +55,11 @@ public sealed class RelaisDecisionEngine : IDisposable
                 ct.ThrowIfCancellationRequested(); ObjectDisposedException.ThrowIf(_disposed, this);
                 if (ReadModel() is not { } model) return new RelaisDecisionResult("", 0, "Indisponible");
                 float[]? scores = null;
-                if (mode != "cpu" && !_npuFailed && Native() is { } native && native.Devices.Any(d => d.StartsWith("NPU", StringComparison.Ordinal)))
+                if (mode != "cpu" && !_npuFailed && Native(ct) is { } native)
                 {
-                    try { scores = native.Infer(_folder, "NPU", features); }
-                    catch (Exception e) when (RelaisDecisionOpenVino.IsRuntimeError(e)) { _npuFailed = true; }
+                    try { scores = native.Infer(features, ct); }
+                    catch (OperationCanceledException) { native.Dispose(); _native = null; _checkedNative = false; throw; }
+                    catch (Exception e) when (WorkerError(e)) { _npuFailed = true; native.Dispose(); _native = null; }
                 }
                 var backend = scores is not null ? "NPU · OpenVINO" : mode == "npu" || _npuFailed && mode == "auto" ? "CPU · repli .NET" : "CPU · .NET";
                 scores ??= CpuScores(model.Weights, features);
@@ -68,14 +72,20 @@ public sealed class RelaisDecisionEngine : IDisposable
         }, ct);
     }
 
-    private RelaisDecisionOpenVino? Native()
+    private static bool WorkerError(Exception e) => RelaisDecisionOpenVino.IsRuntimeError(e) || e is Win32Exception;
+
+    private RelaisDecisionWorker? Native(CancellationToken ct)
     {
-        if (_checkedNative || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return _native;
-        var path = Path.Combine(_folder, "runtime", "openvino_c.dll");
-        if (!File.Exists(path)) return null;
+        if (_checkedNative) return _native;
         _checkedNative = true;
-        try { _native = new(path); }
-        catch (Exception e) when (RelaisDecisionOpenVino.IsRuntimeError(e)) { }
+        try
+        {
+            var child = _startNative(_folder, ct);
+            if (child is not null && child.Devices.Any(d => d.StartsWith("NPU", StringComparison.Ordinal))) _native = child;
+            else child?.Dispose(); // CPU-only hosts retain no idle process.
+        }
+        catch (OperationCanceledException) { _checkedNative = false; throw; }
+        catch (Exception e) when (WorkerError(e)) { _npuFailed = true; }
         return _native;
     }
 
@@ -98,7 +108,7 @@ public sealed class RelaisDecisionEngine : IDisposable
             var weights = new float[bytes.Length/4];
             for (int i = 0; i < weights.Length; i++) weights[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(4*i,4));
             if (weights.Any(w => !float.IsFinite(w))) return null;
-            _native?.ResetModel(); _npuFailed = false; _lastBackend = "";
+            _native?.Dispose(); _native = null; _checkedNative = false; _npuFailed = false; _lastBackend = "";
             return _model = new(weights, stamp);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { return null; }

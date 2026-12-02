@@ -77,7 +77,7 @@ jobs:
           python -m zipfile -e (Join-Path $cache 'openvino-windows.whl') "$native"
           if ($LASTEXITCODE) { throw 'Échec de préparation du plugin CPU OpenVINO.' }
           dotnet run --no-build -c Release --project tests/RelaisDecisionChecks -- "$env:RELAIS_OUTPUT" --native (Join-Path $native 'openvino/libs/openvino_c.dll')
-          if ($LASTEXITCODE) { throw 'Échec du backend de décision ou de la parité CPU.' }
+          if ($LASTEXITCODE) { throw "Échec du backend de décision ou de la parité CPU (code $LASTEXITCODE)." }
 
       - name: Télécharger les poids 2B vérifiés dans le profil temporaire
         run: |

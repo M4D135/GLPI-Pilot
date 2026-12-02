@@ -331,7 +331,11 @@ if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = test
 int failures = 0;
 foreach (var test in tests)
 {
-    try { await test.Run().WaitAsync(TimeSpan.FromSeconds(45)); Console.WriteLine("PASS " + test.Name); }
+    // The failed-index case performs two complete captures with independent deadlines,
+    // including the native inactivity timeout on the first pass.
+    var timeout = test.Name == LibraryCaptureRuntimeChecks.FailedFinalCase
+        ? LibraryCaptureRuntimeChecks.CaptureTimeout * 2 : TimeSpan.FromSeconds(45);
+    try { await test.Run().WaitAsync(timeout); Console.WriteLine("PASS " + test.Name); }
     catch (Exception error) { failures++; Console.WriteLine("FAIL " + test.Name + "\n" + error); }
 }
 Console.WriteLine($"{tests.Count - failures}/{tests.Count} Runtime session isolation and shutdown checks passed.");

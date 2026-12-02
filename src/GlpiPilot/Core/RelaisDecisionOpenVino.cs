@@ -24,7 +24,7 @@ internal sealed class RelaisDecisionOpenVino : IDisposable
     private string? _device;
     public string[] Devices { get; private set; } = [];
 
-    public RelaisDecisionOpenVino(string file)
+    public RelaisDecisionOpenVino(string file, bool enumerateDevices = true)
     {
         file = Path.GetFullPath(file);
         if (!File.Exists(file)) throw new FileNotFoundException("Bibliothèque OpenVINO absente.");
@@ -34,6 +34,7 @@ internal sealed class RelaisDecisionOpenVino : IDisposable
         try
         {
             Check(Function<Create>("ov_core_create")(out _core));
+            if (!enumerateDevices) return;
             Check(Function<DevicesFn>("ov_core_get_available_devices")(_core, out var list));
             try
             {

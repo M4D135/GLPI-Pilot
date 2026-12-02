@@ -4,6 +4,8 @@ using Microsoft.Playwright;
 
 internal static class LibraryCaptureRuntimeChecks
 {
+    internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
+    internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
     private static IPlaywright? _playwright;
     private static IBrowser? _browser;
     public static IReadOnlyList<(string Name, Func<Task> Run)> Create() => new (string, Func<Task>)[]
@@ -18,7 +20,7 @@ internal static class LibraryCaptureRuntimeChecks
         return new (string, Func<Task>)[]
         {
             ("Real library capture counts failed and partial attempts and retries only currently accessible failures", TargetedRetry),
-            ("Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry", FailedFinal),
+            (FailedFinalCase, FailedFinal),
             ("Cancelling after the last real ticket read commits a durable report without confirming its bodies", CancelFinal),
             ("A stalled close recovers only the owned temporary target and preserves the search and detail pages", StalledTemporaryClose)
         };
@@ -83,11 +85,15 @@ internal static class LibraryCaptureRuntimeChecks
         await using var glpi = await TicketLibraryCaptureBrowserFixture.OpenAsync(_browser!, SessionFixture.SourceA); glpi.FailIndexNumber = 2;
         await using var f = new SessionFixture(glpi.Service); f.App.Settings.ListTimeoutSeconds = 5; f.App.Settings.DetailTimeoutSeconds = 5;
         await ConfigureFixturePacing(f);
-        var result = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }); var run = result.GetProperty("runId").GetString();
+        using var initialDeadline = new CancellationTokenSource(CaptureTimeout);
+        var result = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, initialDeadline.Token);
+        var run = result.GetProperty("runId").GetString();
         Require(result.GetProperty("read").GetInt32() == 3 && result.GetProperty("unconfirmed").GetInt32() == 3 && !result.GetProperty("finalScopeVerified").GetBoolean());
         var store = Store(); Require((await store.SearchAsync(new() { ResolvedOnly = true })).Total == 0);
         Require((await new TicketLibraryStore(store.DatabasePath).LatestCaptureAsync())!.RunId == run);
-        glpi.FailIndexNumber = 0; var retry = await f.Call("library.capture", new { mode = "retry", runId = run });
+        glpi.FailIndexNumber = 0;
+        using var retryDeadline = new CancellationTokenSource(CaptureTimeout);
+        var retry = await f.Call("library.capture", new { mode = "retry", runId = run }, retryDeadline.Token);
         Require(retry.GetProperty("read").GetInt32() == 3 && retry.GetProperty("unconfirmed").GetInt32() == 0 && retry.GetProperty("retryCount").GetInt32() == 0);
         Require((await store.SearchAsync(new() { ResolvedOnly = true })).Total == 3);
     }
