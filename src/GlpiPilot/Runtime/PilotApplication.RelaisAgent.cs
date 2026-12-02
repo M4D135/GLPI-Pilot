@@ -188,7 +188,7 @@ public sealed partial class PilotApplication
             Profile = Settings.ActiveSourceId, Audience = audience, SupportIdentity = audience == "user" ? Browser.RequireRelaisSupportIdentity(Settings) : "", Revision = Revision } : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
-        var firstNew = chat.Sequence;
+        var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
         var steps = new List<RelaisAgentStep>();
         void Trace(string tool,string label)
         {
@@ -318,7 +318,35 @@ public sealed partial class PilotApplication
             return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };
         }
-        catch { _relaisChats.Remove(chat.Id); throw; }
+        catch (Exception error)
+        {
+            if (id.Length == 0 || !await KeepsRelaisConversationAsync(chat,error)) { _relaisChats.Remove(chat.Id); throw; }
+            // Drop only this turn's observations. Query and Page change together after a
+            // successful GLPI read and match the browser cursor, so they stay as they are.
+            foreach (var added in chat.Citations.Where(s => NumberRelaisSource(s) > firstNew)) { chat.Objects.Remove(added.Key); chat.Searches.Remove(added.Key); }
+            chat.Citations.RemoveAll(s => NumberRelaisSource(s) > firstNew);
+            chat.SupportIssue = supportIssue;
+            throw;
+        }
+    }
+
+    // A failed turn ends an existing conversation unless its GLPI session and scope provably still hold.
+    private async Task<bool> KeepsRelaisConversationAsync(RelaisConversation chat,Exception error)
+    {
+        try { if (FindRelaisConversation(chat.Id) is null) return false; }
+        catch (InvalidOperationException) { return false; }
+        // Cancellation, model and filter errors say nothing about GLPI. Every later use re-verifies the scope anyway.
+        if (error is OperationCanceledException or TimeoutException or InvalidDataException or JsonException or IOException) return true;
+        if (error is not (InvalidOperationException or Microsoft.Playwright.PlaywrightException)) return false;
+        if (chat.Scope.Length == 0) return true;
+        // GLPI refusals and scope changes share one exception type: ask GLPI again, fail closed.
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,limit.Token);
+            return FindRelaisConversation(chat.Id) is not null;
+        }
+        catch (Exception) { return false; }
     }
 
     // Reports from the download thread as they happen. Progress<T> would defer them to a captured context.

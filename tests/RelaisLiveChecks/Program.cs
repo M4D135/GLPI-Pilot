@@ -140,6 +140,7 @@ await Reject(()=>service.VerifyRelaisScopeAsync(settings,ticket.Scope,default),"
 await Reject(()=>service.ShowRelaisQueryAsync(settings,request,ticket.Scope,default),"Aggregate citation cannot cross scope");
 lastScope="Nord"; await service.ShowRelaisQueryAsync(settings,request,first.Scope,default);
 Require(context.Pages.Count==2&&context.Pages.Any(p=>p.Url==first.SourceUrl),"Explicitly opened citation keeps original structured query in the browser");
+await ConversationRecoveryChecks.RunAsync(context,source,settings,scope => lastScope = scope);
 await AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model"));
 await using (var captured = await browser.NewContextAsync())
 {
