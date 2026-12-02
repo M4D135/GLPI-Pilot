@@ -24,6 +24,26 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   const problems = el('div');
   const texts = el('input', { type: 'checkbox' });
   const panel = el('details', { class: 'card relais-bench' });
+  // A trial llama.cpp setting for one run. The host validates it and applies it to that run only.
+  const tuningFields = [['threads', 'Fils de calcul de la génération (-t)', 1, 64], ['batchThreads', 'Fils de calcul de la lecture du prompt (-tb)', 1, 64],
+    ['batch', 'Lot logique (-b)', 32, 4096], ['microBatch', 'Lot physique (-ub)', 32, 4096]]
+    .map(([key, label, min, max]) => ({ key, label, input: el('input', { type: 'number', min, max, step: 1, inputMode: 'numeric', placeholder: 'actuel' }) }));
+  const tuningBlock = el('details', { class: 'relais-bench-tuning' },
+    el('summary', { text: 'Réglages du moteur pour ce passage' }),
+    el('p', { class: 'help', text: 'Un champ vide garde le réglage actuel : -t selon le processeur du poste, -tb égal à -t, -b 256, -ub 128. Le réglage sert seulement à ce passage et figure dans l’en-tête du rapport.' }),
+    ...tuningFields.map(item => field(item.label, item.input)));
+
+  function tuning() {
+    const values = {}; let given = false;
+    for (const { key, label, input } of tuningFields) {
+      const text = input.value.trim();
+      if (!text) { values[key] = null; continue; }
+      const number = Number(text);
+      if (!Number.isInteger(number)) throw new Error('Réglage du moteur : « ' + label + ' » doit être un nombre entier.');
+      values[key] = number; given = true;
+    }
+    return given ? values : null;
+  }
 
   function ready(set) {
     if (!set || set.cancelled) return;
@@ -48,9 +68,11 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     running = controller; report = null; rows.replaceChildren(); outcome.replaceChildren(); problems.replaceChildren(); draw();
     let started = null;
     try {
-      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked });
+      const trial = tuning();
+      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(trial ? { tuning: trial } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
-        state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model;
+        state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model
+          + (started.tuning ? ' · réglage d’essai ' + started.tuning : '');
         const step = await call('relais.bench.next', { runId: started.runId }, controller.signal);
         if (step.row) rows.append(row(step.row));
         done = step.done;
@@ -101,8 +123,9 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       el('p', { class: 'help', text: 'Générer depuis l’historique : jusqu’à 200 questions tirées des tickets résolus ou clos de la bibliothèque locale qui portent une solution confirmée. Chacune attend son ticket parmi les sources. Elles sont confidentielles : ni leur titre ni le ticket attendu ne figurent dans le rapport à transmettre.' }),
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
-      toolbar(launch), problems, state, rows, outcome);
+      tuningBlock, toolbar(launch), problems, state, rows, outcome);
     texts.disabled = !!running;
+    for (const item of tuningFields) item.input.disabled = !!running;
   }
   draw();
   return panel;

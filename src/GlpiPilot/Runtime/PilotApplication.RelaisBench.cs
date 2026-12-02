@@ -21,6 +21,8 @@ public sealed partial class PilotApplication
         public required string ModelName { get; init; }
         public required string Reasoning { get; init; }
         public required bool Texts { get; init; }
+        // A trial engine setting for this run only. Null runs the engine as every other request does.
+        public RelaisEngineTuning? Tuning { get; init; }
         public DateTimeOffset Started { get; } = DateTimeOffset.Now;
         public int Next { get; set; }
         public string Conversation { get; set; } = "";
@@ -109,6 +111,7 @@ public sealed partial class PilotApplication
             var root = RelaisModelCatalog.PackDirectory;
             var modelId = Text(a, "modelId", 80, RelaisModelCatalog.SelectedId(root));
             var model = new RelaisLocalModel(root, modelId);
+            var tuning = RelaisBenchTuning(a);
             // The suffix keeps two runs started within the same second in separate journals.
             var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             UpdateService.EnsureNoLinks(folder);
@@ -117,9 +120,10 @@ public sealed partial class PilotApplication
             _relaisBench = new()
             {
                 Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
-                ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts")
+                ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
+                Tuning = tuning
             };
-            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName });
+            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "" });
         });
         Register("relais.bench.next", async (a, ct) =>
         {
@@ -143,6 +147,7 @@ public sealed partial class PilotApplication
                 ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
                 ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
                 ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
+                ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
                 ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
             };
             var totals = RelaisBench.Totals(run.Rows);
@@ -165,6 +170,19 @@ public sealed partial class PilotApplication
             await File.WriteAllBytesAsync(path, await File.ReadAllBytesAsync(source, ct), ct);
             return new { cancelled = false, path };
         });
+    }
+
+    // The four llama.cpp numbers of the bench panel. Every one may stay empty; all empty keeps the current setting.
+    private static RelaisEngineTuning? RelaisBenchTuning(JsonElement args)
+    {
+        if (!args.TryGetProperty("tuning", out var tuning) || tuning.ValueKind == JsonValueKind.Null) return null;
+        string[] names = ["threads", "batchThreads", "batch", "microBatch"];
+        if (tuning.ValueKind != JsonValueKind.Object || tuning.EnumerateObject().Any(p => !names.Contains(p.Name)))
+            throw new InvalidDataException("Réglage du moteur illisible.");
+        var values = names.Select(name => !tuning.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null ? (int?)null
+            : value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) ? number
+            : throw new InvalidDataException("Réglage du moteur : chaque valeur est un nombre entier ou reste vide.")).ToArray();
+        return values.All(value => value is null) ? null : RelaisEngineTuning.Create(values[0], values[1], values[2], values[3]);
     }
 
     private static string RelaisBenchCommit()
@@ -194,6 +212,7 @@ public sealed partial class PilotApplication
         // Each engine process of this question reports its timings. The observer flows with this question only.
         var generations = new List<RelaisGenerationMeasure>();
         var measuring = RelaisLocalModel.Observe(measure => { lock (generations) generations.Add(measure); });
+        var tuned = RelaisLocalModel.Tune(run.Tuning);
         string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
         bool draft = false, workspace = false, more = false;
         try
@@ -218,7 +237,7 @@ public sealed partial class PilotApplication
             // Whatever stopped this question, a refusal or a failure is a result of the bench. The run goes on with the next one.
             errorType = error.GetType().Name; errorMessage = error.Message; run.Conversation = "";
         }
-        finally { _relaisProbe = null; measuring.Dispose(); }
+        finally { _relaisProbe = null; tuned.Dispose(); measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
         var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,

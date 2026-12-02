@@ -260,11 +260,21 @@ const web = path.resolve(__dirname, '../../web');
     await history.getByText('Banc d’essai de l’agent', { exact: true }).click();
     await history.getByRole('button', { name: 'Générer depuis l’historique' }).click();
     await history.getByText('3 questions prêtes · Historique de la bibliothèque', { exact: true }).waitFor();
+    // A trial engine setting for this run: empty fields keep the current value, a non-integer is refused before the host is asked.
+    await history.getByText('Réglages du moteur pour ce passage', { exact: true }).click();
+    await history.getByLabel('Fils de calcul de la génération (-t)').fill('8');
+    await history.getByLabel('Lot physique (-ub)').fill('64.5');
+    await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
+    await history.getByText('Réglage du moteur : « Lot physique (-ub) » doit être un nombre entier.').waitFor();
+    assert.equal(await page.evaluate(() => benchOps.some(o => o.op === 'relais.bench.start')), false);
+    await history.getByLabel('Lot physique (-ub)').fill('64');
     await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
     await history.getByText('Banc terminé · 1 réussie, 2 échouées, 0 erreur sur 3 · durée médiane 3 s · ticket attendu parmi les sources : 1 sur 3', { exact: true }).waitFor();
     await history.getByText('ticketsCites : attendu masqué, obtenu absent', { exact: true }).first().waitFor();
     await history.getByText('2 s · liste des sources · 2 générations, 101 tokens générés', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
+    assert.deepEqual(await page.evaluate(() => benchOps.find(o => o.op === 'relais.bench.start').args),
+      { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 } });
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, téléchargement, banc d’essai, matériel, raisonnement, aperçu et confirmation unique.');

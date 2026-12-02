@@ -269,6 +269,38 @@ internal static class RelaisActionChecks
                 && engine.GetProperty("tokensParSecondeGeneration").GetDouble() == 20 && engine.GetProperty("tokensParSecondePrompt").GetDouble() == 250
                 && engine.GetProperty("premiereSortieMedianeMs").GetDouble() == 3300,
                 "The totals must split the engine time and give tokens per second: " + engine.GetRawText());
+        }),
+        ("Relais actions: a trial engine setting of the test bench is validated, applied to its run only and written in the report header", async () =>
+        {
+            await using var f = new SessionFixture();
+            await f.Call("relais.bench.starter");
+            var seen = new List<RelaisEngineTuning?>();
+            f.App.UseRelaisBenchFixture((_, _) => { seen.Add(RelaisLocalModel.Tuning); return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse.", false)); });
+            foreach (var (tuning, fragment) in new (object, string)[] { (new { threads = 0 }, "-t accepte un entier de 1 à 64"), (new { batch = 256, microBatch = 512 }, "-ub ne peut pas dépasser -b"),
+                (new { threads = "huit" }, "nombre entier"), (new { fils = 8 }, "illisible") })
+            {
+                try { await f.Call("relais.bench.start", new { tuning }); throw new InvalidDataException("An invalid engine setting started a run."); }
+                catch (InvalidDataException error) when (error.Message.Contains(fragment, StringComparison.Ordinal)) { }
+            }
+            async Task<JsonElement> Run(object options)
+            {
+                var runId = (await f.Call("relais.bench.start", options)).GetProperty("runId").GetString()!;
+                for (var done = false; !done;)
+                {
+                    done = (await f.Call("relais.bench.next", new { runId })).GetProperty("done").GetBoolean();
+                    Require(RelaisLocalModel.Tuning is null, "The trial setting must not outlive its question.");
+                }
+                return JsonDocument.Parse((await f.Call("relais.bench.finish", new { runId })).GetProperty("report").GetString()!).RootElement;
+            }
+            var trial = await Run(new { tuning = new { threads = 3, batchThreads = (int?)null, batch = 512, microBatch = (int?)null } });
+            Require(seen.Count == 10 && seen.All(t => t == new RelaisEngineTuning(3, 3, 512, 128)) && trial.GetProperty("reglageMoteur").GetString() == "essai : -t 3 -tb 3 -b 512 -ub 128",
+                "Every question of the run must use the trial setting, written in the header: " + trial.GetProperty("reglageMoteur"));
+            seen.Clear();
+            var current = await Run(new { tuning = new { threads = (int?)null, batchThreads = (int?)null, batch = (int?)null, microBatch = (int?)null } });
+            var again = await Run(new { });
+            Require(seen.Count == 20 && seen.All(t => t is null) && RelaisLocalModel.Tuning is null
+                && current.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current && again.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current,
+                "Without a trial setting the next runs must use today's engine setting.");
         })
     ];
     internal static async Task NativeWrite(IBrowser browser, string layout = "")

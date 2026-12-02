@@ -117,6 +117,7 @@ try
     await Check("Agent Relais · citation à espaces près, tranche exacte affichée, citations ambiguës ou inventées refusées", RelaisAgentQuoteChecks.Run);
     await Check("Moteur Relais · une sortie au-delà de 64 Kio est signalée comme trop longue", () => RelaisModelOutputChecks.RunAsync(root));
     await Check("Moteur Relais · le banc lit seulement les nombres des lignes de mesure de llama.cpp, et seulement pendant sa question", () => RelaisEngineMeasureChecks.RunAsync(root));
+    await Check("Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui", () => RelaisEngineMeasureChecks.TuningAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
     {
         var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);

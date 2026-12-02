@@ -79,5 +79,64 @@ internal static class RelaisEngineMeasureChecks
             "One engine process gives one measure with its first output and total durations: " + string.Join(", ", runs));
     }
 
+    // The trial setting of the bench: strict bounds, today's command line without it, and a scope limited to the observed question.
+    internal static async Task TuningAsync(string root)
+    {
+        static string N(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var threads = N(Math.Clamp(Environment.ProcessorCount / 2, 1, 6));
+        // The exact list of the engine before this setting existed.
+        string[] before = ["-m", "poids.gguf", "--offline", "--conversation", "--single-turn", "--simple-io", "--no-display-prompt", "--no-escape", "--no-warmup",
+            "-c", "4096", "-b", "256", "-ub", "128", "-n", "384", "--temp", "0", "-ngl", "0", "-t", threads, "-sys", "consigne", "-f", "/dev/stdin"];
+        Require(RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", null).SequenceEqual(before)
+            && RelaisLocalModel.EngineArguments("poids.gguf", 384, true, "consigne", "/dev/stdin", null)[20] == "auto",
+            "Without a trial setting the engine command line must not change.");
+        Require(RelaisEngineTuning.Current == new RelaisEngineTuning(int.Parse(threads, System.Globalization.CultureInfo.InvariantCulture), int.Parse(threads, System.Globalization.CultureInfo.InvariantCulture), 256, 128)
+            && RelaisEngineTuning.Create(null, null, null, null) == RelaisEngineTuning.Current, "Empty fields must give today's values.");
+        Require(RelaisEngineTuning.Create(8, null, null, null) == new RelaisEngineTuning(8, 8, 256, 128) && RelaisEngineTuning.Create(null, null, 64, null) == RelaisEngineTuning.Current with { Batch = 64, MicroBatch = 64 }
+            && RelaisEngineTuning.Create(1, 64, 4096, 4096) == new RelaisEngineTuning(1, 64, 4096, 4096) && RelaisEngineTuning.Create(4, 2, 512, 256).ToString() == "-t 4 -tb 2 -b 512 -ub 256",
+            "A trial setting keeps -tb on -t and -ub within -b when they are empty.");
+        foreach (var (t, tb, b, ub, flag) in new (int?, int?, int?, int?, string)[] { (0, null, null, null, "-t"), (65, null, null, null, "-t"), (null, 0, null, null, "-tb"),
+            (null, 65, null, null, "-tb"), (null, null, 31, null, "-b"), (null, null, 4097, null, "-b"), (null, null, null, 16, "-ub"), (null, null, 256, 512, "-ub") })
+        {
+            try { RelaisEngineTuning.Create(t, tb, b, ub); throw new InvalidOperationException("Out-of-bounds setting accepted: " + flag); }
+            catch (InvalidDataException error) when (error.Message.StartsWith("Réglage du moteur : " + flag + " ", StringComparison.Ordinal)) { }
+        }
+        var trial = RelaisEngineTuning.Create(4, 2, 512, 256);
+        var tuned = RelaisLocalModel.EngineArguments("poids.gguf", 384, false, "consigne", "/dev/stdin", trial);
+        Require(tuned.SequenceEqual(before.Take(12).Concat(["512", "-ub", "256"]).Concat(before.Skip(15).Take(7)).Concat(["4", "-tb", "2"]).Concat(before.Skip(23))),
+            "A trial setting changes the four numbers only: " + string.Join(" ", tuned));
+
+        Require(RelaisLocalModel.Tuning is null, "No trial setting outside the bench.");
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var concurrent = Task.Run(async () => { await gate.Task; return RelaisLocalModel.Tuning; });
+        using (RelaisLocalModel.Tune(trial))
+        {
+            Require(RelaisLocalModel.Tuning == trial && await Task.Run(() => RelaisLocalModel.Tuning) == trial, "The trial setting must follow the observed question.");
+            gate.SetResult();
+            Require(await concurrent is null, "A concurrent request must keep today's setting.");
+        }
+        Require(RelaisLocalModel.Tuning is null, "The trial setting must end with its scope.");
+
+        if (OperatingSystem.IsWindows()) return; // The end-to-end engine below is a POSIX shell script.
+        var pack = Path.Combine(root, "pack-tuning");
+        Directory.CreateDirectory(Path.Combine(pack, "bin")); Directory.CreateDirectory(Path.Combine(pack, "models"));
+        var engine = RelaisModelCatalog.ExecutablePath(pack);
+        var log = Path.Combine(pack, "arguments.txt");
+        await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > \"" + log + "\"\nprintf '{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}'\n");
+        File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
+        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        var local = new RelaisLocalModel(pack, model.Id);
+        async Task<string[]> Launched() { await local.GenerateAsync("{}", default); return await File.ReadAllLinesAsync(log); }
+        string Value(string[] arguments, string flag) => Array.IndexOf(arguments, flag) is var at and >= 0 ? arguments[at + 1] : "absent";
+        var plain = await Launched();
+        string[] trialRun;
+        using (RelaisLocalModel.Tune(trial)) trialRun = await Launched();
+        var after = await Launched();
+        Require(Value(plain, "-t") == threads && Value(plain, "-tb") == "absent" && Value(plain, "-b") == "256" && Value(plain, "-ub") == "128" && after.SequenceEqual(plain)
+            && Value(trialRun, "-t") == "4" && Value(trialRun, "-tb") == "2" && Value(trialRun, "-b") == "512" && Value(trialRun, "-ub") == "256" && trialRun.Length == plain.Length + 2,
+            "The engine must receive the trial setting during its scope only: " + string.Join(" ", trialRun));
+    }
+
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
 }
