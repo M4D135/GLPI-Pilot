@@ -433,14 +433,18 @@ internal static class RelaisLlamaChecks
         const string stop = "\"tool\"";
         var input = JsonSerializer.Serialize(new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() });
         var prompt = "Demande GLPI JSON : " + input.Replace("<", "\\u003C").Replace(">", "\\u003E");
-        // The prompt tokens as llama-completion lists them, one entry per token: where the system and user blocks end.
+        // The prompt tokens as llama-completion lists them, one line each after its time and level: where the system and user
+        // blocks end. Its log thread writes them while the prompt is read: a process that ends at once could lose some.
         var listing = new MemoryStream();
-        await CompletionAsync(["--verbose-prompt", "-n", "0"], listing);
-        var entries = System.Text.RegularExpressions.Regex.Matches(Encoding.UTF8.GetString(listing.ToArray()), @"^ *\d+ -> '(<\|im_end\|>'\r?$)?",
+        await CompletionAsync(["--verbose-prompt", "-n", "1"], listing);
+        var listed = Encoding.UTF8.GetString(listing.ToArray());
+        var entries = System.Text.RegularExpressions.Regex.Matches(listed, @"^(?:[0-9]{1,6}\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} I )? *[0-9]+ -> '(<\|im_end\|>'\r?$)?",
             System.Text.RegularExpressions.RegexOptions.Multiline);
+        var count = System.Text.RegularExpressions.Regex.Match(listed, @"number of tokens in prompt = ([0-9]+)\r?$", System.Text.RegularExpressions.RegexOptions.Multiline);
         int[] ends = [.. entries.Select((entry, index) => entry.Groups[1].Success ? index : -1).Where(index => index >= 0)];
         // The end of the user block must not end a chunk too, or the request would end there whatever the head.
-        Require(ends is [var system, var user] && (user + 1) % (system + 1) != 0, "Fins de bloc dans le prompt listé par llama-completion : " + string.Join(", ", ends));
+        Require(count.Success && count.Groups[1].Value == $"{entries.Count}" && ends is [var system, var user] && (user + 1) % (system + 1) != 0,
+            $"Prompt listé par llama-completion : {entries.Count} tokens sur {(count.Success ? count.Groups[1].Value : "?")}, fins de bloc aux rangs {string.Join(", ", ends)}");
         int chunk = ends[0] + 1;
         var cases = new (string Label, string[] Options, string? Suffix, string? Stop, int Batch, string? Stable)[]
         {
