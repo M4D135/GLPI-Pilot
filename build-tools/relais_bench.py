@@ -1,7 +1,7 @@
 """Read and compare the reports of the GLPI agent test bench (rapport-a-transmettre.json).
 
-The report is written by the application on the operator's workstation. It carries verdicts, durations
-and tool choices, and no text read from GLPI unless the operator asked for it. This script turns one
+The report is written by the application on the operator's workstation. It carries verdicts, durations,
+engine timings and tool choices, and no text read from GLPI unless the operator asked for it. This script turns one
 report into the facts needed to decide what to fix, and two reports into their differences.
 """
 import argparse
@@ -42,10 +42,51 @@ def step_time(questions):
     return totals.most_common()
 
 
+def decimal(value):
+    return f'{value:.1f}'.replace('.', ',')
+
+
+def engine(questions):
+    """Sums of the engine measures of every generation: llama.cpp timings, token counts, first output delays."""
+    runs = [g for question in questions for g in question.get('generations', [])]
+    total = dict(generations=len(runs), **{key: sum(g.get(key, 0) for g in runs) for key in
+                 ('chargementMs', 'lecturePromptMs', 'generationMs', 'tokensPrompt', 'tokensGeneres')})
+    first = sorted(g['premiereSortieMs'] for g in runs if g.get('premiereSortieMs', 0) > 0)
+    total['premiereSortieMedianeMs'] = statistics.median(first) if first else 0
+    total['lecture'] = total['tokensPrompt'] * 1000 / total['lecturePromptMs'] if total['lecturePromptMs'] else 0
+    total['generation'] = total['tokensGeneres'] * 1000 / total['generationMs'] if total['generationMs'] else 0
+    return total
+
+
+def expected_tickets(questions):
+    """(found, asked) for the questions that expect a ticket among the sources; None when no question does."""
+    flags = [q['ticketAttendu'] for q in questions if q.get('ticketAttendu') is not None]
+    return (sum(1 for flag in flags if flag), len(flags)) if flags else None
+
+
+def engine_lines(questions):
+    measured = engine(questions)
+    if not measured['generations']:
+        return []
+    parts = [('chargement', measured['chargementMs']), ('lecture du prompt', measured['lecturePromptMs']), ('génération', measured['generationMs'])]
+    spent = sum(ms for _, ms in parts)
+    lines = [f"Moteur : {measured['generations']} générations, {measured['tokensPrompt']} tokens lus, {measured['tokensGeneres']} tokens générés"]
+    if spent:
+        lines.append('Temps du moteur : ' + ', '.join(f'{name} {ms / spent:.0%} ({seconds(ms / 1000)})' for name, ms in parts))
+    if measured['lecture'] or measured['generation']:
+        lines.append(f"Débit : lecture du prompt {decimal(measured['lecture'])} tokens/s, génération {decimal(measured['generation'])} tokens/s"
+                     + (f" · première sortie médiane {seconds(measured['premiereSortieMedianeMs'] / 1000)}" if measured['premiereSortieMedianeMs'] else ''))
+    else:
+        lines.append('Débit : aucune ligne de mesure de llama.cpp dans ce rapport.')
+    return lines
+
+
 def summary(report):
     questions = report['questions']
     lines = [f"Banc {report.get('jeu', '')} · application {report.get('application', '?')} {str(report.get('commit', ''))[:7]}".rstrip(),
              f"Modèle {report.get('modele', '?')} · raisonnement {report.get('raisonnement', '?')} · {report.get('poste', '')}".rstrip(' ·')]
+    if report.get('reglageMoteur'):
+        lines.append(f"Réglage du moteur : {report['reglageMoteur']}")
     if not report.get('complet', True):
         lines.append('Passage interrompu : le rapport ne couvre pas toutes les questions.')
     counts = collections.Counter(question['verdict'] for question in questions)
@@ -61,6 +102,9 @@ def summary(report):
     if tried:
         verified = sum(1 for q in tried if q['reponse'].get('syntheseVerifiee'))
         lines.append(f'Synthèses du modèle : {verified} vérifiées sur {len(tried)} tentées')
+    lines.extend(engine_lines(questions))
+    if expected := expected_tickets(questions):
+        lines.append(f'Ticket attendu parmi les sources : {expected[0]} sur {expected[1]} ({expected[0] / expected[1]:.0%})')
     origins = collections.Counter(d['origine'] for q in questions for d in q.get('decisions', []))
     if origins:
         lines.append('Décisions : ' + ', '.join(f'{count} {origin}' for origin, count in origins.most_common()))
@@ -85,7 +129,8 @@ def compare(before, after):
     new = {question['id']: question for question in after['questions']}
     lines, regressions = [], []
     for name, report in (('Avant', before), ('Après', after)):
-        lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}")
+        lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}"
+                     + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else ''))
     shared = [key for key in old if key in new]
     for key in shared:
         was, now = old[key]['verdict'], new[key]['verdict']
@@ -114,6 +159,18 @@ def compare(before, after):
                      f'{seconds(statistics.median(a for a, _ in timed))} → {seconds(statistics.median(b for _, b in timed))}')
     passed = lambda report: sum(1 for q in report['questions'] if q['verdict'] == 'reussie' and q['id'] in shared)
     lines.append(f'Réussies sur les {len(shared)} questions communes : {passed(before)} → {passed(after)}')
+    common = lambda report: [q for q in report['questions'] if q['id'] in shared]
+    was, now = expected_tickets(common(before)), expected_tickets(common(after))
+    if was and now:
+        lines.append(f'Ticket attendu parmi les sources : {was[0]} sur {was[1]} → {now[0]} sur {now[1]}')
+    was, now = engine(common(before)), engine(common(after))
+    measured = lambda total: total['chargementMs'] + total['lecturePromptMs'] + total['generationMs'] > 0
+    if measured(was) and measured(now):
+        for label, key in (('lecture du prompt', 'lecture'), ('génération', 'generation')):
+            lines.append(f'Débit du moteur, {label} : {decimal(was[key])} → {decimal(now[key])} tokens/s')
+        lines.append(f"Temps du moteur : chargement {seconds(was['chargementMs'] / 1000)} → {seconds(now['chargementMs'] / 1000)}, "
+                     f"lecture du prompt {seconds(was['lecturePromptMs'] / 1000)} → {seconds(now['lecturePromptMs'] / 1000)}, "
+                     f"génération {seconds(was['generationMs'] / 1000)} → {seconds(now['generationMs'] / 1000)}")
     for label, keys in (('Questions retirées', [k for k in old if k not in new]), ('Questions ajoutées', [k for k in new if k not in old])):
         if keys:
             lines.append(f'{label} : ' + ', '.join(keys))

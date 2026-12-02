@@ -60,6 +60,43 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Questions ajoutées : nouvelle', text)
         self.assertIn('Après : application 5.1.0 aaaaaaa · Autre modèle · fast', text)
 
+    def test_engine_measures_setting_and_expected_tickets(self):
+        def run(load, prompt, generation, tokens=(300, 40), first=1200.0):
+            return dict(chargementMs=load, tokensPrompt=tokens[0], lecturePromptMs=prompt, tokensGeneres=tokens[1], generationMs=generation,
+                        premiereSortieMs=first, totalMs=load + prompt + generation)
+        before = report([
+            question('hist-0001', 'reussie', 6.0, categorie='historique', ticketAttendu=True, generations=[run(1000, 1500, 2000), run(500, 1500, 2000)]),
+            question('hist-0002', 'echouee', 4.0, categorie='historique', ticketAttendu=False, generations=[run(1000, 1000, 1000, first=0)]),
+            question('ignoree', 'ignoree', 0, ticketAttendu=None, generations=[])],
+            reglageMoteur='actuel : -t 4 -tb 4 -b 256 -ub 128')
+        text = '\n'.join(bench.summary(before))
+        self.assertIn('Réglage du moteur : actuel : -t 4 -tb 4 -b 256 -ub 128', text)
+        self.assertIn('Moteur : 3 générations, 900 tokens lus, 120 tokens générés', text)
+        self.assertIn('Temps du moteur : chargement 22% (2,5 s), lecture du prompt 35% (4,0 s), génération 43% (5,0 s)', text)
+        self.assertIn('Débit : lecture du prompt 225,0 tokens/s, génération 24,0 tokens/s · première sortie médiane 1,2 s', text)
+        self.assertIn('Ticket attendu parmi les sources : 1 sur 2 (50%)', text)
+        after = report([
+            question('hist-0001', 'reussie', 5.0, categorie='historique', ticketAttendu=True, generations=[run(400, 1000, 1000), run(100, 1000, 1000)]),
+            question('hist-0002', 'reussie', 3.0, categorie='historique', ticketAttendu=True, generations=[run(100, 500, 1000)])],
+            reglageMoteur='essai : -t 8 -tb 8 -b 512 -ub 256')
+        lines, regressions = bench.compare(before, after)
+        text = '\n'.join(lines)
+        self.assertEqual(regressions, [])
+        self.assertIn('Après : application 5.1.0 aaaaaaa · Modèle fictif · fast · réglage essai : -t 8 -tb 8 -b 512 -ub 256', text)
+        self.assertIn('Ticket attendu parmi les sources : 1 sur 2 → 2 sur 2', text)
+        self.assertIn('Débit du moteur, lecture du prompt : 225,0 → 360,0 tokens/s', text)
+        self.assertIn('Débit du moteur, génération : 24,0 → 40,0 tokens/s', text)
+        self.assertIn('Temps du moteur : chargement 2,5 s → 0,6 s, lecture du prompt 4,0 s → 2,5 s, génération 5,0 s → 3,0 s', text)
+
+    def test_reports_without_measure_lines_still_read(self):
+        silent = report([question('a', 'reussie', 1.0, generations=[dict(chargementMs=0, tokensPrompt=0, lecturePromptMs=0, tokensGeneres=0, generationMs=0,
+                                                                         premiereSortieMs=900, totalMs=1000)])])
+        text = '\n'.join(bench.summary(silent))
+        self.assertIn('Débit : aucune ligne de mesure de llama.cpp dans ce rapport.', text)
+        self.assertNotIn('Temps du moteur', text)
+        self.assertNotIn('Débit du moteur', '\n'.join(bench.compare(silent, silent)[0]))
+        self.assertNotIn('Moteur', '\n'.join(bench.summary(self.before)))
+
     def test_command_line_and_refusals(self):
         with tempfile.TemporaryDirectory() as folder:
             first, second, wrong = (pathlib.Path(folder) / name for name in ('avant.json', 'apres.json', 'autre.json'))

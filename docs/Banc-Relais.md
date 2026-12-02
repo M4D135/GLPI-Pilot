@@ -9,13 +9,42 @@ Le banc lit seulement. Une question qui demande une modification, par exemple «
 1. Ouvrir **Agent GLPI** avec le profil Technicien ou Administrateur, puis **Passer en direct sur GLPI**.
 2. Choisir le modèle dans **Modèle local** et le niveau dans **Raisonnement**. Le passage utilise ces deux réglages.
 3. Ouvrir **Banc d’essai de l’agent**.
-4. Choisir **Questions de démarrage** pour un premier passage, ou **Charger des questions…** pour votre propre fichier.
-5. Cliquer sur **Lancer le banc**. Chaque question affiche son verdict et sa durée dès qu’elle est rejouée. **Interrompre le banc** arrête après la question en cours et écrit le rapport des questions déjà rejouées.
-6. À la fin, **Copier le rapport à transmettre** place le rapport dans le presse-papiers. **Enregistrer le rapport…** l’écrit dans le fichier de votre choix.
+4. Choisir **Questions de démarrage** pour un premier passage, **Générer depuis l’historique** pour des questions tirées de vos tickets résolus, ou **Charger des questions…** pour votre propre fichier.
+5. Pour essayer un autre réglage du moteur, l’indiquer dans **Réglages du moteur pour ce passage**. Laisser ce bloc vide garde le réglage actuel.
+6. Cliquer sur **Lancer le banc**. Chaque question affiche son verdict et sa durée dès qu’elle est rejouée. **Interrompre le banc** arrête après la question en cours et écrit le rapport des questions déjà rejouées.
+7. À la fin, **Copier le rapport à transmettre** place le rapport dans le presse-papiers. **Enregistrer le rapport…** l’écrit dans le fichier de votre choix.
 
 Les dix questions de démarrage sont génériques : comptages par statut, recherche par titre, page suivante, liste des modules, recherche de solution, sujet absent. Elles ne supposent rien sur le contenu de vos tickets.
 
 Un passage occupe la file des opérations question par question. Les autres écrans restent utilisables entre deux questions.
+
+## Questions tirées de l’historique
+
+**Générer depuis l’historique** construit jusqu’à 200 questions à partir de la bibliothèque locale de l’installation en cours. Seuls les tickets résolus ou clos dont la solution est confirmée sont retenus : fiche lue en entier, contenu confirmé, aucun conflit, au moins un fragment de solution. Ce sont les tickets que l’agent peut citer.
+
+- Chaque question s’écrit « Cherche une solution pour » suivi du titre du ticket, débarrassé des numéros de ticket, des caractères de contrôle et des espaces en trop, et coupé à 160 caractères.
+- Chaque question attend son ticket parmi les sources (`ticketsCites`). Son identifiant va de `hist-0001` à `hist-0200`, sa catégorie est `historique`.
+- L’échantillon est réparti : une question par catégorie GLPI et par tour, jusqu’à la limite, puis des tickets pris à intervalles réguliers dans la chronologie de chaque catégorie. Une petite catégorie n’est pas noyée par une grande. La même bibliothèque donne toujours les mêmes questions, dans l’ordre des dates.
+- Le jeu devient le jeu courant du banc. Il n’est écrit dans aucun fichier.
+
+Toutes ces questions sont marquées confidentielles : leur titre, le ticket attendu et les valeurs de filtre choisies par l’agent restent hors du rapport à transmettre, même avec la case des textes. Le rapport dit seulement, pour chaque question, si le ticket attendu figurait parmi les sources (`ticketAttendu`), et les totaux en donnent le taux (`tauxTicketAttendu`). Une question en erreur compte comme ticket absent ; une question ignorée ne compte pas. Le journal privé garde les questions complètes.
+
+La génération lit seulement la bibliothèque locale. Le passage lui-même interroge GLPI comme les autres.
+
+## Essayer un réglage du moteur
+
+Le bloc **Réglages du moteur pour ce passage** reçoit quatre nombres de llama.cpp :
+
+| Champ | Option | Bornes | Valeur actuelle |
+| --- | --- | --- | --- |
+| Fils de calcul de la génération | `-t` | 1 à 64 | la moitié des processeurs logiques du poste, entre 1 et 6 |
+| Fils de calcul de la lecture du prompt | `-tb` | 1 à 64 | la valeur de `-t` |
+| Lot logique | `-b` | 32 à 4 096 | 256 |
+| Lot physique | `-ub` | 32 à 4 096, au plus `-b` | 128 |
+
+Un champ vide garde la valeur actuelle. Un `-tb` vide suit le `-t` choisi, comme dans llama.cpp. Une valeur hors bornes est refusée avant le lancement.
+
+Le réglage ne vaut que pour les questions de ce passage. Les autres demandes de l’agent, pendant et après le passage, gardent la ligne de commande actuelle. L’en-tête du rapport l’écrit dans `reglageMoteur` : `essai : -t 8 -tb 8 -b 512 -ub 256`, ou `actuel : …` avec les valeurs en vigueur.
 
 ## Ce qui est écrit, et où
 
@@ -25,7 +54,7 @@ Chaque passage crée un dossier dans les données locales du poste :
 
 | Fichier | Contenu | Usage |
 | --- | --- | --- |
-| `rapport-a-transmettre.json` | Verdicts, critères, durées par étape, outils et filtres choisis, compteurs de sources, nature de la réponse, cause des erreurs. | À transmettre pour analyse. |
+| `rapport-a-transmettre.json` | Verdicts, critères, durées par étape, temps du moteur, outils et filtres choisis, compteurs de sources, nature de la réponse, cause des erreurs, réglage du moteur. | À transmettre pour analyse. |
 | `rapport-a-transmettre.md` | Le même rapport en tableau lisible. | Lecture rapide. |
 | `journal-complet-PRIVE.jsonl` | Une ligne par question avec la réponse complète, les sources, leurs textes et leurs liens. | Reste sur le poste. |
 | `LISEZ-MOI.txt` | Rappel du rôle de chaque fichier. | |
@@ -109,13 +138,39 @@ Pour chaque question, le rapport donne :
 - `decisions` : chaque décision de l’agent, son origine (`direct` sans modèle, `assistance` pour une demande de dépannage, `modele` pour une planification par le modèle) et l’outil choisi avec ses filtres ;
 - `etapes` : la durée de chaque étape en millisecondes. `plan` est le temps de planification du modèle, `answer` celui de la vérification des sources et de la synthèse ;
 - `reponse` : la nature de la réponse (`modele`, `liste`, `brouillon`, `navigation`, `clarification`, `aucune`), le nombre de sources et de solutions vérifiées, et si une synthèse a été tentée puis vérifiée ;
-- `routeur` : l’intention reconnue, sa confiance et le moteur qui a répondu.
+- `routeur` : l’intention reconnue, sa confiance et le moteur qui a répondu ;
+- `generations` : une entrée par lancement du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
+- `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false`.
 
-Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, et le détail par catégorie.
+Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le taux de tickets attendus trouvés, le temps du moteur (`moteur`) et le détail par catégorie.
+
+## Temps du moteur
+
+Pendant une question du banc, et seulement là, l’application lit les trois lignes de mesure que llama.cpp écrit à la fin de chaque génération :
+
+```
+common_perf_print:        load time =    1532.10 ms
+common_perf_print: prompt eval time =     845.20 ms /   171 tokens (    4.94 ms per token,   202.32 tokens per second)
+common_perf_print:        eval time =    1203.55 ms /    41 runs   (   29.35 ms per token,    34.07 tokens per second)
+```
+
+Une liste blanche stricte reconnaît ces lignes et n’en garde que les nombres. Toute autre ligne de la sortie d’erreur du moteur est jetée sans être conservée, car elle peut contenir des morceaux de la demande. Hors du banc, cette sortie est jetée en bloc, comme avant.
+
+Chaque entrée de `generations` donne :
+
+| Champ | Sens |
+| --- | --- |
+| `chargementMs` | chargement du modèle par llama.cpp |
+| `tokensPrompt`, `lecturePromptMs` | tokens du prompt et temps de leur lecture |
+| `tokensGeneres`, `generationMs` | tokens générés et temps de génération |
+| `premiereSortieMs` | délai entre le lancement du moteur et son premier caractère de sortie, mesuré par l’application |
+| `totalMs` | durée totale du lancement, mesurée par l’application |
+
+Les totaux `moteur` additionnent ces valeurs, donnent la part du chargement, de la lecture du prompt et de la génération (`partChargement`, `partLecturePrompt`, `partGeneration`), les tokens par seconde de la lecture et de la génération, et la première sortie médiane. Si llama.cpp n’a écrit aucune ligne de mesure, les valeurs restent à zéro.
 
 ## Comparer deux passages
 
-Rejouer le même fichier après avoir changé un seul paramètre : le modèle, le raisonnement ou la version. Les identifiants de questions relient les deux rapports. Le script du dépôt affiche les écarts :
+Rejouer le même fichier après avoir changé un seul paramètre : le modèle, le raisonnement, le réglage du moteur ou la version. Les identifiants de questions relient les deux rapports. Un jeu tiré de l’historique se rejoue tel quel tant que la bibliothèque n’a pas changé : le générer à nouveau redonne les mêmes questions. Le script du dépôt affiche les écarts, dont le réglage du moteur, le temps et le débit du moteur, et le taux de tickets attendus trouvés :
 
 ```
 python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json
@@ -128,4 +183,6 @@ python build-tools/relais_bench.py resume rapport.json
 - Le banc couvre les profils Technicien et Administrateur. Le parcours du profil Utilisateur, qui passe par la session du portail d’assistance, n’est pas rejoué.
 - Un verdict porte sur les critères écrits. Une réponse peut réussir ses critères et rester maladroite : le journal privé permet de la relire.
 - Les durées dépendent de la charge du poste et du temps de réponse de GLPI. Comparer des passages faits dans les mêmes conditions.
+- Les lignes de mesure suivent le format de la version de llama.cpp embarquée (b12921). Une autre version qui l’aurait changé laisse les temps du moteur à zéro, sans erreur.
+- Un ticket attendu absent des sources ne prouve pas une mauvaise réponse : un autre ticket peut porter la même solution. Le journal privé permet de vérifier.
 - Les questions s’exécutent sur le GLPI réel. Un fichier de 200 questions envoie plusieurs centaines de lectures au serveur.
