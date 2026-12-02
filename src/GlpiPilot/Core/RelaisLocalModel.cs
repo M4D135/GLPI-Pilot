@@ -239,10 +239,14 @@ internal sealed class RelaisLocalModel
 
         static void Done()
         {
-            if (resident is { Alive: false }) StopResident(); // killed: the next generation starts another engine
-            lastUse = Environment.TickCount64;
-            if (resident is not null) Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
-            Inference.Release();
+            // Released whatever happens here: Process.Kill(true) may throw an AggregateException that no catch expects.
+            try
+            {
+                if (resident is { Alive: false }) StopResident(); // killed: the next generation starts another engine
+                lastUse = Environment.TickCount64;
+                if (resident is not null) Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
+            }
+            finally { Inference.Release(); }
         }
     }
 
@@ -293,10 +297,17 @@ internal sealed class RelaisLocalModel
     private static int packWrites;
 
     /// <summary>Stops the resident engine once no generation runs: llama.dll, the weights and their memory are released.</summary>
-    internal static async Task UnloadAsync(CancellationToken ct = default)
+    internal static Task UnloadAsync(CancellationToken ct = default) => UnloadAsync(false, ct);
+
+    private static async Task UnloadAsync(bool packChanges, CancellationToken ct)
     {
         await Inference.WaitAsync(ct).ConfigureAwait(false);
-        try { Unloads++; StopResident(); }
+        try
+        {
+            Unloads++; StopResident();
+            // New files may replace weights the engine refused: it is asked again.
+            if (packChanges) ResidentRefused.Clear();
+        }
         finally { Inference.Release(); }
     }
 
@@ -306,7 +317,7 @@ internal sealed class RelaisLocalModel
     {
         Interlocked.Increment(ref packWrites);
         var scope = new Scope(() => Interlocked.Decrement(ref packWrites));
-        try { await UnloadAsync(ct).ConfigureAwait(false); return scope; }
+        try { await UnloadAsync(true, ct).ConfigureAwait(false); return scope; }
         catch { scope.Dispose(); throw; }
     }
 

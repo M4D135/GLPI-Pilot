@@ -41,6 +41,15 @@ internal static class RelaisLlamaChecks
         public void Clear() => last = null;
     }
 
+    /// <summary>Served for "deaf": says it is ready, then never reads its pipe.</summary>
+    internal static IRelaisLlamaEngine Deaf()
+    {
+        using var output = Console.OpenStandardOutput();
+        output.Write(BitConverter.GetBytes(RelaisLlamaWorker.Ready.Length)); output.Write(RelaisLlamaWorker.Ready); output.Flush();
+        Thread.Sleep(Timeout.Infinite);
+        throw new UnreachableException();
+    }
+
     private static RelaisLlamaRequest Request(string weights, string prompt) => new(weights, "consigne", prompt, null, null, null, 64, 2, 2, 256, 128);
     // The application writes its requests this way: camel case, characters left as they are, instructions first.
     internal static readonly JsonSerializerOptions AppJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -93,6 +102,11 @@ internal static class RelaisLlamaChecks
         // differs from its first token reuses nothing.
         Require(RelaisLlamaNative.Reusable([1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 9], 1, 1) == 4 && RelaisLlamaNative.Reusable([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], 1, 1) == 4
             && RelaisLlamaNative.Reusable([7, 2, 3], [1, 2, 3], 1, 1) == 0, "The reusable head must stop at the first token that differs.");
+        // llama-completion ends after a prompt chunk whose last token ends generation: the first such chunk stays out of the snapshot,
+        // so the request ends there as well. A token that ends generation elsewhere changes nothing.
+        Require(RelaisLlamaNative.Reusable(prompt, stable, 256, 128, token => token == 512) == 256 && RelaisLlamaNative.Reusable(prompt, stable, 256, 128, token => token is 256 or 512) == 0
+            && RelaisLlamaNative.Reusable(prompt, stable, 256, 128, token => token is 511 or 640) == 640,
+            "A chunk of the head that ends with an end-of-generation token must be read again.");
         // The snapshot bounds: in count, then in bytes, the least recently used going first; a state beyond the bound is not kept.
         var cache = new RelaisHeadCache(2, 10);
         cache.Add([1], new byte[4]); cache.Add([2], new byte[4]);
@@ -148,6 +162,19 @@ internal static class RelaisLlamaChecks
         Require(text == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"resident 13\"}\r\n\r\n",
             "The second request must see nothing of the first one: " + text);
         if (OperatingSystem.IsWindows()) PrivatePipes(worker);
+
+        // A request longer than the pipe holds, to an engine that never reads it: until the request is written, only killing the
+        // engine ends the write. The cancellation still returns at once.
+        using var deaf = await RelaisLlamaWorker.StartAsync([FakeSwitch, "deaf"], AppContext.BaseDirectory, default);
+        using var cancel = new CancellationTokenSource(300);
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            await deaf.GenerateAsync(Request("a.gguf", new string('x', 3 << 20)), cancel.Token).WaitAsync(TimeSpan.FromSeconds(10));
+            throw new InvalidOperationException("A request the engine never read was answered.");
+        }
+        catch (OperationCanceledException) { }
+        Require(watch.ElapsedMilliseconds < 2000 && !deaf.Alive, $"A request the engine does not read must end with its cancellation: {watch.ElapsedMilliseconds} ms.");
     }
 
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -328,6 +355,9 @@ internal static class RelaisLlamaChecks
             starts = 0;
             Require(await Short() && await Short() && starts == 1,
                 "Refused weights must go to the short process without asking the resident engine again.");
+            // A write into the pack may replace the refused weights: the engine is asked again afterwards.
+            using (await RelaisLocalModel.WritingPackAsync(default)) { }
+            Require(await Short() && starts == 2, "After a write into the pack the resident engine must be asked again about refused weights.");
             // Never two models: the resident engine stops before each short process.
             Use("declines");
             starts = 0;
@@ -393,7 +423,9 @@ internal static class RelaisLlamaChecks
 
     // On the weights of the check, llama-completion and the resident engine must print the same bytes for the same request:
     // with the template of the weights, as the default model without --jinja, then with the template of the application and
-    // a reverse prompt that the plan grammar writes first, so that both stop a few tokens in.
+    // a reverse prompt that the plan grammar writes first, so that both stop a few tokens in. Last, with prompt chunks as long as
+    // the system block: llama-completion ends after a chunk whose last token ends generation, here the <|im_end|> of that block,
+    // inside the declared head. The resident engine must end there too rather than resume after it.
     internal static async Task SameBytesAsync(string pack, string id, Stream diagnostics)
     {
         var weights = RelaisModelCatalog.WeightsPath(pack, RelaisModelCatalog.Get(id)) ?? throw new InvalidOperationException("Poids du test absents.");
@@ -401,10 +433,20 @@ internal static class RelaisLlamaChecks
         const string stop = "\"tool\"";
         var input = JsonSerializer.Serialize(new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() });
         var prompt = "Demande GLPI JSON : " + input.Replace("<", "\\u003C").Replace(">", "\\u003E");
-        var cases = new (string Label, string[] Options, string? Suffix, string? Stop)[]
+        // The prompt tokens as llama-completion lists them, one entry per token: where the system and user blocks end.
+        var listing = new MemoryStream();
+        await CompletionAsync(["--verbose-prompt", "-n", "0"], listing);
+        var entries = System.Text.RegularExpressions.Regex.Matches(Encoding.UTF8.GetString(listing.ToArray()), @"^ *\d+ -> '(<\|im_end\|>'\r?$)?",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        int[] ends = [.. entries.Select((entry, index) => entry.Groups[1].Success ? index : -1).Where(index => index >= 0)];
+        // The end of the user block must not end a chunk too, or the request would end there whatever the head.
+        Require(ends is [var system, var user] && (user + 1) % (system + 1) != 0, "Fins de bloc dans le prompt listé par llama-completion : " + string.Join(", ", ends));
+        int chunk = ends[0] + 1;
+        var cases = new (string Label, string[] Options, string? Suffix, string? Stop, int Batch, string? Stable)[]
         {
-            ("gabarit des poids sans --jinja", [], null, null),
-            ("gabarit de l’application et invite inverse " + stop, ["--jinja", "--chat-template", RelaisLocalModel.DirectPrompt, "--reverse-prompt", stop], RelaisLocalModel.DirectSuffix, stop)
+            ("gabarit des poids sans --jinja", [], null, null, 0, null),
+            ("gabarit de l’application et invite inverse " + stop, ["--jinja", "--chat-template", RelaisLocalModel.DirectPrompt, "--reverse-prompt", stop], RelaisLocalModel.DirectSuffix, stop, 0, null),
+            ($"lots de {chunk} tokens, fin du bloc système en bout de lot dans la tête déclarée", ["-b", $"{chunk}", "-ub", $"{chunk}"], null, null, chunk, "Demande GLPI JSON : ")
         };
         // Every short process first: the resident engine then loads the only copy of the model.
         var printed = new List<(byte[] Bytes, double Ms)>();
@@ -414,16 +456,19 @@ internal static class RelaisLlamaChecks
         for (int i = 0; i < cases.Length; i++)
         {
             var watch = Stopwatch.StartNew();
+            int batch = cases[i].Batch > 0 ? cases[i].Batch : tuning.Batch, microBatch = cases[i].Batch > 0 ? cases[i].Batch : tuning.MicroBatch;
             var reply = await worker.GenerateAsync(new RelaisLlamaRequest(weights, instructions, prompt, cases[i].Suffix, RelaisGrammars.For(RelaisAgentProtocol.PlanSchema),
-                cases[i].Stop, 128, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch), default);
+                cases[i].Stop, 128, tuning.Threads, tuning.BatchThreads, batch, microBatch, cases[i].Stable), default);
             Require(reply.Status == "ok", $"Le moteur résident refuse la demande ({cases[i].Label}) : {reply.Status}");
             if (!reply.Output.SequenceEqual(printed[i].Bytes))
                 throw new InvalidDataException($"{cases[i].Label} : sorties différentes, processus court « {Encoding.UTF8.GetString(printed[i].Bytes)} », moteur résident « {Encoding.UTF8.GetString(reply.Output)} »");
             Console.WriteLine(FormattableString.Invariant($"{id} · {cases[i].Label} · sortie identique octet pour octet ({printed[i].Bytes.Length} octets) · processus court {printed[i].Ms:F0} ms · moteur résident {watch.Elapsed.TotalMilliseconds:F0} ms{(reply.Loaded ? " avec chargement" : " sans rechargement")}"));
         }
         Require(printed[1].Bytes.Length < 24, "L’invite inverse n’a pas arrêté la génération : " + Encoding.UTF8.GetString(printed[1].Bytes));
+        Require(Encoding.UTF8.GetString(printed[2].Bytes).StartsWith(" [end of text]", StringComparison.Ordinal),
+            "llama-completion n’a pas fini au bout du bloc système : " + Encoding.UTF8.GetString(printed[2].Bytes));
 
-        async Task<(byte[], double)> CompletionAsync(string[] options)
+        async Task<(byte[], double)> CompletionAsync(string[] options, Stream? errors = null)
         {
             var file = Path.Combine(Path.GetTempPath(), "relais-octets-" + Guid.NewGuid().ToString("N") + ".txt");
             await File.WriteAllBytesAsync(file, Encoding.UTF8.GetBytes(prompt));
@@ -442,7 +487,7 @@ internal static class RelaisLlamaChecks
                 using var process = Process.Start(start) ?? throw new InvalidOperationException("llama-completion n’a pas démarré.");
                 process.StandardInput.Close();
                 using var output = new MemoryStream();
-                await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(output), process.StandardError.BaseStream.CopyToAsync(Stream.Null), process.WaitForExitAsync());
+                await Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(output), process.StandardError.BaseStream.CopyToAsync(errors ?? Stream.Null), process.WaitForExitAsync());
                 if (process.ExitCode != 0) throw new InvalidOperationException($"llama-completion a échoué (code 0x{unchecked((uint)process.ExitCode):X8}).");
                 return (output.ToArray(), watch.Elapsed.TotalMilliseconds);
             }

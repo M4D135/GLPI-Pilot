@@ -37,7 +37,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     internal const string Switch = "--relais-llama-worker";
     private const string ParentLifetime = "GLPIPILOT_LLAMA_OWNER";
     internal const int MaximumFrame = 4 * 1024 * 1024;
-    private static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
+    internal static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
     // Written by the parent while it waits for a reply. Never JSON, so never taken for a request.
     private static readonly byte[] CancelFrame = "annuler"u8.ToArray();
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
@@ -130,11 +130,12 @@ internal sealed class RelaisLlamaWorker : IDisposable
         try
         {
             if (payload.Length > MaximumFrame) throw new InvalidDataException("Demande trop longue pour le moteur résident.");
-            // Frames are written whole: a cancellation is a frame of its own, after the request.
-            await WriteAsync(payload).ConfigureAwait(false);
+            // Frames are written whole: a cancellation is a frame of its own, after the request. Until the request is written, an
+            // engine that does not drain its pipe can only be killed: that alone ends the write.
+            using (ct.Register(Kill)) await WriteAsync(payload).ConfigureAwait(false);
             answer = ReadAsync(CancellationToken.None);
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException) { throw Failure(e); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { ct.ThrowIfCancellationRequested(); throw Failure(e); }
         finally { Array.Clear(payload); }
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (ct.Register(() => cancelled.TrySetResult()))

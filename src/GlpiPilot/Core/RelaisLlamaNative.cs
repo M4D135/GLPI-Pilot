@@ -253,7 +253,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private (int Start, int Reused, RelaisHeadCache.Snapshot? Snapshot, double Ms) Resume(RelaisLlamaRequest request, byte[] prompt, int[] tokens)
     {
         if (StableTokens(request, prompt) is not { } stable) return (0, 0, null, 0);
-        int start = Reusable(tokens, stable, request.Batch, request.MicroBatch);
+        int start = Reusable(tokens, stable, request.Batch, request.MicroBatch, token => _isEog(_vocab, token));
         if (start == 0) return (0, 0, null, 0);
         var memory = _memoryOf(_context);
         var key = tokens[..start];
@@ -278,12 +278,17 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     /// <summary>How many tokens a snapshot may hold: the common head of the prompt and of the constant text tokenized alone, so a
     /// merge across their boundary stays out, cut down to a micro-batch boundary of llama-completion, which reads a prompt from its
-    /// first token in -b chunks of -ub micro-batches. The resumed prompt then meets the same micro-batches. One token is left to read.</summary>
-    internal static int Reusable(ReadOnlySpan<int> prompt, ReadOnlySpan<int> stable, int batch, int microBatch)
+    /// first token in -b chunks of -ub micro-batches. The resumed prompt then meets the same micro-batches. One token is left to read.
+    /// llama-completion ends after a chunk whose last token ends generation, without reading it: that chunk is left to read, so the
+    /// request ends there too.</summary>
+    internal static int Reusable(ReadOnlySpan<int> prompt, ReadOnlySpan<int> stable, int batch, int microBatch, Func<int, bool>? endsGeneration = null)
     {
         int common = prompt[..Math.Max(prompt.Length - 1, 0)].CommonPrefixLength(stable);
         int chunk = common / batch * batch;
-        return chunk + (common - chunk) / microBatch * microBatch;
+        int start = chunk + (common - chunk) / microBatch * microBatch;
+        for (int end = batch; endsGeneration is not null && end <= start; end += batch)
+            if (endsGeneration(prompt[end - 1])) return end - batch;
+        return start;
     }
 
     // The rendered prompt up to the end of the declared head, tokenized alone. Null when the declaration is not the exact head of

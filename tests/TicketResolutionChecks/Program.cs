@@ -3,7 +3,11 @@ using Microsoft.Data.Sqlite;
 
 // This host also serves the resident engine, the real one and the fake one of the checks.
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
-if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode]) { Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => new RelaisLlamaChecks.FakeEngine(fakeMode)); return; }
+if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
+{
+    Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
+    return;
+}
 if (args is ["--relais-llama-abi", var abiPack]) { RelaisLlamaChecks.Abi(abiPack); return; }
 var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-ResolutionChecks-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -125,7 +129,7 @@ try
     await Check("Moteur Relais · le banc lit seulement les nombres des lignes de mesure de llama.cpp, et seulement pendant sa question", () => RelaisEngineMeasureChecks.RunAsync(root));
     await Check("Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui", () => RelaisEngineMeasureChecks.TuningAsync(root));
     await Check("Moteur résident · grammaires synchronisées avec les schémas, suffixes des gabarits et structures llama.cpp", () => { RelaisLlamaChecks.Static(); return Task.CompletedTask; });
-    await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte", RelaisLlamaChecks.ProtocolAsync);
+    await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation", RelaisLlamaChecks.ProtocolAsync);
     await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
     {
