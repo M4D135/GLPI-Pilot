@@ -77,6 +77,20 @@ public sealed partial class PilotApplication
             _relaisBenchSet = "Questions de démarrage";
             return Task.FromResult<object?>(RelaisBenchSetView());
         });
+        Register("relais.bench.generate", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            string installation;
+            try { installation = ObjectIdentity.Installation(Settings.PortalUrl); }
+            catch (InvalidDataException) { throw new InvalidOperationException("Choisissez une installation GLPI reconnue avant de générer des questions."); }
+            // Read-only: titles and numbers of the tickets the agent could cite on this installation.
+            var questions = RelaisBench.HistoryQuestions(await TicketLibrary.RelaisBenchHistoryAsync(installation, ct));
+            if (questions.Count == 0)
+                throw new InvalidOperationException("La bibliothèque locale de cette installation ne contient aucun ticket résolu ou clos avec une solution confirmée. Collectez d’abord les fiches détaillées.");
+            _relaisBenchQuestions = questions;
+            _relaisBenchSet = "Historique de la bibliothèque";
+            return RelaisBenchSetView();
+        });
         Register("relais.bench.template", async (_, ct) =>
         {
             RequireRelaisPreferences();

@@ -175,6 +175,55 @@ internal static class RelaisActionChecks
                 && rows[3].GetProperty("question").ValueKind == JsonValueKind.Null && !rows[3].GetProperty("reponse").TryGetProperty("texte", out _)
                 && rows[4].GetProperty("reponse").GetProperty("texte").GetString() == "Réponse privée citant Camille Martin." && !shared.Contains("Quels tickets concernent", StringComparison.Ordinal),
                 "Change requests must be skipped and a confidential question must keep its texts out of the report.");
+        }),
+        ("Relais actions: the test bench draws confidential questions from the solved tickets of the library and reports only whether the expected ticket was cited", async () =>
+        {
+            await using var f = new SessionFixture();
+            try { await f.Call("relais.bench.generate"); throw new InvalidDataException("An empty library produced questions."); }
+            catch (InvalidOperationException error) when (error.Message.Contains("aucun ticket résolu ou clos", StringComparison.Ordinal)) { }
+            var titles = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["73101"] = "Imprimante Orion du bureau Vasseur bloquée", ["73102"] = "Messagerie de Camille Martin hors service", ["73103"] = "Wi-Fi Atlas instable",
+                ["73104"] = "Scanner Vega illisible", ["73105"] = "VPN Borée refusé"
+            };
+            foreach (var (id, title) in titles) await f.App.SaveRelaisBenchLibraryFixture(id, title, 6);
+            await f.App.SaveRelaisBenchLibraryFixture("73106", "Ticket encore ouvert Zorglub", 2);
+            await f.App.SaveRelaisBenchLibraryFixture("73107", "Ticket clos sans solution Zorglub", 6, "Suivi");
+            var set = await f.Call("relais.bench.generate");
+            var listed = set.GetProperty("questions").EnumerateArray().ToArray();
+            Require(set.GetProperty("count").GetInt32() == 5 && set.GetProperty("name").GetString() == "Historique de la bibliothèque"
+                && listed.Select(q => q.GetProperty("id").GetString()).SequenceEqual(["hist-0001", "hist-0002", "hist-0003", "hist-0004", "hist-0005"])
+                && listed.All(q => q.GetProperty("question").ValueKind == JsonValueKind.Null && q.GetProperty("confidentielle").GetBoolean() && q.GetProperty("categorie").GetString() == "historique")
+                && !set.GetRawText().Contains("Orion", StringComparison.Ordinal) && !set.GetRawText().Contains("7310", StringComparison.Ordinal),
+                "The generated set must list five confidential questions without their titles: " + set.GetRawText());
+            var asked = new List<string>();
+            f.App.UseRelaisBenchFixture((args, _) =>
+            {
+                var question = args.GetProperty("question").GetString()!; asked.Add(question);
+                var id = titles.Single(pair => question == "Cherche une solution pour " + pair.Value).Key;
+                f.App.RelaisBenchPlanFixture("assistance", "solutions", question); f.App.RelaisBenchStepFixture("solutions");
+                // Two of five answers cite the expected ticket, one cites another ticket, two find nothing.
+                var cited = id is "73101" or "73103" ? id : id == "73104" ? "73105" : "";
+                return Task.FromResult<object?>(cited.Length == 0 ? f.App.RelaisBenchAnswerFixture("Aucune solution vérifiable trouvée.", draft: true)
+                    : f.App.RelaisBenchAnswerFixture("Solution privée du ticket " + cited + " pour " + titles[id] + ".", false, ("S1", "Ticket #" + cited + " · " + titles[cited], "Texte privé de la solution " + cited + ".", cited, true)));
+            });
+            var run = await f.Call("relais.bench.start", new { reasoning = "fast", includeTexts = true });
+            var runId = run.GetProperty("runId").GetString()!;
+            for (var done = false; !done;) done = (await f.Call("relais.bench.next", new { runId })).GetProperty("done").GetBoolean();
+            var finished = await f.Call("relais.bench.finish", new { runId });
+            var folder = finished.GetProperty("folder").GetString()!;
+            var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json")) + await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.md"));
+            var totals = JsonDocument.Parse(finished.GetProperty("report").GetString()!).RootElement.GetProperty("totaux");
+            Require(asked.Count == 5 && titles.Values.All(title => asked.Contains("Cherche une solution pour " + title)), "Every generated question must be replayed with its cleaned title.");
+            Require(totals.GetProperty("ticketsAttendus").GetInt32() == 5 && totals.GetProperty("ticketsAttendusTrouves").GetInt32() == 2 && totals.GetProperty("tauxTicketAttendu").GetDouble() == .4
+                && totals.GetProperty("reussies").GetInt32() == 2 && totals.GetProperty("echouees").GetInt32() == 3,
+                "The report must count the questions whose expected ticket was among the sources: " + totals.GetRawText());
+            Require(!new[] { "Imprimante", "Orion", "Vasseur", "Messagerie", "Camille", "Martin", "Atlas", "Scanner", "Vega", "Borée" }.Any(word => shared.Contains(word, StringComparison.Ordinal))
+                && !shared.Contains("7310", StringComparison.Ordinal) && !shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal),
+                "The report to hand over of a history run must carry no title, no expected number and no excerpt, even with the texts option.");
+            var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
+            Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
+                "The private journal keeps the questions and the sources of a history run.");
         })
     ];
     internal static async Task NativeWrite(IBrowser browser, string layout = "")

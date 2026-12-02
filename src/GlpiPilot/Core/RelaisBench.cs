@@ -26,6 +26,38 @@ internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<Rela
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
 
+// A resolved or closed ticket of the local library whose solution the agent may cite. Only its title becomes a question.
+internal sealed record RelaisBenchHistoryTicket(string Id, string Title, string Category, DateTimeOffset? Date);
+
+public sealed partial class TicketLibraryStore
+{
+    // The same proof the agent requires before citing a solution: confirmed current body, no conflict, a solution fragment.
+    internal Task<List<RelaisBenchHistoryTicket>> RelaisBenchHistoryAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, """
+            SELECT json_extract(t.seed_json,'$.ticket.id'), t.title, json_extract(t.seed_json,'$.category'), json_extract(t.seed_json,'$.lastModifiedAt')
+            FROM ticket_library_tickets t
+            WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
+              AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash
+              AND json_extract(t.document_json,'$.confirmationPending')=0
+              AND length(json_extract(t.document_json,'$.confirmationId'))=32
+              AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+              AND EXISTS (SELECT 1 FROM ticket_library_chunks k WHERE k.ticket_key=t.ticket_key AND json_extract(k.citation_json,'$.isSolution')=1)
+            ORDER BY t.ticket_key
+            """, ("$installation", installation));
+        using var reader = command.ExecuteReader();
+        var tickets = new List<RelaisBenchHistoryTicket>();
+        string Column(int index) => reader.IsDBNull(index) ? "" : reader.GetValue(index)?.ToString() ?? "";
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            tickets.Add(new(Column(0), Column(1), Column(2),
+                DateTimeOffset.TryParse(Column(3), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null));
+        }
+        return tickets;
+    }, ct);
+}
+
 internal static class RelaisBench
 {
     internal const string QuestionFormat = "glpi-aipilot-banc-questions/1", ReportFormat = "glpi-aipilot-banc/1";
@@ -67,6 +99,43 @@ internal static class RelaisBench
           ]
         }
         """;
+
+    internal const string HistoryCategory = "historique";
+
+    /// <summary>Questions built from the solved tickets of the library. The sample is deterministic and spread over the GLPI
+    /// categories, then over the dates within each category. Every question is confidential: its title and its expected
+    /// ticket number come from GLPI and stay out of the report to hand over.</summary>
+    internal static IReadOnlyList<RelaisBenchQuestion> HistoryQuestions(IEnumerable<RelaisBenchHistoryTicket> tickets, int max = MaxQuestions)
+    {
+        var usable = tickets.Where(t => Regex.IsMatch(t.Id, @"\A[0-9]{1,12}\z", RegexOptions.CultureInvariant))
+            .Select(t => t with { Title = HistoryTitle(t.Title), Category = t.Category.Trim() })
+            .Where(t => t.Title.Length >= 3).DistinctBy(t => t.Id).ToList();
+        // Dates, then numbers in numeric order: the same library gives the same questions whatever the reading order.
+        static IOrderedEnumerable<RelaisBenchHistoryTicket> Chronological(IEnumerable<RelaisBenchHistoryTicket> items) =>
+            items.OrderBy(t => t.Date?.UtcTicks ?? long.MinValue).ThenBy(t => t.Id.Length).ThenBy(t => t.Id, StringComparer.Ordinal);
+        var groups = usable.GroupBy(t => t.Category, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => Chronological(g).ToList()).ToList();
+        // One question per category and per round until the limit: a small category is not drowned by a large one.
+        var quota = new int[groups.Count];
+        for (int left = Math.Min(Math.Max(max, 0), usable.Count); left > 0;)
+            for (int i = 0; i < groups.Count && left > 0; i++)
+                if (quota[i] < groups[i].Count) { quota[i]++; left--; }
+        // Evenly spaced picks over the chronology of each category.
+        var picked = groups.SelectMany((group, i) => Enumerable.Range(0, quota[i]).Select(k => group[(int)((2L * k + 1) * group.Count / (2L * quota[i]))]));
+        return Chronological(picked).Select((t, index) => new RelaisBenchQuestion("hist-" + (index + 1).ToString("0000", CultureInfo.InvariantCulture),
+            "Cherche une solution pour " + t.Title, HistoryCategory, Confidential: true, SameConversation: false,
+            new([], new Dictionary<string, string>(StringComparer.Ordinal), [], [], [], [t.Id], null, null, null, null, null))).ToList();
+    }
+
+    // A title reads as a request: no ticket references, no control characters, no runs of spaces, at most 160 characters.
+    internal static string HistoryTitle(string title)
+    {
+        var text = new string(title.Select(ch => char.IsControl(ch) ? ' ' : ch).ToArray());
+        text = Regex.Replace(text, @"(?:\b(?:ticket|demande|incident)\s*)?(?:#|\bn[°º])\s*[0-9]+\b", " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"\s+", " ", RegexOptions.CultureInvariant).Trim(' ', '-', '–', '—', ':', ';', ',', '.', '|', '/');
+        if (text.Length <= 160) return text;
+        var cut = text.LastIndexOf(' ', 160);
+        return text[..(cut > 80 ? cut : 160)].TrimEnd(' ', '-', '–', '—', ':', ';', ',');
+    }
 
     internal static IReadOnlyList<RelaisBenchQuestion> ParseQuestions(string json)
     {
@@ -296,7 +365,10 @@ internal static class RelaisBench
             ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
             ["reponse"] = answer,
             ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = ShareableError(seen.ErrorMessage) } : null,
-            ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null
+            ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null,
+            // Whether an expected ticket was among the sources, without its number. A replayed question that failed counts as not found.
+            ["ticketAttendu"] = question.Expected is { CitedTickets.Count: > 0 } wanted && seen.Skipped.Length == 0
+                ? wanted.CitedTickets.Any(seen.Sources.Select(source => source.TicketId).ToHashSet(StringComparer.Ordinal).Contains) : null
         };
     }
 
@@ -317,11 +389,14 @@ internal static class RelaisBench
         var durations = rows.Where(row => (string)row["verdict"]! is not ("ignoree" or "erreur")).Select(row => (double)row["dureeS"]!).Order().ToArray();
         double Rank(double share) => durations.Length == 0 ? 0 : durations[Math.Min(durations.Length - 1, (int)Math.Ceiling(share * durations.Length) - 1)];
         var judged = Count("reussie") + Count("echouee");
+        var expected = rows.Select(row => row.GetValueOrDefault("ticketAttendu")).OfType<bool>().ToArray();
         return new(StringComparer.Ordinal)
         {
             ["questions"] = rows.Count, ["reussies"] = Count("reussie"), ["echouees"] = Count("echouee"), ["observees"] = Count("observee"),
             ["erreurs"] = Count("erreur"), ["ignorees"] = Count("ignoree"), ["tauxReussite"] = judged == 0 ? null : Math.Round(Count("reussie") / (double)judged, 3),
             ["dureeMedianeS"] = Rank(.5), ["dureeP90S"] = Rank(.9), ["dureeTotaleS"] = Math.Round(rows.Sum(row => (double)row["dureeS"]!), 1),
+            ["ticketsAttendus"] = expected.Length, ["ticketsAttendusTrouves"] = expected.Count(found => found),
+            ["tauxTicketAttendu"] = expected.Length == 0 ? null : Math.Round(expected.Count(found => found) / (double)expected.Length, 3),
             ["parCategorie"] = rows.GroupBy(row => (string)row["categorie"]! is { Length: > 0 } category ? category : "sans catégorie").OrderBy(g => g.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => new { questions = g.Count(), reussies = g.Count(r => (string)r["verdict"]! == "reussie"), echouees = g.Count(r => (string)r["verdict"]! == "echouee"), erreurs = g.Count(r => (string)r["verdict"]! == "erreur") })
         };
@@ -335,6 +410,8 @@ internal static class RelaisBench
         foreach (var (name, value) in header) if (value is string or int or long or double or bool) text.Append("- **").Append(name).Append("** : ").Append(Cell(value)).Append('\n');
         text.Append("\n## Totaux\n\n| Questions | Réussies | Échouées | Observées | Erreurs | Ignorées | Durée médiane | Durée P90 |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
             .Append(CultureInfo.InvariantCulture, $"| {totals["questions"]} | {totals["reussies"]} | {totals["echouees"]} | {totals["observees"]} | {totals["erreurs"]} | {totals["ignorees"]} | {totals["dureeMedianeS"]:0.#} s | {totals["dureeP90S"]:0.#} s |\n");
+        if (totals.GetValueOrDefault("ticketsAttendus") is int asked and > 0)
+            text.Append(CultureInfo.InvariantCulture, $"\nTicket attendu parmi les sources : {totals["ticketsAttendusTrouves"]} sur {asked} ({totals["tauxTicketAttendu"]:0.#%}).\n");
         text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec |\n| --- | --- | --- | ---: | --- | ---: | --- |\n");
         foreach (var row in rows)
         {

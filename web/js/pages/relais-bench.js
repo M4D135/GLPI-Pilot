@@ -70,7 +70,8 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   function conclude(started, interrupted) {
     const totals = report.totals;
     state.textContent = (interrupted ? 'Banc interrompu · ' : 'Banc terminé · ') + counted(totals.reussies, 'réussie', 'réussies') + ', ' + counted(totals.echouees, 'échouée', 'échouées') + ', '
-      + counted(totals.erreurs, 'erreur', 'erreurs') + ' sur ' + formatNumber(totals.questions) + ' · durée médiane ' + seconds(totals.dureeMedianeS);
+      + counted(totals.erreurs, 'erreur', 'erreurs') + ' sur ' + formatNumber(totals.questions) + ' · durée médiane ' + seconds(totals.dureeMedianeS)
+      + (totals.ticketsAttendus > 0 ? ' · ticket attendu parmi les sources : ' + formatNumber(totals.ticketsAttendusTrouves) + ' sur ' + formatNumber(totals.ticketsAttendus) : '');
     const copied = el('p', { class: 'help', role: 'status' });
     outcome.replaceChildren(
       el('p', { class: 'help', text: 'Dossier du passage : ' + report.folder }),
@@ -92,8 +93,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       el('p', { class: 'help', text: 'Le banc rejoue une liste de questions dans GLPI en direct avec le modèle et le raisonnement choisis, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée.' }),
       toolbar(
         button('Questions de démarrage', async () => ready(await call('relais.bench.starter')), { disabled: !!running }),
+        button('Générer depuis l’historique', async () => ready(await call('relais.bench.generate')), { disabled: !!running }),
         button('Charger des questions…', async () => ready(await call('relais.bench.load')), { icon: 'folder', disabled: !!running }),
         button('Enregistrer un modèle de fichier…', async () => { await call('relais.bench.template'); }, { disabled: !!running })),
+      el('p', { class: 'help', text: 'Générer depuis l’historique : jusqu’à 200 questions tirées des tickets résolus ou clos de la bibliothèque locale qui portent une solution confirmée. Chacune attend son ticket parmi les sources. Elles sont confidentielles : ni leur titre ni le ticket attendu ne figurent dans le rapport à transmettre.' }),
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
       toolbar(launch), problems, state, rows, outcome);

@@ -125,4 +125,100 @@ internal static class RelaisBenchChecks
             && !markdown.Contains("galet bleu", StringComparison.Ordinal), "Résumé lisible du banc incorrect :\n" + markdown);
         return Task.CompletedTask;
     }
+
+    private static TicketLibrarySeed HistorySeed(string id, string title, int status, string category, DateTimeOffset date, string site = "https://histoire.example/glpi") => new()
+    {
+        Ticket = new(id, site + "/front/ticket.form.php?id=" + id), Title = title, StatusCode = status, Status = status == 6 ? "Clos" : status == 5 ? "Résolu" : "En cours",
+        Category = category, LastModifiedRaw = date.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), LastModifiedAt = date,
+        LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date.AddDays(1)
+    };
+
+    private static Task<TicketLibraryWriteResult> HistorySave(TicketLibraryStore store, TicketLibrarySeed seed, string kind = "Solution", bool complete = true) =>
+        store.SaveDetailAsync(seed, new TicketDetailResult
+        {
+            Ticket = seed.Ticket, Title = seed.Title, ReadAt = seed.ObservedAt, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement recueilli", Kind = "timeline", TabKey = "timeline", Data = new()
+            { Headers = ["Type", "Date", "Auteur", "Contenu"], Rows = [new[] { kind, "2026-10-20 09:00", "Technicien synthétique", "Remplacer la pièce Zéphyrin " + seed.Ticket.Id + "." }], Complete = true } }]
+        }, new() { Complete = complete, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+
+    // Questions drawn from the solved tickets of a synthetic library: eligibility, spread, determinism and confidentiality.
+    internal static async Task HistoryAsync(string root)
+    {
+        var store = new TicketLibraryStore(Path.Combine(root, "relais-bench-history.db"));
+        var start = new DateTimeOffset(2024, 1, 1, 8, 0, 0, TimeSpan.Zero);
+        // Four GLPI categories of very different sizes, about one solved ticket every three days. Numbers and titles are recognisable in any output.
+        var sizes = new (string Category, int Count)[] { ("Réseau > Wi-Fi", 120), ("Imprimantes", 80), ("Messagerie", 40), ("Téléphonie", 10) };
+        var eligible = new Dictionary<string, (string Category, DateTimeOffset Date)>(StringComparer.Ordinal);
+        var number = 987000;
+        foreach (var (category, count) in sizes)
+            for (var i = 0; i < count; i++)
+            {
+                var id = (number++).ToString(System.Globalization.CultureInfo.InvariantCulture); var date = start.AddDays(i * 3 + (id[^1] - '0') % 3);
+                await HistorySave(store, HistorySeed(id, "Panne Zéphyrin " + category + " poste " + i, i % 2 == 0 ? 6 : 5, category, date));
+                eligible[id] = (category, date);
+            }
+        // Excluded: still open, closed without a solution, incomplete reading, another installation.
+        await HistorySave(store, HistorySeed("986001", "Panne Zéphyrin ouverte", 2, "Imprimantes", start));
+        await HistorySave(store, HistorySeed("986002", "Panne Zéphyrin sans solution", 6, "Imprimantes", start), kind: "Suivi");
+        await HistorySave(store, HistorySeed("986003", "Panne Zéphyrin lecture partielle", 6, "Imprimantes", start), complete: false);
+        await HistorySave(store, HistorySeed("986004", "Panne Zéphyrin ailleurs", 6, "Imprimantes", start, "https://ailleurs.example/glpi"));
+        var installation = ObjectIdentity.Installation("https://histoire.example/glpi/front/ticket.form.php?id=1");
+        var found = await store.RelaisBenchHistoryAsync(installation, default);
+        Require(found.Count == eligible.Count && found.All(t => eligible.ContainsKey(t.Id) && t.Title.StartsWith("Panne Zéphyrin", StringComparison.Ordinal) && t.Date == eligible[t.Id].Date
+            && t.Category == eligible[t.Id].Category), $"Seuls les tickets résolus ou clos de l’installation avec une solution confirmée sont retenus : {found.Count} sur {eligible.Count}, en trop "
+            + string.Join(", ", found.Select(t => t.Id).Where(id => !eligible.ContainsKey(id))));
+
+        var questions = RelaisBench.HistoryQuestions(found);
+        Require(questions.Count == RelaisBench.MaxQuestions && questions.Select((q, i) => q.Id == "hist-" + (i + 1).ToString("0000", System.Globalization.CultureInfo.InvariantCulture)).All(ok => ok)
+            && questions.All(q => q.Confidential && !q.SameConversation && q.Category == "historique" && q.Question.StartsWith("Cherche une solution pour Panne Zéphyrin", StringComparison.Ordinal)
+                && q.Expected is { CitedTickets.Count: 1, Tools.Count: 0, Filters.Count: 0 } && eligible.ContainsKey(q.Expected.CitedTickets[0]))
+            && questions.Select(q => q.Expected!.CitedTickets[0]).Distinct().Count() == questions.Count, "Les questions de l’historique ont un mauvais format.");
+        // One per category and per round: the 10 tickets of the smallest category are all taken, the 190 others are shared evenly.
+        var perCategory = questions.GroupBy(q => eligible[q.Expected!.CitedTickets[0]].Category).ToDictionary(g => g.Key, g => g.ToList());
+        Require(perCategory["Téléphonie"].Count == 10 && perCategory["Messagerie"].Count == 40 && perCategory["Imprimantes"].Count == 75 && perCategory["Réseau > Wi-Fi"].Count == 75,
+            "Répartition par catégorie incorrecte : " + string.Join(", ", perCategory.Select(p => p.Key + "=" + p.Value.Count)));
+        // Within a category the picks follow its whole chronology, from the first months to the last ones.
+        var dates = perCategory["Réseau > Wi-Fi"].Select(q => eligible[q.Expected!.CitedTickets[0]].Date).Order().ToArray();
+        var span = sizes[0].Count * 3;
+        Require(dates[0] < start.AddDays(span / 10) && dates[^1] > start.AddDays(span * 9 / 10) && dates.Zip(dates.Skip(1), (a, b) => (b - a).TotalDays).Max() < 10,
+            "Les questions d’une catégorie doivent couvrir toutes ses dates.");
+        Require(questions.Zip(questions.Skip(1), (a, b) => eligible[a.Expected!.CitedTickets[0]].Date <= eligible[b.Expected!.CitedTickets[0]].Date).All(ok => ok),
+            "Les questions de l’historique suivent l’ordre chronologique.");
+        static string Signature(IEnumerable<RelaisBenchQuestion> set) => string.Join("\n", set.Select(q => q.Id + "|" + q.Question + "|" + q.Expected!.CitedTickets[0]));
+        Require(Signature(RelaisBench.HistoryQuestions(found.AsEnumerable().Reverse())) == Signature(questions)
+            && Signature(RelaisBench.HistoryQuestions(found.OrderBy(t => t.Title, StringComparer.Ordinal))) == Signature(questions)
+            && Signature(RelaisBench.HistoryQuestions(await store.RelaisBenchHistoryAsync(installation, default))) == Signature(questions),
+            "Le même historique doit donner les mêmes questions, quel que soit l’ordre de lecture.");
+        Require(RelaisBench.HistoryQuestions(found, 7).Select(q => eligible[q.Expected!.CitedTickets[0]].Category).Distinct().Count() == 4 && RelaisBench.HistoryQuestions([]).Count == 0,
+            "Un petit échantillon couvre déjà chaque catégorie.");
+        var cleaned = RelaisBench.HistoryTitle("Ticket #4521 :  Imprimante\tAster\u0007 bloquée (voir n° 12) ");
+        Require(cleaned == "Imprimante Aster bloquée (voir )" && RelaisBench.HistoryTitle(new string('a', 90) + " " + new string('b', 100)).Length == 90
+            && RelaisBench.HistoryTitle(" #12 ") == "", "Nettoyage des titres incorrect : " + cleaned);
+
+        // Nothing of this set leaves in the report to hand over, even with the texts option: no title, no expected number.
+        var rows = questions.Select((q, i) =>
+        {
+            var ticket = q.Expected!.CitedTickets[0];
+            RelaisAgentCitation[] sources = i % 3 == 0 ? [] : [new("S1", "Ticket #" + ticket + " · Panne Zéphyrin", "Remplacer la pièce Zéphyrin " + ticket + ".",
+                i % 3 == 1 ? ticket : "1", "https://histoire.example/glpi/front/ticket.form.php?id=" + ticket, true)];
+            var seen = new RelaisBenchObservation(4, [new("solutions", 4000)], [new("assistance", new RelaisAgentMove("solutions", Text: q.Question["Cherche une solution pour ".Length..]))],
+                "Remplacer la pièce Zéphyrin " + ticket + ".", sources, true, i % 3 == 1, false, false, false, "solutions", .9, "CPU");
+            return RelaisBench.ShareableRow(q, seen, RelaisBench.Evaluate(q, seen), texts: true);
+        }).ToArray();
+        var totals = RelaisBench.Totals(rows);
+        var shared = JsonSerializer.Serialize(new { totals, rows }, RelaisBench.Compact) + RelaisBench.Markdown(new() { ["jeu"] = "Historique de la bibliothèque" }, totals, rows);
+        Require(!shared.Contains("Zéphyrin", StringComparison.Ordinal) && !shared.Contains("987", StringComparison.Ordinal) && !shared.Contains("histoire.example", StringComparison.Ordinal)
+            && !shared.Contains("Wi-Fi", StringComparison.Ordinal) && !shared.Contains("Imprimantes", StringComparison.Ordinal),
+            "Le rapport à transmettre d’un jeu tiré de l’historique contient un texte lu dans GLPI : " + shared);
+        Require((int)totals["ticketsAttendus"]! == 200 && (int)totals["ticketsAttendusTrouves"]! == 67 && (double)totals["tauxTicketAttendu"]! == .335
+            && shared.Contains("Ticket attendu parmi les sources : 67 sur 200 (33.5%).", StringComparison.Ordinal)
+            && rows.Count(row => row["ticketAttendu"] is true) == 67 && rows.All(row => (string)row["verdict"]! is "reussie" or "echouee"),
+            "Le taux de tickets attendus trouvés parmi les sources est faux : " + JsonSerializer.Serialize(totals, RelaisBench.Compact));
+        // A question without expected ticket, or an ignored one, stays out of the rate; an error counts as not found.
+        var nothing = new RelaisBenchObservation(1, [], [], "", [], false, false, false, false, false, "", 0, "");
+        Require(RelaisBench.ShareableRow(questions[0] with { Expected = null }, nothing, [], false)["ticketAttendu"] is null
+            && RelaisBench.ShareableRow(questions[0], nothing with { Skipped = "Demande de modification." }, [], false)["ticketAttendu"] is null
+            && RelaisBench.ShareableRow(questions[0], nothing with { ErrorType = "TimeoutException" }, [], false)["ticketAttendu"] is false,
+            "Une question sans ticket attendu ou ignorée n’entre pas dans le taux ; une erreur compte comme ticket absent.");
+    }
 }

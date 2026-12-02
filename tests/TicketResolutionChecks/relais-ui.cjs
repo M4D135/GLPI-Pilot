@@ -236,6 +236,33 @@ const web = path.resolve(__dirname, '../../web');
     assert.equal(await page.getByLabel('Raisonnement').inputValue(),'deep');
     await page.getByText('Matériel et moteur local').click();
     assert.equal(await page.getByLabel('Calcul du routeur d’intentions').inputValue(),'npu');
+    // Bench panel alone: questions drawn from the library history, run with the measures of the engine.
+    await page.evaluate(async () => {
+      window.unmount?.(); window.unmount = null; const root = document.querySelector('main'); root.replaceChildren();
+      const { relaisBenchPanel } = await import('/js/pages/relais-bench.js');
+      window.benchOps = [];
+      const api = { async call(op, args = {}) {
+        benchOps.push({ op, args });
+        // The host never sends the text of a confidential question.
+        if (op === 'relais.bench.generate') return { cancelled: false, name: 'Historique de la bibliothèque', count: 3,
+          questions: ['hist-0001', 'hist-0002', 'hist-0003'].map(id => ({ id, categorie: 'historique', question: null, confidentielle: true, enchaine: false, attendu: true })) };
+        if (op === 'relais.bench.start') { window.historyRows = ['hist-0001', 'hist-0002', 'hist-0003'].map((id, i) => ({ id, verdict: i ? 'echouee' : 'reussie', dureeS: 2 + i,
+          criteres: [{ nom: 'ticketsCites', attendu: 'masqué', obtenu: i ? 'absent' : 'trouvé', ok: !i }], reponse: { nature: 'liste' } })); return { runId: 'h1', total: 3, folder: 'C:/banc/h1', model: '2B' }; }
+        if (op === 'relais.bench.next') { const row = historyRows.shift(); return { done: !historyRows.length, total: 3, row }; }
+        if (op === 'relais.bench.finish') return { folder: 'C:/banc/h1', report: '{}', markdown: '', totals: { questions: 3, reussies: 1, echouees: 2, erreurs: 0, dureeMedianeS: 3,
+          ticketsAttendus: 3, ticketsAttendusTrouves: 1 } };
+        throw Error('Unexpected bench op ' + op);
+      } };
+      root.append(relaisBenchPanel({ api, signal: new AbortController().signal, model: () => '2b', reasoning: () => 'fast' }));
+    });
+    const history = page.locator('details.relais-bench');
+    await history.getByText('Banc d’essai de l’agent', { exact: true }).click();
+    await history.getByRole('button', { name: 'Générer depuis l’historique' }).click();
+    await history.getByText('3 questions prêtes · Historique de la bibliothèque', { exact: true }).waitFor();
+    await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
+    await history.getByText('Banc terminé · 1 réussie, 2 échouées, 0 erreur sur 3 · durée médiane 3 s · ticket attendu parmi les sources : 1 sur 3', { exact: true }).waitFor();
+    await history.getByText('ticketsCites : attendu masqué, obtenu absent', { exact: true }).first().waitFor();
+    assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, téléchargement, banc d’essai, matériel, raisonnement, aperçu et confirmation unique.');
