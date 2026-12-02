@@ -1,0 +1,236 @@
+using Microsoft.Playwright;
+using System.Text.Json;
+
+namespace GlpiPilot.Core;
+
+public sealed record TicketCreateField(string Label, string Value);
+public sealed record TicketCreatePreview(string Token, string Title, string Description, IReadOnlyList<TicketCreateField> Fields,
+    string FormUrl, DateTimeOffset ExpiresAt);
+public sealed record TicketCreateResult(string State, string TicketId, string Url, string Message);
+
+public sealed partial class BrowserService
+{
+    private sealed record CreateState(string? Problem, string Action, string Snapshot, TicketCreateField[] Fields,
+        string Title, string Description, int TitleMax, int BodyMax);
+
+    private sealed class CreatePermit
+    {
+        public string Destination { get; set; } = "";
+        public int Available;
+        public TaskCompletionSource<IResponse> Response { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed record PendingCreate(IPage Page, string Installation, string Scope, CreateState Form, CreatePermit Permit,
+        TicketCreatePreview Preview, string[] ExistingNotices, string SupportIdentity);
+
+    private PendingCreate? _pendingCreate;
+
+    private static string CheckCreateText(string? value, int length, bool multiline)
+    {
+        string text = (value ?? "").Replace("\r\n","\n").Trim();
+        if (text.Length == 0 || text.Length > length || text.Any(c=>char.IsControl(c) && !(multiline && c is '\n' or '\t')))
+            throw new InvalidOperationException(multiline ? "La description doit contenir de 1 à 16 000 caractères." : "Le titre doit contenir de 1 à 250 caractères sur une ligne.");
+        return text;
+    }
+
+    private static object CreateArgs(string baseUrl, string mode = "inspect", string title = "", string description = "", string snapshot = "") =>
+        new { @base = baseUrl, mode, title, description, snapshot };
+
+    private static async Task<CreateState> InspectCreateAsync(IPage page, string baseUrl, AppSettings settings, CancellationToken ct)
+    {
+        await using var ready = await page.WaitForFunctionAsync(CreateFormScript, CreateArgs(baseUrl),new()
+            { Timeout = Math.Clamp(settings.DetailTimeoutSeconds, 3, 12) * 1000 }).WaitAsync(ct);
+        var state = JsonSerializer.Deserialize<CreateState>(await ready.EvaluateAsync<string>("value=>JSON.stringify(value)").WaitAsync(ct))!;
+        if (!string.IsNullOrEmpty(state.Problem)) throw new InvalidOperationException(state.Problem);
+        return state;
+    }
+
+    private async Task<(IPage Page, CreatePermit Permit, CreateState State, string Scope)> OpenCreateAsync(
+        AppSettings settings, string installation, CancellationToken ct)
+    {
+        if (_context is null || !HasMatchingBrowserContext(settings)) throw new InvalidOperationException("La session GLPI active ne correspond plus à la source.");
+        string baseUrl = installation + "/front/";
+        var page = await LiveNewPageAsync(_context,ct);
+        OwnTicketPage(page);
+        var permit = new CreatePermit();
+        IRequest? sent = null;
+        try
+        {
+            await page.RouteAsync("**/*", async r =>
+            {
+                var req = r.Request;
+                if (req.Method is "GET" or "HEAD" or "OPTIONS") { await r.FallbackAsync(); return; }
+                if (req.Method == "POST" && req.IsNavigationRequest && req.Frame == page.MainFrame
+                    && req.Url == permit.Destination && Interlocked.Exchange(ref permit.Available,0) == 1)
+                { sent = req; await r.FallbackAsync(); return; }
+                // Native form tabs, dropdowns and read-only editor initialization use AJAX.
+                var uri = new Uri(req.Url);
+                string endpoint = uri.Segments.Last();
+                bool readsForm = endpoint is "common.tabs.php" or "dropdownValue.php" or "getDropdownValue.php" or "getDropdownUsers.php" or "getDropdownTickets.php";
+                if (readsForm && !req.IsNavigationRequest && uri.GetLeftPart(UriPartial.Authority) == new Uri(baseUrl).GetLeftPart(UriPartial.Authority)
+                    && uri.AbsolutePath.StartsWith(new Uri(installation).AbsolutePath.TrimEnd('/') + "/ajax/",StringComparison.Ordinal)
+                    && req.Method == "POST" && req.ResourceType is "xhr" or "fetch")
+                { await r.FallbackAsync(); return; }
+                await r.AbortAsync();
+            });
+            page.Response += (_, res) => { if (ReferenceEquals(res.Request,sent)) permit.Response.TrySetResult(res); };
+            await LiveGotoAsync(page,baseUrl + "ticket.form.php",settings,ct);
+            var state = await InspectCreateAsync(page,baseUrl,settings,ct);
+            var scope = await LiveScopeAsync(page,new Uri(baseUrl+"ticket.php"),ct,createForm:true);
+            return (page,permit,state,scope);
+        }
+        catch
+        {
+            await CloseTicketFamilyAsync(page);
+            throw;
+        }
+    }
+
+    public async Task<TicketCreatePreview> PrepareNewTicketAsync(AppSettings settings, string title, string description, string expectedScope, CancellationToken ct, string supportIdentity = "")
+    {
+        title = CheckCreateText(title,250,false); description = CheckCreateText(description,16000,true);
+        string installation = ObjectIdentity.Installation(settings.PortalUrl);
+        await _ticketReadGate.WaitAsync(ct);
+        IPage? page = null;
+        try
+        {
+            if (_pendingCreate is { } previous) { _pendingCreate = null; await CloseTicketFamilyAsync(previous.Page); }
+            if (_context is null) await OpenAsync(settings,ct,background:true);
+            var form = await OpenCreateAsync(settings,installation,ct);
+            page = form.Page;
+            await CheckCreateSupportIdentityAsync(settings,page,installation,supportIdentity,ct);
+            if (expectedScope.Length != 0 && expectedScope != form.Scope) throw new InvalidOperationException("Le formulaire de création appartient à un autre périmètre GLPI.");
+            if (form.State.TitleMax >= 0 && title.Length > form.State.TitleMax || form.State.BodyMax >= 0 && description.Length > form.State.BodyMax)
+                throw new InvalidOperationException("Le titre ou la description dépasse la longueur admise par ce formulaire GLPI.");
+            var fields = form.State.Fields.ToList();
+            if (!string.IsNullOrWhiteSpace(form.State.Title)) fields.Add(new("Titre prérempli qui sera remplacé",form.State.Title));
+            if (!string.IsNullOrWhiteSpace(form.State.Description)) fields.Add(new("Description préremplie qui sera remplacée",form.State.Description));
+            var preview = new TicketCreatePreview(Guid.NewGuid().ToString("N"),title,description,fields,page.Url,DateTimeOffset.UtcNow.AddMinutes(2));
+            var notices = await page.EvaluateAsync<string[]>(CreateReceiptLinkScript,installation+"/front/").WaitAsync(ct);
+            _pendingCreate = new(page,installation,form.Scope,form.State,form.Permit,preview,notices,supportIdentity);
+            _ = ExpireCreateAsync(preview.Token);
+            page = null;
+            return preview;
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        { throw new InvalidOperationException("Aucun formulaire natif de création utilisable. Vérifiez le droit de créer un ticket et les champs obligatoires du modèle GLPI."); }
+        finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
+    }
+
+    private async Task CheckCreateSupportIdentityAsync(AppSettings settings,IPage page,string installation,string expected,CancellationToken ct)
+    {
+        if (expected.Length == 0) return;
+        if (RequireRelaisSupportIdentity(settings) == expected && await RelaisSupportIdentityAsync(page,installation,ct) == expected) return;
+        await ForgetRelaisSupportSessionAsync();
+        throw new InvalidOperationException("La session du formulaire ne correspond plus au portail d’assistance. Reconnectez-vous.");
+    }
+
+    private async Task ExpireCreateAsync(string token)
+    {
+        await Task.Delay(TimeSpan.FromMinutes(2));
+        try { await CancelNewTicketAsync(token,CancellationToken.None); }
+        catch (PlaywrightException) { }
+    }
+
+    public async Task CancelNewTicketAsync(string token, CancellationToken ct)
+    {
+        await _ticketReadGate.WaitAsync(ct);
+        try
+        {
+            if (_pendingCreate is { } pending && pending.Preview.Token == token)
+            { _pendingCreate = null; await CloseTicketFamilyAsync(pending.Page); }
+        }
+        finally { _ticketReadGate.Release(); }
+    }
+
+    public async Task<TicketCreateResult> ConfirmNewTicketAsync(AppSettings settings, string token, bool confirmed, CancellationToken ct)
+    {
+        if (!confirmed) throw new InvalidOperationException("Confirmez explicitement la création de ce ticket.");
+        await _ticketReadGate.WaitAsync(ct);
+        PendingCreate? p = null;
+        bool attempted = false;
+        try
+        {
+            if (_pendingCreate?.Preview.Token != token || _pendingCreate == null) throw new InvalidOperationException("Cet aperçu a expiré ou a déjà été utilisé.");
+            p = _pendingCreate; _pendingCreate = null;
+            var preview = p.Preview;
+            string baseUrl = p.Installation + "/front/";
+            if (preview.ExpiresAt <= DateTimeOffset.UtcNow || ObjectIdentity.Installation(settings.PortalUrl) != p.Installation
+                || !HasMatchingBrowserContext(settings) || p.Page.Context != _context || p.Page.IsClosed || p.Page.Url != preview.FormUrl)
+                throw new InvalidOperationException("La source, la session ou le formulaire a changé. Préparez un nouvel aperçu.");
+            // The retained form can still display an old principal after a change in a different browser tab.
+            var fresh = await OpenCreateAsync(settings,p.Installation,ct);
+            try
+            {
+                await CheckCreateSupportIdentityAsync(settings,fresh.Page,p.Installation,p.SupportIdentity,ct);
+                if (fresh.Scope != p.Scope || fresh.Page.Url != preview.FormUrl || fresh.State.Action != p.Form.Action)
+                    throw new InvalidOperationException("Le profil, les droits ou l’entité de création ont changé.");
+            }
+            finally { await CloseTicketFamilyAsync(fresh.Page); }
+            if (await LiveScopeAsync(p.Page,new Uri(baseUrl+"ticket.php"),ct,true) != p.Scope)
+                throw new InvalidOperationException("Le profil ou l’entité du formulaire a changé.");
+            var before = await InspectCreateAsync(p.Page,baseUrl,settings,ct);
+            if (before.Action != p.Form.Action || before.Snapshot != p.Form.Snapshot || !before.Fields.SequenceEqual(p.Form.Fields)
+                || before.Title != p.Form.Title || before.Description != p.Form.Description)
+                throw new InvalidOperationException("Le formulaire de création a changé. Relisez ses valeurs dans un nouvel aperçu.");
+            var filled = JsonSerializer.Deserialize<CreateState>(await p.Page.EvaluateAsync<string>("a=>JSON.stringify(("+CreateFormScript+")(a))",CreateArgs(baseUrl,"fill",preview.Title,preview.Description)).WaitAsync(ct));
+            if (filled is null || !string.IsNullOrEmpty(filled.Problem) || filled.Snapshot != before.Snapshot || !filled.Fields.SequenceEqual(before.Fields)
+                || filled.Title != preview.Title || filled.Description.Replace("\r\n","\n") != preview.Description)
+                throw new InvalidOperationException("Le formulaire GLPI n’a pas conservé les valeurs de l’aperçu.");
+            ct.ThrowIfCancellationRequested();
+            await p.Page.EvaluateAsync("token=>document.documentElement.dataset.glpiPilotPreview=token",token).WaitAsync(ct);
+            p.Permit.Destination = before.Action;
+            Interlocked.Exchange(ref p.Permit.Available,1);
+            attempted = true;
+            try { await p.Page.EvaluateAsync(CreateFormScript,CreateArgs(baseUrl,"submit",preview.Title,preview.Description,before.Snapshot)).WaitAsync(ct); }
+            catch (PlaywrightException) when (Volatile.Read(ref p.Permit.Available) == 0) { /* A committed native navigation can destroy the old JavaScript context. */ }
+            var response = await p.Permit.Response.Task.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(settings.DetailTimeoutSeconds,4,25)),ct);
+            if (response.Status is < 200 or >= 400) return UnknownCreate();
+            TicketReference? candidate = null;
+            if (response.Status is >= 300 and < 400 && await response.HeaderValueAsync("location") is { } location
+                && Uri.TryCreate(new Uri(before.Action),location,out var target)) candidate = CreateReceiptUrl(target.AbsoluteUri,baseUrl);
+            if (candidate == null)
+            {
+                // A redirection can return to the same URL with a flash message. GLPI can also
+                // redirect with JavaScript after HTML output. Wait for a new receipt document.
+                var receipt = await p.Page.WaitForFunctionAsync("""
+                    a=>{
+                        if(document.readyState==='loading'||document.documentElement.dataset.glpiPilotPreview===a.token)return false;
+                        if(!location.href.startsWith(a.base)||!['ticket.form.php','ticket.php','helpdesk.public.php','tracking.injector.php'].includes(location.pathname.split('/').pop()))return false;
+                        if(location.href.startsWith(a.base+'ticket.form.php?id='))return [location.href];
+                        const links=(LINKS)(a.base).filter(u=>!a.seen.includes(u));
+                        return links.length?links:false;
+                    }
+                    """.Replace("LINKS",CreateReceiptLinkScript,StringComparison.Ordinal),new { token,@base=baseUrl,seen=p.ExistingNotices },
+                    new() { Timeout=Math.Clamp(settings.DetailTimeoutSeconds,3,12)*1000 }).WaitAsync(ct);
+                await using (receipt)
+                {
+                    var urls=await receipt.EvaluateAsync<string[]>("links=>links").WaitAsync(ct);
+                    var candidates=urls.Select(url=>CreateReceiptUrl(url,baseUrl)).OfType<TicketReference>().Distinct().ToArray();
+                    if(candidates.Length!=1)return UnknownCreate();
+                    candidate=candidates[0];
+                }
+            }
+            await LiveGotoAsync(p.Page,candidate.Url,settings,ct);
+            await CheckLiveScopeAsync(p.Page,new Uri(baseUrl+"ticket.php"),p.Scope,ct);
+            await using var evidence = await p.Page.WaitForFunctionAsync(CreateReceiptDetailScript,new { @base=baseUrl,url=candidate.Url,id=candidate.Id,title=preview.Title,description=preview.Description },
+                new() { Timeout=Math.Clamp(settings.DetailTimeoutSeconds,3,12)*1000 }).WaitAsync(ct);
+            return new("created",candidate.Id,candidate.Url,"Ticket #"+candidate.Id+" créé et relu dans GLPI.");
+        }
+        catch (Exception ex) when (attempted && ex is PlaywrightException or TimeoutException or OperationCanceledException or InvalidOperationException)
+        { return UnknownCreate(); }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        { throw new InvalidOperationException("Le formulaire ou le droit de création GLPI n’a pas pu être vérifié. Préparez un nouvel aperçu."); }
+        finally { try { if (p != null) await CloseTicketFamilyAsync(p.Page); } finally { _ticketReadGate.Release(); } }
+    }
+
+    private static TicketReference? CreateReceiptUrl(string url,string baseUrl)
+    {
+        string prefix=baseUrl+"ticket.form.php?id=";
+        if(!url.StartsWith(prefix,StringComparison.Ordinal))return null;
+        string id=url[prefix.Length..];
+        return id.Length is >=1 and <=19 && id[0]!='0' && id.All(char.IsAsciiDigit) ? new(id,url) : null;
+    }
+
+    private static TicketCreateResult UnknownCreate() => new("unverified","","","La création n’a pas pu être vérifiée. Consultez vos tickets dans GLPI avant toute nouvelle tentative.");
+}

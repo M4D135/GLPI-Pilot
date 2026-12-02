@@ -4,7 +4,7 @@ public sealed partial class BrowserService
 {
     private const string LiveScopeScript = """
         a => {
-          if(location.origin!==a.origin || !location.pathname.startsWith(a.prefix) || !['ticket.php','ticket.form.php'].includes(location.pathname.slice(a.prefix.length)))return '';
+          if(location.origin!==a.origin || !location.pathname.startsWith(a.prefix) || !(['ticket.php','ticket.form.php'].includes(location.pathname.slice(a.prefix.length)) || a.createForm && location.pathname===a.prefix+'helpdesk.public.php' && location.search==='?create_ticket=1'))return '';
           const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
           if([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code]')].some(visible))return '';
           const controls=[...document.querySelectorAll('[name=newprofile],[name=active_entity],[name=active_entity_recursive],select[name=profiles_id]')].map(e=>[e.name,e.value]);

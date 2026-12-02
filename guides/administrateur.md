@@ -50,7 +50,7 @@ Mise en service d'un poste ou d'une équipe, dans l'ordre. Chaque étape renvoie
 
 1. **Télécharger le pack.** Prenez le ZIP PROD de la version et vérifiez son empreinte avec SHA256SUMS.txt (chapitre 4).
 2. **Extraire.** Extrayez tout le ZIP dans un dossier local et gardez wad à côté des EXE (chapitre 4).
-3. **Choisir l'édition.** Distribuez GLPI-Pilot.exe aux agents ; gardez GLPI-Pilot-Admin.exe pour l'administration (chapitre 3).
+3. **Attribuer le profil.** Distribuez le même programme et choisissez le profil Administrateur, Technicien ou Utilisateur (chapitre 3).
 4. **Régler la source.** Dans « Données », renseignez l'adresse complète de la recherche GLPI et le navigateur, puis lancez une première collecte (chapitre 6).
 5. **Régler la bibliothèque.** Choisissez le « Fuseau des dates GLPI » et l'ordre des dates (chapitre 8).
 6. **Choisir le partage.** Sur ce poste uniquement, dossier réseau partagé ou PostgreSQL (chapitre 9).
@@ -76,13 +76,13 @@ GLPI Pilot est une application Windows x64 qui lit les tickets du portail GLPI p
 | Élément | Contenu |
 |---|---|
 | GLPI-Pilot.exe | Édition Standard, pour les agents. Elle refuse les commandes d'administration. |
-| GLPI-Pilot-Admin.exe | Édition Admin : sauvegardes et remises à zéro SQLite, préparation d'une base PostgreSQL dédiée. |
+| Profil Administrateur | Administration : sauvegardes et remises à zéro SQLite, préparation d'une base PostgreSQL dédiée. |
 | wad/ | Ressources de l'application, documentation, licences et outils de support (wad/support). |
-| Pack PROD | Les deux EXE et wad/, sans outils de développement. |
+| Pack PROD | GLPI-Pilot.exe et wad/, sans outils de développement. |
 | Pack PROD-LIGHT | Le pack PROD sans le runtime WebView2 embarqué ; il utilise le runtime WebView2 Evergreen déjà installé sur Windows et le signale s'il manque. Un poste allégé se met à jour avec des packs allégés. |
 | Pack DEV | Les mêmes EXE et wad/, avec les sources et les tests dans wad/sources/. |
 
-> [!ATTENTION] Retirez GLPI-Pilot-Admin.exe du dossier distribué aux agents. La mise à jour ne réintroduit pas ce lanceur.
+Les affectations du poste et par compte Windows sont décrites dans le guide de la v5.
 
 ## Données sur le poste
 
@@ -113,7 +113,7 @@ L'installation consiste à extraire le pack. Au premier démarrage, GLPI Pilot s
 
 1. **Vérifier l'archive.** Comparez l'empreinte SHA-256 du ZIP à SHA256SUMS.txt de la même publication.
 2. **Extraire.** Extrayez tout le ZIP dans un dossier local, par exemple un nouveau dossier par version. Ne mélangez pas les fichiers avec un ancien wad.
-3. **Lancer.** Ouvrez GLPI-Pilot.exe (ou GLPI-Pilot-Admin.exe).
+3. **Lancer.** Ouvrez GLPI-Pilot.exe.
 4. **Vérifier le navigateur.** Edge ou Chrome doit être présent pour la connexion au portail GLPI.
 
 > [!NOTE] Les EXE ne sont pas signés. Les empreintes SHA-256 établissent l'intégrité du pack, pas l'identité d'un éditeur. Windows peut afficher un avertissement au premier lancement.

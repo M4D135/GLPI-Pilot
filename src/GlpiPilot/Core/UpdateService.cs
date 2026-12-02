@@ -101,8 +101,8 @@ public static partial class UpdateService
             // ordinary update must retain that absence, including in its stage.
             if (!prepared.PreviousFiles.ContainsKey(AdminExecutable) && prepared.Files.Remove(AdminExecutable))
                 File.Delete(Path.Combine(prepared.StageRoot, AdminExecutable));
-            prepared.CurrentExecutable = AdministrationCapabilities.Enabled ? AdminExecutable : "GLPI-Pilot.exe";
-            prepared.LaunchExecutable = AdministrationCapabilities.Enabled && prepared.Files.ContainsKey(AdminExecutable) ? AdminExecutable : "GLPI-Pilot.exe";
+            prepared.CurrentExecutable = "GLPI-Pilot.exe";
+            prepared.LaunchExecutable = "GLPI-Pilot.exe";
             ct.ThrowIfCancellationRequested(); WriteJson(prepared.TransactionPath, prepared); return prepared;
         }
         catch { DeleteOwnDirectory(prepared.WorkRoot); throw; }

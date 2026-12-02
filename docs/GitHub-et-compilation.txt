@@ -8,7 +8,7 @@ Les sources web se trouvent dans web/. Aucune compilation npm du produit
 n’est nécessaire. Les sources WPF de la version précédente ne constituent
 pas l’interface de la version 3.
 
-Chaque ZIP contient exactement GLPI-Pilot.exe, GLPI-Pilot-Admin.exe et wad à sa racine :
+Chaque ZIP contient exactement GLPI-Pilot.exe et wad à sa racine :
   GLPI-Pilot.exe                  application C# autonome et .NET intégré
   wad/web/                       pages, styles, scripts et ressources locaux
   wad/runtime/webview2/          runtime Microsoft fixe complet, Windows x64

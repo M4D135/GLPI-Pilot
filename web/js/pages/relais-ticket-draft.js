@@ -1,0 +1,60 @@
+import { el, button, field, input, toolbar, showError, formatDate } from '../ui.js';
+
+/** The host supplies the draft. Only a separate click on its native preview can submit it. */
+export function ticketDraftEditor({ api, signal, installation, conversationId, draft }) {
+  const box = el('section', { class: 'relais-draft' });
+  const result = el('div', { class: 'stack', 'aria-live': 'polite' });
+  const title = input(draft.title || '', { maxLength: 250, required: true });
+  const description = el('textarea', { rows: 5, maxLength: 16000, required: true, value: draft.description || '' });
+  let generation = 0, token = '', submitted = false;
+  function cancelToken(value) {
+    if (value) void api.call('relais.ticket.create.cancel', { token: value }).catch(() => {});
+  }
+  function invalidate() {
+    generation++; cancelToken(token); token = '';
+    if (!submitted) result.replaceChildren();
+  }
+  title.addEventListener('input', invalidate); description.addEventListener('input', invalidate);
+  const review = button('Préparer l’aperçu GLPI', async () => {
+    if (submitted || !title.reportValidity() || !description.reportValidity()) return;
+    if (!title.value.trim() || !description.value.trim()) { result.textContent = 'Renseignez le titre et la description.'; return; }
+    invalidate(); const revision = generation;
+    result.textContent = 'Lecture du formulaire de création…';
+    let preview;
+    try {
+      preview = await api.call('relais.ticket.create.prepare', { title: title.value.trim(), description: description.value.trim(), installation, conversationId }, { signal });
+    } catch (error) { if (revision === generation && !signal.aborted) { result.replaceChildren(); showError(result, error); } return; }
+    if (revision !== generation || signal.aborted) { cancelToken(preview.token); return; }
+    token = preview.token;
+    const commit = button('Confirmer la création dans GLPI', async () => {
+      if (!token || submitted || signal.aborted) return;
+      if (!(Date.parse(preview.expiresAt) > Date.now())) { invalidate(); result.textContent = 'L’aperçu a expiré. Préparez un nouvel aperçu.'; return; }
+      const confirmed = token; token = ''; submitted = true;
+      title.disabled = description.disabled = review.disabled = true;
+      result.textContent = 'Création en cours…';
+      try {
+        const receipt = await api.call('relais.ticket.create.confirm', { token: confirmed, confirmed: true }, { signal });
+        if (signal.aborted) return;
+        result.replaceChildren(el('p', { role: 'status', text: receipt.state === 'created'
+          ? 'Ticket créé dans GLPI' + (receipt.ticketId ? ' · nº ' + receipt.ticketId : '') : 'Création à vérifier dans GLPI' }));
+        if (receipt.message) result.append(el('p', { text: receipt.message }));
+      } catch (error) { if (!signal.aborted) { result.replaceChildren(el('p', { text: 'Vérifiez la création dans GLPI avant une nouvelle demande.' })); showError(result, error); } }
+    }, { primary: true });
+    const details = el('dl', { class: 'relais-draft-fields' });
+    for (const pair of [{ label: 'Titre', value: preview.title }, { label: 'Description', value: preview.description }, ...(preview.fields || [])])
+      details.append(el('dt', { text: pair.label }), el('dd', { text: pair.value }));
+    result.replaceChildren(el('h4', { text: 'Aperçu du formulaire GLPI' }), details,
+      ...(preview.formUrl ? [el('p', { class: 'help', text: 'Formulaire · ' + preview.formUrl })] : []),
+      el('p', { class: 'help', text: 'Valable jusqu’au ' + formatDate(preview.expiresAt) }),
+      toolbar(commit, button('Annuler l’aperçu', invalidate)));
+  }, { icon: 'ticket' });
+  const start = button('Rédiger un ticket', () => {
+    box.replaceChildren(el('h4', { text: 'Brouillon de ticket' }), field('Titre du ticket', title), field('Description du ticket', description), review, result);
+    title.focus();
+  }, { icon: 'ticket' });
+  box.append(start);
+  return { element: box, retire() {
+    invalidate();
+    if (!submitted) { review.disabled = true; box.replaceChildren(); }
+  } };
+}

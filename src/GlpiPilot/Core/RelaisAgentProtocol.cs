@@ -9,7 +9,7 @@ namespace GlpiPilot.Core;
 internal sealed record RelaisAgentMove(string Tool, string Text = "", string TicketId = "", int? StatusCode = null,
     string StatusGroup = "", string DateFrom = "", string DateTo = "", int? Priority = null, string Technician = "",
     string Group = "", string Entity = "", string Category = "", string Module = "", bool WithSolutions = false, int ReadTop = 0);
-internal sealed record RelaisAgentCitation(string Key, string Label, string Text, string TicketId, string Url);
+internal sealed record RelaisAgentCitation(string Key, string Label, string Text, string TicketId, string Url, bool VerifiedSolution = false);
 internal sealed record RelaisAgentStep(string Tool, string Label);
 internal static class RelaisAgentProtocol
 {

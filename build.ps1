@@ -71,7 +71,6 @@ foreach ($name in @(
 if ($ValidationDirectory -and -not (Test-Path -LiteralPath $ValidationDirectory -PathType Container)) { throw 'Le dossier des journaux de validation est introuvable.' }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $publish = Join-Path $OutputDirectory ('publish-' + [guid]::NewGuid().ToString('N'))
-$publishAdmin = Join-Path $OutputDirectory ('publish-admin-' + [guid]::NewGuid().ToString('N'))
 $offlineConfig = $null
 try {
     $restoreArguments = @('restore', $project, '-r', 'win-x64', '-p:NuGetAudit=false', '-p:RestoreIgnoreFailedSources=false')
@@ -96,16 +95,12 @@ try {
     & $DotNetPath @restoreArguments
     if ($LASTEXITCODE -ne 0) { throw 'La restauration a échoué. Aucun téléchargement de secours n''est tenté.' }
 } finally { if ($offlineConfig -and (Test-Path -LiteralPath $offlineConfig)) { Remove-Item -LiteralPath $offlineConfig -Force } }
-& $DotNetPath publish $project -c Release -r win-x64 --self-contained true --no-restore -p:NuGetAudit=false -p:PlaywrightPlatform=win -p:PilotAdmin=false -o $publish
+& $DotNetPath publish $project -c Release -r win-x64 --self-contained true --no-restore -p:NuGetAudit=false -p:PlaywrightPlatform=win -o $publish
 if ($LASTEXITCODE -ne 0) { throw 'La publication a echoue.' }
 & (Join-Path $PSScriptRoot 'build-tools/Sign-Release.ps1') -ExecutablePath (Join-Path $publish 'GLPI-Pilot.exe')
-& $DotNetPath publish $project -c Release -r win-x64 --self-contained true --no-restore -p:NuGetAudit=false -p:PlaywrightPlatform=win -p:PilotAdmin=true -o $publishAdmin
-if ($LASTEXITCODE -ne 0) { throw 'La publication du lanceur Admin a échoué.' }
-& (Join-Path $PSScriptRoot 'build-tools/Sign-Release.ps1') -ExecutablePath (Join-Path $publishAdmin 'GLPI-Pilot-Admin.exe')
 $prod = $roots['PROD']; $prodWad = Join-Path $prod 'wad'
 New-Item -ItemType Directory -Path $prodWad -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $publish 'GLPI-Pilot.exe') -Destination $prod
-Copy-Item -LiteralPath (Join-Path $publishAdmin 'GLPI-Pilot-Admin.exe') -Destination $prod
 Copy-Item -LiteralPath (Join-Path $publish '.playwright') -Destination $prodWad -Recurse
 # Firefox n'a aucun canal Playwright : le pack complet embarque son propre build, le pack leger n'en dispose pas.
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $publish '.local-browsers'
@@ -216,13 +211,10 @@ if ($LASTEXITCODE -ne 0) { throw 'La version du SDK est indisponible.' }
 $playwrightVersion = $projectXml.SelectSingleNode('/Project/ItemGroup/PackageReference[@Include="Microsoft.Playwright"]').GetAttribute('Version')
 $webViewSdkVersion = $projectXml.SelectSingleNode('/Project/ItemGroup/PackageReference[@Include="Microsoft.Web.WebView2"]').GetAttribute('Version')
 $executableHash = (Get-FileHash -LiteralPath (Join-Path $prod 'GLPI-Pilot.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
-$adminExecutableHash = (Get-FileHash -LiteralPath (Join-Path $prod 'GLPI-Pilot-Admin.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
 foreach ($edition in $editions | Where-Object { $_ -ne 'PROD' }) {
     $other = $roots[$edition]
     if ((Get-FileHash -LiteralPath (Join-Path $other 'GLPI-Pilot.exe') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $executableHash) { throw 'Les executables des packs sont differents.' }
-    if ((Get-FileHash -LiteralPath (Join-Path $other 'GLPI-Pilot-Admin.exe') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $adminExecutableHash) { throw 'Les lanceurs Admin des packs sont différents.' }
 }
-if ($adminExecutableHash -eq $executableHash) { throw 'Les lanceurs Standard et Admin doivent porter des capacités distinctes.' }
 $sourceCommit = $sourceProvenance.Commit
 $digests = [Collections.Generic.List[string]]::new()
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -234,7 +226,7 @@ foreach ($edition in $editions) {
         playwright = $playwrightVersion; date = (Get-Date -Format 'yyyy-MM-dd'); self_contained = $true
         ui = 'webview2'; webview2_sdk = $webViewSdkVersion; webview2_runtime = $(if ($bundled) { $runtime.Version } else { '' })
         webview2_runtime_sha256 = $(if ($bundled) { $runtime.CabSha256 } else { '' }); webview2_loader = $(if ($bundled) { 'bundled-native-x64' } else { 'evergreen-installed' })
-        distribution = $edition; source_commit = $sourceCommit; executable_sha256 = $executableHash; admin_executable_sha256 = $adminExecutableHash
+        distribution = $edition; source_commit = $sourceCommit; executable_sha256 = $executableHash; operator_profiles = @('admin','tech','user')
     }
     [IO.File]::WriteAllText((Join-Path $wad 'version.json'), (($metadata | ConvertTo-Json -Depth 4) + "`n"), $utf8)
     $hashLines = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
@@ -250,6 +242,5 @@ foreach ($edition in $editions) {
 }
 [IO.File]::WriteAllText($archiveHashes, (($digests -join "`n") + "`n"), $utf8)
 Write-Host ('EXE_SHA256=' + $executableHash)
-Write-Host ('ADMIN_EXE_SHA256=' + $adminExecutableHash)
 Write-Host ('Source commit: ' + $sourceCommit)
 $digests | ForEach-Object { Write-Host $_ }

@@ -107,6 +107,21 @@ class PackChecks(unittest.TestCase):
         self.write(self.files())
         with self.assertRaises(ValueError): verify.verify_pack(self.path, VERSION, COMMIT, 'DEV')
 
+    def test_v5_single_launcher_and_profiles(self):
+        files = self.files('PROD-LIGHT')
+        files.pop('GLPI-Pilot-Admin.exe')
+        info = json.loads(files['wad/version.json'])
+        info.pop('admin_executable_sha256')
+        info.update(version='5.0.0',operator_profiles=['admin','tech','user'])
+        files['wad/version.json'] = json.dumps(info).encode()
+        files['wad/relais/fixture.bin'] = b'weightless-runtime'
+        self.write(files)
+        with mock.patch.object(verify.relais,'runtime_hashes',return_value={'fixture.bin':sha(b'weightless-runtime')}):
+            self.assertEqual(len(verify.verify_pack(self.path, '5.0.0', COMMIT, 'PROD-LIGHT')['executables']), 1)
+        files['GLPI-Pilot-Admin.exe'] = b'legacy'
+        self.write(files)
+        with self.assertRaises(ValueError): verify.verify_pack(self.path,'5.0.0',COMMIT,'PROD-LIGHT')
+
     def test_identical_executables(self):
         files = self.files(); files['GLPI-Pilot-Admin.exe'] = files['GLPI-Pilot.exe']
         with self.assertRaises(ValueError): self.check(files)

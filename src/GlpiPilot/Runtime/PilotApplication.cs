@@ -107,6 +107,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private PilotApplication(IPilotHost host, Action<string, object?> publish, AppSettings? settings, BrowserService? browser, SnapshotStore? snapshots, string? simulationRoot)
     {
         _simulationRoot = simulationRoot;
+        _preferredAudience = ReadAudience();
         Host = host; _publish = publish; Settings = settings?.Copy() ?? AppSettings.Load();
         _savedSettings = Settings.Copy();
         Browser = browser ?? new(); _snapshots = snapshots ?? new(); _journal = new();
@@ -124,6 +125,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             if (!_handlers.TryGetValue(operation, out var handler)) throw new InvalidDataException("Opération inconnue ; rien n’a été exécuté.");
             if (arguments.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Les paramètres de l’opération doivent être un objet.");
             ct.ThrowIfCancellationRequested();
+            CheckOperatorOperation(operation);
             // This registered control operation must bypass the business semaphore so it
             // also reaches a scheduled collection, which has no WebBridge request ID.
             if (operation == "operations.cancel") return handler(arguments, ct);
@@ -154,6 +156,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // handler until that admission/cancellation pass has finished.
             lock (_executionAdmission)
             { cancellation.Token.ThrowIfCancellationRequested(); _isBusy = true; CurrentOperation = operation; }
+            CheckOperatorOperation(operation);
+            using var operatorScope = AdministrationCapabilities.Enter(OperatorView().Active);
             Publish("operation.state", new { busy = true, operation });
             if (_simulation is { } simulation && operation is not ("records.test.exit" or "records.test.import" or "records.import" or "records.file.close" or "app.demo"))
             {
@@ -310,19 +314,19 @@ public sealed partial class PilotApplication : IAsyncDisposable
         if (Path.GetFileName(fixedName) != fixedName || fixedName.Contains(':')) throw new ArgumentException("Nom de donnée locale invalide.", nameof(fixedName));
         return Path.Combine(AppPaths.DataRoot, fixedName);
     }
-    private void Publish(string eventName, object? data) { if (!_disposed) _publish(eventName, data); }
+    private void Publish(string eventName, object? data) { if (!_disposed && (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress")) _publish(eventName, data); }
     private void Log(string message)
     {
         var safe = AppPaths.SafeLog(message); _logs.Enqueue(safe); while (_logs.Count > 500) _logs.TryDequeue(out _);
         AppPaths.AppendLog(safe); Publish("operation.log", new { at = DateTimeOffset.Now, message = safe });
     }
-    private object SessionState() => _simulation is { } simulation ? simulation.SessionState() : new
+    private object SessionState() => ConversationOnly ? new { profile = OperatorView(), revision = Revision, administration = false, status = "Assistance informatique" } : _simulation is { } simulation ? simulation.SessionState() : new
     {
-        revision = Revision, loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
+        profile = OperatorView(), revision = Revision, loaded = Result is not null, title = Result?.Title ?? "Aucun relevé chargé",
         rows = Result?.Rows.Count ?? 0, columns = Result?.Headers.Count ?? 0, complete = Result?.Complete ?? false,
         date = Result?.ExtractedAt, historical = IsHistorical, demo = Result?.Provenance.SourceKind == "demo", demoSimulation = IsSimulationInstance && _simulationLiveData?.Provenance.SourceKind == "demo",
         testMode = IsTestMode, testFileName = _localFileTest?.FileName ?? "", testCanRestore = _localFileTest?.Previous is not null,
-        simulation = IsTestMode, fileSource = IsFileSource, administration = AdministrationCapabilities.Enabled,
+        simulation = IsTestMode, fileSource = IsFileSource, administration = OperatorView().Active == "admin",
         // La page des réglages ne propose que les navigateurs que ce pack peut réellement lancer.
         browserChannels = BrowserChannels.Supported.Where(BrowserChannels.IsAvailable).ToArray(),
         cachedSource = IsCachedSource, cachedSavedAt = IsCachedSource ? _activeCachedEntry?.SavedAt : null, cachedRecovered = IsCachedSource && _cachedRecovered,

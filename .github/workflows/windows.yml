@@ -284,11 +284,11 @@ jobs:
     if: needs.already-qualified.outputs.skip != 'true'
     name: Windows x64 · contrôles réels et packs
     runs-on: windows-2025
-    # Le plafond du job doit dépasser la SOMME des plafonds de ses étapes (40+15+10+100 = 165 min plus la
+    # Le plafond du job doit dépasser la SOMME des plafonds de ses étapes (40+15+10+135 = 200 min plus la
     # préparation et la conservation des preuves), sinon GitHub envoie une demande d'annulation pendant l'étape la
     # plus longue et le plafond de cette étape devient inatteignable. À 90 min, le job était tué à 1 h 31 alors
     # que « Vérifier le remplacement réel du pack » était mesuré à 35 min à lui seul sur le pack PROD.
-    timeout-minutes: 180
+    timeout-minutes: 210
     defaults:
       run:
         shell: pwsh
@@ -347,13 +347,12 @@ jobs:
 
       - name: Vérifier le remplacement réel du pack et le retour arrière
         if: "!cancelled() && steps.prepare_native.outcome == 'success'"
-        # Quatre contrôles lancent le vrai EXE et son assistant de maintenance sur des copies jetables du pack
-        # PROD-LIGHT publié (sans runtime fixe : PROD pesait 566 MB), puis re-hachent le pack plusieurs fois. Chacun a son propre budget dans le fixture
-        # (12 min, 20 min pour les trois qui attendent l'assistant), soit 72 min au pire, et le plafond externe
-        # du harnais est à 80 min : le plafond de l'étape doit couvrir les deux plus la construction du harnais,
-        # sinon GitHub tue le job avant que le fixture ait pu nommer la phase qui a épuisé son délai.
-        timeout-minutes: 100
-        run: ./build-tools/Invoke-WindowsCi.ps1 -Stage UpdateStartup
+        # Le harnais chronomètre chaque phase native, dont le retour manuel v5 vers les deux EXE v4.
+        timeout-minutes: 135
+        run: |
+          $env:GLPI_TEST_V4_PACK = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot_4.0.19_PROD-LIGHT_Windows-x64.zip'
+          Invoke-WebRequest 'https://github.com/M4D135/GLPI-Pilot/releases/download/v4.0.19/GLPI-Pilot_4.0.19_PROD-LIGHT_Windows-x64.zip' -OutFile $env:GLPI_TEST_V4_PACK -MaximumRetryCount 3
+          ./build-tools/Invoke-WindowsCi.ps1 -Stage UpdateStartup
 
       - name: Conserver le pack PROD-LIGHT Windows (sans runtime WebView2)
         uses: ./.github/actions/retain-evidence
@@ -381,20 +380,20 @@ jobs:
           - Dossier partagé : échanges réels entre processus, reprise après coupure et données métier communes contrôlés sur des dossiers temporaires ; aucun serveur SMB privé qualifié.
           - Acquisition tous statuts, onglets de consultation, pagination et restauration de la recherche : contrôlées sur des pages synthétiques.
           - Interfaces locales HTML/CSS/ES modules : parcours et interactions contrôlés avec les vrais handlers C# et la CSP de production.
-          - Données : collecte GLPI prioritaire, CSV disponible et préparation des collectes groupées contrôlés dans Standard et Admin, avec sélection mémorisée et refus des révisions périmées.
+          - Données : collecte GLPI prioritaire, CSV disponible et préparation des collectes groupées contrôlés dans les profils Technicien et Administrateur, avec sélection mémorisée et refus des révisions périmées.
           - Configuration par défaut dans wad : génération, démarrage, compatibilité du fichier racine et préservation lors des mises à jour et retours arrière contrôlés.
           - Calendrier et bibliothèque : parcours dédiés, partage facultatif, comparaison des versions et captures joints aux journaux.
-          - Actualiser Interventions : maintien de la vue active, des filtres et des sélections, sans réouverture du référentiel ni collecte implicite, contrôlé dans Standard et Admin.
+          - Actualiser Interventions : maintien de la vue active, des filtres et des sélections, sans réouverture du référentiel ni collecte implicite, contrôlé dans les profils Technicien et Administrateur.
           - Aperçus du référentiel : anciens profils, dates manquantes et dispositions historiques contrôlés, avec refus des changements réels de contexte.
-          - Seuils météo : parcours Standard/Admin, valeurs et pourcentages, filtres distincts, restauration après redémarrage sans CSV, présentation HTML/PDF et isolation démo contrôlés.
+          - Seuils météo : profils Technicien et Administrateur, valeurs et pourcentages, filtres distincts, restauration après redémarrage sans CSV, présentation HTML/PDF et isolation démo contrôlés.
           - Diapos préparées : placement libre, redimensionnement, sauvegarde et reprise, exports HTML/PDF 16:9 ; impression native de deux pages contrôlée.
-          - Corrections de site individuelles et groupées : parcours Standard/Admin, cache restauré sans CSV, retrait et isolation de la démo contrôlés.
+          - Corrections de site individuelles et groupées : profils Technicien et Administrateur, cache restauré sans CSV, retrait et isolation de la démo contrôlés.
           - Pack PROD-LIGHT extrait : vrai hôte WinForms/WebView2 visible sur le runtime Evergreen, handshake après premier rendu, profil synthétique isolé, fermeture normale.
           - Zoom natif réel à 125 %, remise à 100 %, fenêtre compacte et restauration de 110 % dans un nouveau processus.
           - Mise à jour réelle sur copies du pack PROD-LIGHT : processus en cours et EXE verrouillé refusés, démarrage confirmé puis restauration après échec forcé.
           - Captures des vues Windows en thèmes clair/sombre et à plusieurs tailles jointes aux journaux.
           - Le ZIP PROD-LIGHT original est joint au run, sans enveloppe, pendant 7 jours ; ce journal atteste son SHA-256. Le pack PROD (runtime WebView2 inclus) n'est ni conservé ni publié.
-          - Chaque ZIP contient GLPI-Pilot.exe, GLPI-Pilot-Admin.exe et wad à sa racine ; .NET est embarqué. PROD, construit seulement pour vérifier que l'exécutable est identique, n'est ni démarré ni conservé ; PROD-LIGHT (seul pack publié) utilise le runtime installé sur Windows ou celui du Socle.
+          - Chaque ZIP applicatif contient GLPI-Pilot.exe et wad à sa racine. Le même lanceur a été exercé avec les profils Technicien, Administrateur et Utilisateur. Le profil Utilisateur ouvre la conversation et applique les restrictions du bridge.
           - Démarrage du pack PROD-LIGHT : exercé sur le runtime Evergreen du runner ; son absence bloque la qualification.
           - Les packs construits utilisent le même exécutable vérifié ; empreintes de chaque fichier contrôlées.
           - Copier et inspecter l'original PROD-LIGHT avant promotion ; conserver les reçus du run et de sa tentative.

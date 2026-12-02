@@ -155,3 +155,19 @@
 .relais-message .relais-question { margin-block: 0 .5rem; }
 .relais-message details { padding-block: .4rem; }
 .relais-message summary { cursor: pointer; }
+
+.relais-user-main {
+  width: min(100%, 58rem);
+  height: 100%;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  overflow-y: auto;
+}
+.relais-user-heading { display: flex; align-items: center; gap: .85rem; margin-bottom: 1.5rem; }
+.relais-user-heading p { margin: 0 0 .15rem; color: var(--muted); }
+.relais-user-heading h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); }
+.relais-draft { display: grid; gap: .75rem; }
+.relais-draft:empty, .relais-user-main .toolbar:empty { display: none; }
+.relais-draft-fields { display: grid; gap: .3rem; margin: 0; }
+.relais-draft-fields dt { font-weight: 650; }
+.relais-draft-fields dd { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 .5rem; }

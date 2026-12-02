@@ -63,7 +63,6 @@ FOURNIR AVEC LE PACK
 Extraire le ZIP PROD officiel, régler le logiciel puis définir sa configuration
 par défaut. Le dossier prêt à diffuser contient :
   GLPI-Pilot.exe
-  GLPI-Pilot-Admin.exe           (retirer pour une diffusion Standard)
   wad/
   wad/GLPI-Pilot.deployment.json
 

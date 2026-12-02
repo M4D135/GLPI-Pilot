@@ -87,12 +87,10 @@ function Read-DevRebuildPack {
         try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() }
         finally { $stream.Dispose() }
         if ($metadata.executable_sha256 -cne $hash) { throw "$Edition executable hash does not match its metadata." }
-        $admin = $archive.GetEntry('GLPI-Pilot-Admin.exe')
-        if (-not $admin) { throw "$Edition Admin executable missing." }
-        $stream = $admin.Open()
-        try { $adminHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() }
-        finally { $stream.Dispose() }
-        if ($metadata.admin_executable_sha256 -cne $adminHash -or $adminHash -ceq $hash) { throw "$Edition Admin identity does not match its separate binary." }
+        $top = @($archive.Entries | ForEach-Object { ($_.FullName.Replace('\','/') -split '/')[0] } | Sort-Object -Unique)
+        if ($top.Count -ne 2 -or $top -cnotcontains 'GLPI-Pilot.exe' -or $top -cnotcontains 'wad') { throw "$Edition must have a single launcher next to wad." }
+        if ($metadata.operator_profiles -isnot [array] -or $metadata.operator_profiles.Count -ne 3 -or ($metadata.operator_profiles -join ',') -cne 'admin,tech,user' -or
+            $metadata.PSObject.Properties.Name -contains 'admin_executable_sha256') { throw "$Edition operator profile metadata is invalid." }
         return $metadata
     }
     finally { $archive.Dispose() }
@@ -195,8 +193,8 @@ try {
             $rebuilt[$edition].webview2_runtime -cne $original.webview2_runtime -or
             $rebuilt[$edition].webview2_runtime_sha256 -cne $original.webview2_runtime_sha256) { throw "Rebuilt $edition version, SDK or fixed runtime differs from its original." }
     }
-    if ($rebuilt['PROD'].executable_sha256 -cne $rebuilt['DEV'].executable_sha256 -or $rebuilt['PROD'].admin_executable_sha256 -cne $rebuilt['DEV'].admin_executable_sha256) { throw 'Rebuilt PROD and DEV contain different executables.' }
-    Write-Host "PASS: rebuilt PROD/DEV metadata and identical Standard/Admin pair verified; version $($original.version); EXE_SHA256=$($rebuilt['PROD'].executable_sha256)."
+    if ($rebuilt['PROD'].executable_sha256 -cne $rebuilt['DEV'].executable_sha256) { throw 'Rebuilt PROD and DEV contain different executables.' }
+    Write-Host "PASS: rebuilt PROD/DEV metadata and identical three-profile launcher verified; version $($original.version); EXE_SHA256=$($rebuilt['PROD'].executable_sha256)."
     $secondSources = Join-Path $temporary 'rebuilt-sources'
     Expand-DevRebuildSources -Path $rebuiltPaths['DEV'] -Destination $secondSources
     $second = Resolve-GlpiBuildProvenance -SourceRoot $secondSources -ExpectedCommit $ExpectedCommit

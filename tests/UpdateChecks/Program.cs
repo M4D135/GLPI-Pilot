@@ -105,6 +105,34 @@ Test("An installed Admin launcher is replaced and restored with the same verifie
     var rollback = UpdateService.PrepareRollback(prepared, NewDirectory("rollback"));
     Check(UpdateService.ApplyPrepared(rollback, _ => true).State == "installed" && UpdateService.HashFile(Path.Combine(installed, UpdateService.AdminExecutable)) == old);
 });
+Test("The unified v5 launcher restores the exact v4 deployment for both dual and Standard-only installations", () =>
+{
+    var next = WithAdmin("5.0.0");
+    next.Remove(UpdateService.AdminExecutable);
+    var meta = JsonSerializer.Deserialize<UpdatePackageMetadata>(next["wad/version.json"])!;
+    meta.AdminExecutableSha256 = ""; next["wad/version.json"] = JsonSerializer.SerializeToUtf8Bytes(meta); Seal(next);
+    var zip = Zip(next);
+    foreach (bool dual in new[] { true, false })
+    {
+        var old = WithAdmin("4.0.19");
+        var installed = InstallWith(old);
+        if (!dual) File.Delete(Path.Combine(installed, UpdateService.AdminExecutable)); // Actual v4 distributor trimming.
+        var upgrades = NewDirectory("migration");
+        var plan = UpdateService.PrepareAsync(zip, UpdateService.HashFile(zip), Commit, installed, upgrades, "4.0.19", new()).GetAwaiter().GetResult();
+        var original = plan.PreviousFiles;
+        // A v4 Admin helper persists this old launcher name; v5 must still accept its on-disk transaction.
+        if (dual) { plan.CurrentExecutable = UpdateService.AdminExecutable; UpdateService.WriteJson(plan.TransactionPath,plan); }
+        Check(UpdateService.ApplyPrepared(plan,p=>p.LaunchExecutable == "GLPI-Pilot.exe").State == "installed");
+        Check(!File.Exists(Path.Combine(installed, UpdateService.AdminExecutable)));
+        var recorded = UpdateService.FindRollback(upgrades,installed) ?? throw new Exception("Missing verified backup");
+        var rollback = UpdateService.PrepareRollback(recorded,upgrades);
+        Check(rollback.Files.ContainsKey(UpdateService.AdminExecutable) == dual,"Restoration lost the v4 launcher topology.");
+        Check(rollback.CurrentExecutable=="GLPI-Pilot.exe" && rollback.LaunchExecutable=="GLPI-Pilot.exe");
+        Check(UpdateService.ApplyPrepared(rollback,_=>true).State == "installed");
+        UpdateService.VerifyInventory(installed,original);
+        Check(File.ReadAllText(Path.Combine(installed,"personal-export.csv")) == "User-owned root file");
+    }
+});
 Test("An Admin launcher requires its exact metadata hash even when every archive hash was recomputed", () =>
 {
     var files = WithAdmin("2.0.0"); files[UpdateService.AdminExecutable] = Encoding.UTF8.GetBytes("different launcher"); Seal(files);

@@ -141,7 +141,7 @@ export async function createDeploymentConfiguration(ctx, { onState } = {}) {
   const result = ctx.params?.deploymentResult;
   const element = card('Configuration complète et déploiement',
     el('p', { text: 'Transférez les options du logiciel : sources, sites et communes, règles, interface, automatisations, connexions publiques, assistant et mises à jour par dossier réseau.' }),
-    el('p', { class: 'help', text: 'Les bases, tickets, calendriers enregistrés, sessions SSO et secrets restent sur chaque poste. Un import ne donne aucun pouvoir supplémentaire au lanceur Standard.' }),
+    el('p', { class: 'help', text: 'Les bases, tickets, calendriers enregistrés, sessions SSO et secrets restent sur chaque poste. Windows détermine les profils de travail disponibles.' }),
     simulation ? el('p', { class: 'notice warning', text: 'Quittez la démonstration pour importer ou exporter la configuration complète du profil réel.' }) : null,
     toolbar(button('Définir comme configuration par défaut', () => {
       requireSaved(ctx);
@@ -165,7 +165,7 @@ export async function createDeploymentConfiguration(ctx, { onState } = {}) {
       requireSaved(ctx); const exported = await ctx.api.call('deployment.export', {}, { signal: ctx.signal });
       if (exported.cancelled) return;
       ownDialog(ctx, dialog('Configuration prête pour le pack PROD', el('div', {},
-        el('p', { text: `Copiez le fichier exporté sous le nom ${state.fileName} dans le dossier wad du pack PROD décompressé. Les lanceurs GLPI-Pilot.exe et GLPI-Pilot-Admin.exe restent à la racine.` }),
+        el('p', { text: `Copiez le fichier exporté sous le nom ${state.fileName} dans le dossier wad du pack PROD décompressé. Démarrez GLPI-Pilot.exe à la racine du dossier.` }),
         el('p', { text: 'Le premier lancement d’un profil AppData neuf l’applique automatiquement. Un profil existant conserve ses options et reçoit une proposition avec aperçu avant remplacement.' }),
         exported.path ? el('pre', { class: 'deployment-value', text: exported.path }) : null,
         exported.sha256 ? el('p', { class: 'help deployment-hash', text: `SHA-256 : ${exported.sha256}` }) : null)), dialogs);
@@ -178,7 +178,7 @@ export async function createDeploymentConfiguration(ctx, { onState } = {}) {
       reviewDeploymentConfiguration(ctx, preview, { seed: true, dialogs });
     }, { disabled: simulation }) : null),
     el('details', { class: 'deployment-pack-location' }, el('summary', { text: 'Préparer la configuration du premier lancement' }),
-      el('p', { text: `Emplacement attendu : wad/${state.fileName}. Diffusez le dossier wad avec les deux lanceurs du pack PROD.` }),
+      el('p', { text: `Emplacement attendu : wad/${state.fileName}. Diffusez le dossier wad avec GLPI-Pilot.exe à la racine du pack PROD.` }),
       el('p', { class: 'help', text: 'Un ancien fichier à la racine reste reconnu si aucun fichier n’existe dans wad. Le fichier dans wad est prioritaire ; un fichier invalide est signalé sans appliquer silencieusement l’ancien.' }),
       el('p', { text: 'Sur un profil existant, Garder les réglages mémorise le refus pour cette version et ce fichier. Import manuel d’une configuration complète toujours disponible.' }),
       el('p', { class: 'help', text: 'Emplacement d’enregistrement dans cette installation :' }), el('pre', { class: 'deployment-value', text: state.defaultPath || state.seedPath }),

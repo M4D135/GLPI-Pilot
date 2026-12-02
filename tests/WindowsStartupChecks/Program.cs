@@ -94,7 +94,7 @@ internal sealed partial class WindowsWebViewFixture
                 Check(Visible(first), "The actual packaged EXE owns a visible, nonzero Windows window after the WebView handshake.");
                 await page.Locator(".brand-symbol").WaitForAsync();
                 Check(await page.Locator(".brand-symbol").EvaluateAsync<bool>("node=>node.complete&&node.naturalWidth===512&&node.naturalHeight===512&&node.getBoundingClientRect().width===36"),
-                    "The packaged Standard host loads the local application brand at its original sidebar size.");
+                    "The technician view loads the local application brand at its original sidebar size.");
                 var registeredRoutes = await NavigationRouteIdsAsync(page);
                 Check(await page.Locator(".page-content[data-page=home]").CountAsync() == 1
                     && await page.GetByRole(AriaRole.Heading, new() { Name = "Activité", Exact = true, Level = 2 }).IsVisibleAsync()
@@ -105,9 +105,11 @@ internal sealed partial class WindowsWebViewFixture
                 Check(File.ReadAllText(Path.Combine(_state, "Logs", "demarrage-dernier.log")).Contains("[PRÊT]", StringComparison.Ordinal), "Startup readiness is recorded after bootstrap and first web paint.");
                 Check(await page.EvaluateAsync<bool>("""
                     async()=>{const {api}=await import('/js/bridge.js');
-                      if((await api.call('app.bootstrap')).session.administration!==false)return false;
-                      try{await api.call('admin.local.preview');return false;}catch(error){return error.message.includes('Standard');}}
-                    """), "The real Standard binary reports no administration capability and refuses a direct maintenance command even though the pack contains Admin.");
+                      const {session}=await api.call('app.bootstrap');
+                      if(session.administration!==false || session.profile.active!=='tech' || session.profile.assigned!=='admin'
+                        || !session.profile.canConfigure || session.profile.choices.join(',')!=='admin,tech,user')return false;
+                      try{await api.call('admin.local.preview');return false;}catch(error){return error.message.includes('profil Administrateur');}}
+                    """), "On an elevated CI account with no workstation assignment the launcher starts in Technician, lists its three available views and rejects direct administrative maintenance.");
                 await StopNormallyAsync(first);
             }
             Check(Digest(settingsPath) == initialHash, "Without the optional sites CSV, startup, read-only navigation inspection and shutdown preserve the exact synthetic settings bytes.");
@@ -229,21 +231,20 @@ internal sealed partial class WindowsWebViewFixture
                         "A new native process reuses the same profile and preserves the renamed site, changed aliases and deleted site without reimporting the still-present CSV.");
                 await StopNormallyAsync(third);
             }
-            var standardExecutable = _executable;
-            _executable = Path.Combine(folder, "GLPI-Pilot-Admin.exe");
-            if (!File.Exists(_executable)) throw new FileNotFoundException("The Admin launcher is missing from the pack.");
             var admin = Start(Port()); var adminPort = int.Parse(admin.StartInfo.ArgumentList[1]);
             await using (var connected = await ConnectAsync(playwright, admin, adminPort))
             {
                 var page = await ReadyPageAsync(connected, admin);
+                await SelectWorkViewAsync(page, "admin");
                 Check(await page.Locator(".brand-symbol").EvaluateAsync<bool>("node=>node.complete&&node.naturalWidth===512&&node.naturalHeight===512"),
                     "The packaged Admin host loads the same local application brand.");
                 Check(Visible(admin) && await page.EvaluateAsync<bool>("""
                     async()=>{const {api}=await import('/js/bridge.js');
-                      if((await api.call('app.bootstrap')).session.administration!==true)return false;
+                      const {session}=await api.call('app.bootstrap');
+                      if(session.administration!==true || session.profile.active!=='admin')return false;
                       const preview=await api.call('admin.local.preview',{includeTeam:false});
                       return !!preview.token&&Number.isInteger(preview.tickets);}
-                    """), "The separately compiled Admin binary opens the same embedded UI and can prepare a local database maintenance preview without applying a reset.");
+                    """), "The same executable in the Administrator view prepares a local database maintenance preview without applying a reset.");
                 await NavigateAsync(page, "data");
                 await page.Locator(".page-content [data-open-panel='connection']").First.ClickAsync();
                 await page.Locator("dialog[data-workspace-panel='connection']").WaitForAsync();
@@ -268,9 +269,35 @@ internal sealed partial class WindowsWebViewFixture
                 await page.ScreenshotAsync(new() { Path = Path.Combine(_output, "admin-library.png"), FullPage = true });
                 await page.Locator("dialog[data-workspace-panel='connection'] .modal-heading").GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).ClickAsync();
                 await CheckFieldPreparationNativeAsync(page, admin, "Admin");
+                await SelectWorkViewAsync(page, "user");
+                await page.GetByRole(AriaRole.Heading, new() { Name = "Assistance informatique", Exact = true }).WaitForAsync();
+                Check(await page.Locator("nav,aside,.statusbar,.search-command").CountAsync() == 0
+                    && await page.EvaluateAsync<bool>("""
+                        async()=>{const {api}=await import('/js/bridge.js');const boot=await api.call('app.bootstrap');
+                          if(boot.session.profile.active!=='user'||boot.session.administration||boot.operations||boot.settings.portalUrl
+                            ||'source' in boot.session||'provenance' in boot.session||boot.capabilities.includes('library.get')||!boot.capabilities.includes('relais.ticket.create.prepare'))return false;
+                          for(const operation of ['library.get','admin.local.preview','relais.agent.open','relais.agent.install']){
+                            try{await api.call(operation,{});return false;}catch(error){if(!error.message.includes('profil Technicien ou Administrateur'))return false;}
+                          }
+                          return true;}
+                        """), "The User view opens only assistance and restricts bootstrap, library, maintenance, model installation and direct source navigation in the native bridge.");
                 await StopNormallyAsync(admin);
             }
-            _executable = standardExecutable;
+            var restored = Start(Port()); var restoredPort = int.Parse(restored.StartInfo.ArgumentList[1]);
+            await using (var connected = await ConnectAsync(playwright, restored, restoredPort))
+            {
+                var page = await ReadyPageAsync(connected, restored);
+                Check(await page.GetByRole(AriaRole.Heading, new() { Name = "Assistance informatique", Exact = true }).IsVisibleAsync()
+                    && await page.GetByLabel("Vue de travail", new() { Exact = true }).InputValueAsync() == "user",
+                    "A new process restores the chosen User view and its conversation-only interface.");
+                await SelectWorkViewAsync(page, "tech");
+                Check(await page.Locator(".sidebar").CountAsync() == 1 && await page.EvaluateAsync<bool>("""
+                    async()=>{const {api}=await import('/js/bridge.js');const state=await api.call('app.bootstrap');
+                      return state.session.profile.active==='tech' && !state.session.administration
+                        && (await api.call('library.get')).administration===false;}
+                    """), "Returning to Technician restores workspaces and ordinary library access in the same launcher.");
+                await StopNormallyAsync(restored);
+            }
             await CheckRuntimeCrashAsync(playwright, settingsPath, browser: false);
             await CheckRuntimeCrashAsync(playwright, settingsPath, browser: true);
             Check(Digest(_pack) == archiveHash, "The original validated production ZIP remains unchanged.");
@@ -429,6 +456,20 @@ internal sealed partial class WindowsWebViewFixture
         IPage? page = null;
         await Until(() => { page = browser.Contexts.SelectMany(context => context.Pages).FirstOrDefault(p => p.Url.StartsWith("https://glpi-pilot.local/", StringComparison.Ordinal)); return page is not null; });
         page!.SetDefaultTimeout(20000); await page.Locator("body[data-ready=true]").WaitForAsync(new() { Timeout = 60000 }); process.Refresh(); return page;
+    }
+    private static async Task SelectWorkViewAsync(IPage page, string audience)
+    {
+        if (await page.Locator(".relais-user-main").CountAsync() == 0)
+        {
+            await NavigateAsync(page, "settings");
+            await page.Locator("[data-settings-nav=deploiement]").ClickAsync();
+        }
+        var picker = page.GetByLabel("Vue de travail", new() { Exact = true });
+        await picker.WaitForAsync();
+        await page.EvaluateAsync("document.body.dataset.profileTransition='pending'");
+        await picker.SelectOptionAsync(audience);
+        // Switching discards the old document and bootstraps the restricted or full interface.
+        await page.Locator("body[data-ready=true]:not([data-profile-transition])").WaitForAsync(new() { Timeout = 60000 });
     }
     private async Task CheckRuntimeCrashAsync(IPlaywright playwright, string settingsPath, bool browser)
     {

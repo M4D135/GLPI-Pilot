@@ -95,6 +95,7 @@ public sealed class TicketLibraryCitation
     public string Url { get; set; } = "";
     public DateTimeOffset? ObservedAt { get; set; }
     public bool IsSolution { get; set; }
+    public bool IsPublicSolution { get; set; }
     public bool Current { get; set; }
     public string ContentHash { get; set; } = "";
 }

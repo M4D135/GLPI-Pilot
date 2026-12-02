@@ -1,4 +1,6 @@
 import { el, button, field, select, toolbar, formatDate, formatNumber, showError, confirm } from '../ui.js';
+import { agentProfileControls } from '../agent-profile.js';
+import { ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 
 async function renderCachedRelais(ctx) {
@@ -81,15 +83,19 @@ async function renderCachedRelais(ctx) {
 
 export async function renderRelais(ctx) {
   const { root, api, signal } = ctx;
+  const sessionUser = ctx.state.session?.profile?.active === 'user';
   let agent;
   try { agent = await api.call('relais.agent.status', {}, { signal }); }
   catch (error) {
     if (signal.aborted) return;
+    if (sessionUser) { showError(root, error); return; }
     root.append(el('p', { class: 'notice', text: 'Le mode direct est indisponible. Vous pouvez interroger le cache local.' }));
     return renderCachedRelais(ctx);
   }
   if (signal.aborted) return;
-  const mode = select([{ value: 'live', label: 'GLPI en direct' }, { value: 'cache', label: 'Fiches conservées hors connexion' }], agent.available ? 'live' : 'cache');
+  const profile = agent.profile || ctx.state.session?.profile;
+  const user = sessionUser || profile?.active === 'user';
+  const mode = select([{ value: 'live', label: 'GLPI en direct' }, { value: 'cache', label: 'Fiches conservées hors connexion' }], user || agent.available ? 'live' : 'cache');
   const host = el('div', { class: 'stack relais-console' });
   const importPack = button('Importer le pack LLM…', async () => {
     const imported = await api.call('relais.agent.import', {}, { signal });
@@ -98,16 +104,34 @@ export async function renderRelais(ctx) {
     if (!signal.aborted) await mount();
   }, { icon: 'folder' });
   const connectHelp = el('p', { class: 'help', text: 'Le relevé hors connexion reste conservé sur ce poste.' });
-  const connect = button('Passer en direct sur GLPI', async () => {
-    const connected = await api.call('relais.agent.connect', {}, { signal });
-    if (signal.aborted) return;
-    if (connected.session) ctx.state.session = connected.session;
-    agent = await api.call('relais.agent.status', {}, { signal });
-    if (signal.aborted) return;
-    mode.value = agent.available ? 'live' : 'cache';
-    await mount();
+  let connecting;
+  const connectionStatus = el('p', { class: 'help', role: 'status', hidden: true });
+  const disconnectWait = button('Interrompre la connexion', () => connecting?.abort());
+  disconnectWait.hidden = true;
+  const connect = button(user ? 'Se connecter à GLPI' : 'Passer en direct sur GLPI', async () => {
+    if (connecting) return;
+    const pending = new AbortController(); connecting = pending;
+    const stop = () => pending.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    connectionStatus.textContent = 'Terminez la connexion dans la fenêtre GLPI. La conversation s’ouvrira à votre retour.';
+    connectionStatus.hidden = disconnectWait.hidden = false;
+    try {
+      const connected = await api.call('relais.agent.connect', {}, { signal: pending.signal });
+      if (signal.aborted || pending.signal.aborted) return;
+      if (connected.session) ctx.state.session = connected.session;
+      agent = await api.call('relais.agent.status', {}, { signal });
+      if (signal.aborted) return;
+      mode.value = user || agent.available ? 'live' : 'cache';
+      await mount();
+    } catch (error) {
+      if (!pending.signal.aborted && !signal.aborted) showError(host, error);
+    } finally {
+      connecting = null; signal.removeEventListener('abort',stop);
+      connectionStatus.hidden = disconnectWait.hidden = true;
+    }
   }, { icon: 'arrow' });
-  root.replaceChildren(toolbar(field('Source de la conversation', mode), connect, importPack), connectHelp, host);
+  const controls = [...agentProfileControls(api, profile, signal), user ? null : field('Source de la conversation', mode), connect, disconnectWait, user ? null : importPack];
+  root.replaceChildren(toolbar(...controls), connectionStatus, ...(user ? [] : [connectHelp]), host);
   let stopMode, renderSequence = 0;
   async function mount() {
     connect.hidden = connectHelp.hidden = agent.available || !agent.canConnect;
@@ -115,13 +139,15 @@ export async function renderRelais(ctx) {
     stopMode?.abort();
     const local = new AbortController(); stopMode = local;
     host.replaceChildren();
-    if (mode.value === 'cache') { await renderCachedRelais({ ...ctx, root: host, signal: local.signal }); return; }
+    if (!user && mode.value === 'cache') { await renderCachedRelais({ ...ctx, root: host, signal: local.signal }); return; }
     if (!agent.available) {
-      host.append(el('p', { class: 'notice', text: agent.message || 'Ouvrez une session GLPI sur le portail configuré pour interroger les tickets en direct.' }));
+      host.append(el('p', { class: 'notice', text: agent.message || (user ? agent.canConnect ? 'Connectez-vous avec votre compte pour ouvrir l’assistance.' : 'La connexion est indisponible sur ce poste. Contactez votre service informatique.' : 'Ouvrez une session GLPI sur le portail configuré pour interroger les tickets en direct.') }));
       return;
     }
-    await renderLiveRelais({ ...ctx, root: host, signal: local.signal }, agent, updated => {
-      if (sequence === renderSequence) agent = updated;
+    await renderLiveRelais({ ...ctx, root: host, signal: local.signal }, agent, user ? 'user' : profile?.active || 'tech', updated => {
+      if (sequence !== renderSequence) return;
+      agent = updated;
+      if (user && !agent.available) return mount();
     });
   }
   mode.addEventListener('change', () => mount().catch(error => showError(host, error)));
@@ -131,7 +157,10 @@ export async function renderRelais(ctx) {
   return () => { signal.removeEventListener('abort', stop); stop(); };
 }
 
-async function renderLiveRelais({ root, api, signal, navigate }, initial, updateStatus) {
+async function renderLiveRelais({ root, api, signal, navigate }, initial, audience, updateStatus) {
+  const user = audience === 'user';
+  let currentDraft = null;
+  function retireDraft() { currentDraft?.retire(); currentDraft = null; }
   let status = initial, conversation = '', pending = null, preview = null;
   let activeRequest = '', generation = 0, sending = false;
   const call = (name, args, ct = signal) => api.call(name, args, { signal: ct });
@@ -167,13 +196,13 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, update
       el('p', { text: 'Moteur utilisé : ' + (hardware.backend || 'à déterminer au chargement du modèle') }));
   }
   const question = el('textarea', { rows: 3, maxLength: 2000, required: true,
-    placeholder: 'Ex. Quels tickets réseau sont encore ouverts ? Ou : Ferme le ticket #42.' });
+    placeholder: user ? 'Décrivez votre problème ou votre demande.' : 'Ex. Quels tickets réseau sont encore ouverts ? Ou : Ferme le ticket #42.' });
   const send = el('button', { type: 'submit', class: 'button primary', text: 'Envoyer à Relais' });
   const cancel = button('Interrompre', () => { generation++; pending?.abort(); statusText.textContent = 'Demande interrompue.'; }, { disabled: true });
   const askForm = el('form', { class: 'card', onSubmit: event => { event.preventDefault(); void ask(question.value); } },
-    el('p', { class: 'help', text: status.installation }), field('Raisonnement', reasoning), field('Demande à Relais', question),
+    user ? null : el('p', { class: 'help', text: status.installation }), user ? null : field('Raisonnement', reasoning), field(user ? 'Votre demande' : 'Demande à Relais', question),
     toolbar(send, cancel, button('Nouvelle conversation', () => clear())), statusText, stepList);
-  root.append(modelHost, deviceInfo, askForm, transcript);
+  root.append(...(user ? [] : [modelHost, deviceInfo]), askForm, transcript);
 
   function invalidate() {
     if (!preview) return;
@@ -183,15 +212,15 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, update
   }
   function clear() {
     if (sending) return;
-    generation++; pending?.abort(); invalidate(); conversation = '';
+    generation++; pending?.abort(); invalidate(); retireDraft(); conversation = '';
     transcript.replaceChildren(); stepList.replaceChildren(); statusText.textContent = ''; question.value = ''; question.focus();
   }
   function step(label) {
-    if (label && stepList.lastElementChild?.textContent !== label) stepList.append(el('li', { text: label }));
+    if (!user && label && stepList.lastElementChild?.textContent !== label) stepList.append(el('li', { text: label }));
   }
   const stopProgress = api.on('relais.agent.progress', event => { if (pending && event.requestId === activeRequest) step(event.label); });
   const stopSession = api.on('session.changed', clear);
-  signal.addEventListener('abort', () => { generation++; pending?.abort(); invalidate(); stopProgress(); stopSession(); }, { once: true });
+  signal.addEventListener('abort', () => { generation++; pending?.abort(); invalidate(); retireDraft(); stopProgress(); stopSession(); }, { once: true });
   question.addEventListener('input', invalidate);
 
   function drawModels() {
@@ -226,34 +255,36 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, update
     }
     modelHost.replaceChildren(tools);
   }
-  drawModels();
+  if (!user) drawModels();
 
   async function ask(raw, { inspectOpen = false, expectedTicketId = '' } = {}) {
     const text = raw.trim();
     if (!text || pending || sending || signal.aborted) return;
-    invalidate();
+    invalidate(); retireDraft();
     const current = ++generation, controller = new AbortController();
     pending = controller; activeRequest = crypto.randomUUID();
     send.disabled = true; cancel.disabled = false; stepList.replaceChildren();
     statusText.textContent = 'Traitement de votre demande…';
     const currentView = () => current === generation && !signal.aborted;
     try {
-      let action = await call('library.relais.action.prepare', { question: text, installation: status.installation, conversationId: conversation, inspectOpen, expectedTicketId }, controller.signal);
+      let action = user ? { state: 'search' } : await call('library.relais.action.prepare', { question: text, installation: status.installation, conversationId: conversation, inspectOpen, expectedTicketId }, controller.signal);
       if (!currentView()) return;
       const article = el('article', { class: 'card relais-message' }, el('h3', { class: 'relais-question', text }));
       if (action.state === 'search') {
-        const answer = await call('relais.agent.ask', { question: text, modelId: status.modelId || status.selectedId || '', conversationId: conversation, requestId: activeRequest, reasoning: reasoning.value, decisionMode: decision.value }, controller.signal);
+        const request = { question: text, audience, conversationId: conversation, requestId: activeRequest };
+        if (!user) Object.assign(request, { modelId: status.modelId || status.selectedId || '', reasoning: reasoning.value, decisionMode: decision.value });
+        const answer = await call('relais.agent.ask', request, controller.signal);
         if (!currentView()) return;
         conversation = answer.conversationId;
-        if (status.hardware && answer.strategy?.backend) { status.hardware = { ...status.hardware, backend: answer.strategy.backend }; drawHardware(); }
+        if (!user && status.hardware && answer.strategy?.backend) { status.hardware = { ...status.hardware, backend: answer.strategy.backend }; drawHardware(); }
         const citedConversation = conversation;
         article.append(el('p', { class: 'relais-answer', text: answer.answer }));
         if (answer.observedAt) article.append(el('p', { class: 'help', text: 'Observation GLPI · ' + formatDate(answer.observedAt) }));
         for (const source of answer.sources || []) {
-          article.append(el('details', {}, el('summary', { text: source.label }), el('p', { text: source.text }),
-            button('Ouvrir dans GLPI', () => call('relais.agent.open', { conversationId: citedConversation, key: source.key }), { icon: 'ticket' })));
+          article.append(el('details', {}, el('summary', { text: source.key ? '[' + source.key + '] ' + source.label : source.label }), el('p', { text: source.text }),
+            user ? null : button('Ouvrir dans GLPI', () => call('relais.agent.open', { conversationId: citedConversation, key: source.key }), { icon: 'ticket' })));
         }
-        if (answer.steps?.length) {
+        if (!user && answer.steps?.length) {
           const steps = el('ol', {}, ...answer.steps.map(s => el('li', { text: s.label })));
           article.append(el('details', {}, el('summary', { text: 'Étapes suivies' }), steps));
         }
@@ -264,12 +295,16 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, update
         if (answer.hasMore) controls.append(button('Voir la suite', () => {
           if (conversation === citedConversation && article === transcript.firstElementChild) return ask('Suite');
         }));
-        if (answer.workspace && navigate) {
+        if (!user && answer.workspace && navigate) {
           const workspace = answer.workspace;
           controls.append(button(workspace.label, () => navigate(workspace.page, workspace.panel ? { panel: workspace.panel } : {})));
         }
         article.append(controls);
-        action = answer.action;
+        if (answer.ticketDraft) {
+          currentDraft = ticketDraftEditor({ api, signal, installation: status.installation, conversationId: conversation, draft: answer.ticketDraft });
+          article.append(currentDraft.element);
+        }
+        action = user ? null : answer.action;
       }
       if (action) {
         article.append(el('p', { text: action.message }));
@@ -299,7 +334,14 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, update
       while (transcript.children.length > 10) transcript.lastElementChild.remove();
       question.value = ''; question.focus(); statusText.textContent = ''; stepList.replaceChildren();
     } catch (error) {
-      if (currentView() && !controller.signal.aborted) { statusText.textContent = ''; showError(askForm, error); }
+      if (currentView() && !controller.signal.aborted) {
+        if (user) {
+          const latest = await call('relais.agent.status', {}).catch(() => null);
+          if (!currentView()) return;
+          if (latest && !latest.available) { await updateStatus(latest); return; }
+        }
+        statusText.textContent = ''; showError(askForm, error);
+      }
     } finally {
       if (pending === controller) { pending = null; activeRequest = ''; send.disabled = false; cancel.disabled = true; }
     }

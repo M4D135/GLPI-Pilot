@@ -22,7 +22,8 @@ internal sealed class WindowsUpdateFixture
     private string _phase = "préparation du fixture";
     private int _budgetMinutes = CheckBudgetMinutes;
     private readonly Stopwatch _phaseWatch = new();
-    private string _sandbox = "", _output = "", _archive = "", _archiveHash = "", _state = "";
+    private const string V4Sha256 = "601e94271257fdcaa9996f8d29f22c3da9eaa67f5ff5c4d133aa820833c95cd7";
+    private string _sandbox = "", _output = "", _archive = "", _archiveHash = "", _state = "", _previousArchive = "", _nextCommit = "";
     private string _settingsHash = "";
     private byte[]? _deploymentDefault;
     private string _deploymentHash = "";
@@ -40,6 +41,15 @@ internal sealed class WindowsUpdateFixture
             foreach (var existing in new[] { "GLPI-Pilot", "GLPI-Pilot-Admin" }.SelectMany(Process.GetProcessesByName))
                 using (existing) Require(existing.HasExited, "An existing GLPI-Pilot process prevents an isolated update test.");
             _archive = Path.GetFullPath(arguments[0]); Require(File.Exists(_archive), "The already-built release pack does not exist.");
+            _previousArchive = Environment.GetEnvironmentVariable("GLPI_TEST_V4_PACK") ?? "";
+            Require(File.Exists(_previousArchive) && UpdateService.HashFile(_previousArchive) == V4Sha256,
+                "GLPI_TEST_V4_PACK must point to the SHA-256 verified official v4.0.19 PROD-LIGHT archive.");
+            using (var next = ZipFile.OpenRead(_archive))
+            {
+                Require(next.GetEntry(UpdateService.AdminExecutable) == null, "The v5 pack must have one launcher.");
+                using var metadata = next.GetEntry("wad/version.json")!.Open();
+                _nextCommit = JsonSerializer.Deserialize<UpdatePackageMetadata>(metadata)!.SourceCommit;
+            }
             if (arguments.Length == 3)
             {
                 var deploymentPath = Path.GetFullPath(arguments[2]);
@@ -77,7 +87,8 @@ internal sealed class WindowsUpdateFixture
             BeginCheck("exécutable verrouillé pendant le remplacement", 20); CheckLockedExecutable(); CleanupCompletedPlans();
             // Ces deux controles laissent l'assistant real faire son travail : leur budget doit depasser le
             // budget de l'assistant lui-meme (HelperBudgetSeconds), sinon c'est le controle qui lache le premier.
-            BeginCheck("remplacement sain et redémarrage", 20); CheckHealthyReplacement(); CleanupCompletedPlans();
+            BeginCheck("migration v4 Standard vers v5", 20); CheckHealthyReplacement(dual: false); CleanupCompletedPlans();
+            BeginCheck("migration v4 double et restauration explicite des deux lanceurs", 20); CheckHealthyReplacement(dual: true); CleanupCompletedPlans();
             BeginCheck("retour arrière après démarrage raté", 20); CheckFailedStartupRollback(); CleanupCompletedPlans();
             Require(UpdateService.HashFile(Path.Combine(_state, "settings.json")) == _settingsHash, "Synthetic settings changed during the update tests.");
             Require(UpdateService.HashFile(_archive) == _archiveHash, "The original CI release archive changed.");
@@ -170,9 +181,9 @@ internal sealed class WindowsUpdateFixture
         Pass("Windows file locks abort replacement safely; if restoration is itself blocked, exact old binaries and the independent backup remain available with an explicit recovery-needed result.");
     }
 
-    private void CheckHealthyReplacement()
+    private void CheckHealthyReplacement(bool dual)
     {
-        var plan = Prepare("healthy-startup", omitAdmin: true);
+        var plan = Prepare(dual ? "healthy-migration-dual" : "healthy-migration-standard", omitAdmin: !dual, adminLauncher: dual);
         try
         {
             var helper = LaunchRealHelper(plan); WaitForExit(helper, TimeSpan.FromSeconds(HelperBudgetSeconds), "L’assistant de maintenance du remplacement sain");
@@ -189,7 +200,24 @@ internal sealed class WindowsUpdateFixture
                 && receipt.RootElement.GetProperty("Version").GetString() == plan.Package.Version, "The real application's startup receipt is invalid.");
             using var app = Process.GetProcessById(receipt.RootElement.GetProperty("ProcessId").GetInt32());
             Require(IsOwned(app) && !app.HasExited, "The healthy application was not left running from its fixture installation.");
-            Pass("The real EXE helper installs the verified pack, receives the bootstrap-and-first-paint WebView acknowledgement, preserves the wad deployment default and retains a verified rollback copy without reinstalling the removed Admin launcher.");
+            if (dual)
+            {
+                // Starting with the real v4 Admin helper exercises its old transaction schema. The v5
+                // helper must now restore both v4 launchers and start a verified v4 application.
+                StopOwnedProcesses();
+                BeginCheck("restauration manuelle des deux lanceurs v4",20);
+                var rollback=UpdateService.PrepareRollback(applied,Path.Combine(_state,"Updates"),_deadline.Token);
+                Require(rollback.Files.ContainsKey(UpdateService.AdminExecutable) && rollback.Package.Version=="4.0.19",
+                    "The manual rollback must retain the previous v4 Admin launcher.");
+                _plans.Add(("manual-v5-rollback",rollback));
+                var back=LaunchRealHelper(rollback); WaitForExit(back,TimeSpan.FromSeconds(HelperBudgetSeconds),"L’assistant v5 de restauration v4");
+                Require(back.ExitCode==0 && UpdateService.ReadPrepared(rollback.TransactionPath).State=="installed","The v5 helper did not restore the old release.");
+                UpdateService.VerifyInventory(plan.InstallRoot,plan.PreviousFiles,_deadline.Token);
+                VerifyDeploymentDefault(plan.InstallRoot);
+                using var restored=FindOwnedApplication(plan.InstallRoot,rollback.LaunchExecutable,TimeSpan.FromSeconds(20));
+                WaitForWindow(restored,TimeSpan.FromSeconds(30));
+                Pass("Verified v4.0.19 dual and trimmed Standard migrate to the unified v5. The v5 helper restores the exact dual v4 pack and receives the old application's health receipt.");
+            }
         }
         finally { StopOwnedProcesses(); }
     }
@@ -224,7 +252,7 @@ internal sealed class WindowsUpdateFixture
         var root = Path.Combine(_sandbox, name); Directory.CreateDirectory(root);
         // ZIP extraction is confined to the newly-created fixture root. The
         // production preparation below then verifies the entire release manifest.
-        using (var stream = File.OpenRead(_archive))
+        using (var stream = File.OpenRead(_previousArchive))
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
         {
             Require(archive.Entries.Count <= UpdateService.MaximumFiles + 5000, "Too many fixture archive entries.");
@@ -256,25 +284,21 @@ internal sealed class WindowsUpdateFixture
         }
         var metadataPath = Path.Combine(root, "wad", "version.json");
         var metadata = JsonSerializer.Deserialize<UpdatePackageMetadata>(File.ReadAllText(metadataPath)) ?? throw new InvalidDataException("No fixture version metadata.");
-        // Depuis 3.14.0, seul PROD-LIGHT est publié : la CI lui passe ce pack. PROD reste accepté pour les essais locaux.
-        Require(metadata.Edition is "PROD-LIGHT" or "PROD", "This harness expects an already-built PROD-LIGHT or PROD release pack.");
-        var commit = metadata.SourceCommit;
-        // Both executions use the actual current EXE. Only fixture metadata and a
-        // fixture document differ, proving full-pack rollback without inventing a
-        // previous production binary or claiming cross-version data migration.
-        metadata.Version = "0.0.1"; UpdateService.WriteJson(metadataPath, metadata);
+        Require(metadata.Version == "4.0.19" && metadata.Edition == "PROD-LIGHT" &&
+            UpdateService.HashFile(Path.Combine(root,"GLPI-Pilot.exe"))==metadata.ExecutableSha256,
+            "The previous fixture must be the published v4.0.19 installation.");
+        if (!omitAdmin) Require(UpdateService.HashFile(Path.Combine(root,UpdateService.AdminExecutable))==metadata.AdminExecutableSha256,
+            "The previous Admin launcher must be the exact v4 binary.");
         File.WriteAllText(Path.Combine(root, "wad", "update-fixture.txt"), "Only the previous fixture pack contains this file.");
-        var inventory = UpdateService.Inventory(root, _deadline.Token);
-        File.WriteAllLines(Path.Combine(root, "wad", "SHA256SUMS.txt"), inventory.Where(item => item.Key != "wad/SHA256SUMS.txt").Select(item => item.Value + "  " + item.Key), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(root, "personal-export.csv"), "Unrelated fixture file");
-        var prepared = UpdateService.PrepareAsync(_archive, _archiveHash, commit, root, Path.Combine(_state, "Updates"), "0.0.1", new UpdatePolicy(), ct: _deadline.Token).GetAwaiter().GetResult();
+        var prepared = UpdateService.PrepareAsync(_archive, _archiveHash, _nextCommit, root, Path.Combine(_state, "Updates"), metadata.Version, new UpdatePolicy(), ct: _deadline.Token).GetAwaiter().GetResult();
         if (_deploymentDefault is not null)
         {
             Require(prepared.Files.TryGetValue(UpdateService.DeploymentDefaultRelativePath, out var hash) && hash == _deploymentHash,
                 "The transaction must include the independently preserved default's exact hash.");
             VerifyDeploymentDefault(prepared.StageRoot, legacy: false); VerifyDeploymentDefault(root);
         }
-        if (adminLauncher) { prepared.CurrentExecutable = UpdateService.AdminExecutable; prepared.LaunchExecutable = UpdateService.AdminExecutable; UpdateService.WriteJson(prepared.TransactionPath, prepared); }
+        if (adminLauncher) { prepared.CurrentExecutable = UpdateService.AdminExecutable; UpdateService.WriteJson(prepared.TransactionPath, prepared); }
         Require(prepared.Signature.Status is "Valid" or "NotSigned", "The Windows Authenticode verifier did not return an explicit result.");
         _plans.Add((name, prepared)); Log("PREPARED: " + name + "; signature=" + prepared.Signature.Status + "; files=" + prepared.Files.Count);
         return prepared;

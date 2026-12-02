@@ -83,16 +83,80 @@ public static class TicketLibraryResolutionService
     private static readonly HashSet<string> QuestionWords = new(StringComparer.Ordinal)
     {
         "comment", "quel", "quelle", "quels", "quelles", "quoi", "pourquoi", "peux", "peut", "faire",
-        "resoudre", "resolu", "regler", "trouve", "trouver", "solution", "precedent", "obtenir", "moi"
+        "resoudre", "resolu", "regler", "trouve", "trouver", "solution", "precedent", "obtenir", "moi",
+        "je", "ai", "me", "dois", "puis", "faut", "existe",
+        "reparer", "parviens", "arrive", "manipulation", "fonctionne", "fonctionner", "fonctionnait",
+        "correctif", "intervention", "tenter", "depanner", "retrouver", "etapes", "suivre", "lorsque", "lorsqu", "apres", "avant", "depuis", "chez", "collegue"
     };
 
-    internal static string RelaisTerms(string text) => string.Join(' ', Words(text).Where(w => !QuestionWords.Contains(w.Key))
+    private static IEnumerable<Word> RelaisWords(string text) =>
+        Words(Regex.Replace(text, @"\bmots?\s+de\s+passe\b", "mot-de-passe", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+
+    internal static string RelaisTerms(string text) => string.Join(' ', RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
         .OrderByDescending(w => w.Code).Take(MaximumTerms).Select(w => w.Text));
 
-    internal static bool RelaisMatches(TicketLibraryResolutionEvidence evidence, string terms)
+    // Closed families keep query expansion bounded and preserve product names and error codes.
+    private static readonly Dictionary<string, string[]> RelaisVariants = new[]
     {
-        var words = Words(terms).ToList();
-        return Accept(Rank(evidence.Ticket, evidence.Citations, "", words), true, words.Count);
+        new[] { "imprimer", "impression", "impressions", "imprimante", "imprimantes" },
+        ["scanner", "scanneur", "numériser", "numérisation"], ["mail", "mails", "e-mail", "e-mails", "email", "emails", "courriel", "courriels", "messagerie"],
+        ["écran", "écrans", "affichage", "moniteur"], ["wi-fi", "wifi"], ["téléphone", "téléphones", "téléphonie", "appel", "appels"],
+        ["connexion", "connexions", "connecter", "connecte"], ["réseau", "réseaux"], ["fichier", "fichiers"],
+        ["dossier", "dossiers"], ["partage", "partagé", "partagée", "partages", "partagés", "partagées"],
+        ["accès", "accéder"], ["synchroniser", "synchronisation"], ["serveur", "serveurs"],
+        ["clavier", "claviers"], ["ordinateur", "ordinateurs"],
+        ["calendrier", "calendriers", "agenda"], ["licence", "licences", "license"], ["disque", "disques"],
+        ["lecteur", "lecteurs"], ["carte", "cartes"], ["restaurer", "restauration", "récupérer", "récupération"],
+        ["mot-de-passe", "mdp", "password"]
+    }.SelectMany(forms => forms.Select(form => (Form: Normalize(form), Forms: forms)))
+        .DistinctBy(entry => entry.Form).ToDictionary(entry => entry.Form, entry => entry.Forms, StringComparer.Ordinal);
+
+    internal static string RelaisFts(string terms)
+    {
+        var words = RelaisWords(terms).ToArray();
+        // Literal diagnostics take priority: synonyms can displace the very snippet containing the supplied error code.
+        if (words.Any(word => word.Code)) return TicketLibrarySearch.MatchQuery(terms);
+        return string.Join(" OR ", words.SelectMany(word => RelaisVariants.TryGetValue(word.Key, out var variants) ? variants : [word.Text])
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(term => "\"" + term + "\""));
+    }
+
+    private static readonly HashSet<string> RelaisSubjects = new(StringComparer.Ordinal) {
+        "imprimer", "scanner", "mail", "écran", "wi-fi", "téléphone", "clavier", "ordinateur",
+        "calendrier", "licence", "disque", "lecteur", "casque", "photocopieur", "vpn", "internet",
+        "windows", "linux", "macos", "outlook", "excel", "word", "teams", "chrome", "firefox", "sap", "citrix", "mot-de-passe"
+    };
+
+    internal static int RelaisRelevance(TicketLibraryResolutionEvidence evidence, string terms)
+    {
+        static string Canonical(Word word) => RelaisVariants.TryGetValue(word.Key, out var forms) ? forms[0] : word.Key;
+        var termsToMatch = RelaisWords(terms).DistinctBy(Canonical).ToArray();
+        var title = RelaisWords(evidence.Ticket.Title).Select(Canonical).ToHashSet(StringComparer.Ordinal);
+        var solutions = evidence.Citations.Where(c => c.Current && c.IsSolution).SelectMany(c => RelaisWords(c.Excerpt)).Select(Canonical).ToHashSet(StringComparer.Ordinal);
+        var content = evidence.Citations.Where(c => c.Current && c.SectionKey != "index").SelectMany(c => RelaisWords(c.Excerpt)).Select(Canonical).ToHashSet(StringComparer.Ordinal);
+        int count = 0, direct = 0, codes = 0, matchedSubjects = 0;
+        bool subjectInContent = false, broadSubject = false;
+        bool hasSubject = termsToMatch.Any(w => w.Code || RelaisSubjects.Contains(Canonical(w)));
+        foreach (var word in termsToMatch)
+        {
+            var key = Canonical(word);
+            if (!title.Contains(key) && !content.Contains(key)) continue;
+            count++;
+            var subject = word.Code || RelaisSubjects.Contains(key);
+            subjectInContent |= subject;
+            if (title.Contains(key) || solutions.Contains(key))
+            {
+                direct++;
+                if (subject) matchedSubjects++;
+                broadSubject |= key is "réseau" or "serveur" or "restaurer";
+            }
+            if (word.Code) codes++;
+        }
+        bool allTerms = termsToMatch.Length >= 3 && count == termsToMatch.Length;
+        bool strongContext = subjectInContent && allTerms;
+        if (codes == 0 && termsToMatch.Any(word => word.Code)) return 0;
+        if (hasSubject && matchedSubjects == 0 && !strongContext) return 0;
+        bool eligible = count >= 2 || codes > 0 || matchedSubjects > 0 || broadSubject || count == 1 && termsToMatch.Length == 1;
+        return eligible ? codes * 100 + (allTerms ? 40 : 0) + matchedSubjects * 12 + count * 4 + direct * 3 : 0;
     }
 
     private static IOrderedEnumerable<Ranked> Order(IEnumerable<Ranked> candidates) => candidates

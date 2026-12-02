@@ -9,7 +9,7 @@ public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, s
 public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url);
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
     string Scope, string SourceUrl, DateTimeOffset ObservedAt);
-public sealed record RelaisLiveEvidence(string Label, string Text);
+public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false);
 public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt);
 
 public sealed partial class BrowserService
@@ -48,9 +48,9 @@ public sealed partial class BrowserService
         return normalized;
     }
 
-    private async Task<string> LiveScopeAsync(IPage page, Uri source, CancellationToken ct)
+    private async Task<string> LiveScopeAsync(IPage page, Uri source, CancellationToken ct, bool createForm = false)
     {
-        var scope = await page.EvaluateAsync<string>(LiveScopeScript, new { origin = source.GetLeftPart(UriPartial.Authority),
+        var scope = await page.EvaluateAsync<string>(LiveScopeScript, new { origin = source.GetLeftPart(UriPartial.Authority), createForm,
             prefix = source.AbsolutePath[..^"ticket.php".Length] }).WaitAsync(ct);
         if (string.IsNullOrEmpty(scope) || scope.Length > 64000)
             throw new InvalidOperationException("La session, son profil ou ses entités GLPI ne sont pas vérifiables.");
@@ -230,8 +230,14 @@ public sealed partial class BrowserService
             foreach (var section in read.Sections)
             foreach (var row in section.Data.Rows)
             {
-                var text = string.Join(" · ", row.Where(v => !string.IsNullOrWhiteSpace(v)));
-                if (text.Length != 0 && evidence.Count < 40) evidence.Add(new(section.Name, text[..Math.Min(text.Length, 800)]));
+                var headers = section.Data.Headers;
+                var type = headers.IndexOf("Type"); var body = headers.IndexOf("Contenu");
+                var solution = section.Kind == "timeline" && type >= 0 && type < row.Length && DashboardService.Normalize(row[type]) == "solution"
+                    && body >= 0 && body < row.Length;
+                var text = solution ? row[body] : string.Join(" · ", row.Where(v => !string.IsNullOrWhiteSpace(v)));
+                if (text.Length != 0 && evidence.Count < 40)
+                    evidence.Add(new(solution ? "Solution" : section.Name, text[..Math.Min(text.Length, 800)],solution,
+                        solution && TicketLibrarySearch.IsExplicitlyPublicSolution(headers,row)));
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");

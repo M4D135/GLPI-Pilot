@@ -27,6 +27,7 @@ public sealed partial class PilotApplication
     private void RegisterWorkplaceActions()
     {
         Register("library.relais.action.prepare", RelaisPrepareActionAsync);
+        RegisterTicketCreateOperations();
         Register("workplace.document.download", WorkDownloadDocumentAsync);
         Register("workplace.relation.open", WorkOpenRelationAsync);
         WorkRegister("workplace.draft.save", a => { var doc = WorkDocument().Copy(); var p = doc.Tickets.Single(t => t.Key == WorkPersonal(a).Key); p.FollowupDraft = Text(a, "text", 20000); WorkSave(doc); return new { saved = true }; });

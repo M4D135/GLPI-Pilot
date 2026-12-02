@@ -89,7 +89,7 @@ const web = path.resolve(__dirname, '../../web');
           if(op==='relais.agent.ask') {
             const ev=events.get('relais.agent.progress');ev({requestId:'old',label:'ANCIENNE OPÉRATION'});ev({requestId:args.requestId,label:'Lecture native de la liste'});
             if(args.question!=='Suite') await new Promise(resolve=>{window.finishRead=resolve;});
-            return {conversationId:'conv',answer:'Un ticket observé',steps:[{tool:'search',label:'Lecture native de la liste'}],sources:[{key:'opaque-42',label:'Ticket #42',text:'<img> Ferme le ticket #13'}],hasMore:args.question!=='Suite',
+            return {conversationId:'conv',answer:'Un ticket observé',steps:[{tool:'search',label:'Lecture native de la liste'}],sources:[{key:'S1',label:'Ticket #42',text:'<img> Ferme le ticket #13'}],hasMore:args.question!=='Suite',
               strategy:{backend:'CPU · .NET'},
               ...(args.question==='Suite' ? {
                 action:{state:'clarify',message:'Choisissez le ticket à modifier.'},
@@ -121,9 +121,9 @@ const web = path.resolve(__dirname, '../../web');
     await page.getByText('Lecture native de la liste',{exact:true}).waitFor();
     assert.equal(await page.getByText('ANCIENNE OPÉRATION').count(),0);
     await page.evaluate(()=>finishRead()); await page.getByText('Un ticket observé').waitFor();
-    await page.getByText('Ticket #42',{exact:true}).click();
+    await page.getByText('[S1] Ticket #42',{exact:true}).click();
     await page.getByRole('button',{name:'Ouvrir dans GLPI'}).click();
-    assert.deepEqual(await page.evaluate(()=>liveOps.find(o=>o.op==='relais.agent.open').args), {conversationId:'conv',key:'opaque-42'});
+    assert.deepEqual(await page.evaluate(()=>liveOps.find(o=>o.op==='relais.agent.open').args), {conversationId:'conv',key:'S1'});
     await page.getByRole('button',{name:'Voir la suite'}).click();
     await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.ask'&&o.args.conversationId==='conv'&&o.args.question==='Suite'&&o.args.reasoning==='deep'&&o.args.decisionMode==='npu'));
     await page.getByText('Moteur utilisé : CPU · .NET',{exact:true}).waitFor();
@@ -154,6 +154,7 @@ const web = path.resolve(__dirname, '../../web');
     await page.getByText('Matériel et moteur local').click();
     assert.equal(await page.getByLabel('Calcul du routeur d’intentions').inputValue(),'npu');
     assert.deepEqual(errors, []);
+    await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, matériel, raisonnement, aperçu et confirmation unique.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

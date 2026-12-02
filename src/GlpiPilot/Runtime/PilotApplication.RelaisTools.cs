@@ -15,9 +15,9 @@ public sealed partial class PilotApplication
         chat.Scope = scope;
     }
 
-    private static RelaisAgentCitation CiteRelais(RelaisConversation chat,string label,string text,string ticketId = "",string url = "")
+    private static RelaisAgentCitation CiteRelais(RelaisConversation chat,string label,string text,string ticketId = "",string url = "",bool verifiedSolution = false)
     {
-        var item = new RelaisAgentCitation("S" + (++chat.Sequence).ToString(CultureInfo.InvariantCulture), ClipRelais(label,200), ClipRelais(text,1400),ticketId,url);
+        var item = new RelaisAgentCitation("S" + (++chat.Sequence).ToString(CultureInfo.InvariantCulture), ClipRelais(label,200), ClipRelais(text,1400),ticketId,url,verifiedSolution);
         chat.Citations.Add(item); return item;
     }
 
@@ -61,12 +61,22 @@ public sealed partial class PilotApplication
                 break;
             case "solutions":
                 var searchTerms = plan.Text.Length > 0 ? plan.Text : question;
+                var nativeTerms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(searchTerms));
+                if (chat.Audience == "user")
+                {
+                    trace("solutions","Recherche dans la FAQ publiée de votre portail GLPI");
+                    var articles = await Browser.SearchPublicFaqAsync(settings,nativeTerms,ct);
+                    foreach (var article in articles)
+                        CiteRelais(chat,"FAQ GLPI · " + article.Title,article.Text,url:article.Url,verifiedSolution:true);
+                    if (articles.Count > 0) break;
+                }
                 var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
-                if (matched == 0 && plan.Text.Length > 0)
+                if (chat.Audience == "user") break;
+                if (matched == 0 && nativeTerms.Length > 0)
                 {
                     // A first installation can have an empty library. Retrieve the
                     // matching live tickets and their bodies for this question.
-                    await ExecuteRelaisMoveAsync(chat,new("search",Text:plan.Text,ReadTop:2),question,trace,ct);
+                    await ExecuteRelaisMoveAsync(chat,new("search",Text:nativeTerms,StatusGroup:"closed",ReadTop:2),question,trace,ct);
                 }
                 break;
             case "modules":
@@ -88,15 +98,15 @@ public sealed partial class PilotApplication
         trace("read","Lecture de la fiche GLPI #" + id);
         var detail = await Browser.ReadRelaisLiveTicketAsync(settings,id,chat.Scope,ct);
         BindRelaisScope(chat,detail.Scope);
-        foreach (var evidence in detail.Evidence.Take(12))
-            CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url);
+        foreach (var evidence in detail.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).OrderByDescending(e => e.IsSolution).Take(12))
+            CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url,chat.Query?.StatusGroup == "closed" && evidence.IsSolution);
         if (detail.Evidence.Count == 0) CiteRelais(chat,"Ticket #" + detail.Id,"Fiche accessible, sans texte lisible.",detail.Id,detail.Url);
     }
 
     private async Task<int> ReadRelaisSolutionsAsync(RelaisConversation chat,string terms,Action<string,string> trace,CancellationToken ct)
     {
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
-        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct);
+        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct,publicOnly:chat.Audience == "user");
         var retained = 0;
         foreach (var source in local.Sources)
         {
@@ -115,14 +125,15 @@ public sealed partial class PilotApplication
             BindRelaisScope(chat,visible.Scope);
             // Ticket visibility alone does not establish visibility of a formerly
             // readable follow-up or solution. Return only contiguous, visible text.
+            var visibleEvidence = visible.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).ToArray();
             var excerpt = source.Excerpt.Trim();
-            if (!visible.Evidence.Any(e => e.Text.Contains(excerpt,StringComparison.Ordinal)))
+            if (!visibleEvidence.Any(e => e.Text.Contains(excerpt,StringComparison.Ordinal)))
             {
                 excerpt = excerpt.Split(new[] { ". ", "\n" },StringSplitOptions.RemoveEmptyEntries)
-                    .FirstOrDefault(sentence => sentence.Length >= 20 && visible.Evidence.Any(e => e.Text.Contains(sentence,StringComparison.Ordinal))) ?? "";
+                    .FirstOrDefault(sentence => sentence.Length >= 20 && visibleEvidence.Any(e => e.Text.Contains(sentence,StringComparison.Ordinal))) ?? "";
             }
             if (visible.Url != source.Ticket.Url || excerpt.Length == 0) continue;
-            CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url);
+            CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url,true);
             retained++;
         }
         if (retained == 0) CiteRelais(chat,"Recherche de solutions","Aucune solution du cache n’a pu être corroborée dans les fiches GLPI actuelles.");

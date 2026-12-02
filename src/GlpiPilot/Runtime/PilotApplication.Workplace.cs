@@ -10,6 +10,7 @@ public sealed partial class PilotApplication
 {
     partial void InvalidatePreparedActions()
     {
+        InvalidateTicketCreate();
         _workplacePreviews.Clear(); _simulationActions.Clear(); _workplaceCandidates.Clear(); _workplaceCandidateTicket = "";
         if (IsSimulationInstance)
         {

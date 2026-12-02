@@ -27,7 +27,7 @@ public static class AdministrationStandardChecks
     private static async Task Refuse(Func<Task> action)
     {
         try { await action(); }
-        catch (InvalidOperationException error) when (error.Message.Contains("Standard", StringComparison.Ordinal)) { return; }
+        catch (InvalidOperationException error) when (error.Message.Contains("profil Administrateur", StringComparison.Ordinal)) { return; }
         throw new InvalidOperationException("The Standard build accepted an administrative command.");
     }
 }

@@ -38,16 +38,15 @@ edition = 'PROD-LIGHT'
 path = root / f'GLPI-Pilot_{version}_{edition}_Windows-x64.zip'
 with zipfile.ZipFile(path) as archive:
     roots = {name.split('/')[0] for name in archive.namelist()}
-    if roots != {'GLPI-Pilot.exe', 'GLPI-Pilot-Admin.exe', 'wad'}:
+    if roots != {'GLPI-Pilot.exe', 'wad'}:
         raise SystemExit(f'{edition}: incorrect ZIP root or nested artifact wrapper')
     info = json.loads(archive.read('wad/version.json'))
     if info['version'] != version or info['source_commit'] != commit or info['distribution'] != edition:
         raise SystemExit(f'{edition}: artifact belongs to a different build')
     exe = hashlib.sha256(archive.read('GLPI-Pilot.exe')).hexdigest()
     if exe != info['executable_sha256']: raise SystemExit(f'{edition}: executable digest mismatch')
-    admin = hashlib.sha256(archive.read('GLPI-Pilot-Admin.exe')).hexdigest()
-    if admin != info['admin_executable_sha256']: raise SystemExit(f'{edition}: Admin executable digest mismatch')
-    if admin == exe: raise SystemExit(f'{edition}: Standard and Admin must be distinct compiled binaries')
+    if info.get('operator_profiles') != ['admin','tech','user']:
+        raise SystemExit(f'{edition}: missing operator profiles')
 with path.open("rb") as stream: digest = hashlib.file_digest(stream, "sha256").hexdigest()
 if digest != os.environ['EXPECTED_LIGHT_SHA256']:
     raise SystemExit(f'{edition}: downloaded bytes differ from the independently inspected archive')

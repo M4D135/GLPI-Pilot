@@ -4,7 +4,7 @@
 
 **Un espace commun pour les tickets, les interventions et le pilotage des recherches GLPI accessibles par navigateur et SSO.** Calendrier, carte, tournées, météo, bibliothèque et données d’équipe sont réunis dans une seule interface. Aucun accès API ni accès direct à la base de GLPI n’est nécessaire. Le partage entre machines est facultatif : dossier réseau commun ou serveur PostgreSQL indépendant.
 
-La version 4 conserve l'**hôte C# WinForms avec WebView2** et une interface locale HTML/CSS/JavaScript. Les calculs, la pagination, les validations, la persistance et les accès au navigateur restent en C#. Depuis la 3.14.0, seul le pack allégé est publié : il utilise le runtime WebView2 Evergreen de Windows, ou à défaut le runtime fixe publié une seule fois pour tous les outils dans le [Socle Windows](https://github.com/M4D135/socle-windows/releases). Les pages de l’application n’ont besoin d’aucun site hébergé. Le modèle de migration est documenté dans le [contrat WebView](docs/WebView-contract.md), à partir de Domenia 2.
+La version 5 utilise l'**hôte C# WinForms avec WebView2** et une interface locale HTML/CSS/JavaScript. Les calculs, la pagination, les validations, la persistance et les accès au navigateur restent en C#. Depuis la 3.14.0, seul le pack allégé est publié : il utilise le runtime WebView2 Evergreen de Windows, ou à défaut le runtime fixe publié une seule fois pour tous les outils dans le [Socle Windows](https://github.com/M4D135/socle-windows/releases). Les pages de l’application n’ont besoin d’aucun site hébergé. Le modèle de migration est documenté dans le [contrat WebView](docs/WebView-contract.md), à partir de Domenia 2.
 
 ## Télécharger le pack
 
@@ -14,17 +14,17 @@ Ce lien télécharge le pack PROD-LIGHT de la dernière version publiée. Pour v
 
 | Pack | Pour qui | Contenu à la racine |
 | --- | --- | --- |
-| **PROD-LIGHT — Windows x64** | Utiliser le logiciel | `GLPI-Pilot.exe` + `GLPI-Pilot-Admin.exe` + `wad/` sans `wad/runtime/` |
+| **PROD-LIGHT — Windows x64** | Utiliser le logiciel | `GLPI-Pilot.exe` + `wad/` sans `wad/runtime/` |
 | **WebView2 du Socle** (dépôt [socle-windows](https://github.com/M4D135/socle-windows/releases), commun aux outils) | Seulement sur un poste sans WebView2 Evergreen | Runtime Microsoft fixe 156.0.4314.42 x64 ; GLPI Pilot propose de le choisir au démarrage, ou l’installe dans Réglages · Composants |
 
-**Depuis une version antérieure à 3.6 :** effectuer ce premier passage par extraction dans un nouveau dossier local ; l’ancien vérificateur refuse un pack à deux EXE. Le profil utilisateur reste conservé.
+Extraire la v5 dans un nouveau dossier pour une première installation manuelle. Le profil et les données de travail du compte Windows sont conservés.
 
 Extraire **tout le ZIP** dans un dossier local puis ouvrir **GLPI-Pilot.exe**. Garder `wad` à côté. Aucun Python, Node.js, .NET ou installateur à ajouter. Le pack utilise le runtime WebView2 Evergreen installé sur Windows ; s’il manque, GLPI Pilot propose au démarrage de choisir le ZIP WebView2 du [Socle Windows](https://github.com/M4D135/socle-windows/releases), vérifié par son empreinte puis installé hors du dossier de l’application, donc conservé par les mises à jour. Un poste installé avec un ancien pack complet (antérieur à 3.14.0) passe au pack allégé par l’assistant de mise à jour dès qu’Evergreen ou ce runtime est présent. **Edge ou Chrome reste nécessaire pour la connexion au portail GLPI et son SSO.** Pour les sources et les tests, télécharger **Source code (zip)** sur la page de la release ou cloner le dépôt au tag de la version pour reconstruire les exécutables.
 
 | Emplacement dans le pack | Rôle |
 | --- | --- |
 | `GLPI-Pilot.exe` | Application C# autonome, bibliothèques .NET et chargeur natif WebView2 intégrés |
-| `GLPI-Pilot-Admin.exe` | Même application, avec maintenance SQLite et préparation PostgreSQL |
+| **Profil Administrateur** | Maintenance SQLite, préparation PostgreSQL et aperçu des vues Technicien et Utilisateur dans le même programme |
 | `wad/web/` | Pages locales, styles, modules JavaScript et ressources visuelles |
 | `wad/.playwright/` | Pilote Windows de la connexion au navigateur GLPI |
 | `wad/docs/`, `wad/support/`, `wad/licenses/` | Guides, diagnostics et licences des composants |
@@ -321,7 +321,7 @@ Le dernier import réel CSV/Excel ou relevé GLPI réussi est conservé automati
 
 L’import devient une source de travail réelle avec un accès limité aux champs de la liste. La démonstration dispose de sa propre base fictive complète, avec des interventions et tournées déjà planifiées ou terminées. Voir le parcours ci-dessous et les [notes 3.6.0](docs/RELEASE-3.6.0.md).
 
-Le pack contient deux lanceurs. Retirer `GLPI-Pilot-Admin.exe` avant de distribuer l’application aux agents ; la Standard refuse les commandes Admin et la mise à jour ne réintroduit pas ce lanceur. L’Admin ajoute les sauvegardes et remises à zéro SQLite ainsi que la préparation d’une base PostgreSQL dédiée. Les patchs de sites se diffusent séparément, avec aperçu avant/après et identifiants conservés. Voir le [guide de diffusion et d’administration](docs/Diffusion-et-administration.txt).
+Le même lanceur sert aux profils Administrateur, Technicien et Utilisateur. Le profil Utilisateur ouvre la conversation et permet de préparer une demande pour GLPI. Les profils autorisés et leur déploiement Windows sont décrits dans le [guide de la v5](docs/RELEASE-5.0.0.md).
 
 ## 3.5.1 : choisir son identité directement
 

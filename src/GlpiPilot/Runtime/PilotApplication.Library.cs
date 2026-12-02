@@ -180,9 +180,9 @@ public sealed partial class PilotApplication
             return new { success = true, message = "Connexion PostgreSQL établie ; versions et identités des deux espaces de partage accessibles. La synchronisation utilise ce compte technique sans créer de table." };
         }
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InvalidCatalogName or PostgresErrorCodes.InsufficientPrivilege)
-        { return new { success = false, message = "La base, les tables ou leurs droits ne sont pas prêts pour ce compte technique. Demandez au responsable de préparer la base avec GLPI-Pilot-Admin.exe, puis recommencez ce test." }; }
+        { return new { success = false, message = "La base, les tables ou leurs droits ne sont pas prêts pour ce compte technique. Demandez au responsable de préparer la base avec le profil Administrateur de GLPI-AIPilot, puis recommencez ce test." }; }
         catch (InvalidDataException)
-        { return new { success = false, message = "La version du schéma PostgreSQL n’est pas compatible. Faites vérifier la base avec GLPI-Pilot-Admin.exe ; aucune donnée distante n’a été modifiée." };
+        { return new { success = false, message = "La version du schéma PostgreSQL n’est pas compatible. Faites vérifier la base avec le profil Administrateur de GLPI-AIPilot ; aucune donnée distante n’a été modifiée." };
         }
         catch (Exception error) when (error is NpgsqlException or TimeoutException or System.Net.Sockets.SocketException)
         { return new { success = false, message = "Connexion PostgreSQL indisponible. Vérifiez le serveur, le port, les identifiants, le certificat TLS et les droits de connexion." }; }

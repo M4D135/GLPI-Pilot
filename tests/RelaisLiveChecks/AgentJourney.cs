@@ -41,10 +41,39 @@ internal static class AgentJourney
                 Ensure(next.GetProperty("sources").EnumerateArray().Any(s=>s.GetProperty("ticketId").GetString()=="26"), "The next turn lost or skipped the result cursor.");
                 Console.WriteLine("PASS Agent GUI bridge + real 2B planner + native AND search + sourced answer + continuation");
             }
+            async Task Refused(string op, object args)
+            {
+                try { await Call(op,args); }
+                catch (InvalidOperationException) { return; }
+                throw new InvalidDataException("A restricted operation was accepted: " + op);
+            }
             changeScope("Sud");
-            try { await Call("relais.agent.ask",new {question="Lis le ticket #42",modelId,reasoning="fast",conversationId}); }
-            catch (InvalidOperationException) { Console.WriteLine("PASS Expired GLPI scope cannot replay observed ticket context"); return; }
-            throw new InvalidDataException("A previous GLPI profile was accepted.");
+            await Refused("relais.agent.ask",new {question="Lis le ticket #42",modelId,reasoning="fast",conversationId});
+            Console.WriteLine("PASS Expired GLPI scope cannot replay observed ticket context");
+            changeScope("Nord");
+            var user = await Call("profile.select",new {audience="user"});
+            Ensure(user.GetProperty("profile").GetProperty("active").GetString()=="user","User profile selection failed.");
+            var beforeSso = await Call("relais.agent.status",new {});
+            Ensure(!beforeSso.GetProperty("available").GetBoolean() && beforeSso.GetProperty("canConnect").GetBoolean(),"An existing staff tab was mistaken for a fresh support login.");
+            var initialCount = calls.Count;
+            await Call("relais.agent.connect",new {});
+            Ensure((await Call("relais.agent.status",new {})).GetProperty("available").GetBoolean() &&
+                calls.Skip(initialCount).All(x=>!x.Contains("ticket.php")),"Support login used a staff ticket query or failed to prove the native session.");
+            var bootstrap = await Call("app.bootstrap",new {});
+            Ensure(!bootstrap.TryGetProperty("operations",out _) && !bootstrap.GetProperty("settings").TryGetProperty("sources",out _),"Staff information reached the user bootstrap.");
+            await Refused("records.list",new {});
+            await Refused("profile.select",new {audience="admin"});
+            await Refused("relais.agent.ask",new {audience="tech",question="Lis le ticket 42"});
+            var miss = await Call("relais.agent.ask",new {audience="user",question="Mon imprimante ne fonctionne plus",reasoning="fast",modelId});
+            Ensure(miss.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus" &&
+                miss.GetProperty("sources").GetArrayLength()==0 && !miss.GetProperty("hasMore").GetBoolean(),"An unverified or internal answer was offered to the end user.");
+            var n = calls.Count;
+            var draft = await Call("relais.agent.ask",new {audience="user",question="Crée un ticket",conversationId=miss.GetProperty("conversationId").GetString(),reasoning="fast",modelId});
+            Ensure(draft.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus" && calls.Count==n,"Draft caused GLPI traffic or lost the original problem.");
+            var retry = await Call("relais.agent.ask",new {audience="user",question="Le problème persiste",conversationId=miss.GetProperty("conversationId").GetString()});
+            var details = retry.GetProperty("ticketDraft").GetProperty("description").GetString()!;
+            Ensure(details.Contains("Mon imprimante ne fonctionne plus") && details.Contains("Le problème persiste") && calls.Count==n,"Follow-up lost the original problem or opened a new ticket.");
+            Console.WriteLine("PASS Restricted user session, explicit draft, grounded escalation and no automatic submission");
         }
         finally
         {
@@ -54,7 +83,7 @@ internal static class AgentJourney
         }
     }
 
-    private sealed class NoDialogs : IPilotHost
+    internal sealed class NoDialogs : IPilotHost
     {
         public Task<string?> OpenFileAsync(string t,string f) => throw new NotSupportedException();
         public Task<string?> SaveFileAsync(string t,string f,string n) => throw new NotSupportedException();

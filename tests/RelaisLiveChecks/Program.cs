@@ -5,11 +5,17 @@ using System.Net;
 using var playwright = await Playwright.CreateAsync();
 await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"),
     Headless = true, Args = ["--no-sandbox"] });
+if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(browser); return; }
+if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
+if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
 if (args.Contains("--only-select2"))
 {
     await Select2ClaimsChecks.Run(browser, Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") ?? throw new Exception("Set GLPI_TEST_SELECT2_DIR"));
     return;
 }
+await SupportLoginChecks.RunAsync(browser);
+await PublicFaqChecks.RunAsync(browser);
+await TicketCreateChecks.RunAsync(browser);
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
 var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
@@ -28,6 +34,11 @@ await context.RouteAsync("**/*", async r =>
     string Q(int i,string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
     bool filtered = Q(0,"value") != "" && Q(0,"value") != "notold";
     var header = "<div id='header_top'>Profil Technicien · Entité " + H(mode == "scope" && filtered || mode == "detail-scope" && uri.AbsolutePath.EndsWith(".form.php") ? "Sud" : lastScope) + "</div>";
+    if(uri.AbsolutePath.EndsWith("helpdesk.public.php"))
+    {
+        await r.FulfillAsync(new() { ContentType="text/html; charset=utf-8", Body=header+"<nav><a href='logout.php'>Déconnexion</a></nav><h1>Assistance</h1>" });
+        return;
+    }
     if(uri.AbsolutePath.EndsWith("ticket.form.php"))
     {
         if (mode == "denied") { await r.FulfillAsync(new() { Status = 403, Body = "Accès refusé" }); return; }

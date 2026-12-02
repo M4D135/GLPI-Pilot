@@ -8,6 +8,8 @@ Sa compilation ne constitue pas une exécution Windows. Le résultat du commit l
 
 Il faut Windows x64, une session de bureau interactive hors session 0, le pack PROD-LIGHT et le runtime WebView2 Evergreen (ou un pack PROD complet), et plusieurs gigaoctets libres pour les copies de travail. Le harnais refuse de démarrer si un processus `GLPI-Pilot` est déjà ouvert.
 
+Définir `GLPI_TEST_V4_PACK` avec le chemin du ZIP PROD-LIGHT officiel 4.0.19. Le harnais vérifie son SHA-256 `601e94271257fdcaa9996f8d29f22c3da9eaa67f5ff5c4d133aa820833c95cd7`. La CI récupère cette version avant le test. [Publication v4.0.19](https://github.com/M4D135/GLPI-Pilot/releases/tag/v4.0.19)
+
 Depuis la racine du dépôt, après construction et contrôle du pack :
 
 ```powershell
@@ -24,7 +26,7 @@ dotnet publish tests/WindowsUpdateChecks/WindowsUpdateChecks.csproj `
   -p:PublishSingleFile=false -o .\artifacts\update-harness
 
 .\artifacts\update-harness\WindowsUpdateChecks.exe `
-  .\artifacts\windows-ci\release\GLPI-Pilot_3.14.7_PROD-LIGHT_Windows-x64.zip `
+  .\artifacts\windows-ci\release\GLPI-Pilot_5.0.0_PROD-LIGHT_Windows-x64.zip `
   .\artifacts\windows-update-evidence `
   .\artifacts\windows-ci\deployment-native-fixture\GLPI-Pilot.deployment.json
 ```
@@ -56,7 +58,7 @@ Les preuves comprennent `windows-update-fixture.log`, les diagnostics de l’app
 
 ## Temps, disque et nettoyage
 
-La limite interne est de **15 minutes** et la limite externe de CI de **16 minutes**. Chaque véritable auxiliaire dispose de **300 secondes**. La sonde de santé du moteur attend jusqu’à **210 secondes** pour couvrir l’initialisation du runtime fixe, du contrôle et du premier affichage. Le scénario d’acquittement absent consomme volontairement ce délai.
+Chaque phase possède un budget propre de 12 ou 20 minutes. Le parcours de migration part des vrais binaires v4.0.19, puis vérifie la variante Standard seule et la variante à deux lanceurs. Le nouveau processus v5 est unique. Son auxiliaire de restauration vérifie les empreintes des deux anciens EXE et attend l’acquittement du v4 restauré.
 
 Après un échec de santé, l’auxiliaire demande d’abord la fermeture normale de la seule fenêtre qu’il a lancée, avec une limite de **25 secondes** pour le protocole de brouillons et la libération du WebView. Si nécessaire, il arrête ensuite cette arborescence de processus et attend l’hôte jusqu’à **5 secondes**. Les déplacements du retour arrière disposent d’un budget commun de **10 secondes** pour les refus d’accès ou de partage Windows transitoires ; un verrou persistant conserve le résultat `recovery-needed` et la sauvegarde vérifiée. Le bilan conserve séparément l’échec initial et l’erreur de restauration. Une régression Windows de `UpdateChecks` tient réellement le dossier `wad` sans partage de suppression, vérifie que le déplacement est refusé, puis libère ce verrou pendant le retour arrière.
 

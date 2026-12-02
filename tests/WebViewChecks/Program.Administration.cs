@@ -72,7 +72,7 @@ internal static partial class Program
             await page.GetByLabel("Mode de partage", new() { Exact = true }).SelectOptionAsync("postgres");
             Require(await Button("Préparer la base distante").CountAsync() == 0, "Standard never exposes PostgreSQL provisioning even when that sharing mode is selected.");
             var refusal = await page.EvaluateAsync<string>("async()=>{try{await (await import('/js/bridge.js')).api.call('admin.local.preview',{});return 'accepted';}catch(error){return error.message;}}");
-            Require(refusal.Contains("Standard", StringComparison.Ordinal) && (await store.GetStateAsync()).TicketCount == 1,
+            Require(refusal.Contains("profil Administrateur", StringComparison.Ordinal) && (await store.GetStateAsync()).TicketCount == 1,
                 "A direct administrative request through the real web bridge is refused without clearing Standard data.");
         }
         else

@@ -1,0 +1,69 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+using Microsoft.Playwright;
+
+internal static class SupportLoginChecks
+{
+    internal static async Task RunAsync(IBrowser browser)
+    {
+        const string front="https://support-login.invalid/glpi/front/";
+        const string home=front+"helpdesk.public.php", login="https://idp-login.invalid/auth";
+        const string staff=front+"central.php";
+        string previousRoot=Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_ROOT") ?? "";
+        string previousMode=Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE") ?? "";
+        string scratch=Path.Combine(Path.GetTempPath(),"GLPI-Pilot-Checks-SupportLogin-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT",scratch);
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE","1");
+            await using var context=await browser.NewContextAsync();
+            var requests=new ConcurrentQueue<string>();
+            var challenge=new TaskCompletionSource<IPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var authenticated=false;
+            await context.RouteAsync("**/*",async route=>{
+                string url=route.Request.Url;
+                if(route.Request.Method!="GET")throw new InvalidOperationException("The support login attempted a write.");
+                requests.Enqueue(url);
+                if(url==home && !authenticated){await route.FulfillAsync(new(){ContentType="text/html",Body="<script>location.replace('"+login+"')</script>"});return;}
+                if(url==login)
+                {
+                    await route.FulfillAsync(new(){ContentType="text/html",Body="<h1>SSO de test</h1><a href='"+staff+"'>Valider le SSO fictif</a>"});challenge.TrySetResult(route.Request.Frame.Page);return;
+                }
+                if(url!=staff && url!=home){await route.AbortAsync();return;}
+                await route.FulfillAsync(new(){ContentType="text/html",Body="<div class='user-menu'><div class='dropdown-header'>Personne fictive</div><div class='user-menu-dropdown-toggle'><div class='pe-2'>Assistance / Nord</div></div><a href='logout.php'>Quitter</a></div><h1>"+(url==home?"Portail assistance":"Espace technique")+"</h1>"});
+            });
+            var unrelated=await context.NewPageAsync();await unrelated.GotoAsync(staff);
+            var settings=new AppSettings{PortalUrl=front+"ticket.php",BrowserChannel="msedge",TimeoutSeconds=15,ListTimeoutSeconds=5};
+            await using var service=new BrowserService(_=>Task.FromResult(context));
+            await using var app=new PilotApplication(new AgentJourney.NoDialogs(),(_,_)=>{},settings,service);
+            async Task<JsonElement> Call(string name, object? args=null) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(args??new {})),PilotApplication.Json);
+            await Call("profile.select",new {audience="user"});
+            var before=await Call("relais.agent.status");
+            if(before.GetProperty("available").GetBoolean()||!before.GetProperty("canConnect").GetBoolean())throw new Exception("Fresh SSO was bypassed.");
+            var connection=Call("relais.agent.connect");
+            if (await Task.WhenAny(challenge.Task,connection).WaitAsync(TimeSpan.FromSeconds(10))==connection)
+                throw new Exception("Unexpected initial response: "+await connection);
+            if(connection.IsCompleted||service.HasRelaisSupportSession(settings))throw new Exception("Another open staff tab satisfied the user login.");
+            var idp=await challenge.Task;
+            await idp.GetByRole(AriaRole.Link,new(){Name="Valider le SSO fictif"}).WaitForAsync();
+            authenticated=true;
+            await idp.GetByRole(AriaRole.Link,new(){Name="Valider le SSO fictif"}).ClickAsync();
+            if(!(await connection).GetProperty("available").GetBoolean())throw new Exception("Support login did not return to conversation.");
+            var after=await Call("relais.agent.status");
+            if(!after.GetProperty("available").GetBoolean() || after.GetProperty("installation").GetString()!=ObjectIdentity.InstallationKey(home)
+                || unrelated.Url!=staff || requests.Any(x=>x.Contains("/ticket.php")))throw new Exception("Staff data was requested or the support identity was not proved.");
+            await idp.GotoAsync(staff);await idp.GotoAsync(home);
+            if((await Call("relais.agent.status")).GetProperty("available").GetBoolean())throw new Exception("A stale portal navigation was retained as proof.");
+            Console.WriteLine("PASS Fresh self-service SSO returns to the user conversation without ticket inventory and invalidates a changed portal.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT",previousRoot);
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE",previousMode);
+            if(Directory.Exists(scratch))Directory.Delete(scratch,true);
+        }
+    }
+}

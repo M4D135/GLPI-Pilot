@@ -1,33 +1,10 @@
-GLPI PILOT 3.10.1 — DIFFUSION, MISES À JOUR ET ADMINISTRATION
+DIFFUSION DE GLPI-AIPilot 5
 
-LES DEUX PACKS WINDOWS X64
-
-GLPI-Pilot_3.10.1_PROD_Windows-x64.zip : logiciel prêt à utiliser.
-GLPI-Pilot_3.10.1_DEV_Windows-x64.zip : mêmes deux exécutables de livraison,
-avec les sources, tests et scripts supplémentaires dans wad/sources.
-SHA256SUMS.txt : empreintes des deux archives, publié avec les packs.
-
-À la racine de chaque ZIP :
-  GLPI-Pilot.exe         utilisation Standard
-  GLPI-Pilot-Admin.exe   utilisation et outils d’administration
-  wad/                  ressources et runtime communs
-
-Extraire tout le pack dans un dossier local accessible en écriture. Ne pas
-lancer depuis le partage réseau. L’Admin donne les fonctions de maintenance
-dans GLPI Pilot ; il n’accorde pas une élévation Windows ni des droits serveur.
-Fermer le lanceur déjà ouvert avant d’utiliser l’autre avec le même profil.
-
-Pour fournir la Standard aux techniciens, retirer GLPI-Pilot-Admin.exe du
-dossier extrait avant diffusion. Conserver GLPI-Pilot.exe et wad ensemble.
-Le moteur Standard refuse les commandes Admin, même appelées directement.
-Une mise à jour ne remet pas un lanceur Admin absent. Si l’Admin est installé,
-les deux EXE sont remplacés, vérifiés et restaurés ensemble en cas d’échec.
-Le manifeste du pack officiel décrit les deux EXE ; le journal de transaction
-reflète les fichiers réellement installés, dont l’Admin seulement s’il était présent.
-Ne pas recomprimer un pack modifié sous le nom du ZIP officiel : son empreinte
-ne serait plus celle de la publication. Pour équiper un poste déjà Standard
-en Admin, fermer l’application et réextraire le pack officiel complet dans
-un nouveau dossier ; les données restent dans leur profil habituel.
+Le ZIP PROD-LIGHT Windows x64 contient GLPI-Pilot.exe et le dossier wad. Extraire les deux ensemble.
+Les poids du modèle de langue s’importent séparément dans l’application.
+Le même exécutable sert aux utilisateurs, techniciens et administrateurs. Attribuer le profil du poste dans l’interface avec les droits Windows adéquats ou par stratégie de registre.
+Les actions sur le portail utilisent le compte GLPI connecté. Voir RELEASE-5.0.0.md pour les profils et les clés de déploiement.
+Une mise à jour conserve le profil Windows et le cache. Un retour arrière restaure l’inventaire et les exécutables de l’installation précédente.
 
 CONFIGURATION FOURNIE AVEC LE DOSSIER DE DIFFUSION
 
@@ -164,7 +141,7 @@ Les outils sont dans Partage entre postes avec le lanceur Admin :
   Tester la connexion vérifie les versions et identités des deux espaces sans
   créer de table. La synchronisation ordinaire ne prépare pas les schémas.
 
-Pour restaurer une sauvegarde SQLite : fermer les deux lanceurs et vérifier
+Pour restaurer une sauvegarde SQLite : fermer l’application et vérifier
 que plus aucun processus n’utilise cette base. Déplacer ensemble la base actuelle
 et ses fichiers -wal/-shm éventuels dans un dossier de conservation distinct.
 Copier ensuite la sauvegarde vérifiée sous le nom et à l’emplacement habituels
@@ -181,11 +158,6 @@ qualifie les packs et leur démarrage réel ; le job PostgreSQL utilise un serve
 et les postes physiques restent à vérifier dans cet environnement. Consulter
 les preuves associées au commit et aux empreintes des archives réellement diffusées.
 
-PREMIER PASSAGE DEPUIS UNE VERSION ANTÉRIEURE À 3.6
+INSTALLATION MANUELLE DE LA V5
 
-L’ancien vérificateur attendait un seul EXE à la racine : il refuse le nouveau
-pack à deux lanceurs. Pour cette première transition, fermer l’ancienne version,
-conserver son dossier, extraire intégralement le PROD 3.10.1 dans un nouveau dossier
-local puis lancer la Standard ou l’Admin. Le profil local reste au même emplacement.
-Retirer l’EXE Admin avant diffusion aux agents. Les mises à jour suivantes depuis
-3.6 utilisent le nouvel assistant ; ne pas contourner le contrôle de l’ancien ZIP.
+Fermer l’ancienne version, conserver son dossier, extraire intégralement le ZIP PROD-LIGHT dans un nouveau dossier, puis ouvrir GLPI-Pilot.exe. Les données locales du compte Windows conservent leur emplacement.

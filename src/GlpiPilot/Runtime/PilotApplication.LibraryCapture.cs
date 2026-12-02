@@ -120,7 +120,7 @@ public sealed partial class PilotApplication
         catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.UndefinedColumn or PostgresErrorCodes.InvalidCatalogName or PostgresErrorCodes.InsufficientPrivilege)
         {
             _librarySyncState = "attention"; _librarySyncLabel = "Base centrale à préparer · modifications conservées localement";
-            _librarySyncError = "Demandez au responsable de préparer la base et les droits du compte technique avec GLPI-Pilot-Admin.exe. Les échanges en attente restent disponibles sur ce poste.";
+            _librarySyncError = "Demandez au responsable de préparer la base et les droits du compte technique avec le profil Administrateur de GLPI-AIPilot. Les échanges en attente restent disponibles sur ce poste.";
             throw new InvalidOperationException(_librarySyncLabel + ". " + _librarySyncError);
         }
         catch (Exception error) when (error is NpgsqlException or TimeoutException or System.Net.Sockets.SocketException or IOException or InvalidOperationException or UnauthorizedAccessException)

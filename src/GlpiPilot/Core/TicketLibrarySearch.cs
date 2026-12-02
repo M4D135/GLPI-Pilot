@@ -26,12 +26,12 @@ public static class TicketLibrarySearch
     internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document)
     {
         var ordinal = 0;
-        TicketLibraryCitation Citation(string section, string sectionKey, int row, string excerpt, bool solution = false) => new()
+        TicketLibraryCitation Citation(string section, string sectionKey, int row, string excerpt, bool solution = false, bool publicSolution = false) => new()
         {
             ChunkKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(document.Key + "\n" + document.ContentHash + "\n" + (ordinal++).ToString(System.Globalization.CultureInfo.InvariantCulture)))).ToLowerInvariant(),
             Key = document.Key, Ticket = document.Seed.Ticket, Section = section, SectionKey = sectionKey, Row = row,
             Excerpt = excerpt, Url = document.Seed.Ticket.Url, ObservedAt = document.ReadAt ?? document.Seed.ObservedAt,
-            IsSolution = solution, Current = document.DetailsCurrent, ContentHash = document.ContentHash
+            IsSolution = solution, IsPublicSolution = publicSolution, Current = document.DetailsCurrent, ContentHash = document.ContentHash
         };
         foreach (var part in Parts(document.Seed.Ticket.Id + "\n" + document.Seed.Title + "\n" + document.Seed.Category)) yield return Citation("Index GLPI", "index", -1, part);
         foreach (var section in document.Detail?.Sections ?? [])
@@ -44,10 +44,22 @@ public static class TicketLibrarySearch
                     && !string.IsNullOrWhiteSpace(row[3]);
                 var text = isSolution ? row[3] : string.Join("\n", row.Select((value, index) => string.IsNullOrWhiteSpace(value) ? ""
                     : index < section.Data.Headers.Count ? section.Data.Headers[index] + ": " + value : value).Where(s => s.Length > 0));
-                foreach (var part in Parts(text)) yield return Citation(section.Name, section.TabKey, rowIndex, part, isSolution);
+                var publicSolution = isSolution && IsExplicitlyPublicSolution(section.Data.Headers, row);
+                foreach (var part in Parts(text)) yield return Citation(section.Name, section.TabKey, rowIndex, part, isSolution, publicSolution);
             }
         }
         foreach (var citation in TicketLibraryKnowledge.SupplementalChunks(document)) yield return citation;
+    }
+
+    internal static bool IsExplicitlyPublicSolution(IReadOnlyList<string> headers, IReadOnlyList<string> row)
+    {
+        // The native GLPI timeline reader owns this column. Old captures have no audience
+        // field. Neither a ticket body nor a footer mentioning "Public" is an access grant.
+        if (headers.Count < 6 || row.Count < 6 || headers[0] != "Type" || headers[3] != "Contenu"
+            || headers[4] != "Informations" || headers[5] != "Visibilité" || !row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase)
+            || !row[5].Equals("Publique", StringComparison.Ordinal) || headers.Skip(6).Any(h => h.Equals("Visibilité", StringComparison.OrdinalIgnoreCase))) return false;
+        return !row[4].Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(s => s.Equals("Privé", StringComparison.OrdinalIgnoreCase) || s.Equals("Private", StringComparison.OrdinalIgnoreCase));
     }
 
     internal static IEnumerable<string> Parts(string text)

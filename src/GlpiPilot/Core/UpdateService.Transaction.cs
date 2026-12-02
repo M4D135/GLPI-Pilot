@@ -202,9 +202,12 @@ public static partial class UpdateService
         ValidateMetadata(metadata, metadata.SourceCommit, installed.PreviousFiles["GLPI-Pilot.exe"]);
         var value = new PreparedUpdate { InstallRoot = installed.InstallRoot, WorkRoot = Path.Combine(Path.GetFullPath(updatesRoot), Guid.NewGuid().ToString("N")), ArchiveSha256 = installed.PreviousFiles["GLPI-Pilot.exe"],
             Package = metadata, Files = new(installed.PreviousFiles, StringComparer.OrdinalIgnoreCase), PreviousFiles = Inventory(installed.InstallRoot, ct), Signature = new("SavedBackup", "Sauvegarde locale vérifiée", ""), IsRollback = true };
-        if (!value.PreviousFiles.ContainsKey(AdminExecutable)) value.Files.Remove(AdminExecutable);
-        value.CurrentExecutable = AdministrationCapabilities.Enabled ? AdminExecutable : "GLPI-Pilot.exe";
-        value.LaunchExecutable = AdministrationCapabilities.Enabled && value.Files.ContainsKey(AdminExecutable) ? AdminExecutable : "GLPI-Pilot.exe";
+        // Preserve a distributor's deletion when the outgoing release actually had this launcher.
+        // A unified release removes it by design. Its absence cannot erase the verified v4 backup.
+        if (installed.Files.ContainsKey(AdminExecutable) && !value.PreviousFiles.ContainsKey(AdminExecutable))
+            value.Files.Remove(AdminExecutable);
+        value.CurrentExecutable = "GLPI-Pilot.exe";
+        value.LaunchExecutable = "GLPI-Pilot.exe";
         ValidatePrepared(value);
         try
         {

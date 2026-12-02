@@ -14,7 +14,7 @@ public sealed partial class TicketLibraryStore
 {
     // FTS ranks individual matches. Bound the evidence window before deserializing
     // documents, keeping even a common term on a large installation a disk query.
-    internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string query, CancellationToken ct) => Run(c =>
+    internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string query, CancellationToken ct, bool publicOnly = false) => Run(c =>
     {
         using var command = Command(c, null, """
             WITH hits AS MATERIALIZED (
@@ -23,11 +23,12 @@ public sealed partial class TicketLibraryStore
               JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key
               WHERE ticket_library_fts MATCH $query AND t.installation=$installation
                 AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
+                AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
                 AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
               ORDER BY f.rank LIMIT 512
             )
             SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY MIN(score),ticket_key LIMIT 24
-            """, ("$query", TicketLibrarySearch.MatchQuery(query)), ("$installation", installation));
+            """, ("$query", TicketLibraryResolutionService.RelaisFts(query)), ("$installation", installation), ("$publicOnly", publicOnly));
         // Microsoft.Data.Sqlite's SqliteCommand.Cancel is a no-op. Interrupt the
         // live native statement so a common term on a large index can be stopped.
         using var registration = ct.Register(() => SQLitePCL.raw.sqlite3_interrupt(c.Handle));
@@ -47,7 +48,7 @@ public sealed partial class TicketLibraryStore
 
     // Every source that influenced the model must still be selected and confirmed
     // in the same SQLite snapshot, including sources omitted from its final reply.
-    internal Task<bool> RelaisSourcesCurrentAsync(string installation, IReadOnlyList<RelaisSolutionSource> sources, CancellationToken ct) => Run(c =>
+    internal Task<bool> RelaisSourcesCurrentAsync(string installation, IReadOnlyList<RelaisSolutionSource> sources, CancellationToken ct, bool publicOnly = false) => Run(c =>
     {
         using var tx = c.BeginTransaction(deferred: true);
         foreach (var source in sources)
@@ -62,10 +63,11 @@ public sealed partial class TicketLibraryStore
                   AND length(json_extract(t.document_json,'$.confirmationId'))=32
                   AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
                   AND json_extract(c.citation_json,'$.chunkKey')=$chunk
+                  AND ($publicOnly=0 OR json_extract(c.citation_json,'$.isPublicSolution')=1)
                   AND json_extract(c.citation_json,'$.isSolution')=1 AND substr(c.body,1,length($text))=$text
                 LIMIT 1
                 """, ("$key", source.Key), ("$installation", installation), ("$hash", source.ContentHash),
-                ("$chunk", source.ChunkKey), ("$text", source.Excerpt));
+                ("$chunk", source.ChunkKey), ("$text", source.Excerpt), ("$publicOnly", publicOnly));
             if (command.ExecuteScalar() is null) return false;
         }
         tx.Commit(); return true;
@@ -75,29 +77,32 @@ public sealed partial class TicketLibraryStore
 public static class TicketLibraryRelaisAssistant
 {
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string question, string previous,
-        Func<string, CancellationToken, Task<string>>? generate, CancellationToken ct)
+        Func<string, CancellationToken, Task<string>>? generate, CancellationToken ct, bool publicOnly = false)
     {
         if (string.IsNullOrWhiteSpace(installation)) throw new InvalidDataException("Choisissez une installation GLPI.");
         if (string.IsNullOrWhiteSpace(question) || question.Length > 600 || previous.Length > 600)
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         var terms = TicketLibraryResolutionService.RelaisTerms(question + " " + previous);
         if (terms.Length == 0) return new("empty", "Précisez le symptôme, le logiciel ou le code d’erreur.", []);
-        var keys = await store.RelaisCandidateKeysAsync(installation, terms, ct).ConfigureAwait(false);
-        var sources = new List<RelaisSolutionSource>();
+        var keys = await store.RelaisCandidateKeysAsync(installation, terms, ct, publicOnly).ConfigureAwait(false);
+        var match = TicketLibraryResolutionService.RelaisFts(terms);
+        var candidates = new List<(int Score, RelaisSolutionSource Source)>();
         foreach (var key in keys)
         {
-            var evidence = await store.ReadResolutionEvidenceAsync(key, terms, ct).ConfigureAwait(false);
-            if (evidence is null || evidence.Ticket.Installation != installation || evidence.Ticket.Conflicts > 0
-                || !TicketLibraryResolutionService.RelaisMatches(evidence, terms)) continue;
-            var citation = evidence.Citations.FirstOrDefault(c => c.Current && c.IsSolution && !string.IsNullOrWhiteSpace(c.Excerpt));
+            var evidence = await store.ReadResolutionEvidenceAsync(key, terms, ct, publicOnly, match).ConfigureAwait(false);
+            if (evidence is null || evidence.Ticket.Installation != installation || evidence.Ticket.Conflicts > 0) continue;
+            var score = TicketLibraryResolutionService.RelaisRelevance(evidence, terms);
+            if (score == 0) continue;
+            var citation = evidence.Citations.FirstOrDefault(c => c.Current && c.IsSolution && (!publicOnly || c.IsPublicSolution) && !string.IsNullOrWhiteSpace(c.Excerpt));
             if (citation is null) continue;
-            sources.Add(new(key, evidence.Ticket.Ticket, evidence.Ticket.Title, citation.Section, citation.ObservedAt,
-                citation.ChunkKey, citation.ContentHash, Utf8Prefix(citation.Excerpt, 850)));
-            if (sources.Count == 3) break;
+            candidates.Add((score, new(key, evidence.Ticket.Ticket, publicOnly ? "Solution publiée" : evidence.Ticket.Title, citation.Section, citation.ObservedAt,
+                citation.ChunkKey, citation.ContentHash, Utf8Prefix(citation.Excerpt, 850))));
+            if (candidates.Count == 8) break;
         }
+        var sources = candidates.OrderByDescending(c => c.Score).Take(3).Select(c => c.Source).ToList();
         if (sources.Count == 0) return new("empty", "Aucune solution confirmée ne correspond aux termes recherchés dans cette bibliothèque. Précisez le symptôme ou collectez les fiches détaillées.", []);
         var result = new RelaisLocalAnswer("sources", "Solutions consignées dans les tickets résolus ou clos.", sources);
-        if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct).ConfigureAwait(false)) return Changed();
+        if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return Changed();
         if (generate is not null)
         {
             var input = JsonSerializer.Serialize(new { question, question_precedente = previous,
@@ -111,7 +116,7 @@ public static class TicketLibraryRelaisAssistant
             catch (Exception error) when (error is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
             { result = result with { Message = "Le moteur local n’a pas terminé la réponse. Les solutions consignées restent disponibles." }; }
             ct.ThrowIfCancellationRequested();
-            if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct).ConfigureAwait(false)) return Changed();
+            if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return Changed();
         }
         return result;
     }

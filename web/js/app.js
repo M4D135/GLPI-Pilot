@@ -12,6 +12,7 @@ import {pages as library} from './pages/library.js';
 import {navigationModel,navigationLabel,navigationTarget,openNavigationEditor} from './navigation.js';
 import {pages as pilotWorkspace} from './pages/pilot-workspace.js';
 import {pages as dataWorkspace} from './pages/data-workspace.js';
+import {renderRelais} from './pages/relais.js';
 import {initializeDomeniaMotion} from './domenia-motion.js';
 import {createCommandPalette} from './command-palette.js';
 import {importLocalTestFile,localFileTestSummary} from './local-file-test.js';
@@ -25,11 +26,13 @@ const pages=[...foundation,...library,...records,...business,...analytics,...wor
 const registry=new Map(pages.map(page=>[page.id,page]));
 const state={settings:null,session:{loaded:false},version:'',capabilities:[]};
 let current='home',params={},controller=null,cleanup=null,cleanupPending=null,rendering=null,refreshing=null,changingContext=false,revision=0,logOpen=false,navRequest=0;
+let profileReloading=false;
+const conversationOnly=()=>state.session?.profile?.active==='user';
 let navCollapsed=false,navToggle,navFold,railTip;
 let identityTrigger,identityPickerOpen=false,identityRead=0,identityTimer;
 const narrowNavigation=matchMedia('(max-width:800px)');
 let modalEditor=false,dirtyEditor=false,calendarEditor=false,lastEditor=false;
-function reportEditor(){const open=modalEditor||dirtyEditor||calendarEditor||!!document.activeElement?.matches('form input,form textarea,form select');if(open===lastEditor||!api.available)return;lastEditor=open;api.call('host.editor',{open}).catch(error=>notify(error.message,'danger'));}
+function reportEditor(){if(conversationOnly()||profileReloading)return;const open=modalEditor||dirtyEditor||calendarEditor||!!document.activeElement?.matches('form input,form textarea,form select');if(open===lastEditor||!api.available)return;lastEditor=open;api.call('host.editor',{open}).catch(error=>notify(error.message,'danger'));}
 const logs=[];let sourceSelector,refreshButton,sourceBusy=false,startupCollectionRunning=false;let root,content,navigation,statusLabel,sourceLabel,pageTitle,groupTitle,sidebar,overlay,cancel,progress,logPanel,testBanner,testFileName,testFileDetails,testExit;
 function notify(message,tone='success'){if(typeof message==='object')message=message.message||JSON.stringify(message);const toast=el('div',{class:`toast ${tone}`,role:tone==='danger'?'alert':'status'},el('span',{text:message}),button('Fermer',()=>toast.remove(),{icon:'close'}));document.querySelector('#notifications').append(toast);setTimeout(()=>toast.remove(),tone==='danger'?15000:7000);}
 function applyAppearance(){const settings=state.settings;if(!settings)return;const p=settings.interface||{};const preference=themePreference(settings),theme=resolvedTheme(preference);document.documentElement.dataset.theme=theme;document.documentElement.dataset.themePref=preference;syncThemeSwitch();document.documentElement.dataset.density=p.density||'balanced';document.documentElement.dataset.accent=p.accent||'blue';document.documentElement.dataset.contrast=String(theme==='contrast'||!!p.highContrast);const policy=p.reduceMotion?'reduce':p.followWindowsMotion===false?'full':'system';document.documentElement.dataset.motionPolicy=policy;document.documentElement.dataset.motion=policy==='reduce'||(policy==='system'&&matchMedia('(prefers-reduced-motion:reduce)').matches)?'reduce':'normal';document.documentElement.dataset.vision=p.colorVision||'standard';document.body.classList.toggle('focus-mode',!!p.focusMode);syncNavigation();}
@@ -296,6 +299,7 @@ async function refreshCurrentPage(expectedSignal=null){
  return refresh.pending;
 }
 async function navigate(id,nextParams={},options={}){
+ if(conversationOnly()||profileReloading)return;
  const target=navigationTarget(id,nextParams);id=target.id;nextParams=target.params;
  if(changingContext&&!options.restoreContext)return;
  if(!registry.has(id)){notify('Cet espace n’est pas disponible.','danger');return;}
@@ -334,11 +338,36 @@ const palette=createCommandPalette({api:sessionApi,navigate,getPageSignal:()=>co
   {id:'action:collect',label:state.session.testMode?'Simuler une collecte':'Collecter la source actuelle',icon:'refresh',run:collectLive}
  ]
 })});
-function commandPalette(){closeNavigation(true);palette.toggle();}
+function commandPalette(){if(conversationOnly()||profileReloading)return;closeNavigation(true);palette.toggle();}
+function profileIdentity(profile){
+ return profile ? JSON.stringify([profile.assigned,profile.active,!!profile.canConfigure,[...(profile.choices||[])].sort()]) : '';
+}
+function applySession(session){
+ if(profileReloading)return;
+ const previous=state.session?.profile;
+ if(previous && session.profile && profileIdentity(previous)!==profileIdentity(session.profile)){
+  profileReloading=true;controller?.abort();
+  document.querySelectorAll('dialog[open]').forEach(node=>node.remove());
+  document.querySelector('#notifications')?.replaceChildren();root?.replaceChildren();logs.length=0;
+  location.reload();return;
+ }
+ state.session=session;
+ if(sourceLabel)sessionChanged();if(identityTrigger)refreshIdentity();
+}
+async function startUserConversation(){
+ applyAppearance();root.className='';root.removeAttribute('role');
+ controller=new AbortController();
+ content=el('main',{id:'content',class:'relais-user-main',tabIndex:-1},
+   el('header',{class:'relais-user-heading'},el('img',{src:'brand/glpi-pilot-icon.png',alt:'',width:40,height:40}),el('div',{},
+     el('p',{text:'GLPI-AIPilot'}),el('h1',{text:'Assistance informatique'}))));
+ const host=el('section',{class:'stack','aria-label':'Assistant GLPI'});content.append(host);root.replaceChildren(content);
+ cleanup=await renderRelais({root:host,state,api:sessionApi,signal:controller.signal,notify});
+ await api.call('app.ready');document.body.dataset.ready='true';
+}
 async function start(){
  root=document.querySelector('#app');
  if(!api.available){root.className='';root.replaceChildren(el('main',{class:'workspace'},empty('Ouvrez GLPI-Pilot.exe','Cette interface locale utilise le moteur C# de l’application Windows. Le dossier web seul ne peut pas collecter ni modifier des données.')));return;}
- try{Object.assign(state,await api.call('app.bootstrap'));navCollapsed=state.settings.interface?.navigationCollapsed===true;navFold=el('button',{type:'button',class:'nav-fold','aria-controls':'app-sidebar','aria-keyshortcuts':'Control+B',onClick:()=>setNavigationCollapsed(!navCollapsed)},icon('panel'),el('span',{class:'nav-fold-label',text:'Replier le menu'}),el('kbd',{class:'nav-fold-kbd','aria-hidden':'true',text:'Ctrl B'}));railTip=el('div',{class:'rail-tip',role:'tooltip','aria-hidden':'true'});applyAppearance();root.className='';root.removeAttribute('role');navigation=el('nav',{class:'nav','aria-label':'Navigation principale'});sidebar=el('aside',{class:'sidebar',id:'app-sidebar','aria-label':'Navigation principale'},el('div',{class:'brand'},el('div',{class:'brand-mark','aria-hidden':'true'},el('img',{class:'brand-symbol',src:'brand/glpi-pilot-icon.png',alt:'',width:36,height:36,draggable:false})),el('div',{class:'brand-copy'},el('div',{class:'brand-name',text:'GLPI-AIPilot'}),el('div',{class:'brand-subtitle',text:state.session.administration?'Administration · responsables':'Tickets & interventions'})),button('Fermer',()=>closeNavigation(true),{icon:'close',attributes:{class:'button sidebar-close','aria-label':'Fermer la navigation'}})),navigation,button('Personnaliser',customizeNavigation,{icon:'settings',attributes:{class:'button nav-customize','aria-label':'Personnaliser la navigation','data-tip':'Personnaliser la navigation'}}),el('div',{class:'sidebar-foot'},el('span',{},el('span',{class:'local-dot'}),'Interface locale'),el('span',{text:`v${state.version}`})),navFold);
+ try{Object.assign(state,await api.call('app.bootstrap'));if(conversationOnly()){await startUserConversation();return;}navCollapsed=state.settings.interface?.navigationCollapsed===true;navFold=el('button',{type:'button',class:'nav-fold','aria-controls':'app-sidebar','aria-keyshortcuts':'Control+B',onClick:()=>setNavigationCollapsed(!navCollapsed)},icon('panel'),el('span',{class:'nav-fold-label',text:'Replier le menu'}),el('kbd',{class:'nav-fold-kbd','aria-hidden':'true',text:'Ctrl B'}));railTip=el('div',{class:'rail-tip',role:'tooltip','aria-hidden':'true'});applyAppearance();root.className='';root.removeAttribute('role');navigation=el('nav',{class:'nav','aria-label':'Navigation principale'});sidebar=el('aside',{class:'sidebar',id:'app-sidebar','aria-label':'Navigation principale'},el('div',{class:'brand'},el('div',{class:'brand-mark','aria-hidden':'true'},el('img',{class:'brand-symbol',src:'brand/glpi-pilot-icon.png',alt:'',width:36,height:36,draggable:false})),el('div',{class:'brand-copy'},el('div',{class:'brand-name',text:'GLPI-AIPilot'}),el('div',{class:'brand-subtitle',text:state.session.administration?'Administration · responsables':'Tickets & interventions'})),button('Fermer',()=>closeNavigation(true),{icon:'close',attributes:{class:'button sidebar-close','aria-label':'Fermer la navigation'}})),navigation,button('Personnaliser',customizeNavigation,{icon:'settings',attributes:{class:'button nav-customize','aria-label':'Personnaliser la navigation','data-tip':'Personnaliser la navigation'}}),el('div',{class:'sidebar-foot'},el('span',{},el('span',{class:'local-dot'}),'Interface locale'),el('span',{text:`v${state.version}`})),navFold);
  sourceLabel=badge('');pageTitle=el('h1',{text:'Accueil'});groupTitle=el('small',{hidden:true});content=el('div',{id:'content',tabIndex:-1});statusLabel=el('span',{class:'status-text'});progress=el('progress',{hidden:true,'aria-label':'Traitement en cours'});cancel=button('Annuler',async()=>{api.cancelAll();await api.call('operations.cancel');},{icon:'close'});cancel.hidden=true;overlay=el('div',{class:'nav-overlay','aria-hidden':'true',onClick:()=>closeNavigation(true)});
  navToggle=button('Navigation',toggleNavigation,{icon:'menu',title:'Replier la navigation',attributes:{class:'button nav-toggle','aria-label':'Navigation','aria-controls':'app-sidebar','aria-expanded':'true'}});
  identityTrigger=el('button',{type:'button',class:'button identity-trigger',id:'identity-trigger',onClick:()=>chooseIdentity()});paintIdentity();
@@ -361,11 +390,12 @@ async function start(){
  }catch(error){root.className='';root.replaceChildren(el('main',{class:'workspace'},empty('L’interface n’a pas pu démarrer','Le diagnostic de démarrage est disponible dans le dossier de données de GLPI-AIPilot.'),el('p',{class:'notice danger',text:error.message})));}
 }
 api.on('settings.changed',data=>{state.settings=data.settings;applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
-api.on('session.changed',data=>{state.session=data;if(sourceLabel)sessionChanged();if(identityTrigger)refreshIdentity();});
+api.on('session.changed',applySession);
+window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
 api.on('operation.state',data=>{if(!cancel)return;const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel'];const busy=data.busy&&!background.includes(data.operation);cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);if(busy)statusLabel.textContent='Traitement en cours…';else sessionChanged();});
 api.on('operation.progress',data=>{if(statusLabel)statusLabel.textContent=data.message||`${data.rows||0} lignes collectées`;});
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
-api.on('operation.log',data=>{logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
+api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});
 api.on('app.beforeClose',async data=>{try{await api.call('operations.cancel');await flushCurrentPage();api.cancelAll();await api.call('app.closeReady',{token:data.token,allow:true});}catch(error){if(error.name!=='AbortError')notify('La fenêtre reste ouverte : '+error.message,'danger');await api.call('app.closeReady',{token:data.token,allow:false}).catch(()=>{});}});
 api.on('app.error',data=>notify(data.message,'danger'));api.on('app.navigate',data=>navigate(data.page,data.params||{}));
 api.on('workplace.reminders.due',data=>{const day=navigation?.querySelector('[data-page=home]');if(day)day.title=data.count>0?`Accueil · ${data.count} rappel(s) à consulter`:'Accueil';});
@@ -392,7 +422,7 @@ window.addEventListener('keydown',event=>{
  else if(event.ctrlKey&&['+','=','-','0'].includes(event.key)){event.preventDefault();changeZoom(event.key==='0'?0:event.key==='-'?-5:5);}
  else if(!typing&&event.key==='Escape'&&!document.querySelector('dialog[open]')){event.preventDefault();closeNavigation(true);}
 });
-window.addEventListener('wheel',event=>{if(event.ctrlKey){event.preventDefault();changeZoom(event.deltaY>0?-5:5);}},{passive:false});
+window.addEventListener('wheel',event=>{if(event.ctrlKey&&!conversationOnly()){event.preventDefault();changeZoom(event.deltaY>0?-5:5);}},{passive:false});
 for(const query of themeQueries)query.addEventListener('change',applyAppearance);matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',applyAppearance);
 narrowNavigation.addEventListener('change',()=>closeNavigation(true));
 initializeDomeniaMotion();

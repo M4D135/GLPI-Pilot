@@ -59,6 +59,43 @@ try
         var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Satellite Orion", "", (_, _) => throw new Exception("Le moteur ne doit pas démarrer"), default);
         Require(absent.Mode == "empty");
     });
+    await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
+    {
+        var store = Store("relais-audiences");
+        var installation = ObjectIdentity.Installation(Seed("310", "Test", 6).Ticket.Url);
+        async Task Record(string id, string audience, string footer)
+        {
+            var seed = Seed(id, "Titre interne Neptune", 6);
+            var detail = Detail(seed);
+            var data = detail.Sections[0].Data;
+            data.Headers.AddRange(["Informations", "Visibilité"]);
+            data.Rows = [new[] { "Solution", "", "", "Remplacer le galet de l’imprimante Atlas.", footer, audience }];
+            await store.SaveDetailAsync(seed, detail, new() { Complete = true }, "audience-test");
+        }
+        await Record("310", "Publique", ""); await Record("311", "Privée", "");
+        await Record("312", "Publique", "Privé"); await Record("313", "", "Public");
+        await Save(store, Seed("314", "Titre interne ancien", 6), "Public : remplacer le galet de l’imprimante Atlas.");
+        var published = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", null, default, publicOnly: true);
+        Require(published.Sources.Count == 1 && published.Sources[0].Ticket.Id == "310" && published.Sources[0].Title == "Solution publiée");
+        var hiddenTitle = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Titre interne Neptune", "", null, default, publicOnly: true);
+        Require(hiddenTitle.Mode == "empty");
+        var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", null, default);
+        Require(technical.Sources.Any(s => s.Ticket.Id != "310"));
+    });
+    await Check("Relais local · paraphrase française, sujet demandé et code de diagnostic", async () =>
+    {
+        var store = Store("relais-sujets");
+        var seed = Seed("320", "Imprimante atelier", 6);
+        var installation = ObjectIdentity.Installation(seed.Ticket.Url);
+        await Save(store, seed, "Le remplacement du galet a rétabli le service.");
+        await Save(store, Seed("321", "Connexion au réseau", 6), "L’accès au réseau a été rétabli.");
+        var printing = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment rétablir les impressions en réseau ?", "", null, default);
+        Require(printing.Sources.FirstOrDefault()?.Ticket.Id == "320" && printing.Sources.All(s => s.Ticket.Id != "321"));
+        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Mon réseau VPN ne se connecte plus", "", null, default);
+        Require(absent.Mode == "empty");
+        var code = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante atelier code ZQ908", "", null, default);
+        Require(code.Mode == "empty");
+    });
     await Check("Relais local · citations exactes, espaces reformattés, citations ambiguës ou inventées", () =>
     {
         var source = new RelaisSolutionSource("test", new("300", "https://resolution.example/glpi/front/ticket.form.php?id=300"), "Titre", "Solution", null, "chunk", "hash", "Remplacer le galet.\nRelancer l’impression.");

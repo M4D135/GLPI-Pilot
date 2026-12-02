@@ -44,6 +44,7 @@ public sealed partial class PilotApplication
     }
     public async Task TickAsync(CancellationToken ct = default)
     {
+        if (ConversationOnly) return;
         if (_disposed || IsBusy || SessionLocked || EditorOpen) return;
         try { using var empty = JsonDocument.Parse("{}"); await ExecuteWhenIdleAsync("automation.tick", empty.RootElement, ct).ConfigureAwait(false); }
         catch (Exception error) when (error is not OperationCanceledException && !_disposed) { Log("Programmation : " + AppPaths.SafeError(error)); }

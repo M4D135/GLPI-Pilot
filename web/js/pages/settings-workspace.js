@@ -1,4 +1,5 @@
 import { replaceChildren, el, button, card, toolbar, badge, form, dialog, select, field, icon, confirm, formatDate, formatNumber } from '../ui.js';
+import { agentProfileControls } from '../agent-profile.js';
 import { createWorkspacePanels } from '../workspace-panels.js';
 import { openNavigationEditor, navigationVisible } from '../navigation.js';
 import { renderSettingsEditor, renderHelp } from './settings.js';
@@ -236,6 +237,7 @@ export async function renderSettingsWorkspace(ctx) {
   const deployment = await createDeploymentConfiguration(ctx, { onState: value => { deploymentState = value; paintTiles(); } });
   if (signal.aborted) { deployment.dispose(); motionPreview.dispose(); return () => panels.dispose(); }
   into('deploiement', mark(deployment.element, 'deployment'));
+  if (state.session.profile?.canConfigure) into('deploiement', card('Profils de travail', toolbar(...agentProfileControls(api, state.session.profile, signal))));
   await paintEditor();
   if (signal.aborted) { deployment.dispose(); motionPreview.dispose(); return () => panels.dispose(); }
 

@@ -87,7 +87,7 @@ internal static partial class Program
         var exported = page.GetByRole(AriaRole.Dialog, new() { Name = "Configuration prête pour le pack PROD", Exact = true }); await exported.WaitForAsync();
         var baseline = DeploymentConfigurationService.Read(host.NextSave, _root).Configuration;
         Require(File.Exists(host.NextSave) && baseline.Settings.Interface.OnboardingCompleted && baseline.Settings.Cities.Cities.Count == 1
-            && (await exported.InnerTextAsync()).Contains("GLPI-Pilot-Admin.exe", StringComparison.Ordinal)
+            && (await exported.InnerTextAsync()).Contains("Démarrez GLPI-Pilot.exe à la racine", StringComparison.Ordinal)
             && !operations.Any(op => op.Operation == "configuration.export"),
             "The complete export uses the real deployment envelope and explains auto-application to a fresh profile, without invoking the limited exporter.");
         await exported.GetByRole(AriaRole.Button, new() { Name = "Fermer", Exact = true }).ClickAsync();
@@ -155,7 +155,7 @@ internal static partial class Program
         if (!AdministrationCapabilities.Enabled)
         {
             var refusal = await page.EvaluateAsync<string>("async()=>{try{await (await import('/js/bridge.js')).api.call('admin.local.preview',{});return 'accepted';}catch(error){return error.message;}}");
-            Require(refusal.Contains("Standard", StringComparison.Ordinal),
+            Require(refusal.Contains("profil Administrateur", StringComparison.Ordinal),
                 "The standard application still rejects administrative operations after a complete configuration import.");
         }
         await page.Locator("[data-deployment-applied]").ScrollIntoViewIfNeededAsync(); await Capture("deployment-applied");

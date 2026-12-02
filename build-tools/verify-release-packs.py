@@ -63,10 +63,12 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
                 raise ValueError('Individual ZIP entry is too large')
             if not item.is_dir():
                 names.add(name)
-        if {name.split('/')[0] for name in names} != {'GLPI-Pilot.exe', 'GLPI-Pilot-Admin.exe', 'wad'}:
+        unified = int(version.split('.')[0]) >= 5
+        roots = {'GLPI-Pilot.exe', 'wad'} if unified else {'GLPI-Pilot.exe', 'GLPI-Pilot-Admin.exe', 'wad'}
+        if {name.split('/')[0] for name in names} != roots:
             raise ValueError('Incorrect pack root or nested artifact wrapper')
-        private = {'sites.csv', 'glpi-pilot.deployment.json', 'workplace.json', 'scheduled-tours.json', 'dispatch-scenario.json', 'technician-preferences.json'}
-        if any(pathlib.PurePosixPath(name).name.casefold() in private or name.lower().endswith(('.sqlite', '.sqlite3', '.db', '.glpilibrary.zip', '.relais'))
+        private = {'operator-profile.json', 'sites.csv', 'glpi-pilot.deployment.json', 'workplace.json', 'scheduled-tours.json', 'dispatch-scenario.json', 'technician-preferences.json'}
+        if any(pathlib.PurePosixPath(name).name.casefold() in private or name.lower().endswith(('.sqlite', '.sqlite3', '.db', '.glpilibrary.zip', '.relais', '.relais-kb'))
                or re.search(r'(^|/)(?:pack[-_ ]?sites|sites[-_ ]?pack)(?:[./_-]|$)', name, re.I)
                or 'bootstrapstaging' in [part.casefold() for part in pathlib.PurePosixPath(name).parts] for name in names):
             raise ValueError('Operational/private data name found in a public pack')
@@ -94,9 +96,17 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
             raise ValueError('Complete pack must declare and carry its fixed WebView2 runtime')
         if edition != 'DEV' and any(name.startswith('wad/sources/') for name in names):
             raise ValueError('Only the DEV pack carries the source export')
-        pair = [manifest['GLPI-Pilot.exe'], manifest['GLPI-Pilot-Admin.exe']]
-        if pair[0] == pair[1] or pair != [info.get('executable_sha256'), info.get('admin_executable_sha256')]:
-            raise ValueError('Standard/Admin executable identity mismatch')
+        executables = [manifest['GLPI-Pilot.exe']]
+        if executables[0] != info.get('executable_sha256'):
+            raise ValueError('Executable identity mismatch')
+        if unified:
+            if info.get('operator_profiles') != ['admin','tech','user'] or info.get('admin_executable_sha256'):
+                raise ValueError('Missing or inconsistent application profiles')
+        else:
+            admin = manifest['GLPI-Pilot-Admin.exe']
+            if admin == executables[0] or admin != info.get('admin_executable_sha256'):
+                raise ValueError('Standard/Admin executable identity mismatch')
+            executables.append(admin)
         if tuple(map(int, version.split('.'))) >= (3, 13, 0):
             required = ['css/ergonomics.css', 'js/reading-mode.js', 'js/pages/workspace-widget-reading.js',
                         'js/pages/ticket-control-hub.js', 'js/pages/field-preparation-editor.js', 'js/pages/terrain-tours.js',
@@ -130,7 +140,7 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
             source_count = len(source_files)
         return {'name': path.name, 'sha256': outer_digest, 'size': path.stat().st_size,
                 'version': version, 'source_commit': commit, 'distribution': edition,
-                'manifest_files': len(manifest), 'source_files': source_count, 'executables': pair}
+                'manifest_files': len(manifest), 'source_files': source_count, 'executables': executables}
 
 
 def main() -> None:

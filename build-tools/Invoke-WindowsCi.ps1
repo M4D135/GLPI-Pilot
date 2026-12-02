@@ -110,11 +110,11 @@ function Assert-PackContents {
     try {
         $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
         $top = @($entries | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique)
-        if ($top.Count -ne 3 -or $top -notcontains 'GLPI-Pilot.exe' -or $top -notcontains 'GLPI-Pilot-Admin.exe' -or $top -notcontains 'wad') {
-            throw "$Edition ZIP must contain only GLPI-Pilot.exe, GLPI-Pilot-Admin.exe and wad at its root."
+        if ($top.Count -ne 2 -or $top -cnotcontains 'GLPI-Pilot.exe' -or $top -cnotcontains 'wad') {
+            throw "$Edition ZIP must contain only GLPI-Pilot.exe and wad at its root."
         }
         $required = @(
-            'GLPI-Pilot.exe', 'GLPI-Pilot-Admin.exe', 'wad/.playwright/node/win32_x64/node.exe',
+            'GLPI-Pilot.exe', 'wad/.playwright/node/win32_x64/node.exe',
             'wad/.playwright/package/cli.js', 'wad/docs/Guide-GLPI-Pilot.html',
             'wad/docs/Bibliotheque-contrat-chatbot.md',
             'wad/docs/Bibliotheque-et-partage.md', 'wad/docs/RELEASE-3.2.0.md', 'wad/docs/RELEASE-3.2.1.md', 'wad/docs/RELEASE-3.2.2.md', 'wad/docs/RELEASE-3.3.0.md', 'wad/docs/RELEASE-3.3.1.md', 'wad/docs/RELEASE-3.3.2.md', 'wad/docs/RELEASE-3.3.3.md', 'wad/docs/RELEASE-3.3.4.md',
@@ -126,6 +126,7 @@ function Assert-PackContents {
             'wad/licenses/Npgsql-PostgreSQL.txt', 'wad/licenses/SQLitePCLRaw-Apache-2.0.txt',
             'wad/licenses/Microsoft-Extensions-ThirdPartyNotices.txt',
             'wad/web/js/pages/library.js', 'wad/web/css/library.css',
+            'wad/web/js/agent-profile.js', 'wad/web/js/pages/relais.js', 'wad/web/js/pages/relais-ticket-draft.js',
             'wad/web/js/pages/terrain-update-shared.js',
             'wad/web/js/navigation.js', 'wad/web/css/navigation.css',
             'wad/web/js/domenia-motion.js', 'wad/web/css/domenia.css',
@@ -327,7 +328,7 @@ function Assert-PackContents {
         # -cmatch : les noms d'etat de l'application sont écrits exactement ainsi (Browser, Profiles, Exports).
         # Un -match insensible a la casse ferait rejeter le pack complet, dont wad/.local-browsers/embarque le
         # repertoire legitime firefox/browser du build Playwright de Firefox.
-        if ($entries | Where-Object { $_ -imatch '\.relais$' -or $_ -cmatch '(^|/)(settings\.json|library\.local\.json|library-sync\.local\.json|shared-business\.local\.json|glpi-pilot-library\.db(?:-(?:wal|shm|journal))?|GLPI-Pilot-Shared|SharedIndexes|SharedFolderIndexes|Browser|Profiles|Exports)(/|$)|(^|/)\.node\.exe\.' }) {
+        if ($entries | Where-Object { $_ -imatch '\.relais$' -or $_ -cmatch '(^|/)(operator-profile\.json|settings\.json|library\.local\.json|library-sync\.local\.json|shared-business\.local\.json|glpi-pilot-library\.db(?:-(?:wal|shm|journal))?|GLPI-Pilot-Shared|SharedIndexes|SharedFolderIndexes|Browser|Profiles|Exports)(/|$)|(^|/)\.node\.exe\.' }) {
             throw 'Application state or a partial transfer is present in the pack.'
         }
         $manifestReader = [IO.StreamReader]::new($archive.GetEntry('wad/SHA256SUMS.txt').Open(), [Text.Encoding]::UTF8, $true)
@@ -348,13 +349,14 @@ function Assert-PackContents {
         try { $metadata = $metadataReader.ReadToEnd() | ConvertFrom-Json }
         finally { $metadataReader.Dispose() }
         $exeHash = Get-EntryHash $archive.GetEntry('GLPI-Pilot.exe')
-        $adminHash = Get-EntryHash $archive.GetEntry('GLPI-Pilot-Admin.exe')
-        if ($metadata.distribution -ne $Edition -or $metadata.executable_sha256 -ne $exeHash -or $metadata.admin_executable_sha256 -ne $adminHash -or $adminHash -eq $exeHash) { throw "$Edition metadata does not match its executable." }
+        if ($metadata.distribution -cne $Edition -or $metadata.executable_sha256 -cne $exeHash) { throw "$Edition metadata does not match its executable." }
+        if ($metadata.operator_profiles -isnot [array] -or $metadata.operator_profiles.Count -ne 3 -or ($metadata.operator_profiles -join ',') -cne 'admin,tech,user' -or
+            $metadata.PSObject.Properties.Name -contains 'admin_executable_sha256') { throw "$Edition must declare the three operator profiles for a single executable." }
         $expectedLoader = if ($Edition -eq 'PROD-LIGHT') { 'evergreen-installed' } else { 'bundled-native-x64' }
         if ($metadata.webview2_loader -ne $expectedLoader -or ($Edition -eq 'PROD-LIGHT') -ne [string]::IsNullOrEmpty($metadata.webview2_runtime)) { throw "$Edition metadata does not declare its WebView2 loader." }
         if ($env:GITHUB_SHA -and $metadata.source_commit -ne $env:GITHUB_SHA) { throw "$Edition is not associated with the current source commit." }
         Write-Host "PASS: $Edition root, required files and all $($seen.Count) SHA-256 entries verified. EXE_SHA256=$exeHash"
-        return @{ Standard = $exeHash; Admin = $adminHash }
+        return $exeHash
     }
     finally { $archive.Dispose() }
 }
@@ -604,7 +606,7 @@ try {
                 -LogName 'weather-selection-standard-webview-checks.log' -TimeoutSeconds 300 -ExpectedSummary '27/27 weather selection WebView checks passed.'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '-p:PilotAdmin=false', '--', '--location-correction-only', '--screenshots', (Join-Path $logs 'location-correction-standard-preview')) `
                 -LogName 'location-correction-standard-webview-checks.log' -TimeoutSeconds 300 -ExpectedPattern '(?m)^([1-9]\d*)/\1 location correction WebView checks passed\.\r?$'
-            # Keep Admin suites last: all preceding UI suites exercise Standard.
+            # The portable fixtures emulate each assignment independently of the Windows registry.
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '-p:PilotAdmin=true', '--', '--administration-only', '--screenshots', (Join-Path $logs 'administration-admin-preview')) `
                 -LogName 'administration-admin-webview-checks.log' -TimeoutSeconds 240 -ExpectedSummary '8/8 administration WebView checks passed.'
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '-p:PilotAdmin=true', '--', '--data-source-workflow-only', '--screenshots', (Join-Path $logs 'data-sources-admin-preview')) `
@@ -642,7 +644,7 @@ try {
                 Write-Host "Complete $edition Windows pack: $($pack.Name); SHA-256: $digest"
             }
             foreach ($edition in $editions | Where-Object { $_ -ne 'PROD' }) {
-                if ($exeHashes['PROD'].Standard -ne $exeHashes[$edition].Standard -or $exeHashes['PROD'].Admin -ne $exeHashes[$edition].Admin) { throw "PROD and $edition do not contain the same executable." }
+                if ($exeHashes['PROD'] -cne $exeHashes[$edition]) { throw "PROD and $edition do not contain the same executable." }
             }
             # Le pack leger ne vaut que s'il reste raccordable hors ligne : les trois ZIP de dependances
             # doivent exister, etre references par une empreinte verifiable et porter leur charge utile.
@@ -681,7 +683,7 @@ try {
                 Write-Host "Dependency package ready for offline install: $($archive.Name); SHA-256: $expected"
             }
             [IO.File]::WriteAllText((Join-Path $logs 'pack-sha256.txt'), (($hashLines -join "`n") + "`n"), $utf8)
-            [IO.File]::WriteAllText((Join-Path $logs 'executable-sha256.txt'), ($exeHashes['PROD'].Standard + "  GLPI-Pilot.exe`n" + $exeHashes['PROD'].Admin + "  GLPI-Pilot-Admin.exe`n"), $utf8)
+            [IO.File]::WriteAllText((Join-Path $logs 'executable-sha256.txt'), ($exeHashes['PROD'] + "  GLPI-Pilot.exe`n"), $utf8)
             if ($IncludeDevRebuild) {
                 Invoke-CheckedProcess -Executable (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-NonInteractive', '-File', (Join-Path $PSScriptRoot 'Test-DevRebuild.ps1'), '-DevPack', (Get-Pack -Edition DEV).FullName, '-RuntimePath', $runtimePath, '-DotNetPath', $dotnetPath, '-ExpectedCommit', $buildProvenance.Commit) `
                     -LogName 'dev-rebuild-checks.log' -TimeoutSeconds 1200 -ExpectedSummary '5/5 DEV rebuild checks passed; exported sources, isolated offline restore, no rebuilt pack published.'
@@ -703,12 +705,12 @@ try {
             # (sans runtime WebView2 fixe ni Firefox) et démarré sur le runtime Evergreen du runner.
             $pack = Get-Pack -Edition 'PROD-LIGHT'
             # Le fixture s'est donné un budget par contrôle (12 min, 20 min pour les trois contrôles qui laissent
-            # l'assistant de maintenance travailler), soit 72 min au pire. Ce plafond externe doit rester au-dessus
+            # l'assistant de maintenance travailler). La migration v4 → v5 et son retour arrière entrent dans le budget de 112 min. Le plafond externe reste au-dessus
             # du cumul : à 960 s il tuait le fixture en plein contrôle, avant qu'il ait pu nommer la phase lente.
             # Les commentaires restent au-dessus de l'appel : placés entre l'accent grave de continuation et sa
             # ligne suivante, ils coupaient l'appel et -LogName devenait un paramètre obligatoire manquant.
             Invoke-CheckedProcess -Executable (Join-Path $harness 'WindowsUpdateChecks.exe') -Arguments @($pack.FullName, (Join-Path $logs 'windows-update'), (Join-Path $OutputDirectory 'deployment-native-fixture/GLPI-Pilot.deployment.json')) `
-                -LogName 'windows-update-checks.log' -TimeoutSeconds 4800 -ExpectedSummary '4/4 Windows update checks passed.'
+                -LogName 'windows-update-checks.log' -TimeoutSeconds 7320 -ExpectedSummary '4/4 Windows update checks passed.'
         }
     }
 }

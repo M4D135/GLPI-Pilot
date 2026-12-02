@@ -317,15 +317,24 @@
       const statusControl = content.querySelector('.state[title]');
       const state = statusControl && visible(statusControl) ? tidy(statusControl.getAttribute('title')) : '';
       const privacy = [...content.querySelectorAll('.private,[title="Private"],[title="Privé"]')].some(visible) ? 'Privé' : '';
+      // Only structural attributes on the timeline item can grant visibility.
+      // The rich text and footer can contain arbitrary words supplied by the author.
+      const visibility = (item.getAttribute('data-visibility') || '').trim().toLowerCase();
+      const privateFlag = (item.getAttribute('data-is-private') || '').trim().toLowerCase();
+      const markedPrivate = ['private', 'privée', 'privé', 'internal'].includes(visibility) || ['1', 'true'].includes(privateFlag);
+      const markedPublic = ['public', 'publique', 'published'].includes(visibility) || ['0', 'false'].includes(privateFlag);
+      const ambiguous = visibility && !['public', 'publique', 'published', 'private', 'privée', 'privé', 'internal'].includes(visibility)
+        || privateFlag && !['0', '1', 'true', 'false'].includes(privateFlag);
+      const audience = privacy || markedPrivate ? 'Privée' : markedPublic && !ambiguous ? 'Publique' : '';
       if (!text && !date && !author && !details) continue;
-      rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, privacy, details].filter(Boolean).join('\n')]);
+      rows.push([type, date, author.replace(/^Picture\s*/i, '').trim(), text, [state, privacy, details].filter(Boolean).join('\n'), audience]);
     }
     const warnings = [];
     const allItems = root.querySelectorAll(TIMELINE_ITEMS).length;
     if (allItems > items.length) warnings.push('Certains événements sont masqués par la vue GLPI ; seuls les événements affichés sont lus.');
     if (rows.length > maximum) warnings.push('La limite de lignes de cette section a été atteinte.');
     if (!rows.length) warnings.push('Aucun événement de traitement visible dans cette section.');
-    return { headers: ['Type', 'Date', 'Auteur', 'Contenu', 'Informations'], rows: rows.slice(0, maximum), totalRows: rows.length, warnings };
+    return { headers: ['Type', 'Date', 'Auteur', 'Contenu', 'Informations', 'Visibilité'], rows: rows.slice(0, maximum), totalRows: rows.length, warnings };
   }
 
   function tableData(table, maximum) {
