@@ -71,16 +71,36 @@ const web = path.resolve(__dirname, '../../web');
     await page.evaluate(async () => {
       window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();
       const { renderRelais } = await import('/js/pages/relais.js');
-      const events = new Map(), models = [{id:'4b',name:'4B',installed:true,recommended:true},{id:'9b',name:'9B',installed:false,downloadBytes:5e9}];
-      let modelId = '4b', live = false; window.liveOps = []; window.finishRead = null;
+      const events = new Map(), models = [{id:'4b',name:'4B',installed:true,downloadBytes:2e9,fit:'ok',fitNote:'Adapté à la mémoire de ce poste.'},
+        {id:'9b',name:'9B',installed:false,downloadBytes:5e9,memoryBytes:8.2*2**30,recommended:true,fit:'tight',fitNote:'Possible sur ce poste.'}];
+      let modelId = '4b', live = false, install = null; window.liveOps = []; window.finishRead = null;
+      // The host reports the background download through events, then selects the verified weights itself.
+      window.reportInstall = (state, received, message='') => {
+        install = state === 'downloading' ? {modelId:'9b',received,total:5e9,state,message} : null;
+        if (state === 'installed') { models.find(m=>m.id==='9b').installed = true; modelId = '9b'; }
+        events.get('relais.agent.install.progress')({modelId:'9b',received,total:5e9,state,message});
+      };
       const api = { on(name, cb) { events.set(name, cb); return () => events.delete(name); },
         async call(op,args={}) {
           liveOps.push({op,args});
-          if(op==='relais.agent.status') return {available:live,canConnect:!live,installation:'https://glpi.test',engineInstalled:true,modelId,models,hardware:{summary:'Machine synthétique',devices:['GPU synthétique'],backend:'CPU'}};
+          if(op==='relais.agent.status') return {available:live,canConnect:!live,installation:'https://glpi.test',engineInstalled:true,modelId,models,install,hardware:{summary:'Machine synthétique',devices:['GPU synthétique'],backend:'CPU'}};
           if(op==='relais.agent.connect'){live=true;return {available:true,session:{cachedSource:false}};}
           if(op==='relais.agent.import')return {cancelled:true};
-          if(op==='relais.agent.select'){modelId=args.modelId;return {};}
-          if(op==='relais.agent.install'){models.find(m=>m.id===args.modelId).installed=true;return {};}
+          if(op==='relais.agent.select'){
+            // Same rule as RelaisModelCatalog.Select: weights that are not installed cannot become the working model.
+            if(!models.find(m=>m.id===args.modelId).installed) throw Error('Installez d’abord les poids du modèle sélectionné.');
+            modelId=args.modelId;return {};
+          }
+          if(op==='relais.agent.install')return {started:true,modelId:args.modelId};
+          if(op==='relais.agent.install.cancel')return {cancelled:true};
+          // The host replays and judges the bench questions. The page only receives the rows of the report to hand over.
+          if(op==='relais.bench.starter')return {cancelled:false,name:'Questions de démarrage',count:2,questions:[{id:'actifs'},{id:'modules'}]};
+          if(op==='relais.bench.start'){window.benchRows=[{id:'actifs',verdict:'reussie',dureeS:1.4,criteres:[{nom:'outil',attendu:'search',obtenu:'search',ok:true}],reponse:{nature:'liste'}},
+            {id:'modules',verdict:'echouee',dureeS:3.2,criteres:[{nom:'outil',attendu:'modules',obtenu:'search',ok:false}],reponse:{nature:'liste'}}];return {runId:'run1',total:2,folder:'C:/banc/run1',model:'4B'};}
+          if(op==='relais.bench.next'){const row=benchRows.shift();return {done:!benchRows.length,total:2,row};}
+          if(op==='relais.bench.finish')return {folder:'C:/banc/run1',report:'{"format":"glpi-aipilot-banc/1"}',markdown:'',totals:{questions:2,reussies:1,echouees:1,erreurs:0,dureeMedianeS:3.2}};
+          if(op==='relais.bench.save')return {cancelled:false,path:'C:/Bureau/rapport-a-transmettre.json'};
+          if(op==='app.copy')return {copied:true};
           if(op==='library.relais.action.prepare') {
             if(args.question.startsWith('Ferme ')) return {state:'preview',ticketKey:'ticket42',message:'Aperçu',preview:{token:'one-use',text:'Ticket 42 — Nouveau → Clos',expiresAt:new Date(Date.now()+10000).toISOString()}};
             if(args.question==='Commente ce ticket : essai')return {state:'form',ticketKey:'ticket42',ticketId:'42',message:'Afficher le formulaire.'};
@@ -141,12 +161,64 @@ const web = path.resolve(__dirname, '../../web');
     await text.fill('Commente ce ticket : essai'); await send.click();
     await page.getByRole('button',{name:'Relire le formulaire ouvert'}).click();
     assert.equal(await page.evaluate(()=>liveOps.filter(o=>o.op==='library.relais.action.prepare').at(-1).args.expectedTicketId),'42');
-    await page.getByLabel('Modèle local',{exact:true}).selectOption('9b');
-    const install=page.getByRole('button',{name:'Télécharger le modèle (5 Go)'}); await install.waitFor();
+    // The 9B is downloaded from its own row while the 4B stays in use. Version 5.0.0 asked the host to select
+    // the missing weights first: the host refused and the download button never appeared.
+    const panel=page.locator('details.relais-model-panel');
+    await panel.getByText('Modèle local : 4B',{exact:true}).waitFor();
+    await panel.getByText('Un modèle plus capable convient à ce poste',{exact:true}).waitFor();
+    await panel.getByText('Conseillé pour ce poste',{exact:true}).waitFor();
+    await panel.getByText('Mémoire juste',{exact:true}).waitFor();
+    await panel.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive/).waitFor();
+    assert.equal(await panel.getByText('Utilisé',{exact:true}).count(),1);
+    assert.equal(await page.getByRole('button',{name:'Utiliser 9B'}).count(),0);
+    const install=page.getByRole('button',{name:'Télécharger 9B (5 Go)'}); await install.waitFor();
     assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='relais.agent.install')),false);
     await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
     await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.install'&&o.args.modelId==='9b'));
+    assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='relais.agent.select')),false);
+    await panel.getByText('Connexion au dépôt du modèle…').waitFor();
+    await page.evaluate(()=>reportInstall('downloading',2.5e9));
+    await panel.getByText(/^2,5 Go sur 5 Go · 50\s%$/).waitFor();
+    assert.equal(await page.getByRole('progressbar',{name:'Téléchargement de 9B'}).evaluate(bar=>bar.value/bar.max),.5);
+    // A question stays possible during the download, and the download is interrupted from its row.
+    assert.equal(await send.isEnabled(),true);
+    await page.getByRole('button',{name:'Interrompre le téléchargement de 9B'}).click();
+    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.install.cancel'));
+    await page.evaluate(()=>reportInstall('cancelled',2.5e9,'Téléchargement interrompu. Il reprendra où il s’est arrêté.'));
+    await panel.getByText('Téléchargement interrompu. Il reprendra où il s’est arrêté.').waitFor();
+    assert.equal(await page.getByRole('progressbar').count(),0);
+    await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
+    await page.waitForFunction(()=>liveOps.filter(o=>o.op==='relais.agent.install').length===2);
+    await page.evaluate(()=>reportInstall('downloading',5e9));
+    await panel.getByText('Vérification de l’empreinte SHA-256…').waitFor();
+    await page.evaluate(()=>reportInstall('installed',5e9));
+    await panel.getByText('9B est installé. Il sert aux prochaines demandes.').waitFor();
+    await panel.getByText('Modèle local : 9B',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:/^Télécharger /}).count(),0);
     await page.getByText('Moteur utilisé : CPU',{exact:true}).waitFor();
+    // An installed model is chosen from its row.
+    await page.getByRole('button',{name:'Utiliser 4B'}).click();
+    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.select'&&o.args.modelId==='4b'));
+    await panel.getByText('Modèle local : 4B',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Utiliser 9B'}).waitFor();
+    // The test bench replays the loaded questions with the chosen model and reasoning, then hands over its report.
+    const bench=page.locator('details.relais-bench');
+    await bench.getByText('Banc d’essai de l’agent',{exact:true}).click();
+    assert.equal(await bench.getByRole('button',{name:'Lancer le banc'}).isDisabled(),true);
+    await bench.getByRole('button',{name:'Questions de démarrage'}).click();
+    await bench.getByText('2 questions prêtes · Questions de démarrage',{exact:true}).waitFor();
+    await bench.getByRole('button',{name:'Lancer le banc (2 questions)'}).click();
+    await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>liveOps.find(o=>o.op==='relais.bench.start').args),{modelId:'4b',reasoning:'deep',includeTexts:false});
+    assert.deepEqual(await page.evaluate(()=>liveOps.filter(o=>o.op.startsWith('relais.bench.')).map(o=>o.op)),
+      ['relais.bench.starter','relais.bench.start','relais.bench.next','relais.bench.next','relais.bench.finish']);
+    await bench.getByText('outil : attendu modules, obtenu search',{exact:true}).waitFor();
+    assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(),['Réussie','Échouée']);
+    await bench.getByRole('button',{name:'Copier le rapport à transmettre'}).click();
+    await bench.getByText('Rapport copié dans le presse-papiers.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>liveOps.find(o=>o.op==='app.copy').args.text),'{"format":"glpi-aipilot-banc/1"}');
+    await bench.getByRole('button',{name:'Enregistrer le rapport…'}).click();
+    await bench.getByText('Rapport enregistré : C:/Bureau/rapport-a-transmettre.json',{exact:true}).waitFor();
     await page.getByLabel('Source de la conversation').selectOption('cache');
     await page.getByText(/Collectez les tickets/).waitFor();
     await page.getByLabel('Source de la conversation').selectOption('live');
@@ -155,6 +227,6 @@ const web = path.resolve(__dirname, '../../web');
     assert.equal(await page.getByLabel('Calcul du routeur d’intentions').inputValue(),'npu');
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);
-    console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, matériel, raisonnement, aperçu et confirmation unique.');
+    console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, téléchargement, banc d’essai, matériel, raisonnement, aperçu et confirmation unique.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

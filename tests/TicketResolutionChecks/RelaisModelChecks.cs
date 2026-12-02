@@ -103,6 +103,115 @@ internal static class RelaisModelChecks
         catch (IOException) { }
     }
 
+    // The advised model follows the memory of the workstation. The former list always advised the 9B.
+    internal static Task Advice(string root)
+    {
+        const long gib = 1L << 30;
+        var pack = Path.Combine(root, "pack-advice");
+        Directory.CreateDirectory(Path.Combine(pack, "bin"));
+        File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
+        foreach (var (total, available, fast, portable, balanced, expert, advised) in new[]
+        {
+            (78 * gib / 10, 3 * gib, "ok", "tight", "too-large", "too-large", RelaisModelCatalog.FastId),
+            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", RelaisModelCatalog.DefaultId),
+            (156 * gib / 10, 6 * gib, "ok", "ok", "tight", "too-large", RelaisModelCatalog.DefaultId),
+            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "too-large", RelaisModelCatalog.BalancedId),
+            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "tight", RelaisModelCatalog.BalancedId),
+            (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
+            (0L, 0L, "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
+        })
+        {
+            var options = RelaisModelCatalog.List(pack, (total, available)).ToDictionary(option => option.Id);
+            string Fit(string id) => options[id].Fit;
+            if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable
+                || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.ExpertId) != expert
+                || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
+                || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes))
+                throw new Exception($"Conseil de modèle incorrect pour {total / (double)gib:0.#} Gio dont {available / (double)gib:0.#} libres.");
+        }
+        var laptop = RelaisModelCatalog.List(pack, (156 * gib / 10, 101 * gib / 10)).ToDictionary(option => option.Id);
+        var busy = RelaisModelCatalog.List(pack, (156 * gib / 10, 6 * gib)).ToDictionary(option => option.Id);
+        if (!laptop[RelaisModelCatalog.BalancedId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
+            || laptop[RelaisModelCatalog.FastId].FitNote != "Adapté à la mémoire de ce poste."
+            || laptop[RelaisModelCatalog.ExpertId].FitNote != "Trop lourd pour ce poste : 11,7 Gio nécessaires pour 15,6 Gio de RAM."
+            || !busy[RelaisModelCatalog.BalancedId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
+            || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
+            throw new Exception("Explication du conseil de modèle incorrecte.");
+        return Task.CompletedTask;
+    }
+
+    internal static async Task DownloadFeedbackAsync(string root)
+    {
+        var scope = Path.Combine(root, "GLPI-Pilot-Simulation-download");
+        using var sandbox = AppPaths.EnterSimulation(scope);
+        var pack = Path.Combine(root, "pack-download");
+        var directory = Path.Combine(scope, "Relais", "models");
+        Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(Path.Combine(pack, "bin"));
+        File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
+        byte[] bytes = new byte[9 * 1024 * 1024];
+        new Random(5).NextBytes(bytes);
+        var file = RelaisModelCatalog.Get(RelaisModelCatalog.FastId) with
+        {
+            FileName = "progress.gguf", Bytes = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes))
+        };
+        var reports = new List<long>();
+        using var client = new HttpClient(new Reply(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }));
+        await RelaisModelCatalog.InstallFileAsync(pack, file, directory, client, default, new Reports(reports.Add));
+        if (reports.Count < 3 || reports[0] != 0 || reports[^1] != bytes.Length || reports.Zip(reports.Skip(1)).Any(pair => pair.Second <= pair.First))
+            throw new Exception("La progression doit croître de zéro jusqu’à la taille publiée : " + string.Join(",", reports));
+
+        // A connection that stops sending keeps what arrived and reports a resumable failure.
+        const int received = 65536;
+        var stalled = file with { FileName = "stalled.gguf" };
+        var target = Path.Combine(directory, stalled.FileName);
+        var previous = RelaisModelCatalog.DownloadIdleTimeout;
+        RelaisModelCatalog.DownloadIdleTimeout = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            using var silent = new HttpClient(new Reply(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent(bytes[..received], bytes.Length) }));
+            try { await RelaisModelCatalog.InstallFileAsync(pack, stalled, directory, silent, default); throw new Exception("Connexion figée non détectée."); }
+            catch (IOException error) when (error.Message.StartsWith("Le téléchargement ne reçoit plus de données.", StringComparison.Ordinal)) { }
+            if (File.Exists(target) || new FileInfo(target + ".partial").Length != received) throw new Exception("La partie reçue doit rester reprenable.");
+            using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            try { await RelaisModelCatalog.InstallFileAsync(pack, stalled with { FileName = "cancelled.gguf" }, directory, silent, stop.Token); throw new Exception("Annulation ignorée."); }
+            catch (OperationCanceledException) { }
+        }
+        finally { RelaisModelCatalog.DownloadIdleTimeout = previous; }
+    }
+
+    private sealed class Reports(Action<long> add) : IProgress<long> { public void Report(long value) => add(value); }
+
+    private sealed class StalledContent(byte[] head, long length) : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new StalledStream(head));
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
+        protected override bool TryComputeLength(out long value) { value = length; return true; }
+    }
+
+    private sealed class StalledStream(byte[] head) : Stream
+    {
+        private int _sent;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _sent; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (_sent == head.Length) { await Task.Delay(Timeout.Infinite, ct); return 0; }
+            int count = Math.Min(buffer.Length, head.Length - _sent);
+            head.AsMemory(_sent, count).CopyTo(buffer);
+            _sent += count;
+            return count;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class Reply(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

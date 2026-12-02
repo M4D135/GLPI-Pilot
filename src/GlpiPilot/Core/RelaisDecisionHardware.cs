@@ -23,6 +23,19 @@ internal static class RelaisDecisionHardware
     [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumDisplayDevices(string? name, uint index, ref DisplayDevice device, uint flags);
 
+    /// <summary>Installed and currently free physical memory in bytes. Zero when the platform does not report it.</summary>
+    internal static (long Total, long Available) Memory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var status = new MemoryStatus { Size = (uint)Marshal.SizeOf<MemoryStatus>() };
+            return GlobalMemoryStatusEx(ref status) ? ((long)status.Physical, (long)status.FreePhysical) : (0, 0);
+        }
+        // The application ships for Windows. Other systems only run the checks.
+        var info = GC.GetGCMemoryInfo();
+        return (info.TotalAvailableMemoryBytes, Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes));
+    }
+
     internal static (string Memory, List<string> Devices) Detect()
     {
         var devices = new List<string>();
@@ -31,9 +44,9 @@ internal static class RelaisDecisionHardware
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
             cpu = (key?.GetValue("ProcessorNameString") as string)?.Trim() ?? cpu;
-            var status = new MemoryStatus { Size = (uint)Marshal.SizeOf<MemoryStatus>() };
-            if (GlobalMemoryStatusEx(ref status))
-                memory = $"{status.Physical / (1024d*1024*1024):0.#} Gio de RAM, dont {status.FreePhysical / (1024d*1024*1024):0.#} Gio disponibles.";
+            var (total, available) = Memory();
+            if (total > 0)
+                memory = $"{total / (1024d*1024*1024):0.#} Gio de RAM, dont {available / (1024d*1024*1024):0.#} Gio disponibles.";
             var monitorNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (uint index=0; index<64; index++)
             {

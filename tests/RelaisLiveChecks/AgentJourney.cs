@@ -13,7 +13,8 @@ internal static class AgentJourney
         var steps = new List<string>();
         try
         {
-            await using var app = new PilotApplication(new NoDialogs(),(name,data) => {
+            var host = new NoDialogs();
+            await using var app = new PilotApplication(host,(name,data) => {
                 if (name == "relais.agent.progress") steps.Add(JsonSerializer.SerializeToElement(data,PilotApplication.Json).GetProperty("tool").GetString()!);
             },settings,browser);
             async Task<JsonElement> Call(string name,object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name,JsonSerializer.SerializeToElement(input)),PilotApplication.Json);
@@ -41,6 +42,39 @@ internal static class AgentJourney
                 Ensure(next.GetProperty("sources").EnumerateArray().Any(s=>s.GetProperty("ticketId").GetString()=="26"), "The next turn lost or skipped the result cursor.");
                 Console.WriteLine("PASS Agent GUI bridge + real 2B planner + native AND search + sourced answer + continuation");
             }
+            // The test bench replays its questions through this same live agent: it must time what the agent
+            // really did, judge the answer, skip a change request and keep the ticket text out of its report.
+            host.OpenPath = Path.Combine(root,"banc.json");
+            await File.WriteAllTextAsync(host.OpenPath, """
+                {"format":"glpi-aipilot-banc-questions/1","questions":[
+                  {"id":"lecture","categorie":"lecture","question":"Lis le ticket #42",
+                   "attendu":{"outil":"read","filtres":{"ticketId":"42"},"ticketsCites":["42"],"sourcesMin":1,"dureeMaxSecondes":120}},
+                  {"id":"ecriture","question":"Ferme le ticket #42"}]}
+                """);
+            Ensure((await Call("relais.bench.load",new {})).GetProperty("count").GetInt32() == 2, "The bench questions were not loaded.");
+            var benchRun = await Call("relais.bench.start",new { reasoning="fast",modelId });
+            var benchId = benchRun.GetProperty("runId").GetString();
+            var benchRows = new List<JsonElement>();
+            for (var done = false; !done;)
+            {
+                var step = await Call("relais.bench.next",new { runId = benchId });
+                done = step.GetProperty("done").GetBoolean(); benchRows.Add(step.GetProperty("row").Clone());
+            }
+            var benchReport = await Call("relais.bench.finish",new { runId = benchId });
+            var read = benchRows[0]; var decision = read.GetProperty("decisions")[0];
+            var timed = read.GetProperty("etapes").EnumerateArray().ToArray();
+            Ensure(read.GetProperty("verdict").GetString() == "reussie" && decision.GetProperty("origine").GetString() == "direct"
+                && decision.GetProperty("coup").GetProperty("tool").GetString() == "read" && decision.GetProperty("coup").GetProperty("ticketId").GetString() == "42"
+                && timed.Any(s => s.GetProperty("outil").GetString() == "read") && timed.Last().GetProperty("outil").GetString() == "answer"
+                && timed.All(s => s.GetProperty("ms").GetInt64() >= 0) && read.GetProperty("reponse").GetProperty("sources").GetInt32() >= 1,
+                "The bench did not record the live read: " + read.GetRawText());
+            Ensure(benchRows[1].GetProperty("verdict").GetString() == "ignoree" && benchReport.GetProperty("totals").GetProperty("reussies").GetInt32() == 1,
+                "The bench replayed a change request or miscounted its verdicts.");
+            var benchFolder = benchReport.GetProperty("folder").GetString()!;
+            Ensure(!benchReport.GetProperty("report").GetString()!.Contains("Diagnostic visible",StringComparison.Ordinal)
+                && (await File.ReadAllTextAsync(Path.Combine(benchFolder,"journal-complet-PRIVE.jsonl"))).Contains("Diagnostic visible",StringComparison.Ordinal),
+                "The ticket text must stay in the private journal and out of the report to hand over.");
+            Console.WriteLine("PASS Test bench replays the live agent, times its steps, skips change requests and keeps GLPI texts private");
             async Task Refused(string op, object args)
             {
                 try { await Call(op,args); }
@@ -85,7 +119,8 @@ internal static class AgentJourney
 
     internal sealed class NoDialogs : IPilotHost
     {
-        public Task<string?> OpenFileAsync(string t,string f) => throw new NotSupportedException();
+        public string? OpenPath { get; set; }
+        public Task<string?> OpenFileAsync(string t,string f) => OpenPath is null ? throw new NotSupportedException() : Task.FromResult<string?>(OpenPath);
         public Task<string?> SaveFileAsync(string t,string f,string n) => throw new NotSupportedException();
         public Task<string?> PickFolderAsync(string t) => throw new NotSupportedException();
         public Task SetClipboardAsync(string t) => throw new NotSupportedException();

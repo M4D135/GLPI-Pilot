@@ -6,8 +6,9 @@ using System.Security.Cryptography;
 
 namespace GlpiPilot.Core;
 
+// Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
-    bool Recommended, string SourceUrl, string QuantizationUrl, string Description);
+    bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "");
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description)
@@ -38,6 +39,8 @@ internal static partial class RelaisModelCatalog
             "Expert. Les poids occupent 10,2 Gio. Le moteur et son contexte demandent de la RAM en plus. La latence et la mémoire restent à mesurer sur votre PC.")
     ];
     private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
+    internal static TimeSpan DownloadIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
     private static string ManagedDirectory => Path.Combine(AppPaths.DataRoot, "Relais", "models");
     private static string ChoicePath => Path.Combine(AppPaths.DataRoot, "Relais", "selected-model.txt");
     internal static string PackDirectory => Path.Combine(AppContext.BaseDirectory, "wad", "relais");
@@ -55,11 +58,60 @@ internal static partial class RelaisModelCatalog
         return null;
     }
 
-    internal static IReadOnlyList<RelaisModelOption> List(string packRoot)
+    private const long Gibibyte = 1L << 30;
+    // Peak working set of one generation process with the 4,096-token context of RelaisLocalModel.
+    // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB). The 4B is scaled from its
+    // weights with the same ratio. The 27B counts its weights (10.2 GiB) plus the context and buffers.
+    private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
+    {
+        [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [BalancedId] = 82 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
+    };
+
+    internal static long MemoryNeed(string modelId) => MemoryNeeds[Get(modelId).Id];
+
+    /// <summary>"ok" leaves most of the memory to Windows and the other applications. "tight" runs when
+    /// they leave the memory free. "too-large" would push the workstation into its page file.</summary>
+    internal static string Fit(long need, long total)
+    {
+        if (need <= 0 || total <= 0) return "unknown";
+        if (need * 10 > total * 7) return "too-large";
+        return need * 10 > total * 4 ? "tight" : "ok";
+    }
+
+    /// <summary>The most capable model this workstation runs. A tight model is only advised while it fits
+    /// in the free memory. The 27B takes minutes per answer on a laptop processor and stays an explicit choice.</summary>
+    internal static string RecommendedId((long Total, long Available) memory)
+    {
+        foreach (var id in new[] { BalancedId, DefaultId, FastId })
+        {
+            long need = MemoryNeeds[id];
+            var fit = Fit(need, memory.Total);
+            if (fit == "ok" || (fit == "tight" && memory.Available >= need + Gibibyte)) return id;
+        }
+        return FastId;
+    }
+
+    internal static string FitNote(long need, (long Total, long Available) memory)
+    {
+        static string Size(long bytes) => (bytes / (double)Gibibyte).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+        var fit = Fit(need, memory.Total);
+        if (fit == "unknown") return "";
+        if (fit == "too-large") return $"Trop lourd pour ce poste : {Size(need)} Gio nécessaires pour {Size(memory.Total)} Gio de RAM.";
+        if (memory.Available < need + Gibibyte)
+            return $"{Size(need)} Gio nécessaires, {Size(memory.Available)} Gio libres en ce moment. Fermez des applications avant de l’utiliser.";
+        return fit == "tight" ? "Possible sur ce poste. Il occupe plus de 40 % de la mémoire : fermez les applications gourmandes pendant son utilisation."
+            : "Adapté à la mémoire de ce poste.";
+    }
+
+    internal static IReadOnlyList<RelaisModelOption> List(string packRoot) => List(packRoot, RelaisDecisionHardware.Memory());
+
+    internal static IReadOnlyList<RelaisModelOption> List(string packRoot, (long Total, long Available) memory)
     {
         bool engine = File.Exists(ExecutablePath(packRoot));
+        var recommended = RecommendedId(memory);
         return Models.Select(model => new RelaisModelOption(model.Id, model.Name, model.Bytes, WeightsPath(packRoot, model) is not null,
-            engine, model.Id == BalancedId, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description)).ToArray();
+            engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
+            MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory))).ToArray();
     }
 
     internal static string SelectedId(string? packRoot = null)
@@ -157,33 +209,45 @@ internal static partial class RelaisModelCatalog
         using var request = new HttpRequestMessage(HttpMethod.Get, model.DownloadUrl);
         long offset = file.Length;
         if (offset > 0) request.Headers.Range = new RangeHeaderValue(offset, null);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if (response.StatusCode == HttpStatusCode.PartialContent)
+        // The client has no global timeout. This one restarts with every block received.
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            var range = response.Content.Headers.ContentRange;
-            if (range?.From != offset || range.To != model.Bytes - 1 || range.Length != model.Bytes)
-                throw new InvalidDataException("La plage du téléchargement ne correspond pas au modèle publié.");
-        }
-        else if (response.StatusCode == HttpStatusCode.OK) { offset = 0; file.SetLength(0); }
-        else throw new InvalidDataException("Réponse de téléchargement inattendue.");
-        if (response.Content.Headers.ContentLength is long length && length != model.Bytes - offset)
-            throw new InvalidDataException("La taille annoncée diffère de celle publiée pour ce modèle.");
-        file.Position = offset;
-        long lastReported = offset;
-        received?.Report(offset);
-        await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        byte[] buffer = new byte[131072];
-        int read;
-        while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-        {
-            if (read > model.Bytes - file.Position) throw new InvalidDataException("Le téléchargement dépasse la taille du modèle publié.");
-            await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            if (file.Position - lastReported >= 4 * 1024 * 1024 || file.Position == model.Bytes)
+            idle.CancelAfter(DownloadIdleTimeout);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            if (response.StatusCode == HttpStatusCode.PartialContent)
             {
-                lastReported = file.Position;
-                received?.Report(lastReported);
+                var range = response.Content.Headers.ContentRange;
+                if (range?.From != offset || range.To != model.Bytes - 1 || range.Length != model.Bytes)
+                    throw new InvalidDataException("La plage du téléchargement ne correspond pas au modèle publié.");
             }
+            else if (response.StatusCode == HttpStatusCode.OK) { offset = 0; file.SetLength(0); }
+            else throw new InvalidDataException("Réponse de téléchargement inattendue.");
+            if (response.Content.Headers.ContentLength is long length && length != model.Bytes - offset)
+                throw new InvalidDataException("La taille annoncée diffère de celle publiée pour ce modèle.");
+            file.Position = offset;
+            long lastReported = offset;
+            received?.Report(offset);
+            await using var source = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+            byte[] buffer = new byte[131072];
+            while (true)
+            {
+                idle.CancelAfter(DownloadIdleTimeout);
+                int read = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+                if (read <= 0) break;
+                if (read > model.Bytes - file.Position) throw new InvalidDataException("Le téléchargement dépasse la taille du modèle publié.");
+                await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                if (file.Position - lastReported >= 4 * 1024 * 1024 || file.Position == model.Bytes)
+                {
+                    lastReported = file.Position;
+                    received?.Report(lastReported);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException("Le téléchargement ne reçoit plus de données. Relancez-le pour reprendre où il s’est arrêté.");
         }
         if (file.Position != model.Bytes) throw new IOException("Téléchargement interrompu. Relancez l’installation pour reprendre la réception.");
     }

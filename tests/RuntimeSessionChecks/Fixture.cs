@@ -75,6 +75,17 @@ namespace GlpiPilot.Runtime
         public void AcceptTicketCacheFixture(TicketDetailResult detail, bool observeSource = true) => WorkAcceptDetail(detail, observeSource: observeSource);
         public void LoadEnrichedSessionFixture(CityEnrichmentResult locations, AppSettings? context = null) => SetResult(locations.Data, locations, context: context);
         public void RegisterSessionFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => Register(name, handler);
+        public void UseRelaisInstallerFixture(Func<string, string, CancellationToken, IProgress<long>, Task> installer) => _relaisInstaller = installer;
+        // The bench checks replace the live agent and report what the real one records while it works.
+        public void UseRelaisBenchFixture(Func<JsonElement, CancellationToken, Task<object?>> ask) => RelaisBenchAgent = ask;
+        public void RelaisBenchStepFixture(string tool, string intent = "") { _relaisProbe?.Marks.Add((tool, _relaisProbe.Clock.ElapsedMilliseconds)); if (intent.Length > 0 && _relaisProbe is { } probe) { probe.Intent = intent; probe.Confidence = .9; probe.Backend = "CPU · .NET"; } }
+        public void RelaisBenchPlanFixture(string origin, string tool, string text = "", int? statusCode = null, string statusGroup = "") => _relaisProbe?.Plans.Add(new(origin, new RelaisAgentMove(tool, Text: text, StatusCode: statusCode, StatusGroup: statusGroup)));
+        public void RelaisBenchSynthesisFixture(bool verified) { if (_relaisProbe is { } probe) { probe.SynthesisTried = true; probe.SynthesisVerified = verified; } }
+        public object RelaisBenchAnswerFixture(string answer, bool draft, params (string Key, string Label, string Text, string TicketId, bool Solution)[] sources) => new
+        {
+            conversationId = "banc-conversation", answer, hasMore = false, ticketDraft = draft ? new { title = "Brouillon" } : null,
+            sources = sources.Select(source => new RelaisAgentCitation(source.Key, source.Label, source.Text, source.TicketId, "https://glpi.invalid/ticket/" + source.TicketId, source.Solution)).ToArray()
+        };
         public void ForceScheduledFixture(Func<JsonElement, CancellationToken, Task<object?>> collect)
         {
             Settings.Automation.ScheduledExtraction = true; Settings.Automation.QuietHours = false; Settings.Automation.UseRecipe = false; Settings.Automation.RunCampaign = false;

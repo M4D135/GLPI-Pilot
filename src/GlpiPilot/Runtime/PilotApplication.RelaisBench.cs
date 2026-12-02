@@ -1,0 +1,204 @@
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+// Replays a question file through the live agent on this workstation and judges each answer locally.
+// The run folder stays under the local application data: it holds the complete private journal and the
+// report meant to be handed over. The interface copies or saves that report on request.
+public sealed partial class PilotApplication
+{
+    private sealed class RelaisBenchRun
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public required string Folder { get; init; }
+        public required IReadOnlyList<RelaisBenchQuestion> Questions { get; init; }
+        public required string SetName { get; init; }
+        public required string ModelId { get; init; }
+        public required string ModelName { get; init; }
+        public required string Reasoning { get; init; }
+        public required bool Texts { get; init; }
+        public DateTimeOffset Started { get; } = DateTimeOffset.Now;
+        public int Next { get; set; }
+        public string Conversation { get; set; } = "";
+        public List<Dictionary<string, object?>> Rows { get; } = [];
+        public string Journal => Path.Combine(Folder, "journal-complet-PRIVE.jsonl");
+    }
+    private const string RelaisBenchNotice = """
+        Banc d’essai de l’agent GLPI
+
+        rapport-a-transmettre.json et rapport-a-transmettre.md
+          Rapport à transmettre pour analyse : verdicts, durées, outils choisis et compteurs.
+          Sans l’option « Inclure les textes », il ne contient aucun texte lu dans GLPI.
+          Il reprend le texte des questions non marquées "confidentiel".
+
+        journal-complet-PRIVE.jsonl
+          Journal complet : réponses, sources et textes lus dans GLPI.
+          Il reste sur ce poste. Ne le transmettez pas.
+        """;
+    private IReadOnlyList<RelaisBenchQuestion>? _relaisBenchQuestions;
+    private string _relaisBenchSet = "";
+    private RelaisBenchRun? _relaisBench;
+    // The runtime checks replace the live agent.
+    private Func<JsonElement, CancellationToken, Task<object?>>? RelaisBenchAgent { get; set; }
+    private static string RelaisBenchRoot => Path.Combine(AppPaths.DataRoot, "Relais", "banc");
+
+    private object RelaisBenchSetView() => new
+    {
+        cancelled = false, name = _relaisBenchSet, count = _relaisBenchQuestions!.Count,
+        questions = _relaisBenchQuestions.Select(q => new { id = q.Id, categorie = q.Category, question = q.Confidential ? null : q.Question,
+            confidentielle = q.Confidential, enchaine = q.SameConversation, attendu = q.Expected is not null })
+    };
+    private RelaisBenchRun RequireRelaisBench(JsonElement args) => _relaisBench is { } run && run.Id == Text(args, "runId", 64) ? run
+        : throw new InvalidOperationException("Ce passage du banc d’essai n’est plus actif. Relancez-le.");
+
+    private void RegisterRelaisBenchOperations()
+    {
+        Register("relais.bench.load", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            var path = await Host.OpenFileAsync("Questions du banc d’essai", "Questions du banc (*.json)|*.json");
+            if (path is null) return new { cancelled = true };
+            var file = new FileInfo(path);
+            if (!file.Exists || file.Length > 1024 * 1024) throw new InvalidDataException("Le fichier de questions est introuvable ou dépasse 1 Mio.");
+            _relaisBenchQuestions = RelaisBench.ParseQuestions(await File.ReadAllTextAsync(file.FullName, Encoding.UTF8, ct));
+            _relaisBenchSet = file.Name;
+            return RelaisBenchSetView();
+        });
+        Register("relais.bench.starter", (_, _) =>
+        {
+            RequireRelaisPreferences();
+            _relaisBenchQuestions = RelaisBench.ParseQuestions(RelaisBench.StarterQuestions);
+            _relaisBenchSet = "Questions de démarrage";
+            return Task.FromResult<object?>(RelaisBenchSetView());
+        });
+        Register("relais.bench.template", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            var path = await Host.SaveFileAsync("Enregistrer un modèle de fichier de questions", "Questions du banc (*.json)|*.json", "banc-questions.json");
+            if (path is null) return new { cancelled = true, path = "" };
+            await File.WriteAllTextAsync(path, RelaisBench.StarterQuestions + Environment.NewLine, new UTF8Encoding(false), ct);
+            return new { cancelled = false, path };
+        });
+        Register("relais.bench.start", (a, _) =>
+        {
+            RequireRelaisPreferences();
+            if (_relaisBenchQuestions is not { } questions) throw new InvalidOperationException("Chargez d’abord des questions.");
+            if (RelaisBenchAgent is null && !RelaisOnline) throw new InvalidOperationException("Passez en direct sur GLPI avant de lancer le banc d’essai.");
+            var reasoning = Text(a, "reasoning", 16, "balanced");
+            if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
+            var root = RelaisModelCatalog.PackDirectory;
+            var modelId = Text(a, "modelId", 80, RelaisModelCatalog.SelectedId(root));
+            var model = new RelaisLocalModel(root, modelId);
+            var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+            UpdateService.EnsureNoLinks(folder);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "LISEZ-MOI.txt"), RelaisBenchNotice, new UTF8Encoding(false));
+            _relaisBench = new()
+            {
+                Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
+                ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts")
+            };
+            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName });
+        });
+        Register("relais.bench.next", async (a, ct) =>
+        {
+            var run = RequireRelaisBench(a);
+            if (run.Next >= run.Questions.Count) return new { done = true, index = run.Next, total = run.Questions.Count, row = (object?)null };
+            var question = run.Questions[run.Next];
+            var seen = await RelaisBenchAskAsync(run, question, ct);
+            var criteria = RelaisBench.Evaluate(question, seen);
+            await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(RelaisBench.PrivateRow(question, seen, criteria), RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);
+            var row = RelaisBench.ShareableRow(question, seen, criteria, run.Texts);
+            run.Rows.Add(row); run.Next++;
+            return new { done = run.Next >= run.Questions.Count, index = run.Next, total = run.Questions.Count, row = (object?)row };
+        });
+        Register("relais.bench.finish", async (a, ct) =>
+        {
+            var run = RequireRelaisBench(a);
+            var hardware = RelaisDecision.Status();
+            var header = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["format"] = RelaisBench.ReportFormat, ["application"] = AppPaths.ApplicationVersion, ["commit"] = RelaisBenchCommit(),
+                ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
+                ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
+                ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
+                ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
+            };
+            var totals = RelaisBench.Totals(run.Rows);
+            var report = new Dictionary<string, object?>(header, StringComparer.Ordinal) { ["totaux"] = totals, ["questions"] = run.Rows };
+            var json = JsonSerializer.Serialize(report, RelaisBench.Indented);
+            var markdown = RelaisBench.Markdown(header, totals, run.Rows);
+            await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.json"), json, new UTF8Encoding(false), ct);
+            await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.md"), markdown, new UTF8Encoding(false), ct);
+            _relaisBench = null;
+            return new { folder = run.Folder, report = json, markdown, totals };
+        });
+        Register("relais.bench.save", async (a, ct) =>
+        {
+            RequireRelaisPreferences();
+            // Only a report written by this application under its own bench folder is copied elsewhere.
+            var source = Path.GetFullPath(Path.Combine(Text(a, "folder", 400), "rapport-a-transmettre.json"));
+            if (!source.StartsWith(Path.GetFullPath(RelaisBenchRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
+                throw new InvalidOperationException("Ce rapport du banc d’essai est introuvable.");
+            var path = await Host.SaveFileAsync("Enregistrer le rapport à transmettre", "Rapport du banc (*.json)|*.json", "rapport-a-transmettre.json");
+            if (path is null) return new { cancelled = true, path = "" };
+            await File.WriteAllBytesAsync(path, await File.ReadAllBytesAsync(source, ct), ct);
+            return new { cancelled = false, path };
+        });
+    }
+
+    private static string RelaisBenchCommit()
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(AppContext.BaseDirectory, "wad", "version.json"));
+            if (!file.Exists || file.Length > 65536) return "";
+            using var version = JsonDocument.Parse(File.ReadAllText(file.FullName));
+            return version.RootElement.TryGetProperty("source_commit", out var commit) && commit.ValueKind == JsonValueKind.String ? commit.GetString()! : "";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return ""; }
+    }
+
+    private async Task<RelaisBenchObservation> RelaisBenchAskAsync(RelaisBenchRun run, RelaisBenchQuestion question, CancellationToken ct)
+    {
+        // The bench observes. A request for a change is never replayed, not even up to its preview.
+        var (_, action) = SplitRelaisRequest(question.Question);
+        if (action.Length > 0 || ParseRelaisCommand(question.Question).Kind is not ("search" or "clarify"))
+            return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: "Demande de modification : le banc d’essai ne prépare aucune écriture dans GLPI.");
+        var probe = new RelaisBenchProbe();
+        _relaisProbe = probe;
+        string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
+        bool draft = false, workspace = false, more = false;
+        try
+        {
+            var args = JsonSerializer.SerializeToElement(new
+            {
+                question = question.Question, requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture),
+                conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
+                audience = OperatorView().Active, decisionMode = "auto"
+            }, RelaisJson);
+            var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
+            static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+            run.Conversation = result.TryGetProperty("conversationId", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString()! : "";
+            answer = result.TryGetProperty("answer", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString()! : "";
+            if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
+                sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
+            draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
+            more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
+        }
+        catch (Exception error) when (error is InvalidOperationException or InvalidDataException or IOException or TimeoutException or JsonException)
+        {
+            // A refused or failed question is a result of the bench. The run goes on with the next one.
+            errorType = error.GetType().Name; errorMessage = error.Message; run.Conversation = "";
+        }
+        finally { _relaisProbe = null; }
+        long total = probe.Clock.ElapsedMilliseconds;
+        var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
+        return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
+            probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage);
+    }
+}

@@ -44,6 +44,132 @@ internal static class RelaisActionChecks
             try { await f.Call("library.relais.action.prepare", new { question = "Ferme #42", installation = "https://foreign.test/elsewhere" }); }
             catch (InvalidOperationException) { return; }
             throw new InvalidOperationException("An installation outside the active portal was accepted.");
+        }),
+        ("Relais actions: model weights download outside the operation queue, report progress, stop on request and keep a readable failure", async () =>
+        {
+            await using var f = new SessionFixture();
+            JsonElement[] Reports() => f.Events.Where(e => e.Name == "relais.agent.install.progress")
+                .Select(e => JsonSerializer.SerializeToElement(e.Data, PilotApplication.Json)).ToArray();
+            async Task<JsonElement> Last(string state)
+            {
+                for (var attempt = 0; attempt < 400; attempt++)
+                {
+                    if (Reports().LastOrDefault() is { ValueKind: JsonValueKind.Object } report && report.GetProperty("state").GetString() == state) return report;
+                    await Task.Delay(25);
+                }
+                throw new InvalidOperationException("The download never reported the state " + state + ".");
+            }
+            long total = RelaisModelCatalog.Get(RelaisModelCatalog.BalancedId).Bytes;
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.App.UseRelaisInstallerFixture(async (_, id, ct, progress) =>
+            {
+                progress.Report(1024); entered.TrySetResult();
+                await finish.Task.WaitAsync(ct);
+                progress.Report(RelaisModelCatalog.Get(id).Bytes);
+            });
+            try { await f.Call("relais.agent.install", new { modelId = "hors-catalogue" }); throw new InvalidOperationException("A model outside the catalogue was accepted."); }
+            catch (InvalidDataException) { }
+            Require(Reports().Length == 0, "A refused model must not start a download.");
+            var started = await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.BalancedId });
+            Require(started.GetProperty("started").GetBoolean() && started.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId, "The download must start and return at once.");
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // The weights are still arriving and another operation is served.
+            var install = (await f.Call("relais.agent.status")).GetProperty("install");
+            Require(install.GetProperty("state").GetString() == "downloading" && install.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId
+                && install.GetProperty("received").GetInt64() == 1024 && install.GetProperty("total").GetInt64() == total, "The status must show the running download.");
+            try { await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId }); throw new InvalidOperationException("Two downloads ran together."); }
+            catch (InvalidOperationException error) when (error.Message.StartsWith("Un autre modèle est en cours de téléchargement.", StringComparison.Ordinal)) { }
+            finish.SetResult();
+            var installed = await Last("installed");
+            Require(installed.GetProperty("received").GetInt64() == total && installed.GetProperty("message").GetString() == "", "The final report must carry the published size.");
+
+            f.App.UseRelaisInstallerFixture((_, _, ct, _) => Task.Delay(Timeout.Infinite, ct));
+            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
+            await Last("downloading");
+            Require((await f.Call("relais.agent.install.cancel")).GetProperty("cancelled").GetBoolean(), "The cancellation must be acknowledged.");
+            Require((await Last("cancelled")).GetProperty("message").GetString()!.Contains("reprendra", StringComparison.Ordinal), "An interrupted download must say that it resumes.");
+
+            f.App.UseRelaisInstallerFixture((_, _, _, _) => throw new IOException("Espace disque insuffisant pour les poids sélectionnés."));
+            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
+            Require((await Last("failed")).GetProperty("message").GetString() == "Espace disque insuffisant pour les poids sélectionnés.", "A failed download must keep its cause.");
+            Require((await f.Call("relais.agent.status")).GetProperty("install").GetProperty("state").GetString() == "failed", "The status must keep the last outcome.");
+        }),
+        ("Relais actions: the test bench replays read-only questions, judges them locally and keeps GLPI texts out of the report to hand over", async () =>
+        {
+            await using var f = new SessionFixture();
+            var asked = new List<JsonElement>();
+            f.App.UseRelaisBenchFixture((args, _) =>
+            {
+                asked.Add(args.Clone());
+                var text = args.GetProperty("question").GetString()!;
+                f.App.RelaisBenchStepFixture("decision", "search");
+                if (text == "Quels modules sont disponibles ?") throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
+                if (text.Contains("grille-pain", StringComparison.Ordinal))
+                {
+                    f.App.RelaisBenchPlanFixture("assistance", "solutions", text); f.App.RelaisBenchStepFixture("solutions");
+                    return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Aucune solution vérifiable trouvée.", draft: true));
+                }
+                f.App.RelaisBenchPlanFixture("direct", "search", statusGroup: "active");
+                f.App.RelaisBenchStepFixture("search"); f.App.RelaisBenchStepFixture("answer"); f.App.RelaisBenchSynthesisFixture(true);
+                return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse privée citant Camille Martin.", false,
+                    ("S1", "Ticket #42 · Poste de Camille Martin", "Texte privé du ticket.", "42", true)));
+            });
+            async Task<(JsonElement Report, string Folder, string[] Verdicts)> Run(object options)
+            {
+                var run = await f.Call("relais.bench.start", options);
+                var runId = run.GetProperty("runId").GetString()!; var verdicts = new List<string>();
+                for (var done = false; !done;)
+                {
+                    var step = await f.Call("relais.bench.next", new { runId });
+                    done = step.GetProperty("done").GetBoolean();
+                    if (step.GetProperty("row").ValueKind == JsonValueKind.Object) verdicts.Add(step.GetProperty("row").GetProperty("verdict").GetString()!);
+                }
+                var finished = await f.Call("relais.bench.finish", new { runId });
+                try { await f.Call("relais.bench.next", new { runId }); throw new InvalidDataException("A finished bench run stayed active."); }
+                catch (InvalidOperationException) { }
+                return (JsonDocument.Parse(finished.GetProperty("report").GetString()!).RootElement, finished.GetProperty("folder").GetString()!, verdicts.ToArray());
+            }
+            try { await f.Call("relais.bench.start"); throw new InvalidDataException("A bench started without questions."); }
+            catch (InvalidOperationException error) when (error.Message.StartsWith("Chargez d’abord", StringComparison.Ordinal)) { }
+            Require((await f.Call("relais.bench.starter")).GetProperty("count").GetInt32() == 10, "The starter set must hold ten questions.");
+            var (report, folder, verdicts) = await Run(new { reasoning = "fast", includeTexts = false });
+            Require(string.Join(",", verdicts) == "reussie,echouee,echouee,erreur,echouee,echouee,echouee,echouee,echouee,reussie", "Unexpected verdicts: " + string.Join(",", verdicts));
+            var totals = report.GetProperty("totaux");
+            Require(report.GetProperty("format").GetString() == RelaisBench.ReportFormat && report.GetProperty("raisonnement").GetString() == "fast" && report.GetProperty("complet").GetBoolean()
+                && !report.GetProperty("textesInclus").GetBoolean() && report.GetProperty("installation").GetString()!.Length == 24
+                && totals.GetProperty("reussies").GetInt32() == 2 && totals.GetProperty("echouees").GetInt32() == 7 && totals.GetProperty("erreurs").GetInt32() == 1, "The report header or totals are wrong.");
+            Require(asked.Count == 10 && asked[5].GetProperty("conversationId").GetString() == "banc-conversation" && asked[4].GetProperty("conversationId").GetString() == ""
+                && asked.All(a => a.GetProperty("reasoning").GetString() == "fast"), "Only a chained question may continue the previous conversation.");
+            var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json"));
+            var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
+            Require(folder.StartsWith(Path.Combine(f.Root, "Relais", "banc"), StringComparison.Ordinal) && File.Exists(Path.Combine(folder, "LISEZ-MOI.txt"))
+                && File.Exists(Path.Combine(folder, "rapport-a-transmettre.md")), "The run folder must stay under the local application data.");
+            Require(!shared.Contains("Camille", StringComparison.Ordinal) && !shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("glpi.invalid", StringComparison.Ordinal)
+                && !shared.Contains(SessionFixture.SourceA, StringComparison.Ordinal) && shared.Contains("Le temps de réponse du moteur a été dépassé.", StringComparison.Ordinal),
+                "The report to hand over leaked a text read from GLPI or lost the cause of a failure.");
+            Require(journal.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 10 && journal.Contains("Réponse privée citant Camille Martin.", StringComparison.Ordinal)
+                && journal.Contains("Texte privé du ticket.", StringComparison.Ordinal), "The private journal must keep one complete line per question.");
+
+            // A question file from the operator: change requests are skipped, a confidential question hides its text even with the texts option.
+            var questions = Path.Combine(f.Root, "questions.json");
+            await File.WriteAllTextAsync(questions, """
+                {"format":"glpi-aipilot-banc-questions/1","questions":[
+                  {"id":"ecriture","question":"Ferme le ticket #42"},
+                  {"id":"ecriture-apres-recherche","question":"Trouve le ticket dont le titre contient Aster, puis ferme-le"},
+                  {"id":"nominative","question":"Quels tickets concernent Camille Martin ?","confidentiel":true,"attendu":{"outil":"search"}},
+                  {"id":"ouverte","question":"Combien de tickets sont actifs ?","attendu":{"sourcesMin":1}}]}
+                """);
+            f.Host.OpenPath = questions; asked.Clear();
+            Require((await f.Call("relais.bench.load")).GetProperty("questions")[2].GetProperty("question").ValueKind == JsonValueKind.Null, "A confidential question must not be listed with its text.");
+            (report, folder, verdicts) = await Run(new { includeTexts = true });
+            shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json"));
+            var rows = report.GetProperty("questions");
+            Require(string.Join(",", verdicts) == "ignoree,ignoree,reussie,reussie" && asked.Count == 2 && report.GetProperty("textesInclus").GetBoolean()
+                && rows[0].GetProperty("ignoree").GetString()!.Contains("ne prépare aucune écriture", StringComparison.Ordinal)
+                && rows[2].GetProperty("question").ValueKind == JsonValueKind.Null && !rows[2].GetProperty("reponse").TryGetProperty("texte", out _)
+                && rows[3].GetProperty("reponse").GetProperty("texte").GetString() == "Réponse privée citant Camille Martin." && !shared.Contains("Quels tickets concernent", StringComparison.Ordinal),
+                "Change requests must be skipped and a confidential question must keep its texts out of the report.");
         })
     ];
     internal static async Task NativeWrite(IBrowser browser, string layout = "")

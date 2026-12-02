@@ -46,6 +46,9 @@ try
         return;
     }
     await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
+    await Check("Relais local · modèle conseillé selon la mémoire installée et libre du poste", () => RelaisModelChecks.Advice(root));
+    await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));
+    await Check("Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI", RelaisBenchChecks.Run);
     await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
     {
         var store = Store("relais-local"); var solved = Seed("300", "Imprimante Delta E42", 6);

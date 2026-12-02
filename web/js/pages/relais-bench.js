@@ -1,0 +1,100 @@
+import { el, badge, button, field, toolbar, formatNumber, showError } from '../ui.js';
+
+// Test bench of the agent. The host replays the questions through the live agent, judges each answer and
+// keeps the texts read from GLPI in a private journal on this workstation. This panel only receives the
+// rows of the report meant to be handed over.
+const verdicts = {
+  reussie: ['Réussie', 'success'], echouee: ['Échouée', 'danger'], erreur: ['Erreur', 'danger'],
+  observee: ['Observée', ''], ignoree: ['Ignorée', 'warning']
+};
+const natures = {
+  modele: 'réponse rédigée par le modèle', liste: 'liste des sources', brouillon: 'brouillon de ticket', navigation: 'vue proposée',
+  clarification: 'demande de précision', aucune: 'aucune réponse', erreur: 'sans réponse', ignoree: 'non rejouée'
+};
+const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
+const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
+
+export function relaisBenchPanel({ api, signal, model, reasoning }) {
+  const call = (name, args = {}, ct = signal) => api.call(name, args, { signal: ct });
+  let questions = null, running = null, report = null;
+  const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
+  const rows = el('ol', { class: 'relais-bench-rows', 'aria-label': 'Résultats du banc d’essai' });
+  const outcome = el('div', { class: 'stack' });
+  const texts = el('input', { type: 'checkbox' });
+  const panel = el('details', { class: 'card relais-bench' });
+
+  function ready(set) {
+    if (!set || set.cancelled) return;
+    questions = set; report = null; rows.replaceChildren(); outcome.replaceChildren();
+    state.textContent = counted(set.count, 'question prête', 'questions prêtes') + ' · ' + set.name;
+    draw();
+  }
+  function row(result) {
+    const [label, tone] = verdicts[result.verdict] || [result.verdict, ''];
+    const failed = (result.criteres || []).filter(item => !item.ok).map(item => item.nom + ' : attendu ' + item.attendu + ', obtenu ' + item.obtenu);
+    const detail = result.ignoree || result.erreur?.message || failed.join(' · ');
+    return el('li', { class: 'relais-bench-row' },
+      el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone), el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') })),
+      detail ? el('p', { class: 'help', text: detail }) : null);
+  }
+  async function run() {
+    if (running || !questions) return;
+    const controller = new AbortController(), stop = () => controller.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    running = controller; report = null; rows.replaceChildren(); outcome.replaceChildren(); draw();
+    let started = null;
+    try {
+      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked });
+      for (let done = false; !done && !controller.signal.aborted;) {
+        state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model;
+        const step = await call('relais.bench.next', { runId: started.runId }, controller.signal);
+        if (step.row) rows.append(row(step.row));
+        done = step.done;
+      }
+    } catch (error) {
+      if (!controller.signal.aborted && !signal.aborted) showError(panel, error);
+    } finally { signal.removeEventListener('abort', stop); }
+    // An interrupted run still writes the report of the questions already replayed.
+    try { if (started && !signal.aborted) report = await call('relais.bench.finish', { runId: started.runId }); }
+    catch (error) { if (!signal.aborted) showError(panel, error); }
+    running = null;
+    if (signal.aborted) return;
+    if (report) conclude(started, controller.signal.aborted);
+    else state.textContent = 'Le banc d’essai s’est arrêté avant son rapport.';
+    draw();
+  }
+  function conclude(started, interrupted) {
+    const totals = report.totals;
+    state.textContent = (interrupted ? 'Banc interrompu · ' : 'Banc terminé · ') + counted(totals.reussies, 'réussie', 'réussies') + ', ' + counted(totals.echouees, 'échouée', 'échouées') + ', '
+      + counted(totals.erreurs, 'erreur', 'erreurs') + ' sur ' + formatNumber(totals.questions) + ' · durée médiane ' + seconds(totals.dureeMedianeS);
+    const copied = el('p', { class: 'help', role: 'status' });
+    outcome.replaceChildren(
+      el('p', { class: 'help', text: 'Dossier du passage : ' + report.folder }),
+      el('p', { class: 'help', text: 'Le rapport à transmettre contient les verdicts, les durées et les outils choisis. Le journal complet, avec les réponses, reste dans ce dossier.' }),
+      toolbar(
+        button('Copier le rapport à transmettre', async () => { await call('app.copy', { text: report.report }); copied.textContent = 'Rapport copié dans le presse-papiers.'; }, { primary: true }),
+        button('Enregistrer le rapport…', async () => {
+          const saved = await call('relais.bench.save', { folder: report.folder });
+          if (!saved.cancelled) copied.textContent = 'Rapport enregistré : ' + saved.path;
+        })), copied);
+  }
+  function draw() {
+    const count = questions ? ' (' + counted(questions.count, 'question', 'questions') + ')' : '';
+    const launch = running
+      ? button('Interrompre le banc', () => running?.abort())
+      : button('Lancer le banc' + count, run, { primary: true, disabled: !questions });
+    panel.replaceChildren(
+      el('summary', { text: 'Banc d’essai de l’agent' }),
+      el('p', { class: 'help', text: 'Le banc rejoue une liste de questions dans GLPI en direct avec le modèle et le raisonnement choisis, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée.' }),
+      toolbar(
+        button('Questions de démarrage', async () => ready(await call('relais.bench.starter')), { disabled: !!running }),
+        button('Charger des questions…', async () => ready(await call('relais.bench.load')), { icon: 'folder', disabled: !!running }),
+        button('Enregistrer un modèle de fichier…', async () => { await call('relais.bench.template'); }, { disabled: !!running })),
+      field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
+        'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
+      toolbar(launch), state, rows, outcome);
+    texts.disabled = !!running;
+  }
+  draw();
+  return panel;
+}

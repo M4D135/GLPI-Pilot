@@ -126,7 +126,7 @@ module.exports = async function checkProfiles(browser) {
       await chat.getByLabel('Demande à Relais').fill('Demande fictive');await chat.getByRole('button',{name:'Envoyer à Relais'}).click();
       await chat.getByText('Aucune solution vérifiée.').waitFor();
       assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,audience);
-      assert.equal(await chat.getByLabel('Modèle local',{exact:true}).isVisible(),true);
+      assert.equal(await chat.locator('details.relais-model-panel').getByText('Modèle local : Modèle fictif',{exact:true}).isVisible(),true);
     }
     await page.locator('#fixture-chat').getByRole('button',{name:'Profil du poste'}).click();
     const policy=page.getByRole('dialog',{name:'Profil du poste'});

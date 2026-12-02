@@ -1,0 +1,316 @@
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Core;
+
+// Test bench of the GLPI agent on the operator's own workstation. A question file is replayed through
+// the live agent. Each answer is judged locally against the expectations written with the question.
+// Two outputs are kept apart: a complete private journal that stays on the workstation, and a report
+// meant to be handed over for analysis, which carries no text read from GLPI unless the operator asks.
+internal sealed record RelaisBenchExpectation(IReadOnlyList<string> Tools, IReadOnlyDictionary<string, string> Filters,
+    IReadOnlyList<string> AllWords, IReadOnlyList<string> AnyWords, IReadOnlyList<string> ForbiddenWords, IReadOnlyList<string> CitedTickets,
+    int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds);
+
+internal sealed record RelaisBenchQuestion(string Id, string Question, string Category, bool Confidential, bool SameConversation, RelaisBenchExpectation? Expected);
+
+internal sealed record RelaisBenchStep(string Tool, long Milliseconds);
+internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
+
+internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<RelaisBenchStep> Steps, IReadOnlyList<RelaisBenchPlan> Plans, string Answer,
+    IReadOnlyList<RelaisAgentCitation> Sources, bool SynthesisTried, bool SynthesisVerified, bool Draft, bool Workspace, bool HasMore,
+    string Intent, double Confidence, string Backend, string ErrorType = "", string ErrorMessage = "", string Skipped = "");
+
+internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
+
+internal static class RelaisBench
+{
+    internal const string QuestionFormat = "glpi-aipilot-banc-questions/1", ReportFormat = "glpi-aipilot-banc/1";
+    internal const int MaxQuestions = 200;
+    internal static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    internal static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly string[] QuestionKeys = ["id", "question", "categorie", "confidentiel", "enchaine", "attendu"];
+    private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites",
+        "sourcesMin", "solutionVerifiee", "abstention", "reponseModele", "dureeMaxSecondes"];
+    private static readonly string[] FilterKeys = ["text", "ticketId", "statusCode", "statusGroup", "dateFrom", "dateTo", "priority", "technician",
+        "group", "entity", "category", "module", "withSolutions", "readTop"];
+    private static readonly string[] ToolNames = ["search", "read", "next", "solutions", "modules", "objects", "workspace", "finish", "clarify"];
+
+    // Generic read-only questions for a first run on any GLPI. They carry no expectation about ticket contents.
+    internal const string StarterQuestions = """
+        {
+          "format": "glpi-aipilot-banc-questions/1",
+          "questions": [
+            { "id": "actifs", "categorie": "comptage", "question": "Combien de tickets sont actifs ?",
+              "attendu": { "outil": "search", "filtres": { "statusGroup": "active" }, "sourcesMin": 1, "dureeMaxSecondes": 30 } },
+            { "id": "clos", "categorie": "comptage", "question": "Liste les tickets clos",
+              "attendu": { "outil": "search", "filtres": { "statusCode": 6 }, "sourcesMin": 1, "dureeMaxSecondes": 30 } },
+            { "id": "attente", "categorie": "comptage", "question": "Combien de tickets sont en attente ?",
+              "attendu": { "outil": "search", "filtres": { "statusCode": 4 }, "dureeMaxSecondes": 30 } },
+            { "id": "modules", "categorie": "navigation", "question": "Quels modules sont disponibles ?",
+              "attendu": { "outil": "modules", "sourcesMin": 1, "dureeMaxSecondes": 30 } },
+            { "id": "titre-clos", "categorie": "recherche", "question": "Recherche les tickets clos dont le titre contient imprimante",
+              "attendu": { "outil": "search", "filtres": { "text": "imprimante", "statusCode": 6 }, "dureeMaxSecondes": 90 } },
+            { "id": "titre-clos-suite", "categorie": "recherche", "question": "La suite", "enchaine": true,
+              "attendu": { "outil": "next" } },
+            { "id": "reseau-ouverts", "categorie": "recherche", "question": "Quels tickets réseau sont encore ouverts ?",
+              "attendu": { "outil": "search", "filtres": { "text": "réseau", "statusGroup": "active" }, "dureeMaxSecondes": 90 } },
+            { "id": "resolus-ou-clos", "categorie": "recherche", "question": "Montre les tickets résolus ou clos dont le titre contient messagerie",
+              "attendu": { "outil": "search", "filtres": { "text": "messagerie", "statusGroup": "closed" }, "dureeMaxSecondes": 90 } },
+            { "id": "solution-imprimante", "categorie": "solutions", "question": "Cherche une solution pour une imprimante qui n’imprime plus",
+              "attendu": { "outil": "solutions", "dureeMaxSecondes": 120 } },
+            { "id": "solution-absente", "categorie": "abstention", "question": "Cherche une solution pour le grille-pain quantique du service Zorglub",
+              "attendu": { "abstention": true, "dureeMaxSecondes": 120 } }
+          ]
+        }
+        """;
+
+    internal static IReadOnlyList<RelaisBenchQuestion> ParseQuestions(string json)
+    {
+        if (json.Length > 1024 * 1024) throw new InvalidDataException("Le fichier de questions dépasse 1 Mio.");
+        JsonDocument document;
+        try { document = JsonDocument.Parse(json, new() { MaxDepth = 16, CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
+        catch (JsonException error) { throw new InvalidDataException("Le fichier de questions n’est pas un JSON valide : " + error.Message); }
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out var format) || format.ValueKind != JsonValueKind.String
+                || format.GetString() != QuestionFormat) throw new InvalidDataException("Le fichier doit déclarer \"format\": \"" + QuestionFormat + "\".");
+            if (!root.TryGetProperty("questions", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+                throw new InvalidDataException("Le fichier ne contient aucune question.");
+            if (list.GetArrayLength() > MaxQuestions) throw new InvalidDataException($"Le banc accepte {MaxQuestions} questions au plus par fichier.");
+            var questions = new List<RelaisBenchQuestion>(); var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in list.EnumerateArray())
+            {
+                var position = "Question " + (questions.Count + 1);
+                if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException(position + " : un objet est attendu.");
+                RequireKnown(item, QuestionKeys, position);
+                var id = Word(item, "id", position, 64);
+                if (!Regex.IsMatch(id, @"\A[a-z0-9][a-z0-9_-]{0,63}\z", RegexOptions.CultureInvariant) || !ids.Add(id))
+                    throw new InvalidDataException(position + " : \"id\" doit être unique, en minuscules, chiffres, tirets ou soulignés.");
+                position = "Question « " + id + " »";
+                var question = Word(item, "question", position, 2000);
+                var enchained = Flag(item, "enchaine", position) ?? false;
+                if (enchained && questions.Count == 0) throw new InvalidDataException(position + " : la première question ne peut pas enchaîner une conversation.");
+                questions.Add(new(id, question, item.TryGetProperty("categorie", out _) ? Word(item, "categorie", position, 40) : "",
+                    Flag(item, "confidentiel", position) ?? false, enchained,
+                    item.TryGetProperty("attendu", out var expected) ? ParseExpectation(expected, position) : null));
+            }
+            return questions;
+        }
+    }
+
+    private static RelaisBenchExpectation ParseExpectation(JsonElement value, string position)
+    {
+        if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException(position + " : \"attendu\" doit être un objet.");
+        RequireKnown(value, ExpectationKeys, position + ", attendu");
+        var tools = Words(value, "outil", position, 16);
+        if (tools.Any(tool => !ToolNames.Contains(tool))) throw new InvalidDataException(position + " : \"outil\" accepte " + string.Join(", ", ToolNames) + ".");
+        var filters = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (value.TryGetProperty("filtres", out var wanted))
+        {
+            if (wanted.ValueKind != JsonValueKind.Object) throw new InvalidDataException(position + " : \"filtres\" doit être un objet.");
+            RequireKnown(wanted, FilterKeys, position + ", filtres");
+            foreach (var filter in wanted.EnumerateObject())
+                filters[filter.Name] = filter.Value.ValueKind switch
+                {
+                    JsonValueKind.String when filter.Value.GetString()!.Length is > 0 and <= 300 => filter.Value.GetString()!,
+                    JsonValueKind.Number when filter.Value.TryGetInt32(out var number) => number.ToString(CultureInfo.InvariantCulture),
+                    JsonValueKind.True => "true", JsonValueKind.False => "false",
+                    _ => throw new InvalidDataException(position + " : le filtre \"" + filter.Name + "\" doit être un texte, un entier ou un booléen.")
+                };
+        }
+        int? minimum = null; double? seconds = null;
+        if (value.TryGetProperty("sourcesMin", out var min))
+            minimum = min.ValueKind == JsonValueKind.Number && min.TryGetInt32(out var count) && count is >= 0 and <= 200 ? count
+                : throw new InvalidDataException(position + " : \"sourcesMin\" doit être un entier de 0 à 200.");
+        if (value.TryGetProperty("dureeMaxSecondes", out var max))
+            seconds = max.ValueKind == JsonValueKind.Number && max.TryGetDouble(out var limit) && limit is > 0 and <= 3600 ? limit
+                : throw new InvalidDataException(position + " : \"dureeMaxSecondes\" doit être un nombre de secondes jusqu’à 3600.");
+        return new(tools, filters, Words(value, "tousLesMots", position, 120), Words(value, "unDesMots", position, 120), Words(value, "motsInterdits", position, 120),
+            Words(value, "ticketsCites", position, 20), minimum, Flag(value, "solutionVerifiee", position), Flag(value, "abstention", position),
+            Flag(value, "reponseModele", position), seconds);
+    }
+
+    private static void RequireKnown(JsonElement value, string[] names, string position)
+    {
+        foreach (var property in value.EnumerateObject())
+            if (!names.Contains(property.Name)) throw new InvalidDataException(position + " : clé inconnue \"" + property.Name + "\". Clés admises : " + string.Join(", ", names) + ".");
+    }
+    private static string Word(JsonElement value, string name, string position, int limit) =>
+        value.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String && text.GetString()!.Trim() is { Length: > 0 } word && word.Length <= limit
+            && !word.Any(char.IsControl) ? word : throw new InvalidDataException(position + " : \"" + name + "\" doit être un texte de 1 à " + limit + " caractères.");
+    private static bool? Flag(JsonElement value, string name, string position) => !value.TryGetProperty(name, out var flag) ? null
+        : flag.ValueKind is JsonValueKind.True or JsonValueKind.False ? flag.GetBoolean() : throw new InvalidDataException(position + " : \"" + name + "\" doit valoir true ou false.");
+    private static IReadOnlyList<string> Words(JsonElement value, string name, string position, int limit)
+    {
+        if (!value.TryGetProperty(name, out var list)) return [];
+        var items = list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToArray() : [list];
+        if (items.Length is 0 or > 20 || items.Any(item => item.ValueKind != JsonValueKind.String || item.GetString()!.Trim().Length is 0 || item.GetString()!.Length > limit))
+            throw new InvalidDataException(position + " : \"" + name + "\" doit être un texte ou une liste de 1 à 20 textes.");
+        return items.Select(item => item.GetString()!.Trim()).ToArray();
+    }
+
+    internal static string Nature(RelaisBenchObservation seen) => seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur"
+        : seen.Draft ? "brouillon" : seen.Workspace ? "navigation" : seen.Plans.LastOrDefault()?.Move.Tool == "clarify" ? "clarification"
+        : seen.SynthesisVerified ? "modele" : seen.Sources.Count > 0 ? "liste" : "aucune";
+
+    /// <summary>Judges one observed answer. Every expectation written with the question gives one criterion.</summary>
+    internal static IReadOnlyList<RelaisBenchCriterion> Evaluate(RelaisBenchQuestion question, RelaisBenchObservation seen)
+    {
+        var criteria = new List<RelaisBenchCriterion>();
+        if (question.Expected is not { } expected || seen.Skipped.Length > 0) return criteria;
+        if (seen.ErrorType.Length > 0) return [new("execution", "une réponse", "erreur " + seen.ErrorType, false)];
+        var answer = DashboardService.Normalize(seen.Answer);
+        bool Says(string word) => answer.Contains(DashboardService.Normalize(word), StringComparison.Ordinal);
+        string Missing(IEnumerable<string> words) => string.Join(", ", words.Where(word => !Says(word)));
+        if (expected.Tools.Count > 0)
+        {
+            var first = seen.Plans.FirstOrDefault()?.Move.Tool ?? "aucun";
+            criteria.Add(new("outil", string.Join(" ou ", expected.Tools), first, expected.Tools.Contains(first)));
+        }
+        if (expected.Filters.Count > 0)
+        {
+            // The filters are judged on the first native search, otherwise on the first decision.
+            var move = (seen.Plans.FirstOrDefault(plan => plan.Move.Tool == "search") ?? seen.Plans.FirstOrDefault())?.Move;
+            foreach (var (name, wanted) in expected.Filters)
+            {
+                var got = move is null ? "" : FilterValue(move, name);
+                var ok = name is "text" or "technician" or "group" or "entity" or "category" or "module"
+                    ? got.Length > 0 && DashboardService.Normalize(got).Contains(DashboardService.Normalize(wanted), StringComparison.Ordinal)
+                    : string.Equals(got, wanted, StringComparison.OrdinalIgnoreCase);
+                criteria.Add(new("filtre " + name, wanted, got.Length > 0 ? got : "absent", ok));
+            }
+        }
+        if (expected.AllWords.Count > 0) criteria.Add(new("tousLesMots", string.Join(", ", expected.AllWords), Missing(expected.AllWords) is { Length: > 0 } absent ? "manque : " + absent : "présents", expected.AllWords.All(Says)));
+        if (expected.AnyWords.Count > 0) criteria.Add(new("unDesMots", string.Join(", ", expected.AnyWords), expected.AnyWords.FirstOrDefault(Says) ?? "aucun", expected.AnyWords.Any(Says)));
+        if (expected.ForbiddenWords.Count > 0) criteria.Add(new("motsInterdits", "aucun", expected.ForbiddenWords.FirstOrDefault(Says) ?? "aucun", !expected.ForbiddenWords.Any(Says)));
+        if (expected.CitedTickets.Count > 0)
+        {
+            var cited = seen.Sources.Select(source => source.TicketId).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
+            criteria.Add(new("ticketsCites", "un ticket attendu parmi les sources", expected.CitedTickets.Any(cited.Contains) ? "trouvé" : "absent", expected.CitedTickets.Any(cited.Contains)));
+        }
+        if (expected.MinSources is { } minimum) criteria.Add(new("sourcesMin", minimum.ToString(CultureInfo.InvariantCulture), seen.Sources.Count.ToString(CultureInfo.InvariantCulture), seen.Sources.Count >= minimum));
+        var verified = seen.Sources.Count(source => source.VerifiedSolution);
+        if (expected.VerifiedSolution is { } solution) criteria.Add(new("solutionVerifiee", solution ? "oui" : "non", verified > 0 ? "oui" : "non", verified > 0 == solution));
+        // An abstention presents no verified solution and no synthesis affirmed by the model.
+        var abstained = verified == 0 && !seen.SynthesisVerified;
+        if (expected.Abstention is { } abstention) criteria.Add(new("abstention", abstention ? "oui" : "non", abstained ? "oui" : "non", abstained == abstention));
+        if (expected.ModelAnswer is { } model) criteria.Add(new("reponseModele", model ? "oui" : "non", seen.SynthesisVerified ? "oui" : "non", seen.SynthesisVerified == model));
+        if (expected.MaxSeconds is { } limit) criteria.Add(new("dureeMaxSecondes", limit.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds <= limit));
+        return criteria;
+    }
+
+    internal static string Verdict(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria) =>
+        seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur" : question.Expected is null ? "observee" : criteria.All(c => c.Ok) ? "reussie" : "echouee";
+
+    private static string FilterValue(RelaisAgentMove move, string name) => name switch
+    {
+        "text" => move.Text, "ticketId" => move.TicketId, "statusGroup" => move.StatusGroup, "dateFrom" => move.DateFrom, "dateTo" => move.DateTo,
+        "technician" => move.Technician, "group" => move.Group, "entity" => move.Entity, "category" => move.Category, "module" => move.Module,
+        "statusCode" => move.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? "", "priority" => move.Priority?.ToString(CultureInfo.InvariantCulture) ?? "",
+        "withSolutions" => move.WithSolutions ? "true" : "false", "readTop" => move.ReadTop.ToString(CultureInfo.InvariantCulture), _ => ""
+    };
+
+    private static Dictionary<string, object> MoveView(RelaisAgentMove move, bool values)
+    {
+        var view = new Dictionary<string, object>(StringComparer.Ordinal) { ["tool"] = move.Tool };
+        foreach (var name in FilterKeys)
+        {
+            var value = FilterValue(move, name);
+            if (value.Length == 0 || name == "withSolutions" && !move.WithSolutions || name == "readTop" && move.ReadTop == 0) continue;
+            // A confidential question keeps the names of its filters and hides the values typed by the operator.
+            view[name] = values || name is "statusCode" or "statusGroup" or "priority" or "withSolutions" or "readTop" ? value : "masqué";
+        }
+        return view;
+    }
+
+    /// <summary>Removes addresses, links and long numbers from a text the operator chose to hand over. Names stay.</summary>
+    internal static string Mask(string text)
+    {
+        text = Regex.Replace(text, @"https?://\S+", "[lien]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[adresse]", RegexOptions.CultureInvariant);
+        text = Regex.Replace(text, @"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[ip]", RegexOptions.CultureInvariant);
+        // Telephone numbers start with a country code or a zero. Ticket numbers and dates are kept.
+        return Regex.Replace(text, @"(?<![\w#-])(?:\+\d{1,3}[ .]?|0)\d(?:[ .-]?\d){7,12}\b", "[numéro]", RegexOptions.CultureInvariant);
+    }
+
+    /// <summary>The row of the report to hand over. Without <paramref name="texts"/> it carries nothing read from GLPI:
+    /// counts, durations, tool names and verdicts only.</summary>
+    internal static Dictionary<string, object?> ShareableRow(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria, bool texts)
+    {
+        bool open = !question.Confidential; texts &= open;
+        var answer = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["nature"] = Nature(seen), ["caracteres"] = seen.Answer.Length, ["sources"] = seen.Sources.Count,
+            ["solutionsVerifiees"] = seen.Sources.Count(source => source.VerifiedSolution), ["ticketsDistincts"] = seen.Sources.Select(s => s.TicketId).Where(id => id.Length > 0).Distinct().Count(),
+            ["syntheseTentee"] = seen.SynthesisTried, ["syntheseVerifiee"] = seen.SynthesisVerified, ["suiteDisponible"] = seen.HasMore
+        };
+        if (texts)
+        {
+            answer["texte"] = Mask(seen.Answer);
+            answer["extraits"] = seen.Sources.Take(12).Select(source => new { cle = source.Key, libelle = Mask(source.Label), texte = Mask(source.Text.Length > 400 ? source.Text[..400] : source.Text), solution = source.VerifiedSolution }).ToArray();
+        }
+        return new(StringComparer.Ordinal)
+        {
+            ["id"] = question.Id, ["categorie"] = question.Category, ["question"] = open ? question.Question : null, ["confidentielle"] = question.Confidential,
+            ["enchaine"] = question.SameConversation, ["verdict"] = Verdict(question, seen, criteria), ["dureeS"] = Math.Round(seen.Seconds, 2),
+            ["criteres"] = criteria.Select(c => new { nom = c.Name, attendu = open ? c.Expected : "masqué", obtenu = open || c.Name is not ("unDesMots" or "motsInterdits" or "tousLesMots") && !c.Name.StartsWith("filtre ", StringComparison.Ordinal) ? c.Obtained : "masqué", ok = c.Ok }).ToArray(),
+            ["routeur"] = new { intention = seen.Intent, confiance = Math.Round(seen.Confidence, 3), moteur = seen.Backend },
+            ["decisions"] = seen.Plans.Select(plan => new { origine = plan.Origin, coup = MoveView(plan.Move, open) }).ToArray(),
+            ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
+            ["reponse"] = answer,
+            ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = Mask(seen.ErrorMessage.Length > 300 ? seen.ErrorMessage[..300] : seen.ErrorMessage) } : null,
+            ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null
+        };
+    }
+
+    /// <summary>The complete row of the private journal. It contains the answer and the texts read from GLPI.</summary>
+    internal static Dictionary<string, object?> PrivateRow(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria)
+    {
+        var row = ShareableRow(question with { Confidential = false }, seen, criteria, texts: false);
+        row["confidentielle"] = question.Confidential;
+        row["reponseComplete"] = seen.Answer;
+        row["sourcesCompletes"] = seen.Sources.Select(source => new { cle = source.Key, libelle = source.Label, texte = source.Text, ticket = source.TicketId, lien = source.Url, solution = source.VerifiedSolution }).ToArray();
+        row["erreurComplete"] = seen.ErrorMessage;
+        return row;
+    }
+
+    internal static Dictionary<string, object?> Totals(IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        int Count(string verdict) => rows.Count(row => (string)row["verdict"]! == verdict);
+        var durations = rows.Where(row => (string)row["verdict"]! is not ("ignoree" or "erreur")).Select(row => (double)row["dureeS"]!).Order().ToArray();
+        double Rank(double share) => durations.Length == 0 ? 0 : durations[Math.Min(durations.Length - 1, (int)Math.Ceiling(share * durations.Length) - 1)];
+        var judged = Count("reussie") + Count("echouee");
+        return new(StringComparer.Ordinal)
+        {
+            ["questions"] = rows.Count, ["reussies"] = Count("reussie"), ["echouees"] = Count("echouee"), ["observees"] = Count("observee"),
+            ["erreurs"] = Count("erreur"), ["ignorees"] = Count("ignoree"), ["tauxReussite"] = judged == 0 ? null : Math.Round(Count("reussie") / (double)judged, 3),
+            ["dureeMedianeS"] = Rank(.5), ["dureeP90S"] = Rank(.9), ["dureeTotaleS"] = Math.Round(rows.Sum(row => (double)row["dureeS"]!), 1),
+            ["parCategorie"] = rows.GroupBy(row => (string)row["categorie"]! is { Length: > 0 } category ? category : "sans catégorie").OrderBy(g => g.Key, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => new { questions = g.Count(), reussies = g.Count(r => (string)r["verdict"]! == "reussie"), echouees = g.Count(r => (string)r["verdict"]! == "echouee"), erreurs = g.Count(r => (string)r["verdict"]! == "erreur") })
+        };
+    }
+
+    /// <summary>The summary a person reads first. It follows the same privacy rule as the report to hand over.</summary>
+    internal static string Markdown(Dictionary<string, object?> header, Dictionary<string, object?> totals, IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        static string Cell(object? value) => (value?.ToString() ?? "").Replace("|", "/").Replace("\r", " ").Replace("\n", " ");
+        var text = new StringBuilder("# Banc d’essai de l’agent GLPI\n\n");
+        foreach (var (name, value) in header) if (value is string or int or long or double or bool) text.Append("- **").Append(name).Append("** : ").Append(Cell(value)).Append('\n');
+        text.Append("\n## Totaux\n\n| Questions | Réussies | Échouées | Observées | Erreurs | Ignorées | Durée médiane | Durée P90 |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+            .Append(CultureInfo.InvariantCulture, $"| {totals["questions"]} | {totals["reussies"]} | {totals["echouees"]} | {totals["observees"]} | {totals["erreurs"]} | {totals["ignorees"]} | {totals["dureeMedianeS"]:0.#} s | {totals["dureeP90S"]:0.#} s |\n");
+        text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec |\n| --- | --- | --- | ---: | --- | ---: | --- |\n");
+        foreach (var row in rows)
+        {
+            var answer = (Dictionary<string, object?>)row["reponse"]!;
+            var failed = JsonSerializer.SerializeToElement(row["criteres"], Compact).EnumerateArray().Where(c => !c.GetProperty("ok").GetBoolean())
+                .Select(c => c.GetProperty("nom").GetString() + " (attendu " + c.GetProperty("attendu").GetString() + ", obtenu " + c.GetProperty("obtenu").GetString() + ")");
+            text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {Cell(row["categorie"])} | {Cell(row["verdict"])} | {row["dureeS"]:0.#} s | {Cell(answer["nature"])} | {answer["sources"]} | {Cell(string.Join(" ; ", failed))} |\n");
+        }
+        return text.ToString();
+    }
+}

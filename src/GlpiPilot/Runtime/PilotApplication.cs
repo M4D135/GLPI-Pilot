@@ -381,6 +381,10 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
         await Task.WhenAll(pending).ConfigureAwait(false);
+        // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
+        Task? relaisInstall;
+        lock (_relaisInstallGate) relaisInstall = _relaisInstall?.Completion;
+        if (relaisInstall is not null) await relaisInstall.ConfigureAwait(false);
         try
         {
             if (_simulation is { } simulation)

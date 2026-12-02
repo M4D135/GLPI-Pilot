@@ -1,6 +1,7 @@
-import { el, button, field, select, toolbar, formatDate, formatNumber, showError, confirm } from '../ui.js';
+import { el, badge, button, field, select, toolbar, formatDate, formatNumber, showError, confirm } from '../ui.js';
 import { agentProfileControls } from '../agent-profile.js';
 import { ticketDraftEditor } from './relais-ticket-draft.js';
+import { relaisBenchPanel } from './relais-bench.js';
 import { openLibraryTicket } from '../library-ticket.js';
 
 async function renderCachedRelais(ctx) {
@@ -202,7 +203,8 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
   const askForm = el('form', { class: 'card', onSubmit: event => { event.preventDefault(); void ask(question.value); } },
     user ? null : el('p', { class: 'help', text: status.installation }), user ? null : field('Raisonnement', reasoning), field(user ? 'Votre demande' : 'Demande à Relais', question),
     toolbar(send, cancel, button('Nouvelle conversation', () => clear())), statusText, stepList);
-  root.append(...(user ? [] : [modelHost, deviceInfo]), askForm, transcript);
+  const bench = user ? null : relaisBenchPanel({ api, signal, model: () => status.modelId || status.selectedId || '', reasoning: () => reasoning.value });
+  root.append(...(user ? [] : [modelHost, deviceInfo, bench]), askForm, transcript);
 
   function invalidate() {
     if (!preview) return;
@@ -223,37 +225,94 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
   signal.addEventListener('abort', () => { generation++; pending?.abort(); invalidate(); retireDraft(); stopProgress(); stopSession(); }, { once: true });
   question.addEventListener('input', invalidate);
 
+  // One row per catalogue model. A model is downloaded from its own row, then becomes the working
+  // model: choosing it never depends on its weights being installed first.
+  const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
+  const modelNotice = el('p', { class: 'help', role: 'status' });
+  let install = status.install?.state === 'downloading' ? status.install : null, showInstall = null, modelPanel = null;
+  const stopInstall = api.on('relais.agent.install.progress', async event => {
+    if (!event || signal.aborted) return;
+    if (event.state === 'downloading') {
+      const started = install?.modelId !== event.modelId;
+      install = event;
+      if (started || !showInstall) drawModels(); else showInstall();
+      return;
+    }
+    install = null; showInstall = null;
+    modelNotice.textContent = event.state === 'installed' ? '' : event.message || 'Le téléchargement s’est arrêté.';
+    if (event.state === 'installed') {
+      try {
+        status = await call('relais.agent.status', {}); if (signal.aborted) return;
+        updateStatus(status);
+        modelNotice.textContent = (status.models?.find(m => m.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines demandes.';
+      } catch (error) { showError(modelHost, error); }
+    }
+    drawModels();
+  });
+  signal.addEventListener('abort', stopInstall, { once: true });
+
+  async function downloadModel(model) {
+    const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
+    if (!await confirm('Télécharger ' + model.name + ' ?', (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
+      + ' se poursuit pendant que vous travaillez. Interrompu, il reprend où il s’est arrêté.', 'Télécharger')) return;
+    modelNotice.textContent = '';
+    await call('relais.agent.install', { modelId: model.id });
+    if (!install) { install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' }; drawModels(); }
+  }
+  async function useModel(model) {
+    if (sending || pending) return;
+    await call('relais.agent.select', { modelId: model.id });
+    status = await call('relais.agent.status', {}); if (signal.aborted) return;
+    modelNotice.textContent = ''; updateStatus(status); clear(); drawModels();
+  }
+  function modelRow(model, used) {
+    const current = used?.id === model.id, loading = install?.modelId === model.id;
+    const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
+    const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive' : '';
+    const row = el('li', { class: 'relais-model' },
+      el('div', { class: 'row' }, el('strong', { text: model.name }),
+        current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
+        model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
+        model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
+      el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
+      model.fitNote && model.fit !== 'ok' ? el('p', { class: 'help', text: model.fitNote }) : null);
+    if (loading) {
+      const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + model.name });
+      const label = el('span', { class: 'help', role: 'status' });
+      showInstall = () => {
+        const received = install?.received || 0, total = install?.total || model.downloadBytes || 0;
+        bar.max = total || 1; bar.value = Math.min(received, total || received);
+        label.textContent = total && received >= total ? 'Vérification de l’empreinte SHA-256…'
+          : received ? gigabytes(received) + ' sur ' + gigabytes(total) + ' · ' + formatNumber(received / total, { style: 'percent', maximumFractionDigits: 0 })
+          : 'Connexion au dépôt du modèle…';
+      };
+      showInstall();
+      row.append(el('div', { class: 'row relais-model-progress' }, bar, label,
+        button('Interrompre', () => call('relais.agent.install.cancel', {}), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
+    } else if (model.installed && !current)
+      row.append(el('div', { class: 'row' }, button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } })));
+    else if (!model.installed && (status.engineInstalled || model.engineInstalled))
+      row.append(el('div', { class: 'row' }, button('Télécharger (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
+        { icon: 'download', primary: !!model.recommended, disabled: !!install, attributes: { 'aria-label': 'Télécharger ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } })));
+    return row;
+  }
   function drawModels() {
     drawHardware();
     const models = status.models || [];
     if (!models.length) { modelHost.replaceChildren(); return; }
-    const selected = models.find(m => m.id === (status.modelId || status.selectedId)) || models[0];
-    const control = select(models.map(m => ({ value: m.id, label: m.name + (m.recommended ? ' · recommandé' : '') })), selected.id);
-    const tools = toolbar(field('Modèle local', control, selected.description || ''));
-    control.addEventListener('change', async () => {
-      if (sending || pending) { control.value = selected.id; return; }
-      control.disabled = true;
-      try {
-        await call('relais.agent.select', { modelId: control.value });
-        status = await call('relais.agent.status', {}); if (signal.aborted) return;
-        updateStatus(status); clear(); drawModels();
-      } catch (error) { control.value = selected.id; showError(modelHost, error); }
-      finally { control.disabled = false; }
-    });
-    if (!selected.installed) {
-      const bytes = selected.downloadBytes || selected.bytes;
-      const label = bytes ? 'Télécharger le modèle (' + formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go)' : 'Télécharger le modèle';
-      if (status.engineInstalled || selected.engineInstalled)
-        tools.append(button(label, async () => {
-          if (sending || pending) return;
-          if (!await confirm('Télécharger ' + selected.name + ' ?', selected.description || label, 'Télécharger')) return;
-          await call('relais.agent.install', { modelId: selected.id });
-          status = await call('relais.agent.status', {}); if (signal.aborted) return;
-          updateStatus(status); drawModels();
-        }, { icon: 'download' }));
-      else tools.append(el('p', { class: 'help', text: 'Installez le pack moteur Relais du logiciel pour utiliser un modèle sur ce poste.' }));
-    }
-    modelHost.replaceChildren(tools);
+    const used = models.find(m => m.installed && m.id === (status.modelId || status.selectedId));
+    const advised = models.find(m => m.recommended);
+    const better = advised && advised.id !== used?.id;
+    showInstall = null;
+    const open = modelPanel ? modelPanel.open : !used || !!better || !!install;
+    modelPanel = el('details', { class: 'card relais-model-panel', open: open || !!install },
+      el('summary', {}, el('span', { text: 'Modèle local : ' + (used ? used.name : 'aucun modèle installé') }),
+        better ? badge(advised.installed ? 'Un modèle plus capable est installé' : 'Un modèle plus capable convient à ce poste', 'accent') : null),
+      el('p', { class: 'help', text: status.engineInstalled || models.some(m => m.engineInstalled)
+        ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
+        : 'Installez le pack moteur Relais du logiciel pour utiliser un modèle sur ce poste.' }),
+      el('ul', { class: 'relais-models' }, ...models.map(model => modelRow(model, used))), modelNotice);
+    modelHost.replaceChildren(modelPanel);
   }
   if (!user) drawModels();
 
