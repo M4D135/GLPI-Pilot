@@ -138,7 +138,10 @@ internal sealed class RelaisLocalModel
             {
                 var connection = pipe.WaitForConnectionAsync(limit.Token);
                 if (await Task.WhenAny(connection, process.WaitForExitAsync(limit.Token)).ConfigureAwait(false) != connection)
-                    throw new IOException("Le moteur s’est arrêté avant de recevoir la demande locale.");
+                {
+                    await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+                    throw new IOException($"Le moteur s’est arrêté avant de recevoir la demande locale (code 0x{unchecked((uint)process.ExitCode):X8}).");
+                }
                 await connection.ConfigureAwait(false);
                 if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid) || pid != (uint)process.Id)
                     throw new IOException("Le lecteur de la demande locale ne correspond pas au moteur lancé.");
@@ -152,7 +155,7 @@ internal sealed class RelaisLocalModel
             await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
             await Task.WhenAll(output, errors).ConfigureAwait(false);
             limit.Token.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0) throw new IOException("Le moteur a signalé un échec.");
+            if (process.ExitCode != 0) throw new IOException($"Le moteur a signalé un échec (code 0x{unchecked((uint)process.ExitCode):X8}).");
             var result = await output.ConfigureAwait(false);
             return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
         }
@@ -173,18 +176,40 @@ internal sealed class RelaisLocalModel
     }
 
     [SupportedOSPlatform("windows")]
-    private static NamedPipeServerStream CreateLocalInputPipe(string name)
+    internal static NamedPipeServerStream CreateLocalInputPipe(string name)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new IOException("Identité Windows indisponible pour le moteur local.");
         var security = new PipeSecurity();
         security.SetOwner(user);
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous, 0, 65536, security);
+        // A local process launched by Windows OpenSSH can carry the NETWORK logon SID.
+        // Reject remote pipe transports in the kernel while granting this account local access.
+        const uint outbound = 0x2, firstInstance = 0x80000, overlapped = 0x40000000, rejectRemoteClients = 0x8;
+        var descriptor = GCHandle.Alloc(security.GetSecurityDescriptorBinaryForm(), GCHandleType.Pinned);
+        try
+        {
+            var attributes = new PipeSecurityAttributes { Length = Marshal.SizeOf<PipeSecurityAttributes>(), Descriptor = descriptor.AddrOfPinnedObject() };
+            var handle = CreateNamedPipeW(@"\\.\pipe\" + name, outbound | firstInstance | overlapped, rejectRemoteClients, 1, 65536, 0, 0, ref attributes);
+            if (handle.IsInvalid)
+            {
+                var error = new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+                handle.Dispose();
+                throw new IOException("Le canal privé du moteur local n’a pas pu être créé.", error);
+            }
+            try { return new NamedPipeServerStream(PipeDirection.Out, isAsync: true, isConnected: false, handle); }
+            catch { handle.Dispose(); throw; }
+        }
+        finally { descriptor.Free(); }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PipeSecurityAttributes { public int Length; public IntPtr Descriptor; public int InheritHandle; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafePipeHandle CreateNamedPipeW(string name, uint openMode, uint pipeMode, uint maxInstances,
+        uint outBuffer, uint inBuffer, uint timeout, ref PipeSecurityAttributes securityAttributes);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);

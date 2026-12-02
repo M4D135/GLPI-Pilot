@@ -92,15 +92,21 @@ jobs:
           New-Item -ItemType HardLink -Path (Join-Path $models.FullName 'qwen3.5-2b-q4_k_m.gguf') -Target $weights | Out-Null
 
       - name: Vérifier le pipe Windows et les citations avec le modèle réel
+        id: inference
         run: |
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" qwen3.5-2b fast
           if ($LASTEXITCODE) { throw 'Le moteur Windows doit rendre un plan JSON et une citation acceptés.' }
 
       - name: Piloter le portail synthétique avec Chromium et Qwen
+        id: portal
         run: |
           dotnet run --no-build -c Release --project tests/RelaisLiveChecks -- --with-model
           if ($LASTEXITCODE) { throw 'Le parcours GLPI synthétique avec le modèle physique a échoué.' }
           "Relais v5 validé sur Windows x64 pour $($env:GITHUB_SHA). Chromium, transport local llama.cpp b12921, Qwen3.5-2B Q4_K_M et repli CPU vérifiés sur fixtures." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Diagnostiquer un échec du modèle sur ce runner
+        if: failure() && (steps.inference.outcome == 'failure' || steps.portal.outcome == 'failure')
+        run: ./tests/TicketResolutionChecks/llama-runner-diagnostic.ps1 -Pack $env:RELAIS_OUTPUT
 
       - name: Retirer les poids et fichiers de qualification
         if: always()

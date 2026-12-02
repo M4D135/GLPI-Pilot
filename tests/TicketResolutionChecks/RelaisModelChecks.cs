@@ -2,9 +2,13 @@ using GlpiPilot.Core;
 using System.Diagnostics;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 
@@ -12,6 +16,7 @@ internal static class RelaisModelChecks
 {
     internal static async Task StorageAsync(string root)
     {
+        if (OperatingSystem.IsWindows()) await WindowsInputPipeAsync();
         var scope = Path.Combine(root, "GLPI-Pilot-Simulation-models");
         using var sandbox = AppPaths.EnterSimulation(scope);
         var pack = Path.Combine(root, "pack");
@@ -102,6 +107,26 @@ internal static class RelaisModelChecks
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         { ct.ThrowIfCancellationRequested(); return Task.FromResult(respond(request)); }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task WindowsInputPipeAsync()
+    {
+        string name = "glpi-relais-test-" + Guid.NewGuid().ToString("N");
+        using var pipe = RelaisLocalModel.CreateLocalInputPipe(name);
+        using var account = WindowsIdentity.GetCurrent();
+        var security = pipe.GetAccessControl();
+        var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<PipeAccessRule>().ToArray();
+        if (!security.AreAccessRulesProtected || rules is not [var allow] || allow.AccessControlType != AccessControlType.Allow
+            || !allow.IdentityReference.Equals(account.User))
+            throw new Exception("Le canal privé doit autoriser uniquement le compte courant, y compris en session SSH.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var client = new NamedPipeClientStream(".",name,PipeDirection.In,PipeOptions.Asynchronous);
+        await Task.WhenAll(pipe.WaitForConnectionAsync(timeout.Token), client.ConnectAsync(timeout.Token));
+        byte[] sent = [0x47, 0x4C, 0x50, 0x49], received = new byte[sent.Length];
+        await pipe.WriteAsync(sent,timeout.Token);
+        await client.ReadExactlyAsync(received,timeout.Token);
+        if (!sent.SequenceEqual(received)) throw new Exception("Échec du transport local du modèle.");
     }
 
     internal static async Task RealAsync(string pack, string id, string reasoning)
