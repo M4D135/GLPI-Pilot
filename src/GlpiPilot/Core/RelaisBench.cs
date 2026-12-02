@@ -240,7 +240,8 @@ internal static class RelaisBench
         "Choisissez une source GLPI en ligne. La recherche locale reste disponible dans la bibliothèque.",
         "Précisez le statut à inclure dans la recherche.", "Précisez si les tickets résolus doivent aussi être inclus.",
         "La demande dépasse le contexte du modèle local.", "Le modèle ou le moteur Relais local est absent.",
-        "Le modèle a renvoyé un objet JSON invalide ou ambigu.", "La réponse locale ne contient pas d’objet JSON complet.", "Le modèle n’a pas terminé sa réflexion."
+        "Le modèle a renvoyé un objet JSON invalide ou ambigu.", "La réponse locale ne contient pas d’objet JSON complet.", "Le modèle n’a pas terminé sa réflexion.",
+        "La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée."
     ];
     private static readonly string[] KnownErrorStarts = ["Le moteur a signalé un échec (code 0x", "Le moteur s’est arrêté avant de recevoir la demande locale (code 0x"];
 

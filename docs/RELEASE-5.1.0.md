@@ -32,6 +32,19 @@ Le panneau **Banc d’essai de l’agent** rejoue une liste de questions dans GL
 
 La [notice du banc d’essai](Banc-Relais.md) décrit le format des questions, les critères et la lecture du rapport.
 
+## Recherche de solutions plus fiable
+
+- Quand la bibliothèque locale n’a pas de solution, l’agent cherche dans les titres GLPI un mot à la fois, les codes d’erreur d’abord, puis lit les deux fiches les plus proches de la question. La 5.0.0 envoyait jusqu’à huit mots comme une seule expression, que GLPI ne retrouvait presque jamais dans un titre.
+- Les solutions sont classées par pertinence sur tous les candidats trouvés. Le classement s’arrêtait aux huit premiers.
+- Une solution longue est corroborée en entier dans GLPI. Elle était réduite à sa première phrase, ou écartée.
+- Une citation qui ne diffère de la source que par des espaces ou des retours à la ligne est acceptée. La citation affichée reste le texte exact de la source.
+
+## Conversation et commandes
+
+- Une demande interrompue, un délai du modèle ou un refus de GLPI ne ferment plus la conversation : les sources des tours précédents restent ouvrables et la conversation se poursuit. Un changement de session ou de périmètre la ferme toujours.
+- « Passe le ticket #42 en attribué » et « en planifié » sont reconnus. « En cours » seul demande une précision.
+- Une réponse du modèle trop longue est signalée comme telle.
+
 ## Limites
 
 - Les mémoires indiquées valent pour une génération avec le contexte actuel de 4 096 tokens. La latence dépend du processeur : le 9B prend environ quatre fois plus de temps que le 2B sur un processeur de portable.
