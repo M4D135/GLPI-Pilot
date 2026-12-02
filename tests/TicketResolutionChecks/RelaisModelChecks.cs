@@ -248,7 +248,7 @@ internal static class RelaisModelChecks
         if (!sent.SequenceEqual(received)) throw new Exception("Échec du transport local du modèle.");
     }
 
-    internal static async Task RealAsync(string pack, string id, string reasoning)
+    internal static async Task RealAsync(string pack, string id, string reasoning, string? publishedHost = null)
     {
         var model = new RelaisLocalModel(pack, id);
         if (!model.Installed) throw new InvalidOperationException("Modèle du test absent.");
@@ -260,7 +260,7 @@ internal static class RelaisModelChecks
         {
             var taken = measures.Skip(from).ToArray();
             foreach (var m in taken)
-                Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · {step} · {path} · chargement {m.LoadMs:F0} ms · prompt {m.PromptTokens} tokens en {m.PromptMs:F0} ms ({Rate(m.PromptTokens, m.PromptMs)}) · génération {m.GeneratedTokens} tokens en {m.GenerationMs:F0} ms ({Rate(m.GeneratedTokens, m.GenerationMs)}) · première sortie {m.FirstOutputMs:F0} ms · total {m.TotalMs:F0} ms"));
+                Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · {step} · {path} · chargement {m.LoadMs:F0} ms · repris du cache {m.ReusedTokens} tokens · prompt {m.PromptTokens} tokens en {m.PromptMs:F0} ms ({Rate(m.PromptTokens, m.PromptMs)}) · génération {m.GeneratedTokens} tokens en {m.GenerationMs:F0} ms ({Rate(m.GeneratedTokens, m.GenerationMs)}) · première sortie {m.FirstOutputMs:F0} ms · total {m.TotalMs:F0} ms"));
             if (taken.Length == 0 || taken.Any(m => m.GeneratedTokens <= 0 || m.PromptTokens <= 0 || m.TotalMs <= 0))
                 throw new InvalidDataException("Le moteur n’a pas rendu ses lignes de mesure avec des tokens générés : " + step);
             return taken;
@@ -351,9 +351,110 @@ internal static class RelaisModelChecks
                 if (residentDrafted != drafted || !SameTokens(shortDrafted, residentDrafts))
                     throw new InvalidDataException($"Avec brouillon, le moteur résident ne rend pas le plan du processus court : « {residentDrafted} » / « {drafted} »");
                 Console.WriteLine($"{id} · balanced · brouillon (arrêt à </think> ou au budget) puis plan : sorties et nombres de tokens identiques");
+                RelaisLocalModel.UseResident(null); // the checks below start their own engine: never two copies of the model
                 await RelaisLlamaChecks.SameBytesAsync(pack, id, diagnostics);
+                await CacheAsync(model, id, Resident, measures, Measured);
+                if (publishedHost is not null)
+                {
+                    // The application as the pack publishes it, a single-file executable, hosts the engine of one generation.
+                    var request = RelaisLlamaChecks.AppRequests[0];
+                    RelaisLocalModel.UseResident(null);
+                    from = measures.Count;
+                    var expected = await RelaisLlamaChecks.AskAsync(model, request, "fast");
+                    Measured(request.Label, "processus court", from);
+                    RelaisLocalModel.UseResident((root, ct) => RelaisLlamaWorker.ForPackAsync(root, diagnostics, ct, publishedHost));
+                    served = RelaisLocalModel.ResidentAnswers;
+                    from = measures.Count;
+                    var hosted = await RelaisLlamaChecks.AskAsync(model, request, "fast");
+                    Measured(request.Label, "moteur résident lancé par l’exécutable publié", from);
+                    if (RelaisLocalModel.ResidentAnswers != served + 1)
+                        throw new InvalidDataException("L’exécutable publié n’a pas servi le moteur résident : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+                    if (hosted != expected)
+                        throw new InvalidDataException($"L’exécutable publié ne rend pas la sortie du processus court : « {hosted} » / « {expected} »");
+                    Console.WriteLine($"{id} · exécutable publié en fichier unique {Path.GetFileName(publishedHost)} : moteur résident démarré, llama.dll chargé, sortie identique au processus court");
+                }
             }
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
+    }
+
+    // The prefix cache on requests written as the application writes them, instructions first and declared stable: the same
+    // outputs and token totals as the short process, the head of the plan kept across a synthesis, a second request that reads
+    // only its variable part, and snapshots that never depend on that part.
+    private static async Task CacheAsync(RelaisLocalModel model, string id, Func<string, CancellationToken, Task<RelaisLlamaWorker?>> resident, List<RelaisGenerationMeasure> measures,
+        Func<string, string, int, RelaisGenerationMeasure[]> measured)
+    {
+        var requests = RelaisLlamaChecks.AppRequests;
+        RelaisLocalModel.UseResident(null);
+        var reference = new Dictionary<string, (string Output, RelaisGenerationMeasure Measure)>();
+        foreach (var request in requests.DistinctBy(r => r.Input))
+        {
+            int at = measures.Count;
+            var output = await RelaisLlamaChecks.AskAsync(model, request, "fast");
+            reference[request.Input] = (output, measured(request.Label, "processus court", at).Single());
+        }
+        RelaisLocalModel.UseResident(resident);
+        var replies = new List<(string Output, RelaisGenerationMeasure Measure, RelaisLlamaReply Reply)>();
+        foreach (var request in requests)
+        {
+            int at = measures.Count, served = RelaisLocalModel.ResidentAnswers;
+            var output = await RelaisLlamaChecks.AskAsync(model, request, "fast");
+            var measure = measured(request.Label, "moteur résident avec cache", at).Single();
+            if (RelaisLocalModel.ResidentAnswers != served + 1 || RelaisLocalModel.LastResident is not { } reply)
+                throw new InvalidDataException("Le moteur résident n’a pas rendu " + request.Label + " : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+            var expected = reference[request.Input];
+            // Expected identical: the resumed prompt meets the micro-batches of llama-completion. A difference is reported with both outputs.
+            if (output != expected.Output)
+                throw new InvalidDataException($"{request.Label} : sorties différentes, processus court « {expected.Output} », moteur résident avec cache « {output} »");
+            if (measure.ReusedTokens + measure.PromptTokens != expected.Measure.PromptTokens || measure.GeneratedTokens != expected.Measure.GeneratedTokens)
+                throw new InvalidDataException(FormattableString.Invariant($"{request.Label} : {measure.ReusedTokens} tokens repris + {measure.PromptTokens} lus, {measure.GeneratedTokens} générés ; processus court {expected.Measure.PromptTokens} lus, {expected.Measure.GeneratedTokens} générés"));
+            if (reply.Leftover != 0) throw new InvalidDataException($"{request.Label} : {reply.Leftover} tokens de la demande précédente restaient dans la séquence de travail.");
+            replies.Add((output, measure, reply));
+        }
+        // plan A, plan B, synthèse A, plan A, synthèse B: the first request of each head fills the cache, the others read from it.
+        int[] reused = [.. replies.Select(r => r.Reply.ReusedTokens)];
+        long[] hashes = [.. replies.Select(r => r.Reply.SnapshotHash)];
+        if (reused[0] != 0 || reused[2] != 0 || reused[1] <= 0 || reused[3] != reused[1] || reused[4] <= 0)
+            throw new InvalidDataException("Tokens repris du cache inattendus : " + string.Join(", ", reused));
+        if (hashes[1] != hashes[0] || hashes[3] != hashes[0] || hashes[4] != hashes[2] || hashes[2] == hashes[0] || replies.Any(r => r.Reply.SnapshotBytes <= 0))
+            throw new InvalidDataException("Un instantané a changé d’une demande à l’autre pour la même tête constante.");
+
+        // Determinism: B after A gives what B alone gives on a fresh engine. Its snapshot, made from B, is the one made from A:
+        // the question never entered it.
+        RelaisLocalModel.UseResident(resident);
+        int first = measures.Count;
+        var alone = await RelaisLlamaChecks.AskAsync(model, requests[1], "fast");
+        measured(requests[1].Label + " seul", "moteur résident neuf", first);
+        var fresh = RelaisLocalModel.LastResident!;
+        if (alone != replies[1].Output)
+            throw new InvalidDataException($"Le cache change la sortie : {requests[1].Label} après {requests[0].Label} « {replies[1].Output} », seul sur un moteur neuf « {alone} »");
+        if (fresh.ReusedTokens != 0 || fresh.SnapshotHash != replies[0].Reply.SnapshotHash || fresh.SnapshotBytes != replies[0].Reply.SnapshotBytes)
+            throw new InvalidDataException("Un texte variable est entré dans un instantané : l’instantané fait depuis une autre question diffère.");
+        double Ms(int i) => replies[i].Measure.TotalMs;
+        double ShortMs(int i) => reference[requests[i].Input].Measure.TotalMs;
+        Console.WriteLine(FormattableString.Invariant($"{id} · cache · instantané du plan {replies[0].Reply.SnapshotBytes} octets pour {reused[1]} tokens repris, instantané de la synthèse {replies[2].Reply.SnapshotBytes} octets pour {reused[4]} tokens · copie {replies[0].Reply.CacheMs:F0} ms, relecture {replies[1].Reply.CacheMs:F0} ms"));
+        Console.WriteLine(FormattableString.Invariant($"{id} · cache · plan B : {reused[1]} tokens repris, {replies[1].Measure.PromptTokens} lus, total {Ms(1):F0} ms (processus court {ShortMs(1):F0} ms) · plan A après la synthèse : {reused[3]} repris, total {Ms(3):F0} ms · synthèse B : {reused[4]} repris, {replies[4].Measure.PromptTokens} lus, total {Ms(4):F0} ms (processus court {ShortMs(4):F0} ms)"));
+        Console.WriteLine($"{id} · cache · sorties et totaux de tokens identiques au processus court, séquence de travail vide après chaque demande, B après A identique à B seul sur un moteur neuf, instantanés identiques quelle que soit la question");
+
+        // balanced: a private draft then the plan written from it, each with its own head; the second pass reads both from the cache.
+        var plan = requests[0];
+        RelaisLocalModel.UseResident(null);
+        first = measures.Count;
+        var drafted = await RelaisLlamaChecks.AskAsync(model, plan, "balanced");
+        var shortDrafts = measured(plan.Label + " (balanced)", "processus court", first);
+        RelaisLocalModel.UseResident(resident);
+        for (int pass = 1; pass <= 2; pass++)
+        {
+            int at = measures.Count, served = RelaisLocalModel.ResidentAnswers;
+            var output = await RelaisLlamaChecks.AskAsync(model, plan, "balanced");
+            var taken = measured(plan.Label + $" (balanced, passage {pass})", "moteur résident avec cache", at);
+            if (RelaisLocalModel.ResidentAnswers != served + 2 || output != drafted)
+                throw new InvalidDataException($"balanced, passage {pass} : « {output} » / processus court « {drafted} » · " + (RelaisLocalModel.ResidentFailure ?? ""));
+            if (taken.Length != shortDrafts.Length || taken.Zip(shortDrafts).Any(p => p.First.ReusedTokens + p.First.PromptTokens != p.Second.PromptTokens || p.First.GeneratedTokens != p.Second.GeneratedTokens)
+                || taken.Any(m => pass == 1 ? m.ReusedTokens != 0 : m.ReusedTokens <= 0))
+                throw new InvalidDataException($"balanced, passage {pass} : tokens repris {string.Join(", ", taken.Select(m => m.ReusedTokens))}");
+            if (pass == 2)
+                Console.WriteLine(FormattableString.Invariant($"{id} · cache · balanced : brouillon {taken[0].ReusedTokens} repris + {taken[0].PromptTokens} lus, plan {taken[1].ReusedTokens} repris + {taken[1].PromptTokens} lus · total {taken.Sum(m => m.TotalMs):F0} ms (processus court {shortDrafts.Sum(m => m.TotalMs):F0} ms) · même plan"));
+        }
     }
 }

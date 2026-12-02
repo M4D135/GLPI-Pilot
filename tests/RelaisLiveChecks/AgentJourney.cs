@@ -41,6 +41,8 @@ internal static class AgentJourney
                 var next = await Call("relais.agent.ask",new {question="La suite", modelId,reasoning="fast",requestId="3",conversationId});
                 Ensure(next.GetProperty("sources").EnumerateArray().Any(s=>s.GetProperty("ticketId").GetString()=="26"), "The next turn lost or skipped the result cursor.");
                 Console.WriteLine("PASS Agent GUI bridge + real 2B planner + native AND search + sourced answer + continuation");
+                // Through the application, which declares the constant head of each request to the resident engine.
+                Console.WriteLine($"Moteur résident dans le parcours : {RelaisLocalModel.ResidentAnswers} générations, {RelaisLocalModel.ReusedTokens} tokens repris du cache");
             }
             // The test bench replays its questions through this same live agent: it must time what the agent
             // really did, judge the answer, skip a change request and keep the ticket text out of its report.

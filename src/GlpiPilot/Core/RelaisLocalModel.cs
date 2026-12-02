@@ -12,9 +12,15 @@ using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
-/// <summary>Timings of one engine process, numbers only. The llama.cpp values are zero when its measure lines are absent.</summary>
+/// <summary>Timings of one generation, numbers and flags only. The llama.cpp values are zero when its measure lines are
+/// absent. Resident tells whether the resident engine answered, otherwise the short process did; ReusedTokens came from a
+/// snapshot of the constant head; Loaded tells whether this generation paid for loading the model.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
-    double FirstOutputMs, double TotalMs);
+    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false)
+{
+    /// <summary>The fixed label of the engine that answered, for the bench report.</summary>
+    internal static string EngineLabel(bool resident) => resident ? "résident" : "processus court";
+}
 
 /// <summary>llama.cpp threads (-t, -tb) and batch sizes (-b, -ub) tried by the test bench for one run.</summary>
 internal sealed record RelaisEngineTuning(int Threads, int BatchThreads, int Batch, int MicroBatch)
@@ -120,8 +126,18 @@ internal sealed class RelaisLocalModel
     private static readonly HashSet<string> ResidentRefused = new(StringComparer.OrdinalIgnoreCase);
     private static Func<string, CancellationToken, Task<RelaisLlamaWorker?>>? startResident = RelaisLlamaWorker.ForPackAsync;
     internal static int ResidentAnswers { get; private set; }
+    /// <summary>Prompt tokens the resident engine took from snapshots of constant heads since the application started.</summary>
+    internal static long ReusedTokens { get; private set; }
+    /// <summary>For the checks: the numbers of the last answer of the resident engine, without its output.</summary>
+    internal static RelaisLlamaReply? LastResident { get; private set; }
     /// <summary>For the checks: why the resident engine last stopped, a fixed text with its exit code.</summary>
     internal static string? ResidentFailure { get; private set; }
+
+    /// <summary>The head of a request whose first property is its instructions, an application constant. Declared as stable,
+    /// it is the only text whose engine state may serve the next requests.</summary>
+    internal static string StableHead(string instructions) => JsonSerializer.Serialize(new { instructions }, CompactJson)[..^1] + ",";
+    // WithDraft wraps the request: its head becomes the head of the wrapper.
+    internal const string DraftHead = "{\"demandeInitiale\":";
 
     /// <summary>For the checks: another start of the resident engine, or null for the short process only. Earlier refusals
     /// and failures are forgotten.</summary>
@@ -147,21 +163,25 @@ internal sealed class RelaisLocalModel
     internal bool Installed => File.Exists(_executable) && RelaisModelCatalog.WeightsPath(_packRoot, _model) is not null;
     internal string Name => _model.Name;
 
-    internal Task<string> GenerateAsync(string input, CancellationToken ct) => GenerateAsync(input, Instructions, Schema, 384, ct, "fast");
-    // Schemas are application protocol constants. GLPI fields only travel through the process pipe.
-    internal Task<string> GeneratePlanAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "") => GenerateAsync(input, Planner + " " + audiencePrompt, schema, 256, ct, reasoning);
-    internal Task<string> GenerateSynthesisAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "") => GenerateAsync(input, Synthesis + " " + audiencePrompt, schema, 512, ct, reasoning);
+    internal Task<string> GenerateAsync(string input, CancellationToken ct) => GenerateAsync(input, Instructions, Schema, 384, ct, "fast", null);
+    // Schemas are application protocol constants. GLPI fields only travel through the process pipe. The system instructions and
+    // the declared head are application constants too: the resident engine may keep its state for those only.
+    internal Task<string> GeneratePlanAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "", string? stable = null) => GenerateAsync(input, Planner + " " + audiencePrompt, schema, 256, ct, reasoning, stable);
+    internal Task<string> GenerateSynthesisAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "", string? stable = null) => GenerateAsync(input, Synthesis + " " + audiencePrompt, schema, 512, ct, reasoning, stable);
 
-    private async Task<string> GenerateAsync(string input, string instructions, string schema, int tokens, CancellationToken ct, string reasoning)
+    private async Task<string> GenerateAsync(string input, string instructions, string schema, int tokens, CancellationToken ct, string reasoning, string? stable)
     {
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Niveau de raisonnement inconnu.");
         if (input.Length > 30000 || schema.Length > 16000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        // The head is kept only if it is exactly the start of this request.
+        if (stable is not null && (stable.Length == 0 || !input.StartsWith(stable, StringComparison.Ordinal))) stable = null;
+        string? drafted = stable is null ? null : DraftHead + stable;
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (reasoning == "fast") return await RunOnceAsync(input, instructions, schema, Math.Min(tokens, 384), weights, ct).ConfigureAwait(false);
+            if (reasoning == "fast") return await RunOnceAsync(input, stable, instructions, schema, Math.Min(tokens, 384), weights, ct).ConfigureAwait(false);
             string review = instructions + " Vérifie le périmètre, les ambiguïtés et les références avant de valider ta réponse.";
             if (_model.Id != RelaisModelCatalog.DefaultId)
             {
@@ -169,20 +189,20 @@ internal sealed class RelaisLocalModel
                 // from thinking before its object. Bound a separate private generation with
                 // -n and release that process before running the constrained final answer.
                 int budget = reasoning == "deep" ? 256 : 80;
-                var notes = await RunOnceAsync(input, review, null, budget, weights, ct).ConfigureAwait(false);
+                var notes = await RunOnceAsync(input, stable, review, null, budget, weights, ct).ConfigureAwait(false);
                 var checkedRequest = WithDraft(input, notes);
-                return await RunOnceAsync(checkedRequest, review + " La demande fournit les faits et le format attendu. Vérifie le brouillon privé. Publie uniquement le JSON final et aucune réflexion.",
+                return await RunOnceAsync(checkedRequest, drafted, review + " La demande fournit les faits et le format attendu. Vérifie le brouillon privé. Publie uniquement le JSON final et aucune réflexion.",
                     schema, tokens + 96, weights, ct).ConfigureAwait(false);
             }
-            var proposed = await RunOnceAsync(input, review, schema, tokens + 96, weights, ct).ConfigureAwait(false);
+            var proposed = await RunOnceAsync(input, stable, review, schema, tokens + 96, weights, ct).ConfigureAwait(false);
             if (reasoning == "balanced") return proposed;
             var checkedInput = WithDraft(input, proposed);
-            return await RunOnceAsync(checkedInput, review + " Contrôle la proposition précédente contre la demande initiale. Corrige tout outil ou fait non justifié et rends le résultat final.", schema, tokens + 160, weights, ct).ConfigureAwait(false);
+            return await RunOnceAsync(checkedInput, drafted, review + " Contrôle la proposition précédente contre la demande initiale. Corrige tout outil ou fait non justifié et rends le résultat final.", schema, tokens + 160, weights, ct).ConfigureAwait(false);
         }
         finally { Inference.Release(); }
     }
 
-    private static string WithDraft(string input, string draft)
+    internal static string WithDraft(string input, string draft)
     {
         object request;
         try { request = JsonSerializer.Deserialize<JsonElement>(input); }
@@ -190,10 +210,13 @@ internal sealed class RelaisLocalModel
         return JsonSerializer.Serialize(new { demandeInitiale = request, brouillonPriveNonVerifie = draft }, CompactJson);
     }
 
-    private async Task<string> RunOnceAsync(string input, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
+    private async Task<string> RunOnceAsync(string input, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
     {
-        var prompt = "Demande GLPI JSON : " + input.Replace("<", "\\u003C").Replace(">", "\\u003E");
-        if (await RunResidentAsync(prompt, instructions, schema, tokens, weights, ct).ConfigureAwait(false) is { } answer) return answer;
+        static string Prompt(string text) => "Demande GLPI JSON : " + text.Replace("<", "\\u003C").Replace(">", "\\u003E");
+        var prompt = Prompt(input);
+        // The escaping maps each character on its own: the prompt of a head is the head of the prompt.
+        var head = stable is not null && input.StartsWith(stable, StringComparison.Ordinal) ? Prompt(stable) : null;
+        if (await RunResidentAsync(prompt, head, instructions, schema, tokens, weights, ct).ConfigureAwait(false) is { } answer) return answer;
         StopResident();
         return await RunProcessAsync(prompt, instructions, schema, tokens, weights, ct).ConfigureAwait(false);
     }
@@ -204,11 +227,35 @@ internal sealed class RelaisLocalModel
         resident = null; residentPack = null;
     }
 
+    /// <summary>For the checks: requests to stop the resident engine, served once no generation ran.</summary>
+    internal static int Unloads { get; private set; }
+    /// <summary>For the checks: writes into the pack in progress, during which the resident engine stays stopped.</summary>
+    internal static int PackWrites => Volatile.Read(ref packWrites);
+    private static int packWrites;
+
+    /// <summary>Stops the resident engine once no generation runs: llama.dll, the weights and their memory are released.</summary>
+    internal static async Task UnloadAsync(CancellationToken ct = default)
+    {
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try { Unloads++; StopResident(); }
+        finally { Inference.Release(); }
+    }
+
+    /// <summary>Around a write into the pack, an import or an installation: the resident engine stops first and does not start
+    /// again before the end, so it never holds files of the pack while they change. The short process answers meanwhile.</summary>
+    internal static async Task<IDisposable> WritingPackAsync(CancellationToken ct)
+    {
+        Interlocked.Increment(ref packWrites);
+        var scope = new Scope(() => Interlocked.Decrement(ref packWrites));
+        try { await UnloadAsync(ct).ConfigureAwait(false); return scope; }
+        catch { scope.Dispose(); throw; }
+    }
+
     // The resident engine answers as llama-completion would, or returns null for the short process: a request or weights it
     // does not reproduce exactly, or an unexpected stop, after which the short process answers until the application restarts.
-    private async Task<string?> RunResidentAsync(string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
+    private async Task<string?> RunResidentAsync(string prompt, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
     {
-        if (startResident is null || residentBroken || _device is not null || ResidentRefused.Contains(weights)) return null;
+        if (startResident is null || residentBroken || PackWrites > 0 || _device is not null || ResidentRefused.Contains(weights)) return null;
         // -f is read in text mode: a CR or SUB would be translated there. One final line feed is dropped there.
         if (prompt.Contains('\r') || prompt.Contains('\u001A') || instructions.Contains('\0')) return null;
         string? grammar = schema is null ? null : RelaisGrammars.For(schema);
@@ -216,7 +263,7 @@ internal sealed class RelaisLocalModel
         var tuning = Tuning ?? RelaisEngineTuning.Current;
         var request = new RelaisLlamaRequest(weights, instructions, prompt.EndsWith('\n') ? prompt[..^1] : prompt,
             _model.Id == RelaisModelCatalog.DefaultId ? null : schema is null ? ThinkingSuffix : DirectSuffix,
-            grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch);
+            grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMinutes(_model.Id == RelaisModelCatalog.ExpertId ? 12 : 4));
         var observer = Observer.Value;
@@ -238,7 +285,7 @@ internal sealed class RelaisLocalModel
         catch (Exception) when (limit.IsCancellationRequested)
         {
             StopResident();
-            observer?.Invoke(new(0, 0, 0, 0, 0, 0, Math.Round(clock.Elapsed.TotalMilliseconds, 1)));
+            observer?.Invoke(new(0, 0, 0, 0, 0, 0, Math.Round(clock.Elapsed.TotalMilliseconds, 1), true, 0, started > 0));
             ct.ThrowIfCancellationRequested();
             throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
         }
@@ -255,12 +302,15 @@ internal sealed class RelaisLocalModel
             return null;
         }
         ResidentAnswers++;
+        ReusedTokens += reply.ReusedTokens;
+        LastResident = reply with { Output = [] };
         // Same decoding and limit as the standard output of the short process.
         using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var result = await DrainAsync(reader, keep: 65536).ConfigureAwait(false);
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
-            Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1)));
+            Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
+            true, reply.ReusedTokens, started > 0 || reply.Loaded));
         if (result is null) throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
         return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
     }
@@ -355,7 +405,8 @@ internal sealed class RelaisLocalModel
             await Task.WhenAll(output, errors).ConfigureAwait(false);
             // A failed or interrupted generation is measured too: the bench shows where its time went.
             if (observer is not null && timings is not null && clock is not null)
-                observer((await timings.ConfigureAwait(false)) with { FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(clock.Elapsed.TotalMilliseconds, 1) });
+                observer((await timings.ConfigureAwait(false)) with { FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(clock.Elapsed.TotalMilliseconds, 1),
+                    Loaded = true });
         }
     }
 

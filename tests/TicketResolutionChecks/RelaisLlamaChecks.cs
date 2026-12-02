@@ -30,12 +30,34 @@ internal static class RelaisLlamaChecks
             // Whatever the previous request left behind is quoted back.
             var answer = JsonSerializer.Serialize(new { source = "", quote = last ?? "", answer = "resident " + request.Prompt.Length });
             last = request.Prompt;
-            return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1);
+            // The length of a declared head that starts the prompt stands for the tokens a snapshot would give back.
+            int reused = request.Stable is { } stable && request.Prompt.StartsWith(stable, StringComparison.Ordinal) ? stable.Length : 0;
+            return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1, reused, reused > 0 ? 64 : 0, reused > 0 ? 9 : 0);
         }
         public void Clear() => last = null;
     }
 
     private static RelaisLlamaRequest Request(string weights, string prompt) => new(weights, "consigne", prompt, null, null, null, 64, 2, 2, 256, 128);
+    // The application writes its requests this way: camel case, characters left as they are, instructions first.
+    internal static readonly JsonSerializerOptions AppJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly object[] AppSources = [new { source = "S1", label = "Scanner Terra", text = "La vitre a été nettoyée." },
+        new { source = "S2", label = "Imprimante Aster", text = "Le galet bleu a été remplacé." }];
+    private static string PlanInput(string question) => JsonSerializer.Serialize(new { instructions = RelaisAgentProtocol.Tools, question, observations = Array.Empty<string>() }, AppJson);
+    private static string SynthesisInput(string question) => JsonSerializer.Serialize(new { instructions = RelaisAgentProtocol.SynthesisRules, question, sources = AppSources }, AppJson);
+    /// <summary>Synthetic requests in the form of the application, in the order of the cache checks: two plans with different
+    /// questions, a synthesis, the first plan again, another synthesis.</summary>
+    internal static readonly (string Label, bool Plan, string Input)[] AppRequests =
+    [
+        ("plan A", true, PlanInput("Retrouve les tickets dont le titre contient Aster.")),
+        ("plan B", true, PlanInput("Retrouve les tickets ouverts dont le titre contient Terra.")),
+        ("synthèse A", false, SynthesisInput("Quelle solution a rétabli l’impression sur Aster ?")),
+        ("plan A après la synthèse", true, PlanInput("Retrouve les tickets dont le titre contient Aster.")),
+        ("synthèse B", false, SynthesisInput("Qu’a-t-on fait sur le scanner Terra ?"))
+    ];
+    // As PilotApplication asks: the instructions of each request declared as its stable head.
+    internal static Task<string> AskAsync(RelaisLocalModel model, (string Label, bool Plan, string Input) request, string reasoning) => request.Plan
+        ? model.GeneratePlanAsync(request.Input, RelaisAgentProtocol.PlanSchema, default, reasoning, "", RelaisLocalModel.StableHead(RelaisAgentProtocol.Tools))
+        : model.GenerateSynthesisAsync(request.Input, RelaisAgentProtocol.AnswerSchema, default, reasoning, "", RelaisLocalModel.StableHead(RelaisAgentProtocol.SynthesisRules));
     private static async Task<RelaisLlamaWorker?> Fake(string mode, CancellationToken ct) =>
         await RelaisLlamaWorker.StartAsync([FakeSwitch, mode], AppContext.BaseDirectory, ct);
 
@@ -57,6 +79,42 @@ internal static class RelaisLlamaChecks
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "C# copies of the llama.cpp structures: " + string.Join(", ", RelaisLlamaNative.Sizes));
         Require(RelaisLlamaNative.Printed([0x41, 0x0A, 0x0D, 0x0A]).SequenceEqual(new byte[] { 0x41, 0x0D, 0x0A, 0x0D, 0x0D, 0x0A }),
             "Each line feed leaves llama-completion as CR LF on Windows.");
+        // A snapshot holds the common head of the prompt and of the stable text alone, cut where llama-completion cuts its micro-batches:
+        // every -ub tokens inside each chunk of -b tokens counted from the first token.
+        int[] prompt = [.. Enumerable.Range(1, 900)], stable = [.. Enumerable.Range(1, 700)];
+        Require(RelaisLlamaNative.Reusable(prompt, stable, 256, 128) == 640 && RelaisLlamaNative.Reusable(prompt, stable, 256, 96) == 608
+            && RelaisLlamaNative.Reusable(prompt, stable, 512, 512) == 512 && RelaisLlamaNative.Reusable(prompt, stable, 4096, 32) == 672,
+            "The reusable head must end on a micro-batch boundary of llama-completion.");
+        // A token merged across the end of the stable text stays out, one token of the prompt is always read, and a prompt that
+        // differs from its first token reuses nothing.
+        Require(RelaisLlamaNative.Reusable([1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 9], 1, 1) == 4 && RelaisLlamaNative.Reusable([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], 1, 1) == 4
+            && RelaisLlamaNative.Reusable([7, 2, 3], [1, 2, 3], 1, 1) == 0, "The reusable head must stop at the first token that differs.");
+        // The snapshot bounds: in count, then in bytes, the least recently used going first; a state beyond the bound is not kept.
+        var cache = new RelaisHeadCache(2, 10);
+        cache.Add([1], new byte[4]); cache.Add([2], new byte[4]);
+        Require(cache.Find([1]) is not null && cache.Find([1, 2]) is null, "A snapshot is found by its exact tokens only.");
+        cache.Add([3], new byte[4]);
+        Require(cache.Count == 2 && cache.Find([2]) is null && cache.Find([1]) is not null && cache.Find([3]) is not null, "The count bound must drop the least recently used snapshot.");
+        cache.Add([4], new byte[8]);
+        Require(cache.Count == 1 && cache.Bytes == 8 && cache.Find([4]) is not null, "The byte bound must drop the least recently used snapshots until the new one fits.");
+        Require(cache.Add([5], new byte[11]) is null && cache.Count == 1, "A snapshot beyond the byte bound must not be kept.");
+        cache.Clear();
+        Require(cache.Count == 0 && cache.Bytes == 0, "Clearing must drop every snapshot.");
+        // The heads the application declares: its instructions only, the exact start of each request it writes, before and after
+        // WithDraft wraps it, and the same whatever the question.
+        foreach (var instructions in new[] { RelaisAgentProtocol.Tools, RelaisAgentProtocol.SynthesisRules, (RelaisAgentProtocol.SynthesisRules + " " + RelaisAgentHarness.AnswerReminder).Trim() })
+        {
+            var head = RelaisLocalModel.StableHead(instructions);
+            Require(head == JsonSerializer.Serialize(new { instructions }, AppJson)[..^1] + ",", "The declared head must be the instructions property alone.");
+            foreach (var question in new[] { "Où est l’imprimante <Aster> ?", "Tickets \"Terra\" ouverts & fermés" })
+            {
+                var written = JsonSerializer.Serialize(new { instructions, question, observations = Array.Empty<string>() }, AppJson);
+                var planned = JsonSerializer.SerializeToNode(new { instructions, question, toolsLeft = 2 }, AppJson)!.AsObject().ToJsonString(AppJson);
+                Require(written.StartsWith(head, StringComparison.Ordinal) && planned.StartsWith(head, StringComparison.Ordinal) && !head.Contains(question, StringComparison.Ordinal)
+                    && RelaisLocalModel.WithDraft(written, "brouillon").StartsWith(RelaisLocalModel.DraftHead + head, StringComparison.Ordinal),
+                    "A request of the application must start with its declared head, also once wrapped with its draft: " + question);
+            }
+        }
         // The grammars come from the llama.cpp release of the pinned runtime.
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
@@ -74,13 +132,14 @@ internal static class RelaisLlamaChecks
     internal static async Task ProtocolAsync()
     {
         using var worker = await RelaisLlamaWorker.StartAsync([FakeSwitch, "works"], AppContext.BaseDirectory, default);
-        var first = await worker.GenerateAsync(Request("a.gguf", "Imprimante Aster"), default);
+        var first = await worker.GenerateAsync(Request("a.gguf", "Imprimante Aster") with { Stable = "Imprimante " }, default);
         var second = await worker.GenerateAsync(Request("a.gguf", "Scanner Terra"), default);
         var other = await worker.GenerateAsync(Request("b.gguf", "Écran"), default);
         Require(first.Status == "ok" && first.Loaded && first.LoadMs == 5 && !second.Loaded && second.LoadMs == 0 && other.Loaded,
             "The resident engine must keep its model between requests and load another one on demand.");
-        Require(first.PromptTokens == 7 && first.GeneratedTokens == 3 && first.PromptMs == 1 && first.GenerationMs == 2 && first.FirstOutputMs == 1,
-            "The measures of the engine must cross the pipe.");
+        Require(first.PromptTokens == 7 && first.GeneratedTokens == 3 && first.PromptMs == 1 && first.GenerationMs == 2 && first.FirstOutputMs == 1
+            && first.ReusedTokens == 11 && first.SnapshotBytes == 64 && first.SnapshotHash == 9 && second.ReusedTokens == 0,
+            "The measures of the engine and the declared head must cross the pipe.");
         var text = Encoding.UTF8.GetString(second.Output);
         Require(text == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"resident 13\"}\r\n\r\n",
             "The second request must see nothing of the first one: " + text);
@@ -167,8 +226,23 @@ internal static class RelaisLlamaChecks
             Require(first == resident && second == resident && starts == 1 && RelaisLocalModel.ResidentAnswers == served + 2,
                 "The resident engine must answer both requests with one start: " + first + " " + second);
             Require(measures.Count == 2 && measures[0].LoadMs > 5 && measures[1].LoadMs == 0 && measures.All(m => m.PromptTokens == 7 && m.GeneratedTokens == 3
-                && m.PromptMs == 1 && m.GenerationMs == 2 && m.TotalMs > 0 && m.FirstOutputMs > 0 && m.FirstOutputMs <= m.TotalMs),
-                "Measures of the resident engine: " + string.Join(", ", measures));
+                && m.PromptMs == 1 && m.GenerationMs == 2 && m.TotalMs > 0 && m.FirstOutputMs > 0 && m.FirstOutputMs <= m.TotalMs && m.Resident)
+                && measures[0].Loaded && !measures[1].Loaded, "Measures of the resident engine: " + string.Join(", ", measures));
+
+            // The declared head reaches the engine only when it starts the request, escaped and prefixed like the prompt, and the
+            // head of a request wrapped with its draft is the wrapper's. A head that is not the start of the request is dropped.
+            const string instructions = "consigne <constante>";
+            var head = RelaisLocalModel.StableHead(instructions);
+            var input = JsonSerializer.Serialize(new { instructions, question = "Imprimante <Aster>" }, AppJson);
+            measures.Clear();
+            using (RelaisLocalModel.Observe(measures.Add))
+            {
+                await local.GeneratePlanAsync(input, RelaisAgentProtocol.PlanSchema, default, "deep", "", head);
+                await local.GeneratePlanAsync(input, RelaisAgentProtocol.PlanSchema, default, "fast", "", "{\"question\":");
+            }
+            static int Sent(string text) => ("Demande GLPI JSON : " + text.Replace("<", "\\u003C").Replace(">", "\\u003E")).Length;
+            Require(measures.Select(m => m.ReusedTokens).SequenceEqual([Sent(head), Sent(RelaisLocalModel.DraftHead + head), 0]),
+                "Declared heads seen by the engine: " + string.Join(", ", measures.Select(m => m.ReusedTokens)));
 
             // A generation cannot be interrupted inside the engine yet: cancellation kills the child at once.
             Use("blocks");
@@ -182,6 +256,18 @@ internal static class RelaisLlamaChecks
             mode = "works";
             var after = await local.GenerateAsync("{}", default);
             Require(after == resident.Replace("40", "22") && starts == 3, "A new resident engine must answer after a cancellation: " + after);
+
+            // A write into the pack stops the engine first and keeps it stopped, the short process answering meanwhile; the next
+            // request starts a new engine.
+            int unloads = RelaisLocalModel.Unloads;
+            using (await RelaisLocalModel.WritingPackAsync(default))
+            {
+                Require(RelaisLocalModel.PackWrites == 1 && RelaisLocalModel.Unloads == unloads + 1, "A write into the pack must stop the resident engine first.");
+                if (!OperatingSystem.IsWindows())
+                    Require(await local.GenerateAsync("{}", default) == shortAnswer && starts == 3, "During a write into the pack the short process must answer.");
+            }
+            Require(RelaisLocalModel.PackWrites == 0 && await local.GenerateAsync("{}", default) == after && starts == 4,
+                "After a write into the pack a new resident engine must answer.");
 
             if (OperatingSystem.IsWindows()) return; // The short process below is a POSIX shell script.
             Use("exits");

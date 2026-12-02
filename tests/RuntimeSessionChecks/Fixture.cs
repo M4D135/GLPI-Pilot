@@ -76,6 +76,13 @@ namespace GlpiPilot.Runtime
         public void LoadEnrichedSessionFixture(CityEnrichmentResult locations, AppSettings? context = null) => SetResult(locations.Data, locations, context: context);
         public void RegisterSessionFixture(string name, Func<JsonElement, CancellationToken, Task<object?>> handler) => Register(name, handler);
         public void UseRelaisInstallerFixture(Func<string, string, CancellationToken, IProgress<long>, Task> installer) => _relaisInstaller = installer;
+        // A verified pack whose transaction is absent: update.install runs up to the updater, which refuses it.
+        public string PreparedUpdateFixture(string version)
+        {
+            var prepared = new PreparedUpdate { WorkRoot = Path.Combine(TerrainUpdatesRoot, "absente"), Package = new() { Version = version } };
+            _terrainPreparedUpdate = prepared; _terrainPreparedPolicy = TerrainDigest(UpdatePolicy.Load(DataPath("update-policy.json")));
+            return prepared.Id;
+        }
         // The bench checks replace the live agent and report what the real one records while it works.
         public void UseRelaisBenchFixture(Func<JsonElement, CancellationToken, Task<object?>> ask) => RelaisBenchAgent = ask;
         public void RelaisBenchStepFixture(string tool, string intent = "") { _relaisProbe?.Marks.Add((tool, _relaisProbe.Clock.ElapsedMilliseconds)); if (intent.Length > 0 && _relaisProbe is { } probe) { probe.Intent = intent; probe.Confidence = .9; probe.Backend = "CPU · .NET"; } }

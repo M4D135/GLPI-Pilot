@@ -392,6 +392,8 @@ public sealed partial class PilotApplication : IAsyncDisposable
             using var storageScope = _simulationRoot is null ? null : AppPaths.EnterSimulation(_simulationRoot);
             try { ClearLibraryBootstrapPreview(); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             _relaisDecision?.Dispose();
+            // A simulation shares the engine of the application it runs in.
+            if (!IsSimulationInstance) await RelaisLocalModel.UnloadAsync().ConfigureAwait(false);
             await Browser.DisposeAsync().ConfigureAwait(false);
         }
         finally

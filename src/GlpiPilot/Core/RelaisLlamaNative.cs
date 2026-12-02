@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace GlpiPilot.Core;
@@ -77,6 +78,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Grammar(IntPtr vocab, [MarshalAs(UnmanagedType.LPUTF8Str)] string grammar, [MarshalAs(UnmanagedType.LPUTF8Str)] string root);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Apply(IntPtr sampler, ref TokenArray candidates);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Accept(IntPtr sampler, int token);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PositionMax(IntPtr memory, int sequence);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nuint StateSize(IntPtr context, int sequence);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nuint StateCopy(IntPtr context, byte[] state, nuint size, int sequence);
 
     [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadLibraryEx(string path, IntPtr reserved, uint flags);
@@ -91,9 +95,17 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_vocab_n_tokens", "llama_vocab_get_suppress_tokens", "llama_memory_clear", "llama_batch_ext_init", "llama_batch_ext_free", "llama_batch_ext_clear",
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
         "llama_perf_context", "llama_perf_context_reset", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
-        "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback"];
+        "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
+        "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
     private const int DecodeProcess = 1; // LLAMA_PROCESS_TYPE_DECODE
+
+    // Snapshots of declared constant heads. Qwen3.5 mixes attention with recurrent layers whose state cannot be cut at a
+    // position, so a head is kept whole: llama_state_seq_get_data after its last token.
+    internal const int MaxSnapshots = 8;
+    internal const long MaxSnapshotBytes = 512L * 1024 * 1024;
+    // Where the declared text ends in a rendered prompt. The application never writes these control characters.
+    private const string StableEnd = "\u0001\u0002\u0003";
 
     private static readonly LogCallback Silent = (_, _, _) => { }; // Diagnostics may quote the request: none is written.
     private readonly IntPtr _llama;
@@ -107,6 +119,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly ProcessFn _process; private readonly Logits _logitsOf; private readonly Perf _perf;
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
     private readonly Apply _apply; private readonly Accept _accept;
+    private readonly PositionMax _positionMax; private readonly StateSize _stateSize; private readonly StateCopy _getState, _setState;
 
     private string? _weights;
     private IntPtr _model, _vocab, _chain, _context, _batch, _grammar;
@@ -116,6 +129,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private float[] _logits = [];
     private TokenData[] _candidates = [];
     private GCHandle _pinned;
+    private readonly RelaisHeadCache _snapshots = new(MaxSnapshots, MaxSnapshotBytes);
 
     internal RelaisLlamaNative(string bin)
     {
@@ -142,6 +156,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _chainInit = Function<ChainInit>("llama_sampler_chain_init"); _chainAdd = Function<ChainAdd>("llama_sampler_chain_add"); _topK = Function<TopK>("llama_sampler_init_top_k");
         _greedy = Function<Make>("llama_sampler_init_greedy");
         _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
+        _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
+        _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
         if (!NativeLibrary.TryGetExport(_llama, "llama_set_abort_callback", out _)) throw new EntryPointNotFoundException("llama_set_abort_callback");
         Function<LogSet>("llama_log_set")(Silent, IntPtr.Zero);
         // ggml loads each backend with a plain LoadLibraryW. llama-completion finds libomp.dll beside its executable;
@@ -164,6 +180,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     public RelaisLlamaReply Generate(RelaisLlamaRequest request)
     {
         var clock = Stopwatch.StartNew();
+        FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
+        int leftover = _context == IntPtr.Zero ? 0 : _positionMax(_memoryOf(_context), 0) + 1;
         bool loaded = false, prepared = false;
         if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal)) { Unload(); LoadModel(request.Weights); loaded = true; }
         if (_refusal is not null) { Unload(); return new("unsupported", []); }
@@ -182,18 +200,75 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         }
         _clearMemory(_memoryOf(_context), true);
         _resetPerf(_context);
-        var (output, first) = Complete(tokens, request, clock);
+        var head = Resume(request, prompt, tokens);
+        var (output, first) = Complete(tokens, head.Start, request, clock);
         var perf = _perf(_context);
         return new("ok", Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
-            Math.Round(perf.EvalMs, 2), Math.Round(first, 1));
+            Math.Round(perf.EvalMs, 2), Math.Round(first, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1));
     }
 
-    /// <summary>Forgets the request: context memory, grammar state and the logits of its last token.</summary>
+    /// <summary>Forgets the request: working sequence, grammar state, batch and the logits of its last token. Snapshots of constant
+    /// heads stay.</summary>
     public void Clear()
     {
-        if (_grammar != IntPtr.Zero) { _freeSampler(_grammar); _grammar = IntPtr.Zero; }
+        FreeGrammar();
         if (_context != IntPtr.Zero) _clearMemory(_memoryOf(_context), true);
+        if (_batch != IntPtr.Zero) _clearBatch(_batch);
         Array.Clear(_logits); Array.Clear(_candidates);
+    }
+
+    private void FreeGrammar()
+    {
+        if (_grammar != IntPtr.Zero) { _freeSampler(_grammar); _grammar = IntPtr.Zero; }
+    }
+
+    // Puts the reusable part of the declared head in the working sequence: from its snapshot, or decoded and then kept. Only the
+    // tokens of that head are in the sequence when a snapshot is taken, so its state depends on application constants alone.
+    private (int Start, int Reused, RelaisHeadCache.Snapshot? Snapshot, double Ms) Resume(RelaisLlamaRequest request, byte[] prompt, int[] tokens)
+    {
+        if (StableTokens(request, prompt) is not { } stable) return (0, 0, null, 0);
+        int start = Reusable(tokens, stable, request.Batch, request.MicroBatch);
+        if (start == 0) return (0, 0, null, 0);
+        var memory = _memoryOf(_context);
+        var key = tokens[..start];
+        var watch = new Stopwatch();
+        if (_snapshots.Find(key) is { } found)
+        {
+            watch.Start();
+            if (_setState(_context, found.State, (nuint)found.State.Length, 0) != (nuint)found.State.Length || _positionMax(memory, 0) != start - 1)
+                throw new InvalidOperationException("L’état gardé du moteur local n’a pas pu être relu.");
+            return (start, start, found, watch.Elapsed.TotalMilliseconds);
+        }
+        // The prompt chunks of llama-completion, the last one cut where the rest of the prompt resumes.
+        for (int from = 0; from < start; from += request.Batch) Decode(key.AsSpan(from, Math.Min(request.Batch, start - from)), from);
+        if (_positionMax(memory, 0) != start - 1) throw new InvalidOperationException("Le moteur local n’a pas lu la tête constante de la demande.");
+        watch.Start();
+        ulong size = _stateSize(_context, 0);
+        if (size == 0 || size > MaxSnapshotBytes) return (start, 0, null, watch.Elapsed.TotalMilliseconds);
+        var state = new byte[size];
+        if (_getState(_context, state, (nuint)state.Length, 0) != (nuint)state.Length) throw new InvalidOperationException("L’état du moteur local n’a pas pu être copié.");
+        return (start, 0, _snapshots.Add(key, state), watch.Elapsed.TotalMilliseconds);
+    }
+
+    /// <summary>How many tokens a snapshot may hold: the common head of the prompt and of the constant text tokenized alone, so a
+    /// merge across their boundary stays out, cut down to a micro-batch boundary of llama-completion, which reads a prompt from its
+    /// first token in -b chunks of -ub micro-batches. The resumed prompt then meets the same micro-batches. One token is left to read.</summary>
+    internal static int Reusable(ReadOnlySpan<int> prompt, ReadOnlySpan<int> stable, int batch, int microBatch)
+    {
+        int common = prompt[..Math.Max(prompt.Length - 1, 0)].CommonPrefixLength(stable);
+        int chunk = common / batch * batch;
+        return chunk + (common - chunk) / microBatch * microBatch;
+    }
+
+    // The rendered prompt up to the end of the declared head, tokenized alone. Null when the declaration is not the exact head of
+    // the prompt, or when the rendering does not start the same way: nothing is kept then.
+    private int[]? StableTokens(RelaisLlamaRequest request, byte[] prompt)
+    {
+        if (request.Stable is not { Length: > 0 } stable || !request.Prompt.StartsWith(stable, StringComparison.Ordinal)) return null;
+        var marked = Prompt(request with { Prompt = stable + StableEnd });
+        int end = marked is null ? -1 : marked.AsSpan().LastIndexOf(Encoding.UTF8.GetBytes(StableEnd));
+        if (end <= 0 || !prompt.AsSpan().StartsWith(marked.AsSpan(0, end))) return null;
+        return Tokens(marked![..end], special: true);
     }
 
     private void LoadModel(string weights)
@@ -306,22 +381,23 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
-    private (List<byte> Output, double First) Complete(int[] prompt, RelaisLlamaRequest request, Stopwatch clock)
+    private (List<byte> Output, double First) Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock)
     {
         var output = new List<byte>(4096);
         double first = 0;
         var history = new List<int>(prompt.Length + request.Tokens);
+        history.AddRange(prompt.AsSpan(0, start)); // already in the working sequence
         byte[]? stop = request.Stop is null ? null : Encoding.UTF8.GetBytes(request.Stop);
         int stopToken = stop is null ? -1 : Tokens(stop, special: false) is [var single] ? single : -1;
         var pending = new List<int>();
-        int consumed = 0, past = 0, remaining = request.Tokens;
+        int consumed = start, past = start, remaining = request.Tokens;
         bool reverse = false;
         while (remaining != 0 && !reverse)
         {
             if (pending.Count > 0)
             {
                 if (past + pending.Count >= _contextTokens) break; // context full and no context shift
-                Decode(pending, past);
+                Decode(CollectionsMarshal.AsSpan(pending), past);
                 past += pending.Count;
             }
             pending.Clear();
@@ -340,7 +416,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 while (consumed < prompt.Length)
                 {
                     pending.Add(prompt[consumed]); history.Add(prompt[consumed]); consumed++;
-                    if (pending.Count == request.Batch) break;
+                    // llama-completion cuts its prompt every -b tokens from the first one: a resumed prompt keeps those cuts.
+                    if (consumed % request.Batch == 0) break;
                 }
             if (consumed >= prompt.Length && stop is not null) reverse = Reverse(history, stop, stopToken);
             // As llama-completion, an end-of-generation token closes the output, even at the end of a prompt chunk.
@@ -361,16 +438,16 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return last.Count > 0 && stopToken >= 0 && history[^1] == stopToken;
     }
 
-    private void Decode(List<int> tokens, int start)
+    private void Decode(ReadOnlySpan<int> tokens, int start)
     {
         _clearBatch(_batch);
         var position = new int[4]; // GGML_MROPE_SECTIONS, only the first one used for text, as common_batch fills it
-        for (int i = 0; i < tokens.Count; i++)
+        for (int i = 0; i < tokens.Length; i++)
         {
             int index = _addToken(_batch, 0, tokens[i]);
             position[0] = start + i;
             // common_batch_get_one: logits for the last token of each batch only.
-            if (index != i || !_setPosition(_batch, index, position) || i == tokens.Count - 1 && !_setOutput(_batch, index, true))
+            if (index != i || !_setPosition(_batch, index, position) || i == tokens.Length - 1 && !_setOutput(_batch, index, true))
                 throw new InvalidOperationException("Le lot du moteur local a été refusé.");
         }
         int status = _process(_context, DecodeProcess, _batch);
@@ -415,8 +492,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return printed.ToArray();
     }
 
+    // Snapshots belong to one context and one model: they go with them.
     private void FreeContext()
     {
+        _snapshots.Clear();
         if (_batch != IntPtr.Zero) { _freeBatch(_batch); _batch = IntPtr.Zero; }
         if (_context != IntPtr.Zero) { _freeContext(_context); _context = IntPtr.Zero; }
     }
@@ -433,4 +512,47 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     }
 
     public void Dispose() => Unload();
+}
+
+/// <summary>Snapshots of declared constant heads for one context, found by their exact tokens. Beyond the bounds in count and in
+/// bytes, the least recently used goes first.</summary>
+internal sealed class RelaisHeadCache(int maxCount, long maxBytes)
+{
+    internal sealed class Snapshot(int[] tokens, byte[] state)
+    {
+        public readonly int[] Tokens = tokens;
+        public readonly byte[] State = state;
+        // For the checks: the same head gives the same state whatever the question that followed it.
+        public readonly long Hash = BitConverter.ToInt64(SHA256.HashData(state));
+        public long Used;
+    }
+    private readonly List<Snapshot> _kept = [];
+    private long _uses;
+    internal int Count => _kept.Count;
+    internal long Bytes => _kept.Sum(s => s.State.LongLength);
+
+    internal Snapshot? Find(ReadOnlySpan<int> tokens)
+    {
+        foreach (var snapshot in _kept)
+            if (snapshot.Tokens.AsSpan().SequenceEqual(tokens)) { snapshot.Used = ++_uses; return snapshot; }
+        return null;
+    }
+
+    /// <summary>Null for a state larger than the bound: it is not kept.</summary>
+    internal Snapshot? Add(int[] tokens, byte[] state)
+    {
+        if (state.LongLength > maxBytes) return null;
+        long bytes = Bytes + state.LongLength;
+        while (_kept.Count > 0 && (_kept.Count >= maxCount || bytes > maxBytes))
+        {
+            var oldest = _kept.MinBy(s => s.Used)!;
+            _kept.Remove(oldest);
+            bytes -= oldest.State.LongLength;
+        }
+        var added = new Snapshot(tokens, state) { Used = ++_uses };
+        _kept.Add(added);
+        return added;
+    }
+
+    internal void Clear() => _kept.Clear();
 }

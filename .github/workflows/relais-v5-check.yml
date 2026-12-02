@@ -41,6 +41,16 @@ jobs:
             if ($LASTEXITCODE) { throw "Échec de compilation de $project." }
           }
 
+      - name: Publier GLPI Pilot en fichier unique comme le pack
+        run: |
+          # build.ps1 publishes the same way and ships GLPI-Pilot.exe alone: the resident engine starts from that executable.
+          $publish = Join-Path $env:RUNNER_TEMP 'relais-v5-publish'
+          dotnet publish src/GlpiPilot/GlpiPilot.csproj -c Release -r win-x64 --self-contained true -p:NuGetAudit=false -p:PlaywrightPlatform=win -o "$publish"
+          if ($LASTEXITCODE) { throw 'Échec de publication de GLPI Pilot.' }
+          $app = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'relais-v5-app') -Force
+          Copy-Item -LiteralPath (Join-Path $publish 'GLPI-Pilot.exe') -Destination $app.FullName
+          "RELAIS_APP=$(Join-Path $app.FullName 'GLPI-Pilot.exe')" >> $env:GITHUB_ENV
+
       - name: Installer Chromium et vérifier le pack moteur de production
         run: |
           & ./tests/RelaisLiveChecks/bin/Release/net10.0/playwright.ps1 install chromium --no-shell
@@ -99,7 +109,7 @@ jobs:
       - name: Vérifier le pipe Windows et les citations avec le modèle réel
         id: inference
         run: |
-          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" qwen3.5-2b fast
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" qwen3.5-2b fast "$env:RELAIS_APP"
           if ($LASTEXITCODE) { throw 'Le moteur Windows doit rendre un plan JSON et une citation acceptés.' }
 
       - name: Piloter le portail synthétique avec Chromium et Qwen
@@ -120,7 +130,9 @@ jobs:
             (Join-Path $env:RELAIS_OUTPUT 'models/qwen3.5-2b-q4_k_m.gguf'),
             (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'),
             (Join-Path $env:RUNNER_TEMP 'relais-v5-browsers'),
-            (Join-Path $env:RUNNER_TEMP 'relais-v5-inputs')
+            (Join-Path $env:RUNNER_TEMP 'relais-v5-inputs'),
+            (Join-Path $env:RUNNER_TEMP 'relais-v5-publish'),
+            (Join-Path $env:RUNNER_TEMP 'relais-v5-app')
           )
           foreach ($path in $paths) {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }

@@ -71,9 +71,12 @@ internal static class RelaisActionChecks
             try { await f.Call("relais.agent.install", new { modelId = "hors-catalogue" }); throw new InvalidOperationException("A model outside the catalogue was accepted."); }
             catch (InvalidDataException) { }
             Require(Reports().Length == 0, "A refused model must not start a download.");
+            int unloads = RelaisLocalModel.Unloads;
             var started = await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.BalancedId });
             Require(started.GetProperty("started").GetBoolean() && started.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId, "The download must start and return at once.");
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // The resident engine stopped before the first byte and stays stopped while the weights arrive.
+            Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisLocalModel.PackWrites == 1, "A download must stop the resident engine of the local model first.");
             // The weights are still arriving and another operation is served.
             var install = (await f.Call("relais.agent.status")).GetProperty("install");
             Require(install.GetProperty("state").GetString() == "downloading" && install.GetProperty("modelId").GetString() == RelaisModelCatalog.BalancedId
@@ -83,6 +86,7 @@ internal static class RelaisActionChecks
             finish.SetResult();
             var installed = await Last("installed");
             Require(installed.GetProperty("received").GetInt64() == total && installed.GetProperty("message").GetString() == "", "The final report must carry the published size.");
+            Require(RelaisLocalModel.PackWrites == 0, "The resident engine must be free to start again once the weights are in place.");
 
             f.App.UseRelaisInstallerFixture((_, _, ct, _) => Task.Delay(Timeout.Infinite, ct));
             await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
@@ -94,6 +98,25 @@ internal static class RelaisActionChecks
             await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
             Require((await Last("failed")).GetProperty("message").GetString() == "Espace disque insuffisant pour les poids sélectionnés.", "A failed download must keep its cause.");
             Require((await f.Call("relais.agent.status")).GetProperty("install").GetProperty("state").GetString() == "failed", "The status must keep the last outcome.");
+        }),
+        ("Relais actions: the resident engine of the local model stops before an import into the pack, an update and the close of the application", async () =>
+        {
+            var f = new SessionFixture();
+            int unloads = RelaisLocalModel.Unloads;
+            try
+            {
+                f.Host.OpenPath = Path.Combine(f.Root, "pack-illisible.zip");
+                await File.WriteAllTextAsync(f.Host.OpenPath, "pas une archive");
+                try { await f.Call("relais.agent.import"); throw new InvalidOperationException("An unreadable pack was imported."); }
+                catch (InvalidDataException) { }
+                Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisLocalModel.PackWrites == 0, "An import must stop the resident engine first, then let it start again.");
+                var token = f.App.PreparedUpdateFixture("9.9.9");
+                try { await f.Call("update.install", new { confirmed = true, token, version = "9.9.9" }); throw new InvalidOperationException("An absent transaction was installed."); }
+                catch (Exception error) when (error is PlatformNotSupportedException or IOException or InvalidDataException) { }
+                Require(RelaisLocalModel.Unloads == unloads + 2, "An update must stop the resident engine before its updater starts.");
+            }
+            finally { await f.DisposeAsync(); }
+            Require(RelaisLocalModel.Unloads == unloads + 3, "The close of the application must stop the resident engine.");
         }),
         ("Relais actions: the test bench replays read-only questions, judges them locally and keeps GLPI texts out of the report to hand over", async () =>
         {

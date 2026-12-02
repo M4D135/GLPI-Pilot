@@ -39,8 +39,9 @@ internal static class RelaisEngineMeasureChecks
         var real = await RelaisLocalModel.MeasureAsync(new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes(windows))));
         Require(real.LoadMs == 409.78 && real.PromptTokens == 23 && real.PromptMs == 409.23 && real.GeneratedTokens == 6 && real.GenerationMs == 277.18,
             "Les lignes de mesure préfixées du moteur Windows ne sont pas lues.");
-        // Only numbers can come out of stderr: the measure type has no text field.
-        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int)), "A measure must carry numbers only.");
+        // Only numbers and flags can come out of stderr: the measure type has no text field.
+        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(bool)),
+            "A measure must carry numbers and flags only.");
         var measure = await Measure(Sample);
         Require(measure == new RelaisGenerationMeasure(1532.1, 171, 845.2, 41, 1203.55, 0, 0), "Measure lines misread: " + measure);
         // The other layout of the same lines (llama_perf_context_print), Linux line ends, and the NaN of an empty prompt on Windows and elsewhere.
@@ -85,8 +86,9 @@ internal static class RelaisEngineMeasureChecks
         string observed;
         using (RelaisLocalModel.Observe(runs.Add)) observed = await local.GenerateAsync("{}", default);
         Require(plain == observed && plain == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}", "Observing must not change the answer of the engine.");
-        Require(runs.Count == 1 && runs[0] with { FirstOutputMs = 0, TotalMs = 0 } == measure && runs[0].FirstOutputMs >= 150 && runs[0].TotalMs >= runs[0].FirstOutputMs,
-            "One engine process gives one measure with its first output and total durations: " + string.Join(", ", runs));
+        // The short process loads the model for each generation: its measure says so, and that no resident engine answered.
+        Require(runs.Count == 1 && runs[0] with { FirstOutputMs = 0, TotalMs = 0, Loaded = false } == measure && runs[0].FirstOutputMs >= 150 && runs[0].TotalMs >= runs[0].FirstOutputMs
+            && runs[0].Loaded && !runs[0].Resident, "One engine process gives one measure with its first output and total durations: " + string.Join(", ", runs));
     }
 
     // The trial setting of the bench: strict bounds, today's command line without it, and a scope limited to the observed question.

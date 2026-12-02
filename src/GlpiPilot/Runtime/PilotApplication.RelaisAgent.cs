@@ -134,6 +134,7 @@ public sealed partial class PilotApplication
             RequireRelaisPreferences();
             var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
             if (path is null) return new { cancelled = true, modelId = "" };
+            using var writing = await RelaisLocalModel.WritingPackAsync(ct);
             var modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
             RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
             return new { cancelled = false, modelId };
@@ -228,9 +229,10 @@ public sealed partial class PilotApplication
             if (hint.Intent.Length > 0) Trace("decision", "Orientation de la demande · " + hint.Backend);
             RelaisWorkspace? workspace = null; string? answer = null;
             var modelReady = RelaisTestModel is not null || model.Installed;
-            Task<string> Generate(bool plan,string input,CancellationToken token) => RelaisTestModel is { } scripted ? scripted(plan ? "plan" : "answer",input,token)
-                : plan ? model.GeneratePlanAsync(input,RelaisAgentProtocol.PlanSchema,token,reasoning,AudiencePrompt(audience))
-                : model.GenerateSynthesisAsync(input,RelaisAgentProtocol.AnswerSchema,token,reasoning,AudiencePrompt(audience));
+            // Each request opens with its instructions, an application constant: that head is declared stable, never what follows it.
+            Task<string> Generate(bool plan,string input,string instructions,CancellationToken token) => RelaisTestModel is { } scripted ? scripted(plan ? "plan" : "answer",input,token)
+                : plan ? model.GeneratePlanAsync(input,RelaisAgentProtocol.PlanSchema,token,reasoning,AudiencePrompt(audience),RelaisLocalModel.StableHead(instructions))
+                : model.GenerateSynthesisAsync(input,RelaisAgentProtocol.AnswerSchema,token,reasoning,AudiencePrompt(audience),RelaisLocalModel.StableHead(instructions));
             async Task<RelaisAgentDecision> PlanAsync(RelaisPlanContext context,CancellationToken token)
             {
                 RelaisAgentMove plan; var origin = "modele";
@@ -247,7 +249,7 @@ public sealed partial class PilotApplication
                         steps = steps.Where(s => s.Tool != "plan").TakeLast(8),
                         observations = context.Observations.TakeLast(6).Select(o => o.Prompt()), toolsLeft = context.ToolsLeft }, RelaisJson)!.AsObject();
                     if (context.Rejection.Length > 0) input["rejected"] = context.Rejection;
-                    try { plan = RelaisAgentProtocol.ParseMove(await Generate(true,input.ToJsonString(RelaisJson),token)); }
+                    try { plan = RelaisAgentProtocol.ParseMove(await Generate(true,input.ToJsonString(RelaisJson),RelaisAgentProtocol.Tools,token)); }
                     catch (JsonException e) { throw new RelaisPlanRejection("La décision n’est pas un objet JSON conforme au schéma : champ inconnu ou valeur mal typée.",true,e); }
                     catch (InvalidDataException e) { throw new RelaisPlanRejection(e.Message,true,e); }
                     catch (RelaisMalformedOutputException e) { throw new RelaisPlanRejection(e.Message,true,e); }
@@ -287,11 +289,12 @@ public sealed partial class PilotApplication
             RelaisAgentCitation[] evidence = [];
             async Task<RelaisAnswerAttempt> SynthesizeAsync(string reminder,CancellationToken token)
             {
-                var input = JsonSerializer.Serialize(new { instructions = (RelaisAgentProtocol.SynthesisRules + " " + reminder).Trim(),question,
+                var instructions = (RelaisAgentProtocol.SynthesisRules + " " + reminder).Trim();
+                var input = JsonSerializer.Serialize(new { instructions,question,
                     sources = evidence.Select(s => new { source = s.Key, label = s.Label, text = ClipRelais(s.Text,600) }) }, RelaisJson);
                 try
                 {
-                    var verified = RelaisAgentProtocol.VerifiedAnswer(await Generate(false,input,token),evidence);
+                    var verified = RelaisAgentProtocol.VerifiedAnswer(await Generate(false,input,instructions,token),evidence);
                     return new(verified,verified is null);
                 }
                 catch (Exception e) when (e is JsonException or InvalidDataException or RelaisMalformedOutputException) { return new(null,true); }
@@ -438,6 +441,7 @@ public sealed partial class PilotApplication
         try
         {
             Tell();
+            using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
             await _relaisInstaller(root, job.ModelId, job.Cancellation.Token,
                 new RelaisInstallProgress(received => { Interlocked.Exchange(ref job.Received, received); Tell(); })).ConfigureAwait(false);
         }

@@ -8,19 +8,23 @@ using System.Text.Json;
 namespace GlpiPilot.Core;
 
 /// <summary>What llama-completion reads from its command line and prompt file for one generation of <see cref="RelaisLocalModel"/>.
-/// A null suffix formats the prompt with the template of the weights, as without --jinja.</summary>
+/// A null suffix formats the prompt with the template of the weights, as without --jinja. Stable is the head of Prompt that the
+/// application declares constant: the only text whose engine state may outlive the request.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
-    int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch);
+    int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null);
 
 /// <summary>"ok" with the bytes llama-completion would print, "declined" for a request the short process must answer, or
-/// "unsupported" for weights it must always answer. Besides the output, numbers only.</summary>
+/// "unsupported" for weights it must always answer. Besides the output, numbers only: ReusedTokens came from a snapshot of the
+/// constant head, SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working
+/// sequence when the request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
-    double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0);
+    double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
+    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0);
 
 internal interface IRelaisLlamaEngine
 {
     RelaisLlamaReply Generate(RelaisLlamaRequest request);
-    /// <summary>Forgets the last request, answered or failed, before the next one.</summary>
+    /// <summary>Forgets the last request, answered or failed, before the next one. Snapshots of constant heads stay.</summary>
     void Clear();
 }
 
@@ -28,7 +32,7 @@ internal interface IRelaisLlamaEngine
 /// cross its inherited anonymous pipes only; it ends with the application.</summary>
 internal sealed class RelaisLlamaWorker : IDisposable
 {
-    private const string Switch = "--relais-llama-worker";
+    internal const string Switch = "--relais-llama-worker";
     private const string ParentLifetime = "GLPIPILOT_LLAMA_OWNER";
     internal const int MaximumFrame = 4 * 1024 * 1024;
     private static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
@@ -53,19 +57,20 @@ internal sealed class RelaisLlamaWorker : IDisposable
     /// <summary>Null when this host or this pack cannot run the resident engine: the short process answers.</summary>
     internal static Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, CancellationToken ct) => ForPackAsync(packRoot, Stream.Null, ct);
 
-    /// <summary>The checks pass their error stream, for synthetic requests only, to show why an engine stopped.</summary>
-    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct)
+    /// <summary>The checks pass their error stream, for synthetic requests only, to show why an engine stopped, and may name another
+    /// host executable: the application as the pack publishes it.</summary>
+    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null)
     {
         string bin = Path.GetFullPath(Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(packRoot))!);
-        if (!hostReady || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
+        if (!(hostReady || host is not null) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || !File.Exists(Path.Combine(bin, "llama.dll")) || !File.Exists(Path.Combine(bin, "ggml.dll"))) return null;
-        return await StartAsync([Switch, bin], bin, ct, diagnostics).ConfigureAwait(false);
+        return await StartAsync([Switch, bin], bin, ct, diagnostics, host).ConfigureAwait(false);
     }
 
-    internal static async Task<RelaisLlamaWorker> StartAsync(string[] arguments, string workingDirectory, CancellationToken ct, Stream? diagnostics = null)
+    internal static async Task<RelaisLlamaWorker> StartAsync(string[] arguments, string workingDirectory, CancellationToken ct, Stream? diagnostics = null, string? host = null)
     {
         ct.ThrowIfCancellationRequested();
-        var exe = Environment.ProcessPath ?? throw new IOException("Exécutable du moteur résident introuvable.");
+        var exe = host ?? Environment.ProcessPath ?? throw new IOException("Exécutable du moteur résident introuvable.");
         var start = new ProcessStartInfo(exe)
         {
             WorkingDirectory = workingDirectory, UseShellExecute = false, CreateNoWindow = true,

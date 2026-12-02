@@ -26,9 +26,10 @@ try
         Console.WriteLine("Téléchargement vérifié " + RelaisModelCatalog.Get(installId).Name);
         return;
     }
-    if (args is ["--relais-model-agent", var agentPack, var agentId, var reasoning])
+    // An optional last argument names the application published as the pack publishes it, to host the resident engine.
+    if (args is ["--relais-model-agent", var agentPack, var agentId, var reasoning, .. var published] && published.Length <= 1)
     {
-        await RelaisModelChecks.RealAsync(agentPack, agentId, reasoning);
+        await RelaisModelChecks.RealAsync(agentPack, agentId, reasoning, published.FirstOrDefault());
         return;
     }
     if (args is ["--relais-model", var pack])

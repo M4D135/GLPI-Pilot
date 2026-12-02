@@ -35,6 +35,8 @@ internal static class AgentHarnessJourney
         app.ScriptRelaisModelFixture((kind,input,_) =>
         {
             var prompt = JsonNode.Parse(input)!.AsObject(); prompts.Add((kind,prompt));
+            // The agent declares its instructions as the constant head of each request: only then may the engine keep that head.
+            Ensure(input.StartsWith(RelaisLocalModel.StableHead(prompt["instructions"]!.GetValue<string>()),StringComparison.Ordinal),"A request of the agent must start with its declared head: " + kind);
             if (kind == "plan")
             {
                 var seen = prompt["observations"]!.AsArray().Select(o => o!["tool"]!.GetValue<string>()).ToArray();
