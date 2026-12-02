@@ -235,13 +235,14 @@ internal static partial class Program
         await Button("Collecter depuis GLPI").ClickAsync(); await WaitForNavigationTargetAsync(page, "data");
         await page.Locator(".data-workspace[data-ready=true]").WaitForAsync();
         Require(await page.Locator(".workspace-live-source").GetByRole(AriaRole.Heading, new() { Name = "GLPI en direct", Exact = true }).IsVisibleAsync()
-            && await Button("Exporter la recherche affichée").EvaluateAsync<bool>("node=>node.classList.contains('primary')&&node.getBoundingClientRect().bottom<innerHeight-35")
+            && await Button("Actualiser tout l’historique").EvaluateAsync<bool>("node=>node.classList.contains('primary')&&node.getBoundingClientRect().bottom<innerHeight-35")
+            && await Button("Exporter la recherche affichée").EvaluateAsync<bool>("node=>!node.classList.contains('primary')")
             && await Button("Importer CSV / Excel").EvaluateAsync<bool>("node=>!node.classList.contains('primary')")
             && await Button("Se connecter").CountAsync() == 0
             && await page.GetByLabel("Colonnes avant la collecte", new() { Exact = true }).InputValueAsync() == "supervision"
             && await page.Locator("select[name=columnPreparationMode] option:checked").InnerTextAsync() == "Colonnes utiles à ma configuration"
             && await page.Locator(".workspace-live-source").EvaluateAsync<bool>("node=>!!(node.compareDocumentPosition(document.querySelector('[data-source-method=file]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&node.getBoundingClientRect().top<document.querySelector('.workspace-data-metrics').getBoundingClientRect().top"),
-            "GLPI is the first data workflow with useful configuration columns selected by default and a visible primary collection action; file import remains available as a secondary action.");
+            "Full GLPI history is the visible primary action with useful columns selected. Filtered export and file import remain available.");
         await Button("Préparer la collecte pour Relais").ClickAsync();
         var historyDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Collecte des tickets", Exact = true });
         var historyChoice = historyDialog.GetByLabel("Source des tickets", new() { Exact = true });
