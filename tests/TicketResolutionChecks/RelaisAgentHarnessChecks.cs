@@ -81,6 +81,19 @@ internal static class RelaisAgentHarnessChecks
         Same(Prompt(journey.Contexts[2]), """[{"tool":"search","results":25,"total":180000},{"tool":"read","results":1,"total":1,"tickets":"7","sections":4}]""", "observation after read");
         Require(journey.Contexts.Select(c => c.ToolsLeft).SequenceEqual([3, 2, 1]), "The planner was not told the remaining tools.");
 
+        // Once the time is spent, a rejected plan is not asked again: its move could not run anyway.
+        var spent = new Script(M("search", "Imprimante"), Invalid(), M("finish")) { PlanSeconds = 100 };
+        harness = spent.Harness("balanced");
+        Same(await harness.RunAsync(default), RelaisStop.Time, "spent stop");
+        Calls(spent, "plan", "exec search:Imprimante ~", "plan");
+        Require(harness.PlanRetries == 0 && spent.Plans.Count == 1 && harness.Observed, "A plan was asked again after the time budget.");
+        // A planner that returns nothing ends the turn at once instead of being asked forever.
+        var mute = new Script(new object[] { null! });
+        harness = mute.Harness("deep");
+        Same(await harness.RunAsync(default), RelaisStop.InvalidPlan, "mute stop");
+        Calls(mute, "plan");
+        Require(harness.PlanRetries == 0 && harness.PlanError is RelaisPlanRejection { Retry: false }, "An empty decision was retried.");
+
         // Zero results come back as an observation and the planner rephrases.
         var zero = new Script(M("search", "Imprimantte"), M("search", "Imprimante"), M("finish"))
         { Run = (move, _) => move.Text == "Imprimantte" ? new("search", 0, 0) : new("search", 3, 3) };

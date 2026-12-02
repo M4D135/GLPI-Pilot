@@ -11,7 +11,7 @@ public sealed partial class PilotApplication
     private static void BindRelaisScope(RelaisConversation chat,string scope)
     {
         if (scope.Length == 0 || chat.Scope.Length > 0 && scope != chat.Scope)
-            throw new InvalidOperationException("Les droits ou les entités de la session GLPI ont changé. Recommencez la conversation.");
+            throw new RelaisScopeChangedException("Les droits ou les entités de la session GLPI ont changé. Recommencez la conversation.");
         chat.Scope = scope;
     }
 
@@ -161,7 +161,7 @@ public sealed partial class PilotApplication
         trace("objects","Lecture du module GLPI · " + module);
         var page = await Browser.ReadRelaisObjectsAsync(Settings.Copy(),module,start,ct);
         if (next && (page.Total != chat.ObjectTotal || page.Scope != chat.ObjectScope))
-            throw new InvalidOperationException("Le module ou son périmètre a changé. Relancez la recherche.");
+            throw new RelaisScopeChangedException("Le module ou son périmètre a changé. Relancez la recherche.");
         chat.Module = module; chat.ObjectFilter = filter; chat.ObjectScope = page.Scope; chat.ObjectTotal = page.Total;
         chat.ObjectNext = page.Start + page.Rows.Length < page.Total ? page.Start + page.Rows.Length : -1;
         chat.Page = null; chat.Query = null; chat.SelectedTicket = "";

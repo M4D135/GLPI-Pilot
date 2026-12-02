@@ -37,6 +37,9 @@ internal sealed record RelaisEngineTuning(int Threads, int BatchThreads, int Bat
     public override string ToString() => FormattableString.Invariant($"-t {Threads} -tb {BatchThreads} -b {Batch} -ub {MicroBatch}");
 }
 
+/// <summary>The engine answered, but not with one complete JSON object: asking once more can help, unlike an engine failure.</summary>
+internal sealed class RelaisMalformedOutputException(string message) : IOException(message);
+
 /// <summary>Serialized, short-lived offline inference. Ticket contents travel through a private pipe.</summary>
 internal sealed class RelaisLocalModel
 {
@@ -336,13 +339,13 @@ internal sealed class RelaisLocalModel
         // or truncated output, including a second proposal following the first object.
         int opening = raw.IndexOf("<think>", StringComparison.OrdinalIgnoreCase);
         int closing = raw.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-        if (opening >= 0 && closing < opening) throw new IOException("Le modèle n’a pas terminé sa réflexion.");
+        if (opening >= 0 && closing < opening) throw new RelaisMalformedOutputException("Le modèle n’a pas terminé sa réflexion.");
         if (closing >= 0) raw = raw[(closing + "</think>".Length)..];
         int first = raw.IndexOf('{'), last = raw.LastIndexOf('}');
-        if (first < 0 || last < first || last - first > 30000) throw new IOException("La réponse locale ne contient pas d’objet JSON complet.");
+        if (first < 0 || last < first || last - first > 30000) throw new RelaisMalformedOutputException("La réponse locale ne contient pas d’objet JSON complet.");
         string json = raw[first..(last + 1)];
         try { using var valid = JsonDocument.Parse(json, new() { MaxDepth = 24 }); }
-        catch (JsonException) { throw new IOException("Le modèle a renvoyé un objet JSON invalide ou ambigu."); }
+        catch (JsonException) { throw new RelaisMalformedOutputException("Le modèle a renvoyé un objet JSON invalide ou ambigu."); }
         return json;
     }
 

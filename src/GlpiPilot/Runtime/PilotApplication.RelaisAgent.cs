@@ -250,6 +250,7 @@ public sealed partial class PilotApplication
                     try { plan = RelaisAgentProtocol.ParseMove(await Generate(true,input.ToJsonString(RelaisJson),token)); }
                     catch (JsonException e) { throw new RelaisPlanRejection("La décision n’est pas un objet JSON conforme au schéma : champ inconnu ou valeur mal typée.",true,e); }
                     catch (InvalidDataException e) { throw new RelaisPlanRejection(e.Message,true,e); }
+                    catch (RelaisMalformedOutputException e) { throw new RelaisPlanRejection(e.Message,true,e); }
                     catch (Exception e) when (e is IOException or TimeoutException) { throw new RelaisPlanRejection(e.Message,false,e); }
                     // An unknown view is a filter the planner can correct, like an unknown tool.
                     if (plan.Tool == "workspace")
@@ -262,21 +263,24 @@ public sealed partial class PilotApplication
                     plan = RelaisAgentProtocol.RespectExplicitCriteria(plan,question);
                     if (_relaisProbe is { Plans.Count: > 0 } decided) decided.Plans[^1] = new(origin,plan);
                 }
-                // Shortcuts that complete the request stay single moves; the planner continues only its own searches.
-                return new(plan,origin,!modelReady || plan.Tool == "solutions" || origin != "modele" && plan.Tool is "read" or "next");
+                // A shortcut is matched on the whole request and completes it: only the planner continues its own moves.
+                return new(plan,origin,!modelReady || plan.Tool == "solutions" || origin != "modele");
             }
             async Task<RelaisAgentObservation> ExecuteAsync(RelaisAgentMove plan,bool recoverable,CancellationToken token)
             {
+                var cited = chat.Citations.Count;
                 try { return await ExecuteRelaisMoveAsync(chat,plan,question,Trace,token); }
                 catch (Exception e) when (plan.Tool == "solutions" && e is InvalidOperationException or TimeoutException && chat.Scope.Length == 0)
                 {
                     answer = "GLPI n’a pas permis de vérifier une solution avec cette session. Vous pouvez transmettre le problème au service informatique.";
                     return new("solutions",Error:"Vérification impossible avec cette session GLPI.");
                 }
-                catch (Exception e) when (recoverable && e is InvalidOperationException or InvalidDataException or TimeoutException)
+                catch (Exception e) when (recoverable && e is not RelaisScopeChangedException && e is InvalidOperationException or InvalidDataException or TimeoutException)
                 {
                     // A refusal is observed only while the session and the scope provably hold; a change still ends the turn.
                     if (!await RelaisTurnHoldsAsync(chat,token)) throw;
+                    // The search itself succeeded before a secondary read failed: its evidence stays usable.
+                    if (chat.Citations.Count > cited) return new(plan.Tool,Results:chat.Citations.Count - cited);
                     return new(plan.Tool,Error:ClipRelais(e.Message,200)) { Failure = e };
                 }
             }
@@ -290,7 +294,7 @@ public sealed partial class PilotApplication
                     var verified = RelaisAgentProtocol.VerifiedAnswer(await Generate(false,input,token),evidence);
                     return new(verified,verified is null);
                 }
-                catch (Exception e) when (e is JsonException or InvalidDataException) { return new(null,true); }
+                catch (Exception e) when (e is JsonException or InvalidDataException or RelaisMalformedOutputException) { return new(null,true); }
                 catch (Exception e) when (e is IOException or TimeoutException) { return new(null,false); }
             }
             var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync,
@@ -319,7 +323,7 @@ public sealed partial class PilotApplication
             else if (searchedSolutions && verified.Count > 0) sources = verified.Concat(sources.Except(verified)).ToList();
             if (answer is null && chat.Page is { } counted && sources.Count > 0 && DashboardService.Normalize(question).StartsWith("combien de tickets",StringComparison.Ordinal)
                 && steps.Any(s => s.Tool == "search") && !steps.Any(s => s.Tool is "read" or "solutions"))
-                answer = $"{counted.Total:N0} tickets correspondent à la recherche GLPI « {DescribeRelaisQuery(chat.Query!)} » [{sources[0].Key}].";
+                answer = $"{counted.Total:N0} tickets correspondent à la recherche GLPI « {DescribeRelaisQuery(chat.Query!)} » [{(sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) ?? sources[0]).Key}].";
             if (answer is null && sources.Count > 0 && !searchedSolutions && reasoning == "fast" && steps.All(s => s.Tool != "plan")
                 && steps.Any(s => s.Tool is "read" or "search" or "objects" or "modules"))
                 answer = string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180) + " [" + s.Key + "]"));
@@ -371,8 +375,9 @@ public sealed partial class PilotApplication
     {
         try
         {
-            if (FindRelaisConversation(chat.Id) is null) return false;
-            if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
+            // Before any successful read there is no scope to verify, and a lost session looks like any refusal: fail closed.
+            if (FindRelaisConversation(chat.Id) is null || chat.Scope.Length == 0) return false;
+            await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             return FindRelaisConversation(chat.Id) is not null;
         }
         catch (Exception error) when (error is not OperationCanceledException) { return false; }

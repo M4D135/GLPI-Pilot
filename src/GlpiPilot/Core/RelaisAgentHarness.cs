@@ -28,6 +28,9 @@ internal sealed class RelaisPlanRejection(string message, bool retry, Exception?
     public bool Retry { get; } = retry;
 }
 
+// The GLPI scope or module of the conversation is no longer the one observed: never a recoverable refusal.
+internal sealed class RelaisScopeChangedException(string message) : InvalidOperationException(message);
+
 internal static class RelaisStop
 {
     internal const string Finish = "finish", Clarify = "clarify", Workspace = "workspace", Done = "done",
@@ -82,10 +85,13 @@ internal sealed class RelaisAgentHarness
             RelaisAgentDecision? decision = null; var rejection = "";
             for (var attempt = 0; decision is null; attempt++)
             {
-                try { decision = await Plan(new(turn, Observations.ToArray(), MaxTools - Observations.Count, rejection), ct); }
+                // A planner that returns nothing would otherwise be asked forever: it counts as a plan that cannot be retried.
+                try { decision = await Plan(new(turn, Observations.ToArray(), MaxTools - Observations.Count, rejection), ct) ?? throw new RelaisPlanRejection("Décision vide.", retry: false); }
                 catch (RelaisPlanRejection error)
                 {
                     if (!error.Retry || attempt > 0) { PlanError = error; return RelaisStop.InvalidPlan; }
+                    // The time is spent: asking again would start a generation whose move could not run.
+                    if (Observations.Count > 0 && TimeUp) return RelaisStop.Time;
                     PlanRetries++; rejection = error.Message;
                 }
             }
@@ -113,6 +119,7 @@ internal sealed class RelaisAgentHarness
         var attempt = await synthesize("", ct);
         if (attempt.Answer is null && attempt.Rejected && Reasoning != "fast" && !TimeUp)
         {
+            ct.ThrowIfCancellationRequested();
             AnswerRetries++;
             attempt = await synthesize(AnswerReminder, ct);
         }
