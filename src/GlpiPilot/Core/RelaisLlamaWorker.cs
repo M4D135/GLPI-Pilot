@@ -166,7 +166,8 @@ internal sealed class RelaisLlamaWorker : IDisposable
             // A reply that crossed the cancellation leaves a healthy engine too.
             if (reply?.Status is "cancelled" or "ok" or "declined" or "unsupported") { Stopped = reply.Status; return; }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or JsonException or OperationCanceledException or InvalidDataException) { }
+        // Anything but a valid reply in time: a live engine could still answer the cancelled request to the next one.
+        catch (Exception) { }
         Stopped = "killed";
         Kill();
         // Both fail once the pipes close; nothing waits for them any more.

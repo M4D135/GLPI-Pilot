@@ -96,7 +96,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_model_meta_val_str", "llama_model_chat_template", "llama_chat_apply_template", "llama_tokenize", "llama_token_to_piece", "llama_vocab_is_eog",
         "llama_vocab_n_tokens", "llama_vocab_get_suppress_tokens", "llama_memory_clear", "llama_batch_ext_init", "llama_batch_ext_free", "llama_batch_ext_clear",
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
-        "llama_perf_context", "llama_perf_context_reset", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
+        "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
         "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
         "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
@@ -113,7 +113,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly IntPtr _llama;
     private readonly ModelDefaults _modelDefaults; private readonly ContextDefaults _contextDefaults;
     private readonly LoadModelFn _loadModel; private readonly InitContext _initContext;
-    private readonly Release _freeModel, _freeContext, _freeBatch, _clearBatch, _freeSampler, _resetPerf;
+    private readonly Release _freeModel, _freeContext, _freeBatch, _clearBatch, _freeSampler, _resetPerf, _synchronize;
     private readonly Handle _vocabOf, _memoryOf, _batchInit; private readonly Make _greedy;
     private readonly ContextSize _contextSize; private readonly MetaValue _meta; private readonly Template _template; private readonly ApplyTemplate _applyTemplate;
     private readonly Tokenize _tokenize; private readonly Piece _piece; private readonly TokenTest _isEog; private readonly Count _vocabSize; private readonly Suppressed _suppressed;
@@ -152,6 +152,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _loadModel = Function<LoadModelFn>("llama_model_load_from_file"); _initContext = Function<InitContext>("llama_init_from_model");
         _freeModel = Function<Release>("llama_model_free"); _freeContext = Function<Release>("llama_free"); _freeBatch = Function<Release>("llama_batch_ext_free");
         _clearBatch = Function<Release>("llama_batch_ext_clear"); _freeSampler = Function<Release>("llama_sampler_free"); _resetPerf = Function<Release>("llama_perf_context_reset");
+        _synchronize = Function<Release>("llama_synchronize");
         _vocabOf = Function<Handle>("llama_model_get_vocab"); _memoryOf = Function<Handle>("llama_get_memory"); _batchInit = Function<Handle>("llama_batch_ext_init");
         _contextSize = Function<ContextSize>("llama_n_ctx"); _meta = Function<MetaValue>("llama_model_meta_val_str");
         _template = Function<Template>("llama_model_chat_template"); _applyTemplate = Function<ApplyTemplate>("llama_chat_apply_template");
@@ -226,12 +227,18 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             Math.Round(perf.EvalMs, 2), Math.Round(first, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1));
     }
 
-    /// <summary>Forgets the request: working sequence, grammar state, batch and the logits of its last token. Snapshots of constant
-    /// heads stay.</summary>
+    /// <summary>Forgets the request: working sequence, grammar state, batch, the logits of its last token and its pending counters.
+    /// Snapshots of constant heads stay.</summary>
     public void Clear()
     {
         FreeGrammar();
-        if (_context != IntPtr.Zero) _clearMemory(_memoryOf(_context), true);
+        if (_context != IntPtr.Zero)
+        {
+            // An aborted decode leaves its tokens queued in the counters of llama.cpp, which llama_perf_context_reset keeps: the
+            // next request would count them, with the time since, as prompt read. Synchronizing settles them now.
+            _synchronize(_context);
+            _clearMemory(_memoryOf(_context), true);
+        }
         if (_batch != IntPtr.Zero) _clearBatch(_batch);
         Array.Clear(_logits); Array.Clear(_candidates);
     }
