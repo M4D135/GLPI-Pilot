@@ -156,7 +156,8 @@ internal sealed class RelaisLocalModel
             await Task.WhenAll(output, errors).ConfigureAwait(false);
             limit.Token.ThrowIfCancellationRequested();
             if (process.ExitCode != 0) throw new IOException($"Le moteur a signalé un échec (code 0x{unchecked((uint)process.ExitCode):X8}).");
-            var result = await output.ConfigureAwait(false);
+            var result = await output.ConfigureAwait(false)
+                ?? throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
             return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
         }
         catch (Exception) when (limit.IsCancellationRequested)
@@ -230,7 +231,8 @@ internal sealed class RelaisLocalModel
         return json;
     }
 
-    private static async Task<string> DrainAsync(StreamReader stream, int keep)
+    // Keeps reading past the limit so the engine never blocks on a full pipe, then returns null for an oversized output.
+    internal static async Task<string?> DrainAsync(StreamReader stream, int keep)
     {
         var buffer = new char[2048];
         var text = new StringBuilder(); var overflow = false;
@@ -241,6 +243,6 @@ internal sealed class RelaisLocalModel
             if (text.Length + read > keep) { overflow = true; text.Clear(); }
             else text.Append(buffer, 0, read);
         }
-        return text.ToString();
+        return overflow ? null : text.ToString();
     }
 }
