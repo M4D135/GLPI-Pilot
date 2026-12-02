@@ -88,12 +88,39 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Débit du moteur, génération : 24,0 → 40,0 tokens/s', text)
         self.assertIn('Temps du moteur : chargement 2,5 s → 0,6 s, lecture du prompt 4,0 s → 2,5 s, génération 5,0 s → 3,0 s', text)
 
+    def test_both_engines_compared_on_the_same_questions(self):
+        def run(engine, loaded, reused, read, load, prompt, generation=3000):
+            return dict(moteur=engine, chargementPaye=loaded, chargementMs=load, tokensRepris=reused, tokensPrompt=read, lecturePromptMs=prompt,
+                        tokensGeneres=40, generationMs=generation, premiereSortieMs=900, totalMs=load + prompt + generation)
+        short = report([
+            question('plan', 'reussie', 17.0, generations=[run('processus court', True, 0, 788, 1800, 12000)]),
+            question('suite', 'reussie', 16.5, generations=[run('processus court', True, 0, 790, 1700, 11800)])],
+            moteurDemande='processus court (réglage d’essai)')
+        resident = report([
+            question('plan', 'reussie', 16.1, generations=[run('résident', True, 0, 788, 1100, 12000)]),
+            question('suite', 'reussie', 5.3, generations=[run('résident', False, 640, 150, 0, 2300)])],
+            moteurDemande='résident, processus court en repli')
+        text = '\n'.join(bench.summary(resident))
+        self.assertIn('Moteur demandé : résident, processus court en repli', text)
+        self.assertIn('Moteurs : résident 2 · chargements payés 1 · tokens repris du cache 640 (41% du prompt)', text)
+        self.assertIn('Moteurs : processus court 2 · chargements payés 2 · tokens repris du cache 0 (0% du prompt)', '\n'.join(bench.summary(short)))
+        lines, regressions = bench.compare(short, resident)
+        text = '\n'.join(lines)
+        self.assertEqual(regressions, [])
+        self.assertIn('Avant : application 5.1.0 aaaaaaa · Modèle fictif · fast · processus court (réglage d’essai)', text)
+        self.assertIn('Moteurs : processus court 2 → résident 2 · chargements payés 2 → 1 · tokens repris du cache 0 → 640', text)
+        self.assertIn('Temps du moteur : chargement 3,5 s → 1,1 s, lecture du prompt 23,8 s → 14,3 s, génération 6,0 s → 6,0 s', text)
+        self.assertIn('DURÉE suite : 16,5 s → 5,3 s', text)
+
     def test_reports_without_measure_lines_still_read(self):
         silent = report([question('a', 'reussie', 1.0, generations=[dict(chargementMs=0, tokensPrompt=0, lecturePromptMs=0, tokensGeneres=0, generationMs=0,
                                                                          premiereSortieMs=900, totalMs=1000)])])
         text = '\n'.join(bench.summary(silent))
         self.assertIn('Débit : aucune ligne de mesure de llama.cpp dans ce rapport.', text)
         self.assertNotIn('Temps du moteur', text)
+        # Written before the resident engine: no engine per generation, nothing invented.
+        self.assertNotIn('Moteurs :', text)
+        self.assertNotIn('Moteurs :', '\n'.join(bench.compare(silent, silent)[0]))
         self.assertNotIn('Débit du moteur', '\n'.join(bench.compare(silent, silent)[0]))
         self.assertNotIn('Moteur', '\n'.join(bench.summary(self.before)))
 

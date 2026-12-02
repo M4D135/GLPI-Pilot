@@ -354,6 +354,8 @@ internal static class RelaisModelChecks
                 RelaisLocalModel.UseResident(null); // the checks below start their own engine: never two copies of the model
                 await RelaisLlamaChecks.SameBytesAsync(pack, id, diagnostics);
                 await CacheAsync(model, id, Resident, measures, Measured);
+                RelaisLocalModel.UseResident(null); // the cancellation check starts its own engine
+                await RelaisLlamaChecks.CancelAsync(pack, id, diagnostics);
                 if (publishedHost is not null)
                 {
                     // The application as the pack publishes it, a single-file executable, hosts the engine of one generation.

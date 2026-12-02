@@ -28,10 +28,14 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   const tuningFields = [['threads', 'Fils de calcul de la génération (-t)', 1, 64], ['batchThreads', 'Fils de calcul de la lecture du prompt (-tb)', 1, 64],
     ['batch', 'Lot logique (-b)', 32, 4096], ['microBatch', 'Lot physique (-ub)', 32, 4096]]
     .map(([key, label, min, max]) => ({ key, label, input: el('input', { type: 'number', min, max, step: 1, inputMode: 'numeric', placeholder: 'actuel' }) }));
+  // The same questions on the short process, to compare both engines.
+  const shortProcess = el('input', { type: 'checkbox' });
   const tuningBlock = el('details', { class: 'relais-bench-tuning' },
     el('summary', { text: 'Réglages du moteur pour ce passage' }),
     el('p', { class: 'help', text: 'Un champ vide garde le réglage actuel : -t selon le processeur du poste, -tb égal à -t, -b 256, -ub 128. Le réglage sert seulement à ce passage et figure dans l’en-tête du rapport.' }),
-    ...tuningFields.map(item => field(item.label, item.input)));
+    ...tuningFields.map(item => field(item.label, item.input)),
+    field('Répondre avec le processus court', shortProcess,
+      'llama-completion est lancé pour chaque génération, comme avant le moteur résident. Passer le même fichier de questions avec et sans cette case compare les deux moteurs ; chaque génération du rapport indique le moteur qui a répondu.'));
 
   function tuning() {
     const values = {}; let given = false;
@@ -56,7 +60,9 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const failed = (result.criteres || []).filter(item => !item.ok).map(item => item.nom + ' : attendu ' + item.attendu + ', obtenu ' + item.obtenu);
     const detail = result.ignoree || result.erreur?.message || failed.join(' · ');
     const engine = result.generations || [];
-    const generated = engine.length ? ' · ' + counted(engine.length, 'génération', 'générations') + ', ' + counted(engine.reduce((sum, g) => sum + (g.tokensGeneres || 0), 0), 'token généré', 'tokens générés') : '';
+    const reused = engine.reduce((sum, g) => sum + (g.tokensRepris || 0), 0);
+    const generated = engine.length ? ' · ' + counted(engine.length, 'génération', 'générations') + ', ' + counted(engine.reduce((sum, g) => sum + (g.tokensGeneres || 0), 0), 'token généré', 'tokens générés')
+      + (reused ? ', ' + counted(reused, 'token repris du cache', 'tokens repris du cache') : '') : '';
     return el('li', { class: 'relais-bench-row' },
       el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone), el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + generated })),
       detail ? el('p', { class: 'help', text: detail }) : null);
@@ -69,10 +75,11 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     let started = null;
     try {
       const trial = tuning();
-      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(trial ? { tuning: trial } : {}) });
+      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(trial ? { tuning: trial } : {}),
+        ...(shortProcess.checked ? { shortProcess: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
         state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model
-          + (started.tuning ? ' · réglage d’essai ' + started.tuning : '');
+          + (started.tuning ? ' · réglage d’essai ' + started.tuning : '') + (started.shortProcess ? ' · processus court' : '');
         const step = await call('relais.bench.next', { runId: started.runId }, controller.signal);
         if (step.row) rows.append(row(step.row));
         done = step.done;
@@ -126,6 +133,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       tuningBlock, toolbar(launch), problems, state, rows, outcome);
     texts.disabled = !!running;
     for (const item of tuningFields) item.input.disabled = !!running;
+    shortProcess.disabled = !!running;
   }
   draw();
   return panel;

@@ -268,13 +268,15 @@ const web = path.resolve(__dirname, '../../web');
     await history.getByText('Réglage du moteur : « Lot physique (-ub) » doit être un nombre entier.').waitFor();
     assert.equal(await page.evaluate(() => benchOps.some(o => o.op === 'relais.bench.start')), false);
     await history.getByLabel('Lot physique (-ub)').fill('64');
+    // The same questions on the short process, to compare both engines.
+    await history.getByLabel('Répondre avec le processus court').check();
     await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
     await history.getByText('Banc terminé · 1 réussie, 2 échouées, 0 erreur sur 3 · durée médiane 3 s · ticket attendu parmi les sources : 1 sur 3', { exact: true }).waitFor();
     await history.getByText('ticketsCites : attendu masqué, obtenu absent', { exact: true }).first().waitFor();
     await history.getByText('2 s · liste des sources · 2 générations, 101 tokens générés', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
     assert.deepEqual(await page.evaluate(() => benchOps.find(o => o.op === 'relais.bench.start').args),
-      { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 } });
+      { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 }, shortProcess: true });
     // The agent says when its search stopped on a budget or a repeated move; a search it finished shows no such line.
     await page.evaluate(async () => {
       window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();

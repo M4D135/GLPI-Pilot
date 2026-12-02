@@ -101,11 +101,14 @@ public sealed partial class PilotApplication
             }
             return new { available = RelaisOnline, session = SessionState() };
         });
-        Register("relais.agent.select", (a, _) =>
+        Register("relais.agent.select", async (a, ct) =>
         {
             RequireRelaisPreferences();
+            var previous = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
             RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory, Text(a,"modelId",80));
-            return Task.FromResult<object?>(new { selected = true });
+            // The resident engine still holds the previous model: its memory is released now, not at the next question.
+            if (RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory) != previous) await RelaisLocalModel.UnloadAsync(ct);
+            return new { selected = true };
         });
         Register("relais.agent.install", (a, _) =>
         {

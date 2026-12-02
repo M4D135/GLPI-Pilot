@@ -39,6 +39,11 @@ internal static class RelaisEngineMeasureChecks
         var real = await RelaisLocalModel.MeasureAsync(new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes(windows))));
         Require(real.LoadMs == 409.78 && real.PromptTokens == 23 && real.PromptMs == 409.23 && real.GeneratedTokens == 6 && real.GenerationMs == 277.18,
             "Les lignes de mesure préfixées du moteur Windows ne sont pas lues.");
+        // llama-completion restarts its clock once the model is loaded: its load time ends with the prompt read, 409.78 ms against
+        // 409.23 ms above. What a short process pays to load is the rest of its run, never negative, zero without measure lines.
+        Require(RelaisLocalModel.ShortProcessLoad(real, 2000) == 1313.6 && RelaisLocalModel.ShortProcessLoad(real, 600) == 0
+            && RelaisLocalModel.ShortProcessLoad(new(1532.1, 0, 0, 0, 0, 0, 0), 2000) == 0,
+            "The load of a short process must be its run besides the prompt read and the generation.");
         // Only numbers and flags can come out of stderr: the measure type has no text field.
         Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(bool)),
             "A measure must carry numbers and flags only.");
@@ -87,7 +92,8 @@ internal static class RelaisEngineMeasureChecks
         using (RelaisLocalModel.Observe(runs.Add)) observed = await local.GenerateAsync("{}", default);
         Require(plain == observed && plain == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}", "Observing must not change the answer of the engine.");
         // The short process loads the model for each generation: its measure says so, and that no resident engine answered.
-        Require(runs.Count == 1 && runs[0] with { FirstOutputMs = 0, TotalMs = 0, Loaded = false } == measure && runs[0].FirstOutputMs >= 150 && runs[0].TotalMs >= runs[0].FirstOutputMs
+        Require(runs.Count == 1 && runs[0] with { LoadMs = measure.LoadMs, FirstOutputMs = 0, TotalMs = 0, Loaded = false } == measure && runs[0].FirstOutputMs >= 150
+            && runs[0].TotalMs >= runs[0].FirstOutputMs && Math.Abs(runs[0].LoadMs - RelaisLocalModel.ShortProcessLoad(measure, runs[0].TotalMs)) <= 0.1
             && runs[0].Loaded && !runs[0].Resident, "One engine process gives one measure with its first output and total durations: " + string.Join(", ", runs));
     }
 

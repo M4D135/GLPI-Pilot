@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -13,17 +14,18 @@ namespace GlpiPilot.Core;
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
     int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null);
 
-/// <summary>"ok" with the bytes llama-completion would print, "declined" for a request the short process must answer, or
-/// "unsupported" for weights it must always answer. Besides the output, numbers only: ReusedTokens came from a snapshot of the
-/// constant head, SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working
-/// sequence when the request arrived.</summary>
+/// <summary>"ok" with the bytes llama-completion would print, "declined" for a request the short process must answer,
+/// "unsupported" for weights it must always answer, or "cancelled" when the parent asked the engine to stop. Besides the output,
+/// numbers only: ReusedTokens came from a snapshot of the constant head, SnapshotBytes and SnapshotHash describe that snapshot,
+/// and Leftover counts the tokens found in the working sequence when the request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
     long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0);
 
 internal interface IRelaisLlamaEngine
 {
-    RelaisLlamaReply Generate(RelaisLlamaRequest request);
+    /// <summary>The token is cancelled when the parent asks to stop: the engine then answers "cancelled" and keeps its model.</summary>
+    RelaisLlamaReply Generate(RelaisLlamaRequest request, CancellationToken cancel);
     /// <summary>Forgets the last request, answered or failed, before the next one. Snapshots of constant heads stay.</summary>
     void Clear();
 }
@@ -36,10 +38,21 @@ internal sealed class RelaisLlamaWorker : IDisposable
     private const string ParentLifetime = "GLPIPILOT_LLAMA_OWNER";
     internal const int MaximumFrame = 4 * 1024 * 1024;
     private static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
+    // Written by the parent while it waits for a reply. Never JSON, so never taken for a request.
+    private static readonly byte[] CancelFrame = "annuler"u8.ToArray();
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
+    /// <summary>How long a cancelled engine has to answer before it is killed.</summary>
+    internal static readonly TimeSpan CancelLimit = TimeSpan.FromMilliseconds(500);
     private static bool hostReady;
     private readonly Process process;
     private bool disposed;
+    private volatile bool killed;
+    /// <summary>Completes once a cancelled request has its reply or the engine was killed. The next request waits for it.</summary>
+    internal Task Settled { get; private set; } = Task.CompletedTask;
+    /// <summary>False once the engine was killed or stopped: it cannot serve another request.</summary>
+    internal bool Alive => !killed && !disposed && !process.HasExited;
+    /// <summary>For the checks: how the last cancelled request ended, the status the engine answered or "killed".</summary>
+    internal string? Stopped { get; private set; }
 
     private RelaisLlamaWorker(Process process) => this.process = process;
     // For the checks: the two pipes that carry requests and outputs, whose access lists the Windows CI reads.
@@ -107,28 +120,68 @@ internal sealed class RelaisLlamaWorker : IDisposable
         catch { worker.Dispose(); throw; }
     }
 
-    /// <summary>Cancellation kills the worker at once: a native generation is not interrupted otherwise yet.</summary>
+    /// <summary>Cancellation returns at once. The engine is asked to stop its generation and keeps its model if it answers within
+    /// <see cref="CancelLimit"/>; otherwise it is killed. <see cref="Settled"/> tells when either happened.</summary>
     internal async Task<RelaisLlamaReply> GenerateAsync(RelaisLlamaRequest request, CancellationToken ct)
     {
-        using var kill = ct.Register(Kill);
+        ct.ThrowIfCancellationRequested();
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(request);
+        Task<byte[]> answer;
         try
         {
-            var stream = process.StandardInput.BaseStream;
-            byte[] payload = JsonSerializer.SerializeToUtf8Bytes(request);
             if (payload.Length > MaximumFrame) throw new InvalidDataException("Demande trop longue pour le moteur résident.");
-            var length = new byte[4];
-            BinaryPrimitives.WriteInt32LittleEndian(length, payload.Length);
-            await stream.WriteAsync(length, ct).ConfigureAwait(false);
-            await stream.WriteAsync(payload, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
-            Array.Clear(payload);
-            var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await ReadAsync(ct).ConfigureAwait(false));
+            // Frames are written whole: a cancellation is a frame of its own, after the request.
+            await WriteAsync(payload).ConfigureAwait(false);
+            answer = ReadAsync(CancellationToken.None);
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { throw Failure(e); }
+        finally { Array.Clear(payload); }
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (ct.Register(() => cancelled.TrySetResult()))
+            if (await Task.WhenAny(answer, cancelled.Task).ConfigureAwait(false) != answer)
+            {
+                Settled = StopAsync(answer);
+                throw new OperationCanceledException(ct);
+            }
+        try
+        {
+            var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.ConfigureAwait(false));
             if (reply is null || reply.Status is not ("ok" or "declined" or "unsupported") || reply.Output is null)
                 throw new InvalidDataException("Réponse du moteur résident invalide.");
             return reply;
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or JsonException or InvalidDataException)
-        { ct.ThrowIfCancellationRequested(); throw Failure(e); }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { throw Failure(e); }
+    }
+
+    // The engine stops at its next step and answers; without that answer in time it is killed as before.
+    private async Task StopAsync(Task<byte[]> answer)
+    {
+        using var limit = new CancellationTokenSource(CancelLimit);
+        Task asked = Task.CompletedTask;
+        try
+        {
+            asked = WriteAsync(CancelFrame);
+            await asked.WaitAsync(limit.Token).ConfigureAwait(false);
+            var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.WaitAsync(limit.Token).ConfigureAwait(false));
+            // A reply that crossed the cancellation leaves a healthy engine too.
+            if (reply?.Status is "cancelled" or "ok" or "declined" or "unsupported") { Stopped = reply.Status; return; }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or JsonException or OperationCanceledException or InvalidDataException) { }
+        Stopped = "killed";
+        Kill();
+        // Both fail once the pipes close; nothing waits for them any more.
+        _ = asked.ContinueWith(write => write.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        _ = answer.ContinueWith(read => read.Exception, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private async Task WriteAsync(byte[] payload)
+    {
+        var stream = process.StandardInput.BaseStream;
+        var length = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(length, payload.Length);
+        await stream.WriteAsync(length).ConfigureAwait(false);
+        await stream.WriteAsync(payload).ConfigureAwait(false);
+        await stream.FlushAsync().ConfigureAwait(false);
     }
 
     private async Task<byte[]> ReadAsync(CancellationToken ct)
@@ -171,29 +224,29 @@ internal sealed class RelaisLlamaWorker : IDisposable
         }
     }
 
-    // The parent owns both anonymous pipes. Closing its input ends an idle worker even on an abrupt parent exit.
+    // The parent owns both anonymous pipes. Closing its input ends an idle worker even on an abrupt parent exit, and stops a
+    // generation in progress. A reader thread takes each frame as it arrives, so a cancellation reaches the engine mid-generation.
     internal static int Serve(IRelaisLlamaEngine engine)
     {
         using var input = Console.OpenStandardInput();
         using var output = Console.OpenStandardOutput();
+        // Not disposed: after a broken request the worker returns while its reader thread may still post the end of the pipe.
+        var requests = new BlockingCollection<(byte[]? Frame, CancellationToken Cancel, int End)>();
+        var reader = new Thread(() => Read(input, requests)) { IsBackground = true, Name = "Relais moteur résident" };
         Write(output, Ready);
-        var length = new byte[4];
+        reader.Start();
         while (true)
         {
-            int read = input.ReadAtLeast(length, length.Length, throwOnEndOfStream: false);
-            if (read == 0) return 0;
-            int bytes = read == length.Length ? BinaryPrimitives.ReadInt32LittleEndian(length) : -1;
-            if (bytes is < 2 or > MaximumFrame) return 65;
-            var frame = new byte[bytes];
+            var (frame, cancel, end) = requests.Take();
+            if (frame is null) return end;
             RelaisLlamaReply reply;
             try
             {
-                input.ReadExactly(frame);
                 var request = JsonSerializer.Deserialize<RelaisLlamaRequest>(frame);
                 if (request?.Weights is null || request.System is null || request.Prompt is null) return 65;
-                reply = engine.Generate(request);
+                reply = engine.Generate(request, cancel);
             }
-            catch (Exception e) when (e is JsonException or EndOfStreamException) { return 65; }
+            catch (JsonException) { return 65; }
             finally
             {
                 // Nothing of this request reaches the next one: engine state and the received bytes are wiped.
@@ -201,6 +254,37 @@ internal sealed class RelaisLlamaWorker : IDisposable
                 engine.Clear();
             }
             Write(output, JsonSerializer.SerializeToUtf8Bytes(reply));
+        }
+    }
+
+    // The parent writes a request, then at most one cancellation before the reply. Each request gets its own token, created here
+    // in the order of the pipe, so a late cancellation of a finished request never reaches the next one.
+    private static void Read(Stream input, BlockingCollection<(byte[]? Frame, CancellationToken Cancel, int End)> requests)
+    {
+        CancellationTokenSource? current = null;
+        var length = new byte[4];
+        int end = 65;
+        try
+        {
+            while (true)
+            {
+                int read = input.ReadAtLeast(length, length.Length, throwOnEndOfStream: false);
+                if (read == 0) { end = 0; return; }
+                int bytes = read == length.Length ? BinaryPrimitives.ReadInt32LittleEndian(length) : -1;
+                if (bytes is < 2 or > MaximumFrame) return;
+                var frame = new byte[bytes];
+                input.ReadExactly(frame);
+                if (frame.AsSpan().SequenceEqual(CancelFrame)) { current?.Cancel(); continue; }
+                current = new CancellationTokenSource();
+                requests.Add((frame, current.Token, 0));
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        finally
+        {
+            // The end of the parent, or a broken frame: the generation in progress stops and the worker exits.
+            current?.Cancel();
+            requests.Add((null, default, end));
         }
     }
 
@@ -226,6 +310,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
 
     private void Kill()
     {
+        killed = true;
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
     }

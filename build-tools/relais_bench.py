@@ -47,10 +47,14 @@ def decimal(value):
 
 
 def engine(questions):
-    """Sums of the engine measures of every generation: llama.cpp timings, token counts, first output delays."""
+    """Sums of the engine measures of every generation: llama.cpp timings, token counts, first output delays, the engines that
+    answered, the generations that paid for loading the model and the prompt tokens taken from the cache."""
     runs = [g for question in questions for g in question.get('generations', [])]
     total = dict(generations=len(runs), **{key: sum(g.get(key, 0) for g in runs) for key in
-                 ('chargementMs', 'lecturePromptMs', 'generationMs', 'tokensPrompt', 'tokensGeneres')})
+                 ('chargementMs', 'lecturePromptMs', 'generationMs', 'tokensPrompt', 'tokensGeneres', 'tokensRepris')})
+    # Reports written before the resident engine carry neither field.
+    total['moteurs'] = collections.Counter(g['moteur'] for g in runs if g.get('moteur'))
+    total['chargementsPayes'] = sum(1 for g in runs if g.get('chargementPaye'))
     first = sorted(g['premiereSortieMs'] for g in runs if g.get('premiereSortieMs', 0) > 0)
     total['premiereSortieMedianeMs'] = statistics.median(first) if first else 0
     total['lecture'] = total['tokensPrompt'] * 1000 / total['lecturePromptMs'] if total['lecturePromptMs'] else 0
@@ -64,6 +68,10 @@ def expected_tickets(questions):
     return (sum(1 for flag in flags if flag), len(flags)) if flags else None
 
 
+def engines(measured):
+    return ', '.join(f'{name} {count}' for name, count in sorted(measured['moteurs'].items())) or 'non renseigné'
+
+
 def engine_lines(questions):
     measured = engine(questions)
     if not measured['generations']:
@@ -71,6 +79,10 @@ def engine_lines(questions):
     parts = [('chargement', measured['chargementMs']), ('lecture du prompt', measured['lecturePromptMs']), ('génération', measured['generationMs'])]
     spent = sum(ms for _, ms in parts)
     lines = [f"Moteur : {measured['generations']} générations, {measured['tokensPrompt']} tokens lus, {measured['tokensGeneres']} tokens générés"]
+    if measured['moteurs']:
+        prompt = measured['tokensRepris'] + measured['tokensPrompt']
+        lines.append(f"Moteurs : {engines(measured)} · chargements payés {measured['chargementsPayes']} · tokens repris du cache {measured['tokensRepris']}"
+                     + (f" ({measured['tokensRepris'] / prompt:.0%} du prompt)" if prompt else ''))
     if spent:
         lines.append('Temps du moteur : ' + ', '.join(f'{name} {ms / spent:.0%} ({seconds(ms / 1000)})' for name, ms in parts))
     if measured['lecture'] or measured['generation']:
@@ -87,6 +99,8 @@ def summary(report):
              f"Modèle {report.get('modele', '?')} · raisonnement {report.get('raisonnement', '?')} · {report.get('poste', '')}".rstrip(' ·')]
     if report.get('reglageMoteur'):
         lines.append(f"Réglage du moteur : {report['reglageMoteur']}")
+    if report.get('moteurDemande'):
+        lines.append(f"Moteur demandé : {report['moteurDemande']}")
     if not report.get('complet', True):
         lines.append('Passage interrompu : le rapport ne couvre pas toutes les questions.')
     counts = collections.Counter(question['verdict'] for question in questions)
@@ -134,7 +148,8 @@ def compare(before, after):
     lines, regressions = [], []
     for name, report in (('Avant', before), ('Après', after)):
         lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}"
-                     + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else ''))
+                     + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else '')
+                     + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else ''))
     shared = [key for key in old if key in new]
     for key in shared:
         was, now = old[key]['verdict'], new[key]['verdict']
@@ -168,6 +183,9 @@ def compare(before, after):
     if was and now:
         lines.append(f'Ticket attendu parmi les sources : {was[0]} sur {was[1]} → {now[0]} sur {now[1]}')
     was, now = engine(common(before)), engine(common(after))
+    if was['moteurs'] or now['moteurs']:
+        lines.append(f"Moteurs : {engines(was)} → {engines(now)} · chargements payés {was['chargementsPayes']} → {now['chargementsPayes']}"
+                     f" · tokens repris du cache {was['tokensRepris']} → {now['tokensRepris']}")
     measured = lambda total: total['chargementMs'] + total['lecturePromptMs'] + total['generationMs'] > 0
     if measured(was) and measured(now):
         for label, key in (('lecture du prompt', 'lecture'), ('génération', 'generation')):

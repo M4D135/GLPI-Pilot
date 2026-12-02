@@ -68,7 +68,18 @@ public sealed partial class PilotApplication : IAsyncDisposable
     public bool IsTestMode => IsSimulationInstance || _simulation is not null;
     public bool IsBusy => _isBusy;
     public string CurrentOperation { get; private set; } = "";
-    public bool SessionLocked { get; set; }
+    public bool SessionLocked
+    {
+        get => _sessionLocked;
+        set
+        {
+            _sessionLocked = value;
+            // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
+            // generation runs.
+            if (value && !IsSimulationInstance) _ = RelaisLocalModel.UnloadAsync();
+        }
+    }
+    private bool _sessionLocked;
     public bool EditorOpen { get; set; }
     public IReadOnlyCollection<string> Operations => _handlers.Keys;
     public AppSettings EffectiveSettings

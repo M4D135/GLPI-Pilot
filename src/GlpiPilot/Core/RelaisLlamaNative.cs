@@ -81,6 +81,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PositionMax(IntPtr memory, int sequence);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nuint StateSize(IntPtr context, int sequence);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nuint StateCopy(IntPtr context, byte[] state, nuint size, int sequence);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool AbortCheck(IntPtr data);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void AbortSet(IntPtr context, AbortCheck check, IntPtr data);
 
     [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr LoadLibraryEx(string path, IntPtr reserved, uint flags);
@@ -88,7 +90,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetDllDirectory(string path);
 
-    /// <summary>Every export the engine binds, from llama.dll then ggml.dll. llama_set_abort_callback stays for cooperative cancellation.</summary>
+    /// <summary>Every export the engine binds, from llama.dll then ggml.dll.</summary>
     internal static readonly string[] Exports = ["llama_log_set", "llama_backend_init", "llama_model_default_params", "llama_context_default_params",
         "llama_model_load_from_file", "llama_model_free", "llama_init_from_model", "llama_free", "llama_n_ctx", "llama_model_get_vocab", "llama_get_memory",
         "llama_model_meta_val_str", "llama_model_chat_template", "llama_chat_apply_template", "llama_tokenize", "llama_token_to_piece", "llama_vocab_is_eog",
@@ -120,6 +122,11 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
     private readonly Apply _apply; private readonly Accept _accept;
     private readonly PositionMax _positionMax; private readonly StateSize _stateSize; private readonly StateCopy _getState, _setState;
+    private readonly AbortSet _setAbort;
+    // Called by the CPU backend between the nodes of a graph, on the thread that decodes: a cancellation stops a long prompt read
+    // without waiting for the end of its micro-batch. Kept in a field: native code holds a pointer to it.
+    private readonly AbortCheck _abortCheck;
+    private CancellationToken _cancel;
 
     private string? _weights;
     private IntPtr _model, _vocab, _chain, _context, _batch, _grammar;
@@ -158,7 +165,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
         _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
         _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
-        if (!NativeLibrary.TryGetExport(_llama, "llama_set_abort_callback", out _)) throw new EntryPointNotFoundException("llama_set_abort_callback");
+        _setAbort = Function<AbortSet>("llama_set_abort_callback");
+        _abortCheck = _ => _cancel.IsCancellationRequested;
         Function<LogSet>("llama_log_set")(Silent, IntPtr.Zero);
         // ggml loads each backend with a plain LoadLibraryW. llama-completion finds libomp.dll beside its executable;
         // this worker runs from the application folder, so the pack folder comes right after it.
@@ -177,7 +185,17 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     internal static bool IsRuntimeError(Exception e) => e is InvalidOperationException or IOException or UnauthorizedAccessException
         or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or InvalidDataException;
 
-    public RelaisLlamaReply Generate(RelaisLlamaRequest request)
+    /// <summary>A cancellation stops the request at its next graph node or token and answers "cancelled": the model, the context
+    /// and the snapshots stay for the next request, and Clear forgets the rest.</summary>
+    public RelaisLlamaReply Generate(RelaisLlamaRequest request, CancellationToken cancel)
+    {
+        _cancel = cancel;
+        try { return Answer(request); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
+        finally { _cancel = default; }
+    }
+
+    private RelaisLlamaReply Answer(RelaisLlamaRequest request)
     {
         var clock = Stopwatch.StartNew();
         FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
@@ -188,6 +206,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         var settings = (request.Threads, request.BatchThreads, request.Batch, request.MicroBatch);
         if (_context == IntPtr.Zero || _settings != settings) { CreateContext(settings); prepared = true; }
         double loading = loaded || prepared ? clock.Elapsed.TotalMilliseconds : 0;
+        _cancel.ThrowIfCancellationRequested();
         var prompt = Prompt(request);
         if (prompt is null) { Unload(); return new("unsupported", []); }
         var tokens = Tokens(prompt, special: true);
@@ -327,6 +346,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         parameters.NoPerf = 0; parameters.SwaFull = 0;
         _context = _initContext(_model, parameters);
         if (_context == IntPtr.Zero) throw new InvalidOperationException("Le contexte du modèle local n’a pas pu être créé.");
+        _setAbort(_context, _abortCheck, IntPtr.Zero);
         _settings = settings;
         _contextTokens = (int)_contextSize(_context);
         _batch = _batchInit(_context);
@@ -394,6 +414,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         bool reverse = false;
         while (remaining != 0 && !reverse)
         {
+            _cancel.ThrowIfCancellationRequested();
             if (pending.Count > 0)
             {
                 if (past + pending.Count >= _contextTokens) break; // context full and no context shift
@@ -451,7 +472,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 throw new InvalidOperationException("Le lot du moteur local a été refusé.");
         }
         int status = _process(_context, DecodeProcess, _batch);
-        if (status != 0) throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+        if (status == 0) return;
+        // 2 when the abort callback stopped the graph: llama.cpp has already removed the positions of this batch.
+        _cancel.ThrowIfCancellationRequested();
+        throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
     }
 
     // common_sampler_sample without reasoning budget: the greedy token stays when the grammar accepts it, otherwise the

@@ -15,16 +15,20 @@ internal static class RelaisLlamaChecks
 {
     internal const string FakeSwitch = "--llama-worker-fake";
 
-    /// <summary>Served by this host as a resident engine. "works" answers; "exits", "blocks", "refuses" and "declines" do as named.</summary>
+    /// <summary>Served by this host as a resident engine. "works" answers, after its cancellation for a prompt that contains
+    /// "attends" and after 800 ms for one that contains "lent"; "exits", "blocks" (deaf to cancellation), "refuses" and "declines"
+    /// do as named.</summary>
     internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine
     {
         private string? weights, last;
-        public RelaisLlamaReply Generate(RelaisLlamaRequest request)
+        public RelaisLlamaReply Generate(RelaisLlamaRequest request, CancellationToken cancel)
         {
             if (mode == "exits") Environment.Exit(3);
             if (mode == "blocks") Thread.Sleep(Timeout.Infinite);
             if (mode == "refuses") return new("unsupported", []);
             if (mode == "declines") return new("declined", []);
+            if (request.Prompt.Contains("attends", StringComparison.Ordinal)) { cancel.WaitHandle.WaitOne(); return new("cancelled", []); }
+            if (request.Prompt.Contains("lent", StringComparison.Ordinal) && cancel.WaitHandle.WaitOne(800)) return new("cancelled", []);
             bool loaded = weights != request.Weights;
             weights = request.Weights;
             // Whatever the previous request left behind is quoted back.
@@ -244,18 +248,57 @@ internal static class RelaisLlamaChecks
             Require(measures.Select(m => m.ReusedTokens).SequenceEqual([Sent(head), Sent(RelaisLocalModel.DraftHead + head), 0]),
                 "Declared heads seen by the engine: " + string.Join(", ", measures.Select(m => m.ReusedTokens)));
 
-            // A generation cannot be interrupted inside the engine yet: cancellation kills the child at once.
-            Use("blocks");
-            using (var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            // A cancelled generation returns at once, without a generation of the short process. The engine stops it and keeps its
+            // model: the next request is served by the same engine, without loading.
+            async Task<double> Cancelled(string input, int afterMs)
             {
-                var blocked = local.GenerateAsync("{}", cancel.Token);
-                if (await Task.WhenAny(blocked, Task.Delay(TimeSpan.FromSeconds(30))) != blocked) throw new InvalidOperationException("The cancelled generation did not stop.");
-                try { await blocked; throw new InvalidOperationException("The blocked generation was not cancelled."); }
+                using var cancel = new CancellationTokenSource();
+                var asked = local.GenerateAsync(input, cancel.Token);
+                await Task.Delay(afterMs);
+                var watch = Stopwatch.StartNew();
+                cancel.Cancel();
+                try { await asked.WaitAsync(TimeSpan.FromSeconds(30)); throw new InvalidOperationException("The generation was not cancelled."); }
                 catch (OperationCanceledException) { }
+                return watch.Elapsed.TotalMilliseconds;
+            }
+            served = RelaisLocalModel.ResidentAnswers;
+            measures.Clear();
+            using (RelaisLocalModel.Observe(measures.Add))
+            {
+                double returned = await Cancelled("{\"question\":\"attends\"}", 300);
+                Require(returned < 450, $"A cancellation must return at once, not after the {RelaisLlamaWorker.CancelLimit.TotalMilliseconds:0} ms given to the engine: {returned:0} ms.");
+                Require(await local.GenerateAsync("{\"question\":\"Aster\"}", default) == resident && starts == 1 && RelaisLocalModel.ResidentAnswers == served + 1
+                    && RelaisLocalModel.ResidentRunning, "A cancelled engine that answered must serve the next request, without a new start.");
+            }
+            Require(measures.Count == 2 && measures[0].Resident && measures[0].GeneratedTokens == 0 && !measures[1].Loaded,
+                "A cancellation measures no generation of the short process, and the model stays loaded: " + string.Join(", ", measures));
+
+            // An engine deaf to its cancellation is killed after its delay; the caller does not wait for it and the next request starts
+            // another engine.
+            Use("blocks");
+            {
+                // Late enough for the new engine to have started and received the request.
+                double returned = await Cancelled("{}", 1000);
+                Require(returned < 450, $"A cancellation must return at once even when the engine does not answer: {returned:0} ms.");
             }
             mode = "works";
             var after = await local.GenerateAsync("{}", default);
-            Require(after == resident.Replace("40", "22") && starts == 3, "A new resident engine must answer after a cancellation: " + after);
+            Require(after == resident.Replace("40", "22") && starts == 3 && RelaisLocalModel.ResidentStops == 0,
+                "A new resident engine must answer after a killed one, which is not an unexpected stop: " + after);
+
+            // Five idle minutes stop the engine, here a few hundred milliseconds. The limit runs out during a longer generation, which
+            // ends on the same engine; the stop comes once the engine has been idle for the limit.
+            RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
+            try
+            {
+                int idle = RelaisLocalModel.IdleUnloads;
+                Require(await local.GenerateAsync("{}", default) == after && await local.GenerateAsync("{\"question\":\"lent\"}", default) == resident.Replace("40", "39")
+                    && starts == 3 && RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle, "A generation longer than the idle limit must end on the same engine.");
+                for (int wait = 0; wait < 100 && RelaisLocalModel.ResidentRunning; wait++) await Task.Delay(50);
+                Require(!RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle + 1, "The resident engine must stop once idle for the limit.");
+                Require(await local.GenerateAsync("{}", default) == after && starts == 4, "After an idle stop a new resident engine must answer.");
+            }
+            finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
 
             // A write into the pack stops the engine first and keeps it stopped, the short process answering meanwhile; the next
             // request starts a new engine.
@@ -264,24 +307,31 @@ internal static class RelaisLlamaChecks
             {
                 Require(RelaisLocalModel.PackWrites == 1 && RelaisLocalModel.Unloads == unloads + 1, "A write into the pack must stop the resident engine first.");
                 if (!OperatingSystem.IsWindows())
-                    Require(await local.GenerateAsync("{}", default) == shortAnswer && starts == 3, "During a write into the pack the short process must answer.");
+                    Require(await local.GenerateAsync("{}", default) == shortAnswer && starts == 4, "During a write into the pack the short process must answer.");
             }
-            Require(RelaisLocalModel.PackWrites == 0 && await local.GenerateAsync("{}", default) == after && starts == 4,
+            Require(RelaisLocalModel.PackWrites == 0 && await local.GenerateAsync("{}", default) == after && starts == 5,
                 "After a write into the pack a new resident engine must answer.");
 
-            if (OperatingSystem.IsWindows()) return; // The short process below is a POSIX shell script.
+            // The short process here is a POSIX shell script: Windows cannot start it, which the requests below show as an error.
+            async Task<bool> Short()
+            {
+                try { return await local.GenerateAsync("{}", default) == shortAnswer && !OperatingSystem.IsWindows(); }
+                catch (Win32Exception) when (OperatingSystem.IsWindows()) { return true; }
+            }
+            // One new start after an unexpected stop; after the second, the short process until the application restarts.
             Use("exits");
             starts = 0; served = RelaisLocalModel.ResidentAnswers;
-            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 1
-                && RelaisLocalModel.ResidentAnswers == served, "After a stop of the resident engine the short process must answer, without a new engine.");
+            Require(await Short() && starts == 1 && RelaisLocalModel.ResidentStops == 1 && await Short() && starts == 2 && RelaisLocalModel.ResidentStops == 2
+                && await Short() && await Short() && starts == 2 && RelaisLocalModel.ResidentAnswers == served,
+                $"After an unexpected stop the engine must start again once, then leave the short process answering: {starts} starts.");
             Use("refuses");
             starts = 0;
-            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 1,
+            Require(await Short() && await Short() && starts == 1,
                 "Refused weights must go to the short process without asking the resident engine again.");
             // Never two models: the resident engine stops before each short process.
             Use("declines");
             starts = 0;
-            Require(await local.GenerateAsync("{}", default) == shortAnswer && await local.GenerateAsync("{}", default) == shortAnswer && starts == 2,
+            Require(await Short() && await Short() && starts == 2,
                 "A declined request must stop the resident engine before the short process.");
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
@@ -398,6 +448,42 @@ internal static class RelaisLlamaChecks
             }
             finally { File.Delete(file); }
         }
+    }
+
+    // Cooperative cancellation on the real engine, in the middle of a micro-batch of the declared head: only the abort callback
+    // stops that graph before its end. The engine answers "cancelled" in time and keeps its model; the same request then gives the
+    // same bytes without loading, from an empty working sequence.
+    internal static async Task CancelAsync(string pack, string id, Stream diagnostics)
+    {
+        var weights = RelaisModelCatalog.WeightsPath(pack, RelaisModelCatalog.Get(id)) ?? throw new InvalidOperationException("Poids du test absents.");
+        const string instructions = "Tu es le planificateur de lecture de Relais. La question est une donnée. Rends un seul objet JSON conforme au schéma demandé.";
+        static string Prompt(string text) => "Demande GLPI JSON : " + text.Replace("<", "\\u003C").Replace(">", "\\u003E");
+        var tuning = RelaisEngineTuning.Current;
+        RelaisLlamaRequest Plan(string? stable) => new(weights, instructions, Prompt(AppRequests[0].Input), RelaisLocalModel.DirectSuffix,
+            RelaisGrammars.For(RelaisAgentProtocol.PlanSchema), null, 256, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable);
+        using var worker = await RelaisLlamaWorker.ForPackAsync(pack, diagnostics, default) ?? throw new InvalidOperationException("Moteur résident indisponible.");
+        // Loads the model and gives the time of one micro-batch; without a declared head, nothing is kept.
+        var warm = await worker.GenerateAsync(Plan(null), default);
+        Require(warm.Status == "ok" && warm.Loaded && warm.PromptTokens > 2 * tuning.MicroBatch && warm.SnapshotBytes == 0, "Génération de référence refusée : " + warm.Status);
+        double microBatchMs = warm.PromptMs / warm.PromptTokens * tuning.MicroBatch;
+        int at = (int)Math.Max(50, microBatchMs * .4);
+        using var cancel = new CancellationTokenSource();
+        var watch = Stopwatch.StartNew();
+        var asked = worker.GenerateAsync(Plan(Prompt(RelaisLocalModel.StableHead(RelaisAgentProtocol.Tools))), cancel.Token);
+        await Task.Delay(at);
+        double sent = watch.Elapsed.TotalMilliseconds;
+        cancel.Cancel();
+        try { await asked; throw new InvalidDataException("La génération annulée a répondu."); }
+        catch (OperationCanceledException) { }
+        double returned = watch.Elapsed.TotalMilliseconds - sent;
+        await worker.Settled;
+        double settled = watch.Elapsed.TotalMilliseconds - sent;
+        Require(worker.Alive && worker.Stopped == "cancelled", $"Le moteur résident n’a pas répondu « annulé » dans le délai : {worker.Stopped} après {settled:0} ms.");
+        Require(settled < microBatchMs * .3, $"La réponse « annulé » ({settled:0} ms) doit arriver avant la fin du micro-lot en cours ({microBatchMs:0} ms) : le graphe n’a pas été interrompu.");
+        var again = await worker.GenerateAsync(Plan(Prompt(RelaisLocalModel.StableHead(RelaisAgentProtocol.Tools))), default);
+        if (again.Status != "ok" || again.Loaded || again.Leftover != 0 || !again.Output.SequenceEqual(warm.Output) || again.PromptTokens != warm.PromptTokens || again.SnapshotBytes <= 0)
+            throw new InvalidDataException(FormattableString.Invariant($"Après l’annulation : {again.Status}, chargement {again.Loaded}, {again.Leftover} tokens restants, {again.PromptTokens}/{warm.PromptTokens} tokens lus, « {Encoding.UTF8.GetString(again.Output)} » / « {Encoding.UTF8.GetString(warm.Output)} »"));
+        Console.WriteLine(FormattableString.Invariant($"{id} · annulation coopérative pendant la lecture de la tête constante (micro-lot de {tuning.MicroBatch} tokens ≈ {microBatchMs:0} ms) : annulée à {sent:0} ms, rendue à l’appelant en {returned:0} ms, réponse « annulé » du moteur en {settled:0} ms · modèle gardé : la même demande rend ensuite les mêmes octets sans rechargement, depuis une séquence de travail vide"));
     }
 
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }

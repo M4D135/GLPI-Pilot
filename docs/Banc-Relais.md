@@ -10,7 +10,7 @@ Le banc lit seulement. Une question qui demande une modification, par exemple «
 2. Choisir le modèle dans **Modèle local** et le niveau dans **Raisonnement**. Le passage utilise ces deux réglages.
 3. Ouvrir **Banc d’essai de l’agent**.
 4. Choisir **Questions de démarrage** pour un premier passage, **Générer depuis l’historique** pour des questions tirées de vos tickets résolus, ou **Charger des questions…** pour votre propre fichier.
-5. Pour essayer un autre réglage du moteur, l’indiquer dans **Réglages du moteur pour ce passage**. Laisser ce bloc vide garde le réglage actuel.
+5. Pour essayer un autre réglage du moteur, l’indiquer dans **Réglages du moteur pour ce passage**. Laisser ce bloc vide garde le réglage actuel. La case **Répondre avec le processus court** du même bloc fait répondre l’ancien moteur, pour [comparer les deux moteurs](#comparer-les-deux-moteurs).
 6. Cliquer sur **Lancer le banc**. Chaque question affiche son verdict et sa durée dès qu’elle est rejouée. **Interrompre le banc** arrête après la question en cours et écrit le rapport des questions déjà rejouées.
 7. À la fin, **Copier le rapport à transmettre** place le rapport dans le presse-papiers. **Enregistrer le rapport…** l’écrit dans le fichier de votre choix.
 
@@ -46,6 +46,10 @@ Un champ vide garde la valeur actuelle. Un `-tb` vide suit le `-t` choisi, comme
 
 Le réglage ne vaut que pour les questions de ce passage. Les autres demandes de l’agent, pendant et après le passage, gardent la ligne de commande actuelle. L’en-tête du rapport l’écrit dans `reglageMoteur` : `essai : -t 8 -tb 8 -b 512 -ub 256`, ou `actuel : …` avec les valeurs en vigueur.
 
+Le réglage s’applique aux deux moteurs décrits dans [Temps du moteur](#temps-du-moteur). Le moteur résident recrée alors son contexte sans recharger le modèle, et son cache repart vide.
+
+La case **Répondre avec le processus court** lance `llama-completion` pour chaque génération du passage, comme avant le moteur résident. Elle ne vaut, elle aussi, que pour les questions de ce passage. L’en-tête du rapport l’écrit dans `moteurDemande` : `processus court (réglage d’essai)` avec la case, `résident, processus court en repli` sans elle.
+
 ## Ce qui est écrit, et où
 
 Chaque passage crée un dossier dans les données locales du poste :
@@ -54,7 +58,7 @@ Chaque passage crée un dossier dans les données locales du poste :
 
 | Fichier | Contenu | Usage |
 | --- | --- | --- |
-| `rapport-a-transmettre.json` | Verdicts, critères, durées par étape, temps du moteur, outils et filtres choisis, compteurs de sources, nature de la réponse, cause des erreurs, réglage du moteur. | À transmettre pour analyse. |
+| `rapport-a-transmettre.json` | Verdicts, critères, durées par étape, temps du moteur, outils et filtres choisis, compteurs de sources, nature de la réponse, cause des erreurs, réglage et moteur demandés. | À transmettre pour analyse. |
 | `rapport-a-transmettre.md` | Le même rapport en tableau lisible. | Lecture rapide. |
 | `journal-complet-PRIVE.jsonl` | Une ligne par question avec la réponse complète, les sources, leurs textes et leurs liens. | Reste sur le poste. |
 | `LISEZ-MOI.txt` | Rappel du rôle de chaque fichier. | |
@@ -140,14 +144,19 @@ Pour chaque question, le rapport donne :
 - `reponse` : la nature de la réponse (`modele`, `liste`, `brouillon`, `navigation`, `clarification`, `aucune`), le nombre de sources et de solutions vérifiées, et si une synthèse a été tentée puis vérifiée ;
 - `routeur` : l’intention reconnue, sa confiance et le moteur qui a répondu ;
 - `arret`, dans `reponse` : pourquoi la boucle de l’agent s’est arrêtée. `done` pour une opération unique, `finish` quand le modèle a jugé ses preuves suffisantes, `steps` ou `time` quand un budget est atteint, `loop` quand le modèle a répété la même opération, `invalid-plan` après deux plans refusés. `reprisesPlan` et `reprisesSynthese` comptent les nouvelles demandes faites au modèle après un plan invalide ou une citation refusée ;
-- `generations` : une entrée par lancement du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
+- `generations` : une entrée par génération du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
 - `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false`.
 
 Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le taux de tickets attendus trouvés, le temps du moteur (`moteur`) et le détail par catégorie.
 
 ## Temps du moteur
 
-Pendant une question du banc, et seulement là, l’application lit les trois lignes de mesure que llama.cpp écrit à la fin de chaque génération :
+Deux moteurs exécutent le même llama.cpp du pack (b12921) :
+
+- le **moteur résident** garde le modèle en mémoire entre deux générations et reprend de son cache la partie constante des demandes : les consignes système et le protocole de l’application, jamais une question ni un texte lu dans GLPI ;
+- le **processus court** lance `llama-completion` pour une seule génération, puis libère le modèle. Il répond quand le moteur résident ne peut pas reproduire exactement la demande, pendant l’import ou l’installation d’un modèle, après un second arrêt inattendu du moteur résident, et pendant tout un passage avec la case **Répondre avec le processus court**.
+
+Pour le processus court, pendant une question du banc et seulement là, l’application lit les lignes de mesure que llama.cpp écrit à la fin de chaque génération :
 
 ```
 common_perf_print:        load time =    1532.10 ms
@@ -155,19 +164,27 @@ common_perf_print: prompt eval time =     845.20 ms /   171 tokens (    4.94 ms 
 common_perf_print:        eval time =    1203.55 ms /    41 runs   (   29.35 ms per token,    34.07 tokens per second)
 ```
 
-Une liste blanche stricte reconnaît ces lignes et n’en garde que les nombres. Toute autre ligne de la sortie d’erreur du moteur est jetée sans être conservée, car elle peut contenir des morceaux de la demande. Hors du banc, cette sortie est jetée en bloc, comme avant.
+Une liste blanche stricte reconnaît ces lignes et n’en garde que les nombres. Toute autre ligne de la sortie d’erreur du moteur est jetée sans être conservée, car elle peut contenir des morceaux de la demande. Hors du banc, cette sortie est jetée en bloc, comme avant. Le moteur résident rend les mêmes compteurs de llama.cpp avec sa réponse, en nombres seulement.
 
 Chaque entrée de `generations` donne :
 
 | Champ | Sens |
 | --- | --- |
-| `chargementMs` | chargement du modèle par llama.cpp |
-| `tokensPrompt`, `lecturePromptMs` | tokens du prompt et temps de leur lecture |
+| `moteur` | `résident` ou `processus court` : le moteur qui a répondu |
+| `chargementPaye` | `true` si cette génération a payé le chargement du modèle |
+| `chargementMs` | temps de chargement, dont le sens dépend du moteur (ci-dessous) |
+| `tokensRepris` | tokens du prompt repris du cache du moteur résident, sans être relus ; toujours 0 pour le processus court |
+| `tokensPrompt`, `lecturePromptMs` | tokens du prompt lus et temps de leur lecture ; `tokensRepris` + `tokensPrompt` donne la longueur du prompt |
 | `tokensGeneres`, `generationMs` | tokens générés et temps de génération |
-| `premiereSortieMs` | délai entre le lancement du moteur et son premier caractère de sortie, mesuré par l’application |
-| `totalMs` | durée totale du lancement, mesurée par l’application |
+| `premiereSortieMs` | délai entre le début de la génération, démarrage du moteur compris, et son premier caractère de sortie |
+| `totalMs` | durée totale de la génération, démarrage du moteur compris, mesurée par l’application |
 
-Les totaux `moteur` additionnent ces valeurs, donnent la part du chargement, de la lecture du prompt et de la génération (`partChargement`, `partLecturePrompt`, `partGeneration`), les tokens par seconde de la lecture et de la génération, et la première sortie médiane. Si llama.cpp n’a écrit aucune ligne de mesure, les valeurs restent à zéro.
+Le sens de « chargement » dépend du moteur :
+
+- **Processus court** : chaque génération lance un processus qui charge le modèle. `chargementPaye` vaut toujours `true`. `chargementMs` est tout ce que dure le processus en dehors de la lecture du prompt et de la génération : son lancement, le chargement du modèle, la création du contexte et sa fin. La ligne `load time` de llama.cpp n’y sert pas : dans cette version, elle part de la fin du chargement et s’arrête avec la lecture du prompt, qu’elle recouvre presque entièrement. Les rapports de la 5.2.0 donnaient cette valeur comme chargement : les comparer à ceux de la 5.3.0 sur le temps total, pas sur le chargement.
+- **Moteur résident** : `chargementMs` compte le démarrage du moteur, le chargement du modèle et la création de son contexte. Seule la première génération qui suit un démarrage les paie, avec `chargementPaye` à `true` : la première question depuis l’ouverture de l’application, puis la première après un déchargement. Le modèle est déchargé après cinq minutes sans génération, au verrouillage de la session Windows, au choix d’un autre modèle, avant l’import ou l’installation d’un modèle ou une mise à jour, et quand le moteur s’arrête : arrêt inattendu, ou annulation restée sans réponse pendant une demi-seconde. Les générations suivantes ont `chargementPaye` à `false` et `chargementMs` à zéro. Un réglage d’essai des fils ou des lots recrée seulement le contexte : `chargementMs` compte cette création et `chargementPaye` reste à `false`.
+
+Les totaux `moteur` additionnent ces valeurs, donnent la part du chargement, de la lecture du prompt et de la génération (`partChargement`, `partLecturePrompt`, `partGeneration`), les tokens par seconde de la lecture et de la génération, et la première sortie médiane. `generationsParMoteur` compte les générations de chaque moteur, `chargementsPayes` celles qui ont payé le chargement, et `tokensRepris` les tokens repris du cache. Si llama.cpp n’a écrit aucune ligne de mesure, les valeurs restent à zéro.
 
 ## Comparer deux passages
 
@@ -177,6 +194,18 @@ Rejouer le même fichier après avoir changé un seul paramètre : le modèle, l
 python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json
 python build-tools/relais_bench.py resume rapport.json
 ```
+
+## Comparer les deux moteurs
+
+Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et le même réglage : une fois avec la case **Répondre avec le processus court**, une fois sans. Puis :
+
+```
+python build-tools/relais_bench.py compare rapport-processus-court.json rapport-resident.json
+```
+
+En plus des écarts habituels, le script affiche le moteur demandé par chaque passage, les générations de chaque moteur, les chargements payés et les tokens repris du cache.
+
+Le moteur résident lit le même prompt, avec les mêmes lots, et applique la même grammaire que `llama-completion` : à modèle et réglage égaux, il doit rendre les mêmes réponses. Hors critère de durée, un verdict qui change d’un moteur à l’autre est un défaut à signaler avec les deux rapports. Le gain se lit dans `chargementMs`, payé une fois au lieu de chaque génération, et dans `lecturePromptMs`, réduit d’autant que les tokens repris du cache.
 
 ## Limites
 

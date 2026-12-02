@@ -126,7 +126,7 @@ try
     await Check("Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui", () => RelaisEngineMeasureChecks.TuningAsync(root));
     await Check("Moteur résident · grammaires synchronisées avec les schémas, suffixes des gabarits et structures llama.cpp", () => { RelaisLlamaChecks.Static(); return Task.CompletedTask; });
     await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte", RelaisLlamaChecks.ProtocolAsync);
-    await Check("Moteur résident · réponses et mesures, annulation immédiate, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
+    await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
     {
         var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);

@@ -23,6 +23,8 @@ public sealed partial class PilotApplication
         public required bool Texts { get; init; }
         // A trial engine setting for this run only. Null runs the engine as every other request does.
         public RelaisEngineTuning? Tuning { get; init; }
+        // Every generation of this run by the short process, to pass the same questions on both engines.
+        public bool ShortProcess { get; init; }
         public DateTimeOffset Started { get; } = DateTimeOffset.Now;
         public int Next { get; set; }
         public string Conversation { get; set; } = "";
@@ -121,9 +123,10 @@ public sealed partial class PilotApplication
             {
                 Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
-                Tuning = tuning
+                Tuning = tuning, ShortProcess = Flag(a, "shortProcess")
             };
-            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "" });
+            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "",
+                shortProcess = _relaisBench.ShortProcess });
         });
         Register("relais.bench.next", async (a, ct) =>
         {
@@ -148,6 +151,7 @@ public sealed partial class PilotApplication
                 ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
                 ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
+                ["moteurDemande"] = run.ShortProcess ? "processus court (réglage d’essai)" : "résident, processus court en repli",
                 ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
             };
             var totals = RelaisBench.Totals(run.Rows);
@@ -213,6 +217,7 @@ public sealed partial class PilotApplication
         var generations = new List<RelaisGenerationMeasure>();
         var measuring = RelaisLocalModel.Observe(measure => { lock (generations) generations.Add(measure); });
         var tuned = RelaisLocalModel.Tune(run.Tuning);
+        var engine = RelaisLocalModel.UseShortProcess(run.ShortProcess);
         string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
         bool draft = false, workspace = false, more = false;
         try
@@ -237,7 +242,7 @@ public sealed partial class PilotApplication
             // Whatever stopped this question, a refusal or a failure is a result of the bench. The run goes on with the next one.
             errorType = error.GetType().Name; errorMessage = error.Message; run.Conversation = "";
         }
-        finally { _relaisProbe = null; tuned.Dispose(); measuring.Dispose(); }
+        finally { _relaisProbe = null; engine.Dispose(); tuned.Dispose(); measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
         var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,

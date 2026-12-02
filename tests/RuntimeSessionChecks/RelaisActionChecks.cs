@@ -118,6 +118,37 @@ internal static class RelaisActionChecks
             finally { await f.DisposeAsync(); }
             Require(RelaisLocalModel.Unloads == unloads + 3, "The close of the application must stop the resident engine.");
         }),
+        ("Relais actions: the resident engine of the local model stops when the Windows session locks and when another model is selected", async () =>
+        {
+            await using var f = new SessionFixture();
+            int unloads = RelaisLocalModel.Unloads;
+            f.App.SessionLocked = true;
+            for (int wait = 0; wait < 100 && RelaisLocalModel.Unloads == unloads; wait++) await Task.Delay(20);
+            Require(RelaisLocalModel.Unloads == unloads + 1, "A locked session must stop the resident engine.");
+            f.App.SessionLocked = false;
+            await Task.Delay(100);
+            Require(RelaisLocalModel.Unloads == unloads + 1, "Unlocking the session must not stop anything.");
+            // Only installed weights can be selected: two models at their published size in the managed folder.
+            string[] ids = [RelaisModelCatalog.FastId, RelaisModelCatalog.DefaultId];
+            var installed = ids.Select(id => Path.Combine(AppPaths.DataRoot, "Relais", "models", RelaisModelCatalog.Get(id).FileName)).ToArray();
+            try
+            {
+                foreach (var (path, id) in installed.Zip(ids))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    using var weights = File.Create(path);
+                    weights.SetLength(RelaisModelCatalog.Get(id).Bytes);
+                }
+                await f.Call("relais.agent.select", new { modelId = RelaisModelCatalog.FastId });
+                unloads = RelaisLocalModel.Unloads;
+                await f.Call("relais.agent.select", new { modelId = RelaisModelCatalog.DefaultId });
+                Require(RelaisLocalModel.Unloads == unloads + 1, "Another model must stop the resident engine that holds the previous one.");
+                await f.Call("relais.agent.select", new { modelId = RelaisModelCatalog.DefaultId });
+                Require(RelaisLocalModel.Unloads == unloads + 1 && RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory) == RelaisModelCatalog.DefaultId,
+                    "Selecting the model already in use must keep the resident engine.");
+            }
+            finally { foreach (var path in installed) File.Delete(path); }
+        }),
         ("Relais actions: the test bench replays read-only questions, judges them locally and keeps GLPI texts out of the report to hand over", async () =>
         {
             await using var f = new SessionFixture();
@@ -265,12 +296,14 @@ internal static class RelaisActionChecks
                 observed.Add(RelaisLocalModel.Observed);
                 f.App.RelaisBenchPlanFixture("modele", "search");
                 // A planning and a synthesis process; the second question's engine printed no measure line.
+                // The resident engine loads the model for the planning and takes the head of the synthesis from its cache; the short
+                // process answers the second question.
                 if (args.GetProperty("question").GetString()!.StartsWith("Combien", StringComparison.Ordinal))
                 {
-                    RelaisLocalModel.Report(new(1500, 300, 1200, 40, 2000, 3300, 4800));
-                    RelaisLocalModel.Report(new(500, 700, 2800, 60, 3000, 3400, 6400));
+                    RelaisLocalModel.Report(new(1500, 300, 1200, 40, 2000, 3300, 4800, true, 0, true));
+                    RelaisLocalModel.Report(new(500, 700, 2800, 60, 3000, 3400, 6400, true, 512, false));
                 }
-                else RelaisLocalModel.Report(new(0, 0, 0, 0, 0, 900, 1000));
+                else RelaisLocalModel.Report(new(0, 0, 0, 0, 0, 900, 1000, Loaded: true));
                 return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse.", false));
             });
             Require(!RelaisLocalModel.Observed, "No engine observer before the run.");
@@ -279,26 +312,47 @@ internal static class RelaisActionChecks
             var first = (await f.Call("relais.bench.next", new { runId })).GetProperty("row");
             Require(!RelaisLocalModel.Observed, "No engine observer between two questions.");
             await f.Call("relais.bench.next", new { runId });
-            var report = JsonDocument.Parse((await f.Call("relais.bench.finish", new { runId })).GetProperty("report").GetString()!).RootElement;
+            var finished = await f.Call("relais.bench.finish", new { runId });
+            var report = JsonDocument.Parse(finished.GetProperty("report").GetString()!).RootElement;
             var generations = first.GetProperty("generations");
             Require(observed.SequenceEqual([true, true]) && !RelaisLocalModel.Observed && generations.GetArrayLength() == 2
                 && generations[0].GetProperty("chargementMs").GetDouble() == 1500 && generations[0].GetProperty("tokensPrompt").GetInt32() == 300
                 && generations[1].GetProperty("tokensGeneres").GetInt32() == 60 && generations[1].GetProperty("premiereSortieMs").GetDouble() == 3400
                 && report.GetProperty("questions")[1].GetProperty("generations")[0].GetProperty("tokensGeneres").GetInt32() == 0,
                 "Each row must list the numbers of its engine processes: " + first.GetRawText());
+            var other = report.GetProperty("questions")[1].GetProperty("generations")[0];
+            Require(generations[0].GetProperty("moteur").GetString() == "résident" && generations[0].GetProperty("chargementPaye").GetBoolean()
+                && generations[0].GetProperty("tokensRepris").GetInt32() == 0 && generations[1].GetProperty("moteur").GetString() == "résident"
+                && !generations[1].GetProperty("chargementPaye").GetBoolean() && generations[1].GetProperty("tokensRepris").GetInt32() == 512
+                && other.GetProperty("moteur").GetString() == "processus court" && other.GetProperty("chargementPaye").GetBoolean(),
+                "Each generation must name its engine, its tokens taken from the cache and whether it paid for loading: " + first.GetRawText());
             var engine = report.GetProperty("totaux").GetProperty("moteur");
             Require(engine.GetProperty("generations").GetInt32() == 3 && engine.GetProperty("chargementMs").GetDouble() == 2000 && engine.GetProperty("lecturePromptMs").GetDouble() == 4000
                 && engine.GetProperty("generationMs").GetDouble() == 5000 && engine.GetProperty("partGeneration").GetDouble() == .455 && engine.GetProperty("tokensGeneres").GetInt32() == 100
                 && engine.GetProperty("tokensParSecondeGeneration").GetDouble() == 20 && engine.GetProperty("tokensParSecondePrompt").GetDouble() == 250
                 && engine.GetProperty("premiereSortieMedianeMs").GetDouble() == 3300,
                 "The totals must split the engine time and give tokens per second: " + engine.GetRawText());
+            var engines = engine.GetProperty("generationsParMoteur");
+            Require(engines.GetProperty("résident").GetInt32() == 2 && engines.GetProperty("processus court").GetInt32() == 1
+                && engine.GetProperty("chargementsPayes").GetInt32() == 2 && engine.GetProperty("tokensRepris").GetInt32() == 512,
+                "The totals must count the generations of each engine, the loads paid and the tokens taken from the cache: " + engine.GetRawText());
+            var markdown = finished.GetProperty("markdown").GetString()!;
+            Require(markdown.Contains("| 3 | processus court 1, résident 2 | 2 |", StringComparison.Ordinal)
+                && markdown.Contains("résident, 0 repris + 300 lus + 40 générés, 4800 ms, chargement ; résident, 512 repris + 700 lus + 60 générés, 6400 ms |", StringComparison.Ordinal)
+                && markdown.Contains("processus court, 0 repris + 0 lus + 0 générés, 1000 ms, chargement |", StringComparison.Ordinal),
+                "The summary must show the engine of each generation: " + markdown);
         }),
         ("Relais actions: a trial engine setting of the test bench is validated, applied to its run only and written in the report header", async () =>
         {
             await using var f = new SessionFixture();
             await f.Call("relais.bench.starter");
             var seen = new List<RelaisEngineTuning?>();
-            f.App.UseRelaisBenchFixture((_, _) => { seen.Add(RelaisLocalModel.Tuning); return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse.", false)); });
+            var shortProcess = new List<bool>();
+            f.App.UseRelaisBenchFixture((_, _) =>
+            {
+                seen.Add(RelaisLocalModel.Tuning); shortProcess.Add(RelaisLocalModel.ShortProcessOnly);
+                return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse.", false));
+            });
             foreach (var (tuning, fragment) in new (object, string)[] { (new { threads = 0 }, "-t accepte un entier de 1 à 64"), (new { batch = 256, microBatch = 512 }, "-ub ne peut pas dépasser -b"),
                 (new { threads = "huit" }, "nombre entier"), (new { fils = 8 }, "illisible") })
             {
@@ -311,7 +365,7 @@ internal static class RelaisActionChecks
                 for (var done = false; !done;)
                 {
                     done = (await f.Call("relais.bench.next", new { runId })).GetProperty("done").GetBoolean();
-                    Require(RelaisLocalModel.Tuning is null, "The trial setting must not outlive its question.");
+                    Require(RelaisLocalModel.Tuning is null && !RelaisLocalModel.ShortProcessOnly, "The trial setting must not outlive its question.");
                 }
                 return JsonDocument.Parse((await f.Call("relais.bench.finish", new { runId })).GetProperty("report").GetString()!).RootElement;
             }
@@ -324,6 +378,14 @@ internal static class RelaisActionChecks
             Require(seen.Count == 20 && seen.All(t => t is null) && RelaisLocalModel.Tuning is null
                 && current.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current && again.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current,
                 "Without a trial setting the next runs must use today's engine setting.");
+            // The same questions on the short process, to compare both engines; the header says which one the run asked for.
+            Require(shortProcess.Count == 30 && shortProcess.All(value => !value) && again.GetProperty("moteurDemande").GetString() == "résident, processus court en repli",
+                "Without the setting the resident engine answers, the short process as its fallback.");
+            shortProcess.Clear();
+            var onShort = await Run(new { shortProcess = true });
+            Require(shortProcess.Count == 10 && shortProcess.All(value => value) && !RelaisLocalModel.ShortProcessOnly
+                && onShort.GetProperty("moteurDemande").GetString() == "processus court (réglage d’essai)",
+                "The short process setting must hold for every question of its run, and only there, written in the header.");
         })
     ];
     internal static async Task NativeWrite(IBrowser browser, string layout = "")

@@ -14,7 +14,8 @@ namespace GlpiPilot.Core;
 
 /// <summary>Timings of one generation, numbers and flags only. The llama.cpp values are zero when its measure lines are
 /// absent. Resident tells whether the resident engine answered, otherwise the short process did; ReusedTokens came from a
-/// snapshot of the constant head; Loaded tells whether this generation paid for loading the model.</summary>
+/// snapshot of the constant head; Loaded tells whether this generation paid for loading the model, and LoadMs what that cost:
+/// the start, load and context of the resident engine, or the run of the short process besides its prompt read and generation.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
     double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false)
 {
@@ -90,6 +91,17 @@ internal sealed class RelaisLocalModel
         return new Scope(() => TrialTuning.Value = previous);
     }
 
+    // A trial setting of the test bench: the short process answers every generation of one run, so that the same file of
+    // questions can be passed on both engines.
+    private static readonly AsyncLocal<bool> TrialShortProcess = new();
+    internal static bool ShortProcessOnly => TrialShortProcess.Value;
+    internal static IDisposable UseShortProcess(bool shortProcess)
+    {
+        var previous = TrialShortProcess.Value;
+        TrialShortProcess.Value = shortProcess;
+        return new Scope(() => TrialShortProcess.Value = previous);
+    }
+
     // Without a trial setting the list is exactly the one used before the bench could change it: no -tb, so llama.cpp
     // uses the -t value for prompt batches too (common/common.cpp, cparams.n_threads_batch).
     internal static List<string> EngineArguments(string weights, int tokens, bool device, string instructions, string prompt, RelaisEngineTuning? tuning)
@@ -122,7 +134,17 @@ internal sealed class RelaisLocalModel
     // copies of a model are never in memory.
     private static RelaisLlamaWorker? resident;
     private static string? residentPack;
-    private static bool residentBroken;
+    // Unexpected stops since the application started: the engine starts again once, then the short process answers.
+    private static int residentStops;
+    internal const int ResidentStopLimit = 2;
+    internal static int ResidentStops => residentStops;
+    /// <summary>The resident engine stops after this long without a generation, releasing the memory of its model.</summary>
+    internal static TimeSpan IdleLimit { get; set; } = TimeSpan.FromMinutes(5);
+    private static long lastUse;
+    private static readonly System.Threading.Timer Idle = new(_ => _ = UnloadIdleAsync());
+    internal static bool ResidentRunning => resident is not null;
+    /// <summary>For the checks: stops of the resident engine after <see cref="IdleLimit"/> without a generation.</summary>
+    internal static int IdleUnloads { get; private set; }
     private static readonly HashSet<string> ResidentRefused = new(StringComparer.OrdinalIgnoreCase);
     private static Func<string, CancellationToken, Task<RelaisLlamaWorker?>>? startResident = RelaisLlamaWorker.ForPackAsync;
     internal static int ResidentAnswers { get; private set; }
@@ -143,8 +165,13 @@ internal sealed class RelaisLocalModel
     /// and failures are forgotten.</summary>
     internal static void UseResident(Func<string, CancellationToken, Task<RelaisLlamaWorker?>>? start)
     {
-        StopResident();
-        startResident = start; residentBroken = false; ResidentRefused.Clear();
+        Inference.Wait();
+        try
+        {
+            StopResident();
+            startResident = start; residentStops = 0; ResidentRefused.Clear();
+        }
+        finally { Inference.Release(); }
     }
     private readonly string _executable;
     private readonly string _packRoot;
@@ -199,6 +226,38 @@ internal sealed class RelaisLocalModel
             var checkedInput = WithDraft(input, proposed);
             return await RunOnceAsync(checkedInput, drafted, review + " Contrôle la proposition précédente contre la demande initiale. Corrige tout outil ou fait non justifié et rends le résultat final.", schema, tokens + 160, weights, ct).ConfigureAwait(false);
         }
+        finally { Release(); }
+    }
+
+    // The caller of a cancelled generation already has its answer. The resident engine may still be stopping: the next user of
+    // Inference finds it settled, having answered or been killed.
+    private static void Release()
+    {
+        var settled = resident?.Settled ?? Task.CompletedTask;
+        if (settled.IsCompleted) Done();
+        else settled.ContinueWith(_ => Done(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        static void Done()
+        {
+            if (resident is { Alive: false }) StopResident(); // killed: the next generation starts another engine
+            lastUse = Environment.TickCount64;
+            if (resident is not null) Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
+            Inference.Release();
+        }
+    }
+
+    // Under Inference, so never during a generation: a generation that ends meanwhile pushes the stop back.
+    private static async Task UnloadIdleAsync()
+    {
+        await Inference.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (resident is null) return;
+            var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - lastUse);
+            if (idle < IdleLimit) { Idle.Change(IdleLimit - idle, Timeout.InfiniteTimeSpan); return; }
+            IdleUnloads++;
+            StopResident();
+        }
         finally { Inference.Release(); }
     }
 
@@ -252,10 +311,12 @@ internal sealed class RelaisLocalModel
     }
 
     // The resident engine answers as llama-completion would, or returns null for the short process: a request or weights it
-    // does not reproduce exactly, or an unexpected stop, after which the short process answers until the application restarts.
+    // does not reproduce exactly, or an unexpected stop. The short process answers the request that met the stop; the next one
+    // starts the engine again, once: after a second stop the short process answers until the application restarts.
     private async Task<string?> RunResidentAsync(string prompt, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
     {
-        if (startResident is null || residentBroken || PackWrites > 0 || _device is not null || ResidentRefused.Contains(weights)) return null;
+        if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || _device is not null
+            || ResidentRefused.Contains(weights)) return null;
         // -f is read in text mode: a CR or SUB would be translated there. One final line feed is dropped there.
         if (prompt.Contains('\r') || prompt.Contains('\u001A') || instructions.Contains('\0')) return null;
         string? grammar = schema is null ? null : RelaisGrammars.For(schema);
@@ -284,15 +345,16 @@ internal sealed class RelaisLocalModel
         }
         catch (Exception) when (limit.IsCancellationRequested)
         {
-            StopResident();
+            // Never a fallback generation. The engine stops its generation and keeps its model, or is killed if it does not
+            // answer in time; the release of Inference waits for either.
             observer?.Invoke(new(0, 0, 0, 0, 0, 0, Math.Round(clock.Elapsed.TotalMilliseconds, 1), true, 0, started > 0));
             ct.ThrowIfCancellationRequested();
             throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
         }
         catch (Exception error)
         {
-            // Any other stop of this optional engine: the short process answers, now and until the application restarts.
-            residentBroken = true;
+            // Any other stop of this optional engine: the short process answers this request.
+            residentStops++;
             ResidentFailure = error.Message;
             return null;
         }
@@ -405,10 +467,19 @@ internal sealed class RelaisLocalModel
             await Task.WhenAll(output, errors).ConfigureAwait(false);
             // A failed or interrupted generation is measured too: the bench shows where its time went.
             if (observer is not null && timings is not null && clock is not null)
-                observer((await timings.ConfigureAwait(false)) with { FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(clock.Elapsed.TotalMilliseconds, 1),
-                    Loaded = true });
+            {
+                var measured = await timings.ConfigureAwait(false);
+                double total = clock.Elapsed.TotalMilliseconds;
+                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true });
+            }
         }
     }
+
+    /// <summary>What a short process pays besides reading the prompt and generating: its start, the model load, the context and its
+    /// exit. llama-completion b12921 restarts its clock once the model is loaded, so its "load time" ends with the prompt read and
+    /// overlaps it. Zero without measure lines.</summary>
+    internal static double ShortProcessLoad(RelaisGenerationMeasure measured, double totalMs) =>
+        measured.PromptMs + measured.GenerationMs > 0 ? Math.Round(Math.Max(0, totalMs - measured.PromptMs - measured.GenerationMs), 1) : 0;
 
     /// <summary>Reads stderr to its end and keeps the numbers of the allow-listed measure lines only.
     /// A line is held at most <see cref="MeasureLineLimit"/> characters while it is compared, then dropped.</summary>
