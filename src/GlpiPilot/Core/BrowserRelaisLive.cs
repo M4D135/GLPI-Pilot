@@ -14,7 +14,7 @@ public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IRead
 
 public sealed partial class BrowserService
 {
-    internal const int RelaisPageRows = 25, RelaisNativePageCap = 1000, RelaisMaximumPages = 10;
+    internal const int RelaisPageRows = 25, RelaisNativePageCap = 1000, RelaisMaximumPages = 10, RelaisEvidenceCharacters = 800;
     private sealed record LiveCriterion(string Field, string Operator, string Value, string Link = "AND", string Label = "");
     private sealed record LiveContinuation(RelaisLiveQuery Query, IBrowserContext Context, string Scope, int Total, int Start,
         int NativeStart, int PageSize, int PageNumber, HashSet<string> Seen, DateTimeOffset Expires);
@@ -236,7 +236,7 @@ public sealed partial class BrowserService
                     && body >= 0 && body < row.Length;
                 var text = solution ? row[body] : string.Join(" · ", row.Where(v => !string.IsNullOrWhiteSpace(v)));
                 if (text.Length != 0 && evidence.Count < 40)
-                    evidence.Add(new(solution ? "Solution" : section.Name, text[..Math.Min(text.Length, 800)],solution,
+                    evidence.Add(new(solution ? "Solution" : section.Name, text[..Math.Min(text.Length, RelaisEvidenceCharacters)],solution,
                         solution && TicketLibrarySearch.IsExplicitlyPublicSolution(headers,row)));
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);

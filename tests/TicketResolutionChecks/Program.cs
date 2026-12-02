@@ -63,6 +63,7 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu", () => RelaisSearchChecks.CorroborationAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
     {
         var store = Store("relais-audiences");

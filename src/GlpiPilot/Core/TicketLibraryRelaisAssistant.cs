@@ -98,7 +98,7 @@ public static class TicketLibraryRelaisAssistant
             var citation = evidence.Citations.FirstOrDefault(c => c.Current && c.IsSolution && (!publicOnly || c.IsPublicSolution) && !string.IsNullOrWhiteSpace(c.Excerpt));
             if (citation is null) continue;
             candidates.Add((score, new(key, evidence.Ticket.Ticket, publicOnly ? "Solution publiée" : evidence.Ticket.Title, citation.Section, citation.ObservedAt,
-                citation.ChunkKey, citation.ContentHash, Utf8Prefix(citation.Excerpt, 850))));
+                citation.ChunkKey, citation.ContentHash, Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters))));
         }
         var sources = candidates.OrderByDescending(c => c.Score).Take(3).Select(c => c.Source).ToList();
         if (sources.Count == 0) return new("empty", "Aucune solution confirmée ne correspond aux termes recherchés dans cette bibliothèque. Précisez le symptôme ou collectez les fiches détaillées.", []);
@@ -124,13 +124,15 @@ public static class TicketLibraryRelaisAssistant
 
     private static RelaisLocalAnswer Changed() => new("changed", "Les tickets ont changé pendant la recherche. Posez de nouveau la question pour lire leur dernière version.", []);
 
-    internal static string Utf8Prefix(string text, int limit)
+    // The optional UTF-16 bound keeps a cached excerpt inside the live read window,
+    // so the whole excerpt, not one sentence of it, can be corroborated in GLPI.
+    internal static string Utf8Prefix(string text, int limit, int characters = int.MaxValue)
     {
         var length = 0; var bytes = 0;
         foreach (var rune in text.EnumerateRunes())
         {
             bytes += rune.Utf8SequenceLength;
-            if (bytes > limit) break;
+            if (bytes > limit || length + rune.Utf16SequenceLength > characters) break;
             length += rune.Utf16SequenceLength;
         }
         return text[..length];
@@ -154,6 +156,17 @@ public static class TicketLibraryRelaisAssistant
                 sources, answer, verified, source.Key);
         }
         catch (JsonException) { return null; }
+    }
+
+    // Text cited from the cache must still be visible in the live GLPI evidence.
+    // A whitespace reflow returns the exact slice displayed by GLPI, never the cache.
+    internal static string CorroboratedExcerpt(string cached, IReadOnlyList<string> visible)
+    {
+        var excerpt = cached.Trim();
+        if (visible.Any(text => text.Contains(excerpt, StringComparison.Ordinal))) return excerpt;
+        if (visible.Select(text => ResolveQuote(text, excerpt)).FirstOrDefault(slice => slice is not null) is { } shown) return shown;
+        return excerpt.Split(new[] { ". ", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+            .FirstOrDefault(sentence => sentence.Length >= 20 && visible.Any(text => text.Contains(sentence, StringComparison.Ordinal))) ?? "";
     }
 
     // Same quotation contract as Relais server/quote-match.mjs. First require a

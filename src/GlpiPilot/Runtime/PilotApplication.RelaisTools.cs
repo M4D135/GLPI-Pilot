@@ -125,13 +125,8 @@ public sealed partial class PilotApplication
             BindRelaisScope(chat,visible.Scope);
             // Ticket visibility alone does not establish visibility of a formerly
             // readable follow-up or solution. Return only contiguous, visible text.
-            var visibleEvidence = visible.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).ToArray();
-            var excerpt = source.Excerpt.Trim();
-            if (!visibleEvidence.Any(e => e.Text.Contains(excerpt,StringComparison.Ordinal)))
-            {
-                excerpt = excerpt.Split(new[] { ". ", "\n" },StringSplitOptions.RemoveEmptyEntries)
-                    .FirstOrDefault(sentence => sentence.Length >= 20 && visibleEvidence.Any(e => e.Text.Contains(sentence,StringComparison.Ordinal))) ?? "";
-            }
+            var excerpt = TicketLibraryRelaisAssistant.CorroboratedExcerpt(source.Excerpt,
+                visible.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).Select(e => e.Text).ToArray());
             if (visible.Url != source.Ticket.Url || excerpt.Length == 0) continue;
             CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url,true);
             retained++;

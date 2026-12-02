@@ -40,4 +40,36 @@ internal static class RelaisSearchChecks
             "La solution couvrant tous les termes doit passer devant les répétitions d’un seul terme : "
             + string.Join(", ", answer.Sources.Select(s => s.Ticket.Id)));
     }
+
+    // The live read keeps the first RelaisEvidenceCharacters of a solution. The cached
+    // excerpt must fit that window, and a whitespace reflow must not discard it.
+    internal static async Task CorroborationAsync(string root)
+    {
+        var store = new TicketLibraryStore(Path.Combine(root, "relais-corroboration.db"));
+        static string Live(string text) => text[..Math.Min(text.Length, BrowserService.RelaisEvidenceCharacters)];
+        async Task<string> Cached(string id, string title, string solution)
+        {
+            var seed = Seed(id, title); await Save(store, seed, solution);
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), title, "", null, default);
+            Require(answer.Mode == "sources" && answer.Sources.Count == 1 && answer.Sources[0].Ticket.Id == id, "Solution absente du cache : " + id);
+            return answer.Sources[0].Excerpt;
+        }
+        var steps = string.Concat(Enumerable.Range(1, 30).Select(i => $"Controler le bac {i} de l'imprimante Orion. "));
+        var sentences = await Cached("900", "Imprimante Orion bac", steps);
+        var corroborated = TicketLibraryRelaisAssistant.CorroboratedExcerpt(sentences, [Live(steps)]);
+        Require(corroborated.Length > 700 && Live(steps).Contains(corroborated, StringComparison.Ordinal),
+            $"Une longue solution est réduite à {corroborated.Length} caractères : extrait du cache {sentences.Length}, fenêtre en direct {Live(steps).Length}.");
+        var oneLine = string.Join(" ; ", Enumerable.Range(1, 60).Select(i => "contrôle " + i + " du scanner Vega"));
+        var block = await Cached("901", "Scanner Vega contrôle", oneLine);
+        Require(TicketLibraryRelaisAssistant.CorroboratedExcerpt(block, [Live(oneLine)]).Length > 700, "Une solution longue sans phrase courte est écartée.");
+        const string original = "Ouvrir le panneau Réseau.\nCocher « Wi-Fi Atlas » puis valider.";
+        var reflowed = await Cached("902", "Wi-Fi Atlas panneau", original);
+        const string shown = "Ouvrir le panneau Réseau.\r\n  Cocher « Wi-Fi Atlas »  puis valider.";
+        Require(TicketLibraryRelaisAssistant.CorroboratedExcerpt(reflowed, ["Suivi · autre texte", shown]) == shown,
+            "Le texte affiché diffère seulement par ses espaces : la tranche exacte affichée doit être citée.");
+        Require(TicketLibraryRelaisAssistant.CorroboratedExcerpt(reflowed, ["Ouvrir le panneau Imprimantes. Fermer la session."]) == "",
+            "Un texte affiché différent ne corrobore pas la solution.");
+        Require(TicketLibraryRelaisAssistant.CorroboratedExcerpt(reflowed, ["Cocher « Wi-Fi Atlas » puis valider."]) == "Cocher « Wi-Fi Atlas » puis valider.",
+            "Une phrase encore affichée reste citable seule.");
+    }
 }
