@@ -94,7 +94,7 @@ L’agent sait également préparer tâches, solutions, changements de priorité
 
 ### Modèles locaux
 
-Cette partie décrit la version 5.1.0, à venir. Dans **Agent GLPI**, profils Technicien et Administrateur, le panneau **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste.
+Depuis la version 5.1.0, dans **Agent GLPI**, profils Technicien et Administrateur, le panneau **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste.
 
 | Modèle | Téléchargement | Mémoire vive approximative | Usage |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Code : [`web/js/pages/relais.js`](web/js/pages/relais.js), [`src/GlpiPilot/Core/
 
 ### Banc d’essai
 
-Cette partie décrit aussi la version 5.1.0, à venir. Le panneau **Banc d’essai de l’agent**, dans **Agent GLPI** pour les profils Technicien et Administrateur, rejoue un fichier de questions dans GLPI en direct avec le modèle et le raisonnement choisis. Il chronomètre chaque étape de l’agent et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Il faut d’abord passer en direct sur GLPI.
+Depuis la version 5.1.0, le panneau **Banc d’essai de l’agent**, dans **Agent GLPI** pour les profils Technicien et Administrateur, rejoue un fichier de questions dans GLPI en direct avec le modèle et le raisonnement choisis. Il chronomètre chaque étape de l’agent et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Il faut d’abord passer en direct sur GLPI.
 
 Chaque passage produit deux sorties dans les données locales du poste :
 
@@ -364,7 +364,7 @@ Les données absentes restent indisponibles. Les dates sont calendaires ; un sto
 
 Les notes personnelles, tournées, corrections et scénarios existants restent locaux. Les contributions créées dans l’espace d’équipe et les configurations ou statistiques qui y sont publiées se synchronisent lorsque le central est activé. Seule une action GLPI préparée dans l’assistant dédié puis confirmée explicitement peut écrire dans le portail, selon les droits du compte. Un résultat d’envoi ambigu est signalé et n’est jamais relancé automatiquement.
 
-Les services de routage, météo et génération externe sont désactivés tant qu’aucun fournisseur n’est configuré et autorisé. Le mode local de l’assistant repose sur des règles explicites et une synthèse extractive ; il n’est pas un modèle généraliste exécuté hors ligne. Une réponse externe doit respecter le schéma borné et citer des références présentes dans le contexte ; sa pertinence doit être relue avant usage.
+Les services de routage, météo et génération externe sont désactivés tant qu’aucun fournisseur n’est configuré et autorisé. Le mode local de l’assistant de synthèse d’origine repose sur des règles explicites et une synthèse extractive ; il n’est pas un modèle généraliste exécuté hors ligne. L’agent GLPI est distinct : il utilise un modèle de langue local, décrit dans [Modèles locaux](#modèles-locaux). Une réponse externe doit respecter le schéma borné et citer des références présentes dans le contexte ; sa pertinence doit être relue avant usage.
 
 Les packs conservent commit et empreintes. La chaîne Authenticode est prête, mais aucun certificat de confiance n’a été fourni pour cette livraison : les empreintes ne constituent pas une signature d’éditeur. Le comportement du portail privé, de son SSO et des configurations physiques de plusieurs écrans reste à vérifier sur les postes concernés. Outil indépendant, sans affiliation au projet GLPI.
 

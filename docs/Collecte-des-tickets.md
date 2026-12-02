@@ -69,14 +69,16 @@ Dans **Données → Assistant Relais**, choisir l’installation puis décrire l
 
 Le rafraîchissement ordinaire rend les références recherchables. Pour répondre à une question de dépannage, Relais utilise des fiches détaillées résolues ou closes portant une solution GLPI confirmée. **Mettre à jour** dans la collecte des tickets complète les fiches manquantes. La recherche lit directement l’index SQLite du poste et respecte l’installation choisie. Une synchronisation ou une modification de la bibliothèque peut changer les résultats.
 
-La version 5 fonctionne aussi avec la recherche et les consultations intégrées seules. Pour ajouter un modèle, choisir **Importer le pack LLM…** avec le ZIP de la release ou lancer le téléchargement du modèle proposé dans Relais. L’import conserve le ZIP. Les poids vérifiés sont placés dans `%LOCALAPPDATA%/GLPI-Pilot/Relais/models`. Une interruption du téléchargement permet une reprise. La sélection reconnaît également les anciens poids présents dans `wad/relais/models`.
+La version 5 fonctionne aussi avec la recherche et les consultations intégrées seules. Pour ajouter un modèle, choisir **Importer le pack LLM…** avec le ZIP de la release, ou ouvrir **Modèle local** dans l’agent. Chaque modèle du catalogue y a sa ligne, avec sa taille, la mémoire vive qu’il demande et un avis pour le poste : **Conseillé pour ce poste**, **Mémoire juste** ou **Trop lourd pour ce poste**. **Télécharger** lance la réception en arrière-plan, avec progression et interruption. Le modèle reçu et vérifié devient le modèle utilisé. L’import conserve le ZIP. Les poids vérifiés sont placés dans `%LOCALAPPDATA%/GLPI-Pilot/Relais/models`. Une interruption du téléchargement permet une reprise. La sélection reconnaît également les anciens poids présents dans `wad/relais/models`.
 
-| Modèle local | Poids à télécharger | Usage sur un portable |
-| --- | ---: | --- |
-| [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) Q4_K_M | 1,28 Go | Pack rapide pour les recherches et les réponses courtes. |
-| [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) Q4_K_M | 2,50 Go | Réutilise les poids de l’ancien pack Relais. |
-| [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) Q4_K_M | 5,68 Go | Choix équilibré lorsque les poids sont installés. |
-| [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) UD-IQ3_XXS | 10,93 Go | Choix expert explicite. Compter aussi la mémoire du moteur et du contexte. |
+| Modèle local | Poids à télécharger | Mémoire vive pour une génération | Usage sur un portable |
+| --- | ---: | ---: | --- |
+| [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B) Q4_K_M | 1,28 Go | 1,9 Gio mesurés | Pack rapide pour les recherches et les réponses courtes. |
+| [Qwen3-4B-Instruct-2507](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) Q4_K_M | 2,50 Go | 3,7 Gio estimés | Réutilise les poids de l’ancien pack Relais. |
+| [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) Q4_K_M | 5,68 Go | 8,2 Gio mesurés | Choix équilibré. Conseillé quand la mémoire du poste le permet. |
+| [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B) UD-IQ3_XXS | 10,93 Go | 11,7 Gio estimés | Choix expert explicite, jamais conseillé d’office : plusieurs minutes par réponse sur un processeur de portable. |
+
+L’avis du panneau compare cette mémoire à celle du poste. Au-delà de 70 % de la mémoire installée, le modèle est signalé trop lourd. Au-delà de 40 %, la mémoire est juste : le modèle n’est conseillé que si la mémoire libre du moment le couvre avec 1 Gio de marge. Un téléchargement interrompu reprend où il s’est arrêté. Une connexion qui ne reçoit plus rien pendant 90 secondes s’arrête et reste reprenable.
 
 Le quantificateur Unsloth publie le Qwen3.8-27B en plusieurs tailles. Les poids Q4_K_M occupent déjà 16,56 Go. La variante proposée à 10,93 Go laisse davantage de mémoire au moteur. La latence et la mémoire des modèles 9B et 27B doivent encore être mesurées sur le PC cible. [Fichiers GGUF publiés par Unsloth](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/main)
 
