@@ -56,6 +56,11 @@ jobs:
           python build-tools/relais_pack.py runtime --download --cache "$cache" --output "$env:RELAIS_OUTPUT"
           if ($LASTEXITCODE) { throw 'Le runtime llama.cpp ou OpenVINO diffère du manifeste de production.' }
 
+      - name: Comparer les structures du moteur résident au llama.dll livré
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-llama-abi "$env:RELAIS_OUTPUT"
+          if ($LASTEXITCODE) { throw 'Les structures C# du moteur résident diffèrent du llama.dll livré.' }
+
       - name: Tester les actions, le catalogue et les écrans sans modèle
         run: |
           dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-actions-only

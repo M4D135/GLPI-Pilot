@@ -255,35 +255,105 @@ internal static class RelaisModelChecks
         // The real engine must print the measure lines the test bench reads: every generation produced tokens.
         var measures = new List<RelaisGenerationMeasure>();
         using var measuring = RelaisLocalModel.Observe(measures.Add);
-        void Measured(string step, int from)
+        static string Rate(int tokens, double ms) => ms > 0 ? FormattableString.Invariant($"{tokens * 1000 / ms:F1} tokens/s") : "-";
+        RelaisGenerationMeasure[] Measured(string step, string path, int from)
         {
-            foreach (var m in measures.Skip(from))
-                Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · {step} · chargement {m.LoadMs:F0} ms · prompt {m.PromptTokens} tokens en {m.PromptMs:F0} ms · génération {m.GeneratedTokens} tokens en {m.GenerationMs:F0} ms · première sortie {m.FirstOutputMs:F0} ms · total {m.TotalMs:F0} ms"));
-            if (measures.Count == from || measures.Skip(from).Any(m => m.GeneratedTokens <= 0 || m.PromptTokens <= 0 || m.TotalMs <= 0))
+            var taken = measures.Skip(from).ToArray();
+            foreach (var m in taken)
+                Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · {step} · {path} · chargement {m.LoadMs:F0} ms · prompt {m.PromptTokens} tokens en {m.PromptMs:F0} ms ({Rate(m.PromptTokens, m.PromptMs)}) · génération {m.GeneratedTokens} tokens en {m.GenerationMs:F0} ms ({Rate(m.GeneratedTokens, m.GenerationMs)}) · première sortie {m.FirstOutputMs:F0} ms · total {m.TotalMs:F0} ms"));
+            if (taken.Length == 0 || taken.Any(m => m.GeneratedTokens <= 0 || m.PromptTokens <= 0 || m.TotalMs <= 0))
                 throw new InvalidDataException("Le moteur n’a pas rendu ses lignes de mesure avec des tokens générés : " + step);
+            return taken;
         }
-        var watch = Stopwatch.StartNew();
-        var input = new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() };
-        var plan = await model.GeneratePlanAsync(JsonSerializer.Serialize(input), RelaisAgentProtocol.PlanSchema, default, reasoning);
-        RelaisAgentMove step;
-        try { step = RelaisAgentProtocol.ParseMove(plan); }
-        catch (InvalidDataException) { throw new InvalidDataException("Le plan synthétique ne respecte pas le protocole : " + plan); }
-        if (step.Tool != "search" || !step.Text.Equals("Aster", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Le plan synthétique ne choisit pas la recherche Aster : " + plan);
-        Console.WriteLine($"{id} · {reasoning} · plan JSON validé · {watch.Elapsed.TotalSeconds:F2}s");
-        Measured("plan", 0);
-        var planned = measures.Count;
-        watch.Restart();
+        var input = JsonSerializer.Serialize(new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() });
         var sources = new[] {
             new RelaisAgentCitation("S1", "Scanner Terra", "La vitre a été nettoyée.", "11", ""),
             new RelaisAgentCitation("S2", "Imprimante Aster", "Le galet bleu a été remplacé.", "12", "")
         };
-        var evidence = new { question = "Quelle solution a rétabli l'impression sur Aster ?", protocole = "answer est ta réponse française. source est la clé S1 ou S2. quote est une phrase exacte copiée dans le texte de cette source.", sources };
-        var answer = await model.GenerateSynthesisAsync(JsonSerializer.Serialize(evidence), RelaisAgentProtocol.AnswerSchema, default, reasoning);
-        var grounded = RelaisAgentProtocol.VerifiedAnswer(answer, sources);
-        if (grounded is null || !grounded.Contains("[S2]", StringComparison.Ordinal))
-            throw new InvalidDataException("La synthèse de la fixture n’a pas rendu la citation vérifiable : " + answer);
-        Console.WriteLine($"{id} · {reasoning} · synthèse avec citation exacte validée · {watch.Elapsed.TotalSeconds:F2}s");
-        Measured("synthèse", planned);
+        var evidence = JsonSerializer.Serialize(new { question = "Quelle solution a rétabli l'impression sur Aster ?", protocole = "answer est ta réponse française. source est la clé S1 ou S2. quote est une phrase exacte copiée dans le texte de cette source.", sources });
+        Task<string> Plan() => model.GeneratePlanAsync(input, RelaisAgentProtocol.PlanSchema, default, reasoning);
+        Task<string> Answer() => model.GenerateSynthesisAsync(evidence, RelaisAgentProtocol.AnswerSchema, default, reasoning);
+        static bool SameTokens(RelaisGenerationMeasure[] a, RelaisGenerationMeasure[] b) =>
+            a.Length == b.Length && a.Zip(b).All(p => p.First.PromptTokens == p.Second.PromptTokens && p.First.GeneratedTokens == p.Second.GeneratedTokens);
+        try
+        {
+            // The short process of before is the reference.
+            RelaisLocalModel.UseResident(null);
+            var watch = Stopwatch.StartNew();
+            var plan = await Plan();
+            RelaisAgentMove step;
+            try { step = RelaisAgentProtocol.ParseMove(plan); }
+            catch (InvalidDataException) { throw new InvalidDataException("Le plan synthétique ne respecte pas le protocole : " + plan); }
+            if (step.Tool != "search" || !step.Text.Equals("Aster", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Le plan synthétique ne choisit pas la recherche Aster : " + plan);
+            Console.WriteLine($"{id} · {reasoning} · plan JSON validé · {watch.Elapsed.TotalSeconds:F2}s");
+            var shortPlan = Measured("plan", "processus court", 0);
+            int from = measures.Count;
+            watch.Restart();
+            var answer = await Answer();
+            var grounded = RelaisAgentProtocol.VerifiedAnswer(answer, sources);
+            if (grounded is null || !grounded.Contains("[S2]", StringComparison.Ordinal))
+                throw new InvalidDataException("La synthèse de la fixture n’a pas rendu la citation vérifiable : " + answer);
+            Console.WriteLine($"{id} · {reasoning} · synthèse avec citation exacte validée · {watch.Elapsed.TotalSeconds:F2}s");
+            var shortAnswer = Measured("synthèse", "processus court", from);
+
+            // The resident engine: the same outputs and token counts, the model loaded by its first generation only, and the
+            // plan asked again after the synthesis gives the same plan. Its error stream joins this log: the requests are synthetic.
+            var diagnostics = Console.OpenStandardError();
+            Task<RelaisLlamaWorker?> Resident(string root, CancellationToken ct) => RelaisLlamaWorker.ForPackAsync(root, diagnostics, ct);
+            RelaisLocalModel.UseResident(Resident);
+            int served = RelaisLocalModel.ResidentAnswers;
+            from = measures.Count;
+            var residentPlan = await Plan();
+            var residentPlanMeasures = Measured("plan", "moteur résident", from);
+            from = measures.Count;
+            var residentAnswer = await Answer();
+            var residentAnswerMeasures = Measured("synthèse", "moteur résident", from);
+            from = measures.Count;
+            var repeated = await Plan();
+            var repeatedMeasures = Measured("plan répété", "moteur résident", from);
+            RelaisGenerationMeasure[] resident = [.. residentPlanMeasures, .. residentAnswerMeasures, .. repeatedMeasures];
+            if (RelaisLocalModel.ResidentAnswers - served != resident.Length)
+                throw new InvalidDataException("Le moteur résident n’a pas rendu toutes les générations : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+            if (residentPlan != plan || residentAnswer != answer || repeated != plan)
+                throw new InvalidDataException($"Le moteur résident ne rend pas les sorties du processus court : plan « {residentPlan} » / « {plan} », plan répété « {repeated} », synthèse « {residentAnswer} » / « {answer} »");
+            if (resident[0].LoadMs <= 0 || resident.Skip(1).Any(m => m.LoadMs != 0))
+                throw new InvalidDataException("Le moteur résident doit charger le modèle une seule fois.");
+            if (!SameTokens(shortPlan, residentPlanMeasures) || !SameTokens(shortAnswer, residentAnswerMeasures) || !SameTokens(shortPlan, repeatedMeasures))
+                throw new InvalidDataException("Le moteur résident ne lit ou ne génère pas les mêmes nombres de tokens que le processus court.");
+            Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · sorties et nombres de tokens identiques · processus court {shortPlan.Concat(shortAnswer).Sum(m => m.TotalMs):F0} ms · moteur résident {residentPlanMeasures.Concat(residentAnswerMeasures).Sum(m => m.TotalMs):F0} ms dont chargement {resident[0].LoadMs:F0} ms · plan répété sans rechargement {repeatedMeasures.Sum(m => m.TotalMs):F0} ms"));
+
+            // A resident engine that stops in the middle of a request: the short process answers the same plan.
+            RelaisLocalModel.UseResident(async (_, ct) => await RelaisLlamaWorker.StartAsync([RelaisLlamaChecks.FakeSwitch, "exits"], AppContext.BaseDirectory, ct));
+            served = RelaisLocalModel.ResidentAnswers;
+            from = measures.Count;
+            var fallback = await Plan();
+            Measured("plan après arrêt du moteur résident", "processus court", from);
+            if (fallback != plan || RelaisLocalModel.ResidentAnswers != served)
+                throw new InvalidDataException("Le repli sur le processus court doit rendre le même plan : " + fallback);
+            Console.WriteLine($"{id} · {reasoning} · repli sur le processus court après l’arrêt du moteur résident : même plan");
+
+            if (reasoning == "fast")
+            {
+                // The default reasoning of the agent adds a private draft stopped by </think>: the plan written from it and
+                // the token counts of both generations must not depend on the path either.
+                RelaisLocalModel.UseResident(null);
+                from = measures.Count;
+                var drafted = await model.GeneratePlanAsync(input, RelaisAgentProtocol.PlanSchema, default, "balanced");
+                var shortDrafted = Measured("brouillon puis plan (balanced)", "processus court", from);
+                RelaisLocalModel.UseResident(Resident);
+                served = RelaisLocalModel.ResidentAnswers;
+                from = measures.Count;
+                var residentDrafted = await model.GeneratePlanAsync(input, RelaisAgentProtocol.PlanSchema, default, "balanced");
+                var residentDrafts = Measured("brouillon puis plan (balanced)", "moteur résident", from);
+                if (RelaisLocalModel.ResidentAnswers - served != residentDrafts.Length)
+                    throw new InvalidDataException("Avec brouillon, le moteur résident n’a pas rendu les deux générations : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+                if (residentDrafted != drafted || !SameTokens(shortDrafted, residentDrafts))
+                    throw new InvalidDataException($"Avec brouillon, le moteur résident ne rend pas le plan du processus court : « {residentDrafted} » / « {drafted} »");
+                Console.WriteLine($"{id} · balanced · brouillon (arrêt à </think> ou au budget) puis plan : sorties et nombres de tokens identiques");
+                await RelaisLlamaChecks.SameBytesAsync(pack, id, diagnostics);
+            }
+        }
+        finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
     }
 }
