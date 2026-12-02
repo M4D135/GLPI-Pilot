@@ -191,6 +191,9 @@ public sealed partial class PilotApplication
             return Skip("La question précédente n’a pas laissé de conversation : cette question enchaînée n’est pas rejouée.");
         var probe = new RelaisBenchProbe();
         _relaisProbe = probe;
+        // Each engine process of this question reports its timings. The observer flows with this question only.
+        var generations = new List<RelaisGenerationMeasure>();
+        var measuring = RelaisLocalModel.Observe(measure => { lock (generations) generations.Add(measure); });
         string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
         bool draft = false, workspace = false, more = false;
         try
@@ -215,10 +218,10 @@ public sealed partial class PilotApplication
             // Whatever stopped this question, a refusal or a failure is a result of the bench. The run goes on with the next one.
             errorType = error.GetType().Name; errorMessage = error.Message; run.Conversation = "";
         }
-        finally { _relaisProbe = null; }
+        finally { _relaisProbe = null; measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
         var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
-            probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage);
+            probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray());
     }
 }

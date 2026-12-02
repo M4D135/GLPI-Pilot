@@ -247,7 +247,8 @@ const web = path.resolve(__dirname, '../../web');
         if (op === 'relais.bench.generate') return { cancelled: false, name: 'Historique de la bibliothèque', count: 3,
           questions: ['hist-0001', 'hist-0002', 'hist-0003'].map(id => ({ id, categorie: 'historique', question: null, confidentielle: true, enchaine: false, attendu: true })) };
         if (op === 'relais.bench.start') { window.historyRows = ['hist-0001', 'hist-0002', 'hist-0003'].map((id, i) => ({ id, verdict: i ? 'echouee' : 'reussie', dureeS: 2 + i,
-          criteres: [{ nom: 'ticketsCites', attendu: 'masqué', obtenu: i ? 'absent' : 'trouvé', ok: !i }], reponse: { nature: 'liste' } })); return { runId: 'h1', total: 3, folder: 'C:/banc/h1', model: '2B' }; }
+          criteres: [{ nom: 'ticketsCites', attendu: 'masqué', obtenu: i ? 'absent' : 'trouvé', ok: !i }], reponse: { nature: 'liste' },
+          generations: i ? [] : [{ tokensPrompt: 300, tokensGeneres: 41 }, { tokensPrompt: 700, tokensGeneres: 60 }] })); return { runId: 'h1', total: 3, folder: 'C:/banc/h1', model: '2B' }; }
         if (op === 'relais.bench.next') { const row = historyRows.shift(); return { done: !historyRows.length, total: 3, row }; }
         if (op === 'relais.bench.finish') return { folder: 'C:/banc/h1', report: '{}', markdown: '', totals: { questions: 3, reussies: 1, echouees: 2, erreurs: 0, dureeMedianeS: 3,
           ticketsAttendus: 3, ticketsAttendusTrouves: 1 } };
@@ -262,6 +263,7 @@ const web = path.resolve(__dirname, '../../web');
     await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
     await history.getByText('Banc terminé · 1 réussie, 2 échouées, 0 erreur sur 3 · durée médiane 3 s · ticket attendu parmi les sources : 1 sur 3', { exact: true }).waitFor();
     await history.getByText('ticketsCites : attendu masqué, obtenu absent', { exact: true }).first().waitFor();
+    await history.getByText('2 s · liste des sources · 2 générations, 101 tokens générés', { exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);

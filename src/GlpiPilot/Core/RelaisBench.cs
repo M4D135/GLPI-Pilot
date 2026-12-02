@@ -22,7 +22,8 @@ internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
 
 internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<RelaisBenchStep> Steps, IReadOnlyList<RelaisBenchPlan> Plans, string Answer,
     IReadOnlyList<RelaisAgentCitation> Sources, bool SynthesisTried, bool SynthesisVerified, bool Draft, bool Workspace, bool HasMore,
-    string Intent, double Confidence, string Backend, string ErrorType = "", string ErrorMessage = "", string Skipped = "");
+    string Intent, double Confidence, string Backend, string ErrorType = "", string ErrorMessage = "", string Skipped = "",
+    IReadOnlyList<RelaisGenerationMeasure>? Generations = null);
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
 
@@ -364,6 +365,13 @@ internal static class RelaisBench
             ["decisions"] = seen.Plans.Select((plan, index) => new { origine = plan.Origin, coup = MoveView(plan.Move, Plain(index)) }).ToArray(),
             ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
             ["reponse"] = answer,
+            // One entry per engine process of this question: counts and durations from llama.cpp and the workstation clock.
+            ["generations"] = (seen.Generations ?? []).Select(g => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["chargementMs"] = Math.Round(g.LoadMs, 1), ["tokensPrompt"] = g.PromptTokens, ["lecturePromptMs"] = Math.Round(g.PromptMs, 1),
+                ["tokensGeneres"] = g.GeneratedTokens, ["generationMs"] = Math.Round(g.GenerationMs, 1), ["premiereSortieMs"] = Math.Round(g.FirstOutputMs, 1),
+                ["totalMs"] = Math.Round(g.TotalMs, 1)
+            }).ToArray(),
             ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = ShareableError(seen.ErrorMessage) } : null,
             ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null,
             // Whether an expected ticket was among the sources, without its number. A replayed question that failed counts as not found.
@@ -397,8 +405,29 @@ internal static class RelaisBench
             ["dureeMedianeS"] = Rank(.5), ["dureeP90S"] = Rank(.9), ["dureeTotaleS"] = Math.Round(rows.Sum(row => (double)row["dureeS"]!), 1),
             ["ticketsAttendus"] = expected.Length, ["ticketsAttendusTrouves"] = expected.Count(found => found),
             ["tauxTicketAttendu"] = expected.Length == 0 ? null : Math.Round(expected.Count(found => found) / (double)expected.Length, 3),
+            ["moteur"] = EngineTotals(rows),
             ["parCategorie"] = rows.GroupBy(row => (string)row["categorie"]! is { Length: > 0 } category ? category : "sans catégorie").OrderBy(g => g.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => new { questions = g.Count(), reussies = g.Count(r => (string)r["verdict"]! == "reussie"), echouees = g.Count(r => (string)r["verdict"]! == "echouee"), erreurs = g.Count(r => (string)r["verdict"]! == "erreur") })
+        };
+    }
+
+    // Where the engine time goes: loading, reading the prompt, generating. Missing measure lines leave zeros.
+    private static Dictionary<string, object> EngineTotals(IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        var all = rows.SelectMany(row => row.GetValueOrDefault("generations") as IEnumerable<Dictionary<string, object>> ?? []).ToArray();
+        double Sum(string name) => all.Sum(g => Convert.ToDouble(g[name], CultureInfo.InvariantCulture));
+        double load = Sum("chargementMs"), prompt = Sum("lecturePromptMs"), generation = Sum("generationMs"), measured = load + prompt + generation;
+        int promptTokens = (int)Sum("tokensPrompt"), generated = (int)Sum("tokensGeneres");
+        var first = all.Select(g => (double)g["premiereSortieMs"]).Where(ms => ms > 0).Order().ToArray();
+        double Share(double part) => measured <= 0 ? 0 : Math.Round(part / measured, 3);
+        static double Rate(int tokens, double ms) => ms <= 0 ? 0 : Math.Round(tokens * 1000 / ms, 1);
+        return new(StringComparer.Ordinal)
+        {
+            ["generations"] = all.Length, ["chargementMs"] = Math.Round(load, 1), ["lecturePromptMs"] = Math.Round(prompt, 1), ["generationMs"] = Math.Round(generation, 1),
+            ["totalMs"] = Math.Round(Sum("totalMs"), 1), ["tokensPrompt"] = promptTokens, ["tokensGeneres"] = generated,
+            ["partChargement"] = Share(load), ["partLecturePrompt"] = Share(prompt), ["partGeneration"] = Share(generation),
+            ["tokensParSecondePrompt"] = Rate(promptTokens, prompt), ["tokensParSecondeGeneration"] = Rate(generated, generation),
+            ["premiereSortieMedianeMs"] = first.Length == 0 ? 0d : first[(first.Length - 1) / 2]
         };
     }
 
@@ -412,13 +441,18 @@ internal static class RelaisBench
             .Append(CultureInfo.InvariantCulture, $"| {totals["questions"]} | {totals["reussies"]} | {totals["echouees"]} | {totals["observees"]} | {totals["erreurs"]} | {totals["ignorees"]} | {totals["dureeMedianeS"]:0.#} s | {totals["dureeP90S"]:0.#} s |\n");
         if (totals.GetValueOrDefault("ticketsAttendus") is int asked and > 0)
             text.Append(CultureInfo.InvariantCulture, $"\nTicket attendu parmi les sources : {totals["ticketsAttendusTrouves"]} sur {asked} ({totals["tauxTicketAttendu"]:0.#%}).\n");
-        text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec |\n| --- | --- | --- | ---: | --- | ---: | --- |\n");
+        if (totals.GetValueOrDefault("moteur") is Dictionary<string, object> { } engine && (int)engine["generations"] > 0)
+            text.Append("\n## Moteur\n\n| Générations | Chargement | Lecture du prompt | Génération | Tokens du prompt | Tokens générés | Lecture (tokens/s) | Génération (tokens/s) | Première sortie médiane |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+                .Append(CultureInfo.InvariantCulture, $"| {engine["generations"]} | {engine["chargementMs"]:0} ms ({engine["partChargement"]:0%}) | {engine["lecturePromptMs"]:0} ms ({engine["partLecturePrompt"]:0%}) | {engine["generationMs"]:0} ms ({engine["partGeneration"]:0%}) | {engine["tokensPrompt"]} | {engine["tokensGeneres"]} | {engine["tokensParSecondePrompt"]:0.#} | {engine["tokensParSecondeGeneration"]:0.#} | {engine["premiereSortieMedianeMs"]:0} ms |\n");
+        text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec | Générations |\n| --- | --- | --- | ---: | --- | ---: | --- | --- |\n");
         foreach (var row in rows)
         {
             var answer = (Dictionary<string, object?>)row["reponse"]!;
             var failed = JsonSerializer.SerializeToElement(row["criteres"], Compact).EnumerateArray().Where(c => !c.GetProperty("ok").GetBoolean())
                 .Select(c => c.GetProperty("nom").GetString() + " (attendu " + c.GetProperty("attendu").GetString() + ", obtenu " + c.GetProperty("obtenu").GetString() + ")");
-            text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {Cell(row["categorie"])} | {Cell(row["verdict"])} | {row["dureeS"]:0.#} s | {Cell(answer["nature"])} | {answer["sources"]} | {Cell(string.Join(" ; ", failed))} |\n");
+            var generations = row.GetValueOrDefault("generations") as IEnumerable<Dictionary<string, object>> ?? [];
+            var engineCell = string.Join(" ; ", generations.Select(g => string.Format(CultureInfo.InvariantCulture, "{0} + {1} tokens, {2:0} ms", g["tokensPrompt"], g["tokensGeneres"], g["totalMs"])));
+            text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {Cell(row["categorie"])} | {Cell(row["verdict"])} | {row["dureeS"]:0.#} s | {Cell(answer["nature"])} | {answer["sources"]} | {Cell(string.Join(" ; ", failed))} | {engineCell} |\n");
         }
         return text.ToString();
     }

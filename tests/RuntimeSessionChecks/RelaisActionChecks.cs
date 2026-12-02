@@ -224,6 +224,51 @@ internal static class RelaisActionChecks
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
                 "The private journal keeps the questions and the sources of a history run.");
+        }),
+        ("Relais actions: the test bench records the engine timings of each question while it replays it, and only then", async () =>
+        {
+            await using var f = new SessionFixture();
+            var questions = Path.Combine(f.Root, "mesures.json");
+            await File.WriteAllTextAsync(questions, """
+                {"format":"glpi-aipilot-banc-questions/1","questions":[
+                  {"id":"deux-generations","question":"Combien de tickets sont actifs ?"},
+                  {"id":"sans-mesure","question":"Quels modules sont disponibles ?"}]}
+                """);
+            f.Host.OpenPath = questions;
+            await f.Call("relais.bench.load");
+            var observed = new List<bool>();
+            f.App.UseRelaisBenchFixture((args, _) =>
+            {
+                observed.Add(RelaisLocalModel.Observed);
+                f.App.RelaisBenchPlanFixture("modele", "search");
+                // A planning and a synthesis process; the second question's engine printed no measure line.
+                if (args.GetProperty("question").GetString()!.StartsWith("Combien", StringComparison.Ordinal))
+                {
+                    RelaisLocalModel.Report(new(1500, 300, 1200, 40, 2000, 3300, 4800));
+                    RelaisLocalModel.Report(new(500, 700, 2800, 60, 3000, 3400, 6400));
+                }
+                else RelaisLocalModel.Report(new(0, 0, 0, 0, 0, 900, 1000));
+                return Task.FromResult<object?>(f.App.RelaisBenchAnswerFixture("Réponse.", false));
+            });
+            Require(!RelaisLocalModel.Observed, "No engine observer before the run.");
+            var run = await f.Call("relais.bench.start", new { reasoning = "balanced" });
+            var runId = run.GetProperty("runId").GetString()!;
+            var first = (await f.Call("relais.bench.next", new { runId })).GetProperty("row");
+            Require(!RelaisLocalModel.Observed, "No engine observer between two questions.");
+            await f.Call("relais.bench.next", new { runId });
+            var report = JsonDocument.Parse((await f.Call("relais.bench.finish", new { runId })).GetProperty("report").GetString()!).RootElement;
+            var generations = first.GetProperty("generations");
+            Require(observed.SequenceEqual([true, true]) && !RelaisLocalModel.Observed && generations.GetArrayLength() == 2
+                && generations[0].GetProperty("chargementMs").GetDouble() == 1500 && generations[0].GetProperty("tokensPrompt").GetInt32() == 300
+                && generations[1].GetProperty("tokensGeneres").GetInt32() == 60 && generations[1].GetProperty("premiereSortieMs").GetDouble() == 3400
+                && report.GetProperty("questions")[1].GetProperty("generations")[0].GetProperty("tokensGeneres").GetInt32() == 0,
+                "Each row must list the numbers of its engine processes: " + first.GetRawText());
+            var engine = report.GetProperty("totaux").GetProperty("moteur");
+            Require(engine.GetProperty("generations").GetInt32() == 3 && engine.GetProperty("chargementMs").GetDouble() == 2000 && engine.GetProperty("lecturePromptMs").GetDouble() == 4000
+                && engine.GetProperty("generationMs").GetDouble() == 5000 && engine.GetProperty("partGeneration").GetDouble() == .455 && engine.GetProperty("tokensGeneres").GetInt32() == 100
+                && engine.GetProperty("tokensParSecondeGeneration").GetDouble() == 20 && engine.GetProperty("tokensParSecondePrompt").GetDouble() == 250
+                && engine.GetProperty("premiereSortieMedianeMs").GetDouble() == 3300,
+                "The totals must split the engine time and give tokens per second: " + engine.GetRawText());
         })
     ];
     internal static async Task NativeWrite(IBrowser browser, string layout = "")

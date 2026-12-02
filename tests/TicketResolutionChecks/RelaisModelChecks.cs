@@ -252,6 +252,16 @@ internal static class RelaisModelChecks
     {
         var model = new RelaisLocalModel(pack, id);
         if (!model.Installed) throw new InvalidOperationException("Modèle du test absent.");
+        // The real engine must print the measure lines the test bench reads: every generation produced tokens.
+        var measures = new List<RelaisGenerationMeasure>();
+        using var measuring = RelaisLocalModel.Observe(measures.Add);
+        void Measured(string step, int from)
+        {
+            foreach (var m in measures.Skip(from))
+                Console.WriteLine(FormattableString.Invariant($"{id} · {reasoning} · {step} · chargement {m.LoadMs:F0} ms · prompt {m.PromptTokens} tokens en {m.PromptMs:F0} ms · génération {m.GeneratedTokens} tokens en {m.GenerationMs:F0} ms · première sortie {m.FirstOutputMs:F0} ms · total {m.TotalMs:F0} ms"));
+            if (measures.Count == from || measures.Skip(from).Any(m => m.GeneratedTokens <= 0 || m.PromptTokens <= 0 || m.TotalMs <= 0))
+                throw new InvalidDataException("Le moteur n’a pas rendu ses lignes de mesure avec des tokens générés : " + step);
+        }
         var watch = Stopwatch.StartNew();
         var input = new { protocole = RelaisAgentProtocol.Tools, question = "Retrouve les tickets dont le titre contient Aster.", observations = Array.Empty<string>() };
         var plan = await model.GeneratePlanAsync(JsonSerializer.Serialize(input), RelaisAgentProtocol.PlanSchema, default, reasoning);
@@ -261,6 +271,8 @@ internal static class RelaisModelChecks
         if (step.Tool != "search" || !step.Text.Equals("Aster", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Le plan synthétique ne choisit pas la recherche Aster : " + plan);
         Console.WriteLine($"{id} · {reasoning} · plan JSON validé · {watch.Elapsed.TotalSeconds:F2}s");
+        Measured("plan", 0);
+        var planned = measures.Count;
         watch.Restart();
         var sources = new[] {
             new RelaisAgentCitation("S1", "Scanner Terra", "La vitre a été nettoyée.", "11", ""),
@@ -272,5 +284,6 @@ internal static class RelaisModelChecks
         if (grounded is null || !grounded.Contains("[S2]", StringComparison.Ordinal))
             throw new InvalidDataException("La synthèse de la fixture n’a pas rendu la citation vérifiable : " + answer);
         Console.WriteLine($"{id} · {reasoning} · synthèse avec citation exacte validée · {watch.Elapsed.TotalSeconds:F2}s");
+        Measured("synthèse", planned);
     }
 }

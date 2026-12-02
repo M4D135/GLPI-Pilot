@@ -35,8 +35,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const [label, tone] = verdicts[result.verdict] || [result.verdict, ''];
     const failed = (result.criteres || []).filter(item => !item.ok).map(item => item.nom + ' : attendu ' + item.attendu + ', obtenu ' + item.obtenu);
     const detail = result.ignoree || result.erreur?.message || failed.join(' · ');
+    const engine = result.generations || [];
+    const generated = engine.length ? ' · ' + counted(engine.length, 'génération', 'générations') + ', ' + counted(engine.reduce((sum, g) => sum + (g.tokensGeneres || 0), 0), 'token généré', 'tokens générés') : '';
     return el('li', { class: 'relais-bench-row' },
-      el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone), el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') })),
+      el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone), el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + generated })),
       detail ? el('p', { class: 'help', text: detail }) : null);
   }
   async function run() {
