@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.3.0 · Un modèle local qui reste chargé
+
+Le modèle local reste en mémoire entre deux questions, et la partie constante des demandes, écrite par l’application, n’est lue qu’une fois : sur un runner Windows avec le 2B, le plan d’une nouvelle question passe de 7,6 s à 1,5 s. Le modèle est libéré après cinq minutes sans question, au verrouillage de la session Windows et au choix d’un autre modèle. **Interrompre** rend la main tout de suite et garde le modèle chargé. Le banc d’essai compare l’ancien et le nouveau moteur sur les mêmes questions. [Notes 5.3.0](RELEASE-5.3.0.md).
+
 ## 5.0.0 · Un agent pour interroger et piloter GLPI
 
 Ouvrir **Agent GLPI** pour poser une question, appliquer des filtres dans la session native, lire les fiches et demander une intervention. Les étapes, les sources et les aperçus des modifications sont visibles dans la conversation. Le réglage de raisonnement et le choix du modèle se font dans le logiciel. L’application fonctionne aussi sans modèle de langue. Le pack rapide s’importe depuis le bouton **Importer le pack LLM…**. [Guide de la v5](RELEASE-5.0.0.md) · [Pack LLM facultatif](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip)
