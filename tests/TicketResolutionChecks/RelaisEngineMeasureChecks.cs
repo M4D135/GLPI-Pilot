@@ -29,6 +29,16 @@ internal static class RelaisEngineMeasureChecks
 
     internal static async Task RunAsync(string root)
     {
+        // Lines copied from the real engine on a Windows runner (2026-12-02): each carries an elapsed-time and level prefix.
+        const string windows = "0.01.279.874 I generate: n_ctx = 512, n_batch = 2048, n_predict = 8, n_keep = 0\r\n"
+            + "0.01.969.366 I common_perf_print:        load time =     409.78 ms\r\n"
+            + "0.01.969.369 I common_perf_print: prompt eval time =     409.23 ms /    23 tokens (   17.79 ms per token,    56.20 tokens per second)\r\n"
+            + "0.01.969.371 I common_perf_print:        eval time =     277.18 ms /     6 runs   (   46.20 ms per token,    21.65 tokens per second)\r\n"
+            + "0.01.969.372 I common_perf_print:       total time =     689.91 ms /    29 tokens\r\n"
+            + "0.02.000.000 I texte de la demande common_perf_print:        load time =       1.00 ms\r\n";
+        var real = await RelaisLocalModel.MeasureAsync(new StreamReader(new MemoryStream(Encoding.UTF8.GetBytes(windows))));
+        Require(real.LoadMs == 409.78 && real.PromptTokens == 23 && real.PromptMs == 409.23 && real.GeneratedTokens == 6 && real.GenerationMs == 277.18,
+            "Les lignes de mesure préfixées du moteur Windows ne sont pas lues.");
         // Only numbers can come out of stderr: the measure type has no text field.
         Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int)), "A measure must carry numbers only.");
         var measure = await Measure(Sample);

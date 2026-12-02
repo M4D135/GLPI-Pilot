@@ -61,13 +61,16 @@ internal sealed class RelaisLocalModel
     // same layout as llama_perf_context_print in src/llama-context.cpp). Every other stderr line may contain tokens
     // of the request: it is never kept, not even a long line in part.
     private const string Derived = @"(?:-?[0-9]+(?:\.[0-9]+)?|-?nan(?:\(ind\))?|-?inf)";
+    // The shipped Windows build prefixes each log line with its elapsed time and level, as in
+    // "0.01.969.366 I common_perf_print: ...": digits, dots and one level letter, nothing else.
+    private const string Origin = @"\A(?:[0-9]{1,6}\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} [IWED] )?(?:common_perf_print|llama_perf_context_print)";
     private static readonly Regex LoadLine = new(
-        @"\A(?:common_perf_print|llama_perf_context_print): +load time = +([0-9]+(?:\.[0-9]+)?) ms\r?\z", RegexOptions.CultureInvariant);
+        Origin + @": +load time = +([0-9]+(?:\.[0-9]+)?) ms\r?\z", RegexOptions.CultureInvariant);
     private static readonly Regex PromptLine = new(
-        @"\A(?:common_perf_print|llama_perf_context_print): prompt eval time = +([0-9]+(?:\.[0-9]+)?) ms / +([0-9]+) tokens \( *" + Derived + " ms per token, +" + Derived + @" tokens per second\)\r?\z",
+        Origin + @": prompt eval time = +([0-9]+(?:\.[0-9]+)?) ms / +([0-9]+) tokens \( *" + Derived + " ms per token, +" + Derived + @" tokens per second\)\r?\z",
         RegexOptions.CultureInvariant);
     private static readonly Regex EvalLine = new(
-        @"\A(?:common_perf_print|llama_perf_context_print): +eval time = +([0-9]+(?:\.[0-9]+)?) ms / +([0-9]+) runs +\( *" + Derived + " ms per token, +" + Derived + @" tokens per second\)\r?\z",
+        Origin + @": +eval time = +([0-9]+(?:\.[0-9]+)?) ms / +([0-9]+) runs +\( *" + Derived + " ms per token, +" + Derived + @" tokens per second\)\r?\z",
         RegexOptions.CultureInvariant);
     private const int MeasureLineLimit = 240;
 
