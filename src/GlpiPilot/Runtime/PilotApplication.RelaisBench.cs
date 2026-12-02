@@ -42,6 +42,8 @@ public sealed partial class PilotApplication
     private IReadOnlyList<RelaisBenchQuestion>? _relaisBenchQuestions;
     private string _relaisBenchSet = "";
     private RelaisBenchRun? _relaisBench;
+    // The last report written by this application. The interface never names a file to copy.
+    private string _relaisBenchReport = "";
     // The runtime checks replace the live agent.
     private Func<JsonElement, CancellationToken, Task<object?>>? RelaisBenchAgent { get; set; }
     private static string RelaisBenchRoot => Path.Combine(AppPaths.DataRoot, "Relais", "banc");
@@ -93,7 +95,8 @@ public sealed partial class PilotApplication
             var root = RelaisModelCatalog.PackDirectory;
             var modelId = Text(a, "modelId", 80, RelaisModelCatalog.SelectedId(root));
             var model = new RelaisLocalModel(root, modelId);
-            var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+            // The suffix keeps two runs started within the same second in separate journals.
+            var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             UpdateService.EnsureNoLinks(folder);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "LISEZ-MOI.txt"), RelaisBenchNotice, new UTF8Encoding(false));
@@ -134,16 +137,15 @@ public sealed partial class PilotApplication
             var markdown = RelaisBench.Markdown(header, totals, run.Rows);
             await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.json"), json, new UTF8Encoding(false), ct);
             await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.md"), markdown, new UTF8Encoding(false), ct);
-            _relaisBench = null;
+            _relaisBench = null; _relaisBenchReport = Path.Combine(run.Folder, "rapport-a-transmettre.json");
             return new { folder = run.Folder, report = json, markdown, totals };
         });
-        Register("relais.bench.save", async (a, ct) =>
+        Register("relais.bench.save", async (_, ct) =>
         {
             RequireRelaisPreferences();
-            // Only a report written by this application under its own bench folder is copied elsewhere.
-            var source = Path.GetFullPath(Path.Combine(Text(a, "folder", 400), "rapport-a-transmettre.json"));
-            if (!source.StartsWith(Path.GetFullPath(RelaisBenchRoot) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
-                throw new InvalidOperationException("Ce rapport du banc d’essai est introuvable.");
+            var source = _relaisBenchReport;
+            if (source.Length == 0 || !File.Exists(source)) throw new InvalidOperationException("Aucun rapport du banc d’essai n’est disponible. Lancez un passage.");
+            UpdateService.EnsureNoLinks(source);
             var path = await Host.SaveFileAsync("Enregistrer le rapport à transmettre", "Rapport du banc (*.json)|*.json", "rapport-a-transmettre.json");
             if (path is null) return new { cancelled = true, path = "" };
             await File.WriteAllBytesAsync(path, await File.ReadAllBytesAsync(source, ct), ct);
@@ -167,8 +169,12 @@ public sealed partial class PilotApplication
     {
         // The bench observes. A request for a change is never replayed, not even up to its preview.
         var (_, action) = SplitRelaisRequest(question.Question);
+        RelaisBenchObservation Skip(string reason) { run.Conversation = ""; return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: reason); }
         if (action.Length > 0 || ParseRelaisCommand(question.Question).Kind is not ("search" or "clarify"))
-            return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: "Demande de modification : le banc d’essai ne prépare aucune écriture dans GLPI.");
+            return Skip("Demande de modification : le banc d’essai ne prépare aucune écriture dans GLPI.");
+        // A follow-up replayed without its conversation would be judged on another question.
+        if (question.SameConversation && run.Conversation.Length == 0)
+            return Skip("La question précédente n’a pas laissé de conversation : cette question enchaînée n’est pas rejouée.");
         var probe = new RelaisBenchProbe();
         _relaisProbe = probe;
         string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
@@ -190,9 +196,9 @@ public sealed partial class PilotApplication
             draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
             more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
         }
-        catch (Exception error) when (error is InvalidOperationException or InvalidDataException or IOException or TimeoutException or JsonException)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            // A refused or failed question is a result of the bench. The run goes on with the next one.
+            // Whatever stopped this question, a refusal or a failure is a result of the bench. The run goes on with the next one.
             errorType = error.GetType().Name; errorMessage = error.Message; run.Conversation = "";
         }
         finally { _relaisProbe = null; }

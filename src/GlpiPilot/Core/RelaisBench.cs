@@ -196,8 +196,8 @@ internal static class RelaisBench
         if (expected.MinSources is { } minimum) criteria.Add(new("sourcesMin", minimum.ToString(CultureInfo.InvariantCulture), seen.Sources.Count.ToString(CultureInfo.InvariantCulture), seen.Sources.Count >= minimum));
         var verified = seen.Sources.Count(source => source.VerifiedSolution);
         if (expected.VerifiedSolution is { } solution) criteria.Add(new("solutionVerifiee", solution ? "oui" : "non", verified > 0 ? "oui" : "non", verified > 0 == solution));
-        // An abstention presents no verified solution and no synthesis affirmed by the model.
-        var abstained = verified == 0 && !seen.SynthesisVerified;
+        // An abstention affirms nothing: no verified solution, no synthesis, no list of tickets offered as an answer.
+        var abstained = verified == 0 && !seen.SynthesisVerified && Nature(seen) is "brouillon" or "clarification" or "aucune";
         if (expected.Abstention is { } abstention) criteria.Add(new("abstention", abstention ? "oui" : "non", abstained ? "oui" : "non", abstained == abstention));
         if (expected.ModelAnswer is { } model) criteria.Add(new("reponseModele", model ? "oui" : "non", seen.SynthesisVerified ? "oui" : "non", seen.SynthesisVerified == model));
         if (expected.MaxSeconds is { } limit) criteria.Add(new("dureeMaxSecondes", limit.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds <= limit));
@@ -205,7 +205,7 @@ internal static class RelaisBench
     }
 
     internal static string Verdict(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria) =>
-        seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur" : question.Expected is null ? "observee" : criteria.All(c => c.Ok) ? "reussie" : "echouee";
+        seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur" : question.Expected is null || criteria.Count == 0 ? "observee" : criteria.All(c => c.Ok) ? "reussie" : "echouee";
 
     private static string FilterValue(RelaisAgentMove move, string name) => name switch
     {
@@ -215,6 +215,9 @@ internal static class RelaisBench
         "withSolutions" => move.WithSolutions ? "true" : "false", "readTop" => move.ReadTop.ToString(CultureInfo.InvariantCulture), _ => ""
     };
 
+    // Status, priority and the two reading options take their values from a closed list: they identify nothing.
+    private static bool ClosedValue(string name) => name is "statusCode" or "statusGroup" or "priority" or "withSolutions" or "readTop";
+
     private static Dictionary<string, object> MoveView(RelaisAgentMove move, bool values)
     {
         var view = new Dictionary<string, object>(StringComparer.Ordinal) { ["tool"] = move.Tool };
@@ -222,11 +225,28 @@ internal static class RelaisBench
         {
             var value = FilterValue(move, name);
             if (value.Length == 0 || name == "withSolutions" && !move.WithSolutions || name == "readTop" && move.ReadTop == 0) continue;
-            // A confidential question keeps the names of its filters and hides the values typed by the operator.
-            view[name] = values || name is "statusCode" or "statusGroup" or "priority" or "withSolutions" or "readTop" ? value : "masqué";
+            view[name] = values || ClosedValue(name) ? value : "masqué";
         }
         return view;
     }
+
+    // Messages written by the application itself, without any value read from GLPI or typed by the operator.
+    // Any other message stays in the private journal: the report only carries its type and a stable code.
+    private static readonly string[] KnownErrors =
+    [
+        "Le temps de réponse du moteur a été dépassé.", "Installez un modèle depuis ce panneau pour interpréter une demande libre.",
+        "Le modèle n’a pas produit de recherche exploitable. Précisez le champ et sa valeur, ou choisissez un autre modèle.",
+        "La session GLPI de la conversation a changé.", "Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.",
+        "Choisissez une source GLPI en ligne. La recherche locale reste disponible dans la bibliothèque.",
+        "Précisez le statut à inclure dans la recherche.", "Précisez si les tickets résolus doivent aussi être inclus.",
+        "La demande dépasse le contexte du modèle local.", "Le modèle ou le moteur Relais local est absent.",
+        "Le modèle a renvoyé un objet JSON invalide ou ambigu.", "La réponse locale ne contient pas d’objet JSON complet.", "Le modèle n’a pas terminé sa réflexion."
+    ];
+    private static readonly string[] KnownErrorStarts = ["Le moteur a signalé un échec (code 0x", "Le moteur s’est arrêté avant de recevoir la demande locale (code 0x"];
+
+    internal static string ShareableError(string message) =>
+        KnownErrors.Contains(message, StringComparer.Ordinal) || KnownErrorStarts.Any(start => message.StartsWith(start, StringComparison.Ordinal) && message.Length <= start.Length + 12)
+            ? message : "Message conservé dans le journal privé (code " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(message)))[..8].ToLowerInvariant() + ").";
 
     /// <summary>Removes addresses, links and long numbers from a text the operator chose to hand over. Names stay.</summary>
     internal static string Mask(string text)
@@ -243,6 +263,17 @@ internal static class RelaisBench
     internal static Dictionary<string, object?> ShareableRow(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria, bool texts)
     {
         bool open = !question.Confidential; texts &= open;
+        // The first decision of a fresh conversation only knows the question. Later decisions, and every decision of a
+        // chained question, have read GLPI: a ticket number or a name chosen there is a text read from GLPI.
+        bool Plain(int decision) => open && (texts || decision == 0 && !question.SameConversation);
+        int judged = Math.Max(0, seen.Plans.ToList().FindIndex(plan => plan.Move.Tool == "search"));
+        string Obtained(RelaisBenchCriterion criterion)
+        {
+            bool filter = criterion.Name.StartsWith("filtre ", StringComparison.Ordinal), words = criterion.Name is "unDesMots" or "motsInterdits" or "tousLesMots";
+            // Tool names, counters and durations identify nothing. Free filters and words follow the rules above.
+            if (!filter && !words || filter && (ClosedValue(criterion.Name[7..]) || Plain(judged)) || words && open) return criterion.Obtained;
+            return criterion.Obtained == "absent" ? "absent" : criterion.Ok ? "conforme" : "différent";
+        }
         var answer = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["nature"] = Nature(seen), ["caracteres"] = seen.Answer.Length, ["sources"] = seen.Sources.Count,
@@ -258,12 +289,12 @@ internal static class RelaisBench
         {
             ["id"] = question.Id, ["categorie"] = question.Category, ["question"] = open ? question.Question : null, ["confidentielle"] = question.Confidential,
             ["enchaine"] = question.SameConversation, ["verdict"] = Verdict(question, seen, criteria), ["dureeS"] = Math.Round(seen.Seconds, 2),
-            ["criteres"] = criteria.Select(c => new { nom = c.Name, attendu = open ? c.Expected : "masqué", obtenu = open || c.Name is not ("unDesMots" or "motsInterdits" or "tousLesMots") && !c.Name.StartsWith("filtre ", StringComparison.Ordinal) ? c.Obtained : "masqué", ok = c.Ok }).ToArray(),
+            ["criteres"] = criteria.Select(c => new { nom = c.Name, attendu = open ? c.Expected : "masqué", obtenu = Obtained(c), ok = c.Ok }).ToArray(),
             ["routeur"] = new { intention = seen.Intent, confiance = Math.Round(seen.Confidence, 3), moteur = seen.Backend },
-            ["decisions"] = seen.Plans.Select(plan => new { origine = plan.Origin, coup = MoveView(plan.Move, open) }).ToArray(),
+            ["decisions"] = seen.Plans.Select((plan, index) => new { origine = plan.Origin, coup = MoveView(plan.Move, Plain(index)) }).ToArray(),
             ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
             ["reponse"] = answer,
-            ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = Mask(seen.ErrorMessage.Length > 300 ? seen.ErrorMessage[..300] : seen.ErrorMessage) } : null,
+            ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = ShareableError(seen.ErrorMessage) } : null,
             ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null
         };
     }

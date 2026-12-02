@@ -91,7 +91,11 @@ const web = path.resolve(__dirname, '../../web');
             if(!models.find(m=>m.id===args.modelId).installed) throw Error('Installez d’abord les poids du modèle sélectionné.');
             modelId=args.modelId;return {};
           }
-          if(op==='relais.agent.install')return {started:true,modelId:args.modelId};
+          if(op==='relais.agent.install'){
+            // The host can report the end of a download before it answers the call that started it.
+            if(window.failEarly){window.failEarly=false;reportInstall('failed',0,'Le dépôt du modèle est injoignable.');}
+            return {started:true,modelId:args.modelId};
+          }
           if(op==='relais.agent.install.cancel')return {cancelled:true};
           // The host replays and judges the bench questions. The page only receives the rows of the report to hand over.
           if(op==='relais.bench.starter')return {cancelled:false,name:'Questions de démarrage',count:2,questions:[{id:'actifs'},{id:'modules'}]};
@@ -187,8 +191,15 @@ const web = path.resolve(__dirname, '../../web');
     await page.evaluate(()=>reportInstall('cancelled',2.5e9,'Téléchargement interrompu. Il reprendra où il s’est arrêté.'));
     await panel.getByText('Téléchargement interrompu. Il reprendra où il s’est arrêté.').waitFor();
     assert.equal(await page.getByRole('progressbar').count(),0);
+    // A download that fails before the host answers leaves its cause and no phantom progress bar.
+    await page.evaluate(()=>{window.failEarly=true;});
     await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
+    await panel.getByText('Le dépôt du modèle est injoignable.',{exact:true}).waitFor();
     await page.waitForFunction(()=>liveOps.filter(o=>o.op==='relais.agent.install').length===2);
+    assert.equal(await page.getByRole('progressbar').count(),0);
+    assert.equal(await install.isEnabled(),true);
+    await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
+    await page.waitForFunction(()=>liveOps.filter(o=>o.op==='relais.agent.install').length===3);
     await page.evaluate(()=>reportInstall('downloading',5e9));
     await panel.getByText('Vérification de l’empreinte SHA-256…').waitFor();
     await page.evaluate(()=>reportInstall('installed',5e9));

@@ -8,7 +8,8 @@ namespace GlpiPilot.Core;
 
 // Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
-    bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "");
+    bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
+    bool MemoryShort = false);
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description)
@@ -111,7 +112,9 @@ internal static partial class RelaisModelCatalog
         var recommended = RecommendedId(memory);
         return Models.Select(model => new RelaisModelOption(model.Id, model.Name, model.Bytes, WeightsPath(packRoot, model) is not null,
             engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
-            MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory))).ToArray();
+            MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
+            // The free memory of the moment does not cover the model, whatever the installed memory allows.
+            memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte)).ToArray();
     }
 
     internal static string SelectedId(string? packRoot = null)
@@ -161,6 +164,8 @@ internal static partial class RelaisModelCatalog
         {
             if (file.Length > model.Bytes) file.SetLength(0);
             if (file.Length < model.Bytes) await DownloadAsync(file, model, http, ct, received).ConfigureAwait(false);
+            // Everything arrived during an earlier attempt: say so before the long SHA-256 pass.
+            else received?.Report(model.Bytes);
             await file.FlushAsync(ct).ConfigureAwait(false);
             file.Flush(flushToDisk: true);
         }

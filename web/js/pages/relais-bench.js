@@ -20,6 +20,8 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
   const rows = el('ol', { class: 'relais-bench-rows', 'aria-label': 'Résultats du banc d’essai' });
   const outcome = el('div', { class: 'stack' });
+  // Stays in place when the panel is redrawn, so the cause of a failure remains readable.
+  const problems = el('div');
   const texts = el('input', { type: 'checkbox' });
   const panel = el('details', { class: 'card relais-bench' });
 
@@ -41,7 +43,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     if (running || !questions) return;
     const controller = new AbortController(), stop = () => controller.abort();
     signal.addEventListener('abort', stop, { once: true });
-    running = controller; report = null; rows.replaceChildren(); outcome.replaceChildren(); draw();
+    running = controller; report = null; rows.replaceChildren(); outcome.replaceChildren(); problems.replaceChildren(); draw();
     let started = null;
     try {
       started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked });
@@ -52,11 +54,13 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
         done = step.done;
       }
     } catch (error) {
-      if (!controller.signal.aborted && !signal.aborted) showError(panel, error);
+      if (!controller.signal.aborted && !signal.aborted) showError(problems, error);
     } finally { signal.removeEventListener('abort', stop); }
-    // An interrupted run still writes the report of the questions already replayed.
-    try { if (started && !signal.aborted) report = await call('relais.bench.finish', { runId: started.runId }); }
-    catch (error) { if (!signal.aborted) showError(panel, error); }
+    // An interrupted run still writes the report of the questions already replayed. When this screen was
+    // left, the host is asked all the same, outside the cancelled signal, so the run is closed with its report.
+    if (started && signal.aborted) { api.call('relais.bench.finish', { runId: started.runId }).catch(() => {}); return; }
+    try { if (started) report = await call('relais.bench.finish', { runId: started.runId }); }
+    catch (error) { if (!signal.aborted) showError(problems, error); }
     running = null;
     if (signal.aborted) return;
     if (report) conclude(started, controller.signal.aborted);
@@ -74,7 +78,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       toolbar(
         button('Copier le rapport à transmettre', async () => { await call('app.copy', { text: report.report }); copied.textContent = 'Rapport copié dans le presse-papiers.'; }, { primary: true }),
         button('Enregistrer le rapport…', async () => {
-          const saved = await call('relais.bench.save', { folder: report.folder });
+          const saved = await call('relais.bench.save');
           if (!saved.cancelled) copied.textContent = 'Rapport enregistré : ' + saved.path;
         })), copied);
   }
@@ -92,7 +96,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
         button('Enregistrer un modèle de fichier…', async () => { await call('relais.bench.template'); }, { disabled: !!running })),
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
-      toolbar(launch), state, rows, outcome);
+      toolbar(launch), problems, state, rows, outcome);
     texts.disabled = !!running;
   }
   draw();

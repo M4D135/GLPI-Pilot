@@ -148,6 +148,9 @@ internal static class RelaisActionChecks
             Require(!shared.Contains("Camille", StringComparison.Ordinal) && !shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("glpi.invalid", StringComparison.Ordinal)
                 && !shared.Contains(SessionFixture.SourceA, StringComparison.Ordinal) && shared.Contains("Le temps de réponse du moteur a été dépassé.", StringComparison.Ordinal),
                 "The report to hand over leaked a text read from GLPI or lost the cause of a failure.");
+            f.Host.SavePath = Path.Combine(f.Root, "copie-du-rapport.json");
+            Require((await f.Call("relais.bench.save")).GetProperty("path").GetString() == f.Host.SavePath && await File.ReadAllTextAsync(f.Host.SavePath) == shared,
+                "The saved copy must be the report written by the last run.");
             Require(journal.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 10 && journal.Contains("Réponse privée citant Camille Martin.", StringComparison.Ordinal)
                 && journal.Contains("Texte privé du ticket.", StringComparison.Ordinal), "The private journal must keep one complete line per question.");
 
@@ -156,19 +159,21 @@ internal static class RelaisActionChecks
             await File.WriteAllTextAsync(questions, """
                 {"format":"glpi-aipilot-banc-questions/1","questions":[
                   {"id":"ecriture","question":"Ferme le ticket #42"},
+                  {"id":"suite-orpheline","question":"La suite","enchaine":true},
                   {"id":"ecriture-apres-recherche","question":"Trouve le ticket dont le titre contient Aster, puis ferme-le"},
                   {"id":"nominative","question":"Quels tickets concernent Camille Martin ?","confidentiel":true,"attendu":{"outil":"search"}},
                   {"id":"ouverte","question":"Combien de tickets sont actifs ?","attendu":{"sourcesMin":1}}]}
                 """);
             f.Host.OpenPath = questions; asked.Clear();
-            Require((await f.Call("relais.bench.load")).GetProperty("questions")[2].GetProperty("question").ValueKind == JsonValueKind.Null, "A confidential question must not be listed with its text.");
+            Require((await f.Call("relais.bench.load")).GetProperty("questions")[3].GetProperty("question").ValueKind == JsonValueKind.Null, "A confidential question must not be listed with its text.");
             (report, folder, verdicts) = await Run(new { includeTexts = true });
             shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json"));
             var rows = report.GetProperty("questions");
-            Require(string.Join(",", verdicts) == "ignoree,ignoree,reussie,reussie" && asked.Count == 2 && report.GetProperty("textesInclus").GetBoolean()
+            Require(string.Join(",", verdicts) == "ignoree,ignoree,ignoree,reussie,reussie" && asked.Count == 2 && report.GetProperty("textesInclus").GetBoolean()
                 && rows[0].GetProperty("ignoree").GetString()!.Contains("ne prépare aucune écriture", StringComparison.Ordinal)
-                && rows[2].GetProperty("question").ValueKind == JsonValueKind.Null && !rows[2].GetProperty("reponse").TryGetProperty("texte", out _)
-                && rows[3].GetProperty("reponse").GetProperty("texte").GetString() == "Réponse privée citant Camille Martin." && !shared.Contains("Quels tickets concernent", StringComparison.Ordinal),
+                && rows[1].GetProperty("ignoree").GetString()!.Contains("n’a pas laissé de conversation", StringComparison.Ordinal)
+                && rows[3].GetProperty("question").ValueKind == JsonValueKind.Null && !rows[3].GetProperty("reponse").TryGetProperty("texte", out _)
+                && rows[4].GetProperty("reponse").GetProperty("texte").GetString() == "Réponse privée citant Camille Martin." && !shared.Contains("Quels tickets concernent", StringComparison.Ordinal),
                 "Change requests must be skipped and a confidential question must keep its texts out of the report.");
         })
     ];

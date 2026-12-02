@@ -126,7 +126,8 @@ internal static class RelaisModelChecks
             if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable
                 || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.ExpertId) != expert
                 || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
-                || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes))
+                || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes
+                    || option.MemoryShort != (total > 0 && available < option.MemoryBytes + gib)))
                 throw new Exception($"Conseil de modèle incorrect pour {total / (double)gib:0.#} Gio dont {available / (double)gib:0.#} libres.");
         }
         var laptop = RelaisModelCatalog.List(pack, (156 * gib / 10, 101 * gib / 10)).ToDictionary(option => option.Id);
@@ -160,6 +161,15 @@ internal static class RelaisModelChecks
         await RelaisModelCatalog.InstallFileAsync(pack, file, directory, client, default, new Reports(reports.Add));
         if (reports.Count < 3 || reports[0] != 0 || reports[^1] != bytes.Length || reports.Zip(reports.Skip(1)).Any(pair => pair.Second <= pair.First))
             throw new Exception("La progression doit croître de zéro jusqu’à la taille publiée : " + string.Join(",", reports));
+
+        // Everything had arrived before an interruption: the retry reports the full size at once and downloads nothing.
+        var complete = file with { FileName = "complete.gguf" };
+        await File.WriteAllBytesAsync(Path.Combine(directory, complete.FileName + ".partial"), bytes);
+        reports.Clear();
+        using var offline = new HttpClient(new Reply(_ => throw new Exception("Un fichier déjà complet ne doit rien retélécharger.")));
+        await RelaisModelCatalog.InstallFileAsync(pack, complete, directory, offline, default, new Reports(reports.Add));
+        if (reports is not [var whole] || whole != bytes.Length || !File.Exists(Path.Combine(directory, complete.FileName)))
+            throw new Exception("La reprise d’un fichier complet doit annoncer sa taille avant la vérification.");
 
         // A connection that stops sending keeps what arrived and reports a resumable failure.
         const int received = 65536;

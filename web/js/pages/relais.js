@@ -230,6 +230,8 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
   const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
   const modelNotice = el('p', { class: 'help', role: 'status' });
   let install = status.install?.state === 'downloading' ? status.install : null, showInstall = null, modelPanel = null;
+  // A download that failed while another screen was open is still explained here.
+  if (status.install?.state === 'failed') modelNotice.textContent = status.install.message || '';
   const stopInstall = api.on('relais.agent.install.progress', async event => {
     if (!event || signal.aborted) return;
     if (event.state === 'downloading') {
@@ -238,6 +240,8 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
       if (started || !showInstall) drawModels(); else showInstall();
       return;
     }
+    // The last report of an earlier download must not erase the one that is running now.
+    if (install && install.modelId !== event.modelId) return;
     install = null; showInstall = null;
     modelNotice.textContent = event.state === 'installed' ? '' : event.message || 'Le téléchargement s’est arrêté.';
     if (event.state === 'installed') {
@@ -245,7 +249,7 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
         status = await call('relais.agent.status', {}); if (signal.aborted) return;
         updateStatus(status);
         modelNotice.textContent = (status.models?.find(m => m.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines demandes.';
-      } catch (error) { showError(modelHost, error); }
+      } catch (error) { modelNotice.textContent = error?.message || 'L’état des modèles n’a pas pu être relu.'; }
     }
     drawModels();
   });
@@ -255,9 +259,16 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
     const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
     if (!await confirm('Télécharger ' + model.name + ' ?', (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
       + ' se poursuit pendant que vous travaillez. Interrompu, il reprend où il s’est arrêté.', 'Télécharger')) return;
-    modelNotice.textContent = '';
-    await call('relais.agent.install', { modelId: model.id });
-    if (!install) { install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' }; drawModels(); }
+    // Shown before the call: the host can report the end of a short download before it answers.
+    install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' };
+    modelNotice.textContent = ''; drawModels();
+    try { await call('relais.agent.install', { modelId: model.id }); }
+    catch (error) {
+      if (signal.aborted) return;
+      if (install?.modelId === model.id && !install.received) install = null;
+      // The redrawn panel replaces the button that failed: the cause goes to the notice that stays.
+      modelNotice.textContent = error?.message || 'Le téléchargement n’a pas démarré.'; drawModels();
+    }
   }
   async function useModel(model) {
     if (sending || pending) return;
@@ -275,7 +286,7 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
         model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
       el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
-      model.fitNote && model.fit !== 'ok' ? el('p', { class: 'help', text: model.fitNote }) : null);
+      model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null);
     if (loading) {
       const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + model.name });
       const label = el('span', { class: 'help', role: 'status' });

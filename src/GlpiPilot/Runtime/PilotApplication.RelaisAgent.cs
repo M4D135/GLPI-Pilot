@@ -367,8 +367,8 @@ public sealed partial class PilotApplication
         { state = "failed"; message = error.Message; }
         // Nothing awaits this task: every other failure must still end in a state the panel can show.
         catch (Exception) { state = "failed"; message = "Le téléchargement a échoué. Relancez-le pour reprendre où il s’est arrêté."; }
-        lock (_relaisInstallGate) { job.State = state; job.Message = message; job.Cancellation.Dispose(); }
-        Tell();
+        // The last report leaves under the gate: the next download cannot start, and report, before it.
+        lock (_relaisInstallGate) { job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell(); }
     }
 
     private sealed record RelaisWorkspace(string Page,string Label,string? Panel = null);

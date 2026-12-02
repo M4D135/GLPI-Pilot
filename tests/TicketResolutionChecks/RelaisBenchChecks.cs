@@ -42,7 +42,8 @@ internal static class RelaisBenchChecks
             new("S2", "Recherche GLPI", "2 tickets", "", "")
         };
         var seen = new RelaisBenchObservation(12.5, [new("decision", 10), new("plan", 4000), new("search", 2500), new("answer", 5990)],
-            [new("modele", new RelaisAgentMove("search", Text: "imprimante aster", StatusCode: 6, WithSolutions: true))],
+            [new("modele", new RelaisAgentMove("search", Text: "imprimante aster", StatusCode: 6, WithSolutions: true)),
+             new("modele", new RelaisAgentMove("read", TicketId: "4521", Technician: "Camille Martin"))],
             "Remplacer le galet bleu de l’Aster P14.\n\n« Le remplacement du galet bleu a rétabli l’impression le 2026-11-30. » [S1]", sources, true, true, false, false, false, "solutions", .91, "CPU · .NET");
         var criteria = RelaisBench.Evaluate(question, seen);
         Require(criteria.Count == 13 && criteria.All(c => c.Ok) && RelaisBench.Verdict(question, seen, criteria) == "reussie" && RelaisBench.Nature(seen) == "modele",
@@ -56,6 +57,8 @@ internal static class RelaisBenchChecks
         var shared = JsonSerializer.Serialize(RelaisBench.ShareableRow(question, seen, criteria, texts: false), RelaisBench.Compact);
         Require(!shared.Contains("galet bleu", StringComparison.Ordinal) && !shared.Contains("Aster P14", StringComparison.Ordinal) && !shared.Contains("jean.dupont", StringComparison.Ordinal)
             && !shared.Contains("glpi.interne", StringComparison.Ordinal) && !shared.Contains("\"240\"", StringComparison.Ordinal)
+            && !shared.Contains("4521", StringComparison.Ordinal) && !shared.Contains("Camille", StringComparison.Ordinal)
+            && shared.Contains("\"text\":\"imprimante aster\"", StringComparison.Ordinal) && shared.Contains("\"ticketId\":\"masqué\",\"technician\":\"masqué\"", StringComparison.Ordinal)
             && shared.Contains("\"question\":\"Cherche une solution pour l’imprimante Aster\"", StringComparison.Ordinal) && shared.Contains("\"verdict\":\"reussie\"", StringComparison.Ordinal)
             && shared.Contains("\"outil\":\"plan\",\"ms\":4000", StringComparison.Ordinal) && shared.Contains("\"nature\":\"modele\"", StringComparison.Ordinal),
             "Le rapport à transmettre contient un texte lu dans GLPI ou perd ses mesures : " + shared);
@@ -65,6 +68,12 @@ internal static class RelaisBenchChecks
             && !open.Contains("10.20.30.40", StringComparison.Ordinal) && open.Contains("[adresse]", StringComparison.Ordinal) && open.Contains("[lien]", StringComparison.Ordinal)
             && open.Contains("[numéro]", StringComparison.Ordinal) && open.Contains("[ip]", StringComparison.Ordinal),
             "Les textes transmis sur demande doivent masquer adresses, liens, numéros et IP : " + open);
+        Require(open.Contains("\"ticketId\":\"4521\"", StringComparison.Ordinal), "L’option des textes transmet aussi les valeurs choisies par l’agent.");
+        // A chained question starts from what the previous answer read in GLPI: none of its free values is shown.
+        var chained = JsonSerializer.Serialize(RelaisBench.ShareableRow(question with { SameConversation = true }, seen, criteria, texts: false), RelaisBench.Compact);
+        Require(!chained.Contains("imprimante aster", StringComparison.Ordinal) && chained.Contains("\"nom\":\"filtre text\",\"attendu\":\"ASTER\",\"obtenu\":\"conforme\"", StringComparison.Ordinal)
+            && chained.Contains("\"nom\":\"filtre statusCode\",\"attendu\":\"6\",\"obtenu\":\"6\"", StringComparison.Ordinal),
+            "Une question enchaînée ne doit pas transmettre les valeurs libres choisies par l’agent : " + chained);
         var secret = question with { Confidential = true };
         var hidden = JsonSerializer.Serialize(RelaisBench.ShareableRow(secret, seen, RelaisBench.Evaluate(secret, seen), texts: true), RelaisBench.Compact);
         Require(!hidden.Contains("aster", StringComparison.OrdinalIgnoreCase) && !hidden.Contains("galet", StringComparison.OrdinalIgnoreCase) && hidden.Contains("\"question\":null", StringComparison.Ordinal)
@@ -83,6 +92,22 @@ internal static class RelaisBenchChecks
             && RelaisBench.Verdict(others[0], broken, RelaisBench.Evaluate(others[0], broken)) == "erreur" && RelaisBench.Evaluate(others[0], broken).Single().Name == "execution"
             && RelaisBench.Verdict(others[0], skipped, RelaisBench.Evaluate(others[0], skipped)) == "ignoree" && RelaisBench.Evaluate(others[0], skipped).Count == 0,
             "Abstention, observation, erreur et question ignorée doivent avoir chacune leur verdict.");
+
+        // Only messages written by the application leave in the report. Anything else stays in the private journal.
+        var locked = none with { ErrorType = "IOException", ErrorMessage = "Le ticket « Poste de Camille Martin » est verrouillé dans C:\\Users\\cmartin\\cache." };
+        var known = JsonSerializer.Serialize(RelaisBench.ShareableRow(others[0], broken, [], false), RelaisBench.Compact);
+        var unknown = JsonSerializer.Serialize(RelaisBench.ShareableRow(others[0], locked, [], false), RelaisBench.Compact);
+        Require(known.Contains("\"message\":\"Le temps de réponse du moteur a été dépassé.\"", StringComparison.Ordinal) && !unknown.Contains("Camille", StringComparison.Ordinal)
+            && !unknown.Contains("cmartin", StringComparison.Ordinal) && unknown.Contains("Message conservé dans le journal privé (code ", StringComparison.Ordinal)
+            && RelaisBench.ShareableError("Le moteur a signalé un échec (code 0xC0000005).") == "Le moteur a signalé un échec (code 0xC0000005)."
+            && RelaisBench.ShareableError("Le moteur a signalé un échec (code 0x00000001). Titre : Poste de Camille").StartsWith("Message conservé", StringComparison.Ordinal)
+            && JsonSerializer.Serialize(RelaisBench.PrivateRow(others[0], locked, []), RelaisBench.Compact).Contains("Poste de Camille Martin", StringComparison.Ordinal),
+            "Un message d’erreur inconnu ne doit pas sortir dans le rapport à transmettre : " + unknown);
+        // A list of tickets is an answer, not an abstention. An empty expectation judges nothing.
+        var listed = none with { Draft = false, Sources = [new("S1", "Ticket #7", "Texte", "7", "")] };
+        var empty = RelaisBench.ParseQuestions("{" + Format + ",\"questions\":[{\"id\":\"vide\",\"question\":\"q\",\"attendu\":{}}]}").Single();
+        Require(RelaisBench.Verdict(others[0], listed, RelaisBench.Evaluate(others[0], listed)) == "echouee" && RelaisBench.Verdict(empty, none, RelaisBench.Evaluate(empty, none)) == "observee",
+            "Une liste de tickets ne vaut pas abstention, et une attente vide ne vaut pas réussite.");
 
         var rows = new[]
         {
