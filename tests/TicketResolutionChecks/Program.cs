@@ -113,6 +113,7 @@ try
         Require(TicketLibraryRelaisAssistant.ResolveQuote("a a a", "a\na") is null);
         return Task.CompletedTask;
     });
+    await Check("Agent Relais · citation à espaces près, tranche exacte affichée, citations ambiguës ou inventées refusées", RelaisAgentQuoteChecks.Run);
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
     {
         var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);

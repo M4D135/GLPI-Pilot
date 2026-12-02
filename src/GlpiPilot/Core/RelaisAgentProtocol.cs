@@ -66,7 +66,10 @@ internal static class RelaisAgentProtocol
         static string Field(JsonElement root,string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name,out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
         var root = doc.RootElement; var answer = Field(root,"answer").Trim(); var quote = Field(root,"quote").Trim();
         var key = Field(root,"source"); var source = sources.FirstOrDefault(c => c.Key == key);
-        if (answer.Length is 0 or > 2400 || quote.Length is < 3 or > 450 || source is null || !source.Text.Contains(quote, StringComparison.Ordinal)) return null;
-        return answer + "\n\n« " + quote + " » [" + key + "]";
+        if (answer.Length is 0 or > 2400 || quote.Length is < 3 or > 450 || source is null) return null;
+        // A model often reflows line breaks. Accept a unique whitespace-insensitive match, but show the exact source slice.
+        var cited = source.Text.Contains(quote, StringComparison.Ordinal) ? quote : TicketLibraryRelaisAssistant.ResolveQuote(source.Text, quote);
+        if (cited is null) return null;
+        return answer + "\n\n« " + cited + " » [" + key + "]";
     }
 }
