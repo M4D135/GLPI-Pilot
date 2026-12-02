@@ -275,6 +275,29 @@ const web = path.resolve(__dirname, '../../web');
     assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
     assert.deepEqual(await page.evaluate(() => benchOps.find(o => o.op === 'relais.bench.start').args),
       { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 } });
+    // The agent says when its search stopped on a budget or a repeated move; a search it finished shows no such line.
+    await page.evaluate(async () => {
+      window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();
+      const { renderRelais } = await import('/js/pages/relais.js');
+      const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
+        Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
+      const api = { on: () => () => {}, async call(op, args = {}) {
+        if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://glpi.test', engineInstalled: true, modelId: '4b', install: null,
+          models: [{ id: '4b', name: '4B', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }], hardware: { summary: 'Machine synthétique', devices: [], backend: 'CPU' } };
+        if (op === 'library.relais.action.prepare') return { state: 'search' };
+        if (op === 'relais.agent.ask') return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
+        throw Error('Unexpected stop op ' + op);
+      } };
+      window.unmount = await renderRelais({ root, api, signal: new AbortController().signal, state: { session: {} } });
+    });
+    const stopped = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
+      Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',
+      Boucle: 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.', Fini: null, Rapide: null };
+    for (const [asked, line] of Object.entries(stopped)) {
+      await page.getByLabel('Demande à Relais').fill(asked); await page.getByRole('button', { name: 'Envoyer à Relais' }).click();
+      const reply = page.locator('article', { hasText: 'Réponse ' + asked }); await reply.waitFor();
+      assert.deepEqual(await reply.locator('.relais-stop').allTextContents(), line ? [line] : [], 'Stop line for ' + asked);
+    }
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, téléchargement, banc d’essai, matériel, raisonnement, aperçu et confirmation unique.');

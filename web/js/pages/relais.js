@@ -82,6 +82,14 @@ async function renderCachedRelais(ctx) {
   return () => { signal.removeEventListener('abort', dispose); dispose(); };
 }
 
+// Only a search cut short by a budget or a repeated move deserves a line: the answer may be incomplete.
+function relaisStopNote({ stopReason, toolsUsed, toolBudget }) {
+  if (stopReason === 'steps') return `Recherche arrêtée après ${toolsUsed} opérations : limite de ${toolBudget} opérations de ce mode de raisonnement. La réponse peut être incomplète.`;
+  if (stopReason === 'time') return 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.';
+  if (stopReason === 'loop') return 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.';
+  return '';
+}
+
 export async function renderRelais(ctx) {
   const { root, api, signal } = ctx;
   const sessionUser = ctx.state.session?.profile?.active === 'user';
@@ -349,6 +357,8 @@ async function renderLiveRelais({ root, api, signal, navigate }, initial, audien
         if (!user && status.hardware && answer.strategy?.backend) { status.hardware = { ...status.hardware, backend: answer.strategy.backend }; drawHardware(); }
         const citedConversation = conversation;
         article.append(el('p', { class: 'relais-answer', text: answer.answer }));
+        const stopNote = user ? '' : relaisStopNote(answer);
+        if (stopNote) article.append(el('p', { class: 'help relais-stop', text: stopNote }));
         if (answer.observedAt) article.append(el('p', { class: 'help', text: 'Observation GLPI · ' + formatDate(answer.observedAt) }));
         for (const source of answer.sources || []) {
           article.append(el('details', {}, el('summary', { text: source.key ? '[' + source.key + '] ' + source.label : source.label }), el('p', { text: source.text }),
