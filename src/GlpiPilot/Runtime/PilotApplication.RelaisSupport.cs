@@ -31,11 +31,17 @@ public sealed partial class PilotApplication
         "probleme","panne","souci","incident","impossible","plus","rien","marche","fonctionne","arrive","peut","aucun","besoin","aide",
         "mon","mes","une","les","des","est","pas","sur","dans","que","qui","fait","faire","solution","solutions","trouve","cherche","recherche"
     };
-    private static string SupportSearchText(string question)
+    private static readonly HashSet<string> SupportBroad = new(StringComparer.Ordinal)
     {
-        var words = Regex.Matches(DashboardService.Normalize(question),@"[a-z0-9][a-z0-9.-]*")
-            .Select(m => m.Value.TrimEnd('.')).Where(w => w.Length >= 3 && !SupportStop.Contains(w)).Distinct().Take(8);
-        return ClipRelais(string.Join(" ",words),160);
-    }
+        "imprimante","imprimantes","imprimer","impression","ecran","poste","ordinateur","reseau","connexion","acces","internet",
+        "fichier","fichiers","dossier","logiciel","application","messagerie","mail","telephone","compte","session","message","utilisateur"
+    };
+    private static string[] SupportWords(string question) => Regex.Matches(DashboardService.Normalize(question),@"[a-z0-9][a-z0-9.-]*")
+        .Select(m => m.Value.TrimEnd('.')).Where(w => w.Length >= 3 && !SupportStop.Contains(w)).Distinct().Take(8).ToArray();
+    private static string SupportSearchText(string question) => ClipRelais(string.Join(" ",SupportWords(question)),160);
+    // GLPI matches a title criterion as one contiguous substring, so title searches
+    // use single words: codes first, then specific words before broad device names.
+    private static string[] DistinctiveSupportTerms(string question) => SupportWords(question).Where(w => w.Length <= 64)
+        .OrderByDescending(w => w.Any(char.IsAsciiDigit)).ThenBy(SupportBroad.Contains).ThenByDescending(w => w.Length).ToArray();
     private static bool IsRecordedSolution(RelaisAgentCitation source) => source.VerifiedSolution;
 }

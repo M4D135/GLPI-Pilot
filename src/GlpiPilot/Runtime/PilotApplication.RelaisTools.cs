@@ -72,11 +72,20 @@ public sealed partial class PilotApplication
                 }
                 var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
                 if (chat.Audience == "user") break;
-                if (matched == 0 && nativeTerms.Length > 0)
+                if (matched == 0)
                 {
-                    // A first installation can have an empty library. Retrieve the
-                    // matching live tickets and their bodies for this question.
-                    await ExecuteRelaisMoveAsync(chat,new("search",Text:nativeTerms,StatusGroup:"closed",ReadTop:2),question,trace,ct);
+                    // A first installation can have an empty library. The joined terms would
+                    // be one contiguous title substring: run at most two single-word title
+                    // searches, then read the two titles sharing the most question words.
+                    var words = DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(searchTerms));
+                    foreach (var word in words.Take(2))
+                    {
+                        await ExecuteRelaisMoveAsync(chat,new("search",Text:word,StatusGroup:"closed"),question,trace,ct);
+                        if (chat.Page is not { Rows.Count: > 0 } found) continue;
+                        foreach (var hit in found.Rows.OrderByDescending(row => words.Count(w => DashboardService.Normalize(row.Title).Contains(w,StringComparison.Ordinal))).Take(2))
+                            await ReadAgentTicketAsync(chat,hit.Id,settings,trace,ct);
+                        break;
+                    }
                 }
                 break;
             case "modules":

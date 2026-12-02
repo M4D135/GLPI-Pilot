@@ -17,6 +17,7 @@ if (args.Contains("--only-select2"))
 await SupportLoginChecks.RunAsync(browser);
 await PublicFaqChecks.RunAsync(browser);
 await TicketCreateChecks.RunAsync(browser);
+await SupportFallbackChecks.RunAsync(browser);
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
 var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
