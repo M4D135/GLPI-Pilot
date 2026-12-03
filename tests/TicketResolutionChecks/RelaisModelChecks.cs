@@ -117,7 +117,7 @@ internal static class RelaisModelChecks
             (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.DefaultId),
             (156 * gib / 10, 6 * gib, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.DefaultId),
             (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.BalancedId),
-            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "tight", "tight", RelaisModelCatalog.BalancedId),
+            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "ok", "tight", RelaisModelCatalog.BalancedId),
             (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
             (0L, 0L, "unknown", "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
         })
@@ -136,13 +136,14 @@ internal static class RelaisModelChecks
         if (!laptop[RelaisModelCatalog.BalancedId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
             || laptop[RelaisModelCatalog.FastId].FitNote != "Adapté à la mémoire de ce poste."
             || laptop[RelaisModelCatalog.ExpertId].FitNote != "Trop lourd pour ce poste : 11,7 Gio nécessaires pour 15,6 Gio de RAM."
-            || laptop[RelaisModelCatalog.BonsaiId].FitNote != "9,5 Gio nécessaires, 10,1 Gio libres en ce moment. Fermez des applications avant de l’utiliser."
+            || !laptop[RelaisModelCatalog.BonsaiId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
+            || busy[RelaisModelCatalog.BonsaiId].FitNote != "7,4 Gio nécessaires, 6 Gio libres en ce moment. Fermez des applications avant de l’utiliser."
             || !busy[RelaisModelCatalog.BalancedId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
             || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
             throw new Exception("Explication du conseil de modèle incorrecte.");
 
         // The Bonsai downloads the file read in the Hugging Face API, at its pinned revision. Only the two slow Qwen 3.8 get
-        // 12 minutes per generation: the fast range keeps 4. Only the 2B and the 9B needs were measured on a bench.
+        // 12 minutes per generation: the fast range keeps 4. The 2B, the 9B and Bonsai needs were measured, not estimated.
         var pinned = RelaisModelCatalog.Get(RelaisModelCatalog.BonsaiId);
         if (pinned.DownloadUrl != "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf"
             || pinned.Bytes != 7673194848 || pinned.Sha256 != "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa" || pinned.Style != RelaisPromptStyle.Direct)
@@ -152,7 +153,7 @@ internal static class RelaisModelChecks
             bool slow = option.Id is RelaisModelCatalog.BonsaiId or RelaisModelCatalog.ExpertId;
             var generation = option.Id switch { RelaisModelCatalog.DefaultId => "Qwen 3", RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId => "Qwen 3.5", _ => "Qwen 3.8" };
             if (option.Slow != slow || RelaisModelCatalog.Get(option.Id).GenerationLimit != TimeSpan.FromMinutes(slow ? 12 : 4) || (slow && option.Recommended)
-                || option.Generation != generation || option.MemoryEstimated != (option.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId)))
+                || option.Generation != generation || option.MemoryEstimated != (option.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId or RelaisModelCatalog.BonsaiId)))
                 throw new Exception("Génération, lenteur ou délai par génération incorrect pour " + option.Id + ".");
         }
         return Task.CompletedTask;
@@ -456,7 +457,7 @@ internal static class RelaisModelChecks
         long peak = RelaisLocalModel.ResidentPeakMemory;
         var all = measures.ToArray();
         static double PerSecond(int tokens, double ms) => ms > 0 ? tokens * 1000 / ms : 0;
-        Console.WriteLine(FormattableString.Invariant($"{id} · débits sur ce poste ({Environment.ProcessorCount} processeurs logiques, {RelaisEngineTuning.Current}) : lecture {PerSecond(all.Sum(m => m.PromptTokens), all.Sum(m => m.PromptMs)):F1} tokens/s, génération {PerSecond(all.Sum(m => m.GeneratedTokens), all.Sum(m => m.GenerationMs)):F1} tokens/s, {all.Length} générations en {all.Sum(m => m.TotalMs) / 60000:F1} min · mémoire de pointe du moteur résident {(peak > 0 ? (peak / (double)(1L << 30)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " Gio" : "non mesurée")} pour {RelaisModelCatalog.MemoryNeed(id) / (double)(1L << 30):F1} Gio estimés au catalogue"));
+        Console.WriteLine(FormattableString.Invariant($"{id} · débits sur ce poste ({Environment.ProcessorCount} processeurs logiques, {RelaisEngineTuning.Current}) : lecture {PerSecond(all.Sum(m => m.PromptTokens), all.Sum(m => m.PromptMs)):F1} tokens/s, génération {PerSecond(all.Sum(m => m.GeneratedTokens), all.Sum(m => m.GenerationMs)):F1} tokens/s, {all.Length} générations en {all.Sum(m => m.TotalMs) / 60000:F1} min · mémoire de pointe du moteur résident {(peak > 0 ? (peak / (double)(1L << 30)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " Gio" : "non mesurée")} pour {RelaisModelCatalog.MemoryNeed(id) / (double)(1L << 30):F1} Gio au catalogue"));
     }
 
     // The prefix cache on requests written as the application writes them, instructions first and declared stable: the same

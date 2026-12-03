@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 namespace GlpiPilot.Core;
 
 // Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation. Generation names the Qwen release of the
-// weights. MemoryEstimated: no bench measured that need yet.
+// weights. MemoryEstimated: that need was not measured yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
     bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false);
@@ -49,7 +49,7 @@ internal static partial class RelaisModelCatalog
         // stock llama.cpp from b11556, which applies the activation transform: the shipped b12921 does. Thinking stays off.
         new(BonsaiId, "Ternary-Bonsai-2.5-27B · Q2_0", "Qwen/Qwen3.8-27B", "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", "28a7093cc25bc151cc2b284c5570f12ce343fdcf",
             "Ternary-Bonsai-2.5-27B-Q2_0.gguf", "ternary-bonsai-2.5-27b-q2_0.gguf", 7673194848, "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",
-            "Qwen 3.8 pour un poste de 16 Go : Qwen3.8-27B en poids ternaires de PrismML. Précis mais lent : plusieurs minutes par réponse sur le processeur.",
+            "À titre d’essai, trop lent pour converser : plusieurs minutes par réponse sur le processeur. Qwen3.8-27B en poids ternaires de PrismML, pour un poste de 16 Go.",
             "Qwen 3.8", RelaisPromptStyle.Direct, Slow: true),
         new(ExpertId, "Qwen3.8-27B · UD-IQ3_XXS", "Qwen/Qwen3.8-27B", "unsloth/Qwen3.8-27B-GGUF", "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
             "Qwen3.8-27B-UD-IQ3_XXS.gguf", "qwen3.8-27b-ud-iq3_xxs.gguf", 10934860704, "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
@@ -78,14 +78,15 @@ internal static partial class RelaisModelCatalog
 
     private const long Gibibyte = 1L << 30;
     // Peak working set of one generation process with the 4,096-token context of RelaisLocalModel.
-    // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB). The others are estimates: the 4B is scaled from
-    // its weights with the same ratio; the two 27B count their weights (7.1 and 10.2 GiB) plus the context and buffers.
+    // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB), and on the Windows runner of the CI for Bonsai
+    // (7.4 GiB, resident engine). The others are estimates: the 4B is scaled from its weights with the same ratio; the Qwen 3.8
+    // 27B counts its weights (10.2 GiB) plus the context and buffers.
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
-        [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [BalancedId] = 82 * Gibibyte / 10, [BonsaiId] = 95 * Gibibyte / 10,
+        [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [BalancedId] = 82 * Gibibyte / 10, [BonsaiId] = 74 * Gibibyte / 10,
         [ExpertId] = 117 * Gibibyte / 10
     };
-    private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId], StringComparer.Ordinal);
+    private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
 
     internal static long MemoryNeed(string modelId) => MemoryNeeds[Get(modelId).Id];
 

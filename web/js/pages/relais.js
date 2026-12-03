@@ -162,7 +162,8 @@ async function run(request, reply) {
       reply.bubble.replaceChildren(...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
-      let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+      // General advice about a question already read prepares no action in GLPI.
+      let action = env.user || request.advice ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '' }, { signal });
       let answer = null;
       if (action.state === 'search') {

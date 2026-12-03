@@ -81,6 +81,7 @@ try
     await Check("Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu", () => RelaisSearchChecks.CorroborationAsync(root));
     await Check("Assistant · salut, bonjour, merci, ça va, ok, tu fais quoi : conversation sans recherche ni source ; demande vide, rien de proche, question sur la réponse et conseil général marqué", () => RelaisConversationChecks.RunAsync(root));
     await Check("Assistant · mots répétés par presque tous les tickets appris des données, jamais cherchés", () => RelaisConversationChecks.CommonWordsAsync(root));
+    await Check("Assistant · la solution, puis le passage, qui nomme le sujet est citée quand le titre ne le nomme pas", () => RelaisConversationChecks.PassageAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
     {
         var store = Store("relais-audiences");

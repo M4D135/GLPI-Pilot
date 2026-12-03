@@ -243,11 +243,13 @@ public static class TicketLibraryRelaisAssistant
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         talk ??= new();
         if (talk.Thread.Length > 4000) throw new InvalidDataException("Le fil de la conversation dépasse 4 000 caractères.");
-        var vocabulary = await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
+        // The internal texts of the library shape nothing for an audience limited to published solutions.
+        var vocabulary = publicOnly ? new RelaisVocabulary() : await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
         var canAdvise = talk.Converse is not null && !publicOnly;
         // General advice is given only when asked for, on the question that found no documented solution.
-        if (talk.Advice) return await TalkAsync(RelaisMessage.Advice, question, "", talk, ct, progress).ConfigureAwait(false);
-        var reading = RelaisMessage.Read(question, talk.Thread.Length > 0 ? talk.Thread : previous, vocabulary.Common);
+        if (talk.Advice && !publicOnly) return await TalkAsync(RelaisMessage.Advice, question, "", talk, ct, progress).ConfigureAwait(false);
+        // Only the conversation itself makes a message a question about its answer: previous questions hold no answer to explain.
+        var reading = RelaisMessage.Read(question, talk.Thread, vocabulary.Common);
         if (reading.Kind == RelaisMessage.Social) return await TalkAsync(RelaisMessage.Greeting, question, reading.Courtesy, talk, ct, progress).ConfigureAwait(false);
         if (reading.Kind == RelaisMessage.FollowUp) return await TalkAsync(RelaisMessage.Explain, reading.Query, "", talk, ct, progress).ConfigureAwait(false);
         if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
@@ -278,14 +280,23 @@ public static class TicketLibraryRelaisAssistant
         progress?.Invoke("Tri des solutions documentées");
         var found = new List<RelaisTicketView>();
         var looked = named.Concat(gate).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        var subjects = gate.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         var unseen = 0;
         foreach (var (document, solutions) in read)
         {
             var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
             (view.Score, view.Coverage) = Relevance(view, primary, context, gate);
             if (view.Score == 0) continue;
-            view.Best = view.Solutions.Where(s => s.Documented).OrderByDescending(s => Quality(s, primary)).FirstOrDefault();
-            if (view.Best is { } best) (view.Cited, view.Excerpt) = Window(best, looked);
+            // The subject read in the title needs no passage to show it; otherwise the passage cited must name it.
+            var titled = !publicOnly && gate.Any(t => view.Title.Contains(t.Key));
+            // The best documented solution whose cited passage names the question, rather than the best one alone.
+            foreach (var solution in view.Solutions.Where(s => s.Documented).OrderByDescending(s => Quality(s, primary)))
+            {
+                (view.Cited, view.Excerpt) = Window(solution, looked, titled ? null : subjects);
+                view.Best = solution;
+                if (Visible(view, named, gate, publicOnly)) break;
+                (view.Best, view.Cited, view.Excerpt) = (null, null, "");
+            }
             if (!Visible(view, named, gate, publicOnly)) { unseen++; continue; }
             found.Add(view);
         }
@@ -483,13 +494,18 @@ public static class TicketLibraryRelaisAssistant
     /// <summary>The cited text of a solution: its start when it names as much of the question as the whole solution, otherwise
     /// the passage of its fragments that names the most of it. Always an exact slice of one fragment, short enough for the live
     /// read of GLPI to corroborate it when it starts the solution.</summary>
-    internal static (TicketLibraryCitation Citation, string Excerpt) Window(RelaisSolutionRow row, IReadOnlySet<string> terms)
+    internal static (TicketLibraryCitation Citation, string Excerpt) Window(RelaisSolutionRow row, IReadOnlySet<string> terms, IReadOnlySet<string>? subjects = null)
     {
         static string Bound(string text) => Utf8Prefix(text, 850, BrowserService.RelaisEvidenceCharacters);
-        int Hits(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Count(terms.Contains);
+        // A passage naming the subject of the question comes first when nothing else shows it.
+        int Hits(string text)
+        {
+            var words = TicketLibraryResolutionService.RelaisContentWords(text);
+            return words.Count(terms.Contains) + (subjects is not null && words.Any(subjects.Contains) ? 1000 : 0);
+        }
         var opening = Bound(row.Parts[0].Excerpt);
         var best = (Citation: row.Parts[0], Excerpt: opening, Hits: Hits(opening));
-        var all = row.Words.Count(terms.Contains);
+        var all = row.Words.Count(terms.Contains) + (subjects is not null && row.Words.Any(subjects.Contains) ? 1000 : 0);
         var tried = 0;
         foreach (var part in row.Parts)
             foreach (var (at, key) in TicketLibraryResolutionService.RelaisPositions(part.Excerpt))

@@ -4,7 +4,7 @@ Ce fichier regroupe les notes de version qui figuraient auparavant dans le [READ
 
 ## 5.4.1 · Un assistant qui converse
 
-L’assistant répond à la politesse sans chercher, explique sa réponse précédente à partir de la conversation et ne montre plus de ticket sans rapport avec la question. Un conseil général du modèle local se demande d’un clic et reste signalé comme tel. **Réglages › Assistant** indique la génération Qwen de chaque modèle et ajoute Ternary-Bonsai-2.5-27B, l’option Qwen 3.8 d’un poste de 16 Go, précise mais lente. [Notes 5.4.1](RELEASE-5.4.1.md).
+L’assistant répond à la politesse sans chercher, explique sa réponse précédente à partir de la conversation et ne montre plus de ticket sans rapport avec la question. Un conseil général du modèle local se demande d’un clic et reste signalé comme tel. **Réglages › Assistant** indique la génération Qwen de chaque modèle et ajoute Ternary-Bonsai-2.5-27B, un Qwen 3.8 pour un poste de 16 Go, à titre d’essai et trop lent pour converser. [Notes 5.4.1](RELEASE-5.4.1.md).
 
 ## 5.4.0 · Un assistant qui cherche
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -19,27 +20,50 @@ internal static class RelaisMessage
     private static readonly (string Kind, string Phrase)[] Courtesies =
     [
         .. Many("greeting", "salut", "slt", "bonjour", "bjr", "bonsoir", "rebonjour", "re", "hello", "hi", "hey", "coucou", "yo", "allo", "hola",
-            "salutations", "bien le bonjour"),
+            "salutations", "bien le bonjour", "bonne annee", "joyeux noel", "bonnes fetes", "meilleurs voeux"),
         .. Many("address", "toi", "vous", "tous", "a tous", "a toi", "a vous", "relais", "assistant", "l assistant"),
-        .. Many("thanks", "merci", "mercii", "merciii", "merci beaucoup", "merci bien", "merci infiniment", "mille mercis", "mille merci", "merci pour tout",
-            "merci pour ton aide", "merci pour votre aide", "merci de ton aide", "merci de votre aide", "merci d avance", "merci par avance",
+        .. Many("thanks", "merci", "mercii", "merciii", "merci beaucoup", "merci bien", "merci infiniment", "mille mercis", "mille merci", "merci mille fois",
+            "merci encore", "encore merci", "un grand merci", "grand merci", "merci d avance", "merci par avance",
             "merci a toi", "merci a vous", "merci a tous", "je vous remercie", "je te remercie", "thanks", "thank you", "thx", "c est gentil", "c est sympa",
             "de rien", "avec plaisir"),
         .. Many("praise", "super", "top", "parfait", "genial", "nickel", "cool", "excellent", "impeccable", "bravo", "chouette", "extra", "formidable",
             "tres bien", "c est parfait", "c est top", "c est super", "sympa"),
+        // The problem is over: a thank-you, unless denied.
+        .. Many("solved", "ca a marche", "ca a fonctionne", "ca fonctionne", "ca remarche", "ca refonctionne", "ca marche bien", "ca fonctionne bien",
+            "ca marche maintenant", "ca fonctionne maintenant", "maintenant ca marche", "maintenant ca fonctionne", "ca marche de nouveau", "ca fonctionne de nouveau",
+            "c est regle", "c est resolu", "c est repare", "c est reparti", "ca repart", "c est ok", "c est bon maintenant", "probleme regle", "probleme resolu",
+            "tout marche", "tout fonctionne", "tout est bon", "tout est ok", "tout est rentre dans l ordre", "ca a regle le probleme", "ca a resolu le probleme",
+            "ca a regle", "ca a resolu", "ca a fait l affaire", "ca marche parfaitement", "ca fonctionne parfaitement", "ca y est"),
         .. Many("ack", "ok", "okay", "oki", "okk", "d accord", "dac", "daccord", "entendu", "compris", "bien compris", "j ai compris", "c est compris",
             "vu", "bien vu", "note", "c est note", "bien note", "bien recu", "oui", "ouais", "ouep", "yes", "non", "nan", "no", "bon", "bien", "ah", "oh",
             "ha", "euh", "hum", "hmm", "hein", "voila", "exact", "exactement", "effectivement", "en effet", "je vois", "ca marche", "ca roule",
-            "c est bon", "c est clair", "pas de souci", "pas de soucis", "pas de probleme", "sans souci"),
-        .. Many("wellbeing", "ca va", "ca va bien", "comment ca va", "comment vas tu", "comment allez vous", "tu vas bien", "vous allez bien",
-            "et toi", "et vous", "la forme", "en forme", "quoi de neuf", "tout va bien"),
+            "c est bon", "c est clair", "pas de souci", "pas de soucis", "pas de probleme", "sans souci",
+            "lol", "mdr", "ptdr", "haha", "hahaha", "hihi", "hehe", "xd", "oups", "zut", "mince", "bof", "pff", "ouf", "wow", "waouh", "ben", "bah",
+            "excuse moi", "excusez moi", "je m excuse", "desole", "desolee", "pardon", "dsl", "toutes mes excuses", "pas grave", "c est pas grave",
+            "ce n est pas grave", "tant pis", "peu importe", "attends", "attendez", "une seconde", "une minute", "un instant", "un moment", "deux secondes",
+            "laisse tomber", "laissez tomber", "oublie", "oubliez", "je teste", "je vais tester", "je vais essayer", "j essaie", "j essaye", "je regarde",
+            "je vais regarder", "je vais voir", "je verifie", "je vais verifier", "je m en occupe", "je reviens", "je reviens vers toi", "je reviens vers vous",
+            "je te tiens au courant", "je vous tiens au courant", "je te redis", "je vous redis"),
+        .. Many("wellbeing", "ca va", "ca va bien", "comment ca va", "comment vas tu", "comment allez vous", "comment tu vas", "tu vas bien", "vous allez bien",
+            "j espere que tu vas bien", "j espere que vous allez bien", "et toi", "et vous", "bien et toi", "bien et vous", "tres bien et toi", "tres bien et vous",
+            "la forme", "en forme", "quoi de neuf", "tout va bien",
+            // Is anyone there? The assistant answers that all is well here and asks for the problem.
+            "tu es la", "t es la", "es tu la", "vous etes la", "etes vous la", "tu es toujours la", "il y a quelqu un", "y a quelqu un", "quelqu un",
+            "tu m entends", "tu me lis", "tu me recois", "tu fonctionnes", "tu marches", "vous fonctionnez", "test", "un test", "c est un test", "ceci est un test"),
         .. Many("capabilities", "tu fais quoi", "que fais tu", "qu est ce que tu fais", "vous faites quoi", "que faites vous", "tu sers a quoi",
             "a quoi tu sers", "a quoi sers tu", "a quoi servez vous", "vous servez a quoi", "qui es tu", "tu es qui", "t es qui", "qui etes vous",
             "vous etes qui", "tu peux faire quoi", "que peux tu faire", "qu est ce que tu peux faire", "que sais tu faire", "tu sais faire quoi",
             "que pouvez vous faire", "qu est ce que vous pouvez faire", "comment tu fonctionnes", "aide", "help", "a l aide", "au secours", "aide moi",
-            "aidez moi", "tu peux m aider", "peux tu m aider", "pouvez vous m aider", "vous pouvez m aider", "j ai besoin d aide", "besoin d aide"),
+            "aidez moi", "tu peux m aider", "peux tu m aider", "pouvez vous m aider", "vous pouvez m aider", "j ai besoin d aide", "besoin d aide",
+            "j ai besoin de ton aide", "j ai besoin de votre aide", "j ai une question", "j ai une petite question", "une question", "petite question",
+            "comment tu t appelles", "comment t appelles tu", "tu t appelles comment", "comment vous appelez vous", "quel est ton nom", "quel est votre nom",
+            "c est quoi ton nom", "tu es un robot", "t es un robot", "es tu un robot", "tu es un bot", "t es un bot", "es tu un bot", "tu es une ia",
+            "t es une ia", "es tu une ia", "tu es une intelligence artificielle", "tu es humain", "t es humain", "es tu humain", "tu es un humain"),
         .. Many("farewell", "au revoir", "bye", "bye bye", "a plus", "a plus tard", "a bientot", "a demain", "a tout a l heure", "bonne journee",
-            "bonne soiree", "bonne fin de journee", "bonne fin de semaine", "bon week end", "bon weekend", "bonne nuit", "ciao", "tchao", "a la prochaine"),
+            "bonne soiree", "bonne fin de journee", "bonne fin de semaine", "bon week end", "bon weekend", "bonne nuit", "ciao", "tchao", "a la prochaine",
+            "bon courage", "bonne continuation", "bonnes vacances", "c est tout", "c est tout pour moi", "c est tout pour aujourd hui", "ce sera tout",
+            "rien d autre", "ca ira", "pas d autre question", "pas d autres questions", "je n ai pas d autre question", "je n ai pas d autres questions",
+            "je n ai plus de question", "je n ai plus de questions", "je n ai rien d autre", "plus de question", "plus de questions"),
         .. Many("politeness", "s il te plait", "s il vous plait", "stp", "svp", "please", "cordialement", "bien cordialement", "bien a vous")
     ];
     private static IEnumerable<(string, string)> Many(string kind, params string[] phrases) => phrases.Select(phrase => (kind, phrase));
@@ -50,12 +74,21 @@ internal static class RelaisMessage
     // Courtesy words never searched, even inside a request: one-word greetings, thanks, farewells and politeness.
     private static readonly HashSet<string> Courteous = Keys(Courtesies.Where(c => Closing.Contains(c.Kind) && !c.Phrase.Contains(' ') && c.Phrase.Length >= 3)
         .Select(c => c.Phrase).Append("remercie").Append("remercier"));
-    // Words that find nothing in tickets: pronouns, help, a solution in general.
+    // Words that find nothing in tickets: pronouns, link words, help, a solution in general.
     private static readonly HashSet<string> Noise = Keys(["ca", "cela", "ceci", "aide", "aider", "aidez", "help", "solution", "solutions", "truc", "trucs",
-        "machin", "chose", "choses", "quelqu", "quelque", "quelqu-un", "veux", "voudrais", "voulais", "aimerais", "pourrais", "pouvez", "pourriez", "svp", "stp", "please"]);
-    // Symptoms without anything they happen to: alone, they ask for a description, inside a request they are still searched.
+        "machin", "chose", "choses", "quelqu", "quelque", "quelqu-un", "veux", "voudrais", "voulais", "aimerais", "pourrais", "pouvez", "pourriez", "svp", "stp", "please",
+        "tu", "te", "toi", "ta", "ton", "tes", "votre", "vos", "es", "etes", "suis", "on", "mais", "donc", "car", "comme", "quand", "parce", "puisque",
+        "avoir", "etre", "va", "vais", "vas", "dis", "dites", "sais", "question", "questions"]);
+    // Symptoms without anything they happen to, and how long or how often: alone, they ask for a description, inside a request
+    // they are still searched but decide nothing.
     private static readonly HashSet<string> Vague = [.. Noise, .. Keys(["bug", "bugs", "bugue", "plante", "planter", "plantage", "panne", "pannes", "souci", "soucis",
-        "casse", "cassee", "bloque", "bloquee", "vite", "rapidement", "toujours", "jamais", "vraiment", "rien", "tout", "tous", "personne", "possible"])];
+        "casse", "cassee", "bloque", "bloquee", "vite", "rapidement", "toujours", "jamais", "vraiment", "rien", "tout", "tous", "personne", "possible",
+        "maintenant", "matin", "soir", "midi", "aujourd", "hui", "hier", "demain", "semaine", "jour", "jours", "heure", "heures", "minute", "minutes", "fois",
+        "moment", "instant", "souvent", "parfois", "tres", "trop", "deja", "beaucoup", "peu", "completement", "totalement", "meme"])];
+    // Words of trying an answer and of its outcome: after an answer they are about it, not a new problem.
+    private static readonly HashSet<string> Reaction = Keys(["essaye", "essayer", "essaie", "essai", "teste", "tester", "test", "reessaye", "reessayer", "fait", "refait", "suivi",
+        "suivre", "applique", "appliquer", "change", "changer", "changement", "pareil", "mieux", "pire", "marche", "fonctionne", "resultat", "effet", "message", "messages",
+        "persiste", "persister", "redemarre", "redemarrer", "relance", "relancer", "meme", "identique"]);
     private static HashSet<string> Keys(IEnumerable<string> words) => words.Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     // A follow-up that asks for more results is a search again, on the previous terms.
     private static readonly HashSet<string> More = new(StringComparer.Ordinal)
@@ -68,8 +101,11 @@ internal static class RelaisMessage
         + @"|\b(?:veut|veulent) dire quoi\b|\bsignifie quoi\b"
         + @"|^et (?:si|apres|ensuite|sinon|maintenant|pour (?:ca|cela))\b|^si (?:ca|cela|c) "
         + @"|\b(?:je (?:ne )?comprends pas|pas compris|c est a dire|plus simplement|en clair|en d autres termes|un exemple)\b"
-        + @"|^(?:comment|pourquoi) (?:je fais|on fait|faire|ca|cela|c est)\b|^pourquoi$",
+        + @"|^(?:comment|pourquoi)\b",
         RegexOptions.CultureInvariant);
+    // A question about one word: the model explains it, even when the thread never named it.
+    private static readonly Regex Defines = new(@"^(?:et )?(?:c est quoi|c etait quoi|qu est ce qu(?:e)? (?:un|une|le|la|les|l|des|c est)|que (?:veut|veulent) dire|que signifie|ca veut dire quoi)\b"
+        + @"|\b(?:veut|veulent) dire quoi\b|\bsignifie quoi\b", RegexOptions.CultureInvariant);
 
     private readonly record struct Token(int Start, int End, string Key);
 
@@ -81,29 +117,105 @@ internal static class RelaisMessage
         return tokens;
     }
 
+    // After a thank-you, what the help was and how it came: « merci pour ta réponse rapide », « merci d’avoir répondu ».
+    private static readonly HashSet<string> ThanksTail = new(StringComparer.Ordinal)
+    {
+        "pour", "de", "d", "du", "des", "ta", "ton", "tes", "votre", "vos", "la", "le", "les", "l", "cette", "ces", "cet", "ce", "un", "une", "toutes", "tous", "tout",
+        "ca", "cela", "m", "me", "nous", "moi", "avoir", "ete", "aussi", "si", "tres", "vraiment", "bien", "vite", "rapidement", "beaucoup", "infiniment",
+        "encore", "enormement", "mille", "fois", "a", "toi", "vous",
+        "reponse", "reponses", "info", "infos", "information", "informations", "retour", "retours", "aide", "solution", "solutions", "conseil", "conseils",
+        "explication", "explications", "astuce", "astuces", "piste", "pistes", "precision", "precisions", "rapidite", "reactivite", "patience", "temps",
+        "lien", "liens", "message", "messages", "eclaircissement", "eclaircissements", "idee", "idees", "proposition", "propositions", "coup", "main",
+        "travail", "boulot", "effort", "efforts", "disponibilite", "soutien", "accompagnement", "suivi", "depannage",
+        "repondu", "repondre", "aider", "aidee", "pris", "prendre", "regarde", "regarder", "explique", "expliquer", "cherche", "chercher", "trouve", "trouver",
+        "eclaire", "eclairer", "depanne", "depanner", "resolu", "resoudre", "regle", "regler", "repare", "reparer", "fait", "faire", "consacre",
+        "precieuse", "precieux", "precieuses", "rapide", "rapides", "efficace", "efficaces", "utile", "utiles", "claire", "claires", "clair", "clairs",
+        "detaillee", "detaillees", "detaille", "complete", "complet", "super", "top", "genial", "geniale", "parfait", "parfaite"
+    };
+    private static readonly HashSet<string> Links = new(StringComparer.Ordinal) { "et", "mais", "puis", "alors", "donc", "enfin", "sinon" };
+    private static readonly HashSet<string> Of = new(StringComparer.Ordinal) { "de", "d", "du", "des", "que", "qu" };
+
+    private static (string Kind, string[] Tokens) PhraseAt(List<Token> tokens, int at) =>
+        Phrases.FirstOrDefault(p => at + p.Tokens.Length <= tokens.Count && p.Tokens.Select((t, k) => tokens[at + k].Key == t).All(same => same));
+
+    // A clause ends before a word preceded by punctuation.
+    private static bool Break(List<Token> tokens, string message, int index) => index > 0 && index < tokens.Count
+        && message.AsSpan(tokens[index - 1].End, tokens[index].Start - tokens[index - 1].End).IndexOfAny(Punctuation) >= 0;
+    private static readonly System.Buffers.SearchValues<char> Punctuation = System.Buffers.SearchValues.Create(",;:.!?…\n");
+
+    // Where a thank-you ends: after the help it names, or at itself when the clause asks for something (« merci de redémarrer … »).
+    private static int ThanksEnd(List<Token> tokens, string message, int at)
+    {
+        var end = at;
+        while (end < tokens.Count && !Break(tokens, message, end) && ThanksTail.Contains(tokens[end].Key)) end++;
+        return end == tokens.Count || Break(tokens, message, end) || Links.Contains(tokens[end].Key) ? end : at;
+    }
+
     // Covers the tokens with courtesy phrases, longest first: each token gets the kind of its phrase, or null.
-    private static string?[] Cover(List<Token> tokens)
+    private static string?[] Cover(List<Token> tokens, string message)
     {
         var kinds = new string?[tokens.Count];
         for (var i = 0; i < tokens.Count;)
         {
-            var at = i;
-            var found = Phrases.FirstOrDefault(p => at + p.Tokens.Length <= tokens.Count && p.Tokens.Select((t, k) => tokens[at + k].Key == t).All(same => same));
-            // « merci de … » asks for something: it opens a request, it is no thank-you.
-            if (found.Tokens is null || found.Tokens is ["merci"] && i + 1 < tokens.Count && tokens[i + 1].Key is "de" or "d") { i++; continue; }
-            for (var k = 0; k < found.Tokens.Length; k++) kinds[i + k] = found.Kind;
-            i += found.Tokens.Length;
+            var found = PhraseAt(tokens, i);
+            if (found.Tokens is null) { i++; continue; }
+            var end = i + found.Tokens.Length;
+            if (found.Kind == "thanks")
+            {
+                var thanked = ThanksEnd(tokens, message, end);
+                // « merci de … » asks for something: it opens a request, it is no thank-you.
+                if (thanked == end && found.Tokens is ["merci"] && end < tokens.Count && !Break(tokens, message, end) && tokens[end].Key is "de" or "d") { i++; continue; }
+                end = thanked;
+            }
+            else if (end < tokens.Count && !Break(tokens, message, end))
+            {
+                // « ça marche pas », « c’est bon plus rien »: denied, it is a symptom.
+                if ((found.Kind is "solved" or "wellbeing" or "praise" || found.Tokens is ["ca", ..] or ["c", "est", ..])
+                    && tokens[end].Key is "pas" or "plus" or "jamais" or "toujours" && PhraseAt(tokens, end).Tokens is null) { i++; continue; }
+                // « bon de commande », « note de frais »: the noun of a request.
+                if (found.Kind == "ack" && found.Tokens.Length == 1 && Of.Contains(tokens[end].Key)) { i++; continue; }
+            }
+            for (var k = i; k < end; k++) kinds[k] = found.Kind;
+            i = end;
         }
+        // « merci et bonne journée », « mais merci »: a link before a courtesy, at the start or after another, is courtesy.
+        for (var i = 0; i + 1 < tokens.Count; i++)
+            if (kinds[i] is null && (i == 0 || kinds[i - 1] is not null) && kinds[i + 1] is not null && Links.Contains(tokens[i].Key)) kinds[i] = "address";
         return kinds;
     }
 
+    // The request without the politeness it holds in the middle: « Pouvez-vous, s’il vous plaît, vérifier mon VPN ? ».
+    private static string Request(string message, List<Token> tokens, string?[] kinds, int first, int last, int start, int end)
+    {
+        static bool Word(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+        var text = new StringBuilder();
+        var at = start;
+        for (var i = first; i < last; i++)
+        {
+            if (kinds[i] != "politeness") continue;
+            var j = i;
+            while (j + 1 < last && kinds[j + 1] == "politeness") j++;
+            // Only whole words: « stp-bridge » keeps its prefix.
+            var (from, to) = (tokens[i].Start, tokens[j].End);
+            if ((from == 0 || !Word(message[from - 1])) && (to == message.Length || !Word(message[to])))
+            {
+                text.Append(message, at, from - at).Append(' ');
+                at = to;
+            }
+            i = j;
+        }
+        text.Append(message, at, end - at);
+        return Regex.Replace(Regex.Replace(text.ToString(), @"\s*,(?:\s*,)+", ","), @"[ \t]{2,}", " ").Trim().TrimEnd(',', ';', ':', '-', '–').TrimEnd();
+    }
+
     /// <summary>Reads a message. <paramref name="thread"/> is the previous exchange, empty at the start of a conversation;
-    /// <paramref name="common"/> holds the words the installation's tickets repeat almost everywhere.</summary>
-    internal static Reading Read(string message, string thread = "", IReadOnlySet<string>? common = null)
+    /// <paramref name="common"/> holds the words the installation's tickets repeat almost everywhere. With <paramref name="live"/>,
+    /// a vague message after an answer goes to the agent, which keeps the conversation, unless it asks about the answer.</summary>
+    internal static Reading Read(string message, string thread = "", IReadOnlySet<string>? common = null, bool live = false)
     {
         var tokens = Tokens(message);
         if (tokens.Count == 0) return new(Social, "", "ack");
-        var kinds = Cover(tokens);
+        var kinds = Cover(tokens, message);
         var courteous = kinds.Any(k => k is not ("address" or null));
         // Courtesy is cut at the start, and closing courtesy at the end: « salut, mon vpn ne marche plus, merci » searches the VPN.
         var first = 0;
@@ -119,29 +231,33 @@ internal static class RelaisMessage
         var start = first == 0 ? 0 : tokens[first].Start;
         while (start > 0 && !char.IsWhiteSpace(message[start - 1]) && ",;:.!?".IndexOf(message[start - 1]) < 0) start--;
         var end = last == tokens.Count ? message.Length : tokens[last].Start;
-        var query = message[start..end].Trim().TrimEnd(',', ';', ':', '-', '–').TrimEnd();
+        var query = Request(message, tokens, kinds, first, last, start, end);
         // A ticket named by its number is read or searched, never explained from memory.
         if (TicketNumber.IsMatch(query)) return new(Search, query);
         var asksMore = Tokens(query).Any(t => More.Contains(t.Key));
-        var distinctive = Distinctive(query, common).Length > 0;
-        if (thread.Length > 0)
-        {
-            var told = TicketLibraryResolutionService.RelaisContentWords(thread).ToHashSet(StringComparer.Ordinal);
-            // A device or software absent from the thread opens another subject, whatever the phrasing.
-            var otherSubject = TicketLibraryResolutionService.RelaisQueryTerms(query).Any(t => t.Subject && !told.Contains(t.Key));
-            if (!otherSubject && AboutAnswer.IsMatch(Normalized(query))) return new(FollowUp, query);
-            return distinctive || asksMore ? new(Search, query) : new(FollowUp, query);
-        }
         // « La suite » or « autres » with nothing before them: the search says there is nothing to continue.
-        return distinctive || asksMore ? new(Search, query) : new(Describe, query);
+        if (thread.Length == 0) return Distinctive(query, common).Length > 0 || asksMore ? new(Search, query) : new(Describe, query);
+        var told = TicketLibraryResolutionService.RelaisContentWords(thread).ToHashSet(StringComparer.Ordinal);
+        // A device or software absent from the thread opens another subject, whatever the phrasing.
+        if (TicketLibraryResolutionService.RelaisQueryTerms(query).Any(t => t.Subject && !told.Contains(t.Key))) return new(Search, query);
+        var normalized = Normalized(query);
+        // What the message names beyond its wording about the answer and the words of trying it.
+        var added = Distinctive(Defines.Replace(AboutAnswer.Replace(normalized, " "), " "), common).Where(t => !told.Contains(t.Key) && !Reaction.Contains(t.Key)).ToArray();
+        // A question about the answer names nothing new; one that asks what a word means may name that word.
+        if (AboutAnswer.IsMatch(normalized) && added.Length == 0 || Defines.IsMatch(normalized) && added.Length <= 1) return new(FollowUp, query);
+        if (asksMore || added.Length > 0) return new(Search, query);
+        // Nothing new named: about the answer offline, for the agent live.
+        return new(live ? Search : FollowUp, query);
     }
 
     private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no\b|numéro|numero)?\s*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // A ticket number as a reply may give it: « #42 », « ticket 42 », « incident n° 42 », « demande numéro 42 ».
+    private static readonly Regex TicketReference = new(@"(?:#\s*|\b(?:ticket|incident)s?\s*(?:n°|no\b|numéro|numero)?\s*|\b(?:demande|fiche)s?\s*(?:n°|no\b|numéro|numero)\s*)(\d{1,12})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Nature(string?[] kinds)
     {
-        foreach (var kind in new[] { "capabilities", "wellbeing", "farewell", "thanks", "praise", "greeting" })
-            if (kinds.Contains(kind)) return kind == "praise" ? "thanks" : kind;
+        foreach (var kind in new[] { "capabilities", "wellbeing", "farewell", "thanks", "solved", "praise", "greeting" })
+            if (kinds.Contains(kind)) return kind is "praise" or "solved" ? "thanks" : kind;
         return "ack";
     }
 
@@ -156,7 +272,9 @@ internal static class RelaisMessage
     /// <summary>The terms worth searching: those of the question without courtesy, words that find nothing or common words.</summary>
     internal static TicketLibraryResolutionService.RelaisTerm[] SearchTerms(string text, IReadOnlySet<string>? common = null) =>
         [.. TicketLibraryResolutionService.RelaisQueryTerms(text).Where(t => t.Code || !Noise.Contains(t.Key) && !Courteous.Contains(t.Key)
-            && (t.Subject || common is null || !common.Contains(t.Key)))];
+            && !Inversion.IsMatch(TicketLibraryResolutionService.RelaisNormalize(t.Text)) && (t.Subject || common is null || !common.Contains(t.Key)))];
+    // « Pouvez-vous », « dis-moi », « es-tu »: a verb and its pronoun name nothing a ticket is about.
+    private static readonly Regex Inversion = new(@"^(?!rendez-vous$)\p{L}+-(?:t-)?(?:je|tu|il|elle|on|nous|vous|ils|elles|moi|toi|lui|leur|le|la|les|y|en|ce)$", RegexOptions.CultureInvariant);
 
     /// <summary>A symptom without anything it happens to, such as « bloqué » or « panne ».</summary>
     internal static bool IsVague(TicketLibraryResolutionService.RelaisTerm term) => !term.Code && Vague.Contains(term.Key);
@@ -222,9 +340,11 @@ internal static class RelaisMessage
         }
         catch (JsonException) { return null; }
         answer = Regex.Replace(answer, @"\s*\[(?:[SC]\d{1,3}|\d{1,3})\]", "").Trim();
-        if (answer.Length < 2 || answer.Length > (kind == "salutation" ? 600 : 1800)) return null;
-        foreach (Match number in Regex.Matches(answer, @"(?:#|\bticket\s*(?:n°|no|numéro)?\s*)(\d{1,12})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-            if (!Regex.IsMatch(thread, @"(?<!\d)" + number.Groups[1].Value + @"(?!\d)")) return null;
+        if (answer.Length < 2 || answer.Length > (kind == Greeting ? 600 : 1800)) return null;
+        // A ticket the thread never showed under a number is an invention; a number of the thread that is no ticket is not enough.
+        foreach (Match number in TicketReference.Matches(answer))
+            if (!Regex.IsMatch(thread, @"(?:#\s*|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no|numéro|numero)?\s*)" + number.Groups[1].Value + @"(?!\d)",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return null;
         return answer;
     }
 

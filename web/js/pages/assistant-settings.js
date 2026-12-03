@@ -90,7 +90,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
   function modelRow(model, used) {
     const current = used?.id === model.id, downloading = install?.modelId === model.id;
     const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
-    // A need that no bench measured says so.
+    // A need that was never measured says so.
     const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive'
       + (model.memoryEstimated ? ' (estimation)' : '') : '';
     // The Qwen release of the weights, then a warning for the models that take minutes per answer on a processor.

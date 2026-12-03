@@ -376,7 +376,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const models = [{ id: '4b', name: '4B', generation: 'Qwen 3', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' },
         { id: '9b', name: '9B', generation: 'Qwen 3.5', installed: false, downloadBytes: 5e9, memoryBytes: 8.2 * 2 ** 30, recommended: true, fit: 'tight', fitNote: 'Possible sur ce poste.' },
         { id: 'lent', name: 'Modèle lent', generation: 'Qwen 3.8', slow: true, installed: true, downloadBytes: 7.7e9, memoryBytes: 9.5 * 2 ** 30, memoryEstimated: true,
-          description: 'Précis mais lent.', fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }];
+          description: 'À titre d’essai, trop lent pour converser.', fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }];
       let modelId = '4b', install = null, benchRows = [];
       // The host reports the background download through events, then selects the verified weights itself.
       H.reportInstall = (state, received, message = '') => {
@@ -441,10 +441,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await model.getByText('Conseillé pour ce poste', { exact: true }).waitFor();
     await model.getByText('Mémoire juste', { exact: true }).waitFor();
     await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive\.$/).waitFor();
-    // Each row names the Qwen release of its weights; a slow model says so, and a need no bench measured is an estimate.
+    // Each row names the Qwen release of its weights; a slow model says so, and a need that was never measured is an estimate.
     assert.deepEqual(await model.locator('.relais-model').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.row:first-child .badge')].map(item => item.textContent))),
       [['Qwen 3', 'Utilisé'], ['Qwen 3.5', 'Conseillé pour ce poste', 'Mémoire juste'], ['Qwen 3.8', 'Lent', 'Installé']]);
-    await model.getByText('Précis mais lent. 7,7 Go sur le disque · environ 9,5 Gio de mémoire vive (estimation).', { exact: true }).waitFor();
+    await model.getByText('À titre d’essai, trop lent pour converser. 7,7 Go sur le disque · environ 9,5 Gio de mémoire vive (estimation).', { exact: true }).waitFor();
     assert.equal(await model.getByText('Utilisé', { exact: true }).count(), 1);
     // The 9B is downloaded from its own row while the 4B stays in use. Version 5.0.0 asked the host to select
     // the missing weights first: the host refused and the download button never appeared.
@@ -663,9 +663,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-advice-mark').count(), 0);
     const advice = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Demander un conseil général', exact: true });
     count = await replies.count();
+    const prepared = await page.evaluate(() => H.calls('library.relais.action.prepare').length);
     await advice.click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
       { question: 'Mon traceur ne fonctionne plus', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', advice: true });
+    // Advice about a question already read prepares no action in GLPI.
+    assert.equal(await page.evaluate(() => H.calls('library.relais.action.prepare').length), prepared);
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Demander un conseil général');
     reply = replies.nth(count);
     assert.equal(await reply.getByRole('note').innerText(), ADVICE);

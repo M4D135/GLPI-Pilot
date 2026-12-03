@@ -123,6 +123,26 @@ internal static class RelaisConversationChecks
         Require((await Ask("explique comment configurer Outlook", new(thread), "problème de vpn")).Mode != "chat", "Un autre sujet relance une recherche.");
         var more = await Ask("autres solutions ?", new(thread), "problème de vpn");
         Require(more.Mode == "sources" && more.Steps[0].Label.Contains("« vpn »", StringComparison.Ordinal), "« autres solutions » reprend la recherche précédente : " + Describe(more));
+        // Previous questions hold no answer to explain: without the thread, the message is read alone.
+        Require((await Ask("explique l’étape 2", null, "problème de vpn")).Mode != "chat", "Sans fil, aucune réponse précédente n’est à expliquer.");
+        // A new request after an answer is searched, even when it starts like a question about the answer; one about the answer is not.
+        foreach (var (message, kind) in new[]
+        {
+            ("comment faire pour réactiver un badge ?", RelaisMessage.Search), ("explique la procédure BitLocker", RelaisMessage.Search),
+            ("où trouver le dossier partagé comptabilité ?", RelaisMessage.Search), ("c’est quoi un certificat ?", RelaisMessage.FollowUp),
+            ("j’ai essayé, ça ne marche pas", RelaisMessage.FollowUp), ("ça n’a rien changé", RelaisMessage.FollowUp), ("pourquoi redémarrer ?", RelaisMessage.FollowUp)
+        })
+            Require(RelaisMessage.Read(message, thread).Kind == kind, $"« {message} » après une réponse : lu comme {RelaisMessage.Read(message, thread).Kind}, attendu {kind}.");
+        // Live, a message that names nothing new stays with the agent, which keeps the conversation; a question about the answer does not.
+        Require(RelaisMessage.Read("j’ai essayé, ça ne marche pas", thread, live: true).Kind == RelaisMessage.Search
+            && RelaisMessage.Read("explique l’étape 2", thread, live: true).Kind == RelaisMessage.FollowUp, "Lecture d’un message en direct après une réponse.");
+        // A reply names a ticket only under a number the thread shows as one: « étape 2 » shows no ticket 2.
+        static string Output(string answer) => JsonSerializer.Serialize(new { answer, source = "", quote = "" });
+        var steps = "Réponse : 1 solution documentée. Étape 2 : importer le certificat. (#5103)";
+        Require(RelaisMessage.Reply(Output("Le ticket #2 décrit la même panne."), RelaisMessage.Explain, steps) is null
+            && RelaisMessage.Reply(Output("Le ticket 2 décrit la même panne."), RelaisMessage.Explain, steps) is null
+            && RelaisMessage.Reply(Output("À l’étape 2, importez le certificat, comme dans le ticket #5103."), RelaisMessage.Explain, steps) is not null,
+            "Un numéro du fil qui n’est pas celui d’un ticket ne suffit pas.");
 
         // General advice, asked for after « aucune solution documentée »: marked, without any citation.
         var slow = await Ask("VPN lent", new() { Converse = Model([], "Vérifiez le Wi-Fi.") });
@@ -138,6 +158,10 @@ internal static class RelaisConversationChecks
         RequireNoSearch(advice, progress, "conseil général");
         var noAdvice = await Ask("VPN lent", new(Advice: true));
         Require(noAdvice.Message == RelaisMessage.NoModelAdvice && noAdvice.Mark.Length == 0, "Sans modèle, le conseil général le dit : " + Describe(noAdvice));
+        // For an audience limited to published solutions, general advice is not written at all.
+        var limited = new List<string>();
+        var published = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN lent", "", null, default, publicOnly: true, talk: new(thread, Advice: true) { Converse = Model(limited, "Vérifiez le Wi-Fi.") });
+        Require(published.Talk != RelaisMessage.Advice && published.Mark.Length == 0 && limited.Count == 0, "Aucun conseil général pour cette audience : " + Describe(published));
 
         // How a message is read, phrase by phrase.
         foreach (var (message, kind, query) in new[]
@@ -146,13 +170,42 @@ internal static class RelaisConversationChecks
             ("Merci de redémarrer le serveur d’impression", RelaisMessage.Search, "Merci de redémarrer le serveur d’impression"),
             ("Bonjour, l’imprimante du 2e étage est bloquée, merci d’avance", RelaisMessage.Search, "l’imprimante du 2e étage est bloquée"),
             ("Lis le ticket #42", RelaisMessage.Search, "Lis le ticket #42"), ("La suite", RelaisMessage.Search, "La suite"), ("ça plante", RelaisMessage.Describe, "ça plante"),
-            ("Bonjour, #42 ne s’ouvre plus, merci", RelaisMessage.Search, "#42 ne s’ouvre plus"), ("Salut ! Pourquoi le VPN coupe ?", RelaisMessage.Search, "Pourquoi le VPN coupe ?")
+            ("Bonjour, #42 ne s’ouvre plus, merci", RelaisMessage.Search, "#42 ne s’ouvre plus"), ("Salut ! Pourquoi le VPN coupe ?", RelaisMessage.Search, "Pourquoi le VPN coupe ?"),
+            // Thanks for the answer, a problem that is over, is anyone there: courtesy too.
+            ("merci pour ta réponse", RelaisMessage.Social, ""), ("Merci d’avoir répondu aussi vite !", RelaisMessage.Social, ""), ("merci, ça a marché", RelaisMessage.Social, ""),
+            ("C’est réglé, merci", RelaisMessage.Social, ""), ("Bonjour, j’espère que vous allez bien", RelaisMessage.Social, ""), ("tu es là ?", RelaisMessage.Social, ""),
+            ("comment tu t’appelles ?", RelaisMessage.Social, ""), ("c’est tout", RelaisMessage.Social, ""),
+            // Denied, or a noun of the request, it is not.
+            ("ça marche pas", RelaisMessage.Describe, "ça marche pas"), ("bon de commande refusé", RelaisMessage.Search, "bon de commande refusé"),
+            ("merci pour ta réponse mais mon VPN ne marche toujours pas", RelaisMessage.Search, "mais mon VPN ne marche toujours pas"),
+            // Politeness inside a request is not searched; the rest of the request stays whole.
+            ("Pouvez-vous s’il vous plaît vérifier mon VPN ?", RelaisMessage.Search, "Pouvez-vous vérifier mon VPN ?"),
+            ("le disque est à plus de 90 %", RelaisMessage.Search, "le disque est à plus de 90 %")
         })
         {
             var reading = RelaisMessage.Read(message);
             Require(reading.Kind == kind && reading.Query == query, $"« {message} » lu comme {reading.Kind} « {reading.Query} », attendu {kind} « {query} ».");
         }
         Require(RelaisMessage.Read("Salut, ça va ?").Courtesy == "wellbeing" && RelaisMessage.Read("Tu peux m’aider ?").Courtesy == "capabilities", "Nature de la politesse.");
+        var polite = await Ask("Pouvez-vous s’il vous plaît vérifier mon VPN ?");
+        Require(polite.Mode == "sources" && polite.Sources.Count > 0 && polite.Steps[0].Label.Contains("« vérifier VPN »", StringComparison.Ordinal), "La politesse ne cache pas le VPN : " + Describe(polite));
+    }
+
+    // A title that does not name the subject hides nothing: the solution, then the passage, that names it is the one cited.
+    internal static async Task PassageAsync(string root)
+    {
+        const string first = "Le certificat machine expiré a été renouvelé, importé puis contrôlé.", second = "Le profil VPN a été recréé avec le nouveau certificat.";
+        var opening = "Le certificat expiré a été remplacé. " + string.Concat(Enumerable.Repeat("Le poste a été redémarré et la session rouverte par le technicien. ", 16));
+        const string closing = "Le client VPN a été réinstallé avec le certificat neuf.";
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "conversation-passage"),
+            new("5801", "Accès distant impossible", "Accès distant", 90, "Connexion VPN refusée : certificat expiré.", first, SecondSolution: second),
+            new("5802", "Accès distant refusé", "Accès distant", 91, "Connexion VPN refusée : certificat expiré.", opening + closing));
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "certificat vpn expiré", "", null, default);
+        Console.WriteLine("TRACE certificat vpn expiré : " + Describe(answer));
+        Require(answer.Mode == "sources" && answer.Sources.Any(s => s.Ticket.Id == "5801" && s.Excerpt == second),
+            "La solution qui nomme le VPN est citée, même si une autre est mieux notée : " + Describe(answer));
+        Require(answer.Sources.Any(s => s.Ticket.Id == "5802" && s.Excerpt.Contains("VPN", StringComparison.Ordinal)),
+            "Le passage qui nomme le VPN est cité : " + Describe(answer));
     }
 
     // Words that most tickets of an installation repeat, such as a site name, are learnt from the data and never searched.

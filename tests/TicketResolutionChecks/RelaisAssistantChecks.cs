@@ -9,7 +9,7 @@ internal static class RelaisAssistantChecks
     private static readonly string[] VpnTickets = ["5101", "5102", "5103", "5104", "5105", "5106"];
     private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
 
-    internal sealed record Fixture(string Id, string Title, string Category, int Day, string Description, string Solution, string FollowUp = "");
+    internal sealed record Fixture(string Id, string Title, string Category, int Day, string Description, string Solution, string FollowUp = "", string SecondSolution = "");
 
     private const string Reinstall = "Réinstaller le client VPN depuis le portail logiciel, puis redémarrer le poste.";
     private const string Certificate = "Le certificat VPN de l’utilisateur avait expiré : il a été renouvelé depuis la console de gestion, puis importé sur le poste.";
@@ -52,6 +52,7 @@ internal static class RelaisAssistantChecks
             var rows = new List<string[]> { new[] { "Description initiale", "", "Demandeur synthétique", ticket.Description, "", "" } };
             if (ticket.FollowUp.Length > 0) rows.Add(["Suivi", "", "Technicien synthétique", ticket.FollowUp, "", ""]);
             rows.Add(["Solution", "", "Technicien synthétique", ticket.Solution, "", ""]);
+            if (ticket.SecondSolution.Length > 0) rows.Add(["Solution", "", "Technicien synthétique", ticket.SecondSolution, "", ""]);
             await store.SaveDetailAsync(seed, new TicketDetailResult
             {
                 Ticket = seed.Ticket, Title = seed.Title, ReadAt = date.AddDays(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],

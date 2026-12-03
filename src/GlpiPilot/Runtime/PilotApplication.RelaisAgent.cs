@@ -234,9 +234,8 @@ public sealed partial class PilotApplication
             var request = original;
             if (requestedAction.Length == 0)
             {
-                // The staff library never shapes how an end user's message is read: the closed lists alone decide for them.
-                var common = audience == "user" ? null : (await TicketLibrary.RelaisVocabularyAsync(chat.Installation,ct)).Common;
-                var reading = RelaisMessage.Read(question,chat.Talk,common);
+                // GLPI answers live: the closed lists alone decide how a message is read, the words of a kept library do not.
+                var reading = RelaisMessage.Read(question,chat.Talk,null,live: true);
                 if (reading.Kind == RelaisMessage.Social) return await TalkRelaisAsync(chat,RelaisMessage.Greeting,question,reading.Courtesy,audience,converse,steps,Trace,ct);
                 if (reading.Kind == RelaisMessage.FollowUp) return await TalkRelaisAsync(chat,RelaisMessage.Explain,reading.Query,"",audience,converse,steps,Trace,ct);
                 if (reading.Kind == RelaisMessage.Describe) return await TalkRelaisAsync(chat,"describe",reading.Query,"",audience,converse,steps,Trace,ct);
