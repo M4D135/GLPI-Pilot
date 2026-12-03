@@ -65,9 +65,6 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
       assert.equal(await page.locator('.assistant-items > *').count(), 0);
     }
-    // The marks of the host: text the local model writes on its own, never drawn from tickets.
-    const ADVICE = 'Conseil général du modèle local, non tiré des tickets : à vérifier avant de l’appliquer.';
-    const MODEL_NOTE = 'Réponse du modèle local, sans consulter les tickets.';
 
     // ----- A page of the main navigation, not a window -----
     const wiring = await page.evaluate(async () => {
@@ -81,12 +78,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // ----- Offline: tickets kept on this workstation -----
     const ALONE = 'Aucun ticket résolu ne parle de ce problème. Conseil général du modèle local, à vérifier';
     const SHEET_ALONE = 'Aucun ticket résolu n’en parle : réponse tirée d’une fiche intégrée';
-    await page.evaluate(([ALONE, SHEET_ALONE]) => {
+    // What the host says of an answer for the question that follows: the page keeps it and sends it back, as it is.
+    const printerThread = { subject: '', question: 'Imprimante bloquée', answer: 'Deux solutions documentées.', cited: ['k7', 'k9'], said: ['k7', 'k9'] };
+    const writtenThread = { subject: 'Imprimante, traits noirs (galet)', question: 'traits noirs', answer: 'Le galet bleu était usé.', cited: ['k7', 'k9', 'fiche:3'], said: ['k7', 'k9', 'fiche:3'] };
+    const againThread = { subject: 'Imprimante, traits noirs qui persistent', question: 'Ça n’a pas suffi.', answer: 'Réinstallez le pilote.', cited: ['k9'], said: ['k7', 'k9', 'fiche:3'] };
+    const vagueThread = { subject: '', question: 'problème de vpn', answer: 'Lequel est concerné ?', cited: [], said: [] };
+    await page.evaluate(([ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]) => {
       const at = '2026-03-02T09:30:00Z';
       const source = (key, id, title, excerpt) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at,
         chunkKey: key + '-1', contentHash: 'h-' + key, excerpt, group: 0 });
       const steps = [{ label: 'Recherche plein texte dans les tickets résolus ou clos : 4 tickets candidats.' }, { label: 'Lecture complète de 4 tickets.' }];
-      const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.',
+      const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.', thread: printerThread,
         sources: [source('k7', '7', '<b>Imprimante</b> bloquée', 'Diagnostic : galet bleu remplacé puis test d’impression réussi.'),
           source('k8', '8', 'Imprimante du deuxième étage', 'Galet bleu remplacé puis test d’impression réussi.'),
           source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.')],
@@ -98,9 +100,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const sheet = { title: 'Nettoyer une <b>imprimante</b> laser', text: 'Éteignez l’imprimante, laissez-la refroidir, puis essuyez le rouleau avec un chiffon sec.' };
       const written = { mode: 'written', mark: '', suggestions: [], similar: [], similarCount: 0, stopReason: '', unverified: ['C:\\Outils\\nettoyage.exe', 'Outils > Entretien'],
         message: 'Le galet bleu était usé [1].\n1. Ouvrez le capot <i>avant</i>.\n2. Remplacez le galet [1][2].\nLancez ensuite C:\\Outils\\nettoyage.exe ou Outils > Entretien, puis essuyez le rouleau [3].',
-        sources: printer.sources, points: [printer.points[0], printer.points[1], { sourceKey: 'fiche:3', quote: '', also: [], sheet }], continue: ['k7', 'k9'],
+        sources: printer.sources, points: [printer.points[0], printer.points[1], { sourceKey: 'fiche:3', quote: '', also: [], sheet }], thread: writtenThread,
         steps: [{ label: 'Recherche « traits noirs » : 12 tickets résolus par les mots et par le sens.' }, { label: 'Réponse écrite en 4,2 s.' }] };
-      const advice = { mode: 'advice', mark: ALONE, message: 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.', sources: [], points: [], continue: [],
+      const advice = { mode: 'advice', mark: ALONE, message: 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.', sources: [], points: [], thread: { ...vagueThread, question: 'ma webcam ne marche plus' },
         steps: [{ label: 'Lecture de 3 tickets résolus et de 1 fiche intégrée.' }], stopReason: '' };
       const vpn = { mode: 'sources', message: 'Une solution documentée, tirée de 1 ticket résolu.', sources: [source('k20', '20', 'Accès distant refusé', 'Certificat du poste renouvelé.')],
         points: [{ sourceKey: 'k20', quote: 'Certificat du poste renouvelé.', also: [] }], similar: [], similarCount: 0, suggestions: [], steps, stopReason: 'Réponse appuyée sur 1 solution documentée.' };
@@ -113,11 +115,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           text('Un autre début'); text(''); text('Le galet bleu était usé [1].\n1. Ouvrez le capot <i>av');
           H.release = () => resolve(structuredClone(written));
         }),
-        'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], continue: ['k9'] },
+        'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
-        'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau [1].', sources: [], points: [written.points[2]], unverified: [], continue: ['fiche:3'] },
+        'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau [1].', sources: [], points: [written.points[2]], unverified: [] },
         'sans modèle': { ...printer, sheet },
-        'problème de vpn': { mode: 'clarify', message: 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?', sources: [],
+        'problème de vpn': { mode: 'clarify', message: 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?', sources: [], thread: vagueThread,
           suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant', broad: false }, { label: 'Messagerie · 2 tickets', question: 'Messagerie', broad: false },
             { label: 'Toutes les solutions', question: 'problème de vpn', broad: true }], steps, stopReason: 'Question à préciser.' },
         'Accès distant': vpn, 'scanner': vpn,
@@ -125,8 +127,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
           suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
         'panne': { mode: 'empty', message: 'Précisez le symptôme, le logiciel ou le code d’erreur.', sources: [], stopReason: 'Question sans terme distinctif.' },
-        // Courtesy, a question about the answer, a message naming nothing and general advice read no ticket.
-        'salut': { mode: 'chat', talk: 'salutation', mark: '', message: 'Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.',
+        // Courtesy and a message naming nothing read no ticket.
+        'salut': { mode: 'chat', talk: 'salutation', mark: '', thread: null, message: 'Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.',
           sources: [], suggestions: [], steps: [{ label: 'Message de conversation : les tickets ne sont pas consultés.' }], stopReason: '' },
         'ça ne marche pas': { mode: 'describe', talk: 'describe', mark: '', sources: [], stopReason: 'Description du problème demandée.',
           message: 'Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.',
@@ -157,7 +159,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'library.ticket') throw new Error('Fiche synthétique absente.');
         throw new Error('Opération inattendue : ' + op);
       };
-    }, [ALONE, SHEET_ALONE]);
+    }, [ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]);
     await page.evaluate(() => H.mount(H.offline));
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
     assert.deepEqual(await last('relais.warm'), { useModel: true });
@@ -215,11 +217,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Imprimante bloquée');
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
-    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: '', cited: [],
+    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
       useModel: true, sheets: true, broad: false, requestId: '' });
-    // What the local model may read of this answer later: its lead and each quoted solution.
-    const printerThread = 'Question : Imprimante bloquée\nRéponse : 2 solutions documentées, tirées de 3 tickets résolus.\n'
-      + '1. « galet bleu remplacé puis test d’impression réussi »\n2. « Pilote réinstallé depuis le portail logiciel. »';
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -254,15 +253,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // A follow-up carries the previous question, without any option to tick.
     reply = await ask('problème de vpn');
     assert.equal((await last('library.relais.ask')).previous, 'Imprimante bloquée');
-    assert.equal((await last('library.relais.ask')).thread, printerThread);
+    assert.deepEqual((await last('library.relais.ask')).thread, printerThread);
     assert.equal(await reply.locator('.assistant-lead').innerText(), 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?');
     const topics = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
     assert.deepEqual(await topics.allTextContents(), ['Accès distant · 3 tickets', 'Messagerie · 2 tickets', 'Toutes les solutions']);
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', cited: [], useModel: true, sheets: true, broad: false, requestId: '',
-      thread: 'Question : problème de vpn\nRéponse : La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?' });
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, requestId: '' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -363,29 +361,27 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-advice-mark').count(), 0);
     await reply.locator('details.assistant-trace summary').click();
     assert.equal(await reply.locator('details.assistant-trace').getByText('Arrêt').count(), 0);
-    // A follow-up carries the last exchange and what it cited: here the previous answer, without its sources.
-    const writtenThread = 'Question : traits noirs\nRéponse : Le galet bleu était usé [1].\n1. Ouvrez le capot <i>avant</i>.\n2. Remplacez le galet [1][2].\n'
-      + 'Lancez ensuite C:\\Outils\\nettoyage.exe ou Outils > Entretien, puis essuyez le rouleau [3].';
-    // Courtesy reads no ticket: a plain reply without source nor suggestion. It leaves the context as it was.
+    // A follow-up carries the last exchange. Courtesy reads no ticket: a plain reply without source nor suggestion. It leaves the
+    // exchange as it was.
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, cited: ['k7', 'k9'], useModel: true, sheets: true, broad: false, requestId: '' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, requestId: '' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.');
-    assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark, .assistant-model-note').count(), 0);
+    assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, cited: ['k7', 'k9'], useModel: true, sheets: true, broad: false, requestId: '' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, requestId: '' });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
-    assert.deepEqual((await last('library.relais.ask')).cited, ['k9']);
+    assert.deepEqual((await last('library.relais.ask')).thread, againThread);
     assert.equal(await reply.getByRole('note').innerText(), ALONE);
     assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.');
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
     reply = await ask('vider un cache');
-    assert.deepEqual((await last('library.relais.ask')).cited, []);
+    assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
     assert.equal(await reply.getByRole('note').innerText(), SHEET_ALONE);
     assert.equal(await reply.locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · fiche intégrée');
     // Without the model, the closest sheet comes under the tickets, as it is written.
@@ -564,10 +560,16 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await page.evaluate(() => H.notices), []);
 
     // ----- GLPI in real time, technician -----
-    await page.evaluate(([ADVICE, MODEL_NOTE]) => {
+    await page.evaluate(([ALONE]) => {
       let live = false, token = 0;
-      const talk = (kind, answer, mark, labels) => ({ conversationId: 'conv', answer, mark, talk: kind, sources: [], canAdvise: false,
-        steps: labels.map(label => ({ tool: 'talk', label })), stopReason: 'conversation', toolsUsed: 0, toolBudget: 0, hasMore: false });
+      const talk = (kind, answer, label) => ({ conversationId: 'conv', answer, talk: kind, steps: [{ tool: 'talk', label }], sources: [], stopReason: 'conversation', hasMore: false });
+      // What the model writes from what it read in GLPI: [n] names the n-th point, a ticket or a sheet of the application.
+      const written = { conversationId: 'conv', mode: 'written', mark: '', hasMore: false, stopReason: '', observedAt: '2026-03-02T09:30:00Z', unverified: ['Réglages > Bac'],
+        answer: 'Le galet était usé [1].\n1. Ouvrez le capot.\n2. Remplacez le galet [1], puis essuyez le rouleau [2] depuis Réglages > Bac.',
+        sources: [{ key: 'S1', label: 'Ticket #42 · Bourrage', text: 'Galet <b>usé</b> remplacé, impression vérifiée le jour même.', ticketId: '42', verifiedSolution: true }],
+        points: [{ sourceKey: 'S1', quote: 'Galet <b>usé</b> remplacé, impression vérifiée', also: [] },
+          { sourceKey: 'fiche:3', quote: '', also: [], sheet: { title: 'Nettoyer une imprimante', text: 'Essuyez le rouleau.' } }],
+        steps: [{ tool: 'solutions', label: 'Vérification dans GLPI des solutions conservées sur ce poste' }, { tool: 'answer', label: 'Rédaction à partir de 1 solution et de 1 fiche intégrée' }] };
       const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
         Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
       H.live = async (op, args, { signal } = {}) => {
@@ -588,12 +590,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
           if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
           if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
-          if (args.question === 'salut') return talk('salutation', 'Bonjour ! Quel problème rencontrez-vous ?', MODEL_NOTE,
-            ['Message de politesse : réponse directe, sans consulter GLPI', 'Réponse du modèle local en 1,3 s']);
-          if (args.question === 'Mon traceur ne fonctionne plus') return args.advice
-            ? talk('conseil', 'Vérifiez le câble, puis redémarrez le traceur.', ADVICE, ['Conseil général demandé au modèle local, sans consulter GLPI', 'Réponse du modèle local en 2,6 s'])
-            : { conversationId: 'conv', answer: 'Aucune solution vérifiable trouvée pour ce problème.', sources: [], canAdvise: true, hasMore: false,
-              steps: [{ tool: 'solutions', label: 'Recherche de solutions confirmées dans la bibliothèque' }], stopReason: 'done', toolsUsed: 1, toolBudget: 1, observedAt: '2026-03-02T09:30:00Z' };
+          if (args.question === 'salut') return talk('salutation', 'Bonjour ! Quel problème rencontrez-vous ?', 'Message de conversation : GLPI n’est pas consulté');
+          if (args.question === 'ça marche pas') return talk('describe', 'De quoi s’agit-il ?', 'Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté');
+          if (args.question === 'Bourrage papier') return new Promise(resolve => {
+            H.emit('relais.agent.progress', { requestId: args.requestId, tool: 'stage', label: 'J’écris' });
+            H.emit('relais.answer.text', { requestId: args.requestId, text: 'Le galet était' });
+            H.finishWriting = () => resolve(structuredClone(written));
+          });
+          if (args.question === 'Mon traceur ne fonctionne plus') return { ...written, mode: 'advice', mark: ALONE, answer: 'Vérifiez le câble, puis redémarrez le traceur.', sources: [], points: [], unverified: [] };
           if (args.question === 'Suite') return { conversationId: 'conv', answer: 'Objets observés.', steps: [{ tool: 'modules', label: 'Lecture des modules' }], sources: [],
             hasMore: false, stopReason: 'steps', toolsUsed: 6, toolBudget: 6, action: { state: 'clarify', message: 'Choisir le ticket à modifier.' },
             workspace: { page: 'data', panel: 'objects', label: 'Objets GLPI' } };
@@ -608,7 +612,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'workplace.actions.invalidate' || op === 'relais.agent.open' || op === 'workplace.ticket.browser') return {};
         throw new Error('Opération inattendue : ' + op);
       };
-    }, [ADVICE, MODEL_NOTE]);
+    }, [ALONE]);
     await page.evaluate(() => H.mount(H.live));
     // No kept ticket and no session yet: the page opens on GLPI in real time and asks for the session.
     assert.equal(await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
@@ -624,7 +628,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -654,7 +658,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -688,33 +692,50 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByRole('button', { name: 'Relire le formulaire ouvert' }).click(); await replies.nth(count).waitFor(); await settled();
     const reread = await last('library.relais.action.prepare');
     assert.equal(reread.inspectOpen, true); assert.equal(reread.expectedTicketId, '42');
-    // Courtesy reads nothing in GLPI: the model's reply and its note, no source, no search step, the stop said plainly.
-    reply = await ask('salut');
-    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'salut', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
-    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Bonjour ! Quel problème rencontrez-vous ?');
-    assert.equal(await reply.locator('.assistant-answer + .assistant-model-note').innerText(), MODEL_NOTE);
-    assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-note, .assistant-suggestions, .assistant-advice-mark').count(), 0);
-    await reply.locator('details.assistant-trace summary').click();
-    assert.deepEqual(await reply.locator('details.assistant-trace li').allTextContents(), ['Message de politesse : réponse directe, sans consulter GLPI', 'Réponse du modèle local en 1,3 s']);
-    await reply.getByText('Arrêt : Réponse sans consulter GLPI.', { exact: true }).waitFor();
-    assert.equal(await reply.getByText(/^Observé dans GLPI le /).count(), 0);
-    // No verified solution: general advice is offered, given only when asked for, marked and without source.
-    reply = await ask('Mon traceur ne fonctionne plus');
-    assert.equal(await reply.locator('.assistant-advice-mark').count(), 0);
-    const advice = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Demander un conseil général', exact: true });
+    // Courtesy and a message naming nothing read nothing in GLPI: a plain reply, no source, no search step, the stop said plainly.
+    for (const [question, answer, step] of [['salut', 'Bonjour ! Quel problème rencontrez-vous ?', 'Message de conversation : GLPI n’est pas consulté'],
+      ['ça marche pas', 'De quoi s’agit-il ?', 'Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté']]) {
+      reply = await ask(question);
+      assert.equal(await reply.locator('.assistant-answer').innerText(), answer);
+      assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-note, .assistant-suggestions, .assistant-advice-mark').count(), 0);
+      await reply.locator('details.assistant-trace summary').click();
+      assert.deepEqual(await reply.locator('details.assistant-trace li').allTextContents(), [step]);
+      await reply.getByText('Arrêt : Réponse sans consulter GLPI.', { exact: true }).waitFor();
+      assert.equal(await reply.getByText(/^Observé dans GLPI le /).count(), 0);
+    }
+    // A question: the text as it is written, then its sources read in GLPI and the sheets of the application.
     count = await replies.count();
-    const prepared = await page.evaluate(() => H.calls('library.relais.action.prepare').length);
-    await advice.click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Mon traceur ne fonctionne plus', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', advice: true });
-    // Advice about a question already read prepares no action in GLPI.
-    assert.equal(await page.evaluate(() => H.calls('library.relais.action.prepare').length), prepared);
-    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Demander un conseil général');
+    await input.fill('Bourrage papier'); await input.press('Enter');
     reply = replies.nth(count);
-    assert.equal(await reply.getByRole('note').innerText(), ADVICE);
-    assert.equal(await reply.locator('.assistant-advice-mark + .assistant-answer').innerText(), 'Vérifiez le câble, puis redémarrez le traceur.');
-    assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-suggestions').count(), 0);
+    await reply.locator('.assistant-written.is-writing').waitFor();
+    assert.equal(await reply.locator('.assistant-written.is-writing').innerText(), 'Le galet était');
+    assert.equal(await reply.locator('.assistant-step').innerText(), 'J’écris');
+    await page.evaluate(() => H.finishWriting()); await settled();
+    assert.deepEqual(await reply.locator('.assistant-written > *').evaluateAll(nodes => nodes.map(node => node.tagName)), ['P', 'OL']);
+    assert.deepEqual(await reply.locator('.assistant-doubt').allTextContents(), ['Réglages > Bac']);
+    assert.equal(await reply.locator('.assistant-note').innerText(), 'À vérifier : ne figure pas dans les tickets : « Réglages > Bac ».');
+    assert.deepEqual(await reply.locator('article.assistant-source').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1', 'Source 2 · fiche intégrée']);
+    const writtenCard = reply.locator('article.assistant-source').first();
+    assert.equal(await writtenCard.locator('mark').innerText(), 'Galet <b>usé</b> remplacé, impression vérifiée');
+    assert.match(await writtenCard.locator('.assistant-meta').innerText(), /^Solution vérifiée\s*GLPI en direct · /);
+    await reply.locator('.assistant-written').getByRole('button', { name: 'Source 2' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2 · fiche intégrée');
+    await writtenCard.getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.open').length === 2);
+    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1' });
+    await reply.locator('details.assistant-trace summary').click();
+    assert.equal(await reply.locator('details.assistant-trace li').count(), 2);
+    await reply.getByText(/^Observé dans GLPI le /).waitFor();
+    count = await replies.count();
+    await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
+    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    // Nothing found: general advice, said to be one, without any source, and what can be done next.
+    reply = await ask('Mon traceur ne fonctionne plus');
+    assert.equal(await reply.getByRole('note').innerText(), ALONE);
+    assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez le câble, puis redémarrez le traceur.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-quote').count(), 0);
+    assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Créer une demande', 'Reformuler']);
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
       Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',

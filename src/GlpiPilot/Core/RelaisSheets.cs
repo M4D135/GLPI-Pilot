@@ -24,6 +24,7 @@ internal sealed class RelaisSheet(int number, string title, string[] questions, 
     internal IEnumerable<string> Words => _words.Keys;
     /// <summary>The words that say what the sheet is about, without those of its answer.</summary>
     internal bool IsAbout(string word) => _words.GetValueOrDefault(word) >= 2;
+    internal IReadOnlyList<string> TitleWords { get; } = TicketLibraryResolutionService.RelaisContentWords(title);
 
     private static Dictionary<string, int> Weigh(params (string Text, int Weight)[] parts)
     {
@@ -69,16 +70,26 @@ internal static class RelaisSheets
         return sheets.Select(sheet => (Sheet: sheet, Score: Score(sheet))).Where(x => x.Score > 0).OrderByDescending(x => x.Score).Select(x => x.Sheet).ToList();
     }
 
-    /// <summary>The sheets closest to a message, by its words and by its vector when there is one.</summary>
-    internal static async Task<List<RelaisSheet>> RankAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet> sheets, string words, byte[]? vector, CancellationToken ct)
+    /// <summary>Whether a message says a word of the title of a sheet, long enough to mean something, that at most one other title has.</summary>
+    internal static bool NamedBy(RelaisSheet sheet, string message, IReadOnlyList<RelaisSheet> all)
+    {
+        var said = TicketLibraryResolutionService.RelaisContentWords(message);
+        return sheet.TitleWords.Any(word => word.Length >= 5 && said.Contains(word) && all.Count(other => other.TitleWords.Contains(word)) <= 2);
+    }
+
+    /// <summary>The sheets closest to a message, by its words and by its vector when there is one, and how close each is by its meaning.
+    /// Those the previous answer was drawn from count for more.</summary>
+    internal static async Task<List<(RelaisSheet Sheet, double Closeness)>> RankAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet> sheets, string words, byte[]? vector, CancellationToken ct,
+        IReadOnlyList<string>? cited = null)
     {
         if (sheets.Count == 0) return [];
         var known = sheets.ToDictionary(sheet => sheet.Key, StringComparer.Ordinal);
-        List<string> meaning = [];
+        var meaning = new Dictionary<string, double>(StringComparer.Ordinal);
         if (vector is not null)
-            meaning = (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Values
-                .Where(row => known.TryGetValue(row.Source, out var sheet) && sheet.ContentHash == row.ContentHash)
-                .OrderByDescending(row => RelaisVectors.Cosine(vector, row.Vector)).Select(row => row.Source).ToList();
-        return RelaisSearch.Fuse(ByWords(sheets, words).Select(sheet => sheet.Key).ToList(), meaning).Select(key => known[key]).ToList();
+            foreach (var row in (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Values)
+                if (known.TryGetValue(row.Source, out var sheet) && sheet.ContentHash == row.ContentHash) meaning[row.Source] = RelaisVectors.Cosine(vector, row.Vector);
+        return RelaisSearch.Fuse(ByWords(sheets, words).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList(),
+                cited?.Where(known.ContainsKey).ToList())
+            .Select(key => (known[key], meaning.GetValueOrDefault(key))).ToList();
     }
 }

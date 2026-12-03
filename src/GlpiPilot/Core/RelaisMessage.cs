@@ -251,6 +251,8 @@ internal static class RelaisMessage
         return new(live ? Search : FollowUp, query);
     }
 
+    /// <summary>The message names a ticket by its number.</summary>
+    internal static bool NamesTicket(string text) => TicketNumber.IsMatch(text);
     private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no\b|numéro|numero)?\s*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // A ticket number as a reply may give it: « #42 », « ticket 42 », « incident n° 42 », « demande numéro 42 ».
     private static readonly Regex TicketReference = new(@"(?:#\s*|\b(?:ticket|incident)s?\s*(?:n°|no\b|numéro|numero)?\s*|\b(?:demande|fiche)s?\s*(?:n°|no\b|numéro|numero)\s*)(\d{1,12})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -353,20 +355,41 @@ internal static class RelaisMessage
     /// <paramref name="where"/> is cache, live or user.</summary>
     internal static string Fixed(string courtesy, string where)
     {
+        var replies = Replies(courtesy, where);
+        return replies[(int)((uint)Interlocked.Increment(ref _said) % (uint)replies.Length)];
+    }
+    private static int _said;
+
+    /// <summary>What courtesy is answered without the model: a greeting and thanks, each time another way.</summary>
+    internal static string[] Replies(string courtesy, string where)
+    {
         var describe = "Décrivez le problème : l’appareil ou le logiciel, le message affiché, depuis quand.";
         return courtesy switch
         {
-            "thanks" => "Avec plaisir. Si un autre problème se présente, décrivez-le : l’appareil ou le logiciel, le message affiché, depuis quand.",
-            "wellbeing" => "Tout fonctionne de mon côté, merci. Quel problème rencontrez-vous ? Indiquez l’appareil ou le logiciel, le message affiché et depuis quand.",
-            "capabilities" => where == "user"
+            "thanks" =>
+            [
+                "Avec plaisir ! Si autre chose vous bloque, dites-le-moi.",
+                "Je vous en prie. Je reste là si un autre problème se présente.",
+                "De rien ! N’hésitez pas si cela recommence."
+            ],
+            "wellbeing" => ["Tout fonctionne de mon côté, merci. Quel problème rencontrez-vous ? Indiquez l’appareil ou le logiciel, le message affiché et depuis quand."],
+            "capabilities" => [where == "user"
                 ? "Je cherche une solution vérifiée dans GLPI pour le problème que vous décrivez. Sans solution, je prépare une demande à relire avant son envoi au service informatique. " + describe
                 : "Je cherche dans les tickets résolus les solutions déjà appliquées au problème décrit, et je cite chaque ticket utilisé."
-                    + (where == "live" ? " En direct, je peux aussi lire une fiche GLPI ou lister des tickets." : "") + " " + describe,
-            "farewell" => "Au revoir. Revenez décrire le problème si besoin.",
-            "ack" => "Entendu. Pour une autre question, " + char.ToLowerInvariant(describe[0]) + describe[1..],
-            _ => "Bonjour. " + describe + (where == "user" ? " Je cherche ensuite une solution vérifiée." : " Je cherche ensuite les solutions déjà appliquées dans les tickets résolus.")
+                    + (where == "live" ? " En direct, je peux aussi lire une fiche GLPI ou lister des tickets." : "") + " " + describe],
+            "farewell" => ["Au revoir. Revenez décrire le problème si besoin."],
+            "ack" => ["Entendu. Pour une autre question, " + char.ToLowerInvariant(describe[0]) + describe[1..]],
+            _ =>
+            [
+                "Bonjour ! Dites-moi ce qui ne va pas, avec l’appareil ou le logiciel et ce qui s’affiche, et je cherche comment cela a déjà été réglé.",
+                "Bonjour, je vous écoute. Quel appareil ou quel logiciel pose problème, et depuis quand ?",
+                "Bonjour ! Décrivez le problème avec vos mots : l’appareil ou le logiciel, ce qui s’affiche, depuis quand."
+            ]
         };
     }
+
+    /// <summary>« greeting » or « thanks » when a message is nothing else, which needs no model.</summary>
+    internal static string? Alone(string message) => Read(message) is { Kind: Social, Courtesy: "greeting" or "thanks" } read ? read.Courtesy : null;
 
     internal const string DescribeText = "Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.";
     internal const string NoModelFollowUp = "Pour expliquer la réponse précédente, il faut le modèle local : activez-le dans Réglages › Assistant. Vous pouvez aussi reformuler la question avec l’appareil, le logiciel ou le message d’erreur.";

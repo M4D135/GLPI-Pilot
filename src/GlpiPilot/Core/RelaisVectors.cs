@@ -14,8 +14,10 @@ internal static class RelaisVectors
     internal static string Text(TicketLibraryDocument document, IEnumerable<TicketLibraryCitation> solutions, bool published)
     {
         var solution = Flat(string.Join(' ', solutions.Where(c => c.IsSolution && (!published || c.IsPublicSolution)).Select(c => c.Excerpt)));
-        return Cut(published ? solution : document.Seed.Title + ". " + document.Seed.Category + ". " + Cut(Flat(RelaisTicketView.Description(document)), DescriptionCharacters) + " " + solution);
+        return published ? Cut(solution) : Text(document.Seed.Title, document.Seed.Category, RelaisTicketView.Description(document), solution);
     }
+    internal static string Text(string title, string category, string description, string solution) =>
+        Cut(title + ". " + category + ". " + Cut(Flat(description), DescriptionCharacters) + " " + Flat(solution));
 
     internal static string Cut(string text, int length = TextCharacters) =>
         text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];

@@ -1,22 +1,1915 @@
 [
-  {
-    "titre": "Faire une capture d’écran sous Windows",
-    "questions": ["comment faire une capture d’écran ?", "prendre une photo de mon écran", "capturer seulement une partie de l’écran"],
-    "reponse": "Appuyez sur Windows + Maj + S, puis tracez la zone à capturer : l’image est copiée dans le presse-papiers. Collez-la avec Ctrl + V dans un message ou un document. La touche Impr. écran capture l’écran entier."
-  },
-  {
-    "titre": "Cc et Cci dans un message",
-    "questions": ["c’est quoi Cci ?", "quelle différence entre Cc et Cci ?", "cacher les destinataires d’un mail"],
-    "reponse": "Cc met une personne en copie : tous les destinataires voient son adresse. Cci la met en copie cachée : elle reçoit le message, et les autres destinataires ne voient pas son adresse."
-  },
-  {
-    "titre": "Verrouiller la session Windows",
-    "questions": ["comment verrouiller mon poste ?", "bloquer mon écran quand je pars", "fermer la session sans tout quitter"],
-    "reponse": "Appuyez sur Windows + L : l’écran se verrouille aussitôt et les applications restent ouvertes. Pour revenir, saisissez votre code ou votre mot de passe."
-  },
-  {
-    "titre": "Vider le cache du navigateur",
-    "questions": ["comment vider le cache ?", "un site s’affiche mal ou garde une ancienne version", "effacer les fichiers temporaires de Chrome ou Edge"],
-    "reponse": "Dans Edge, Chrome ou Firefox, appuyez sur Ctrl + Maj + Suppr, cochez les images et fichiers en cache, laissez les mots de passe décochés, puis validez. Rechargez ensuite la page avec Ctrl + F5."
-  }
+ {
+  "titre": "Verrouiller la session",
+  "questions": [
+   "raccourci pour verrouiller mon poste",
+   "bloquer mon écran en partant",
+   "comment je verouille le pc"
+  ],
+  "reponse": "Appuyez sur Windows + L : l'écran se verrouille aussitôt, les applications restent ouvertes. Autre chemin : Ctrl + Alt + Suppr, puis « Verrouiller ». Pour revenir, saisissez votre mot de passe ou votre code PIN."
+ },
+ {
+  "titre": "Faire une capture d'écran",
+  "questions": [
+   "prendre une photo de mon écran",
+   "capture decran windows",
+   "enregistrer ce que je vois à l'écran"
+  ],
+  "reponse": "Windows + Maj + S : choisissez la zone, l'image va dans le presse-papiers, collez-la avec Ctrl + V. Windows + Impr. écran enregistre tout l'écran dans Images > Captures d'écran. Alt + Impr. écran copie seulement la fenêtre active."
+ },
+ {
+  "titre": "Ouvrir le Gestionnaire des tâches",
+  "questions": [
+   "voir ce qui tourne sur mon pc",
+   "gestionnaire des taches raccourci",
+   "quel programme ralentit l'ordinateur"
+  ],
+  "reponse": "Ctrl + Maj + Échap l'ouvre directement ; sinon Ctrl + Alt + Suppr, puis « Gestionnaire des tâches ». L'onglet Processus montre l'usage du processeur, de la mémoire et du disque : cliquez sur un en-tête de colonne pour trier."
+ },
+ {
+  "titre": "Fermer une application qui ne répond plus",
+  "questions": [
+   "mon logiciel est figé",
+   "fenetre bloquée ne repond pas",
+   "impossible de fermer un programme"
+  ],
+  "reponse": "1. Attendre une minute : un enregistrement peut être en cours. 2. Ctrl + Maj + Échap, sélectionner l'application, « Fin de tâche » : le travail non enregistré est perdu. 3. La rouvrir et vérifier la récupération automatique. Si cela revient, noter le nom, la version et l'heure dans un ticket."
+ },
+ {
+  "titre": "Connaître l'adresse IP du poste",
+  "questions": [
+   "quelle est mon adresse ip",
+   "ip de mon pc",
+   "identifiant réseau de ma machine"
+  ],
+  "reponse": "Windows + R, taper cmd, Entrée, puis ipconfig : lire la ligne « Adresse IPv4 » de la carte active (Ethernet ou Wi-Fi). Sans commande : Paramètres > Réseau et Internet, ouvrir la connexion active, ligne « Adresse IPv4 »."
+ },
+ {
+  "titre": "Connaître le nom du poste",
+  "questions": [
+   "nom de mon ordinateur",
+   "comment s'appelle mon pc",
+   "numéro de poste"
+  ],
+  "reponse": "Clic droit sur le bouton Démarrer > Système : lire « Nom de l'appareil ». Ou Windows + R, cmd, Entrée, puis hostname. Le nom figure souvent aussi sur une étiquette collée sur le boîtier."
+ },
+ {
+  "titre": "Connaître la version de Windows",
+  "questions": [
+   "quelle version de windows j'ai",
+   "windows 10 ou 11",
+   "numero de build"
+  ],
+  "reponse": "Windows + R, taper winver, Entrée : la fenêtre donne l'édition, la version et le numéro de build. Le détail du matériel est dans Paramètres > Système > Informations système (« À propos de » sous Windows 10)."
+ },
+ {
+  "titre": "Retrouver ce qui a été copié",
+  "questions": [
+   "historique du presse-papiers",
+   "retrouver un ancien copier coller",
+   "copier plusieurs choses"
+  ],
+  "reponse": "Windows + V ouvre l'historique du presse-papiers ; la première fois, choisir « Activer ». Cliquer sur un élément le colle, l'épingle le garde. L'historique se vide au redémarrage, sauf les éléments épinglés."
+ },
+ {
+  "titre": "Utiliser deux écrans",
+  "questions": [
+   "étendre l'affichage",
+   "dupliquer l'écran",
+   "le deuxième moniteur affiche la même chose"
+  ],
+  "reponse": "Windows + P, puis « Étendre » pour deux bureaux côte à côte ou « Dupliquer » pour la même image. L'ordre et la taille se règlent par un clic droit sur le Bureau > Paramètres d'affichage, en déplaçant les rectangles numérotés."
+ },
+ {
+  "titre": "Texte ou icônes trop petits",
+  "questions": [
+   "agrandir l'affichage",
+   "je vois mal c'est écrit trop petit",
+   "zoom écran"
+  ],
+  "reponse": "Clic droit sur le Bureau > Paramètres d'affichage > Mise à l'échelle : essayer 125 ou 150 %, puis se déconnecter et se reconnecter. Dans un navigateur ou Office, Ctrl + molette zoome la page et Ctrl + 0 remet la taille normale dans le navigateur."
+ },
+ {
+  "titre": "Clavier passé en anglais (QWERTY)",
+  "questions": [
+   "mon clavier tape a à la place de q",
+   "clavier en anglais",
+   "changer la langue du clavier"
+  ],
+  "reponse": "Windows + Espace (ou Alt + Maj) fait défiler les claviers installés : choisir Français. S'il manque : Paramètres > Heure et langue > Langue et région, ouvrir la langue, ajouter le clavier « Français (AZERTY) » et retirer les autres."
+ },
+ {
+  "titre": "Redémarrer vraiment le poste",
+  "questions": [
+   "éteindre ou redémarrer",
+   "différence arrêter redémarrer",
+   "le problème reste après avoir éteint"
+  ],
+  "reponse": "Choisir Démarrer > Marche/Arrêt > Redémarrer. Avec le démarrage rapide, « Arrêter » garde une partie de Windows en mémoire, alors que « Redémarrer » recharge tout : c'est lui qui règle les blocages et termine les mises à jour."
+ },
+ {
+  "titre": "Relancer l'Explorateur Windows",
+  "questions": [
+   "barre des tâches disparue",
+   "bureau vide ou explorateur figé",
+   "le menu démarrer ne s'ouvre plus"
+  ],
+  "reponse": "Ctrl + Maj + Échap, trouver « Explorateur Windows » dans Processus, clic droit > Redémarrer : la barre des tâches et le Bureau reviennent. Si l'explorateur n'est pas listé : Fichier > Exécuter une nouvelle tâche, taper explorer, OK."
+ },
+ {
+  "titre": "Afficher les extensions de fichiers",
+  "questions": [
+   "voir .pdf ou .docx dans le nom",
+   "extension masquée",
+   "quel type de fichier c'est"
+  ],
+  "reponse": "Ouvrir l'Explorateur (Windows + E) > Affichage. Windows 11 : Afficher > Extensions de noms de fichiers. Windows 10 : cocher Extensions de noms de fichiers. Utile pour repérer une fausse pièce jointe comme facture.pdf.exe."
+ },
+ {
+  "titre": "Libérer de l'espace disque",
+  "questions": [
+   "disque plein",
+   "plus de place sur le pc",
+   "espace insuffisant sur c"
+  ],
+  "reponse": "1. Vider la Corbeille. 2. Paramètres > Système > Stockage > Fichiers temporaires, cocher ce qui ne sert plus (attention à « Téléchargements »), Supprimer les fichiers. 3. Déplacer les gros fichiers sur le réseau, ou clic droit > Libérer de l'espace s'ils sont dans OneDrive. Ne jamais effacer à la main les dossiers Windows ou Program Files."
+ },
+ {
+  "titre": "Retrouver un fichier supprimé",
+  "questions": [
+   "j'ai effacé un document par erreur",
+   "récupérer un dossier supprimé",
+   "fichier disparu"
+  ],
+  "reponse": "1. Ouvrir la Corbeille du Bureau, clic droit > Restaurer. 2. Fichier sur OneDrive ou SharePoint : corbeille du site web (93 jours en général pour un compte professionnel). 3. Fichier sur un lecteur réseau : il ne passe pas par la Corbeille ; clic droit sur le dossier > Restaurer les versions précédentes, sinon demander vite une restauration avec le chemin et la date."
+ },
+ {
+  "titre": "Retrouver une ancienne version d'un fichier",
+  "questions": [
+   "j'ai écrasé mon document",
+   "revenir à hier",
+   "version précédente"
+  ],
+  "reponse": "Fichier OneDrive ou SharePoint : clic droit > Historique des versions (ou Fichier > Informations > Historique des versions dans Office), puis Restaurer. Fichier réseau ou local : clic droit > Restaurer les versions précédentes. Vérifier la date avant de remplacer, ou enregistrer l'ancienne version sous un autre nom."
+ },
+ {
+  "titre": "Programmes lancés au démarrage",
+  "questions": [
+   "le pc met longtemps à démarrer",
+   "désactiver un logiciel au démarrage",
+   "teams se lance tout seul"
+  ],
+  "reponse": "Ctrl + Maj + Échap, onglet « Applications de démarrage » (« Démarrage » sous Windows 10) : sélectionner le programme inutile > Désactiver. Laisser l'antivirus, le VPN et les outils de l'entreprise. Redémarrer pour juger du résultat."
+ },
+ {
+  "titre": "Écran noir, poste allumé",
+  "questions": [
+   "écran noir au démarrage",
+   "plus rien ne s'affiche",
+   "le pc tourne mais l'écran reste noir"
+  ],
+  "reponse": "1. Vérifier l'alimentation, le câble et la source de l'écran. 2. Windows + Ctrl + Maj + B relance l'affichage ; Windows + P puis Entrée change de sortie. 3. Portable : débrancher la station et les écrans, fermer puis rouvrir. 4. Ctrl + Alt + Suppr > Redémarrer, sinon appui long de 10 secondes. Encore noir : noter le modèle et tester un autre écran."
+ },
+ {
+  "titre": "Écran bleu",
+  "questions": [
+   "écran bleu de la mort",
+   "pc qui plante avec un code",
+   "windows a rencontré un problème et doit redémarrer"
+  ],
+  "reponse": "1. Noter le code d'arrêt (par exemple MEMORY_MANAGEMENT) et le fichier cité. 2. Redémarrer, débrancher les périphériques récents. 3. Installer les mises à jour de Windows, des pilotes et du BIOS proposées. 4. S'il revient, créer un ticket avec le code, l'heure et ce qui venait de changer."
+ },
+ {
+  "titre": "Poste lent",
+  "questions": [
+   "mon pc rame",
+   "ordinateur très lent",
+   "tout met du temps à s'ouvrir"
+  ],
+  "reponse": "1. Redémarrer. 2. Ctrl + Maj + Échap : trier par Processeur, Mémoire puis Disque et fermer ce qui sature. 3. Vérifier l'espace libre (au moins 10 %) et les programmes au démarrage. 4. Portable : le brancher et choisir les performances. Si un seul processus revient toujours, noter son nom dans le ticket."
+ },
+ {
+  "titre": "Poste qui ne s'allume pas",
+  "questions": [
+   "le pc ne démarre plus",
+   "rien quand j'appuie sur le bouton",
+   "portable mort"
+  ],
+  "reponse": "1. Vérifier la prise, le bloc secteur et son voyant. 2. Portable : tout débrancher (secteur, station, USB), appuyer 30 secondes sur le bouton, rebrancher le secteur et rallumer. 3. Fixe : vérifier l'interrupteur à l'arrière. 4. Aucun voyant ni ventilateur : ticket avec le modèle et le numéro de série."
+ },
+ {
+  "titre": "Windows ne démarre plus (réparation en boucle)",
+  "questions": [
+   "réparation automatique qui tourne",
+   "windows ne se charge pas",
+   "boucle de démarrage"
+  ],
+  "reponse": "1. Débrancher les clés et disques USB. 2. Éteindre complètement puis rallumer. 3. Après deux ou trois échecs, Windows propose la récupération : Dépannage > Options avancées > Outil de redémarrage système. Si BitLocker demande une clé ou si rien ne change, noter l'écran exact et créer un ticket : ne pas réinitialiser le poste soi-même."
+ },
+ {
+  "titre": "Mise à jour Windows en échec",
+  "questions": [
+   "windows update bloqué",
+   "maj qui échoue",
+   "erreur de mise à jour"
+  ],
+  "reponse": "1. Redémarrer, brancher le secteur et vérifier l'espace libre. 2. Paramètres > Windows Update, réessayer. 3. Paramètres > Système > Résolution des problèmes > Autres utilitaires > Windows Update > Exécuter (Windows 10 : Mise à jour et sécurité > Résolution des problèmes). 4. Noter le code 0x… dans le ticket."
+ },
+ {
+  "titre": "Profil temporaire",
+  "questions": [
+   "vous avez ouvert une session avec un profil temporaire",
+   "mes documents ont disparu au démarrage",
+   "bureau vide à la connexion"
+  ],
+  "reponse": "Ne rien enregistrer : tout sera perdu à la déconnexion. 1. Redémarrer (pas seulement se déconnecter), relié au réseau. 2. Vérifier l'espace libre sur C:. 3. Si le message revient, créer un ticket : le support répare le profil (droits d'administrateur). Les fichiers d'origine sont en général encore dans C:\\Utilisateurs."
+ },
+ {
+  "titre": "Heure ou date fausse",
+  "questions": [
+   "l'horloge est décalée",
+   "mauvaise heure sur le pc",
+   "date incorrecte certificat"
+  ],
+  "reponse": "Paramètres > Heure et langue > Date et heure : activer le réglage automatique de l'heure et du fuseau, puis Synchroniser maintenant. Une heure fausse provoque des erreurs de certificat, de connexion et de double authentification. Si elle se décale à chaque arrêt, la pile de la carte mère est à changer."
+ },
+ {
+  "titre": "Poste qui chauffe ou ventile fort",
+  "questions": [
+   "le ventilateur tourne à fond",
+   "pc brûlant",
+   "portable trop chaud"
+  ],
+  "reponse": "1. Dégager les grilles et poser le portable sur une surface dure. 2. Ctrl + Maj + Échap : repérer ce qui occupe le processeur. 3. Redémarrer et laisser finir les mises à jour. Si le poste s'éteint seul ou chauffe au repos, créer un ticket matériel."
+ },
+ {
+  "titre": "Ouverture de session très lente",
+  "questions": [
+   "bienvenue tourne longtemps",
+   "la session met dix minutes à s'ouvrir",
+   "connexion windows longue"
+  ],
+  "reponse": "1. Redémarrer, relié par câble si possible. 2. Comparer sur un autre réseau, puis avec un autre compte : si un seul compte est lent, c'est le profil ou un lecteur réseau ; si tous le sont, c'est le poste ou le réseau. 3. Vérifier l'espace libre. Noter l'heure et la durée dans le ticket."
+ },
+ {
+  "titre": "Le portable ne sort pas de veille",
+  "questions": [
+   "écran noir après la veille",
+   "le pc ne se réveille pas",
+   "capot fermé puis plus rien"
+  ],
+  "reponse": "1. Toucher une touche, puis appui bref sur le bouton de marche. 2. Débrancher la station d'accueil et réessayer. 3. Appui de 10 secondes pour éteindre, puis rallumer. 4. Installer les mises à jour de Windows et du constructeur. Si cela revient, noter avec ou sans station dans le ticket."
+ },
+ {
+  "titre": "Batterie qui ne charge pas",
+  "questions": [
+   "le portable ne charge plus",
+   "chargeur branché mais pas en charge",
+   "batterie bloquée à 80 %"
+  ],
+  "reponse": "1. Essayer une autre prise, un autre chargeur de même puissance et l'autre port USB-C. 2. Éteindre, tout débrancher, appuyer 30 secondes sur le bouton de marche, rebrancher. 3. Un arrêt vers 80 % est souvent une protection réglée par le constructeur. Batterie gonflée : ne plus utiliser le poste et prévenir le support."
+ },
+ {
+  "titre": "Accès refusé à un dossier",
+  "questions": [
+   "je n'ai pas les droits sur ce dossier",
+   "accès refusé partage",
+   "vous n'avez pas l'autorisation"
+  ],
+  "reponse": "1. Vérifier l'orthographe du chemin et que l'on est connecté avec le bon compte. 2. Se déconnecter et rouvrir la session : un droit récent n'est pris en compte qu'à ce moment. 3. Demander l'accès au responsable du dossier par un ticket, avec le chemin complet et le besoin (lecture ou modification)."
+ },
+ {
+  "titre": "Mot de passe Windows expiré",
+  "questions": [
+   "mon mot de passe a expiré",
+   "changer mon mot de passe",
+   "modifier le mot de passe de session"
+  ],
+  "reponse": "Sur site ou avec le VPN : Ctrl + Alt + Suppr > Modifier un mot de passe, l'ancien puis deux fois le nouveau. Ensuite le mettre à jour sur le téléphone, le Wi-Fi et les applications qui l'ont gardé, sinon le compte se reverrouille. À distance sans VPN, demander au support."
+ },
+ {
+  "titre": "Compte verrouillé",
+  "questions": [
+   "mon compte est bloqué",
+   "trop d'essais de mot de passe",
+   "compte qui se reverrouille tout seul"
+  ],
+  "reponse": "Un compte se verrouille après plusieurs mots de passe faux : attendre le délai prévu ou demander le déverrouillage. S'il se reverrouille, chercher l'appareil qui garde l'ancien mot de passe : messagerie du téléphone, Wi-Fi, lecteur réseau, session restée ouverte, mot de passe enregistré dans le Gestionnaire d'identification."
+ },
+ {
+  "titre": "Mot de passe oublié",
+  "questions": [
+   "je ne me souviens plus de mon mot de passe",
+   "réinitialiser mon mot de passe",
+   "mdp perdu"
+  ],
+  "reponse": "Utiliser le portail de réinitialisation de l'entreprise s'il existe (lien « Mot de passe oublié » de la page de connexion), avec la double authentification. Sinon appeler le support : il vérifie l'identité et donne un mot de passe provisoire à changer à la première connexion. Ne jamais l'envoyer par mail."
+ },
+ {
+  "titre": "Identifiant ou mot de passe incorrect",
+  "questions": [
+   "le mot de passe est refusé alors qu'il est bon",
+   "impossible de se connecter à ma session",
+   "mauvais mot de passe"
+  ],
+  "reponse": "1. Vérifier Verr. Maj, Verr. Num et la langue du clavier (FR). 2. Afficher la saisie avec l'icône en forme d'œil. 3. Vérifier l'identifiant et le domaine affichés sous la case. 4. Après un changement récent, se connecter relié au réseau de l'entreprise. Arrêter après trois essais pour ne pas verrouiller le compte."
+ },
+ {
+  "titre": "Code de double authentification non reçu",
+  "questions": [
+   "je ne reçois pas le code",
+   "notification authenticator absente",
+   "mfa ne marche pas"
+  ],
+  "reponse": "1. Vérifier le réseau du téléphone, puis ouvrir Microsoft Authenticator : la demande s'y affiche souvent. 2. Autoriser les notifications et régler l'heure du téléphone en automatique. 3. Sur la page de connexion, choisir « Se connecter d'une autre façon » et utiliser le code à six chiffres. Sinon, ticket pour réinitialiser la méthode."
+ },
+ {
+  "titre": "Nouveau téléphone et double authentification",
+  "questions": [
+   "changer de téléphone authenticator",
+   "j'ai un nouveau portable mfa",
+   "transférer microsoft authenticator"
+  ],
+  "reponse": "Garder l'ancien téléphone tant que le nouveau n'est pas prêt. 1. Installer Microsoft Authenticator sur le nouveau. 2. Ouvrir la page « Informations de sécurité » de son compte, Ajouter une méthode > Application d'authentification, scanner le code. 3. Tester, puis retirer l'ancien. Ancien téléphone perdu : le support doit réinitialiser les méthodes."
+ },
+ {
+  "titre": "Code PIN ou Windows Hello refusé",
+  "questions": [
+   "mon code pin ne marche plus",
+   "empreinte ou visage non reconnu",
+   "windows hello indisponible"
+  ],
+  "reponse": "1. À l'écran de connexion, « Options de connexion » puis la clé ou le cadenas : se connecter avec le mot de passe. 2. Paramètres > Comptes > Options de connexion : modifier le code PIN ou « J'ai oublié mon code PIN », et réenregistrer visage ou empreinte. Ce code est propre à ce poste."
+ },
+ {
+  "titre": "Relation d'approbation échouée",
+  "questions": [
+   "la relation d'approbation entre cette station de travail et le domaine a échoué",
+   "trust relationship"
+  ],
+  "reponse": "Le poste n'est plus reconnu par le domaine. 1. Le relier par câble au réseau de l'entreprise et redémarrer. 2. Pour dépanner, débrancher le réseau et ouvrir la session habituelle (identifiants en mémoire). 3. Créer un ticket avec le nom du poste : le support rétablit la relation (droits d'administrateur)."
+ },
+ {
+  "titre": "Aucun serveur d'accès disponible",
+  "questions": [
+   "aucun serveur de connexion n'est actuellement disponible",
+   "impossible de contacter le domaine"
+  ],
+  "reponse": "Le poste ne joint pas le domaine. 1. Vérifier le câble ou le Wi-Fi, et le VPN s'il est proposé à l'écran de connexion. 2. Essayer le dernier mot de passe utilisé sur ce poste : il est gardé en mémoire. 3. Si le compte n'a jamais ouvert de session ici, il faut être relié au réseau de l'entreprise."
+ },
+ {
+  "titre": "Fermer une session à distance",
+  "questions": [
+   "bureau à distance se déconnecter",
+   "rdp session restée ouverte",
+   "quitter le serveur proprement"
+  ],
+  "reponse": "Dans la session distante : Démarrer > icône du compte > Se déconnecter, ce qui ferme les programmes. Fermer la fenêtre par la croix laisse la session ouverte sur le serveur. Ctrl + Alt + Fin remplace Ctrl + Alt + Suppr dans la session distante."
+ },
+ {
+  "titre": "Pas d'Internet",
+  "questions": [
+   "internet ne marche plus",
+   "aucune connexion",
+   "pas de réseau sur mon pc"
+  ],
+  "reponse": "1. Tester un autre site et un autre appareil : si tout est coupé, c'est le réseau. 2. Vérifier le câble, le mode Avion et le Wi-Fi. 3. Couper puis relancer le VPN. 4. Redémarrer le poste. 5. Windows + R, cmd, ipconfig : une adresse en 169.254 signifie que le réseau n'a pas donné d'adresse. Noter l'heure et le lieu dans le ticket."
+ },
+ {
+  "titre": "Wi-Fi absent de la liste",
+  "questions": [
+   "je ne vois plus le wifi",
+   "le réseau sans fil a disparu",
+   "pas de wifi sur mon portable"
+  ],
+  "reponse": "1. Windows + A : couper le mode Avion, activer le Wi-Fi. 2. Chercher la touche ou l'interrupteur Wi-Fi du portable. 3. Redémarrer. 4. Windows + X > Gestionnaire de périphériques > Cartes réseau : réactiver la carte Wi-Fi, ou la désinstaller puis redémarrer (droits d'administrateur)."
+ },
+ {
+  "titre": "Wi-Fi lent ou instable",
+  "questions": [
+   "le wifi coupe",
+   "connexion lente sans fil",
+   "le wifi lâche en réunion"
+  ],
+  "reponse": "1. Se rapprocher de la borne et comparer avec un câble. 2. Couper puis réactiver le Wi-Fi ; Paramètres > Réseau et Internet > Wi-Fi > Gérer les réseaux connus > Oublier, puis se reconnecter. 3. Fermer les téléchargements et la synchronisation. 4. Si plusieurs personnes sont touchées, noter le lieu et l'heure : c'est la borne."
+ },
+ {
+  "titre": "Réseau filaire absent",
+  "questions": [
+   "le câble ethernet ne marche pas",
+   "prise réseau morte",
+   "pas de connexion filaire"
+  ],
+  "reponse": "1. Enfoncer le câble des deux côtés et regarder les voyants. 2. Essayer un autre câble, puis une autre prise murale. 3. Sur station d'accueil, brancher le câble directement au portable. 4. Windows + R, ncpa.cpl : la carte Ethernet doit être activée. Noter le numéro de la prise dans le ticket."
+ },
+ {
+  "titre": "Adresse en 169.254",
+  "questions": [
+   "j'ai une ip 169.254",
+   "pas d'adresse ip valide",
+   "réseau non identifié"
+  ],
+  "reponse": "Le poste n'a pas reçu d'adresse du réseau (DHCP). 1. Vérifier le câble, la prise et le Wi-Fi. 2. Invite de commandes : ipconfig /release puis ipconfig /renew. 3. Redémarrer. 4. Si d'autres postes sont touchés, c'est le commutateur ou le serveur DHCP : ticket avec le numéro de prise."
+ },
+ {
+  "titre": "Vider le cache DNS",
+  "questions": [
+   "un site ne s'ouvre pas sur mon poste seulement",
+   "flushdns",
+   "nom introuvable"
+  ],
+  "reponse": "Invite de commandes (en administrateur si Windows le demande) : ipconfig /flushdns, puis relancer le navigateur. Cela efface les adresses gardées en mémoire, sans risque. Pour vérifier : nslookup suivi du nom du site."
+ },
+ {
+  "titre": "Tester la connexion avec ping",
+  "questions": [
+   "comment faire un ping",
+   "tester un serveur",
+   "perte de paquets"
+  ],
+  "reponse": "Windows + R, cmd, Entrée, puis ping suivi du nom ou de l'adresse. « Réponse de » : la machine répond ; « Délai d'attente dépassé » : elle ne répond pas ou bloque le ping ; « Impossible de trouver l'hôte » : le nom n'est pas résolu. ping -t continue jusqu'à Ctrl + C."
+ },
+ {
+  "titre": "VPN qui ne se connecte pas",
+  "questions": [
+   "impossible de me connecter au vpn",
+   "erreur vpn",
+   "accès distant ko"
+  ],
+  "reponse": "1. Vérifier d'abord qu'un site web s'ouvre ; à l'hôtel, passer la page d'accueil du Wi-Fi. 2. Fermer complètement le client VPN et le relancer, puis redémarrer. 3. Vérifier l'heure du poste, le mot de passe et la double authentification. 4. Essayer le partage de connexion du téléphone. Noter le message exact et l'heure dans le ticket."
+ },
+ {
+  "titre": "VPN qui se coupe",
+  "questions": [
+   "le vpn se déconnecte tout seul",
+   "coupures en télétravail",
+   "vpn instable"
+  ],
+  "reponse": "1. Comparer câble, Wi-Fi et partage de connexion : si cela tient ailleurs, c'est la box ou le Wi-Fi. 2. Garder le poste branché et éviter la mise en veille. 3. Mettre à jour le client VPN proposé par l'entreprise. Noter l'heure de deux ou trois coupures et le fournisseur d'accès dans le ticket."
+ },
+ {
+  "titre": "À quoi sert un VPN",
+  "questions": [
+   "c'est quoi un vpn",
+   "définition vpn",
+   "pourquoi utiliser le vpn"
+  ],
+  "reponse": "Un VPN ouvre un tunnel chiffré entre le poste et le réseau de l'entreprise : depuis l'extérieur, on accède aux serveurs, lecteurs et applications internes comme au bureau, et les échanges sont protégés sur un réseau peu sûr. Il ne remplace ni l'antivirus ni les mises à jour."
+ },
+ {
+  "titre": "Erreur de serveur proxy",
+  "questions": [
+   "impossible de se connecter au serveur proxy",
+   "proxy",
+   "le navigateur ne passe plus"
+  ],
+  "reponse": "1. Paramètres > Réseau et Internet > Proxy : comparer avec un collègue ; hors de l'entreprise, « Utiliser un serveur proxy » est souvent à désactiver. 2. Relancer le VPN. 3. Redémarrer le navigateur. Sur un poste géré, le réglage vient de l'entreprise : noter le message exact dans un ticket."
+ },
+ {
+  "titre": "Lecteur réseau absent ou en croix rouge",
+  "questions": [
+   "mon lecteur z a disparu",
+   "lecteur réseau déconnecté",
+   "dossier partagé inaccessible"
+  ],
+  "reponse": "1. Être sur le réseau de l'entreprise ou en VPN. 2. Double-cliquer sur le lecteur : il se reconnecte souvent. 3. Se déconnecter et rouvrir la session. 4. Le recréer : Explorateur > Ce PC > Connecter un lecteur réseau, lettre et chemin \\\\serveur\\partage, cocher « Se reconnecter lors de la connexion ». Noter le chemin et le message dans le ticket."
+ },
+ {
+  "titre": "Wi-Fi d'hôtel ou de train",
+  "questions": [
+   "la page de connexion du wifi ne s'ouvre pas",
+   "portail captif",
+   "wifi public sans internet"
+  ],
+  "reponse": "1. Couper le VPN. 2. Se connecter au Wi-Fi puis ouvrir dans le navigateur une adresse en http:// (sans s) pour faire apparaître la page d'accueil. 3. Accepter les conditions, puis relancer le VPN. En cas d'échec, utiliser le partage de connexion du téléphone."
+ },
+ {
+  "titre": "Partager la connexion du téléphone",
+  "questions": [
+   "utiliser la 4g du téléphone sur le pc",
+   "partage de connexion",
+   "point d'accès mobile"
+  ],
+  "reponse": "iPhone : Réglages > Partage de connexion, autoriser les autres. Android : Paramètres > Réseau et Internet (ou Connexions) > Point d'accès et partage. Sur le PC, choisir ce Wi-Fi et saisir le mot de passe affiché. Plus stable par câble USB. Attention au forfait de données."
+ },
+ {
+  "titre": "Adresse IP, DNS, DHCP : définitions",
+  "questions": [
+   "c'est quoi un dns",
+   "c'est quoi une adresse ip",
+   "à quoi sert le dhcp"
+  ],
+  "reponse": "L'adresse IP identifie un appareil sur le réseau. Le DHCP est le service qui la lui attribue automatiquement. Le DNS est l'annuaire qui traduit un nom (intranet, site web) en adresse IP : s'il tombe, les noms ne marchent plus alors que les adresses répondent encore."
+ },
+ {
+  "titre": "Imprimante hors ligne",
+  "questions": [
+   "l'imprimante est hors connexion",
+   "imprimante grisée",
+   "rien ne s'imprime"
+  ],
+  "reponse": "1. Vérifier qu'elle est allumée, sans message, et que le câble ou le Wi-Fi est branché. 2. La redémarrer, puis le poste. 3. Ouvrir sa file d'attente > menu Imprimante : décocher « Utiliser l'imprimante hors connexion » et « Suspendre l'impression ». 4. Vérifier que c'est la bonne imprimante par défaut. Noter son nom et son emplacement dans le ticket."
+ },
+ {
+  "titre": "File d'impression bloquée",
+  "questions": [
+   "document coincé en attente",
+   "impossible d'annuler une impression",
+   "la file est pleine et rien ne sort"
+  ],
+  "reponse": "1. Ouvrir la file : Paramètres > Bluetooth et appareils (Périphériques) > Imprimantes et scanners > l'imprimante > Ouvrir la file d'attente ; annuler tous les documents. 2. Redémarrer l'imprimante. 3. Arrêter le service Spouleur d'impression, vider C:\\Windows\\System32\\spool\\PRINTERS, relancer le service (droits d'administrateur)."
+ },
+ {
+  "titre": "Redémarrer le spouleur d'impression",
+  "questions": [
+   "relancer le service d'impression",
+   "spouleur arrêté",
+   "le service spouleur ne fonctionne pas"
+  ],
+  "reponse": "Windows + R, services.msc, Entrée ; « Spouleur d'impression », clic droit > Redémarrer ; type de démarrage « Automatique » (droits d'administrateur). S'il s'arrête de nouveau, un document ou un pilote est en cause : vider la file puis réinstaller l'imprimante concernée."
+ },
+ {
+  "titre": "Bourrage papier",
+  "questions": [
+   "papier coincé",
+   "l'imprimante dit bourrage",
+   "feuille bloquée dans le copieur"
+  ],
+  "reponse": "1. Suivre les portes et bacs indiqués à l'écran. 2. Tirer la feuille lentement, à deux mains, dans le sens du papier, sans laisser de morceau. 3. Aérer et recaler la pile, régler les guides du bac, ne pas dépasser le repère. 4. Refermer tous les capots. Si cela revient au même endroit, rouleaux à changer : ticket."
+ },
+ {
+  "titre": "Traits, taches ou impression pâle",
+  "questions": [
+   "lignes noires sur les feuilles",
+   "impression sale",
+   "couleurs pâles"
+  ],
+  "reponse": "1. Imprimer une page de test depuis l'imprimante : si elle est nette, c'est le document ou le pilote. 2. Traits à la copie mais pas à l'impression : nettoyer la vitre et la bande étroite du chargeur. 3. Vérifier les niveaux, remuer ou remplacer le toner. 4. Traits réguliers : tambour ou four, ticket avec une page d'exemple."
+ },
+ {
+  "titre": "Imprimer recto verso",
+  "questions": [
+   "imprimer des deux côtés",
+   "recto-verso",
+   "économiser du papier"
+  ],
+  "reponse": "Dans la fenêtre d'impression : Propriétés (ou Préférences) de l'imprimante, « Recto verso », reliure bord long pour un document en portrait. Pour l'avoir toujours : Paramètres > Imprimantes et scanners > l'imprimante > Options d'impression. Option absente : pilote ou module recto verso non déclaré, ticket."
+ },
+ {
+  "titre": "Imprimer en noir et blanc",
+  "questions": [
+   "économiser la couleur",
+   "niveaux de gris",
+   "forcer le noir et blanc"
+  ],
+  "reponse": "Fenêtre d'impression > Propriétés de l'imprimante > onglet couleur ou qualité : « Noir et blanc » ou « Niveaux de gris ». Par défaut pour toutes les impressions : Paramètres > Imprimantes et scanners > l'imprimante > Options d'impression."
+ },
+ {
+  "titre": "Choisir l'imprimante par défaut",
+  "questions": [
+   "changer d'imprimante principale",
+   "windows choisit la mauvaise imprimante",
+   "imprimante par défaut qui change"
+  ],
+  "reponse": "Paramètres > Bluetooth et appareils (Périphériques sous Windows 10) > Imprimantes et scanners : désactiver la gestion de l'imprimante par défaut par Windows, ouvrir l'imprimante voulue, puis Définir par défaut."
+ },
+ {
+  "titre": "Ajouter une imprimante réseau",
+  "questions": [
+   "installer l'imprimante de l'étage",
+   "je ne trouve pas l'imprimante",
+   "ajouter le copieur"
+  ],
+  "reponse": "Paramètres > Bluetooth et appareils (Périphériques) > Imprimantes et scanners > Ajouter un appareil. Si elle n'apparaît pas : Ajouter manuellement > Sélectionner une imprimante partagée par nom, \\\\serveur\\imprimante. Pilote refusé ou droits demandés : ticket avec le nom de l'imprimante."
+ },
+ {
+  "titre": "C'est quoi une file d'impression",
+  "questions": [
+   "définition file d'attente impression",
+   "à quoi sert le spouleur",
+   "où sont mes documents avant impression"
+  ],
+  "reponse": "La file d'impression est la liste des documents en attente pour une imprimante. Le spouleur, un service de Windows, les garde et les envoie un par un, ce qui permet de continuer à travailler. Un document abîmé en tête de file bloque tous les suivants."
+ },
+ {
+  "titre": "Numérisation vers mail ou dossier en échec",
+  "questions": [
+   "le scan n'arrive pas",
+   "scanner vers messagerie ne marche plus",
+   "numériser vers un dossier erreur"
+  ],
+  "reponse": "1. Vérifier l'adresse choisie et les indésirables ; réduire le nombre de pages ou la résolution (limite de taille). 2. Vers un dossier : vérifier que le dossier existe et n'est pas plein ; un mot de passe changé bloque souvent le copieur. 3. Noter le code affiché par le copieur, l'heure et son nom dans le ticket."
+ },
+ {
+  "titre": "Un PDF s'imprime mal",
+  "questions": [
+   "pdf illisible à l'impression",
+   "caractères bizarres en imprimant un pdf",
+   "page blanche pdf"
+  ],
+  "reponse": "1. Télécharger le PDF et l'ouvrir hors du navigateur. 2. Adobe Reader : Imprimer > Avancé > Imprimer comme image. 3. Vérifier l'échelle (« Taille réelle » ou « Ajuster ») et le format A4. 4. Essayer une autre imprimante : si c'est pareil, c'est le fichier."
+ },
+ {
+  "titre": "Imprimer une page de test",
+  "questions": [
+   "tester l'imprimante",
+   "vérifier si l'imprimante marche",
+   "page de test windows"
+  ],
+  "reponse": "Paramètres > Imprimantes et scanners > l'imprimante > Imprimer une page de test (Windows 10 : Gérer d'abord). Si la page sort, le problème vient du document ou de l'application ; sinon, du poste, du réseau ou de l'imprimante."
+ },
+ {
+  "titre": "Mauvais format ou mauvais bac",
+  "questions": [
+   "l'imprimante demande du papier lettre",
+   "imprime en A5",
+   "réclame le bac manuel"
+  ],
+  "reponse": "Le document et l'imprimante ne sont pas au même format. 1. Dans l'application : Mise en page > Taille > A4. 2. Dans les propriétés d'impression : A4, source « Sélection automatique ». 3. Sur l'imprimante, vérifier le format déclaré pour le bac et les guides."
+ },
+ {
+  "titre": "Impression sécurisée par code ou badge",
+  "questions": [
+   "mes impressions ne sortent pas sans badge",
+   "code d'impression",
+   "libérer mes documents"
+  ],
+  "reponse": "Le document attend sur le serveur ou le copieur : s'identifier avec le badge ou le code, ouvrir « Mes travaux », choisir et libérer. Il est effacé après un délai. Badge non reconnu ou code oublié : ticket avec le numéro du badge, jamais le code par mail."
+ },
+ {
+  "titre": "Outlook ne s'ouvre pas",
+  "questions": [
+   "outlook reste bloqué sur le logo",
+   "outlook se ferme tout seul",
+   "oulook ne démarre plus"
+  ],
+  "reponse": "1. Ctrl + Maj + Échap : terminer Outlook s'il tourne déjà, relancer. 2. Windows + R, outlook.exe /safe : s'il s'ouvre, désactiver les compléments (Fichier > Options > Compléments > Compléments COM > Atteindre). 3. Réparer Office (réparation rapide). 4. Créer un nouveau profil. Noter le message exact dans le ticket."
+ },
+ {
+  "titre": "Recherche Outlook vide ou incomplète",
+  "questions": [
+   "outlook ne trouve pas mes mails",
+   "la recherche outlook ne marche plus",
+   "résultats incomplets"
+  ],
+  "reponse": "1. Choisir « Toutes les boîtes aux lettres » à côté de la zone de recherche. 2. Redémarrer Outlook puis le poste. 3. Outlook classique : Fichier > Options > Recherche > Options d'indexation, vérifier qu'Outlook est coché, Avancé > Reconstruire (plusieurs heures, garder le poste allumé). 4. Comparer avec Outlook sur le web."
+ },
+ {
+  "titre": "Boîte aux lettres pleine",
+  "questions": [
+   "je ne peux plus envoyer, boîte pleine",
+   "quota de messagerie dépassé",
+   "faire de la place dans outlook"
+  ],
+  "reponse": "1. Vider Éléments supprimés et Courrier indésirable. 2. Trier les Éléments envoyés par taille, enregistrer puis supprimer les grosses pièces jointes. 3. Outlook classique : Fichier > Outils > Nettoyage de boîte aux lettres. 4. Si l'entreprise la propose, utiliser l'archive en ligne. Sinon, demander au support."
+ },
+ {
+  "titre": "Message coincé dans la boîte d'envoi",
+  "questions": [
+   "mon mail ne part pas",
+   "message bloqué en envoi",
+   "la boîte d'envoi ne se vide pas"
+  ],
+  "reponse": "1. Envoyer/Recevoir : vérifier que « Travailler hors connexion » n'est pas actif. 2. Ouvrir le message, alléger la pièce jointe et le renvoyer. 3. S'il ne s'ouvre pas : activer « Travailler hors connexion », le déplacer dans Brouillons, puis repasser en ligne. 4. Vérifier le réseau ou le VPN."
+ },
+ {
+  "titre": "Différence entre Cc et Cci",
+  "questions": [
+   "à quoi sert cci",
+   "copie cachée",
+   "mettre quelqu'un en copie"
+  ],
+  "reponse": "Cc (copie) : la personne reçoit le message pour information et tous les destinataires voient son adresse. Cci (copie cachée) : elle le reçoit sans que personne d'autre ne voie son adresse. Utiliser Cci pour un envoi à beaucoup de gens. Afficher le champ : nouveau message > Options > Cci."
+ },
+ {
+  "titre": "Réponse automatique d'absence",
+  "questions": [
+   "message d'absence outlook",
+   "je pars en congés réponse auto",
+   "absence du bureau"
+  ],
+  "reponse": "Outlook classique : Fichier > Réponses automatiques, cocher l'envoi, fixer la période, écrire le message interne et l'externe. Nouvel Outlook et web : roue dentée > Comptes (ou Courrier) > Réponses automatiques. Pour une boîte partagée, passer par Outlook sur le web."
+ },
+ {
+  "titre": "Signature Outlook",
+  "questions": [
+   "ajouter ma signature",
+   "ma signature a disparu",
+   "signature automatique mail"
+  ],
+  "reponse": "Outlook classique : Fichier > Options > Courrier > Signatures, créer puis choisir la signature des nouveaux messages et des réponses. Nouvel Outlook et web : roue dentée > Comptes (ou Courrier) > Signatures. La signature de l'un n'est pas toujours reprise par l'autre : la copier."
+ },
+ {
+  "titre": "Règles de messagerie",
+  "questions": [
+   "trier mes mails automatiquement",
+   "déplacer les mails dans un dossier",
+   "créer une règle outlook"
+  ],
+  "reponse": "Outlook classique : clic droit sur un message > Règles > Créer une règle ; pour les revoir, Accueil > Règles > Gérer les règles et les alertes. Nouvel Outlook et web : roue dentée > Courrier > Règles. Vérifier qu'aucune règle n'est la cause d'un message « disparu »."
+ },
+ {
+  "titre": "Boîte partagée absente",
+  "questions": [
+   "je ne vois pas la boîte commune",
+   "ajouter une boîte aux lettres partagée",
+   "boîte du service disparue"
+  ],
+  "reponse": "Une boîte autorisée apparaît seule, parfois après une heure et un redémarrage d'Outlook. Sinon, Outlook classique : Fichier > Paramètres du compte > Paramètres du compte > Modifier > Paramètres supplémentaires > Avancé > Ajouter ; nouvel Outlook : clic droit sur Dossiers > Ajouter un dossier ou une boîte partagée. Droits manquants : ticket avec l'adresse."
+ },
+ {
+  "titre": "Partager son calendrier",
+  "questions": [
+   "donner accès à mon agenda",
+   "mon assistant doit voir mes rendez-vous",
+   "déléguer mon calendrier"
+  ],
+  "reponse": "Calendrier > Accueil > Partager le calendrier, choisir le calendrier et la personne, puis le niveau : peut voir quand je suis occupé, peut voir tous les détails, peut modifier ou délégué. Le délégué reçoit et répond aux invitations à votre place."
+ },
+ {
+  "titre": "Pièce jointe trop lourde ou bloquée",
+  "questions": [
+   "fichier trop gros pour l'envoi",
+   "pièce jointe refusée",
+   "comment envoyer un gros fichier"
+  ],
+  "reponse": "Au-delà de 20 à 35 Mo selon l'entreprise, le message est refusé : envoyer un lien OneDrive ou SharePoint (Joindre > Charger vers OneDrive, ou Partager). Les programmes, scripts et certaines archives sont bloqués par sécurité : ne pas contourner, demander au support un autre moyen d'échange."
+ },
+ {
+  "titre": "Rappeler un message envoyé",
+  "questions": [
+   "annuler un mail envoyé",
+   "rappel de message outlook",
+   "je me suis trompé de destinataire"
+  ],
+  "reponse": "Outlook classique : Éléments envoyés, ouvrir le message dans sa fenêtre, Fichier > Informations > Renvoyer ou rappeler > Rappeler ce message. Ne marche qu'avec des destinataires de la même organisation. Pour une donnée sensible envoyée à un tiers, prévenir tout de suite le support ou le responsable."
+ },
+ {
+  "titre": "Créer un nouveau profil Outlook",
+  "questions": [
+   "profil outlook corrompu",
+   "recréer ma messagerie",
+   "outlook plante même en mode sans échec"
+  ],
+  "reponse": "1. Fermer Outlook. 2. Panneau de configuration > Courrier (Microsoft Outlook) > Afficher les profils > Ajouter, donner un nom et l'adresse. 3. « Toujours utiliser ce profil ». Les messages reviennent du serveur ; vérifier avant s'il existe des fichiers .pst locaux à rouvrir ensuite. Signatures conservées."
+ },
+ {
+  "titre": "Outlook redemande sans cesse le mot de passe",
+  "questions": [
+   "outlook demande mon mot de passe en boucle",
+   "fenêtre de connexion outlook qui revient"
+  ],
+  "reponse": "1. Vérifier que le mot de passe n'a pas expiré : se connecter à Outlook sur le web. 2. Panneau de configuration > Gestionnaire d'identification > Informations d'identification Windows : supprimer les entrées MicrosoftOffice et Outlook. 3. Redémarrer, se reconnecter et valider la double authentification."
+ },
+ {
+  "titre": "Outlook hors connexion ou non mis à jour",
+  "questions": [
+   "outlook ne reçoit plus de mails",
+   "déconnecté en bas de la fenêtre",
+   "travailler hors connexion"
+  ],
+  "reponse": "1. Regarder l'état en bas à droite : « Travail hors connexion » se coupe par Envoyer/Recevoir > Travailler hors connexion. 2. « Déconnecté » : vérifier le réseau, le VPN, puis Outlook sur le web. 3. F9 force l'envoi et la réception. Si le web marche et pas Outlook, redémarrer puis créer un nouveau profil."
+ },
+ {
+  "titre": "Un message attendu n'arrive pas",
+  "questions": [
+   "je n'ai pas reçu un mail",
+   "mail perdu",
+   "message bloqué"
+  ],
+  "reponse": "1. Chercher dans Courrier indésirable, « Autre », Éléments supprimés et les dossiers d'une règle. 2. Chercher l'expéditeur dans toutes les boîtes. 3. Demander à l'expéditeur l'heure d'envoi et un éventuel message d'erreur. 4. Ticket avec l'adresse, l'objet et l'heure : le support suit la trace du message."
+ },
+ {
+  "titre": "Accusé de lecture",
+  "questions": [
+   "savoir si mon mail a été lu",
+   "confirmation de lecture",
+   "accusé de réception outlook"
+  ],
+  "reponse": "Nouveau message > Options > Demander un accusé de lecture (ou de réception). Le destinataire peut refuser l'accusé de lecture : son absence ne prouve pas que le message n'a pas été lu."
+ },
+ {
+  "titre": "Ancienne adresse proposée à la saisie",
+  "questions": [
+   "outlook propose une mauvaise adresse",
+   "supprimer une suggestion",
+   "mail renvoyé ancien contact"
+  ],
+  "reponse": "En tapant le début du nom, cliquer sur la croix à droite de la suggestion pour la supprimer, puis choisir la personne dans le carnet d'adresses. Un retour « IMCEAEX » ou « destinataire introuvable » vient souvent de cette mémoire."
+ },
+ {
+  "titre": "Nouvel Outlook ou Outlook classique",
+  "questions": [
+   "revenir à l'ancien outlook",
+   "basculer nouveau outlook",
+   "outlook a changé d'apparence"
+  ],
+  "reponse": "Le bouton « Nouvel Outlook » en haut à droite bascule d'une version à l'autre ; pour revenir : le désactiver, ou menu Aide > Accéder à Outlook classique. Les fichiers .pst et certains compléments ne marchent qu'avec l'Outlook classique. Sur un poste géré, la bascule peut être imposée."
+ },
+ {
+  "titre": "RECHERCHEV et RECHERCHEX",
+  "questions": [
+   "comment faire une recherchev",
+   "formule pour retrouver une valeur dans un tableau excel",
+   "rechercheX"
+  ],
+  "reponse": "Formule : =RECHERCHEV(valeur; plage; n° de colonne; FAUX). Exemple : =RECHERCHEV(A2; Feuil2!A:C; 3; FAUX) cherche A2 dans la première colonne et renvoie la 3e ; FAUX demande une correspondance exacte. Si Excel l'a : =RECHERCHEX(A2; Feuil2!A:A; Feuil2!C:C; \"absent\"). #N/A : valeur introuvable, souvent un espace ou un nombre en texte."
+ },
+ {
+  "titre": "Figer les volets dans Excel",
+  "questions": [
+   "garder les titres en haut",
+   "bloquer la première ligne",
+   "figer des colonnes"
+  ],
+  "reponse": "Affichage > Figer les volets. « Figer la ligne supérieure » garde les titres ; pour figer lignes et colonnes, cliquer dans la cellule juste en dessous et à droite de ce qui doit rester, puis « Figer les volets ». « Libérer les volets » annule."
+ },
+ {
+  "titre": "Filtrer ou trier un tableau Excel",
+  "questions": [
+   "mettre un filtre",
+   "le filtre ne prend pas toutes les lignes",
+   "trier une liste"
+  ],
+  "reponse": "Cliquer dans le tableau puis Ctrl + Maj + L (ou Données > Filtrer). Si des lignes manquent : supprimer les lignes vides, ou convertir en tableau (Insertion > Tableau). Données > Effacer remet tout. Lignes masquées : regarder les numéros de ligne en bleu."
+ },
+ {
+  "titre": "Formules Excel qui ne se calculent plus",
+  "questions": [
+   "excel n'actualise pas les formules",
+   "le total ne change pas",
+   "la formule s'affiche au lieu du résultat"
+  ],
+  "reponse": "1. Formules > Options de calcul > Automatique (F9 recalcule). 2. Si la formule s'affiche : la cellule est au format Texte, la passer en Standard puis F2 et Entrée ; ou désactiver Formules > Afficher les formules. 3. Nombres en texte : triangle vert > Convertir en nombre."
+ },
+ {
+  "titre": "Zéro ou numéro transformé par Excel",
+  "questions": [
+   "excel enlève le zéro devant",
+   "numéro de téléphone changé en date",
+   "code postal sans zéro"
+  ],
+  "reponse": "Mettre la colonne au format Texte avant la saisie, ou taper une apostrophe devant ('0612…). Pour un fichier CSV, ne pas double-cliquer : Données > À partir d'un fichier texte/CSV, et choisir Texte pour la colonne."
+ },
+ {
+  "titre": "Supprimer les doublons dans Excel",
+  "questions": [
+   "enlever les lignes en double",
+   "repérer les doublons",
+   "liste avec des répétitions"
+  ],
+  "reponse": "Travailler sur une copie. Repérer : Accueil > Mise en forme conditionnelle > Règles de mise en surbrillance > Valeurs en double. Supprimer : Données > Supprimer les doublons, cocher les colonnes qui doivent être identiques."
+ },
+ {
+  "titre": "Protéger une feuille ou un classeur Excel",
+  "questions": [
+   "empêcher la modification d'une feuille",
+   "mettre un mot de passe sur excel",
+   "verrouiller des cellules"
+  ],
+  "reponse": "Feuille : déverrouiller d'abord les cellules à saisir (Format de cellule > Protection), puis Révision > Protéger la feuille. Ouverture du fichier : Fichier > Informations > Protéger le classeur > Chiffrer avec mot de passe. Un mot de passe perdu ne se récupère pas."
+ },
+ {
+  "titre": "Excel lent ou fichier très lourd",
+  "questions": [
+   "excel rame",
+   "classeur qui met longtemps à s'ouvrir",
+   "excel ne répond pas"
+  ],
+  "reponse": "1. Enregistrer une copie et ouvrir Excel seul (Windows + R, excel /safe). 2. Supprimer les lignes et colonnes vides après les données, les mises en forme sur colonnes entières, les liaisons mortes (Données > Modifier les liens). 3. Travailler en local ou sur OneDrive plutôt que sur un partage lent."
+ },
+ {
+  "titre": "Fichier Office en lecture seule ou verrouillé",
+  "questions": [
+   "document ouvert par un autre utilisateur",
+   "je ne peux pas modifier le fichier",
+   "fichier verrouillé"
+  ],
+  "reponse": "1. Bandeau jaune : Activer la modification. 2. « Ouvert par … » : demander à la personne de fermer, ou choisir Notifier. 3. Verrou resté alors que personne ne l'a ouvert : fermer Office partout, attendre, sinon enregistrer sous un autre nom et créer un ticket. 4. Sur OneDrive, plusieurs personnes peuvent modifier ensemble."
+ },
+ {
+  "titre": "Document Office non enregistré",
+  "questions": [
+   "word a planté j'ai perdu mon document",
+   "récupérer un fichier non enregistré",
+   "excel fermé sans sauvegarder"
+  ],
+  "reponse": "1. Rouvrir Word ou Excel : le volet de récupération propose les versions. 2. Fichier > Informations > Gérer le document (Gérer le classeur) > Récupérer des documents non enregistrés. 3. Fichier sur OneDrive : Historique des versions. Enregistrer aussitôt sous un nouveau nom."
+ },
+ {
+  "titre": "Macros bloquées",
+  "questions": [
+   "les macros ne marchent pas",
+   "microsoft a bloqué les macros",
+   "fichier xlsm"
+  ],
+  "reponse": "Windows bloque les macros d'un fichier venu d'Internet ou d'un mail. Si la source est sûre et attendue : fermer le fichier, clic droit > Propriétés > Débloquer, ou l'enregistrer dans un emplacement approuvé de l'entreprise. En cas de doute, ne pas activer et transmettre au support."
+ },
+ {
+  "titre": "Mode protégé d'Office",
+  "questions": [
+   "activer la modification",
+   "bandeau jaune mode protégé",
+   "le document s'ouvre en lecture seule"
+  ],
+  "reponse": "Le fichier vient d'Internet ou d'une pièce jointe : le lire d'abord, et cliquer sur « Activer la modification » seulement si l'expéditeur et le contenu sont attendus. Un document qui insiste pour activer le contenu ou les macros est suspect."
+ },
+ {
+  "titre": "Enregistrer un document en PDF",
+  "questions": [
+   "convertir word en pdf",
+   "exporter en pdf",
+   "transformer un fichier en pdf"
+  ],
+  "reponse": "Word, Excel, PowerPoint : Fichier > Enregistrer sous (ou Exporter > Créer un document PDF/XPS), type PDF. Depuis n'importe quel logiciel : Imprimer, choisir « Microsoft Print to PDF »."
+ },
+ {
+  "titre": "Fusionner ou séparer des PDF",
+  "questions": [
+   "assembler plusieurs pdf",
+   "extraire une page d'un pdf",
+   "combiner des pdf"
+  ],
+  "reponse": "Extraire : ouvrir le PDF dans Edge ou Chrome, Imprimer > Microsoft Print to PDF et choisir les pages. Fusionner demande un outil autorisé par l'entreprise (Acrobat, PDF24, PDFsam). Ne pas déposer de document interne sur un site de conversion en ligne."
+ },
+ {
+  "titre": "Office demande une activation",
+  "questions": [
+   "produit sans licence",
+   "office non activé",
+   "échec de l'activation"
+  ],
+  "reponse": "1. Fichier > Compte : se déconnecter, puis se reconnecter avec le compte professionnel. 2. Vérifier l'heure du poste et le réseau. 3. Fermer toutes les applications Office et redémarrer. 4. Si « produit sans licence » reste affiché, ticket avec la copie de la page Fichier > Compte."
+ },
+ {
+  "titre": "Réparer Office",
+  "questions": [
+   "word ou excel plante souvent",
+   "réparation office",
+   "réinstaller office"
+  ],
+  "reponse": "Paramètres > Applications > Applications installées (Applications et fonctionnalités sous Windows 10) > Microsoft 365 > Modifier : Réparation rapide, puis Réparation en ligne si cela ne suffit pas (réseau nécessaire, droits d'administrateur). Enregistrer et fermer les documents avant."
+ },
+ {
+  "titre": "Suivi des modifications dans Word",
+  "questions": [
+   "voir les corrections",
+   "accepter les modifications",
+   "enlever les traits rouges"
+  ],
+  "reponse": "Révision > Suivi des modifications l'active ou l'arrête. « Toutes les marques » les montre. Pour nettoyer : Révision > Accepter (ou Refuser) > toutes les modifications, puis Supprimer les commentaires. Passer en « Sans marques » ne fait que les masquer."
+ },
+ {
+  "titre": "Sommaire et saut de page dans Word",
+  "questions": [
+   "faire une table des matières",
+   "commencer une nouvelle page",
+   "mettre à jour le sommaire"
+  ],
+  "reponse": "Ctrl + Entrée insère un saut de page. Sommaire : appliquer les styles Titre 1, Titre 2 aux titres, puis Références > Table des matières. Après modification : clic dans le sommaire > Mettre à jour la table."
+ },
+ {
+  "titre": "Pas de son ou de micro dans Teams",
+  "questions": [
+   "on ne m'entend pas en réunion",
+   "je n'entends rien sur teams",
+   "micro teams"
+  ],
+  "reponse": "1. En réunion : flèche à côté du bouton Micro, choisir le bon micro et le bon haut-parleur. 2. Vérifier le bouton du casque et l'icône micro. 3. Paramètres Windows > Confidentialité et sécurité > Microphone : autoriser les applications de bureau. 4. Teams > Paramètres > Appareils > Passer un appel test. 5. Quitter et relancer Teams."
+ },
+ {
+  "titre": "Caméra absente dans Teams",
+  "questions": [
+   "ma webcam ne marche pas en visio",
+   "écran noir caméra teams",
+   "caméra non détectée"
+  ],
+  "reponse": "1. Ouvrir le cache de la caméra et chercher une touche caméra sur le clavier. 2. Fermer les autres logiciels qui l'utilisent. 3. Paramètres Windows > Confidentialité et sécurité > Caméra : autoriser les applications de bureau. 4. Teams > Paramètres > Appareils > Caméra. 5. Tester l'application Caméra de Windows."
+ },
+ {
+  "titre": "Partager son écran dans Teams",
+  "questions": [
+   "comment partager mon écran",
+   "partage d'écran teams",
+   "partager le son de ma vidéo"
+  ],
+  "reponse": "En réunion : Partager, choisir Écran ou une fenêtre ; activer « Inclure le son » pour une vidéo. Si le bouton est grisé, l'organisateur a réservé le partage aux présentateurs : lui demander. Préférer une fenêtre à l'écran entier pour ne rien montrer d'autre."
+ },
+ {
+  "titre": "Vider le cache de Teams",
+  "questions": [
+   "teams bugge",
+   "teams ne charge pas",
+   "réinitialiser teams"
+  ],
+  "reponse": "1. Quitter Teams (icône près de l'horloge > Quitter). 2. Paramètres > Applications > Applications installées > Microsoft Teams > Options avancées > Réinitialiser ; ou Windows + R, %localappdata%\\Packages\\MSTeams_8wekyb3d8bbwe\\LocalCache\\Microsoft\\MSTeams, supprimer le contenu. 3. Relancer et se reconnecter : rien n'est perdu."
+ },
+ {
+  "titre": "Statut Teams absent ou occupé",
+  "questions": [
+   "teams me met absent",
+   "changer mon statut",
+   "statut bloqué"
+  ],
+  "reponse": "Cliquer sur sa photo > statut > Réinitialiser le statut. Teams passe en Absent quand le poste est verrouillé, en veille ou inactif, et en Occupé pendant une réunion de l'agenda Outlook. Une durée peut être fixée : statut > Durée."
+ },
+ {
+  "titre": "Réunion Teams qui ne s'ouvre pas",
+  "questions": [
+   "impossible de rejoindre la réunion",
+   "lien teams ne marche pas",
+   "bloqué en salle d'attente"
+  ],
+  "reponse": "1. Ouvrir le lien dans le navigateur et choisir « Continuer sur ce navigateur ». 2. Utiliser l'ID de réunion et le code de l'invitation : Teams > Rejoindre avec un ID. 3. En salle d'attente, l'organisateur doit admettre. 4. Vider le cache de Teams. Dépannage : numéro de téléphone de l'invitation."
+ },
+ {
+  "titre": "Arrière-plan flou dans Teams",
+  "questions": [
+   "flouter mon arrière-plan",
+   "changer le fond en visio",
+   "effet vidéo teams"
+  ],
+  "reponse": "Avant ou pendant la réunion : Effets et avatars (ou Effets vidéo) > Arrière-plans : Flou ou une image, puis Appliquer. Absent si le poste est trop ancien ou si l'entreprise l'a désactivé."
+ },
+ {
+  "titre": "OneDrive ne synchronise plus",
+  "questions": [
+   "onedrive bloqué",
+   "nuage barré",
+   "fichiers pas à jour onedrive"
+  ],
+  "reponse": "Cliquer sur le nuage près de l'horloge et lire le message. 1. « En pause » : Reprendre la synchronisation. 2. Demande de connexion : se reconnecter. 3. Croix rouge : nom de fichier ou chemin à corriger, ou espace plein. 4. Quitter OneDrive puis le relancer. 5. Windows + R, onedrive.exe /reset, puis relancer OneDrive."
+ },
+ {
+  "titre": "Conflit de fichier OneDrive",
+  "questions": [
+   "deux copies du même fichier",
+   "fichier avec le nom de mon pc",
+   "copie en conflit"
+  ],
+  "reponse": "Le fichier a été modifié à deux endroits : OneDrive garde les deux, l'un avec le nom du poste. Ouvrir les deux, réunir les changements dans le bon, puis supprimer l'autre. Pour l'éviter : activer l'enregistrement automatique et attendre la coche verte avant d'éteindre."
+ },
+ {
+  "titre": "Nom ou chemin de fichier refusé",
+  "questions": [
+   "chemin trop long",
+   "caractères interdits onedrive",
+   "impossible de synchroniser ce fichier"
+  ],
+  "reponse": "Raccourcir les noms de dossiers et de fichiers (chemin complet de moins de 260 caractères dans Windows, 400 dans OneDrive) et retirer \" * : < > ? / \\ |, les espaces en début ou fin. Remonter le dossier d'un ou deux niveaux si besoin."
+ },
+ {
+  "titre": "Fichiers à la demande OneDrive",
+  "questions": [
+   "nuage à côté du fichier",
+   "fichier indisponible hors connexion",
+   "libérer de l'espace onedrive"
+  ],
+  "reponse": "Nuage bleu : en ligne seulement, téléchargé à l'ouverture. Coche verte sur fond blanc : présent sur le poste. Coche blanche sur fond vert : toujours gardé. Clic droit > Toujours conserver sur cet appareil avant un déplacement, ou Libérer de l'espace pour gagner de la place."
+ },
+ {
+  "titre": "Partager un document",
+  "questions": [
+   "envoyer un lien",
+   "donner accès à un fichier",
+   "partager avec quelqu'un d'extérieur"
+  ],
+  "reponse": "Clic droit sur le fichier (OneDrive, SharePoint, Teams) > Partager : choisir les personnes et « Peut modifier » ou « Peut afficher », puis Envoyer ou Copier le lien. Vérifier la portée du lien. Pour un tiers, l'entreprise peut l'interdire : demander. Retirer l'accès : Gérer l'accès."
+ },
+ {
+  "titre": "Synchroniser une bibliothèque SharePoint",
+  "questions": [
+   "voir sharepoint dans l'explorateur",
+   "dossier teams sur mon pc",
+   "synchroniser un dossier d'équipe"
+  ],
+  "reponse": "Dans la bibliothèque (ou l'onglet Fichiers de Teams > Ouvrir dans SharePoint) : « Ajouter un raccourci à Mes fichiers », à préférer, ou « Synchroniser ». Le dossier apparaît dans l'Explorateur sous OneDrive ou au nom de l'entreprise. Ne pas synchroniser des bibliothèques énormes."
+ },
+ {
+  "titre": "OneDrive, SharePoint ou Teams",
+  "questions": [
+   "différence onedrive sharepoint",
+   "où ranger mes fichiers",
+   "fichier d'équipe"
+  ],
+  "reponse": "OneDrive : ses propres fichiers, partagés au cas par cas. SharePoint : les fichiers d'un service, qui restent quand une personne part. Teams : la discussion et les réunions ; ses fichiers d'équipe sont dans SharePoint, ceux d'une conversation privée dans le OneDrive de celui qui les a envoyés."
+ },
+ {
+  "titre": "Clavier ou souris sans fil inactif",
+  "questions": [
+   "ma souris ne marche plus",
+   "clavier sans fil mort",
+   "le curseur saute"
+  ],
+  "reponse": "1. Changer les piles ou recharger, vérifier l'interrupteur. 2. Débrancher et rebrancher le récepteur, sur un port à l'avant, loin d'une clé USB 3. 3. Bluetooth : retirer l'appareil puis l'ajouter de nouveau. 4. Essayer sur un autre poste : s'il reste mort, le remplacer."
+ },
+ {
+  "titre": "Station d'accueil qui ne marche pas",
+  "questions": [
+   "le dock ne reconnaît rien",
+   "plus d'écran sur la station",
+   "base d'accueil sans clavier"
+  ],
+  "reponse": "1. Débrancher le portable, couper l'alimentation de la station 30 secondes, rebrancher le secteur puis le portable. 2. Vérifier le câble USB-C/Thunderbolt et l'autre port du portable. 3. Windows + P > Étendre. 4. Mettre à jour les pilotes et le micrologiciel proposés par le constructeur (droits d'administrateur). Tester une autre station avant le ticket."
+ },
+ {
+  "titre": "Écran externe non détecté",
+  "questions": [
+   "deuxième écran pas reconnu",
+   "aucun signal",
+   "l'écran hdmi ne s'affiche pas"
+  ],
+  "reponse": "1. Vérifier l'alimentation, le câble et la source choisie sur l'écran. 2. Windows + P > Étendre. 3. Clic droit sur le Bureau > Paramètres d'affichage > Détecter (Affichage multiple). 4. Essayer un autre câble, port ou écran. 5. Windows + Ctrl + Maj + B, puis redémarrer."
+ },
+ {
+  "titre": "Affichage flou ou mauvaise résolution",
+  "questions": [
+   "l'écran est flou",
+   "résolution trop basse",
+   "image étirée"
+  ],
+  "reponse": "Clic droit sur le Bureau > Paramètres d'affichage : choisir la résolution « recommandée » et la mise à l'échelle conseillée pour chaque écran. Encore flou : changer de câble (DisplayPort plutôt que VGA) et mettre à jour le pilote graphique (droits d'administrateur)."
+ },
+ {
+  "titre": "Webcam non détectée",
+  "questions": [
+   "la caméra intégrée ne marche plus",
+   "webcam absente",
+   "aucune caméra trouvée"
+  ],
+  "reponse": "1. Ouvrir le volet et chercher la touche caméra du clavier. 2. Paramètres > Confidentialité et sécurité > Caméra : autoriser l'accès. 3. Windows + X > Gestionnaire de périphériques > Appareils photo : activer, ou désinstaller l'appareil puis redémarrer (droits d'administrateur). 4. Webcam USB : autre port, sans multiprise."
+ },
+ {
+  "titre": "Casque Bluetooth",
+  "questions": [
+   "mon casque ne se connecte pas",
+   "casque bluetooth qui coupe",
+   "son grésille bluetooth"
+  ],
+  "reponse": "1. Charger le casque, le mettre en mode appairage. 2. Paramètres > Bluetooth et appareils : retirer le casque, puis Ajouter un appareil. 3. Le déconnecter du téléphone. 4. Choisir le casque comme sortie et entrée dans Windows et Teams. Coupures : se rapprocher, préférer la clé fournie."
+ },
+ {
+  "titre": "Clé USB non reconnue",
+  "questions": [
+   "ma clé usb n'apparaît pas",
+   "clé usb illisible",
+   "périphérique usb non reconnu"
+  ],
+  "reponse": "1. Essayer un autre port, sans multiprise, puis un autre poste. 2. Windows + R, diskmgmt.msc : si elle y figure sans lettre, en ajouter une (droits d'administrateur). 3. Ne pas formater si les données comptent. 4. L'entreprise peut bloquer les clés : demander au support."
+ },
+ {
+  "titre": "Pas de son sur le poste",
+  "questions": [
+   "aucun son",
+   "le pc est muet",
+   "haut-parleurs ne marchent plus"
+  ],
+  "reponse": "1. Cliquer sur le haut-parleur près de l'horloge : volume, puis choisir la bonne sortie (flèche). 2. Vérifier la prise et le bouton du casque. 3. Paramètres > Système > Son : tester la sortie ; mélangeur de volume pour une application muette. 4. Redémarrer, puis réinstaller le pilote audio (droits d'administrateur)."
+ },
+ {
+  "titre": "Micro qui ne marche pas",
+  "questions": [
+   "on ne m'entend pas",
+   "micro muet",
+   "microphone non détecté"
+  ],
+  "reponse": "1. Vérifier le bouton muet du casque et l'application. 2. Paramètres > Système > Son > Entrée : choisir le micro, parler, la barre doit bouger. 3. Paramètres > Confidentialité et sécurité > Microphone : autoriser l'accès et les applications de bureau. 4. Essayer un autre port ou un autre casque."
+ },
+ {
+  "titre": "Pavé tactile inactif",
+  "questions": [
+   "le touchpad ne répond plus",
+   "souris du portable bloquée",
+   "pavé tactile désactivé"
+  ],
+  "reponse": "1. Chercher la touche de fonction avec un dessin de pavé (souvent F5 à F9, avec Fn). 2. Paramètres > Bluetooth et appareils (Périphériques sous Windows 10) > Pavé tactile : l'activer, y compris avec une souris branchée. 3. Redémarrer. 4. Réinstaller le pilote du constructeur (droits d'administrateur)."
+ },
+ {
+  "titre": "Carte à puce ou lecteur de badge non reconnu",
+  "questions": [
+   "lecteur de carte ne marche pas",
+   "carte agent non lue",
+   "certificat de carte introuvable"
+  ],
+  "reponse": "1. Retirer la carte, l'essuyer, la remettre puce vers le lecteur. 2. Débrancher et rebrancher le lecteur sur un autre port. 3. Windows + R, services.msc : « Carte à puce » démarré (droits d'administrateur). 4. Essayer la carte sur un autre poste : si elle échoue partout, la carte est à remplacer. Arrêter après deux codes faux."
+ },
+ {
+  "titre": "Mettre à jour ou réinstaller un pilote",
+  "questions": [
+   "pilote manquant",
+   "point d'exclamation gestionnaire de périphériques",
+   "code 43"
+  ],
+  "reponse": "Windows + X > Gestionnaire de périphériques (droits d'administrateur). Clic droit sur l'appareil : Mettre à jour le pilote ; ou Désinstaller l'appareil puis Action > Rechercher les modifications sur le matériel ; ou Propriétés > Pilote > Version précédente si le problème suit une mise à jour. Code 43 : débrancher, changer de port et de câble d'abord."
+ },
+ {
+  "titre": "Vidéoprojecteur ou écran de salle sans image",
+  "questions": [
+   "le projecteur n'affiche rien",
+   "pas de signal en salle de réunion",
+   "vidéo projecteur noir"
+  ],
+  "reponse": "1. Allumer l'appareil et choisir la bonne source (HDMI 1, 2…) à la télécommande. 2. Windows + P > Dupliquer. 3. Vérifier le câble des deux côtés et l'adaptateur USB-C. 4. Essayer un autre portable : s'il marche, le problème vient du poste. Noter la salle dans le ticket."
+ },
+ {
+  "titre": "Le clavier tape de mauvais caractères",
+  "questions": [
+   "chiffres à la place des lettres",
+   "touches inversées",
+   "le pavé numérique ne marche pas"
+  ],
+  "reponse": "1. Verr. Num (parfois Fn + Verr. Num sur un portable) et Verr. Maj. 2. Windows + Espace pour revenir au clavier français. 3. Touches lentes ou ignorées : Paramètres > Accessibilité > Clavier, désactiver touches filtres et rémanentes. 4. Essayer un autre clavier."
+ },
+ {
+  "titre": "Vider le cache du navigateur",
+  "questions": [
+   "effacer les cookies",
+   "vider le cache de chrome",
+   "site qui affiche une ancienne page"
+  ],
+  "reponse": "Ctrl + Maj + Suppr dans Chrome, Edge ou Firefox : choisir la période la plus longue, cocher images et fichiers en cache, et cookies si la connexion à un site bloque, puis effacer. Laisser décochés les mots de passe. Pour une seule page : Ctrl + F5."
+ },
+ {
+  "titre": "Navigation privée",
+  "questions": [
+   "ouvrir une fenêtre privée",
+   "tester sans cache",
+   "inprivate"
+  ],
+  "reponse": "Ctrl + Maj + N dans Edge (InPrivate) et Chrome, Ctrl + Maj + P dans Firefox. Si un site y marche, le problème vient du cache, d'un cookie ou d'une extension. L'historique n'est pas gardé sur le poste, mais le réseau de l'entreprise voit toujours les connexions."
+ },
+ {
+  "titre": "Connexion non privée ou certificat",
+  "questions": [
+   "votre connexion n'est pas privée",
+   "certificat expiré",
+   "site non sécurisé"
+  ],
+  "reponse": "1. Vérifier l'adresse et l'heure du poste. 2. Wi-Fi d'hôtel : passer sa page d'accueil. 3. Comparer avec un autre poste : partout, c'est le certificat du site ; un seul, c'est le poste. Ne pas continuer ni saisir de mot de passe sur un site externe. Site interne : ticket avec l'adresse et le code (NET::ERR_…)."
+ },
+ {
+  "titre": "Fenêtre contextuelle bloquée",
+  "questions": [
+   "la fenêtre ne s'ouvre pas",
+   "popup bloqué",
+   "autoriser les fenêtres"
+  ],
+  "reponse": "Cliquer sur l'icône de fenêtre barrée dans la barre d'adresse > toujours autoriser pour ce site, puis recharger. Sinon : Paramètres du navigateur > autorisations des sites > Fenêtres pop-up et redirections, ajouter le site. N'autoriser que les sites de confiance."
+ },
+ {
+  "titre": "Téléchargement bloqué",
+  "questions": [
+   "le fichier est bloqué par le navigateur",
+   "téléchargement dangereux",
+   "je ne peux pas télécharger"
+  ],
+  "reponse": "1. Ctrl + J ouvre la liste des téléchargements et le motif. 2. Vérifier l'adresse du site et le type de fichier. 3. Si le fichier est attendu et sûr, demander au support plutôt que de forcer : les programmes sont souvent bloqués par l'entreprise. 4. Vérifier l'espace libre."
+ },
+ {
+  "titre": "Page qui ne s'affiche pas",
+  "questions": [
+   "site inaccessible",
+   "page blanche",
+   "cette page ne s'affiche pas"
+  ],
+  "reponse": "1. Ctrl + F5, puis navigation privée. 2. Essayer un autre site et un autre navigateur. 3. Site interne : réseau de l'entreprise ou VPN nécessaire. 4. Vider le cache, puis ipconfig /flushdns. 5. Si plusieurs personnes sont touchées, le site est en panne : ticket avec l'adresse exacte et l'heure."
+ },
+ {
+  "titre": "Erreurs 403, 404, 500 et 503",
+  "questions": [
+   "que veut dire erreur 404",
+   "erreur 500",
+   "page 403 interdit"
+  ],
+  "reponse": "401 ou 403 : pas connecté ou pas les droits, se reconnecter ou demander l'accès. 404 : la page n'existe plus, repartir de l'accueil. 500 et 502 : panne du serveur, réessayer puis signaler. 503 : service arrêté ou saturé. Noter l'adresse et l'heure."
+ },
+ {
+  "titre": "Favoris du navigateur",
+  "questions": [
+   "j'ai perdu mes favoris",
+   "importer mes favoris",
+   "récupérer les signets"
+  ],
+  "reponse": "Ctrl + Maj + O ouvre les favoris (Edge, Chrome). Pour les garder d'un poste à l'autre : se connecter au navigateur avec le compte professionnel et activer la synchronisation. Sinon, exporter en fichier HTML depuis le menu des favoris, puis importer sur le nouveau poste."
+ },
+ {
+  "titre": "Mode Internet Explorer dans Edge",
+  "questions": [
+   "site qui demande internet explorer",
+   "vieux site ne marche pas",
+   "recharger en mode ie"
+  ],
+  "reponse": "Edge : … > Paramètres > Navigateur par défaut > autoriser le rechargement en mode Internet Explorer, redémarrer Edge ; puis sur le site, … > Recharger en mode Internet Explorer. Ajout valable 30 jours ; pour un site de l'entreprise, demander au support de l'inscrire."
+ },
+ {
+  "titre": "Changer le navigateur par défaut",
+  "questions": [
+   "les liens s'ouvrent dans le mauvais navigateur",
+   "mettre chrome par défaut",
+   "navigateur par défaut"
+  ],
+  "reponse": "Paramètres > Applications > Applications par défaut : choisir le navigateur, puis « Définir par défaut » (Windows 10 : Navigateur web). Sur un poste géré, le choix peut être imposé."
+ },
+ {
+  "titre": "Navigateur lent",
+  "questions": [
+   "chrome est lent",
+   "edge consomme trop",
+   "trop d'onglets"
+  ],
+  "reponse": "1. Fermer les onglets inutiles. 2. Maj + Échap (Chrome, Edge) montre ce qui consomme. 3. Désactiver les extensions inutiles. 4. Vider le cache. 5. Mettre à jour : menu > Aide > À propos. Comparer en navigation privée."
+ },
+ {
+  "titre": "Mail suspect",
+  "questions": [
+   "j'ai reçu un mail bizarre",
+   "est-ce du phishing",
+   "mail douteux que faire"
+  ],
+  "reponse": "Ne pas cliquer, ne pas répondre, ne pas ouvrir la pièce jointe. Regarder l'adresse réelle de l'expéditeur, passer la souris sur le lien, se méfier de l'urgence et des demandes de mot de passe. Signaler avec le bouton prévu (Signaler > Hameçonnage) ou au support, puis supprimer."
+ },
+ {
+  "titre": "J'ai cliqué sur un lien douteux",
+  "questions": [
+   "j'ai donné mon mot de passe",
+   "j'ai ouvert la pièce jointe",
+   "je me suis fait avoir par un mail"
+  ],
+  "reponse": "1. Changer tout de suite le mot de passe depuis un autre appareil. 2. Prévenir le support sans attendre, avec l'heure et le message. 3. Pièce jointe ouverte : couper le réseau (câble et Wi-Fi), ne pas éteindre, attendre les consignes. 4. Refuser toute demande de double authentification non voulue."
+ },
+ {
+  "titre": "Fausse alerte ou faux support",
+  "questions": [
+   "une fenêtre dit que mon pc est infecté",
+   "numéro microsoft à appeler",
+   "faux support technique"
+  ],
+  "reponse": "C'est une escroquerie : ne pas appeler, ne rien installer, ne rien payer. 1. Ctrl + Maj + Échap, terminer le navigateur (ou appui long sur le bouton). 2. Rouvrir sans restaurer les onglets. 3. Si quelqu'un a pris la main ou si un mot de passe a été donné, couper le réseau et prévenir le support."
+ },
+ {
+  "titre": "BitLocker et clé de récupération",
+  "questions": [
+   "écran bleu bitlocker",
+   "à quoi sert bitlocker",
+   "on me demande une clé de récupération"
+  ],
+  "reponse": "BitLocker chiffre le disque : sans la clé, les données d'un poste volé sont illisibles. L'écran de récupération apparaît après un changement de matériel, de BIOS ou de démarrage. Donner au support l'identifiant de clé affiché : il fournit les 48 chiffres après vérification. Débrancher d'abord les clés USB et la station, puis redémarrer."
+ },
+ {
+  "titre": "Alerte de l'antivirus",
+  "questions": [
+   "virus détecté",
+   "menace trouvée",
+   "defender affiche une alerte"
+  ],
+  "reponse": "Ne pas ignorer ni autoriser le fichier. Laisser la mise en quarantaine, noter le nom de la menace et le fichier, débrancher la clé USB en cause. Si l'alerte revient ou si le poste se comporte mal, couper le réseau et prévenir le support."
+ },
+ {
+  "titre": "Bon mot de passe",
+  "questions": [
+   "créer un mot de passe solide",
+   "mot de passe refusé trop simple",
+   "règles de mot de passe"
+  ],
+  "reponse": "Une phrase d'au moins 12 à 14 caractères avec plusieurs mots, chiffres et signes, différente pour chaque service. Pas de nom, date ou suite de clavier, ni un ancien mot de passe avec un chiffre de plus. Les ranger dans le gestionnaire autorisé par l'entreprise, jamais sur un papier ou par mail."
+ },
+ {
+  "titre": "Clé USB trouvée",
+  "questions": [
+   "j'ai trouvé une clé usb",
+   "brancher une clé inconnue",
+   "clé usb sur le parking"
+  ],
+  "reponse": "Ne pas la brancher : c'est un moyen classique d'attaque. La remettre au support ou à la sécurité. Si elle a été branchée : la retirer, noter l'heure et prévenir le support."
+ },
+ {
+  "titre": "Appareil perdu ou volé",
+  "questions": [
+   "on m'a volé mon pc portable",
+   "j'ai perdu mon téléphone",
+   "vol de matériel"
+  ],
+  "reponse": "1. Prévenir tout de suite le support : blocage du compte, effacement à distance. 2. Changer le mot de passe depuis un autre appareil. 3. Vol : déposer plainte, avec le numéro de série. 4. Téléphone : faire suspendre la ligne et réinitialiser la double authentification. Noter le lieu, l'heure et ce que contenait l'appareil."
+ },
+ {
+  "titre": "Rançongiciel",
+  "questions": [
+   "mes fichiers sont chiffrés",
+   "message de rançon",
+   "extensions bizarres sur mes documents"
+  ],
+  "reponse": "Couper le réseau immédiatement (câble et Wi-Fi), ne pas éteindre le poste, ne rien payer, ne rien supprimer. Prévenir le support par téléphone, depuis un autre appareil, avec l'heure et une photo de l'écran. Ne brancher aucune clé ni disque."
+ },
+ {
+  "titre": "Expéditeur usurpé",
+  "questions": [
+   "quelqu'un envoie des mails à mon nom",
+   "faux mail de mon directeur",
+   "adresse usurpée"
+  ],
+  "reponse": "Comparer l'adresse complète, pas seulement le nom affiché. Vérifier une demande inhabituelle (virement, changement de RIB, carte cadeau) par un appel à un numéro connu. Signaler le message. Si vos contacts reçoivent des mails de votre vraie boîte, changer le mot de passe et prévenir le support."
+ },
+ {
+  "titre": "Définitions de sécurité",
+  "questions": [
+   "c'est quoi le phishing",
+   "c'est quoi le mfa",
+   "définition sso pare-feu antivirus"
+  ],
+  "reponse": "Hameçonnage : message piégé pour voler des identifiants. Double authentification (MFA) : seconde preuve après le mot de passe. SSO : une seule connexion pour plusieurs applications. Pare-feu : filtre les connexions. Antivirus ou EDR : repère les programmes malveillants. Correctif : mise à jour qui ferme une faille."
+ },
+ {
+  "titre": "Téléphone professionnel sans réseau",
+  "questions": [
+   "mon portable ne capte plus",
+   "pas de réseau mobile",
+   "téléphone service d'urgence uniquement"
+  ],
+  "reponse": "1. Mode Avion actif 10 secondes, puis coupé. 2. Redémarrer. 3. Vérifier que la ligne est active et la SIM bien en place ; essayer la SIM dans un autre téléphone. 4. Réinitialiser les réglages réseau (les Wi-Fi enregistrés sont perdus). Sinon, opérateur ou ticket avec le numéro de ligne et le lieu."
+ },
+ {
+  "titre": "Messagerie sur le téléphone",
+  "questions": [
+   "mes mails n'arrivent plus sur mon téléphone",
+   "configurer outlook mobile",
+   "boîte pro sur iphone"
+  ],
+  "reponse": "1. Après un changement de mot de passe, rouvrir Outlook et se reconnecter. 2. Vérifier le réseau, la mise à jour de l'application et l'heure automatique. 3. Supprimer le compte dans l'application puis le rajouter : les messages restent sur le serveur. 4. L'entreprise peut demander d'inscrire le téléphone (Portail d'entreprise)."
+ },
+ {
+  "titre": "Code du téléphone oublié",
+  "questions": [
+   "j'ai oublié le code de mon téléphone",
+   "téléphone bloqué code",
+   "code pin sim"
+  ],
+  "reponse": "Code PIN de la SIM : après trois erreurs, il faut le code PUK de l'opérateur ; ne pas insister (dix erreurs la bloquent). Code de l'écran : le support peut parfois le lever à distance sur un téléphone géré ; sinon il faut le réinitialiser et les données non sauvegardées sont perdues."
+ },
+ {
+  "titre": "Téléphone fixe IP muet ou éteint",
+  "questions": [
+   "pas de tonalité",
+   "mon téléphone de bureau ne sonne pas",
+   "poste ip ne s'allume plus"
+  ],
+  "reponse": "1. Vérifier le câble réseau au dos (prise marquée LAN ou SW) et débrancher 30 secondes : il s'alimente souvent par ce câble. 2. Vérifier le volume, le mode Ne pas déranger et le renvoi. 3. Essayer une autre prise ou un autre poste. Noter le numéro interne et le message affiché dans le ticket."
+ },
+ {
+  "titre": "Renvoi d'appel",
+  "questions": [
+   "renvoyer mon téléphone",
+   "transférer mes appels vers le portable",
+   "annuler un renvoi"
+  ],
+  "reponse": "Poste fixe : touche Renvoi (Fwd, Transfert), saisir le numéro, valider ; la même touche l'annule. Teams : photo > Paramètres > Appels > Transférer mes appels. Mobile : réglages Téléphone > Renvoi d'appel. Tester en s'appelant."
+ },
+ {
+  "titre": "Écrire un bon ticket",
+  "questions": [
+   "comment créer un ticket",
+   "que mettre dans une demande au support",
+   "déclarer un incident glpi"
+  ],
+  "reponse": "Un titre précis (appareil + symptôme), puis : depuis quand, combien de personnes, message exact ou capture, ce qui a été essayé, nom du poste, lieu et téléphone. Un ticket par problème. Dans GLPI : Créer un ticket, choisir Incident ou Demande et la catégorie, joindre la capture, Envoyer."
+ },
+ {
+  "titre": "Incident ou demande",
+  "questions": [
+   "différence incident et demande",
+   "quel type de ticket choisir",
+   "incident ou requête"
+  ],
+  "reponse": "Incident : quelque chose qui marchait ne marche plus (panne, erreur). Demande : quelque chose de nouveau (accès, matériel, logiciel, renseignement). Le bon type évite un mauvais délai et un mauvais circuit d'accord."
+ },
+ {
+  "titre": "Statuts d'un ticket GLPI",
+  "questions": [
+   "que veut dire en attente",
+   "statut attribué",
+   "ticket résolu ou clos"
+  ],
+  "reponse": "Nouveau : pas encore pris en charge. En cours (attribué) : un technicien ou un groupe s'en occupe. En cours (planifié) : une intervention est prévue. En attente : il manque une réponse, une pièce ou un tiers. Résolu : une solution attend votre avis. Clos : terminé."
+ },
+ {
+  "titre": "Répondre à un ticket et joindre une capture",
+  "questions": [
+   "ajouter un suivi",
+   "répondre au technicien",
+   "joindre un fichier dans glpi"
+  ],
+  "reponse": "Ouvrir le ticket, Répondre (ajouter un suivi), écrire, glisser la capture ou la coller avec Ctrl + V, puis Ajouter. Répondre au mail de notification marche aussi si l'entreprise l'a prévu, sans changer l'objet."
+ },
+ {
+  "titre": "Approuver ou refuser une solution",
+  "questions": [
+   "ticket résolu mais problème toujours là",
+   "rouvrir un ticket",
+   "valider la solution"
+  ],
+  "reponse": "Ouvrir le ticket résolu. Problème réglé : approuver. Sinon : refuser en expliquant ce qui ne va pas, le ticket repart au technicien. Sans réponse, il se ferme seul après le délai prévu ; ensuite, créer un nouveau ticket en citant l'ancien numéro."
+ },
+ {
+  "titre": "Retrouver un ancien ticket",
+  "questions": [
+   "chercher un ticket",
+   "historique de mes demandes",
+   "où est mon ticket"
+  ],
+  "reponse": "Liste des tickets : retirer le filtre « non résolu », ajouter un critère (titre, date, statut, numéro) puis Rechercher. Avec le numéro, le taper dans la recherche en haut. Le mail de notification contient le lien."
+ },
+ {
+  "titre": "Priorité, urgence et impact",
+  "questions": [
+   "comment est calculée la priorité",
+   "c'est urgent",
+   "changer l'urgence d'un ticket"
+  ],
+  "reponse": "L'urgence dit à quel point c'est pressé pour la personne, l'impact combien de personnes ou d'activités sont touchées ; GLPI en déduit la priorité. Décrire les conséquences réelles (service arrêté, échéance) est plus utile que de tout mettre en urgent."
+ },
+ {
+  "titre": "Matériel cassé ou usé",
+  "questions": [
+   "j'ai cassé une touche",
+   "ma souris double-clique toute seule",
+   "écran fissuré, casque cassé"
+  ],
+  "reponse": "Essayer l'appareil sur un autre poste pour confirmer la panne, puis créer un ticket avec le modèle, le numéro de série (étiquette ou dessous du portable), une photo et l'urgence. Ne pas démonter. Pour une souris ou un clavier, un prêt suffit souvent en attendant."
+ },
+ {
+  "titre": "Demander du matériel, un logiciel ou un accès",
+  "questions": [
+   "j'ai besoin d'un écran, d'un câble, d'un adaptateur",
+   "demander un logiciel",
+   "je voudrais un accès à une application"
+  ],
+  "reponse": "C'est une demande, pas un incident : créer un ticket de type Demande (ou le formulaire prévu) avec le besoin, le modèle ou l'application, la personne concernée, la date souhaitée et l'accord du responsable s'il est exigé."
+ },
+ {
+  "titre": "Installer un logiciel",
+  "questions": [
+   "windows demande un mot de passe administrateur",
+   "installer un programme",
+   "je n'ai pas les droits pour installer"
+  ],
+  "reponse": "Chercher d'abord dans le portail ou le centre logiciel de l'entreprise : l'installation s'y fait sans droits. Sinon, ticket de demande avec le nom, l'usage et l'éditeur. Ne pas télécharger un installateur au hasard, ne pas demander le mot de passe administrateur."
+ },
+ {
+  "titre": "Prise en main à distance",
+  "questions": [
+   "laisser le support prendre la main",
+   "assistance rapide",
+   "partager mon écran avec un technicien"
+  ],
+  "reponse": "N'accepter qu'un technicien que l'on a soi-même contacté. Avec Windows : Windows + Ctrl + Q ouvre Assistance rapide, saisir le code donné par le technicien puis autoriser. Fermer les documents sensibles avant, garder l'œil sur l'écran, et fermer la session à la fin."
+ },
+ {
+  "titre": "Poste qui redémarre tout seul",
+  "questions": [
+   "mon pc redémarre la nuit",
+   "redémarrage intempestif",
+   "l'ordinateur s'éteint d'un coup"
+  ],
+  "reponse": "La nuit : souvent une mise à jour ; régler Paramètres > Windows Update (Options avancées) > Heures d'activité et enregistrer avant de partir. En plein travail : noter l'heure, vérifier la chaleur, le chargeur et les programmes récents. L'Observateur d'événements (Journaux Windows > Système) garde la cause, à joindre au ticket."
+ },
+ {
+  "titre": "Poste infecté ou publicités",
+  "questions": [
+   "j'ai un virus",
+   "des pubs s'ouvrent toutes seules",
+   "page de démarrage changée"
+  ],
+  "reponse": "1. Couper le réseau si des fichiers changent ou si une rançon s'affiche. 2. Sécurité Windows > Protection contre les virus > Options d'analyse > Analyse complète. 3. Retirer les extensions inconnues du navigateur et refuser ses notifications de sites. 4. Prévenir le support avec le nom de la menace. Ne pas installer de « nettoyeur »."
+ },
+ {
+  "titre": "Que faire d'un code d'erreur",
+  "questions": [
+   "erreur 0x80070005",
+   "code d'erreur windows inconnu",
+   "que veut dire ce code"
+  ],
+  "reponse": "Noter le code exact, l'heure, l'application et l'action en cours, et faire une capture. 0x80070005 : accès refusé. 0x80070002 ou 3 : fichier ou chemin introuvable. 0x80070070 : disque plein. 0x800704CF et proches : réseau injoignable. Redémarrer une fois, puis chercher le code dans les tickets résolus."
+ },
+ {
+  "titre": "DLL manquante ou programme qui refuse de démarrer",
+  "questions": [
+   "vcruntime140.dll est introuvable",
+   "l'application n'a pas pu démarrer 0xc000007b",
+   "dll manquante"
+  ],
+  "reponse": "Ne pas télécharger une DLL isolée sur Internet. 1. Redémarrer. 2. Réparer ou réinstaller l'application (Paramètres > Applications). 3. VCRUNTIME ou MSVCP manquant : le support installe le « Microsoft Visual C++ Redistributable » (droits d'administrateur). Noter le nom exact dans le ticket."
+ },
+ {
+  "titre": "Windows n'est pas activé",
+  "questions": [
+   "activer windows filigrane",
+   "windows demande une activation",
+   "licence windows"
+  ],
+  "reponse": "Paramètres > Système > Activation montre l'état. Relier le poste au réseau de l'entreprise ou au VPN, redémarrer et attendre. Après un changement de carte mère ou si le message reste, ticket avec le nom du poste : la licence est gérée par l'entreprise."
+ },
+ {
+  "titre": "Rechercher un fichier",
+  "questions": [
+   "je ne retrouve plus mon fichier",
+   "où est enregistré mon document",
+   "chercher un fichier sur le pc"
+  ],
+  "reponse": "Windows + E, choisir Ce PC ou le dossier, taper une partie du nom dans la recherche en haut à droite ; *.xlsx limite au type, et « Date de modification » affine. Dans Word ou Excel : Fichier > Ouvrir > Récent. Regarder aussi Téléchargements et la corbeille OneDrive."
+ },
+ {
+  "titre": "Fichier impossible à supprimer ou à renommer",
+  "questions": [
+   "le fichier est ouvert dans un autre programme",
+   "utilisé par un autre processus",
+   "suppression impossible"
+  ],
+  "reponse": "1. Fermer le document, l'aperçu de l'Explorateur et l'application. 2. Attendre la fin de la synchronisation OneDrive. 3. Redémarrer et réessayer. 4. Sur un partage, quelqu'un d'autre l'a peut-être ouvert : le support voit qui (droits d'administrateur)."
+ },
+ {
+  "titre": "Copier le chemin d'un fichier",
+  "questions": [
+   "donner le chemin d'un dossier",
+   "chemin complet",
+   "lien vers un dossier réseau"
+  ],
+  "reponse": "Explorateur : clic droit sur le fichier (Maj + clic droit sous Windows 10) > « Copier en tant que chemin d'accès », puis coller. Pour un lecteur réseau, donner de préférence le chemin \\\\serveur\\partage, car la lettre du lecteur change d'un poste à l'autre."
+ },
+ {
+  "titre": "Compresser ou ouvrir un fichier ZIP",
+  "questions": [
+   "zipper un dossier",
+   "extraire une archive",
+   "ouvrir un zip"
+  ],
+  "reponse": "Compresser : sélectionner, clic droit > Compresser vers un fichier ZIP (Windows 10 : Envoyer vers > Dossier compressé). Ouvrir : clic droit > Extraire tout, puis travailler sur les fichiers extraits, pas dans l'archive. Méfiance envers un ZIP protégé par mot de passe reçu par mail."
+ },
+ {
+  "titre": "Choisir le logiciel qui ouvre un type de fichier",
+  "questions": [
+   "les pdf s'ouvrent dans edge",
+   "changer l'application par défaut",
+   "ouvrir avec"
+  ],
+  "reponse": "Clic droit sur le fichier > Ouvrir avec > Choisir une autre application, puis Toujours. Ou Paramètres > Applications > Applications par défaut, taper l'extension (.pdf) et choisir. Sur un poste géré, le choix peut être imposé."
+ },
+ {
+  "titre": "Fond d'écran et écran de verrouillage",
+  "questions": [
+   "changer mon fond d'écran",
+   "image de verrouillage",
+   "personnaliser le bureau"
+  ],
+  "reponse": "Clic droit sur le Bureau > Personnaliser > Arrière-plan (ou Écran de verrouillage), choisir l'image. Si le réglage est grisé (« géré par votre organisation »), il est fixé par l'entreprise."
+ },
+ {
+  "titre": "Luminosité, mode sombre, éclairage nocturne",
+  "questions": [
+   "écran trop lumineux",
+   "passer en mode sombre",
+   "lumière bleue"
+  ],
+  "reponse": "Windows + A : curseur de luminosité (portable) et Éclairage nocturne. Mode sombre : Paramètres > Personnalisation > Couleurs. Écran externe : boutons de l'écran."
+ },
+ {
+  "titre": "Écran à l'envers ou tourné",
+  "questions": [
+   "mon écran est tourné",
+   "affichage à l'envers",
+   "orientation de l'écran"
+  ],
+  "reponse": "Clic droit sur le Bureau > Paramètres d'affichage > Orientation : Paysage. Sur certains postes, Ctrl + Alt + Flèche haut remet l'écran droit. Tablette : vérifier le verrouillage de la rotation dans Windows + A."
+ },
+ {
+  "titre": "Écran tactile inactif",
+  "questions": [
+   "l'écran tactile ne marche plus",
+   "le doigt ne fait rien",
+   "tactile bloqué"
+  ],
+  "reponse": "1. Nettoyer l'écran, retirer le film. 2. Redémarrer. 3. Windows + X > Gestionnaire de périphériques > Périphériques d'interface utilisateur : « Écran tactile HID », désactiver puis réactiver (droits d'administrateur). 4. Si seule une zone est morte, c'est matériel : ticket."
+ },
+ {
+  "titre": "Bluetooth absent",
+  "questions": [
+   "plus de bluetooth sur mon pc",
+   "impossible d'activer le bluetooth",
+   "bouton bluetooth disparu"
+  ],
+  "reponse": "1. Windows + A : mode Avion coupé, Bluetooth activé. 2. Éteindre complètement (Arrêter en maintenant Maj), attendre, rallumer. 3. Gestionnaire de périphériques > Bluetooth : activer ou réinstaller (droits d'administrateur). 4. Certains postes fixes n'en ont pas : une clé USB est nécessaire."
+ },
+ {
+  "titre": "Majuscules accentuées et caractères spéciaux",
+  "questions": [
+   "taper É ou À",
+   "comment faire un œ",
+   "symbole euro"
+  ],
+  "reponse": "Windows + . ouvre le panneau des symboles et émojis. Alt + 144 : É, Alt + 0192 : À, Alt + 0199 : Ç, Alt + 0156 : œ (pavé numérique). Euro : AltGr + E. Dans Word, Insertion > Symbole."
+ },
+ {
+  "titre": "Notifications trop nombreuses",
+  "questions": [
+   "couper les notifications",
+   "mode concentration",
+   "ne pas déranger windows"
+  ],
+  "reponse": "Windows 11 : clic sur l'heure > Ne pas déranger, ou Paramètres > Système > Notifications. Windows 10 : Assistant de concentration. Teams : photo > statut Ne pas déranger. Outlook : Fichier > Options > Courrier > Arrivée des messages."
+ },
+ {
+  "titre": "Adresse MAC",
+  "questions": [
+   "trouver l'adresse mac",
+   "adresse physique de ma carte",
+   "adresse mac wifi"
+  ],
+  "reponse": "Windows + R, cmd, Entrée, puis ipconfig /all : ligne « Adresse physique » de la carte voulue (Ethernet et Wi-Fi ont chacune la leur). Ou getmac /v. Téléphone : réglages > à propos > adresse Wi-Fi."
+ },
+ {
+  "titre": "Conflit d'adresse IP",
+  "questions": [
+   "windows a détecté un conflit d'adresse ip",
+   "deux machines même adresse"
+  ],
+  "reponse": "1. Débrancher et rebrancher le réseau, ipconfig /release puis /renew. 2. Vérifier que la carte est en adresse automatique (sauf consigne). 3. Si le conflit revient, un appareil a une adresse fixe dans la plage : ticket avec l'adresse et l'heure."
+ },
+ {
+  "titre": "Se connecter au Bureau à distance",
+  "questions": [
+   "ouvrir un bureau à distance",
+   "rdp impossible",
+   "mstsc connexion refusée"
+  ],
+  "reponse": "Réseau de l'entreprise ou VPN actif. Windows + R, mstsc, saisir le nom du poste ou du serveur, puis DOMAINE\\identifiant. « Ne peut pas se connecter » : nom, réseau ou poste éteint. « Identifiants incorrects » : essayer avec le domaine. « Non autorisé » : demander l'accès par ticket."
+ },
+ {
+  "titre": "Groupe ou contact dans Outlook",
+  "questions": [
+   "ajouter un contact",
+   "créer une liste de diffusion",
+   "envoyer à un groupe"
+  ],
+  "reponse": "Contact : clic droit sur l'adresse dans un message > Ajouter aux contacts, ou vue Contacts > Nouveau contact. Groupe personnel : Contacts > Nouveau groupe de contacts (liste de contacts dans le nouvel Outlook). Liste de l'entreprise : demande au support ou au propriétaire."
+ },
+ {
+  "titre": "Photo de profil",
+  "questions": [
+   "changer ma photo teams",
+   "photo de profil outlook",
+   "ma photo n'apparaît pas"
+  ],
+  "reponse": "Teams : cliquer sur sa photo > Modifier l'image de profil, ou page de son compte Microsoft 365. Elle met jusqu'à un jour à apparaître partout. Si le bouton manque, l'entreprise gère les photos : ticket."
+ },
+ {
+  "titre": "Notifications ou sonnerie Teams absentes",
+  "questions": [
+   "teams ne sonne pas",
+   "je ne vois pas les messages teams",
+   "pas de notification"
+  ],
+  "reponse": "1. Statut : Ne pas déranger coupe tout. 2. Teams > Paramètres > Notifications et activité. 3. Paramètres Windows > Système > Notifications : Teams activé, Ne pas déranger coupé. 4. Teams > Paramètres > Appareils : choisir l'appareil de sonnerie. 5. Se déconnecter d'un ancien appareil."
+ },
+ {
+  "titre": "Enregistrer ou transcrire une réunion Teams",
+  "questions": [
+   "enregistrer la réunion",
+   "où est l'enregistrement teams",
+   "transcription"
+  ],
+  "reponse": "En réunion : Autres > Enregistrer et transcrire > Démarrer. Prévenir les participants. Le fichier arrive dans le OneDrive de celui qui a lancé l'enregistrement (dossier Enregistrements) ou dans le canal, avec une date d'expiration. Bouton absent : droit limité par l'entreprise ou l'organisateur."
+ },
+ {
+  "titre": "Modifier ou annuler une réunion",
+  "questions": [
+   "déplacer une réunion",
+   "annuler un rendez-vous outlook",
+   "ajouter une salle"
+  ],
+  "reponse": "Ouvrir la réunion dans le calendrier (celui de l'organisateur) : modifier l'heure ou les participants puis Envoyer la mise à jour, ou Annuler la réunion. Salle : champ Lieu > Salles ou Assistant Planification, choisir une salle libre. Seul l'organisateur peut modifier."
+ },
+ {
+  "titre": "Tableau croisé dynamique",
+  "questions": [
+   "faire un tcd",
+   "résumer un tableau excel",
+   "actualiser un tableau croisé"
+  ],
+  "reponse": "Cliquer dans les données (titres sur une ligne, sans ligne vide) > Insertion > Tableau croisé dynamique > OK. Glisser les champs dans Lignes, Colonnes et Valeurs. Après un changement des données : clic droit > Actualiser."
+ },
+ {
+  "titre": "Cellules fusionnées et retour à la ligne",
+  "questions": [
+   "fusionner des cellules excel",
+   "texte coupé dans une cellule",
+   "aller à la ligne dans une cellule"
+  ],
+  "reponse": "Fusionner : Accueil > Fusionner et centrer (gêne les tris et filtres ; préférer Format de cellule > Alignement > Centré sur plusieurs colonnes). Retour à la ligne : Alt + Entrée, ou Accueil > Renvoyer à la ligne automatiquement."
+ },
+ {
+  "titre": "Imprimer un tableau Excel sur une page",
+  "questions": [
+   "excel imprime sur plusieurs pages",
+   "ajuster à une page",
+   "zone d'impression"
+  ],
+  "reponse": "Sélectionner > Mise en page > Zone d'impression > Définir. Fichier > Imprimer : orientation Paysage, « Ajuster toutes les colonnes à une page ». Titres répétés : Mise en page > Imprimer les titres. Vérifier l'aperçu."
+ },
+ {
+  "titre": "Enregistrer une macro Excel",
+  "questions": [
+   "créer une macro",
+   "automatiser une tâche excel",
+   "onglet développeur"
+  ],
+  "reponse": "Fichier > Options > Personnaliser le ruban > cocher Développeur. Développeur > Enregistrer une macro, faire les gestes, Arrêter. Enregistrer le fichier en .xlsm. L'entreprise peut bloquer les macros : demander avant de la diffuser."
+ },
+ {
+  "titre": "Numéros de page et en-tête Word",
+  "questions": [
+   "numéroter les pages",
+   "numéro de page à partir de la page 2",
+   "en-tête différent"
+  ],
+  "reponse": "Insertion > Numéro de page. Sans numéro sur la première page : double-clic dans l'en-tête > « Première page différente ». Pour repartir à 1 plus loin : Mise en page > Sauts de pages > Saut de section, puis « Lier au précédent » désactivé."
+ },
+ {
+  "titre": "Présentation PowerPoint sur un second écran",
+  "questions": [
+   "mode présentateur",
+   "powerpoint s'affiche sur le mauvais écran",
+   "voir mes notes"
+  ],
+  "reponse": "Windows + P > Étendre. Diaporama > choisir le moniteur et « Utiliser le mode Présentateur ». F5 lance, Alt + F5 ouvre le mode présentateur sur un seul écran. Écrans inversés : Paramètres d'affichage du diaporama > Permuter."
+ },
+ {
+  "titre": "Protéger un PDF ou un document par mot de passe",
+  "questions": [
+   "mettre un mot de passe sur un pdf",
+   "chiffrer un document",
+   "protéger un fichier word"
+  ],
+  "reponse": "Word, Excel, PowerPoint : Fichier > Informations > Protéger > Chiffrer avec mot de passe. PDF depuis Word : Enregistrer sous PDF > Options > Chiffrer le document avec un mot de passe. Envoyer le mot de passe par un autre moyen que le mail. Perdu, il ne se récupère pas."
+ },
+ {
+  "titre": "Numériser depuis Windows",
+  "questions": [
+   "scanner un document avec mon pc",
+   "le scanner n'est pas détecté",
+   "numériser sans logiciel"
+  ],
+  "reponse": "Application « Scanner » (Microsoft Store) ou Windows + R, wfs (Télécopie et numérisation). Scanner absent : câble, alimentation, puis Paramètres > Imprimantes et scanners > Ajouter un appareil ; réinstaller le pilote du constructeur (droits d'administrateur). Copieur réseau : numériser depuis son écran."
+ },
+ {
+  "titre": "Toner, encre ou consommable",
+  "questions": [
+   "commander un toner",
+   "l'imprimante demande une cartouche",
+   "encre vide"
+  ],
+  "reponse": "Noter le nom et l'emplacement de l'imprimante, la couleur demandée, et voir s'il y a une cartouche d'avance. Beaucoup de copieurs commandent seuls ; sinon, ticket de demande. « Toner faible » : on peut encore imprimer, « vide » : remplacer. Remuer un toner pâle donne quelques pages."
+ },
+ {
+  "titre": "Clé USB ou disque chiffré",
+  "questions": [
+   "bitlocker to go",
+   "ma clé usb demande un mot de passe",
+   "chiffrer une clé"
+  ],
+  "reponse": "Chiffrer : clic droit sur la clé > Activer BitLocker, mot de passe, garder la clé de récupération à part. Ouvrir : saisir le mot de passe ; oublié, il faut la clé de 48 chiffres, parfois conservée par l'entreprise (ticket avec l'identifiant affiché). Sans elle, les données sont perdues."
+ },
+ {
+  "titre": "Téléphone lent, plein ou à mettre à jour",
+  "questions": [
+   "mon portable est lent",
+   "stockage plein téléphone",
+   "mise à jour du téléphone"
+  ],
+  "reponse": "1. Redémarrer. 2. Réglages > Stockage : supprimer vidéos, applications inutiles, vider la corbeille photo. 3. Mettre à jour le système sur Wi-Fi, branché. 4. Mettre à jour les applications. Avant toute réinitialisation, vérifier la sauvegarde et la double authentification."
+ },
+ {
+  "titre": "C'est quoi GLPI",
+  "questions": [
+   "à quoi sert glpi",
+   "définition glpi",
+   "outil de tickets"
+  ],
+  "reponse": "GLPI est l'outil de gestion du support : on y déclare incidents et demandes (tickets), on suit les réponses, et les équipes y tiennent l'inventaire du matériel, les logiciels et la base de connaissances. Chaque ticket garde un numéro et tout l'historique des échanges."
+ },
+ {
+  "titre": "C'est quoi GLPI-AIPilot et Relais",
+  "questions": [
+   "à quoi sert cet assistant",
+   "comment fonctionne relais",
+   "d'où viennent les réponses"
+  ],
+  "reponse": "Relais, l'assistant de GLPI-AIPilot, cherche dans les tickets résolus enregistrés sur ce poste (ou dans GLPI en direct) et dans des fiches générales, puis rédige une réponse avec un modèle installé sur ce poste. Les numéros entre crochets renvoient aux sources. Aucune question ne part vers un service en ligne."
+ },
+ {
+  "titre": "Base de connaissances GLPI",
+  "questions": [
+   "chercher une procédure dans glpi",
+   "faq",
+   "article de la base"
+  ],
+  "reponse": "Menu Base de connaissances (Outils) ou FAQ dans l'interface simplifiée : taper quelques mots, filtrer par catégorie. Depuis un ticket, un technicien peut chercher une solution dans la base et l'insérer, ou y enregistrer la sienne."
+ }
 ]

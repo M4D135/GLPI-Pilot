@@ -86,6 +86,17 @@ internal static class PublicFaqChecks
                 &&(!reply.TryGetProperty("ticketDraft",out var draft)||draft.ValueKind==JsonValueKind.Null)
                 &&!reply.ToString().Contains("réservés")&&unexpected==0&&requests.Skip(start).All(u=>u.StartsWith("/glpi/front/helpdesk.faq.php",StringComparison.Ordinal)),
                 "réponse sans modèle ni brouillon et aucun appel métier en écriture ou aux tickets");
+            // With the local model: it writes from what the FAQ publishes, and says nothing on its own when that does not answer.
+            var said=new List<string>();string output="Utiles : 1\nRebranchez le câble USB [1].";
+            app.ScriptRelaisModelFixture((kind,_,_)=>{said.Add(kind);return Task.FromResult(kind switch{"understand"=>"""{"objet":"imprimante USB","genre":"recherche","recherche":"Imprimante USB inactive (câble)"}""","write"=>output,_=>""});});
+            Task<JsonElement> Written()=>Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId,sheets=false});
+            reply=await Written();
+            var written=reply.GetProperty("sources").EnumerateArray().Single();
+            Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()=="Rebranchez le câble USB [1]."&&said.SequenceEqual(new[]{"understand","write"})
+                &&written.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · Imprimante",StringComparison.Ordinal)&&written.GetProperty("ticketId").GetString()==""&&written.GetProperty("url").GetString()==""
+                &&reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString()=="Rebranchez le câble USB."&&unexpected==0,"avec le modèle local, la réponse est écrite depuis la FAQ publiée");
+            output="Utiles : aucun";said.Clear();reply=await Written();
+            Require(!said.Contains("general")&&reply.GetProperty("ticketDraft").ValueKind==JsonValueKind.Object&&reply.GetProperty("sources").GetArrayLength()==0&&unexpected==0,"sans article utile, un brouillon à transmettre et aucun conseil général");
         }
         finally
         {

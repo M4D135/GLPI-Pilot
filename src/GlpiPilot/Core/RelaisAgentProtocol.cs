@@ -37,16 +37,22 @@ internal static class RelaisAgentProtocol
             if (filter is null || filter.Length > 300 || filter.Any(char.IsControl)) throw new InvalidDataException("Un filtre de recherche est invalide.");
         return plan;
     }
+    private static string Requested(string question) => DashboardService.Normalize(
+        Regex.Split(question, @"\b(?:dont le titre|dont le sujet|intitul[ée]s?|avec le titre)\b", RegexOptions.IgnoreCase)[0]);
+    private static Match Status(string question) => Regex.Match(Requested(question),
+        @"\btickets? (?:sont |encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|non clos|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)\b");
+    /// <summary>A request that names the status of tickets asks GLPI for them.</summary>
+    internal static bool NamesStatus(string question) => Status(question).Success;
+
     internal static RelaisAgentMove RespectExplicitCriteria(RelaisAgentMove move,string question)
     {
         if (move.Tool != "search") return move;
         // A small planner may omit an adjective even though GLPI echoes every
         // submitted criterion. Reconcile these unambiguous French status words
         // against the operator's request before constructing the native query.
-        var request = Regex.Split(question, @"\b(?:dont le titre|dont le sujet|intitul[ée]s?|avec le titre)\b", RegexOptions.IgnoreCase)[0];
-        var status = Regex.Match(DashboardService.Normalize(request), @"\btickets? (?:sont |encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|non clos|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)\b");
+        var status = Status(question);
         if (!status.Success) return move;
-        if (Regex.IsMatch(DashboardService.Normalize(request),@"\b(sauf|hormis|exclure|ni)\b"))
+        if (Regex.IsMatch(Requested(question),@"\b(sauf|hormis|exclure|ni)\b"))
             throw new InvalidDataException("Précisez le statut à inclure dans la recherche.");
         return status.Groups["state"].Value switch
         {

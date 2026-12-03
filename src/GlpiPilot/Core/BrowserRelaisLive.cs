@@ -10,7 +10,11 @@ public sealed record RelaisLiveHit(string Id, string Title, string Status, strin
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
     string Scope, string SourceUrl, DateTimeOffset ObservedAt);
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false);
-public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt);
+public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt)
+{
+    /// <summary>The problem as its requester described it, empty when the ticket shows no description.</summary>
+    public string Problem { get; init; } = "";
+}
 
 public sealed partial class BrowserService
 {
@@ -219,7 +223,7 @@ public sealed partial class BrowserService
             var limited = settings.Copy(); limited.TimeoutSeconds = Math.Clamp(settings.DetailTimeoutSeconds, 5, 45);
             _ticketDetailTimeoutMilliseconds = limited.TimeoutSeconds * 1000;
             var loaded = await WaitForTicketAsync(page, ticket, limited, new TicketDetailSettings(), null, ct, openOwnForm: false);
-            var evidence = new List<RelaisLiveEvidence>();
+            var evidence = new List<RelaisLiveEvidence>(); var problem = "";
             var read = new TicketDetailResult { Ticket = ticket };
             foreach (var item in loaded.Inspections.Where(i => i.Inspection.Ready))
             {
@@ -230,6 +234,7 @@ public sealed partial class BrowserService
             foreach (var section in read.Sections)
             foreach (var row in section.Data.Rows)
             {
+                if (problem.Length == 0) problem = RelaisTicketView.Described(section.Kind, row);
                 var headers = section.Data.Headers;
                 var type = headers.IndexOf("Type"); var body = headers.IndexOf("Contenu");
                 var solution = section.Kind == "timeline" && type >= 0 && type < row.Length && DashboardService.Normalize(row[type]) == "solution"
@@ -241,7 +246,7 @@ public sealed partial class BrowserService
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
-            return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow);
+            return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow) { Problem = problem };
         }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }

@@ -67,7 +67,7 @@ public sealed partial class PilotApplication
                 foreach (var head in RelaisPrompts.Heads)
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? _lifetime.Token : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, head == RelaisPrompts.Heads[0] ? _lifetime.Token : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.
@@ -84,20 +84,28 @@ public sealed partial class PilotApplication
         return index?.Pause();
     }
 
-    // The vector of a question, null where the search by meaning is not possible.
-    private static async Task<byte[]?> RelaisVectorAsync(string text, CancellationToken ct) =>
-        (await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, [RelaisVectors.Cut(text)], ct).ConfigureAwait(false))?[0];
+    // The runtime checks replace the search by meaning.
+    private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisTestVectors { get; set; }
+    private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisMeaningVectors =>
+        RelaisTestVectors ?? (IsSimulationInstance ? null : (texts, ct) => RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct));
 
-    // What every question brings from the page: the end of its conversation, what the last answer was drawn from, and where to show the text.
+    // What every question brings from the page: the last exchange of its conversation, and where to show the text.
     private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisWriter? write)
     {
         var requestId = Text(args, "requestId", 80);
-        return new(Text(args, "thread", 4000), Flag(args, "advice"))
+        return new(RelaisThreadOf(args))
         {
             Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
-            Vector = IsSimulationInstance ? null : RelaisVectorAsync, Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [],
-            Cited = args.TryGetProperty("cited", out var cited) && cited.ValueKind == JsonValueKind.Array
-                ? cited.EnumerateArray().Take(2).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : []
+            Vectors = RelaisMeaningVectors,
+            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };
+    }
+
+    private static RelaisThread? RelaisThreadOf(JsonElement args)
+    {
+        if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return null;
+        List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
+            ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
+        return new(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"));
     }
 }

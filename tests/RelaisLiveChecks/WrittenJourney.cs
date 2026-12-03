@@ -1,0 +1,230 @@
+using GlpiPilot.Core;
+using GlpiPilot.Runtime;
+using Microsoft.Playwright;
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+// A technician's question answered live: the model reads the message, the application searches GLPI, the model writes from what was read.
+// The model and the search by meaning are scripted; the portal is synthetic.
+internal static class WrittenJourney
+{
+    private sealed record Ticket(string Id, string Title, string Problem, string Solution);
+
+    internal static async Task RunAsync(IBrowser browser)
+    {
+        const string source = "https://glpi-written.invalid/glpi/front/ticket.php";
+        static string Url(string id) => source.Replace("ticket.php", "ticket.form.php?id=" + id);
+        Ticket[] tickets =
+        [
+            new("71", "Kyocera FS-2100 : bourrage papier dans le bac 2", "Le papier se coince à chaque impression.", "Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro."),
+            new("72", "Imprimante Kyocera hors ligne", "L’imprimante apparaît hors ligne sur le poste.", "La file d’impression a été recréée avec l’adresse de l’imprimante."),
+            new("73", "Écran noir au démarrage", "Rien ne s’affiche.", "Le câble vidéo a été changé."),
+            new("74", "Kyocera bac 2 : bourrage répété", "Encore un bourrage.", "Bourrage répété.")
+        ];
+        var titles = new List<string>(); var read = new List<string>(); string denied = "", entity = "Nord";
+        static string H(string s) => WebUtility.HtmlEncode(s);
+        static string N(string s) => new string(s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
+        static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
+            + string.Concat(options.Select(o => "<option value='" + H(o.Key) + "' " + (o.Key == selected ? "selected" : "") + ">" + H(o.Label) + "</option>")) + "</select>";
+        static string Entry(string kind, string text) => "<div class='h_item'><div class='h_content " + kind + "'><div class='rich_text_container'>" + H(text) + "</div></div></div>";
+        await using var context = await browser.NewContextAsync();
+        await context.RouteAsync("**/*", async r =>
+        {
+            var uri = new Uri(r.Request.Url);
+            if (r.Request.Method != "GET" || uri.Host != "glpi-written.invalid") { await r.AbortAsync(); throw new Exception("Unexpected external request"); }
+            var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(p => p.Key, p => p.Value);
+            string Q(int i, string part) => query.GetValueOrDefault("criteria[" + i + "][" + part + "]") ?? "";
+            var header = "<div id='header_top'>Profil Technicien · Entité " + entity + "</div>";
+            if (uri.AbsolutePath.EndsWith("ticket.form.php"))
+            {
+                var ticket = tickets.Single(t => t.Id == query["id"]); read.Add(ticket.Id);
+                if (ticket.Id == denied) { await r.FulfillAsync(new() { Status = 403, Body = "Accès refusé" }); return; }
+                await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = $$"""
+                    <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
+                    <div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id={{ticket.Id}}'>
+                    <input type=hidden name=id value='{{ticket.Id}}'><label for=name>Titre</label><input id=name name=name value='{{H(ticket.Title)}}'></form>
+                    <div class='timeline_history'>{{Entry("ITILContent", ticket.Problem)}}{{Entry("ITILFollowup", "Suivi du technicien.")}}{{Entry("ITILSolution", ticket.Solution)}}</div></div>
+                    """ }); return;
+            }
+            if (!uri.AbsolutePath.EndsWith("ticket.php")) { await r.AbortAsync(); return; }
+            var count = Math.Max(1, query.Keys.Count(p => p.EndsWith("[field]")));
+            var controls = ""; var rows = tickets.AsEnumerable();
+            for (var i = 0; i < count; i++)
+            {
+                var prefix = "criteria[" + i + "]"; var field = Q(i, "field"); var value = Q(i, "value");
+                if (field == "") { field = "12"; value = "notold"; }
+                controls += Select(prefix + "[field]", field, ("1", "Titre"), ("2", "ID"), ("12", "Statut"));
+                if (i > 0) controls += Select(prefix + "[link]", Q(i, "link"), ("AND", "Et"));
+                controls += Select(prefix + "[searchtype]", Q(i, "searchtype") is { Length: > 0 } op ? op : "equals", field switch
+                    { "1" => [("contains", "contient")], "2" => [("contains", "est")], _ => [("equals", "est")] });
+                controls += field == "12" ? Select(prefix + "[value]", value, ("all", "Tous"), ("notold", "Actifs"), ("old", "Résolus et clos"), ("5", "Résolu"), ("6", "Clos"))
+                    : "<input name='" + prefix + "[value]' value='" + H(value) + "'>";
+                if (field == "1") { titles.Add(value); rows = rows.Where(t => N(t.Title).Contains(N(value))).ToArray(); }
+                if (field == "2") rows = rows.Where(t => t.Id == value).ToArray();
+            }
+            var found = rows.ToArray();
+            await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = "<!doctype html><meta charset=utf-8>" + header
+                + "<form name=searchformticket method=get action='ticket.php'>" + controls + "<input name=is_deleted type=hidden value=0><a class=search-reset href='ticket.php?reset=reset'>Recommencer</a></form>"
+                + "<form data-search-itemtype=Ticket data-start=0 data-limit=30 data-count=" + found.Length + "><table class=search-results><thead><tr><th data-searchopt-id=1>Titre</th><th data-searchopt-id=12>Statut</th></tr></thead><tbody>"
+                + string.Concat(found.Select(t => "<tr><td><a href='ticket.form.php?id=" + t.Id + "'>" + H(t.Title) + "</a></td><td>Clos</td></tr>")) + "</tbody></table></form>" });
+        });
+        var anchor = await context.NewPageAsync(); await anchor.GotoAsync(source);
+        var service = new BrowserService(); service.AttachForTesting(context, source);
+        var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
+        var oldRoot = Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_ROOT"); var oldMode = Environment.GetEnvironmentVariable("GLPI_PILOT_TEST_MODE");
+        var scratch = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-Written-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", scratch);
+            var labels = new List<string>(); var shown = new List<string>();
+            await using var app = new PilotApplication(new AgentJourney.NoDialogs(), (name, data) =>
+            {
+                var json = JsonSerializer.SerializeToElement(data, PilotApplication.Json);
+                if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
+                if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
+            }, settings, service);
+            // What the model says: how it reads the message, then what it writes. The agent, when it is called, finds nothing.
+            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = ""; Action? writing = null;
+            app.ScriptRelaisModelFixture((kind, text, _) =>
+            {
+                asked.Add((kind, text));
+                if (kind == "write") writing?.Invoke();
+                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => "Vérifiez le câble, puis redémarrez.", "plan" => """{"tool":"finish"}""", _ => "" });
+            });
+            static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
+            void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
+            static string Read(string kind, string subject, string search, string failed = "") => JsonSerializer.Serialize(failed.Length == 0
+                ? new { objet = subject, genre = kind, recherche = search } : (object)new { objet = subject, genre = kind, echec = failed, recherche = search });
+            async Task<JsonElement> Ask(string question, string reading, string answer, string conversationId = "", bool sheets = false)
+            {
+                titles.Clear(); read.Clear(); labels.Clear(); shown.Clear(); asked.Clear(); (understood, wrote) = (reading, answer);
+                return JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
+                    { question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "written", conversationId, sheets })), PilotApplication.Json);
+            }
+            static string Mode(JsonElement reply) => reply.TryGetProperty("mode", out var mode) ? mode.GetString()! : "";
+            string Kinds() => string.Join(",", asked.Select(a => a.Kind));
+            string Piece(int number) => asked.Single(a => a.Kind == "write").Text.Split("\n\n").SingleOrDefault(p => p.Contains("[" + number + "] ", StringComparison.Ordinal)) ?? "";
+            string Trace(JsonElement reply) => reply.GetRawText() + " · titres " + string.Join(" | ", titles) + " · fiches " + string.Join(",", read) + " · modèle " + Kinds();
+
+            // The question: at most two title searches, three tickets read, two generations, one exact passage per source.
+            const string jam = "Bourrage papier sur la Kyocera, bac 2", jamSearch = "Kyocera, bourrage papier bac 2 (galet d'entraînement)";
+            var reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet d’entraînement du bac 2 (cas 1), puis attendez 15 minutes.");
+            Ensure(Kinds() == "understand,write" && titles.Count is >= 1 and <= 2 && titles.All(t => !t.Contains(' ')) && read.Count <= 3 && read[0] == "71" && !read.Contains("73"), "two generations and a bounded search", Trace(reply));
+            Ensure(asked[0].Text == RelaisPrompts.UnderstandText(null, jam) && asked[1].Text == "Cas résolus :\n[1] Kyocera FS-2100 : bourrage papier dans le bac 2\nSymptôme : Le papier se coince à chaque impression.\n"
+                + "Réglé ainsi : Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\n[2] Imprimante Kyocera hors ligne\nSymptôme : L’imprimante apparaît hors ligne sur le poste.\n"
+                + "Réglé ainsi : La file d’impression a été recréée avec l’adresse de l’imprimante.\n\nMessage : " + jam, "the model reads documented solutions only, the closest title first", asked[1].Text);
+            var point = reply.GetProperty("points").EnumerateArray().Single(); var cited = reply.GetProperty("sources").EnumerateArray().Single();
+            Ensure(Mode(reply) == "written" && reply.GetProperty("answer").GetString() == "Remplacez le galet d’entraînement du bac 2 [1], puis attendez 15 minutes."
+                && cited.GetProperty("ticketId").GetString() == "71" && cited.GetProperty("url").GetString() == Url("71") && cited.GetProperty("key").GetString() == point.GetProperty("sourceKey").GetString()
+                && tickets[0].Solution.Contains(point.GetProperty("quote").GetString()!, StringComparison.Ordinal) && point.GetProperty("quote").GetString()!.Contains("galet", StringComparison.Ordinal)
+                && reply.GetProperty("unverified").EnumerateArray().Single().GetString() == "15 minutes" && reply.GetProperty("mark").GetString() == "", "an answer with its sources", Trace(reply));
+            Ensure(labels.SequenceEqual(["Je lis votre message", "Je cherche", "J’écris"]) && shown.Count > 0 && shown[^1] == "Remplacez le galet d’entraînement du bac 2 (cas 1), puis attendez 15 minutes."
+                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.Contains("fiche GLPI #71", StringComparison.Ordinal)), "plain progress, its detail kept with the answer", string.Join(" | ", labels) + " / " + string.Join(" | ", shown));
+            Pass("question : recherche bornée, deux générations, passage exact, valeur absente signalée");
+            var chat = reply.GetProperty("conversationId").GetString()!;
+
+            // What precises it is searched by its rewording, with what was cited among what is found.
+            reply = await Ask("c’est où ?", Read("suite", "rien", "Kyocera, bourrage bac 2, emplacement du galet", "non"), "Utiles : 1\nDans le bac 2 [1].", chat);
+            Ensure(Kinds() == "understand,write" && asked[0].Text.Contains("Sujet : " + jamSearch + "\nQuestion : " + jam + "\nRéponse : Remplacez le galet d’entraînement du bac 2, puis attendez 15 minutes.", StringComparison.Ordinal)
+                && Piece(1).Contains("Kyocera FS-2100", StringComparison.Ordinal) && asked[1].Text.EndsWith("\n\nQuestion précédente : " + jam + "\nDéjà proposé : Remplacez le galet d’entraînement du bac 2, puis attendez 15 minutes.\n\n"
+                + "Message : c’est où ?\n(Le message précise la situation ou demande un détail.)", StringComparison.Ordinal)
+                && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "71" && read.Count <= 3, "a message that precises", Trace(reply) + asked[^1].Text);
+            // It did not help: what was cited is left out, and something else is written.
+            reply = await Ask("ça n’a pas suffi", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "Utiles : 1\nRecréez la file d’impression [1].", chat);
+            Ensure(!asked.Any(a => a.Kind == "write" && a.Text.Contains("FS-2100", StringComparison.Ordinal)) && Piece(1).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && !read.Contains("71")
+                && asked[1].Text.EndsWith("(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal)
+                && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "72" && reply.GetProperty("mark").GetString() == "", "after a failure", Trace(reply));
+            // Nothing else: the agent looks for something, then general advice is given as such.
+            reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "", chat);
+            Ensure(Kinds() == "understand,plan,general" && Mode(reply) == "advice" && reply.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true)
+                && reply.GetProperty("sources").GetArrayLength() == 0 && !read.Contains("71") && !read.Contains("72") && asked[^1].Text.StartsWith("Question précédente : ça n’a pas suffi\nDéjà proposé : Recréez la file d’impression.", StringComparison.Ordinal), "nothing else", Trace(reply));
+            Pass("suite : précision, échec puis conseil général annoncé, sans redire ce qui n’a pas suffi");
+
+            // A greeting reads nothing, and leaves the exchange as it was.
+            reply = await Ask("merci", "", "", chat);
+            Ensure(asked.Count == 0 && titles.Count == 0 && RelaisMessage.Replies("thanks", "live").Contains(reply.GetProperty("answer").GetString()), "thanks alone", Trace(reply));
+
+            // A ticket GLPI refuses is left out, and it is said.
+            denied = "71";
+            reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRecréez la file d’impression [1].");
+            Ensure(read.Contains("71") && Piece(1).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "72"
+                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.StartsWith("GLPI n’a pas permis cette lecture", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
+            denied = "";
+            Pass("fiche refusée par GLPI : laissée de côté, les autres répondent");
+
+            // Rights that change while the model writes end the conversation: nothing read before is shown.
+            chat = (await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].")).GetProperty("conversationId").GetString()!;
+            writing = () => entity = "Sud";
+            try { await Ask("et ensuite ?", Read("suite", "Kyocera", "Kyocera, bourrage bac 2", "non"), "Utiles : 1\nRemplacez le galet [1].", chat); throw new InvalidDataException("A changed scope must refuse the answer."); }
+            catch (InvalidOperationException) { }
+            writing = null; entity = "Nord";
+            try { await Ask("et ensuite ?", Read("suite", "Kyocera", "Kyocera, bourrage bac 2", "non"), "Utiles : 1\nRemplacez le galet [1].", chat); throw new InvalidDataException("The conversation must be lost with its scope."); }
+            catch (InvalidOperationException) { }
+            Pass("périmètre changé pendant la rédaction : rien n’est montré, la conversation est perdue");
+
+            // The model cannot write: the solutions found are quoted, without the model.
+            writing = () => throw new IOException("moteur arrêté");
+            reply = await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", Read("recherche", "Kyocera", jamSearch), "");
+            Ensure(Kinds() == "understand,write" && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.StartsWith("Le modèle local n’a pas répondu", StringComparison.Ordinal))
+                && reply.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "71") && shown.LastOrDefault() is null or "", "the model fails", Trace(reply));
+            writing = null;
+            Pass("modèle en panne : les solutions lues dans GLPI sont citées telles quelles");
+
+            // The search by meaning orders the titles, and tells what is too far after a failure.
+            byte[] Vector(string text) => Enumerable.Range(0, 8).Select(i => (byte)(i == (text.Contains("hors ligne", StringComparison.Ordinal) || text.Contains("réseau", StringComparison.Ordinal) ? 1 : text.Contains("bourrage", StringComparison.OrdinalIgnoreCase) ? 2 : 3) ? 100 : 0)).ToArray();
+            var embedded = new List<string>();
+            app.ScriptRelaisVectorsFixture((texts, _) => { embedded.AddRange(texts); return Task.FromResult<byte[][]?>(texts.Select(Vector).ToArray()); });
+            reply = await Ask("ma Kyocera a disparu du réseau", Read("recherche", "Kyocera", "Kyocera absente (adresse)"), "Utiles : 1\nRecréez la file d’impression [1].");
+            Ensure(embedded[0] == "ma Kyocera a disparu du réseau" && embedded.Contains("Imprimante Kyocera hors ligne") && embedded.Any(t => t.StartsWith("Imprimante Kyocera hors ligne. . L’imprimante apparaît hors ligne", StringComparison.Ordinal))
+                && Piece(1).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "72", "titles ordered by meaning", Trace(reply) + string.Join(" | ", embedded));
+            chat = reply.GetProperty("conversationId").GetString()!;
+            reply = await Ask("c’est pareil", Read("suite", "Kyocera", "Kyocera absente du réseau", "oui"), "Utiles : 1\nNon [1].", chat);
+            Ensure(read.Contains("71") && !asked.Any(a => a.Kind == "write") && Mode(reply) == "advice", "what is too far after a failure", Trace(reply));
+            app.ScriptRelaisVectorsFixture(null);
+            Pass("sens : titres classés, fiche trop loin écartée après un échec");
+
+            // Sheets of the application: beside a ticket, and alone when they speak of the problem, without calling the agent.
+            reply = await Ask("comment faire une capture de mon écran ?", Read("recherche", "capture d’écran", "Faire une capture d’écran (outil, raccourci)"), "Utiles : 2\nFaites Windows + Maj + S [2].", sheets: true);
+            var sheet = reply.GetProperty("points").EnumerateArray().Single().GetProperty("sheet");
+            Ensure(Piece(1).Contains("Écran noir", StringComparison.Ordinal) && Piece(2).Contains("Fiche générale · Faire une capture", StringComparison.Ordinal) && sheet.GetProperty("title").GetString()!.StartsWith("Faire une capture", StringComparison.Ordinal)
+                && reply.GetProperty("sources").GetArrayLength() == 0 && reply.GetProperty("mark").GetString() == RelaisPrompts.SheetsMark(false) && reply.GetProperty("unverified").GetArrayLength() == 0, "a sheet beside a ticket", Trace(reply));
+            reply = await Ask("comment je fais un recherchev ?", Read("recherche", "recherchev", "RECHERCHEV dans Excel (formule)"), "Utiles : 1\nTapez la formule [1].", sheets: true);
+            Ensure(Kinds() == "understand,write" && read.Count == 0 && Piece(1).Contains("Fiche générale · RECHERCHEV", StringComparison.Ordinal) && Mode(reply) == "written", "a sheet alone", Trace(reply));
+            Pass("fiches intégrées : à côté d’un ticket, ou seules sans passer par l’agent");
+
+            // A kept solution is read in GLPI before it is used: the text GLPI shows, or nothing.
+            await app.RelaisLibraryFixture.SaveDetailAsync(Seed(tickets[0]), Detail(tickets[0], tickets[0].Solution), Complete, "fixture-v1");
+            await app.RelaisLibraryFixture.SaveDetailAsync(Seed(tickets[2]), Detail(tickets[2], "La carte graphique de l’écran a été remplacée par une neuve."), Complete, "fixture-v1");
+            reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
+            cited = reply.GetProperty("sources").EnumerateArray().Single();
+            Ensure(Piece(1).Contains("Kyocera FS-2100", StringComparison.Ordinal) && cited.GetProperty("label").GetString() == "Cache et GLPI · solution #71" && read.Count(id => id == "71") == 1, "a kept solution", Trace(reply));
+            reply = await Ask("écran noir au démarrage", Read("recherche", "écran noir", "Écran noir au démarrage (carte graphique)"), "Utiles : 1\nChangez le câble vidéo [1].");
+            Ensure(!asked.Any(a => a.Text.Contains("carte graphique de l’écran", StringComparison.Ordinal)) && Piece(1).Contains("Le câble vidéo a été changé.", StringComparison.Ordinal)
+                && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("label").GetString() == "Ticket #73 · Écran noir au démarrage"), "a kept solution GLPI no longer shows", Trace(reply));
+            Pass("solution conservée : lue dans GLPI avant d’être utilisée, sinon écartée");
+
+            static TicketLibrarySeed Seed(Ticket ticket)
+            {
+                var date = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
+                return new() { Ticket = new(ticket.Id, Url(ticket.Id)), Title = ticket.Title, StatusCode = 6, Status = "Clos", LastModifiedRaw = "2026-10-01 09:00:00", LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date };
+            }
+            static TicketDetailResult Detail(Ticket ticket, string solution) => new()
+            {
+                Ticket = new(ticket.Id, Url(ticket.Id)), Title = ticket.Title, ReadAt = new(2026, 10, 2, 9, 0, 0, TimeSpan.Zero), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+                Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
+                { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Complete = true, Rows = [["Description initiale", "", "Demandeur", ticket.Problem, "", ""], ["Solution", "", "Technicien", solution, "", ""]] } }]
+            };
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", oldMode); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", oldRoot);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(scratch, true);
+        }
+    }
+
+    private static TicketLibraryCoverage Complete => new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 };
+}

@@ -143,13 +143,14 @@ internal sealed class RelaisTicketView
     {
         foreach (var section in document.Detail?.Sections ?? [])
             foreach (var row in section.Data.Rows)
-            {
-                if (section.Kind == "timeline" ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) && row[3].Trim().Length > 0
-                    : row.Length > 1 && TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description" && row[1].Trim().Length > 0)
-                    return section.Kind == "timeline" ? row[3] : string.Join(' ', row.Skip(1));
-            }
+                if (Described(section.Kind, row) is { Length: > 0 } text) return text;
         return "";
     }
+
+    /// <summary>The text of the row that describes the problem, empty for every other row.</summary>
+    internal static string Described(string kind, string[] row) => kind == "timeline"
+        ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) ? row[3].Trim() : ""
+        : row.Length > 1 && TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description" ? string.Join(' ', row.Skip(1)).Trim() : "";
 
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
     /// follow-ups are internal to the helpdesk.</summary>

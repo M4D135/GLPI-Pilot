@@ -27,9 +27,9 @@ internal static class RelaisVectorChecks
 
     internal static Task<byte[][]?> Vectors(IReadOnlyList<string> texts, CancellationToken ct) => Task.FromResult<byte[][]?>(texts.Select(Embed).ToArray());
 
-    internal static async Task<RelaisVectorIndex> IndexedAsync(TicketLibraryStore store)
+    internal static async Task<RelaisVectorIndex> IndexedAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet>? sheets = null)
     {
-        var index = new RelaisVectorIndex(() => store, Vectors);
+        var index = new RelaisVectorIndex(() => store, Vectors) { Sheets = () => sheets ?? RelaisSheets.All };
         index.Wake();
         await Settled(index);
         return index;
@@ -67,6 +67,12 @@ internal static class RelaisVectorChecks
         Require(RelaisSearch.Fuse(["a", "b"], []).SequenceEqual(["a", "b"]) && RelaisSearch.Fuse([], ["b", "a"]).SequenceEqual(["b", "a"]), "Une liste seule garde son ordre.");
         Require(RelaisSearch.Fuse(["mot", "deux"], ["sens", "deux"]).SequenceEqual(["deux", "sens", "mot"]), "Un ticket des deux listes passe devant, puis le sens, puis les mots.");
         Require(RelaisSearch.Fuse(["x", "y"], ["y", "x"])[0] == "y", "Le sens départage.");
+        // What the previous answer was drawn from counts for more, without going before what is clearly closer.
+        Require(RelaisSearch.Fuse(["a", "b", "c", "d"], ["a", "b", "c", "d"], ["d"]).SequenceEqual(["d", "a", "b", "c"]) && RelaisSearch.Fuse(["a", "b"], ["a", "b"], ["z"]).SequenceEqual(["a", "b", "z"])
+            && RelaisSearch.Fuse(["a"], ["a"], ["x", "y", "a"]).SequenceEqual(["a", "x", "y"]), "Ce qui a été cité compte davantage.");
+        var ranking = new RelaisRanking(["f", "a", "b", "c"], new Dictionary<string, double> { ["f"] = .46, ["a"] = .57, ["b"] = .58, ["s"] = .9 });
+        Require(ranking.After(false, ["s"]).SequenceEqual(["a", "b", "c"]) && ranking.After(true, ["s"]).SequenceEqual(["s", "b", "c"])
+            && new RelaisRanking(["a", "c"], new Dictionary<string, double>()).After(true, ["c"]).SequenceEqual(["c", "a"]), "Ce qui est assez proche ou pas encore connu ; après un échec, ce qui a été dit d’abord.");
         var long1 = Enumerable.Range(0, 100).Select(i => "m" + i).ToList();
         Require(RelaisSearch.Fuse(long1, long1).Count == 60, "Chaque liste est lue sur 60 rangs.");
         // 0.5/20 + 1/79 for the first of the words and last of the meaning, against 1/20 alone.
@@ -95,24 +101,28 @@ internal static class RelaisVectorChecks
         Require((await store.RelaisSheetVectorsAsync(RelaisVectors.Model, default)).Count == RelaisSheets.All.Count && RelaisSheets.All.Count > 0, "Chaque fiche intégrée a son vecteur.");
 
         // A message without a word of the tickets finds them by meaning; a sheet is never ranked with them.
-        var closest = await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("le tunnel du télétravail lâche"), default);
-        var document = await store.GetAsync(closest[0]);
-        Require(document!.Seed.Title.Contains("VPN", StringComparison.Ordinal) && closest.Count == wanted.Count && closest.All(k => !k.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal)),
-            "Le sens doit retrouver un ticket VPN : " + document.Seed.Title);
+        var closest = await store.RelaisClosestAsync(installation, RelaisVectors.Model, Embed("le tunnel du télétravail lâche"), default);
+        var document = await store.GetAsync(closest[0].Key);
+        Require(document!.Seed.Title.Contains("VPN", StringComparison.Ordinal) && closest.Count == wanted.Count && closest.All(c => RelaisAnswer.IsTicket(c.Key))
+            && closest.Zip(closest.Skip(1)).All(pair => pair.First.Closeness >= pair.Second.Closeness) && closest[0].Closeness is > .3 and <= 1.0001, "Le sens doit retrouver un ticket VPN : " + document.Seed.Title);
         var fused = await RelaisSearch.RankAsync(store, installation, "le tunnel du télétravail lâche", Embed("le tunnel du télétravail lâche"), false, default);
-        Require((await store.GetAsync(fused[0]))!.Seed.Title.Contains("VPN", StringComparison.Ordinal), "La fusion doit retrouver un ticket VPN.");
-        Require((await store.RelaisClosestKeysAsync(installation, "autre modèle", Embed("vpn"), default)).Count == 0, "Un vecteur d’un autre modèle ne compte pas.");
-        Require((await store.RelaisClosestKeysAsync(installation + "x", RelaisVectors.Model, Embed("vpn"), default)).Count == 0, "Une autre installation ne voit rien.");
-        Require((await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("vpn"), default, publicOnly: true)).Count == 0, "Sans solution publiée, rien pour une audience limitée.");
+        Require((await store.GetAsync(fused.Keys[0]))!.Seed.Title.Contains("VPN", StringComparison.Ordinal) && fused.Closeness(closest[0].Key) == closest[0].Closeness && fused.Closeness("inconnu") is null, "La fusion doit retrouver un ticket VPN.");
+        Require((await store.RelaisClosestAsync(installation, "autre modèle", Embed("vpn"), default)).Count == 0, "Un vecteur d’un autre modèle ne compte pas.");
+        Require((await store.RelaisClosestAsync(installation + "x", RelaisVectors.Model, Embed("vpn"), default)).Count == 0, "Une autre installation ne voit rien.");
+        Require((await store.RelaisClosestAsync(installation, RelaisVectors.Model, Embed("vpn"), default, publicOnly: true)).Count == 0, "Sans solution publiée, rien pour une audience limitée.");
 
         // Documented solutions only, one case for each distinct solution, four at most, each cited exactly.
-        var cases = await RelaisSearch.CasesAsync(store, installation, fused, "vpn coupé", 3, false, default);
+        var cases = await RelaisSearch.CasesAsync(store, installation, fused.Keys, "vpn coupé", 3, false, default);
         Require(cases.Count == 3 && cases[0].Ticket.Document.Seed.Title.Contains("VPN", StringComparison.Ordinal)
             && cases.All(c => c.Ticket.Best!.Documented && c.Ticket.Cited!.Excerpt.Contains(c.Ticket.Excerpt, StringComparison.Ordinal)), "Le dossier est fait de solutions documentées citées mot pour mot.");
         Require(cases.Single(c => c.Ticket.Document.Seed.Ticket.Id is "5101" or "5102").Also.Count == 1, "Deux tickets de même solution font un seul cas.");
+        // A ticket left out takes with it those that say the same, wherever they come in the ranking.
+        var left = cases.Single(c => c.Ticket.Document.Seed.Ticket.Id is "5101" or "5102").Ticket.Document.Key;
+        var rest = await RelaisSearch.CasesAsync(store, installation, fused.Keys.Where(k => k != left).Prepend(left).ToList(), "vpn coupé", 3, false, default, [left]);
+        Require(rest.Count == 3 && rest.All(c => c.Ticket.Document.Seed.Ticket.Id is not ("5101" or "5102") && c.Also.All(a => a.Document.Seed.Ticket.Id is not ("5101" or "5102"))), "Ce qui n’a pas suffi est écarté.");
 
         // A ticket read again with another solution: its vector is out of date until the next reading.
-        var changed = await store.GetAsync(closest[0]);
+        var changed = await store.GetAsync(closest[0].Key);
         var key = changed!.Key;
         var seed = changed.Seed;
         seed.LastModifiedAt = seed.LastModifiedAt!.Value.AddDays(40);
@@ -125,13 +135,13 @@ internal static class RelaisVectorChecks
         }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
         wanted = await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default);
         Require(wanted.Where(w => !w.Current).All(w => w.Key == key) && wanted.Count(w => !w.Current) == 2, "Un ticket relu attend un nouveau vecteur, et un autre pour sa solution publiée.");
-        Require(!(await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("vpn"), default)).Contains(key), "Un vecteur périmé ne classe plus rien.");
+        Require((await store.RelaisClosestAsync(installation, RelaisVectors.Model, Embed("vpn"), default)).All(c => c.Key != key), "Un vecteur périmé ne classe plus rien.");
         await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(key, false, "ancienne empreinte", Embed("vpn"))], default);
         Require((await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).Count(w => !w.Current) == 2, "Un vecteur calculé sur l’ancien contenu n’est pas gardé.");
         index.Wake();
         await Settled(index);
-        var published = await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("routeur remplacé"), default, publicOnly: true);
-        Require(published.SequenceEqual([key]) && index.Ready == index.Total, "La solution publiée a son propre vecteur.");
+        var published = await store.RelaisClosestAsync(installation, RelaisVectors.Model, Embed("routeur remplacé"), default, publicOnly: true);
+        Require(published.Select(p => p.Key).SequenceEqual([key]) && index.Ready == index.Total, "La solution publiée a son propre vecteur.");
         // The published one reads the solution alone: neither the title nor the category of the ticket.
         Require(RelaisVectors.Text((await store.GetAsync(key))!, (await store.RelaisTicketsAsync(installation, [key], default))[0].Solutions, true) == "Le routeur de la maison a été remplacé.",
             "Le texte d’une audience limitée est fait des seules solutions publiées.");
@@ -205,7 +215,7 @@ internal static class RelaisVectorChecks
         without.Wake();
         await Settled(without);
         Require(without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Length, "Sans poids, aucun vecteur.");
-        Require((await RelaisSearch.RankAsync(other, installation, "vpn coupé en télétravail", Embed("vpn"), false, default)).Count > 0, "Sans vecteurs, le plein texte seul.");
+        Require((await RelaisSearch.RankAsync(other, installation, "vpn coupé en télétravail", Embed("vpn"), false, default)).Keys.Count > 0, "Sans vecteurs, le plein texte seul.");
         // A failing engine stops this reading only.
         var failing = new RelaisVectorIndex(() => other, (_, _) => throw new IOException("moteur arrêté"));
         failing.Wake();
@@ -225,7 +235,7 @@ internal static class RelaisVectorChecks
         var question = "prendre une photo de ce que je vois";
         Require((await RelaisSheets.RankAsync(store, sheets, question, null, default)).Count >= 0, "Sans vecteur, les mots seuls.");
         await IndexedAsync(store);
-        Require((await RelaisSheets.RankAsync(store, sheets, question, Embed(question), default))[0].Title.Contains("capture", StringComparison.OrdinalIgnoreCase), "Le sens retrouve une fiche.");
+        Require((await RelaisSheets.RankAsync(store, sheets, question, Embed(question), default))[0] is { Closeness: > 0 } found && found.Sheet.Title.Contains("capture", StringComparison.OrdinalIgnoreCase), "Le sens retrouve une fiche.");
         // A sheet written anew is not found through the vector of the former one.
         var rewritten = RelaisSheets.Parse("""[{"titre":"Autre chose","questions":["tout autre chose"],"reponse":"Un texte qui ne parle de rien de connu ici."}]""");
         Require((await RelaisSheets.RankAsync(store, rewritten, "photo", Embed("photo"), default)).Count == 0, "Le vecteur d’une ancienne fiche ne classe rien.");

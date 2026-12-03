@@ -43,26 +43,24 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public string Mark { get; init; } = "";
     /// <summary>What a written answer names and no ticket read for it holds: exact slices of its message.</summary>
     public IReadOnlyList<string> Unverified { get; init; } = [];
-    /// <summary>What a question that continues a written answer starts from.</summary>
-    public IReadOnlyList<string> Continue { get; init; } = [];
+    /// <summary>The exchange the next message may continue; null leaves the previous one as it was.</summary>
+    public RelaisThread? Thread { get; init; }
     /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
     public RelaisSheetSource? Sheet { get; init; }
 }
 
 /// <summary>The conversation around a question: the previous exchange, given to the local model only and never stored; the
 /// model that may answer courtesy and questions about the previous answer; an explicit request for general advice.</summary>
-internal sealed record RelaisTalk(string Thread = "", bool Advice = false)
+internal sealed record RelaisTalk(RelaisThread? Thread = null, bool Advice = false)
 {
     internal Func<string, CancellationToken, Task<string>>? Converse { get; init; }
     /// <summary>The local model that reads the message and writes the answer, and the text given as it grows.</summary>
     internal RelaisWriter? Write { get; init; }
     internal Action<string>? Written { get; init; }
-    /// <summary>The vector of a text, for the search by meaning.</summary>
-    internal Func<string, CancellationToken, Task<byte[]?>>? Vector { get; init; }
+    /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
+    internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
-    /// <summary>What the previous answer was drawn from.</summary>
-    internal IReadOnlyList<string> Cited { get; init; } = [];
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
     internal string Where { get; init; } = "cache";
 }
@@ -262,7 +260,6 @@ public static class TicketLibraryRelaisAssistant
         if (string.IsNullOrWhiteSpace(question) || question.Length > 600 || previous.Length > 600)
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         talk ??= new();
-        if (talk.Thread.Length > 4000) throw new InvalidDataException("Le fil de la conversation dépasse 4 000 caractères.");
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
@@ -274,13 +271,24 @@ public static class TicketLibraryRelaisAssistant
                 talk.Written?.Invoke("");
             }
         }
+        var found = await FindAsync(store, installation, question, previous, generate, publicOnly, broad, talk, steps, ct, progress).ConfigureAwait(false);
+        // Only an answer is continued: its lead and the solutions it quotes.
+        return found.Mode is "chat" or "describe" or "changed" ? found : found with
+        {
+            Thread = RelaisThread.After(null, "", question, string.Join('\n', found.Points.Select((point, i) => $"{i + 1}. « {point.Quote} »").Prepend(found.Message)), found.Points.Select(p => p.SourceKey))
+        };
+    }
+
+    private static async Task<RelaisLocalAnswer> FindAsync(TicketLibraryStore store, string installation, string question, string previous,
+        Func<string, CancellationToken, Task<string>>? generate, bool publicOnly, bool broad, RelaisTalk talk, List<RelaisLocalStep> steps, CancellationToken ct, Action<string>? progress)
+    {
         // The internal texts of the library shape nothing for an audience limited to published solutions.
         var vocabulary = publicOnly ? new RelaisVocabulary() : await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
         var canAdvise = talk.Converse is not null && !publicOnly;
         // General advice is given only when asked for, on the question that found no documented solution.
         if (talk.Advice && !publicOnly) return await TalkAsync(RelaisMessage.Advice, question, "", talk, ct, progress).ConfigureAwait(false);
         // Only the conversation itself makes a message a question about its answer: previous questions hold no answer to explain.
-        var reading = RelaisMessage.Read(question, talk.Thread, vocabulary.Common);
+        var reading = RelaisMessage.Read(question, talk.Thread?.Text ?? "", vocabulary.Common);
         if (reading.Kind == RelaisMessage.Social) return await TalkAsync(RelaisMessage.Greeting, question, reading.Courtesy, talk, ct, progress).ConfigureAwait(false);
         if (reading.Kind == RelaisMessage.FollowUp) return await TalkAsync(RelaisMessage.Explain, reading.Query, "", talk, ct, progress).ConfigureAwait(false);
         if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
@@ -301,9 +309,9 @@ public static class TicketLibraryRelaisAssistant
         progress?.Invoke("Je cherche");
         var vector = await RelaisAnswer.VectorAsync(talk, meaning, ct).ConfigureAwait(false);
         var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct).ConfigureAwait(false))
-            .Take(CandidateTickets).ToList();
+            .Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.
-        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct).ConfigureAwait(false)).Take(1)
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
             .Where(s => named.Count(t => s.IsAbout(t.Key)) > named.Length / 2).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
         steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(vector is null ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
         if (keys.Count == 0) return Nothing(asked, steps, 0, nothing) with { Sheet = sheet };
@@ -582,7 +590,7 @@ public static class TicketLibraryRelaisAssistant
             RelaisMessage.Explain => "Question sur la réponse précédente : réponse tirée de la conversation, sans consulter de nouveau les tickets.",
             _ => "Conseil général demandé : réponse du modèle local, sans consulter les tickets."
         }) };
-        var (reply, elapsed) = await RelaisMessage.ConverseAsync(talk.Converse, kind, message, talk.Thread, ct, progress).ConfigureAwait(false);
+        var (reply, elapsed) = await RelaisMessage.ConverseAsync(talk.Converse, kind, message, talk.Thread?.Text ?? "", ct, progress).ConfigureAwait(false);
         if (talk.Converse is not null)
             steps.Add(new(reply is null ? "Le modèle local n’a pas donné de réponse exploitable : réponse prévue par l’application."
                 : "Réponse rédigée par le modèle local en " + RelaisMessage.Seconds(elapsed) + "."));

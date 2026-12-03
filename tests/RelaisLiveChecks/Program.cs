@@ -10,15 +10,20 @@ await using var browser = await playwright.Chromium.LaunchAsync(new() { Executab
 if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(browser); return; }
 if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
 if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
+if (args.Contains("--only-written")) { await WrittenJourney.RunAsync(browser); return; }
 if (args.Contains("--only-select2"))
 {
     await Select2ClaimsChecks.Run(browser, Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") ?? throw new Exception("Set GLPI_TEST_SELECT2_DIR"));
     return;
 }
-await SupportLoginChecks.RunAsync(browser);
-await PublicFaqChecks.RunAsync(browser);
-await TicketCreateChecks.RunAsync(browser);
-await SupportFallbackChecks.RunAsync(browser);
+if (!args.Contains("--only-agent"))
+{
+    await SupportLoginChecks.RunAsync(browser);
+    await PublicFaqChecks.RunAsync(browser);
+    await TicketCreateChecks.RunAsync(browser);
+    await SupportFallbackChecks.RunAsync(browser);
+    await WrittenJourney.RunAsync(browser);
+}
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
 var settings = new AppSettings { PortalUrl = source, BrowserChannel = "msedge", DetailTimeoutSeconds = 6, ListTimeoutSeconds = 6, TimeoutSeconds = 6 };
@@ -59,7 +64,7 @@ await context.RouteAsync("**/*", async r =>
     var statuses = new (string,string)[]{("all","Tous"),("notold","Actifs"),("old","Résolus et clos"),("1","Nouveau"),("5","Résolu"),("6","Clos")};
     var count = Math.Max(1,query.Keys.Count(p => p.EndsWith("[field]")));
     var controls = "";
-    string idFilter = "";
+    string idFilter = "", titleFilter = "";
     for(int i=0;i<count;i++)
     {
         var prefix=criteria+i+"]"; var field=Q(i,"field"); var val=Q(i,"value");
@@ -74,8 +79,9 @@ await context.RouteAsync("**/*", async r =>
             "5" or "8" or "7" or "80"=>Select(prefix+"[value]",val,("0","-----"),("17","Atelier")),
             _=>"<input name='"+prefix+"[value]' value='"+H(mode=="ignored"&&filtered?"":val)+"'>" };
         if(field=="2")idFilter=val;
+        if(field=="1")titleFilter=val;
     }
-    var total=idFilter!=""?(idFilter=="404"?0:1):180000; int size=mode=="large"?2000:mode=="size25"?25:30;
+    var total=idFilter!=""?(idFilter=="404"?0:1):"Imprimante".Contains(titleFilter,StringComparison.OrdinalIgnoreCase)?180000:0; int size=mode=="large"?2000:mode=="size25"?25:30;
     int start=int.Parse(query.GetValueOrDefault("start")??"0");
     if(mode=="wrong-offset"&&start>0)start=0;
     var ids=idFilter!=""&&total==1?new[]{mode=="wrong-id"?123:int.Parse(idFilter)}:Enumerable.Range(start+1,Math.Min(size,total-start)).ToArray();

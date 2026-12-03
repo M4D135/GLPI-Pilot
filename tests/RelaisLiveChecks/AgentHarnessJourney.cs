@@ -31,28 +31,23 @@ internal static class AgentHarnessJourney
     {
         static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
         var prompts = new List<(string Kind,JsonObject Input)>();
+        // What a written answer asks of the model, and what the model says: how it reads the message, then what it writes of the pieces.
+        var texts = new List<(string Kind,string Text)>(); var understood = ""; var wrote = ""; var finishes = false;
         // Search by title, read the first ticket, finish. The first answer paraphrases its quote; the retry copies it.
         app.ScriptRelaisModelFixture((kind,input,_) =>
         {
+            if (kind is not ("plan" or "answer"))
+            {
+                texts.Add((kind,input));
+                return Task.FromResult(kind switch { "understand" => understood, "talk" => "Bonjour, décrivez le problème rencontré.", "general" => "Vérifiez le câble et redémarrez l’appareil.", _ => wrote });
+            }
             var prompt = JsonNode.Parse(input)!.AsObject(); prompts.Add((kind,prompt));
             // The agent declares its instructions as the constant head of each request: only then may the engine keep that head.
             Ensure(input.StartsWith(RelaisLocalModel.StableHead(prompt["instructions"]!.GetValue<string>()),StringComparison.Ordinal),"A request of the agent must start with its declared head: " + kind);
-            // A conversation reply: its own protocol, the kind of reply asked and the end of the thread. Two scripted replies
-            // carry a citation mark, which a conversation reply must lose: it cites nothing.
-            if (kind == "chat")
-            {
-                Ensure(prompt["instructions"]!.GetValue<string>() == RelaisMessage.ChatRules,"A conversation request must carry the conversation protocol.");
-                return Task.FromResult(prompt["demande"]!.GetValue<string>() switch
-                {
-                    RelaisMessage.Greeting => """{"answer":"Bonjour, décrivez le problème rencontré [S1].","source":"","quote":""}""",
-                    RelaisMessage.Explain => """{"answer":"D’après la réponse précédente, le diagnostic est noté visible et vérifié dans la fiche [S1].","source":"","quote":""}""",
-                    _ => """{"answer":"Vérifiez le câble et redémarrez l’appareil.","source":"","quote":""}"""
-                });
-            }
             if (kind == "plan")
             {
                 var seen = prompt["observations"]!.AsArray().Select(o => o!["tool"]!.GetValue<string>()).ToArray();
-                return Task.FromResult(seen.Length == 0 ? """{"tool":"search","text":"Imprimante"}""" : seen[^1] == "search" ? """{"tool":"read","ticketId":"1"}""" : """{"tool":"finish"}""");
+                return Task.FromResult(finishes ? """{"tool":"finish"}""" : seen.Length == 0 ? """{"tool":"search","text":"Imprimante"}""" : seen[^1] == "search" ? """{"tool":"read","ticketId":"1"}""" : """{"tool":"finish"}""");
             }
             var detail = prompt["sources"]!.AsArray().FirstOrDefault(s => s!["text"]!.GetValue<string>().Contains("Diagnostic visible",StringComparison.Ordinal));
             var key = (detail ?? prompt["sources"]![0])!["source"]!.GetValue<string>();
@@ -61,15 +56,17 @@ internal static class AgentHarnessJourney
         });
         async Task<(JsonElement Result,string[] Requests)> Ask(string reasoning)
         {
-            steps.Clear(); prompts.Clear(); var before = calls.Count;
+            // A list of tickets asked of GLPI: the model reads no message, the agent answers.
+            steps.Clear(); prompts.Clear(); texts.Clear(); var before = calls.Count;
             var result = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask",JsonSerializer.SerializeToElement(new {
-                question = "Quel diagnostic figure dans la fiche de l’imprimante ?", reasoning, modelId = RelaisModelCatalog.ExpertId, requestId = reasoning })),PilotApplication.Json);
+                question = "Quels tickets clos parlent de l’imprimante ?", reasoning, modelId = RelaisModelCatalog.ExpertId, requestId = reasoning })),PilotApplication.Json);
+            Ensure(texts.Count == 0,"A list of tickets must be left to the agent: " + string.Join(",",texts.Select(t => t.Kind)));
             return (result,calls.Skip(before).Select(Request).ToArray());
         }
 
         var (balanced,glpi) = await Ask("balanced");
         // Title search and filter restore, the read's ticket lookup and detail page, then the closing scope check.
-        const string search = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=1&criteria[0][searchtype]=contains&criteria[0][value]=Imprimante";
+        const string search = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=1&criteria[0][searchtype]=contains&criteria[0][value]=Imprimante&criteria[1][field]=12&criteria[1][searchtype]=equals&criteria[1][value]=6&criteria[1][link]=AND";
         const string restore = "ticket.php?reset=reset&criteria[0][field]=12&criteria[0][searchtype]=equals&criteria[0][value]=notold&is_deleted=0";
         const string shown = "ticket.php?reset=reset&is_deleted=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1";
         const string byId = "ticket.php?reset=reset&is_deleted=0&as_map=0&browse=0&start=0&criteria[0][field]=2&criteria[0][searchtype]=contains&criteria[0][value]=1";
@@ -100,54 +97,76 @@ internal static class AgentHarnessJourney
             "Fast mode no longer falls back to the source list: " + fast.GetProperty("answer").GetString());
         Console.WriteLine("PASS Fast agent: one planned search, no read, no answer retry and the same source-list fallback");
 
-        // Conversation turns read nothing in GLPI: one model request each, no source, no search step, the reply marked.
-        async Task<JsonElement> Talk(string question,string? conversationId,string expectedKind,bool advice = false)
+        // What the model reads of a message decides what is done with it.
+        async Task<JsonElement> Say(string question,string? conversationId,string reading,string answer = "")
         {
-            steps.Clear(); prompts.Clear(); var before = calls.Count;
-            var result = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask",JsonSerializer.SerializeToElement(new {
-                question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "talk", conversationId = conversationId ?? "", advice })),PilotApplication.Json);
+            steps.Clear(); prompts.Clear(); texts.Clear(); (understood,wrote) = (reading,answer);
+            return JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask",JsonSerializer.SerializeToElement(new {
+                question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "say", conversationId = conversationId ?? "", sheets = false })),PilotApplication.Json);
+        }
+        // Courtesy and a message naming nothing read nothing in GLPI: no source, no search step.
+        const string courtesy = """{"objet":"rien","genre":"conversation","recherche":""}""";
+        async Task<JsonElement> Talk(string question,string? conversationId,string reading,string expectedKind,params string[] expectedTexts)
+        {
+            var before = calls.Count;
+            var result = await Say(question,conversationId,reading);
             Ensure(calls.Count == before,"« " + question + " » read GLPI: " + string.Join(" | ",calls.Skip(before).Select(Request)));
-            Ensure(result.GetProperty("talk").GetString() == expectedKind && result.GetProperty("sources").GetArrayLength() == 0 && !result.GetProperty("canAdvise").GetBoolean()
+            Ensure(result.GetProperty("talk").GetString() == expectedKind && result.GetProperty("sources").GetArrayLength() == 0
                 && !result.TryGetProperty("observedAt",out _) && result.GetProperty("stopReason").GetString() == "conversation","Unexpected conversation reply: " + result.GetRawText());
-            Ensure(steps.Count > 0 && steps.All(s => s == "talk") && prompts.Select(p => p.Kind).SequenceEqual(["chat"]) && prompts[0].Input["demande"]!.GetValue<string>() == expectedKind,
-                "« " + question + " » must ask the model once, for a conversation reply: " + string.Join(",",steps) + " / " + string.Join(",",prompts.Select(p => p.Kind)));
+            Ensure(steps.All(s => s is "stage" or "talk") && prompts.Count == 0 && texts.Select(t => t.Kind).SequenceEqual(expectedTexts),
+                "« " + question + " » asked the model for something else: " + string.Join(",",steps) + " / " + string.Join(",",texts.Select(t => t.Kind)));
             Ensure(!result.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.Contains("echerche",StringComparison.Ordinal)),
                 "A conversation reply must not show a search step: " + result.GetProperty("steps").GetRawText());
             return result;
         }
-        var hello = await Talk("salut",null,RelaisMessage.Greeting);
-        Ensure(hello.GetProperty("answer").GetString() == "Bonjour, décrivez le problème rencontré." && hello.GetProperty("mark").GetString() == RelaisMessage.ModelMark,
-            "The reply to « salut » lost its text or its mark, or kept a citation mark: " + hello.GetRawText());
-        Ensure(prompts[0].Input["message"]!.GetValue<string>() == "salut" && prompts[0].Input["fil"]!.GetValue<string>() == "","A greeting opening a conversation has no thread.");
-        Console.WriteLine("PASS « salut » : réponse du modèle marquée, aucune requête GLPI, aucune source, aucune étape de recherche");
+        var hello = await Talk("salut",null,"",RelaisMessage.Greeting);
+        Ensure(RelaisMessage.Replies("greeting","live").Contains(hello.GetProperty("answer").GetString()),"A greeting alone is answered at once: " + hello.GetRawText());
+        var joke = await Talk("t’es nul",null,courtesy,RelaisMessage.Greeting,"understand","talk");
+        Ensure(joke.GetProperty("answer").GetString() == "Bonjour, décrivez le problème rencontré." && texts[0].Text == RelaisPrompts.UnderstandText(null,"t’es nul") && texts[1].Text == "Message : t’es nul",
+            "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + texts[1].Text);
+        var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe","understand");
+        Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
+        Console.WriteLine("PASS « salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
 
-        // A question about the balanced answer: the model reads the thread of that conversation, GLPI is not read again.
+        // A question about the answer of the agent: the ticket it read is the first piece, beside what GLPI holds about it.
         var balancedId = balanced.GetProperty("conversationId").GetString();
-        var about = await Talk("C’est quoi un diagnostic vérifié ?",balancedId,RelaisMessage.Explain);
-        Ensure(about.GetProperty("answer").GetString() == "D’après la réponse précédente, le diagnostic est noté visible et vérifié dans la fiche."
-            && about.GetProperty("mark").GetString() == RelaisMessage.AdviceMark,"The follow-up lost its mark or kept a citation mark: " + about.GetRawText());
-        var thread = prompts[0].Input["fil"]!.GetValue<string>();
-        Ensure(thread.Contains("Quel diagnostic figure dans la fiche de l’imprimante ?",StringComparison.Ordinal) && thread.Contains("« Diagnostic visible et vérifié »",StringComparison.Ordinal),
-            "The follow-up must read the previous question and answer: " + thread);
-        // Courtesy after the answer leaves the thread as it was; a question about the answer joins it.
-        await Talk("merci",balancedId,RelaisMessage.Greeting);
-        await Talk("Et si ça ne marche pas ?",balancedId,RelaisMessage.Explain);
-        var after = prompts[0].Input["fil"]!.GetValue<string>();
-        Ensure(after.Contains("Question : C’est quoi un diagnostic vérifié ?\nRéponse : D’après la réponse précédente",StringComparison.Ordinal) && !after.Contains("Question : merci",StringComparison.Ordinal),
-            "The thread must keep the question about the answer and leave courtesy out: " + after);
-        Console.WriteLine("PASS Question sur la réponse : le modèle lit le fil de la conversation, réponse marquée comme conseil général, GLPI non relu");
+        var counted = calls.Count;
+        var about = await Say("C’est quoi un diagnostic vérifié ?",balancedId,"""{"objet":"diagnostic","genre":"suite","echec":"non","recherche":"Imprimante, diagnostic vérifié"}""",
+            "Utiles : 1\nLe diagnostic est noté visible et vérifié dans la fiche [1].");
+        var searched = calls.Skip(counted).Select(Request).ToArray();
+        Ensure(about.GetProperty("mode").GetString() == "written" && about.GetProperty("answer").GetString() == "Le diagnostic est noté visible et vérifié dans la fiche [1]."
+            && about.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "1","The follow-up must be written from the ticket read: " + about.GetRawText());
+        Ensure(texts[0].Text.StartsWith("Fil :\nSujet : Quels tickets clos parlent de l’imprimante ?\nQuestion : Quels tickets clos parlent de l’imprimante ?\nRéponse : La fiche indique un diagnostic vérifié.",StringComparison.Ordinal)
+            && texts[1].Text.StartsWith("Cas résolus",StringComparison.Ordinal) && texts[1].Text.Contains("[1] Ticket #1",StringComparison.Ordinal) && texts[1].Text.Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
+            && texts[1].Text.EndsWith("Message : C’est quoi un diagnostic vérifié ?\n(Le message précise la situation ou demande un détail.)",StringComparison.Ordinal)
+            && texts.Count == 2 && prompts.Count == 0,"The follow-up must read the previous exchange: " + string.Join("\n---\n",texts.Select(t => t.Text)));
+        Ensure(searched.Count(r => r.Contains("[field]=1&",StringComparison.Ordinal)) <= 4 && searched.Count(r => r.StartsWith("ticket.form.php",StringComparison.Ordinal)) <= RelaisAnswer.Tickets,
+            "Too many GLPI requests: " + string.Join(" | ",searched));
+        // Courtesy after the answer leaves the exchange as it was.
+        await Talk("merci",balancedId,"",RelaisMessage.Greeting);
+        await Talk("tant pis",balancedId,courtesy,RelaisMessage.Greeting,"understand","talk");
+        // It did not help and nothing else is found: the agent looks for something, then general advice is given as such.
+        finishes = true;
+        var after = await Say("Et si ça ne marche pas ?",balancedId,"""{"objet":"rien","genre":"suite","echec":"oui","recherche":"Imprimante, diagnostic"}""","Utiles : aucun");
+        Ensure(texts[0].Text.StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : Le diagnostic est noté visible et vérifié dans la fiche.\n\n",StringComparison.Ordinal),
+            "The exchange must keep the question about the answer and leave courtesy out: " + texts[0].Text);
+        Ensure(after.GetProperty("mode").GetString() == "advice" && after.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true) && after.GetProperty("sources").GetArrayLength() == 0
+            && after.GetProperty("answer").GetString() == "Vérifiez le câble et redémarrez l’appareil." && prompts.Select(p => p.Kind).SequenceEqual(["plan"])
+            && texts[^1].Kind == "general" && texts[^1].Text.StartsWith("Question précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : Le diagnostic",StringComparison.Ordinal),"General advice after a failure: " + after.GetRawText());
+        Console.WriteLine("PASS Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord ; après un échec sans autre solution, conseil général annoncé comme tel");
 
-        // A support question without a verified solution offers general advice; asking for it gives a marked model reply.
-        steps.Clear(); prompts.Clear();
-        var unknown = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask",JsonSerializer.SerializeToElement(new {
-            question = "Mon traceur Zorglub ne fonctionne plus", reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "zorglub" })),PilotApplication.Json);
-        Ensure(steps.Contains("solutions") && unknown.GetProperty("canAdvise").GetBoolean() && !unknown.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("verifiedSolution").GetBoolean()),
-            "A support question without a verified solution must offer general advice: " + unknown.GetRawText());
-        var advised = await Talk("Mon traceur Zorglub ne fonctionne plus",unknown.GetProperty("conversationId").GetString(),RelaisMessage.Advice,advice: true);
-        Ensure(advised.GetProperty("answer").GetString() == "Vérifiez le câble et redémarrez l’appareil." && advised.GetProperty("mark").GetString() == RelaisMessage.AdviceMark,
-            "General advice lost its mark: " + advised.GetRawText());
-        Ensure(prompts[0].Input["message"]!.GetValue<string>() == "Mon traceur Zorglub ne fonctionne plus","The advice must be asked for the question without a solution.");
-        Console.WriteLine("PASS Aucune solution vérifiée : conseil général proposé, donné seulement sur demande, marqué et sans source");
+        // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: general advice, without source.
+        var unknown = await Say("Mon traceur Zorglub ne fonctionne plus",null,"""{"objet":"traceur Zorglub","genre":"recherche","recherche":"Traceur Zorglub en panne (alimentation)"}""","Utiles : aucun");
+        Ensure(steps.Contains("search") && prompts.Select(p => p.Kind).SequenceEqual(["plan"]) && unknown.GetProperty("mode").GetString() == "advice" && unknown.GetProperty("sources").GetArrayLength() == 0
+            && unknown.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(false) && texts[^1].Text == "Message : Mon traceur Zorglub ne fonctionne plus","General advice without a solution: " + unknown.GetRawText());
+        finishes = false;
+        Console.WriteLine("PASS Aucune solution dans GLPI : l’agent cherche, puis conseil général marqué et sans source");
+
+        // A question that only looks like a list of GLPI is answered first; without a useful piece, the agent lists.
+        var listed = await Say("Donne-moi la liste des imprimantes",null,"""{"objet":"imprimantes","genre":"recherche","recherche":"Liste des imprimantes"}""","Utiles : aucun");
+        Ensure(prompts.Any(p => p.Kind == "plan") && listed.GetProperty("sources").GetArrayLength() > 0 && !listed.TryGetProperty("mode",out _) && texts.All(t => t.Kind != "general"),
+            "A list must come back to the agent: " + listed.GetRawText());
+        Console.WriteLine("PASS Liste demandée à GLPI : l’agent la donne quand aucun ticket n’y répond");
     }
 
     // Path and decoded query: enough to compare request sequences.
@@ -163,5 +182,7 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void ScriptRelaisModelFixture(Func<string,string,CancellationToken,Task<string>> model) => RelaisTestModel = model;
+        internal void ScriptRelaisVectorsFixture(Func<IReadOnlyList<string>,CancellationToken,Task<byte[][]?>>? vectors) => RelaisTestVectors = vectors;
+        internal TicketLibraryStore RelaisLibraryFixture => TicketLibrary;
     }
 }

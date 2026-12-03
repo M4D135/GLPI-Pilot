@@ -92,7 +92,7 @@ module.exports = async function checkProfiles(browser) {
     await page.getByText('Aucune solution vérifiée.').waitFor();
     const request=calls.find(c=>c.op==='relais.agent.ask').args;
     assert.equal(request.audience,'user');
-    assert.deepEqual(Object.keys(request).sort(),['audience','question','conversationId','requestId'].sort());
+    assert.deepEqual(Object.keys(request).sort(),['audience','question','conversationId','requestId','sheets'].sort());
     assert.equal(askCount('library.relais.action.prepare'),0);
     assert.equal(await page.getByRole('button',{name:'Ouvrir dans GLPI'}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Ouvrir « Espace technique »'}).count(),0);

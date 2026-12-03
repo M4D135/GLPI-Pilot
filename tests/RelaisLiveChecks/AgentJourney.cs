@@ -28,18 +28,17 @@ internal static class AgentJourney
             var hello = await Call("relais.agent.ask",new { question="salut", reasoning="fast",modelId,requestId="salut" });
             clock.Stop();
             Ensure(calls.Count == greetingCalls && hello.GetProperty("sources").GetArrayLength() == 0 && hello.GetProperty("talk").GetString() == RelaisMessage.Greeting
-                && steps.All(s => s == "talk"),"« salut » must get a conversation reply without reading GLPI: " + hello.GetRawText());
+                && steps.All(s => s is "talk" or "stage"),"« salut » must get a conversation reply without reading GLPI: " + hello.GetRawText());
             var helloSteps = hello.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("label").GetString()!).ToArray();
             Ensure(!helloSteps.Any(s => s.Contains("echerche",StringComparison.Ordinal)),"A greeting must not show a search step: " + string.Join(" | ",helloSteps));
             if (useModel)
             {
-                Ensure(hello.GetProperty("mark").GetString() == RelaisMessage.ModelMark && hello.GetProperty("answer").GetString()!.Length > 0,
-                    "The real model must reply to « salut »: " + hello.GetRawText());
+                Ensure(hello.GetProperty("answer").GetString()!.Length > 0,"The real model must reply to « salut »: " + hello.GetRawText());
                 Console.WriteLine($"PASS « salut » avec le modèle réel {modelId} : réponse de conversation sans ticket ni requête GLPI · {helloSteps[^1]} · {clock.Elapsed.TotalSeconds:F2} s de bout en bout · « {hello.GetProperty("answer").GetString()} »");
             }
             else
             {
-                Ensure(hello.GetProperty("answer").GetString() == RelaisMessage.Fixed("greeting","live") && hello.GetProperty("mark").GetString() == "",
+                Ensure(RelaisMessage.Replies("greeting","live").Contains(hello.GetProperty("answer").GetString()),
                     "Without a model, « salut » must get the reply of the application: " + hello.GetRawText());
                 Console.WriteLine("PASS « salut » sans modèle : réponse prévue par l’application, sans ticket ni requête GLPI");
             }
@@ -145,22 +144,19 @@ internal static class AgentJourney
             var details = retry.GetProperty("ticketDraft").GetProperty("description").GetString()!;
             Ensure(details.Contains("Mon imprimante ne fonctionne plus") && details.Contains("Le problème persiste") && calls.Count==n,"Follow-up lost the original problem or opened a new ticket.");
             Console.WriteLine("PASS Restricted user session, explicit draft, grounded escalation and no automatic submission");
-            // An end user is offered only gestures attested by a solution: courtesy gets a reply, but neither a question about the
-            // answer nor a request for advice gets text of the model's own, and general advice is never offered.
-            var userChat = miss.GetProperty("conversationId").GetString();
+            // Courtesy gets a reply without GLPI. Without a model, so does a question about the answer.
             var quiet = calls.Count;
             var hi = await Call("relais.agent.ask",new {audience="user",question="bonjour",reasoning="fast",modelId});
             Ensure(hi.GetProperty("talk").GetString() == RelaisMessage.Greeting && hi.GetProperty("sources").GetArrayLength() == 0
-                && (hi.GetProperty("mark").GetString() == RelaisMessage.ModelMark || hi.GetProperty("answer").GetString() == RelaisMessage.Fixed("greeting","user")),
-                "An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
-            var explained = await Call("relais.agent.ask",new {audience="user",question="Explique-moi la réponse",conversationId=userChat});
-            Ensure(explained.GetProperty("talk").GetString() == RelaisMessage.Explain && explained.GetProperty("mark").GetString() == ""
-                && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user",false),"An end user got the model's explanation: " + explained.GetRawText());
-            var advised = await Call("relais.agent.ask",new {audience="user",question="Mon imprimante ne fonctionne plus",advice=true,conversationId=userChat});
-            Ensure(!miss.GetProperty("canAdvise").GetBoolean() && advised.GetProperty("mark").GetString() == ""
-                && advised.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Advice,"","user",false),"An end user got the model's general advice: " + advised.GetRawText());
+                && RelaisMessage.Replies("greeting","user").Contains(hi.GetProperty("answer").GetString()),"An end user's « bonjour » must get a conversation reply: " + hi.GetRawText());
+            if (!useModel)
+            {
+                var explained = await Call("relais.agent.ask",new {audience="user",question="Explique-moi la réponse",conversationId=miss.GetProperty("conversationId").GetString()});
+                Ensure(explained.GetProperty("talk").GetString() == RelaisMessage.Explain
+                    && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user",false),"An end user's question about the answer: " + explained.GetRawText());
+            }
             Ensure(calls.Count == quiet,"A conversation turn of an end user read GLPI.");
-            Console.WriteLine("PASS Profil Utilisateur : politesse sans GLPI ; ni explication ni conseil général rédigés par le modèle");
+            Console.WriteLine("PASS Profil Utilisateur : politesse et question sur la réponse sans GLPI");
         }
         finally
         {

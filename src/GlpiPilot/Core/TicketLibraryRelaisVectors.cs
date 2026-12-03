@@ -68,7 +68,7 @@ public sealed partial class TicketLibraryStore
     }, ct);
 
     /// <summary>The solved tickets whose vector is current, the closest to the question first.</summary>
-    internal Task<List<string>> RelaisClosestKeysAsync(string installation, string model, byte[] question, CancellationToken ct, bool publicOnly = false, int limit = RelaisSearch.Depth) => Run(c =>
+    internal Task<List<(string Key, double Closeness)>> RelaisClosestAsync(string installation, string model, byte[] question, CancellationToken ct, bool publicOnly = false) => Run(c =>
     {
         using var command = Command(c, null, """
             SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source
@@ -78,14 +78,14 @@ public sealed partial class TicketLibraryStore
             """, ("$model", model), ("$published", publicOnly ? 1 : 0), ("$installation", installation));
         return Interruptible(c, ct, () =>
         {
-            var closest = new List<(string Key, double Score)>();
+            var closest = new List<(string Key, double Closeness)>();
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
                 closest.Add((reader.GetString(0), RelaisVectors.Cosine(question, reader.GetFieldValue<byte[]>(1))));
             }
-            return closest.OrderByDescending(x => x.Score).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();
+            return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
         });
     }, ct);
 

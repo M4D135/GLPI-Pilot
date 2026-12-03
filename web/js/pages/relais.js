@@ -9,16 +9,14 @@ const MAX_MESSAGES = 80, SHOWN_SOURCES = 4;
 // The host forgets a live conversation after 20 minutes without use: the next question starts afresh a little before.
 const LIVE_IDLE = 19 * 60 * 1000;
 const LIMITS = { live: 2000, cache: 600 };
-// The last exchange, which the local model reads to understand a question that continues it. It stays on this workstation: the
-// host gives it to the local engine only and keeps nothing of it.
-const TALK_LIMIT = 1500;
 const DOUBT = 'À vérifier : ne figure pas dans les tickets';
 const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors connexion' };
 
 // One conversation for the running application. Its thread element is kept, so leaving the page and coming back
 // shows it unchanged; a profile change reloads the interface and so starts a new one.
 const chat = {
-  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [], talk: '', cited: [],
+  // The last exchange over the kept tickets, as the host gave it: it goes back with the next question, and nothing else keeps it.
+  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null,
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
@@ -72,7 +70,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext() {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.talk = ''; chat.cited = [];
+  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null;
   chat.scope.abort(); chat.scope = new AbortController();
 }
 function stopPending(reason) {
@@ -95,15 +93,6 @@ function switchSource(source, { note = true } = {}) {
 function previousQuestions() {
   const two = chat.asked.slice(-2).join('\n');
   return two.length <= LIMITS.cache ? two : chat.asked.at(-1) || '';
-}
-// Courtesy and a request to describe the problem leave the thread as it was: a question asked after « merci » still
-// concerns the previous answer.
-function remember(question, answer, cited = []) {
-  chat.talk = ('Question : ' + question + '\nRéponse : ' + answer).slice(-TALK_LIMIT); chat.cited = cited;
-}
-// An answer without the model, as it may be read again: its lead and each quoted solution.
-function spoken(result) {
-  return [result.message, ...(result.mode === 'sources' ? result.points || [] : []).filter(point => point.quote).map((point, index) => `${index + 1}. « ${point.quote} »`)].join('\n');
 }
 // A new GLPI relevé or a long pause ends the live conversation on the host: say so before the next question.
 function freshLiveContext() {
@@ -158,23 +147,20 @@ async function run(request, reply) {
   try {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
-        thread: chat.talk, cited: chat.cited, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad, requestId }, { signal });
-      // Only a search gives the context of the next question; a conversation reply adds to the thread unless it was courtesy.
-      if (result.mode !== 'chat' && result.mode !== 'describe') {
-        chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift();
-        remember(request.text, spoken(result), result.continue || []);
-      } else if (result.talk === 'suite') remember(request.text, result.message);
+        thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad, requestId }, { signal });
+      // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
+      // still concerns the previous answer.
+      if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
+      if (result.thread) chat.exchange = result.thread;
       reply.bubble.replaceChildren(...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
-      // General advice about a question already read prepares no action in GLPI.
-      let action = env.user || request.advice ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+      let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '' }, { signal });
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
-        if (request.advice) args.advice = true;
         answer = await api.call('relais.agent.ask', args, { signal });
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
@@ -284,18 +270,10 @@ function ticketLink(source) {
     onClick: () => openFiche(source.key) });
 }
 
-// A reply written by the local model on its own says so: general advice, or a question about the answer, carries its mark
-// before the text; a reply to courtesy, a short note after it.
-function talkReply(text, talk, mark) {
-  const body = el('p', { class: 'assistant-answer', text });
-  if (!mark) return [body];
-  return talk === 'salutation' ? [body, el('p', { class: 'assistant-model-note', text: mark })]
-    : [el('p', { class: 'assistant-advice-mark', role: 'note' }, icon('spark'), el('span', { text: mark })), body];
-}
+function talkReply(text) { return el('p', { class: 'assistant-answer', text }); }
 function nextSteps(items) {
   return (items || []).map(item => ({ label: item.label,
-    run: () => item.advice ? send(item.question, { display: item.label, advice: true })
-      : send(item.question, { display: item.broad ? item.label.replace(/ · \d+ tickets?$/, '') : item.question, broad: item.broad }) }));
+    run: () => send(item.question, { display: item.broad ? item.label.replace(/ · \d+ tickets?$/, '') : item.question, broad: item.broad }) }));
 }
 
 // ----- Written answers -----
@@ -332,17 +310,29 @@ function markNote(text) { return el('p', { class: 'assistant-advice-mark', role:
 function doubtNote(doubts) {
   return doubts?.length ? el('p', { class: 'assistant-note', role: 'note', text: DOUBT + ' : ' + doubts.map(item => '« ' + item + ' »').join(', ') + '.' }) : null;
 }
-// What the local model wrote from the tickets, with its sources; or its general advice, said to be one.
-function writtenReply(result, request, reply) {
+function isWritten(result) { return result?.mode === 'written' || result?.mode === 'advice'; }
+// What the local model wrote from the tickets, with its sources; or its general advice, said to be one. The card of a ticket is
+// made where the answer comes from.
+function writtenReply(result, text, request, cardOf) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
-  const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
-  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(result.message, cards, result.unverified)),
-    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, trace(result.steps, result.stopReason),
-    suggestions(result.mode === 'written' ? [{ label: 'Ça n’a pas suffi', run: () => send('Ça n’a pas suffi.') }] : elsewhere(request, reply))].filter(Boolean);
+  const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
+  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, result.unverified)),
+    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
+    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request))].filter(Boolean);
 }
+// The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
+function unsolved() {
+  return env.user ? [{ label: 'Ça ne marche toujours pas', run: () => send('Ça ne marche toujours pas') }, create]
+    : [{ label: 'Ça n’a pas suffi', run: () => send('Ça n’a pas suffi.') }];
+}
+const create = { label: 'Créer une demande', run: () => send('Créer une demande') };
 function elsewhere(request) {
   const next = [];
-  if (!env.user && (env.agent?.available || env.agent?.canConnect)) next.push({ label: 'Chercher dans GLPI en direct', run: () => {
+  if (chat.source === 'live') next.push(create);
+  if (chat.source === 'live' && !env.user && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
+    switchSource('cache'); send(request.text, { display: request.display });
+  } });
+  if (chat.source === 'cache' && (env.agent?.available || env.agent?.canConnect)) next.push({ label: 'Chercher dans GLPI en direct', run: () => {
     switchSource('live');
     if (env.page?.ready()) send(request.text, { display: request.display }); else env.page?.fill(request.text);
   } });
@@ -358,12 +348,12 @@ function sheetCard(sheet, number = 0) {
 
 // Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
 function localReply(result, request, reply) {
-  if (result.mode === 'written' || result.mode === 'advice') return writtenReply(result, request, reply);
-  // Courtesy, a question about the answer, general advice or a request to describe the problem: no ticket was read.
+  if (isWritten(result)) return writtenReply(result, result.message, request, localCard);
+  // Courtesy, a question about the answer or a request to describe the problem: no ticket was read.
   if (result.mode === 'chat' || result.mode === 'describe') {
     const done = trace(result.steps, result.stopReason);
     const examples = result.mode === 'describe' ? nextSteps(result.suggestions) : [];
-    return [...talkReply(result.message, result.talk, result.mark), examples.length ? el('p', { class: 'assistant-lead', text: 'Sujets fréquents dans les fiches conservées :' }) : null,
+    return [talkReply(result.message), examples.length ? el('p', { class: 'assistant-lead', text: 'Sujets fréquents dans les fiches conservées :' }) : null,
       suggestions(examples), done].filter(Boolean);
   }
   const points = result.points || [], sources = new Map((result.sources || []).map(source => [source.key, source]));
@@ -409,16 +399,18 @@ function similarBlock(result) {
       item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
 }
 
-// GLPI in real time: the answer, its verified quote, the sources read and, for a technician, the write previews.
+// GLPI in real time: the answer, the sources read and, for a technician, the write previews.
 function liveReply(answer, action, request, reply) {
   const parts = [];
-  if (answer) {
+  if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
+    liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote)));
+  else if (answer) {
     const conversation = answer.conversationId, sources = answer.sources || [];
     // A verified synthesis ends with « quote » [Sn]: the quote is marked in the card of its source.
     const cited = answer.talk ? null : /\n\n« ([\s\S]+) » \[(S\d+)\]$/.exec(answer.answer || '');
     const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
     const refs = new Map(sources.map((source, index) => [source.key, { number: index + 1, card: cards[index] }]));
-    if (answer.talk) parts.push(...talkReply(answer.answer || '', answer.talk, answer.mark));
+    if (answer.talk) parts.push(talkReply(answer.answer || ''));
     else parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
     if (cited) {
       const ref = refs.get(cited[2]);
@@ -441,14 +433,11 @@ function liveReply(answer, action, request, reply) {
       freshLiveContext();
       if (chat.liveId === conversation) send('Suite', { display: 'Voir la suite' });
     } });
-    // Without a verified solution, general advice from the local model is offered, never given unasked.
-    if (answer.canAdvise) next.push({ label: 'Demander un conseil général', run: () => send(request.text, { display: 'Demander un conseil général', advice: true }) });
     if (!env.user && answer.workspace && env.navigate) {
       const workspace = answer.workspace;
       next.push({ label: 'Ouvrir « ' + workspace.label + ' »', run: () => env.navigate(workspace.page, workspace.panel ? { panel: workspace.panel } : {}) });
     }
-    if (env.user && !answer.ticketDraft && sources.length) next.push({ label: 'Ça ne marche toujours pas', run: () => send('Ça ne marche toujours pas') },
-      { label: 'Créer une demande', run: () => send('Créer une demande') });
+    if (env.user && !answer.ticketDraft && sources.length) next.push(...unsolved());
     if (!env.user && answer.ticketDraft && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
       switchSource('cache'); send(request.text, { display: request.display });
     } });
@@ -741,7 +730,7 @@ function adoptSources({ refresh = false } = {}) {
     // Without any installation left, the gate of the page says why instead.
     if (chat.source === 'cache' && chat.installation && installation && chat.thread.childElementCount)
       append(el('p', { class: 'assistant-divider', text: 'Fiches conservées de ' + hostOf(installation) + '. Les questions suivantes repartent de zéro.' }));
-    chat.installation = installation; chat.asked = []; chat.talk = ''; chat.cited = [];
+    chat.installation = installation; chat.asked = []; chat.exchange = null;
   }
   if (env.user) { chat.source = 'live'; return; }
   if (chat.source && (refresh || chat.thread.childElementCount)) return;

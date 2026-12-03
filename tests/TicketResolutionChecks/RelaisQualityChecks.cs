@@ -83,7 +83,7 @@ internal static class RelaisQualityChecks
     {
         var library = Shipped();
         var (store, installation) = await OpenAsync(root, library);
-        var recall = await RecallAsync(library, q => RelaisSearch.RankAsync(store, installation, q.Texte, null, false, default));
+        var recall = await RecallAsync(library, async q => (await RelaisSearch.RankAsync(store, installation, q.Texte, null, false, default)).Keys.ToList());
         Print("mots seuls (1er/3/5)", recall);
         Require(recall["proche"].Three >= 45 && recall["paraphrase"].Three >= 17 && recall["parle"].Three >= 43 && recall["precise"].Three >= 45,
             "Le plein texte seul trouve moins de bons tickets qu’avant.");
@@ -102,11 +102,12 @@ internal static class RelaisQualityChecks
             JsonElement? lines = readings is null ? null : JsonDocument.Parse(await File.ReadAllTextAsync(readings)).RootElement;
             string Phrase(Question q) => lines is { } read && read.TryGetProperty(q.Texte, out var line) && line.TryGetProperty("recherche", out var phrase) ? phrase.GetString() ?? "" : "";
             async Task<byte[]> Vector(string text) => (await vectors.OfAsync([text], default))![0];
-            Print("mots : message", await RecallAsync(library, q => RelaisSearch.RankAsync(store, installation, q.Texte, null, false, default)));
-            if (lines is not null) Print("mots : message + phrase", await RecallAsync(library, q => RelaisSearch.RankAsync(store, installation, q.Texte + " " + Phrase(q), null, false, default)));
-            Print("sens : message", await RecallAsync(library, async q => await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, await Vector(q.Texte), default)));
-            Print("fusion : message", await RecallAsync(library, async q => await RelaisSearch.RankAsync(store, installation, q.Texte, await Vector(q.Texte), false, default)));
-            if (lines is not null) Print("fusion : message + phrase", await RecallAsync(library, async q => await RelaisSearch.RankAsync(store, installation, q.Texte + " " + Phrase(q), await Vector(q.Texte), false, default)));
+            async Task<List<string>> Ranked(string words, byte[]? vector) => (await RelaisSearch.RankAsync(store, installation, words, vector, false, default)).Keys.ToList();
+            Print("mots : message", await RecallAsync(library, q => Ranked(q.Texte, null)));
+            if (lines is not null) Print("mots : message + phrase", await RecallAsync(library, q => Ranked(q.Texte + " " + Phrase(q), null)));
+            Print("sens : message", await RecallAsync(library, async q => (await store.RelaisClosestAsync(installation, RelaisVectors.Model, await Vector(q.Texte), default)).Select(c => c.Key).ToList()));
+            Print("fusion : message", await RecallAsync(library, async q => await Ranked(q.Texte, await Vector(q.Texte))));
+            if (lines is not null) Print("fusion : message + phrase", await RecallAsync(library, async q => await Ranked(q.Texte + " " + Phrase(q), await Vector(q.Texte))));
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
     }
@@ -165,22 +166,22 @@ internal static class RelaisQualityChecks
         Require(model.Installed, "Modèle absent du pack : " + modelId);
         var measures = new List<RelaisGenerationMeasure>();
         using var measuring = RelaisLocalModel.Observe(measures.Add);
-        var answered = new Dictionary<string, (string Question, RelaisLocalAnswer Answer)>(StringComparer.Ordinal);
+        var answered = new Dictionary<string, RelaisThread?>(StringComparer.Ordinal);
         var tickets = library.Tickets.ToDictionary(t => TicketLibraryRules.Key(new(t.Id, Site + "/front/ticket.form.php?id=" + t.Id)), t => t.Id, StringComparer.Ordinal);
         var read = "";
         var shown = 0L;
         var clock = new Stopwatch();
-        Task<RelaisLocalAnswer> Ask(string text, string thread, IReadOnlyList<string> cited)
+        Task<RelaisLocalAnswer> Ask(string text, RelaisThread? thread)
         {
             clock.Restart(); shown = 0; read = "";
             return TicketLibraryRelaisAssistant.AskAsync(store, installation, text, "", null, default, talk: new RelaisTalk(thread)
             {
-                Cited = cited, Sheets = RelaisSheets.All, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
-                Vector = async (meaning, ct) => (await vectors.OfAsync([meaning], ct))?[0],
+                Sheets = RelaisSheets.All, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
+                Vectors = vectors.OfAsync,
                 Write = async (writing, asked, ct, written) =>
                 {
                     var result = await model.WriteAsync(writing, asked, ct, written);
-                    if (writing == RelaisPrompts.Understand) read = result;
+                    if (writing.Instructions == RelaisPrompts.Understand.Instructions) read = result;
                     return result;
                 }
             });
@@ -196,21 +197,16 @@ internal static class RelaisQualityChecks
             {
                 if (wanted is not null && !wanted.Contains(question.Genre, StringComparer.Ordinal) && !wanted.Contains(question.Id, StringComparer.Ordinal)) continue;
                 // A follow-up comes after its first question, with what the conversation page remembers of it.
-                var thread = "";
-                IReadOnlyList<string> cited = [];
-                if (question.Apres.Length > 0)
+                RelaisThread? thread = null;
+                if (question.Apres.Length > 0 && !answered.TryGetValue(question.Apres, out thread))
                 {
-                    if (!answered.TryGetValue(question.Apres, out var before))
-                    {
-                        var first = library.Questions.Single(q => q.Id == question.Apres);
-                        answered[first.Id] = before = (first.Texte, await Ask(first.Texte, "", []));
-                    }
-                    (thread, cited) = ("Question : " + before.Question + "\nRéponse : " + before.Answer.Message, before.Answer.Continue);
+                    var first = library.Questions.Single(q => q.Id == question.Apres);
+                    answered[first.Id] = thread = (await Ask(first.Texte, null)).Thread;
                 }
                 int from = measures.Count;
-                var answer = await Ask(question.Texte, thread, cited);
+                var answer = await Ask(question.Texte, thread);
                 var ms = clock.ElapsedMilliseconds;
-                answered[question.Id] = (question.Texte, answer);
+                answered[question.Id] = answer.Thread ?? thread;
                 var sources = answer.Points.Select(p => tickets.GetValueOrDefault(p.SourceKey, p.Sheet?.Title ?? p.SourceKey)).ToArray();
                 var taken = measures.Skip(from).ToArray();
                 if (lines is null)
@@ -219,7 +215,7 @@ internal static class RelaisQualityChecks
                 {
                     await lines.WriteLineAsync(JsonSerializer.Serialize(new
                     {
-                        id = question.Id, sujet = question.Sujet, genre = question.Genre, question = question.Texte, attendus = question.Attendus, attendu = question.Attendu, fil = thread,
+                        id = question.Id, sujet = question.Sujet, genre = question.Genre, question = question.Texte, attendus = question.Attendus, attendu = question.Attendu, fil = thread?.Text ?? "",
                         comprendre = read, mode = answer.Mode, reponse = answer.Message, cite = sources, aussi = answer.Sources.Select(s => s.Ticket.Id).ToArray(),
                         marque = answer.Mark, verifier = answer.Unverified, etapes = answer.Steps.Select(s => s.Label).ToArray(), ms, premier = shown,
                         generations = taken.Select(m => new { m.PromptTokens, m.PromptMs, m.GeneratedTokens, m.ReusedTokens, m.TotalMs }).ToArray()
