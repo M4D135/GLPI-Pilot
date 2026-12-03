@@ -184,17 +184,18 @@ internal static class RelaisMessage
         return kinds;
     }
 
-    // The request without the politeness it holds in the middle: « Pouvez-vous, s’il vous plaît, vérifier mon VPN ? ».
+    // The request without the politeness and thanks it holds in the middle: « Pouvez-vous, s’il vous plaît, vérifier mon VPN ? ».
     private static string Request(string message, List<Token> tokens, string?[] kinds, int first, int last, int start, int end)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c is '-' or '_';
+        static bool Inside(string? kind) => kind is "politeness" or "thanks";
         var text = new StringBuilder();
         var at = start;
         for (var i = first; i < last; i++)
         {
-            if (kinds[i] != "politeness") continue;
+            if (!Inside(kinds[i])) continue;
             var j = i;
-            while (j + 1 < last && kinds[j + 1] == "politeness") j++;
+            while (j + 1 < last && Inside(kinds[j + 1])) j++;
             // Only whole words: « stp-bridge » keeps its prefix.
             var (from, to) = (tokens[i].Start, tokens[j].End);
             if ((from == 0 || !Word(message[from - 1])) && (to == message.Length || !Word(message[to])))

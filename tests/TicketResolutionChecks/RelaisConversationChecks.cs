@@ -180,6 +180,7 @@ internal static class RelaisConversationChecks
             ("merci pour ta réponse mais mon VPN ne marche toujours pas", RelaisMessage.Search, "mais mon VPN ne marche toujours pas"),
             // Politeness inside a request is not searched; the rest of the request stays whole.
             ("Pouvez-vous s’il vous plaît vérifier mon VPN ?", RelaisMessage.Search, "Pouvez-vous vérifier mon VPN ?"),
+            ("mon VPN coupe, merci d’avance pour votre aide, c’est urgent", RelaisMessage.Search, "mon VPN coupe, c’est urgent"),
             ("le disque est à plus de 90 %", RelaisMessage.Search, "le disque est à plus de 90 %")
         })
         {
