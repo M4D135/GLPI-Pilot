@@ -76,7 +76,7 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 
 ## L’agent GLPI
 
-Depuis la version 5.4.0, l’agent répond dans **Assistant**, un espace du menu principal : une conversation en fil, que l’on poursuit sans rien cocher, que **Arrêter** interrompt et que **Nouvelle conversation** remet à zéro. Chaque réponse cite ses sources sous le texte, avec le passage surligné, **Lire la fiche** et **Ouvrir dans GLPI**. Les réglages sont dans **Réglages › Assistant**. Voir les [notes 5.4.0](docs/RELEASE-5.4.0.md).
+Depuis la version 5.4.0, l’agent répond dans **Assistant**, un espace du menu principal : une conversation en fil, que l’on poursuit sans rien cocher, que **Arrêter** interrompt et que **Nouvelle conversation** remet à zéro. Chaque réponse cite ses sources sous le texte, avec le passage surligné, **Lire la fiche** et **Ouvrir dans GLPI**. Les réglages sont dans **Réglages › Assistant**. Voir les [notes 5.4.0](docs/RELEASE-5.4.0.md). Depuis la version 5.4.1, l’assistant converse : une salutation ou un remerciement reçoit une réponse sans recherche, une question sur la réponse précédente est expliquée à partir du fil, aucun ticket sans rapport avec la question n’est montré, et un conseil général du modèle local se demande d’un clic, toujours signalé comme tel. Voir les [notes 5.4.1](docs/RELEASE-5.4.1.md).
 
 L’agent utilise la session SSO de la personne connectée. L’hôte exécute les outils de lecture sous cette session, vérifie les identités des fiches et limite les pages lues par tour. Exemples de demandes :
 
@@ -98,14 +98,15 @@ L’agent sait également préparer tâches, solutions, changements de priorité
 
 Dans **Réglages › Assistant**, profils Technicien et Administrateur, la carte **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste. Jusqu’à la version 5.3.0, ce panneau se trouvait dans l’agent.
 
-| Modèle | Téléchargement | Mémoire vive approximative | Usage |
-| --- | --- | --- | --- |
-| Qwen3.5-2B · Q4_K_M | 1,3 Go | 1,9 Gio | Rapide : planification et synthèse courtes |
-| Qwen3-4B-Instruct-2507 · Q4_K_M | 2,5 Go | 3,7 Gio | Portable |
-| Qwen3.5-9B · Q4_K_M | 5,7 Go | 8,2 Gio | Équilibré : questions complexes, calcul plus coûteux |
-| Qwen3.8-27B · UD-IQ3_XXS | 10,9 Go | 11,7 Gio | Expert : latence et mémoire à mesurer sur le poste |
+| Modèle | Génération | Téléchargement | Mémoire vive approximative | Usage |
+| --- | --- | --- | --- | --- |
+| Qwen3.5-2B · Q4_K_M | Qwen 3.5 | 1,3 Go | 1,9 Gio | Rapide : planification et synthèse courtes |
+| Qwen3-4B-Instruct-2507 · Q4_K_M | Qwen 3 | 2,5 Go | 3,7 Gio (estimation) | Portable |
+| Qwen3.5-9B · Q4_K_M | Qwen 3.5 | 5,7 Go | 8,2 Gio | Équilibré : questions complexes, calcul plus coûteux |
+| Ternary-Bonsai-2.5-27B · Q2_0 | Qwen 3.8 | 7,7 Go | 9,5 Gio (estimation) | Qwen 3.8 pour un poste de 16 Go : précis mais lent, plusieurs minutes par réponse |
+| Qwen3.8-27B · UD-IQ3_XXS | Qwen 3.8 | 10,9 Go | 11,7 Gio (estimation) | Expert pour un poste de 32 Go : le plus lent |
 
-L’avis compare la mémoire nécessaire à la mémoire vive du poste. **Trop lourd pour ce poste** signale un modèle qui demande plus de 70 % de la mémoire installée. **Mémoire juste** signale un modèle qui en demande plus de 40 %. **Conseillé pour ce poste** désigne le modèle le plus capable parmi le 9B, le 4B et le 2B qui demande au plus 40 % de la mémoire installée, ou davantage si la mémoire libre du moment le couvre avec 1 Gio de marge. À défaut, le 2B est conseillé. Le 27B reste un choix explicite.
+L’avis compare la mémoire nécessaire à la mémoire vive du poste. **Trop lourd pour ce poste** signale un modèle qui demande plus de 70 % de la mémoire installée. **Mémoire juste** signale un modèle qui en demande plus de 40 %. **Conseillé pour ce poste** désigne le modèle le plus capable parmi le 9B, le 4B et le 2B qui demande au plus 40 % de la mémoire installée, ou davantage si la mémoire libre du moment le couvre avec 1 Gio de marge. À défaut, le 2B est conseillé. Les Qwen 3.5 forment la gamme rapide. Les deux modèles Qwen 3.8 portent la mention **Lent** et restent des choix explicites : sur un processeur, ils demandent plusieurs minutes par réponse. Une mémoire marquée « estimation » n’a pas encore été mesurée sur un banc.
 
 Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 2B et passer ensuite à un modèle plus gros.
 

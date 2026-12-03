@@ -22,6 +22,9 @@ public sealed partial class PilotApplication
         public string Scope { get; set; } = "";
         public string PreviousQuestion { get; set; } = "";
         public string PreviousAnswer { get; set; } = "";
+        // The end of the exchange, for a question about the previous answer: kept in memory with the conversation and given
+        // to the local engine only.
+        public string Talk { get; set; } = "";
         public string SupportIssue { get; set; } = "";
         public string SelectedTicket { get; set; } = "";
         public RelaisLiveQuery? Query { get; set; }
@@ -207,6 +210,10 @@ public sealed partial class PilotApplication
             steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
         }
+        var modelReady = RelaisTestModel is not null || model.Installed;
+        // A conversation reply has its own constant protocol, declared as the head of its request like the plan and the synthesis.
+        Func<string,CancellationToken,Task<string>>? converse = !modelReady ? null : RelaisTestModel is { } talking ? (input,token) => talking("chat",input,token)
+            : (input,token) => model.GenerateChatAsync(input,token,RelaisChatAudience(audience));
         try
         {
             if (NewTicketRequest.IsMatch(original))
@@ -220,9 +227,25 @@ public sealed partial class PilotApplication
                 draft = draft with { Description = draft.Description + "\n\nRetour après essai : " + original };
                 return new {conversationId=chat.Id, answer="Le problème persiste. Le brouillon reprend le problème initial et votre retour après essai.",ticketDraft=draft,steps,sources=Array.Empty<RelaisAgentCitation>(),hasMore=false};
             }
+            // General advice is given only when asked for, on the question that found no verified solution.
+            if (Flag(args,"advice")) return await TalkRelaisAsync(chat,RelaisMessage.Advice,question,"",audience,converse,steps,Trace,ct);
+            // The message is read before anything is searched: courtesy, a message naming nothing and a question about the
+            // previous answer read nothing in GLPI. A change request always searches first.
+            var request = original;
+            if (requestedAction.Length == 0)
+            {
+                // The staff library never shapes how an end user's message is read: the closed lists alone decide for them.
+                var common = audience == "user" ? null : (await TicketLibrary.RelaisVocabularyAsync(chat.Installation,ct)).Common;
+                var reading = RelaisMessage.Read(question,chat.Talk,common);
+                if (reading.Kind == RelaisMessage.Social) return await TalkRelaisAsync(chat,RelaisMessage.Greeting,question,reading.Courtesy,audience,converse,steps,Trace,ct);
+                if (reading.Kind == RelaisMessage.FollowUp) return await TalkRelaisAsync(chat,RelaisMessage.Explain,reading.Query,"",audience,converse,steps,Trace,ct);
+                if (reading.Kind == RelaisMessage.Describe) return await TalkRelaisAsync(chat,"describe",reading.Query,"",audience,converse,steps,Trace,ct);
+                // « Bonjour, mon VPN ne marche plus, merci » searches the VPN; a ticket drafted from it keeps the request only.
+                question = request = reading.Query;
+            }
             if (audience == "user" && SupportSearchText(question).Length == 0)
                 return new { conversationId=chat.Id,answer="Quel appareil ou logiciel pose problème ? Décrivez ce que vous voyez, par exemple le message d’erreur.", steps, sources=Array.Empty<RelaisAgentCitation>(), hasMore=false };
-            if (audience == "user" && ParseRelaisCommand(original).Kind is not ("search" or "clarify"))
+            if (audience == "user" && (ParseRelaisCommand(original).Kind is not ("search" or "clarify") || ParseRelaisCommand(question).Kind is not ("search" or "clarify")))
                 return new { conversationId=chat.Id, answer="Pour modifier un ticket existant, adressez-vous au service informatique. Je peux rechercher une solution ou préparer une nouvelle demande.",steps,sources=Array.Empty<RelaisAgentCitation>(),hasMore=false };
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             var mode = audience == "user" ? "auto" : Text(args,"decisionMode",12,"auto");
@@ -231,7 +254,6 @@ public sealed partial class PilotApplication
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             if (hint.Intent.Length > 0) Trace("decision", "Orientation de la demande · " + hint.Backend);
             RelaisWorkspace? workspace = null; string? answer = null;
-            var modelReady = RelaisTestModel is not null || model.Installed;
             // Each request opens with its instructions, an application constant: that head is declared stable, never what follows it.
             Task<string> Generate(bool plan,string input,string instructions,CancellationToken token) => RelaisTestModel is { } scripted ? scripted(plan ? "plan" : "answer",input,token)
                 : plan ? model.GeneratePlanAsync(input,RelaisAgentProtocol.PlanSchema,token,reasoning,AudiencePrompt(audience),RelaisLocalModel.StableHead(instructions))
@@ -319,9 +341,9 @@ public sealed partial class PilotApplication
             Trace("answer","Vérification des sources de la réponse");
             var sources = chat.Citations.Where(s => NumberRelaisSource(s) > firstNew).ToList();
             var searchedSolutions = steps.Any(s => s.Tool == "solutions");
-            if (searchedSolutions) chat.SupportIssue = original;
+            if (searchedSolutions) chat.SupportIssue = request;
             var verified = sources.Where(IsRecordedSolution).ToList();
-            var ticketDraft = searchedSolutions && verified.Count == 0 ? DraftFromRequest(original,"") : null;
+            var ticketDraft = searchedSolutions && verified.Count == 0 ? DraftFromRequest(request,"") : null;
             if (ticketDraft is not null)
                 answer ??= "Aucune solution vérifiable trouvée pour ce problème. Vous pouvez compléter le brouillon pour le transmettre au service informatique.";
             if (audience == "user")
@@ -345,7 +367,7 @@ public sealed partial class PilotApplication
                 if (searchedSolutions && answer is null)
                 {
                     answer = "J’ai trouvé des précédents, mais la réponse proposée ne permet pas de confirmer une solution adaptée et sourcée. Vous pouvez transmettre ce brouillon au service informatique.";
-                    ticketDraft ??= DraftFromRequest(original,"");
+                    ticketDraft ??= DraftFromRequest(request,"");
                 }
             }
             answer ??= sources.Count > 0 ? string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180))) :
@@ -359,8 +381,11 @@ public sealed partial class PilotApplication
                     installation = chat.Installation, conversationId = chat.Id }), ct);
             }
             chat.PreviousQuestion = original; chat.PreviousAnswer = answer;
+            chat.Talk = RelaisTalkTurn(chat.Talk,original,answer,sources);
             while (chat.Citations.Count > 120) { chat.Objects.Remove(chat.Citations[0].Key); chat.Searches.Remove(chat.Citations[0].Key); chat.Citations.RemoveAt(0); }
-            return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
+            // Without a verified solution the operator may ask the local model for general advice, marked as such.
+            var canAdvise = converse is not null && audience != "user" && searchedSolutions && verified.Count == 0;
+            return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft, canAdvise,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };
         }

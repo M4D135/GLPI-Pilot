@@ -65,6 +65,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
       assert.equal(await page.locator('.assistant-items > *').count(), 0);
     }
+    // The marks of the host: text the local model writes on its own, never drawn from tickets.
+    const ADVICE = 'Conseil général du modèle local, non tiré des tickets : à vérifier avant de l’appliquer.';
+    const MODEL_NOTE = 'Réponse du modèle local, sans consulter les tickets.';
 
     // ----- A page of the main navigation, not a window -----
     const wiring = await page.evaluate(async () => {
@@ -76,7 +79,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(wiring, { pages: [['relais', 'Assistant', 'Espaces']], space: 'Assistant', target: { id: 'relais', params: { from: 'tickets' } } });
 
     // ----- Offline: tickets kept on this workstation -----
-    await page.evaluate(() => {
+    await page.evaluate(([ADVICE, MODEL_NOTE]) => {
       const at = '2026-03-02T09:30:00Z';
       const source = (key, id, title, excerpt) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at,
         chunkKey: key + '-1', contentHash: 'h-' + key, excerpt, group: 0 });
@@ -100,7 +103,29 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         'scanner réseau': { mode: 'undocumented', message: 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.', sources: [],
           similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
           suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
-        'panne': { mode: 'empty', message: 'Précisez le symptôme, le logiciel ou le code d’erreur.', sources: [], stopReason: 'Question sans terme distinctif.' }
+        'panne': { mode: 'empty', message: 'Précisez le symptôme, le logiciel ou le code d’erreur.', sources: [], stopReason: 'Question sans terme distinctif.' },
+        // Courtesy, a question about the answer, a message naming nothing and general advice read no ticket.
+        'salut': { mode: 'chat', talk: 'salutation', mark: '', message: 'Bonjour. Décrivez le problème : l’appareil ou le logiciel, le message affiché, depuis quand.',
+          sources: [], suggestions: [], steps: [{ label: 'Message de politesse : réponse directe, sans consulter les tickets.' }], stopReason: 'Réponse sans consulter les tickets.' },
+        'merci': { mode: 'chat', talk: 'salutation', mark: MODEL_NOTE, message: 'Avec plaisir. Bonne journée !', sources: [], suggestions: [],
+          steps: [{ label: 'Message de politesse : réponse directe, sans consulter les tickets.' }, { label: 'Réponse rédigée par le modèle local en 1,4 s.' }],
+          stopReason: 'Réponse sans consulter les tickets.' },
+        'explique l’étape 2': { mode: 'chat', talk: 'suite', mark: ADVICE, message: 'Ouvrez le portail logiciel, cherchez le pilote de l’imprimante, puis réinstallez-le.',
+          sources: [], suggestions: [], steps: [{ label: 'Question sur la réponse précédente : réponse tirée de la conversation, sans consulter de nouveau les tickets.' },
+            { label: 'Réponse rédigée par le modèle local en 2,1 s.' }], stopReason: 'Réponse sans consulter les tickets.' },
+        'ça ne marche pas': { mode: 'describe', talk: 'describe', mark: '', sources: [], stopReason: 'Description du problème demandée.',
+          message: 'Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.',
+          suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant' }, { label: 'Imprimantes · 2 tickets', question: 'Imprimantes' }],
+          steps: [{ label: 'Message sans appareil, logiciel ni symptôme précis : les tickets ne sont pas consultés.' }] },
+        'ma webcam ne marche plus': args => args.advice
+          ? { mode: 'chat', talk: 'conseil', mark: ADVICE, message: 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.',
+            sources: [], suggestions: [], steps: [{ label: 'Conseil général demandé : réponse du modèle local, sans consulter les tickets.' },
+              { label: 'Réponse rédigée par le modèle local en 3,2 s.' }], stopReason: 'Réponse sans consulter les tickets.' }
+          : { mode: 'empty', sources: [], stopReason: 'Aucun ticket correspondant.',
+            message: 'Aucun ticket résolu ou clos des fiches conservées ne correspond à « webcam ». Précisez l’appareil ou le logiciel, le message affiché ou le code d’erreur.',
+            suggestions: [{ label: 'Demander un conseil général', question: 'ma webcam ne marche plus', advice: true }],
+            steps: [{ label: 'Recherche plein texte de « webcam » dans les tickets résolus ou clos : 1 ticket candidat.' },
+              { label: '1 ticket écarté : ni le titre ni le passage cité ne nomment « webcam ».' }] }
       };
       H.installations = [];
       H.offline = (op, args, { signal } = {}) => {
@@ -121,7 +146,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'library.ticket') throw new Error('Fiche synthétique absente.');
         throw new Error('Opération inattendue : ' + op);
       };
-    });
+    }, [ADVICE, MODEL_NOTE]);
     await page.evaluate(() => H.mount(H.offline));
     // Without kept tickets the live source comes first; offline, the page leads to Données.
     await page.getByRole('button', { name: 'Se connecter à GLPI' }).waitFor();
@@ -177,7 +202,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Imprimante bloquée');
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
-    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', useModel: true, broad: false, requestId: '' });
+    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: '',
+      useModel: true, broad: false, advice: false, requestId: '' });
+    // What the local model may read of this answer later: its lead, its sentence and each quoted solution with its ticket.
+    const printerThread = 'Question : Imprimante bloquée\nRéponse : 2 solutions documentées, tirées de 3 tickets résolus.\nRemplacer le galet bleu.\n'
+      + '1. « galet bleu remplacé puis test d’impression réussi » (#7)\n2. « Pilote réinstallé depuis le portail logiciel. » (#9)';
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The model's sentence, the documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -219,7 +248,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', useModel: true, broad: false, requestId: '' });
+      previous: 'Imprimante bloquée\nproblème de vpn', useModel: true, broad: false, advice: false, requestId: '',
+      thread: printerThread + '\nQuestion : problème de vpn\nRéponse : La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -286,6 +316,55 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.getByText('Source : Fiches conservées hors connexion. Les questions suivantes repartent de zéro.', { exact: true }).waitFor();
     await ask('Imprimante bloquée');
     assert.equal((await last('library.relais.ask')).previous, '');
+    // Courtesy reads no ticket: a plain reply without source, suggestion or search step. It leaves the context as it was.
+    reply = await ask('salut');
+    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
+      previous: 'Imprimante bloquée', thread: printerThread, useModel: true, broad: false, advice: false, requestId: '' });
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Bonjour. Décrivez le problème : l’appareil ou le logiciel, le message affiché, depuis quand.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark, .assistant-model-note').count(), 0);
+    await reply.locator('details.assistant-trace summary').click();
+    assert.deepEqual(await reply.locator('details.assistant-trace li').allTextContents(), ['Message de politesse : réponse directe, sans consulter les tickets.']);
+    await reply.getByText('Arrêt : Réponse sans consulter les tickets.', { exact: true }).waitFor();
+    // The model's reply to courtesy says so after its text.
+    reply = await ask('merci');
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Avec plaisir. Bonne journée !');
+    assert.equal(await reply.locator('.assistant-answer + .assistant-model-note').innerText(), MODEL_NOTE);
+    assert.equal(await reply.locator('.assistant-advice-mark').count(), 0);
+    // A question about the answer: the model reads the previous answer and its quoted solutions, not the courtesy since.
+    // Its reply opens with the mark of general advice and cites nothing.
+    reply = await ask('explique l’étape 2');
+    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'explique l’étape 2',
+      previous: 'Imprimante bloquée', thread: printerThread, useModel: true, broad: false, advice: false, requestId: '' });
+    assert.equal(await reply.getByRole('note').innerText(), ADVICE);
+    assert.equal(await reply.locator('.assistant-advice-mark + .assistant-answer').innerText(), 'Ouvrez le portail logiciel, cherchez le pilote de l’imprimante, puis réinstallez-le.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-suggestions').count(), 0);
+    // A message naming nothing: the problem is asked for, with the subjects the kept tickets know best.
+    reply = await ask('ça ne marche pas');
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.');
+    assert.equal(await reply.locator('.assistant-lead').innerText(), 'Sujets fréquents dans les fiches conservées :');
+    const subjects = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
+    assert.deepEqual(await subjects.allTextContents(), ['Accès distant · 3 tickets', 'Imprimantes · 2 tickets']);
+    count = await replies.count();
+    await subjects.first().click(); await replies.nth(count).waitFor(); await settled();
+    assert.equal((await last('library.relais.ask')).question, 'Accès distant');
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
+    // Nothing close: no ticket, a request for precision, and general advice offered. Asked for, it comes marked, without source.
+    reply = await ask('ma webcam ne marche plus');
+    assert.equal(await reply.locator('.assistant-lead').innerText(), 'Aucun ticket résolu ou clos des fiches conservées ne correspond à « webcam ». Précisez l’appareil ou le logiciel, le message affiché ou le code d’erreur.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-similar').count(), 0);
+    const offers = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
+    assert.deepEqual(await offers.allTextContents(), ['Demander un conseil général', 'Chercher dans GLPI en direct', 'Reformuler']);
+    count = await replies.count();
+    await offers.first().click(); await replies.nth(count).waitFor(); await settled();
+    const advised = await last('library.relais.ask');
+    assert.equal(advised.question, 'ma webcam ne marche plus'); assert.equal(advised.advice, true); assert.equal(advised.broad, false);
+    assert.ok(advised.thread.startsWith(printerThread + '\nQuestion : explique l’étape 2\nRéponse : Ouvrez le portail logiciel'), advised.thread);
+    assert.ok(!/Question : (salut|merci|ça ne marche pas)\n/.test(advised.thread), 'Courtesy or a message naming nothing entered the thread: ' + advised.thread);
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Demander un conseil général');
+    reply = replies.nth(count);
+    assert.equal(await reply.getByRole('note').innerText(), ADVICE);
+    assert.equal(await reply.locator('.assistant-advice-mark + .assistant-answer').innerText(), 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-suggestions').count(), 0);
     await page.locator('.assistant-model-link').click();
     assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'settings', params: { section: 'assistant', setting: 'assistant-model' } });
     await freshConversation();
@@ -294,8 +373,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // ----- Réglages › Assistant -----
     await page.evaluate(async () => {
       H.unmount?.();
-      const models = [{ id: '4b', name: '4B', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' },
-        { id: '9b', name: '9B', installed: false, downloadBytes: 5e9, memoryBytes: 8.2 * 2 ** 30, recommended: true, fit: 'tight', fitNote: 'Possible sur ce poste.' }];
+      const models = [{ id: '4b', name: '4B', generation: 'Qwen 3', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' },
+        { id: '9b', name: '9B', generation: 'Qwen 3.5', installed: false, downloadBytes: 5e9, memoryBytes: 8.2 * 2 ** 30, recommended: true, fit: 'tight', fitNote: 'Possible sur ce poste.' },
+        { id: 'lent', name: 'Modèle lent', generation: 'Qwen 3.8', slow: true, installed: true, downloadBytes: 7.7e9, memoryBytes: 9.5 * 2 ** 30, memoryEstimated: true,
+          description: 'Précis mais lent.', fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }];
       let modelId = '4b', install = null, benchRows = [];
       // The host reports the background download through events, then selects the verified weights itself.
       H.reportInstall = (state, received, message = '') => {
@@ -359,7 +440,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await model.getByText('9B convient à ce poste et répond mieux.', { exact: true }).waitFor();
     await model.getByText('Conseillé pour ce poste', { exact: true }).waitFor();
     await model.getByText('Mémoire juste', { exact: true }).waitFor();
-    await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive/).waitFor();
+    await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive\.$/).waitFor();
+    // Each row names the Qwen release of its weights; a slow model says so, and a need no bench measured is an estimate.
+    assert.deepEqual(await model.locator('.relais-model').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.row:first-child .badge')].map(item => item.textContent))),
+      [['Qwen 3', 'Utilisé'], ['Qwen 3.5', 'Conseillé pour ce poste', 'Mémoire juste'], ['Qwen 3.8', 'Lent', 'Installé']]);
+    await model.getByText('Précis mais lent. 7,7 Go sur le disque · environ 9,5 Gio de mémoire vive (estimation).', { exact: true }).waitFor();
     assert.equal(await model.getByText('Utilisé', { exact: true }).count(), 1);
     // The 9B is downloaded from its own row while the 4B stays in use. Version 5.0.0 asked the host to select
     // the missing weights first: the host refused and the download button never appeared.
@@ -438,8 +523,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await page.evaluate(() => H.notices), []);
 
     // ----- GLPI in real time, technician -----
-    await page.evaluate(() => {
+    await page.evaluate(([ADVICE, MODEL_NOTE]) => {
       let live = false, token = 0;
+      const talk = (kind, answer, mark, labels) => ({ conversationId: 'conv', answer, mark, talk: kind, sources: [], canAdvise: false,
+        steps: labels.map(label => ({ tool: 'talk', label })), stopReason: 'conversation', toolsUsed: 0, toolBudget: 0, hasMore: false });
       const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
         Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
       H.live = async (op, args, { signal } = {}) => {
@@ -460,6 +547,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
           if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
           if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
+          if (args.question === 'salut') return talk('salutation', 'Bonjour ! Quel problème rencontrez-vous ?', MODEL_NOTE,
+            ['Message de politesse : réponse directe, sans consulter GLPI', 'Réponse du modèle local en 1,3 s']);
+          if (args.question === 'Mon traceur ne fonctionne plus') return args.advice
+            ? talk('conseil', 'Vérifiez le câble, puis redémarrez le traceur.', ADVICE, ['Conseil général demandé au modèle local, sans consulter GLPI', 'Réponse du modèle local en 2,6 s'])
+            : { conversationId: 'conv', answer: 'Aucune solution vérifiable trouvée pour ce problème.', sources: [], canAdvise: true, hasMore: false,
+              steps: [{ tool: 'solutions', label: 'Recherche de solutions confirmées dans la bibliothèque' }], stopReason: 'done', toolsUsed: 1, toolBudget: 1, observedAt: '2026-03-02T09:30:00Z' };
           if (args.question === 'Suite') return { conversationId: 'conv', answer: 'Objets observés.', steps: [{ tool: 'modules', label: 'Lecture des modules' }], sources: [],
             hasMore: false, stopReason: 'steps', toolsUsed: 6, toolBudget: 6, action: { state: 'clarify', message: 'Choisir le ticket à modifier.' },
             workspace: { page: 'data', panel: 'objects', label: 'Objets GLPI' } };
@@ -474,7 +567,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'workplace.actions.invalidate' || op === 'relais.agent.open' || op === 'workplace.ticket.browser') return {};
         throw new Error('Opération inattendue : ' + op);
       };
-    });
+    }, [ADVICE, MODEL_NOTE]);
     await page.evaluate(() => H.mount(H.live));
     // No kept ticket and no session yet: the page opens on GLPI in real time and asks for the session.
     assert.equal(await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
@@ -554,6 +647,30 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByRole('button', { name: 'Relire le formulaire ouvert' }).click(); await replies.nth(count).waitFor(); await settled();
     const reread = await last('library.relais.action.prepare');
     assert.equal(reread.inspectOpen, true); assert.equal(reread.expectedTicketId, '42');
+    // Courtesy reads nothing in GLPI: the model's reply and its note, no source, no search step, the stop said plainly.
+    reply = await ask('salut');
+    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
+      { question: 'salut', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Bonjour ! Quel problème rencontrez-vous ?');
+    assert.equal(await reply.locator('.assistant-answer + .assistant-model-note').innerText(), MODEL_NOTE);
+    assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-note, .assistant-suggestions, .assistant-advice-mark').count(), 0);
+    await reply.locator('details.assistant-trace summary').click();
+    assert.deepEqual(await reply.locator('details.assistant-trace li').allTextContents(), ['Message de politesse : réponse directe, sans consulter GLPI', 'Réponse du modèle local en 1,3 s']);
+    await reply.getByText('Arrêt : Réponse sans consulter GLPI.', { exact: true }).waitFor();
+    assert.equal(await reply.getByText(/^Observé dans GLPI le /).count(), 0);
+    // No verified solution: general advice is offered, given only when asked for, marked and without source.
+    reply = await ask('Mon traceur ne fonctionne plus');
+    assert.equal(await reply.locator('.assistant-advice-mark').count(), 0);
+    const advice = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Demander un conseil général', exact: true });
+    count = await replies.count();
+    await advice.click(); await replies.nth(count).waitFor(); await settled();
+    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
+      { question: 'Mon traceur ne fonctionne plus', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', advice: true });
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Demander un conseil général');
+    reply = replies.nth(count);
+    assert.equal(await reply.getByRole('note').innerText(), ADVICE);
+    assert.equal(await reply.locator('.assistant-advice-mark + .assistant-answer').innerText(), 'Vérifiez le câble, puis redémarrez le traceur.');
+    assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-suggestions').count(), 0);
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
       Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',

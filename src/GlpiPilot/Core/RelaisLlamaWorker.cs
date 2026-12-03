@@ -53,6 +53,15 @@ internal sealed class RelaisLlamaWorker : IDisposable
     internal bool Alive => !killed && !disposed && !process.HasExited;
     /// <summary>For the checks: how the last cancelled request ended, the status the engine answered or "killed".</summary>
     internal string? Stopped { get; private set; }
+    /// <summary>For the checks: the peak working set of the engine process so far, zero once it stopped.</summary>
+    internal long PeakMemory
+    {
+        get
+        {
+            try { process.Refresh(); return process.HasExited ? 0 : process.PeakWorkingSet64; }
+            catch (InvalidOperationException) { return 0; }
+        }
+    }
 
     private RelaisLlamaWorker(Process process) => this.process = process;
     // For the checks: the two pipes that carry requests and outputs, whose access lists the Windows CI reads.

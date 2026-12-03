@@ -71,8 +71,53 @@ internal sealed class RelaisClosures
     internal int Actions(string[] words, IReadOnlySet<string> title) => words.Count(w => w.Any(char.IsLetter) && !Lexicon.Contains(w) && !title.Contains(w));
 }
 
+/// <summary>Words that the solved tickets of an installation repeat almost everywhere: a site name, a signature, the labels
+/// of a form. They tell no ticket apart, so they are never searched. Learnt from a sample of the library itself, with the
+/// categories that most tickets fall into, offered when a message names nothing to search.</summary>
+internal sealed class RelaisVocabulary
+{
+    /// <summary>Most recent solved tickets read, and the fewest for frequencies to mean anything.</summary>
+    internal const int Sample = 800, Minimum = 20;
+    public IReadOnlySet<string> Common { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlyList<(string Label, int Tickets)> Categories { get; init; } = [];
+    public int Tickets { get; init; }
+
+    /// <summary>Learns from rows of ticket key, title, category and the text of one fragment.</summary>
+    internal static RelaisVocabulary Learn(IEnumerable<(string Ticket, string Title, string Category, string Text)> rows, CancellationToken ct = default)
+    {
+        var words = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (ticket, title, category, text) in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!words.TryGetValue(ticket, out var seen))
+            {
+                words[ticket] = seen = new(TicketLibraryResolutionService.RelaisContentWords(title), StringComparer.Ordinal);
+                categories[ticket] = category;
+            }
+            seen.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text));
+        }
+        // The deepest level of a GLPI category names the subject: « Réseau > VPN » is about the VPN.
+        var leaves = categories.Values.Select(c => c[(c.LastIndexOf('>') + 1)..].Trim()).Where(c => c.Length is > 1 and <= 60)
+            .GroupBy(c => c, StringComparer.OrdinalIgnoreCase).Select(g => (Label: g.First(), Tickets: g.Count()))
+            .OrderByDescending(g => g.Tickets).ThenBy(g => g.Label, StringComparer.OrdinalIgnoreCase).ToList();
+        if (words.Count < Minimum) return new() { Categories = leaves, Tickets = words.Count };
+        // In more than half the tickets a word cannot narrow a search. A named device or software and a code still can:
+        // a library may be devoted to one of them.
+        var common = words.Values.SelectMany(w => w).GroupBy(w => w, StringComparer.Ordinal)
+            .Where(g => g.Count() * 2 > words.Count && g.Key.Any(char.IsLetter) && !g.Key.Any(char.IsDigit)
+                && !new TicketLibraryResolutionService.RelaisTerm(g.Key, g.Key, false).Subject)
+            .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        return new() { Common = common, Categories = leaves, Tickets = words.Count };
+    }
+}
+
 /// <summary>One solution row of a ticket: its first, citable fragment and the words of the whole row.</summary>
-internal sealed record RelaisSolutionRow(TicketLibraryCitation Citation, string[] Words, bool Documented, int Actions);
+internal sealed record RelaisSolutionRow(TicketLibraryCitation Citation, string[] Words, bool Documented, int Actions)
+{
+    /// <summary>Every fragment of the row in reading order, the first one being <see cref="Citation"/>.</summary>
+    public IReadOnlyList<TicketLibraryCitation> Parts { get; init; } = [Citation];
+}
 
 /// <summary>What the library holds for one solved ticket, as words: title, problem statement (title, category,
 /// description), the rest of the treatment (follow-ups, tasks, fields) and each solution.</summary>
@@ -89,6 +134,9 @@ internal sealed class RelaisTicketView
     public int Score { get; set; }
     public int Coverage { get; set; }
     public RelaisSolutionRow? Best { get; set; }
+    /// <summary>The fragment of the best solution that is cited, and the exact text cited from it.</summary>
+    public TicketLibraryCitation? Cited { get; set; }
+    public string Excerpt { get; set; } = "";
 
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
     /// follow-ups are internal to the helpdesk.</summary>
@@ -119,7 +167,7 @@ internal sealed class RelaisTicketView
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(string.Join('\n', row.Select(c => c.Excerpt)));
             view.SolutionWords.UnionWith(words);
-            view.Solutions.Add(new(row.First(), words, closures.Documents(words, view.Title), closures.Actions(words, view.Title)));
+            view.Solutions.Add(new(row.First(), words, closures.Documents(words, view.Title), closures.Actions(words, view.Title)) { Parts = [.. row] });
         }
         return view;
     }

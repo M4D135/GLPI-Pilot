@@ -9,13 +9,13 @@ internal static class RelaisAssistantChecks
     private static readonly string[] VpnTickets = ["5101", "5102", "5103", "5104", "5105", "5106"];
     private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
 
-    private sealed record Fixture(string Id, string Title, string Category, int Day, string Description, string Solution, string FollowUp = "");
+    internal sealed record Fixture(string Id, string Title, string Category, int Day, string Description, string Solution, string FollowUp = "");
 
     private const string Reinstall = "Réinstaller le client VPN depuis le portail logiciel, puis redémarrer le poste.";
     private const string Certificate = "Le certificat VPN de l’utilisateur avait expiré : il a été renouvelé depuis la console de gestion, puis importé sur le poste.";
     private const string Closing = "Problème résolu, ticket clôturé.";
 
-    private static readonly Fixture[] Library =
+    internal static readonly Fixture[] Library =
     [
         new("5101", "VPN : connexion refusée après la mise à jour", "Réseau > VPN", 72, "Depuis la mise à jour du poste, connexion impossible : le client VPN affiche une erreur.", Reinstall, "Le client VPN redémarre en boucle."),
         new("5102", "VPN coupé en télétravail", "Réseau > VPN", 33, "Le VPN se coupe toutes les dix minutes à la maison.", Reinstall),
@@ -34,12 +34,13 @@ internal static class RelaisAssistantChecks
         new("5501", "Bourrage papier sur l’imprimante de l’accueil", "Impression", 70, "Le papier se coince.", "Le galet d’entraînement usé a été remplacé.")
     ];
 
-    private static async Task<(TicketLibraryStore Store, string Installation)> LibraryAsync(string root)
+    // The synthetic library, with more invented tickets when a check needs them.
+    internal static async Task<(TicketLibraryStore Store, string Installation)> LibraryAsync(string root, params Fixture[] extra)
     {
         Directory.CreateDirectory(root);
         var store = new TicketLibraryStore(Path.Combine(root, "relais-assistant.db"));
         var start = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero);
-        foreach (var ticket in Library)
+        foreach (var ticket in Library.Concat(extra))
         {
             var date = start.AddDays(ticket.Day);
             var seed = new TicketLibrarySeed

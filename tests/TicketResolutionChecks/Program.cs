@@ -55,7 +55,7 @@ try
         return;
     }
     await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
-    await Check("Relais local · modèle conseillé selon la mémoire installée et libre du poste", () => RelaisModelChecks.Advice(root));
+    await Check("Relais local · modèle conseillé selon la mémoire du poste, génération Qwen, délai des modèles lents et Bonsaï épinglé", () => RelaisModelChecks.Advice(root));
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));
     await Check("Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI", RelaisBenchChecks.Run);
     await Check("Banc d’essai · questions tirées de l’historique : éligibilité, répartition, déterminisme et rapport sans titre ni numéro", () => RelaisBenchChecks.HistoryAsync(root));
@@ -79,6 +79,8 @@ try
     await Check("Assistant · question vague : sujets tirés des catégories, puis relance qui affine la recherche", () => RelaisAssistantChecks.ClarifyAndFollowUpAsync(Path.Combine(root, "assistant-precision")));
     await Check("Assistant · synthèse du modèle vérifiée, citation inventée écartée sans texte inventé", () => RelaisAssistantChecks.ModelLeadAsync(Path.Combine(root, "assistant-modele")));
     await Check("Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu", () => RelaisSearchChecks.CorroborationAsync(root));
+    await Check("Assistant · salut, bonjour, merci, ça va, ok, tu fais quoi : conversation sans recherche ni source ; demande vide, rien de proche, question sur la réponse et conseil général marqué", () => RelaisConversationChecks.RunAsync(root));
+    await Check("Assistant · mots répétés par presque tous les tickets appris des données, jamais cherchés", () => RelaisConversationChecks.CommonWordsAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
     {
         var store = Store("relais-audiences");

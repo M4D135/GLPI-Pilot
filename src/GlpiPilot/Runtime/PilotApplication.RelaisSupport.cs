@@ -12,6 +12,52 @@ public sealed partial class PilotApplication
         "admin" => "Tu assistes l’administrateur du service informatique. Identifie le périmètre, les prérequis, les droits et les preuves disponibles. Distingue une observation d’une hypothèse. N’annonce aucune modification sans reçu du formulaire GLPI.",
         _ => "Tu assistes un technicien du service informatique. Décris le diagnostic, la procédure documentée et le contrôle de résolution. Distingue les faits corroborés des étapes à vérifier."
     };
+    // The person the conversation reply speaks to. An end user is given simple gestures within reach, never a technician's.
+    private static string RelaisChatAudience(string audience) => audience == "user"
+        ? "Tu parles à une personne qui utilise son poste : vouvoie-la, en français courant, sans jargon. Ne propose que des gestes simples à sa portée ; pour le reste, oriente vers le service informatique. N’expose aucun renseignement sur un autre demandeur."
+        : "Tu parles à un technicien du service informatique : sois précis et concis.";
+
+    // A turn of the live conversation that reads nothing in GLPI: courtesy, a question about the previous answer, general
+    // advice asked for, or a message naming nothing to search. The local model answers from the message and the thread only.
+    private async Task<object?> TalkRelaisAsync(RelaisConversation chat,string kind,string message,string courtesy,string audience,
+        Func<string,CancellationToken,Task<string>>? converse,List<RelaisAgentStep> steps,Action<string,string> trace,CancellationToken ct)
+    {
+        string answer, mark = "";
+        if (kind == "describe")
+        {
+            trace("talk","Message sans appareil, logiciel ni symptôme précis : GLPI n’est pas consulté");
+            answer = audience == "user" ? "Quel appareil ou logiciel pose problème ? Décrivez ce que vous voyez : le message affiché, depuis quand." : RelaisMessage.DescribeText;
+        }
+        else
+        {
+            trace("talk",kind switch
+            {
+                RelaisMessage.Greeting => "Message de politesse : réponse directe, sans consulter GLPI",
+                RelaisMessage.Explain => "Question sur la réponse précédente : réponse tirée de la conversation, sans consulter GLPI",
+                _ => "Conseil général demandé au modèle local, sans consulter GLPI"
+            });
+            // An end user is offered only gestures attested by a solution: the model may greet them, never explain or advise.
+            var asked = audience == "user" && kind != RelaisMessage.Greeting ? null : converse;
+            var (reply,elapsed) = await RelaisMessage.ConverseAsync(asked,kind,message,chat.Talk,ct);
+            if (asked is not null) trace("talk",reply is null ? "Réponse du modèle local inexploitable : réponse prévue par l’application" : "Réponse du modèle local en " + RelaisMessage.Seconds(elapsed));
+            answer = reply ?? RelaisMessage.Prepared(kind,courtesy,audience == "user" ? "user" : "live",asked is not null);
+            if (reply is not null) mark = RelaisMessage.MarkFor(kind);
+            // Courtesy leaves the thread as it was: a question asked after « merci » still concerns the previous answer.
+            if (kind != RelaisMessage.Greeting) chat.Talk = RelaisMessage.Tail((chat.Talk.Length > 0 ? chat.Talk + "\n" : "") + "Question : " + ClipRelais(message,300) + "\nRéponse : " + ClipRelais(answer,700), RelaisMessage.ThreadCharacters);
+        }
+        // No observation date: nothing was read in GLPI.
+        return new { conversationId = chat.Id, answer, mark, talk = kind, steps, sources = Array.Empty<RelaisAgentCitation>(), canAdvise = false,
+            stopReason = "conversation", toolsUsed = 0, toolBudget = 0, hasMore = false };
+    }
+
+    // The end of a searched turn as the local model may read it later: the question, the answer and the solutions it quoted.
+    private static string RelaisTalkTurn(string thread,string question,string answer,IEnumerable<RelaisAgentCitation> sources)
+    {
+        var turn = "Question : " + ClipRelais(question,300) + "\nRéponse : " + ClipRelais(answer,700)
+            + string.Concat(sources.Where(IsRecordedSolution).Take(2).Select(s => "\nSolution citée : " + ClipRelais(s.Text,350)));
+        return RelaisMessage.Tail(thread.Length > 0 ? thread + "\n" + turn : turn,RelaisMessage.ThreadCharacters);
+    }
+
     private static readonly Regex NewTicketRequest = new(@"^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:cr[ée]{1,2}[rz]?|ouvr(?:e|ir|ez)|pr[ée]par(?:e|er|ez)|d[ée]clar(?:e|er|ez))\s+(?:(?:moi|nous)\s+)?(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)\b\s*(?:(?:pour|sur)\s+|[:–-]\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static bool FailedSupportAttempt(string text) => Regex.IsMatch(DashboardService.Normalize(text),
         @"^(?:non[, ]+)?(?:(?:ca|cela) (?:ne )?(?:marche|fonctionne) (?:toujours )?pas|(?:le )?probleme persiste|toujours (?:la meme erreur|en panne)|cela n a rien change)[.! ]*$");

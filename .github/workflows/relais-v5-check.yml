@@ -2,7 +2,16 @@ name: Relais v5 sur Windows x64
 
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Modèle du catalogue à éprouver avec ses vrais poids (qwen3.5-2b pour la qualification complète)
+        type: string
+        default: qwen3.5-2b
   workflow_call:
+    inputs:
+      model:
+        type: string
+        default: qwen3.5-2b
 
 permissions:
   contents: read
@@ -11,7 +20,8 @@ jobs:
   relais:
     name: Relais · moteur Windows et portail de test
     runs-on: windows-2025
-    timeout-minutes: 55
+    # Another catalogue model is a diagnostic of its real weights only; a 27B takes minutes per generation on this runner.
+    timeout-minutes: ${{ (inputs.model == '' || inputs.model == 'qwen3.5-2b') && 55 || 120 }}
     defaults:
       run:
         shell: pwsh
@@ -19,6 +29,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       RELAIS_OUTPUT: tests/RelaisLiveChecks/bin/Release/net10.0/wad/relais
+      RELAIS_MODEL: ${{ inputs.model || 'qwen3.5-2b' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -72,6 +83,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Les structures C# du moteur résident diffèrent du llama.dll livré.' }
 
       - name: Tester les actions, le catalogue et les écrans sans modèle
+        if: env.RELAIS_MODEL == 'qwen3.5-2b'
         run: |
           dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-actions-only
           if ($LASTEXITCODE) { throw 'Échec des confirmations et du pilotage.' }
@@ -84,6 +96,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Le test de Relais dans Chromium a échoué.' }
 
       - name: Comparer le classifieur CPU au graphe OpenVINO et tester le repli NPU
+        if: env.RELAIS_MODEL == 'qwen3.5-2b'
         run: |
           # The production runtime carries the NPU plugin. Compare CPU logits using
           # the matching CPU plugin from the same SHA-verified wheel in isolation.
@@ -94,26 +107,32 @@ jobs:
           dotnet run --no-build -c Release --project tests/RelaisDecisionChecks -- "$env:RELAIS_OUTPUT" --native (Join-Path $native 'openvino/libs/openvino_c.dll')
           if ($LASTEXITCODE) { throw "Échec du backend de décision ou de la parité CPU (code $LASTEXITCODE)." }
 
-      - name: Télécharger les poids 2B vérifiés dans le profil temporaire
+      - name: Télécharger les poids vérifiés dans le profil temporaire
         run: |
+          # The catalogue refuses any other identifier; this pattern only keeps the value out of the command line syntax.
+          if ($env:RELAIS_MODEL -cnotmatch '^[a-z0-9][a-z0-9.-]{0,63}$') { throw 'Identifiant de modèle invalide.' }
           $env:TMP = $env:RUNNER_TEMP
           $env:TEMP = $env:RUNNER_TEMP
           $env:GLPI_PILOT_TEST_MODE = '1'
           $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'
-          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" qwen3.5-2b
-          if ($LASTEXITCODE) { throw 'Le téléchargement et le contrôle SHA-256 du GGUF 2B ont échoué.' }
-          $weights = Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models/qwen3.5-2b-q4_k_m.gguf'
+          $drive = Get-PSDrive -Name (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
+          "Espace libre avant le téléchargement : $([math]::Round($drive.Free / 1GB, 1)) Gio"
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
+          if ($LASTEXITCODE) { throw "Le téléchargement et le contrôle SHA-256 du GGUF $env:RELAIS_MODEL ont échoué." }
           $models = New-Item -ItemType Directory -Path (Join-Path $env:RELAIS_OUTPUT 'models') -Force
-          New-Item -ItemType HardLink -Path (Join-Path $models.FullName 'qwen3.5-2b-q4_k_m.gguf') -Target $weights | Out-Null
+          foreach ($weights in Get-ChildItem -LiteralPath (Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models') -Filter '*.gguf' -File) {
+            New-Item -ItemType HardLink -Path (Join-Path $models.FullName $weights.Name) -Target $weights.FullName | Out-Null
+          }
 
       - name: Vérifier le pipe Windows et les citations avec le modèle réel
         id: inference
         run: |
-          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" qwen3.5-2b fast "$env:RELAIS_APP"
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL" fast "$env:RELAIS_APP"
           if ($LASTEXITCODE) { throw 'Le moteur Windows doit rendre un plan JSON et une citation acceptés.' }
 
       - name: Piloter le portail synthétique avec Chromium et Qwen
         id: portal
+        if: env.RELAIS_MODEL == 'qwen3.5-2b'
         run: |
           dotnet run --no-build -c Release --project tests/RelaisLiveChecks -- --with-model
           if ($LASTEXITCODE) { throw 'Le parcours GLPI synthétique avec le modèle physique a échoué.' }
@@ -126,8 +145,9 @@ jobs:
       - name: Retirer les poids et fichiers de qualification
         if: always()
         run: |
+          $models = Join-Path $env:RELAIS_OUTPUT 'models'
+          if (Test-Path -LiteralPath $models) { Get-ChildItem -LiteralPath $models -Filter '*.gguf' -File | Remove-Item -Force }
           $paths = @(
-            (Join-Path $env:RELAIS_OUTPUT 'models/qwen3.5-2b-q4_k_m.gguf'),
             (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'),
             (Join-Path $env:RUNNER_TEMP 'relais-v5-browsers'),
             (Join-Path $env:RUNNER_TEMP 'relais-v5-inputs'),

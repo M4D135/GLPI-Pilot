@@ -6,15 +6,23 @@ using System.Security.Cryptography;
 
 namespace GlpiPilot.Core;
 
-// Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation.
+// Fit is "ok", "tight", "too-large" or "unknown" for the memory of this workstation. Generation names the Qwen release of the
+// weights. MemoryEstimated: no bench measured that need yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
-    bool MemoryShort = false);
+    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false);
+
+/// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
+/// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
+/// before every answer, for a reasoning model whose thinking stays off.</summary>
+internal enum RelaisPromptStyle { Gguf, Thinking, Direct }
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
-    string FileName, long Bytes, string Sha256, string Description)
+    string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false)
 {
     internal string DownloadUrl => $"https://huggingface.co/{Repository}/resolve/{Revision}/{RemoteFile}";
+    // A slow model takes minutes per answer on a laptop processor: only its generations get the longer limit.
+    internal TimeSpan GenerationLimit => TimeSpan.FromMinutes(Slow ? 12 : 4);
 }
 
 // Only application-owned entries can become executable inputs or download locations.
@@ -24,20 +32,29 @@ internal static partial class RelaisModelCatalog
     internal const string FastId = "qwen3.5-2b";
     internal const string BalancedId = "qwen3.5-9b";
     internal const string ExpertId = "qwen3.8-27b";
+    internal const string BonsaiId = "bonsai-2.5-27b";
+    // The Qwen 3.5 models are the fast range. The two Qwen 3.8 entries take minutes per answer on a processor.
     private static readonly RelaisModelFile[] Models =
     [
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             "Qwen3.5-2B-Q4_K_M.gguf", "qwen3.5-2b-q4_k_m.gguf", 1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
-            "Rapide. Planification et synthèse courtes sur le processeur du portable."),
+            "Rapide. Planification et synthèse courtes sur le processeur du portable.", "Qwen 3.5", RelaisPromptStyle.Thinking),
         new(DefaultId, "Qwen3-4B-Instruct-2507 · Q4_K_M", "Qwen/Qwen3-4B-Instruct-2507", "bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF", "ae44f08e1392f39c0e474af10c3ff8355c8b6688",
             "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "qwen3-4b-instruct-2507-q4_k_m.gguf", 2497280736, "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
-            "Portable. Réutilise les poids du pack Relais 4B déjà installé."),
+            "Portable. Réutilise les poids du pack Relais 4B déjà installé.", "Qwen 3", RelaisPromptStyle.Gguf),
         new(BalancedId, "Qwen3.5-9B · Q4_K_M", "Qwen/Qwen3.5-9B", "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5",
             "Qwen3.5-9B-Q4_K_M.gguf", "qwen3.5-9b-q4_k_m.gguf", 5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
-            "Équilibré. Plus de capacité pour les questions complexes, avec un coût de calcul supérieur au 4B."),
+            "Équilibré. Plus de capacité pour les questions complexes, avec un coût de calcul supérieur au 4B.", "Qwen 3.5", RelaisPromptStyle.Thinking),
+        // Qwen3.8-27B with ternary weights in a Hadamard basis (base model declared by PrismML, Apache 2.0). Q2_0 is the file for
+        // stock llama.cpp from b11556, which applies the activation transform: the shipped b12921 does. Thinking stays off.
+        new(BonsaiId, "Ternary-Bonsai-2.5-27B · Q2_0", "Qwen/Qwen3.8-27B", "prism-ml/Ternary-Bonsai-2.5-27B-GGUF", "28a7093cc25bc151cc2b284c5570f12ce343fdcf",
+            "Ternary-Bonsai-2.5-27B-Q2_0.gguf", "ternary-bonsai-2.5-27b-q2_0.gguf", 7673194848, "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",
+            "Qwen 3.8 pour un poste de 16 Go : Qwen3.8-27B en poids ternaires de PrismML. Précis mais lent : plusieurs minutes par réponse sur le processeur.",
+            "Qwen 3.8", RelaisPromptStyle.Direct, Slow: true),
         new(ExpertId, "Qwen3.8-27B · UD-IQ3_XXS", "Qwen/Qwen3.8-27B", "unsloth/Qwen3.8-27B-GGUF", "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
             "Qwen3.8-27B-UD-IQ3_XXS.gguf", "qwen3.8-27b-ud-iq3_xxs.gguf", 10934860704, "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
-            "Expert. Les poids occupent 10,2 Gio. Le moteur et son contexte demandent de la RAM en plus. La latence et la mémoire restent à mesurer sur votre PC.")
+            "Expert, pour un poste de 32 Go : le plus capable et le plus lent, plusieurs minutes par réponse sur le processeur.",
+            "Qwen 3.8", RelaisPromptStyle.Thinking, Slow: true)
     ];
     private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
@@ -61,12 +78,14 @@ internal static partial class RelaisModelCatalog
 
     private const long Gibibyte = 1L << 30;
     // Peak working set of one generation process with the 4,096-token context of RelaisLocalModel.
-    // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB). The 4B is scaled from its
-    // weights with the same ratio. The 27B counts its weights (10.2 GiB) plus the context and buffers.
+    // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB). The others are estimates: the 4B is scaled from
+    // its weights with the same ratio; the two 27B count their weights (7.1 and 10.2 GiB) plus the context and buffers.
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
-        [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [BalancedId] = 82 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
+        [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [BalancedId] = 82 * Gibibyte / 10, [BonsaiId] = 95 * Gibibyte / 10,
+        [ExpertId] = 117 * Gibibyte / 10
     };
+    private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId], StringComparer.Ordinal);
 
     internal static long MemoryNeed(string modelId) => MemoryNeeds[Get(modelId).Id];
 
@@ -80,7 +99,7 @@ internal static partial class RelaisModelCatalog
     }
 
     /// <summary>The most capable model this workstation runs. A tight model is only advised while it fits
-    /// in the free memory. The 27B takes minutes per answer on a laptop processor and stays an explicit choice.</summary>
+    /// in the free memory. The two 27B take minutes per answer on a laptop processor and stay an explicit choice.</summary>
     internal static string RecommendedId((long Total, long Available) memory)
     {
         foreach (var id in new[] { BalancedId, DefaultId, FastId })
@@ -114,7 +133,8 @@ internal static partial class RelaisModelCatalog
             engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
             MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
             // The free memory of the moment does not cover the model, whatever the installed memory allows.
-            memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte)).ToArray();
+            memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
+            !MeasuredNeeds.Contains(model.Id))).ToArray();
     }
 
     internal static string SelectedId(string? packRoot = null)
@@ -130,7 +150,8 @@ internal static partial class RelaisModelCatalog
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return new[] { BalancedId, DefaultId, FastId }.FirstOrDefault(id => WeightsPath(root, Get(id)) is not null) ?? DefaultId;
+        // Without a valid choice, the fast range first; a slow model only when it is the one installed.
+        return new[] { BalancedId, DefaultId, FastId, BonsaiId, ExpertId }.FirstOrDefault(id => WeightsPath(root, Get(id)) is not null) ?? DefaultId;
     }
 
     internal static void Select(string packRoot, string modelId)

@@ -90,9 +90,13 @@ export function createAssistantSettings({ api, signal, navigate }) {
   function modelRow(model, used) {
     const current = used?.id === model.id, downloading = install?.modelId === model.id;
     const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
-    const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive' : '';
+    // A need that no bench measured says so.
+    const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive'
+      + (model.memoryEstimated ? ' (estimation)' : '') : '';
+    // The Qwen release of the weights, then a warning for the models that take minutes per answer on a processor.
     const row = el('li', { class: 'relais-model' },
       el('div', { class: 'row' }, el('strong', { text: model.name }),
+        model.generation ? badge(model.generation) : null, model.slow ? badge('Lent', 'warning') : null,
         current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
         model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),

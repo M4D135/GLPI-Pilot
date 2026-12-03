@@ -121,6 +121,9 @@ public static class TicketLibraryResolutionService
         if (key.Length > 4 && key[^1] is 's' or 'x') yield return key = key[..^1];
         for (var step = 0; step < 2 && key.Length > 4 && key[^1] == 'e'; step++) yield return key = key[..^1];
         if (key.Length > 5 && key.EndsWith("er", StringComparison.Ordinal)) yield return key[..^2];
+        // Verbs in -ir meet their participle: "rétablir", "rétabli" and "rétablie" fold to one stem.
+        else if (key.Length > 5 && key.EndsWith("ir", StringComparison.Ordinal)) yield return key[..^2];
+        else if (key.Length > 5 && key[^1] == 'i') yield return key[..^1];
     }
 
     /// <summary>The comparison key of a normalized word: its closed family, otherwise its shortest stem.</summary>
@@ -178,6 +181,17 @@ public static class TicketLibraryResolutionService
         .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
 
     internal static string RelaisNormalize(string text) => Normalize(text);
+
+    /// <summary>Each word of a text with its position and comparison key, stop words included, to find where a passage
+    /// names the terms of a question.</summary>
+    internal static IEnumerable<(int Start, string Key)> RelaisPositions(string text)
+    {
+        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            if (match.Length is < 2 or > 64) continue;
+            yield return (match.Index, RelaisCanonical(match.Value.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(match.Value)));
+        }
+    }
 
     private static IOrderedEnumerable<Ranked> Order(IEnumerable<Ranked> candidates) => candidates
         .OrderByDescending(candidate => candidate.CodeCount).ThenByDescending(candidate => candidate.TitleTerms.Count)

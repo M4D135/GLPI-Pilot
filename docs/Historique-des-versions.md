@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.4.1 · Un assistant qui converse
+
+L’assistant répond à la politesse sans chercher, explique sa réponse précédente à partir de la conversation et ne montre plus de ticket sans rapport avec la question. Un conseil général du modèle local se demande d’un clic et reste signalé comme tel. **Réglages › Assistant** indique la génération Qwen de chaque modèle et ajoute Ternary-Bonsai-2.5-27B, l’option Qwen 3.8 d’un poste de 16 Go, précise mais lente. [Notes 5.4.1](RELEASE-5.4.1.md).
+
 ## 5.4.0 · Un assistant qui cherche
 
 **Assistant** devient un espace du menu principal : une conversation en fil, qui se poursuit d’une question à l’autre, s’arrête d’un bouton et cite ses sources sous la réponse, avec le passage surligné. Le modèle, la source, le raisonnement et le banc d’essai se règlent dans **Réglages › Assistant**. Hors connexion, la recherche lit les tickets entiers, ne cite plus une clôture qui n’explique rien, demande de préciser une question qui recouvre plusieurs sujets et dit quand aucune solution n’est documentée. [Notes 5.4.0](RELEASE-5.4.0.md).

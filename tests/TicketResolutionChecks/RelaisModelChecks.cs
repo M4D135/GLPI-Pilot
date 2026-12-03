@@ -25,7 +25,7 @@ internal static class RelaisModelChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         var options = RelaisModelCatalog.List(pack);
-        if (options.Count != 4 || options.Any(row => row.Installed || !row.EngineInstalled)
+        if (options.Count != 5 || options.Any(row => row.Installed || !row.EngineInstalled)
             || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId) throw new Exception("État du catalogue vide incorrect.");
         byte[] bytes = Encoding.UTF8.GetBytes("poids de démonstration");
         var file = RelaisModelCatalog.Get(RelaisModelCatalog.FastId) with
@@ -110,21 +110,22 @@ internal static class RelaisModelChecks
         var pack = Path.Combine(root, "pack-advice");
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
-        foreach (var (total, available, fast, portable, balanced, expert, advised) in new[]
+        // The Qwen 3.8 Bonsai is the one for 16 GB: tight there, too large below, never advised, like the 27B for 32 GB.
+        foreach (var (total, available, fast, portable, balanced, bonsai, expert, advised) in new[]
         {
-            (78 * gib / 10, 3 * gib, "ok", "tight", "too-large", "too-large", RelaisModelCatalog.FastId),
-            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", RelaisModelCatalog.DefaultId),
-            (156 * gib / 10, 6 * gib, "ok", "ok", "tight", "too-large", RelaisModelCatalog.DefaultId),
-            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "too-large", RelaisModelCatalog.BalancedId),
-            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "tight", RelaisModelCatalog.BalancedId),
-            (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
-            (0L, 0L, "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
+            (78 * gib / 10, 3 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.FastId),
+            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.DefaultId),
+            (156 * gib / 10, 6 * gib, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.DefaultId),
+            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.BalancedId),
+            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "tight", "tight", RelaisModelCatalog.BalancedId),
+            (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
+            (0L, 0L, "unknown", "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
         })
         {
             var options = RelaisModelCatalog.List(pack, (total, available)).ToDictionary(option => option.Id);
             string Fit(string id) => options[id].Fit;
             if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable
-                || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.ExpertId) != expert
+                || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.BonsaiId) != bonsai || Fit(RelaisModelCatalog.ExpertId) != expert
                 || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
                 || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes
                     || option.MemoryShort != (total > 0 && available < option.MemoryBytes + gib)))
@@ -135,9 +136,25 @@ internal static class RelaisModelChecks
         if (!laptop[RelaisModelCatalog.BalancedId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
             || laptop[RelaisModelCatalog.FastId].FitNote != "Adapté à la mémoire de ce poste."
             || laptop[RelaisModelCatalog.ExpertId].FitNote != "Trop lourd pour ce poste : 11,7 Gio nécessaires pour 15,6 Gio de RAM."
+            || laptop[RelaisModelCatalog.BonsaiId].FitNote != "9,5 Gio nécessaires, 10,1 Gio libres en ce moment. Fermez des applications avant de l’utiliser."
             || !busy[RelaisModelCatalog.BalancedId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
             || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
             throw new Exception("Explication du conseil de modèle incorrecte.");
+
+        // The Bonsai downloads the file read in the Hugging Face API, at its pinned revision. Only the two slow Qwen 3.8 get
+        // 12 minutes per generation: the fast range keeps 4. Only the 2B and the 9B needs were measured on a bench.
+        var pinned = RelaisModelCatalog.Get(RelaisModelCatalog.BonsaiId);
+        if (pinned.DownloadUrl != "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf"
+            || pinned.Bytes != 7673194848 || pinned.Sha256 != "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa" || pinned.Style != RelaisPromptStyle.Direct)
+            throw new Exception("Le Bonsaï du catalogue n’est pas le fichier épinglé.");
+        foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
+        {
+            bool slow = option.Id is RelaisModelCatalog.BonsaiId or RelaisModelCatalog.ExpertId;
+            var generation = option.Id switch { RelaisModelCatalog.DefaultId => "Qwen 3", RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId => "Qwen 3.5", _ => "Qwen 3.8" };
+            if (option.Slow != slow || RelaisModelCatalog.Get(option.Id).GenerationLimit != TimeSpan.FromMinutes(slow ? 12 : 4) || (slow && option.Recommended)
+                || option.Generation != generation || option.MemoryEstimated != (option.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId)))
+                throw new Exception("Génération, lenteur ou délai par génération incorrect pour " + option.Id + ".");
+        }
         return Task.CompletedTask;
     }
 
@@ -288,6 +305,11 @@ internal static class RelaisModelChecks
                 throw new InvalidDataException("Le plan synthétique ne choisit pas la recherche Aster : " + plan);
             Console.WriteLine($"{id} · {reasoning} · plan JSON validé · {watch.Elapsed.TotalSeconds:F2}s");
             var shortPlan = Measured("plan", "processus court", 0);
+            if (RelaisModelCatalog.Get(id).Slow)
+            {
+                await SlowAsync(model, id, reasoning, plan, shortPlan, Plan, Answer, sources, measures, Measured);
+                return;
+            }
             int from = measures.Count;
             watch.Restart();
             var answer = await Answer();
@@ -332,6 +354,22 @@ internal static class RelaisModelChecks
             if (fallback != plan || RelaisLocalModel.ResidentAnswers != served)
                 throw new InvalidDataException("Le repli sur le processus court doit rendre le même plan : " + fallback);
             Console.WriteLine($"{id} · {reasoning} · repli sur le processus court après l’arrêt du moteur résident : même plan");
+
+            // « salut » gets a conversation reply through the resident engine, under the declared head of the conversation
+            // protocol: no ticket, no source, and the time it took in this log.
+            RelaisLocalModel.UseResident(Resident);
+            served = RelaisLocalModel.ResidentAnswers;
+            from = measures.Count;
+            watch.Restart();
+            var greeting = await model.GenerateChatAsync(RelaisMessage.ChatInput(RelaisMessage.Greeting, "salut", ""), default);
+            watch.Stop();
+            var greetingMeasures = Measured("« salut »", "moteur résident", from);
+            if (RelaisLocalModel.ResidentAnswers - served != greetingMeasures.Length)
+                throw new InvalidDataException("Le moteur résident n’a pas servi la réponse de conversation : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+            var hello = RelaisMessage.Reply(greeting, RelaisMessage.Greeting, "")
+                ?? throw new InvalidDataException("Le modèle n’a pas rendu de réponse exploitable à « salut » : " + greeting);
+            Console.WriteLine($"{id} · {reasoning} · « salut » : réponse de conversation sans ticket ni source en {RelaisMessage.Seconds(watch.Elapsed)} (moteur résident, tête déclarée) · « {hello} »");
+            RelaisLocalModel.UseResident(null); // the checks below choose their own engine
 
             if (reasoning == "fast")
             {
@@ -378,6 +416,47 @@ internal static class RelaisModelChecks
             }
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
+    }
+
+    // A slow model takes minutes per answer on this processor: after the plan of the short process, the resident engine reads the
+    // same plan, writes the quoted synthesis and the reply to « salut ». The rates and the peak memory of the engine go to this log.
+    private static async Task SlowAsync(RelaisLocalModel model, string id, string reasoning, string plan, RelaisGenerationMeasure[] shortPlan,
+        Func<Task<string>> askPlan, Func<Task<string>> askAnswer, RelaisAgentCitation[] sources, List<RelaisGenerationMeasure> measures,
+        Func<string, string, int, RelaisGenerationMeasure[]> measured)
+    {
+        var diagnostics = Console.OpenStandardError();
+        RelaisLocalModel.UseResident((root, ct) => RelaisLlamaWorker.ForPackAsync(root, diagnostics, ct));
+        int served = RelaisLocalModel.ResidentAnswers, first = measures.Count;
+        var watch = Stopwatch.StartNew();
+        var residentPlan = await askPlan();
+        var residentPlanMeasures = measured("plan", "moteur résident", first);
+        if (residentPlan != plan || residentPlanMeasures.Length != shortPlan.Length
+            || residentPlanMeasures.Zip(shortPlan).Any(p => p.First.PromptTokens != p.Second.PromptTokens || p.First.GeneratedTokens != p.Second.GeneratedTokens))
+            throw new InvalidDataException($"Le moteur résident ne rend pas le plan du processus court : « {residentPlan} » / « {plan} »");
+        Console.WriteLine($"{id} · {reasoning} · moteur résident : même plan et mêmes nombres de tokens que le processus court · {watch.Elapsed.TotalSeconds:F2}s");
+        int from = measures.Count;
+        watch.Restart();
+        var answer = await askAnswer();
+        var grounded = RelaisAgentProtocol.VerifiedAnswer(answer, sources);
+        if (grounded is null || !grounded.Contains("[S2]", StringComparison.Ordinal))
+            throw new InvalidDataException("La synthèse de la fixture n’a pas rendu la citation vérifiable : " + answer);
+        Console.WriteLine($"{id} · {reasoning} · synthèse avec citation exacte validée (moteur résident) · {watch.Elapsed.TotalSeconds:F2}s");
+        measured("synthèse", "moteur résident", from);
+        from = measures.Count;
+        watch.Restart();
+        var greeting = await model.GenerateChatAsync(RelaisMessage.ChatInput(RelaisMessage.Greeting, "salut", ""), default);
+        watch.Stop();
+        measured("« salut »", "moteur résident", from);
+        var hello = RelaisMessage.Reply(greeting, RelaisMessage.Greeting, "")
+            ?? throw new InvalidDataException("Le modèle n’a pas rendu de réponse exploitable à « salut » : " + greeting);
+        Console.WriteLine($"{id} · {reasoning} · « salut » : réponse de conversation sans ticket ni source en {RelaisMessage.Seconds(watch.Elapsed)} (moteur résident, tête déclarée) · « {hello} »");
+        var resident = measures.Skip(first).ToArray();
+        if (RelaisLocalModel.ResidentAnswers - served != resident.Length || resident.Any(m => !m.Resident))
+            throw new InvalidDataException("Le moteur résident n’a pas rendu toutes les générations : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
+        long peak = RelaisLocalModel.ResidentPeakMemory;
+        var all = measures.ToArray();
+        static double PerSecond(int tokens, double ms) => ms > 0 ? tokens * 1000 / ms : 0;
+        Console.WriteLine(FormattableString.Invariant($"{id} · débits sur ce poste ({Environment.ProcessorCount} processeurs logiques, {RelaisEngineTuning.Current}) : lecture {PerSecond(all.Sum(m => m.PromptTokens), all.Sum(m => m.PromptMs)):F1} tokens/s, génération {PerSecond(all.Sum(m => m.GeneratedTokens), all.Sum(m => m.GenerationMs)):F1} tokens/s, {all.Length} générations en {all.Sum(m => m.TotalMs) / 60000:F1} min · mémoire de pointe du moteur résident {(peak > 0 ? (peak / (double)(1L << 30)).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " Gio" : "non mesurée")} pour {RelaisModelCatalog.MemoryNeed(id) / (double)(1L << 30):F1} Gio estimés au catalogue"));
     }
 
     // The prefix cache on requests written as the application writes them, instructions first and declared stable: the same
