@@ -241,15 +241,16 @@ internal static class RelaisActionChecks
             }
             try { await f.Call("relais.bench.start"); throw new InvalidDataException("A bench started without questions."); }
             catch (InvalidOperationException error) when (error.Message.StartsWith("Chargez d’abord", StringComparison.Ordinal)) { }
-            Require((await f.Call("relais.bench.starter")).GetProperty("count").GetInt32() == 10, "The starter set must hold ten questions.");
+            Require((await f.Call("relais.bench.starter")).GetProperty("count").GetInt32() == 15, "The starter set must hold fifteen questions.");
             var (report, folder, verdicts) = await Run(new { reasoning = "fast", includeTexts = false });
-            Require(string.Join(",", verdicts) == "reussie,echouee,echouee,erreur,echouee,echouee,echouee,echouee,echouee,reussie", "Unexpected verdicts: " + string.Join(",", verdicts));
+            Require(string.Join(",", verdicts) == "reussie,echouee,echouee,erreur,echouee,echouee,echouee,echouee,echouee,reussie,echouee,reussie,reussie,reussie,echouee", "Unexpected verdicts: " + string.Join(",", verdicts));
             var totals = report.GetProperty("totaux");
             Require(report.GetProperty("format").GetString() == RelaisBench.ReportFormat && report.GetProperty("raisonnement").GetString() == "fast" && report.GetProperty("complet").GetBoolean()
+                && report.GetProperty("source").GetString() == "GLPI en direct" && report.GetProperty("fichesIntegrees").GetBoolean() && report.GetProperty("rechercheParLeSens").GetString() == "non installée"
                 && !report.GetProperty("textesInclus").GetBoolean() && report.GetProperty("installation").GetString()!.Length == 24
-                && totals.GetProperty("reussies").GetInt32() == 2 && totals.GetProperty("echouees").GetInt32() == 7 && totals.GetProperty("erreurs").GetInt32() == 1, "The report header or totals are wrong.");
-            Require(asked.Count == 10 && asked[5].GetProperty("conversationId").GetString() == "banc-conversation" && asked[4].GetProperty("conversationId").GetString() == ""
-                && asked.All(a => a.GetProperty("reasoning").GetString() == "fast"), "Only a chained question may continue the previous conversation.");
+                && totals.GetProperty("reussies").GetInt32() == 5 && totals.GetProperty("echouees").GetInt32() == 9 && totals.GetProperty("erreurs").GetInt32() == 1, "The report header or totals are wrong.");
+            Require(asked.Count == 15 && asked[5].GetProperty("conversationId").GetString() == "banc-conversation" && asked[4].GetProperty("conversationId").GetString() == ""
+                && asked.All(a => a.GetProperty("reasoning").GetString() == "fast" && a.GetProperty("sheets").GetBoolean()), "Only a chained question may continue the previous conversation.");
             var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json"));
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(folder.StartsWith(Path.Combine(f.Root, "Relais", "banc"), StringComparison.Ordinal) && File.Exists(Path.Combine(folder, "LISEZ-MOI.txt"))
@@ -260,7 +261,7 @@ internal static class RelaisActionChecks
             f.Host.SavePath = Path.Combine(f.Root, "copie-du-rapport.json");
             Require((await f.Call("relais.bench.save")).GetProperty("path").GetString() == f.Host.SavePath && await File.ReadAllTextAsync(f.Host.SavePath) == shared,
                 "The saved copy must be the report written by the last run.");
-            Require(journal.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 10 && journal.Contains("Réponse privée citant Camille Martin.", StringComparison.Ordinal)
+            Require(journal.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 15 && journal.Contains("Réponse privée citant Camille Martin.", StringComparison.Ordinal)
                 && journal.Contains("Texte privé du ticket.", StringComparison.Ordinal), "The private journal must keep one complete line per question.");
 
             // A question file from the operator: change requests are skipped, a confidential question hides its text even with the texts option.
@@ -333,6 +334,78 @@ internal static class RelaisActionChecks
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
                 "The private journal keeps the questions and the sources of a history run.");
+        }),
+        ("Relais actions: the test bench replays the kept tickets without asking GLPI, and reports how each answer was reached in figures", async () =>
+        {
+            await using var f = new SessionFixture();
+            f.App.UseRelaisBenchFixture((_, _) => throw new InvalidDataException("GLPI was asked."));
+            var asked = new List<string>();
+            f.App.ScriptRelaisModelFixture((kind, text, _) =>
+            {
+                asked.Add(kind);
+                var failed = text.Contains("ça marche toujours pas", StringComparison.Ordinal);
+                return Task.FromResult(kind switch
+                {
+                    "understand" when failed => """{"objet":"imprimante Orion","genre":"suite","echec":"oui","recherche":"imprimante Orion bloquée"}""",
+                    "understand" => """{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""",
+                    "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
+                });
+            });
+            f.Host.OpenPath = Path.Combine(f.Root, "locales.json");
+            await File.WriteAllTextAsync(f.Host.OpenPath, """
+                {"format":"glpi-aipilot-banc-questions/1","questions":[
+                  {"id":"liste","question":"Liste les tickets clos","attendu":{"outil":"search"}},
+                  {"id":"trouvee","categorie":"solutions","question":"L’imprimante Orion est bloquée",
+                   "attendu":{"outil":"solutions","ticketsCites":["73101"],"solutionVerifiee":true,"reponseModele":true,"tousLesMots":["galet"]}},
+                  {"id":"suite","question":"ça marche toujours pas","enchaine":true,"attendu":{"abstention":true}},
+                  {"id":"salut","question":"salut","attendu":{"abstention":true}},
+                  {"id":"longue","question":"LONGUE"},
+                  {"id":"orpheline","question":"et après ?","enchaine":true},
+                  {"id":"ecriture","question":"Ferme le ticket #42"}]}
+                """.Replace("LONGUE", new string('m', 601), StringComparison.Ordinal));
+            await f.Call("relais.bench.load");
+            foreach (var (options, fragment) in new (object, string)[] { (new { source = "cache" }, "La bibliothèque locale ne contient aucun ticket"), (new { source = "ailleurs" }, "Source du banc d’essai inconnue") })
+                try { await f.Call("relais.bench.start", options); throw new InvalidDataException("A bench started without its source."); }
+                catch (Exception error) when (error is InvalidOperationException or InvalidDataException && error.Message.StartsWith(fragment, StringComparison.Ordinal)) { }
+            await f.App.SaveRelaisBenchLibraryFixture("73101", "Imprimante Orion bloquée", 6);
+            await f.App.SaveRelaisBenchLibraryFixture("73105", "VPN Borée refusé", 6);
+            async Task<(JsonElement Report, string Folder)> Run(object options)
+            {
+                asked.Clear();
+                var run = await f.Call("relais.bench.start", options);
+                var runId = run.GetProperty("runId").GetString()!;
+                Require(run.GetProperty("source").GetString() == "cache", "The run must say where its questions are asked.");
+                for (var done = false; !done;) done = (await f.Call("relais.bench.next", new { runId })).GetProperty("done").GetBoolean();
+                var finished = await f.Call("relais.bench.finish", new { runId });
+                return (JsonDocument.Parse(finished.GetProperty("report").GetString()!).RootElement, finished.GetProperty("folder").GetString()!);
+            }
+            var (report, folder) = await Run(new { source = "cache", sheets = false });
+            var rows = report.GetProperty("questions").EnumerateArray().ToArray();
+            string Reached(int index, string name) => rows[index].GetProperty("parcours").GetProperty(name).ToString();
+            string Nature(int index) => rows[index].GetProperty("reponse").GetProperty("nature").GetString()!;
+            Require(string.Join(",", rows.Select(r => r.GetProperty("verdict").GetString())) == "ignoree,reussie,reussie,reussie,ignoree,ignoree,ignoree"
+                && rows[0].GetProperty("ignoree").GetString()!.StartsWith("Question posée à GLPI lui-même", StringComparison.Ordinal) && rows[4].GetProperty("ignoree").GetString()!.Contains("600 caractères", StringComparison.Ordinal)
+                && rows[5].GetProperty("ignoree").GetString()!.Contains("n’a pas laissé de conversation", StringComparison.Ordinal) && rows[6].GetProperty("ignoree").GetString()!.Contains("aucune écriture", StringComparison.Ordinal),
+                "Only what the kept tickets can answer is replayed: " + report.GetRawText());
+            Require(string.Join(",", asked) == "understand,write,understand,general" && Nature(1) == "modele" && Nature(2) == "conseil" && Nature(3) == "conversation"
+                && Reached(1, "genre") == "recherche" && Reached(1, "provenance") == "tickets" && Reached(1, "ticketsMontres") == "1" && Reached(1, "fichesMontrees") == "0" && Reached(1, "retenus") == "1"
+                && Reached(2, "genre") == "suite" && Reached(2, "echec") == "True" && Reached(2, "provenance") == "conseil général" && Reached(2, "ticketsMontres") == "0" && Reached(3, "mode") == "chat",
+                "A row must tell how its answer was reached: " + report.GetRawText());
+            Require(report.GetProperty("source").GetString() == "Bibliothèque locale" && !report.GetProperty("fichesIntegrees").GetBoolean() && rows[1].GetProperty("ticketAttendu").GetBoolean()
+                && rows[1].GetProperty("reponse").GetProperty("syntheseVerifiee").GetBoolean() && rows[2].GetProperty("reponse").GetProperty("sansSolutionDocumentee").GetBoolean()
+                && report.GetProperty("totaux").GetProperty("parcours").GetProperty("parProvenance").GetProperty("tickets").GetInt32() == 1, "The header and the totals of a local run are wrong: " + report.GetRawText());
+            var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json")) + await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.md"));
+            var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
+            Require(!shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("Remplacez", StringComparison.Ordinal) && !shared.Contains("73101", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal)
+                && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal) && journal.Contains("Remplacez le galet [1].", StringComparison.Ordinal),
+                "The report of a local run must keep the answers and the tickets in the private journal.");
+            // The sheets complete the tickets unless they are refused, and a model that fails leaves the solutions quoted as they are.
+            f.App.ScriptRelaisModelFixture((kind, _, _) => kind == "understand" ? Task.FromResult("""{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""") : throw new TimeoutException("Le temps de réponse du moteur a été dépassé."));
+            (report, _) = await Run(new { source = "cache" });
+            rows = report.GetProperty("questions").EnumerateArray().ToArray();
+            Require(report.GetProperty("fichesIntegrees").GetBoolean() && Reached(1, "fichesMontrees") != "0" && Reached(1, "mode") == "sources" && Reached(1, "retenus") == "0" && Nature(1) == "liste"
+                && rows[1].GetProperty("ticketAttendu").GetBoolean() && rows[1].GetProperty("reponse").GetProperty("syntheseTentee").GetBoolean() && !rows[1].GetProperty("reponse").GetProperty("syntheseVerifiee").GetBoolean(),
+                "Without the model the solutions are quoted, and the report says so: " + rows[1].GetRawText());
         }),
         ("Relais actions: the test bench records the engine timings of each question while it replays it, and only then", async () =>
         {
@@ -425,20 +498,20 @@ internal static class RelaisActionChecks
                 return JsonDocument.Parse((await f.Call("relais.bench.finish", new { runId })).GetProperty("report").GetString()!).RootElement;
             }
             var trial = await Run(new { tuning = new { threads = 3, batchThreads = (int?)null, batch = 512, microBatch = (int?)null } });
-            Require(seen.Count == 10 && seen.All(t => t == new RelaisEngineTuning(3, 3, 512, 128)) && trial.GetProperty("reglageMoteur").GetString() == "essai : -t 3 -tb 3 -b 512 -ub 128",
+            Require(seen.Count == 15 && seen.All(t => t == new RelaisEngineTuning(3, 3, 512, 128)) && trial.GetProperty("reglageMoteur").GetString() == "essai : -t 3 -tb 3 -b 512 -ub 128",
                 "Every question of the run must use the trial setting, written in the header: " + trial.GetProperty("reglageMoteur"));
             seen.Clear();
             var current = await Run(new { tuning = new { threads = (int?)null, batchThreads = (int?)null, batch = (int?)null, microBatch = (int?)null } });
             var again = await Run(new { });
-            Require(seen.Count == 20 && seen.All(t => t is null) && RelaisLocalModel.Tuning is null
+            Require(seen.Count == 30 && seen.All(t => t is null) && RelaisLocalModel.Tuning is null
                 && current.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current && again.GetProperty("reglageMoteur").GetString() == "actuel : " + RelaisEngineTuning.Current,
                 "Without a trial setting the next runs must use today's engine setting.");
             // The same questions on the short process, to compare both engines; the header says which one the run asked for.
-            Require(shortProcess.Count == 30 && shortProcess.All(value => !value) && again.GetProperty("moteurDemande").GetString() == "résident, processus court en repli",
+            Require(shortProcess.Count == 45 && shortProcess.All(value => !value) && again.GetProperty("moteurDemande").GetString() == "résident, processus court en repli",
                 "Without the setting the resident engine answers, the short process as its fallback.");
             shortProcess.Clear();
             var onShort = await Run(new { shortProcess = true });
-            Require(shortProcess.Count == 10 && shortProcess.All(value => value) && !RelaisLocalModel.ShortProcessOnly
+            Require(shortProcess.Count == 15 && shortProcess.All(value => value) && !RelaisLocalModel.ShortProcessOnly
                 && onShort.GetProperty("moteurDemande").GetString() == "processus court (réglage d’essai)",
                 "The short process setting must hold for every question of its run, and only there, written in the header.");
         })

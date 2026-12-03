@@ -42,17 +42,24 @@ public sealed partial class PilotApplication
     /// <summary>The model could not write: the question is answered without it.</summary>
     private sealed class RelaisWritingException(Exception cause) : Exception(cause.Message, cause);
 
-    private RelaisWriter RelaisWriterOf(RelaisLocalModel model) => async (writing, text, ct, written) =>
+    /// <summary>The local model, or what the runtime checks put in its place.</summary>
+    private RelaisWriter RelaisWriterOf(RelaisLocalModel model) => RelaisTestModel is not { } scripted ? model.WriteAsync : async (writing, text, ct, written) =>
     {
-        try
-        {
-            if (RelaisTestModel is not { } scripted) return await model.WriteAsync(writing, text, ct, written);
-            var result = await scripted(writing.Instructions == RelaisPrompts.Understand.Instructions ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general" : "write", text, ct);
-            written?.Invoke(result);
-            return result;
-        }
-        catch (Exception error) when (RelaisAnswer.Failed(error)) { ct.ThrowIfCancellationRequested(); throw new RelaisWritingException(error); }
+        var result = await scripted(writing.Instructions == RelaisPrompts.Understand.Instructions ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general" : "write", text, ct);
+        written?.Invoke(result);
+        return result;
     };
+
+    /// <summary>The same for a live question, where a failure of the model is not one of GLPI.</summary>
+    private RelaisWriter RelaisLiveWriterOf(RelaisLocalModel model)
+    {
+        var write = RelaisWriterOf(model);
+        return async (writing, text, ct, written) =>
+        {
+            try { return await write(writing, text, ct, written); }
+            catch (Exception error) when (RelaisAnswer.Failed(error)) { ct.ThrowIfCancellationRequested(); throw new RelaisWritingException(error); }
+        };
+    }
 
     /// <summary>Reads the message and answers it. Null leaves the question to the agent: nothing was found, or it asks something else of GLPI.</summary>
     private async Task<object?> AnswerRelaisAsync(RelaisTurn turn, CancellationToken ct)

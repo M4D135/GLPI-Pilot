@@ -9,8 +9,11 @@ internal static class RelaisBenchChecks
     internal static Task Run()
     {
         var starter = RelaisBench.ParseQuestions(RelaisBench.StarterQuestions);
-        Require(starter.Count == 10 && starter.Select(q => q.Id).Distinct().Count() == 10 && starter.Single(q => q.SameConversation).Id == "titre-clos-suite"
-            && starter.All(q => q.Expected is not null && !q.Confidential), "Les questions de démarrage doivent être dix questions jugées et publiques.");
+        Require(starter.Count == 15 && starter.Select(q => q.Id).Distinct().Count() == 15 && starter.Where(q => q.SameConversation).Select(q => q.Id).SequenceEqual(["titre-clos-suite", "parle-suite"])
+            && starter.All(q => q.Expected is not null && !q.Confidential), "Les questions de démarrage doivent être quinze questions jugées et publiques.");
+        // What GLPI itself is asked is out of reach of the kept tickets; a problem to solve and what is told the assistant are not.
+        Require(starter.Where(q => !RelaisBench.AsksGlpi(q)).Select(q => q.Id).SequenceEqual(["solution-imprimante", "solution-absente", "salut", "parle", "parle-suite", "reformulee", "fiche"]),
+            "La bibliothèque locale ne rejoue que les problèmes et la conversation : " + string.Join(", ", starter.Where(q => !RelaisBench.AsksGlpi(q)).Select(q => q.Id)));
         foreach (var (json, fragment) in new[]
         {
             ("""{"format":"autre","questions":[{"id":"a","question":"q"}]}""", "\"format\""),
@@ -122,7 +125,49 @@ internal static class RelaisBenchChecks
         var markdown = RelaisBench.Markdown(new() { ["application"] = "5.1.0", ["modele"] = "Modèle fictif" }, totals, rows);
         Require(markdown.Contains("| 5 | 1 | 1 | 1 | 1 | 1 | 12.5 s | 45 s |", StringComparison.Ordinal) && markdown.Contains("| imprimante | solutions | reussie | 12.5 s | modele | 2 |  |", StringComparison.Ordinal)
             && markdown.Contains("| lente | solutions | echouee | 45 s | aucune | 0 | outil (attendu solutions ou search, obtenu modules)", StringComparison.Ordinal)
-            && !markdown.Contains("galet bleu", StringComparison.Ordinal), "Résumé lisible du banc incorrect :\n" + markdown);
+            && !markdown.Contains("galet bleu", StringComparison.Ordinal) && !markdown.Contains("## Parcours", StringComparison.Ordinal), "Résumé lisible du banc incorrect :\n" + markdown);
+
+        // The kept tickets: no tool and no filter to judge. How the answer was reached is told in figures and words of closed lists.
+        var figures = new RelaisFigures
+        {
+            Kind = RelaisReading.FollowUp, Failed = true, Vectors = true, Closest = .71234, Ticket = .68, Sheet = .4449, Reached = true, Certain = true, Tickets = 3, Sheets = 1,
+            UnderstandMs = 900, SearchMs = 40, ReadMs = 0, WriteMs = 5200
+        };
+        figures.Wrote(2, 0, true);
+        var local = seen with { Plans = [], Steps = RelaisBench.Steps(figures), Mode = "written", Figures = figures, Local = true };
+        var judged = RelaisBench.Evaluate(question, local);
+        Require(judged.Count == 9 && judged.All(c => c.Ok) && !judged.Any(c => c.Name == "outil" || c.Name.StartsWith("filtre", StringComparison.Ordinal)) && RelaisBench.Nature(local) == "modele"
+            && string.Join(",", local.Steps.Select(s => s.Tool + " " + s.Milliseconds)) == "understand 900,search 40,answer 5200",
+            "La bibliothèque locale n’a ni outil ni filtre à juger : " + string.Join(", ", judged.Select(c => c.Name)));
+        var row = RelaisBench.ShareableRow(question, local, judged, texts: false);
+        var journey = JsonSerializer.Serialize(row["parcours"], RelaisBench.Compact);
+        Require(journey == """{"mode":"written","genre":"suite","echec":true,"vecteurs":true,"meilleurTicket":0.712,"plancherAtteint":true,"meilleurTicketLu":0.68,"premiereFiche":0.445,"jetonPrecis":false,"certain":true,"ticketsMontres":3,"fichesMontrees":1,"retenus":2,"provenance":"tickets","comprehensionMs":900,"rechercheMs":40,"lectureMs":0,"ecritureMs":5200}"""
+            && RelaisBench.ShareableRow(question, seen, criteria, texts: false)["parcours"] is null, "Parcours d’une réponse en chiffres : " + journey);
+        var talked = new RelaisBenchObservation(.1, [], [], "Bonjour.", [], false, false, false, false, false, "", 0, "") { Mode = "chat", Figures = new(), Local = true };
+        var vague = talked with { Mode = "describe", Figures = new() { Kind = RelaisReading.Vague, UnderstandMs = 700 } };
+        var advice = new RelaisFigures { Kind = RelaisReading.Question, UnderstandMs = 800, SearchMs = 60, WriteMs = 3000 };
+        advice.Wrote(0, 0, true);
+        var silent = new RelaisFigures { Kind = RelaisReading.Question };
+        silent.Wrote(0, 0, false);
+        var advised = talked with { Mode = "advice", Figures = advice };
+        var unanswered = talked with { Mode = "advice", Figures = silent };
+        foreach (var (answered, nature, undocumented) in new[] { (talked, "conversation", false), (vague, "clarification", false), (advised, "conseil", true), (unanswered, "aucune", true) })
+            Require(RelaisBench.Nature(answered) == nature && RelaisBench.Undocumented(answered) == undocumented && RelaisBench.Verdict(others[0], answered, RelaisBench.Evaluate(others[0], answered)) == "reussie",
+                "Nature d’une réponse sans ticket : " + RelaisBench.Nature(answered) + " au lieu de " + nature);
+        // A sheet of the application is a written answer, not an abstention, and cites no documented ticket.
+        var sheet = new RelaisFigures { Kind = RelaisReading.Question };
+        sheet.Wrote(0, 1, true);
+        var told = talked with { Mode = "written", Figures = sheet, SynthesisTried = true, SynthesisVerified = true };
+        Require(RelaisBench.Nature(told) == "modele" && RelaisBench.Undocumented(told) && RelaisBench.Verdict(others[0], told, RelaisBench.Evaluate(others[0], told)) == "echouee", "Une fiche intégrée n’est ni une abstention ni une solution documentée.");
+        rows = [row, .. new[] { talked, vague, advised, told }.Select((o, i) => RelaisBench.ShareableRow(others[1] with { Id = "q" + i }, o, [], false)), RelaisBench.ShareableRow(others[1] with { Id = "ecrite" }, talked with { Skipped = "Demande de modification." }, [], false)];
+        totals = RelaisBench.Totals(rows);
+        var journeys = JsonSerializer.Serialize(totals["parcours"], RelaisBench.Compact);
+        Require(journeys == """{"questions":5,"parGenre":{"recherche":2,"suite":1,"vague":1},"parProvenance":{"conseil général":1,"fiche":1,"tickets":1},"avecVecteurs":1,"plancherAtteint":1,"certain":1,"meilleurTicketMedian":0.712,"premiereFicheMediane":0.445,"comprehensionMedianeMs":800,"rechercheMedianeMs":40,"lectureMedianeMs":null,"ecritureMedianeMs":3000}""",
+            "Totaux du parcours incorrects : " + journeys);
+        markdown = RelaisBench.Markdown(new() { ["source"] = "Bibliothèque locale" }, totals, rows);
+        Require(markdown.Contains("| imprimante | suite après échec | 0.71 | oui | 0.68 | 0.45 | oui | 3 + 1 | 2 | tickets | 900 ms | 40 ms | 0 ms | 5200 ms |", StringComparison.Ordinal)
+            && markdown.Contains("| q2 | recherche |  | non |  |  | non | 0 + 0 | 0 | conseil général | 800 ms | 60 ms | 0 ms | 3000 ms |", StringComparison.Ordinal)
+            && !markdown.Contains("galet bleu", StringComparison.Ordinal), "Résumé lisible du parcours incorrect :\n" + markdown);
         return Task.CompletedTask;
     }
 

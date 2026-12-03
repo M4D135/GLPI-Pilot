@@ -93,12 +93,14 @@ public sealed partial class PilotApplication
     private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisWriter? write)
     {
         var requestId = Text(args, "requestId", 80);
-        return new(RelaisThreadOf(args))
+        var talk = new RelaisTalk(RelaisThreadOf(args))
         {
             Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Vectors = RelaisMeaningVectors,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };
+        if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
+        return talk;
     }
 
     private static RelaisThread? RelaisThreadOf(JsonElement args)

@@ -85,6 +85,9 @@ namespace GlpiPilot.Runtime
         }
         // The bench checks replace the live agent and report what the real one records while it works.
         public void UseRelaisBenchFixture(Func<JsonElement, CancellationToken, Task<object?>> ask) => RelaisBenchAgent = ask;
+        // The kept tickets are asked with a scripted model, and scripted vectors for the search by meaning.
+        public void ScriptRelaisModelFixture(Func<string, string, CancellationToken, Task<string>> model) => RelaisTestModel = model;
+        public void ScriptRelaisVectorsFixture(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors) => RelaisTestVectors = vectors;
         public void RelaisBenchStepFixture(string tool, string intent = "") { _relaisProbe?.Marks.Add((tool, _relaisProbe.Clock.ElapsedMilliseconds)); if (intent.Length > 0 && _relaisProbe is { } probe) { probe.Intent = intent; probe.Confidence = .9; probe.Backend = "CPU · .NET"; } }
         public void RelaisBenchPlanFixture(string origin, string tool, string text = "", int? statusCode = null, string statusGroup = "") => _relaisProbe?.Plans.Add(new(origin, new RelaisAgentMove(tool, Text: text, StatusCode: statusCode, StatusGroup: statusGroup)));
         public void RelaisBenchSynthesisFixture(bool verified) { if (_relaisProbe is { } probe) { probe.SynthesisTried = true; probe.SynthesisVerified = verified; } }

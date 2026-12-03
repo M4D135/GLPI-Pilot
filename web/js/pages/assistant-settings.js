@@ -202,7 +202,8 @@ export function createAssistantSettings({ api, signal, navigate }) {
         call('library.relais.status').catch(() => ({ installations: [] }))]);
       if (signal.aborted) return;
       installations = library.installations || []; drawSources();
-      benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning') }));
+      benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
+        sheets: () => readPreference('sheets') === 'on' }));
       if (agent.failed) { modelSummary.replaceChildren(); modelNotice.textContent = agent.failed.message || 'L’état des modèles n’a pas pu être lu.'; return; }
       status = agent;
       // A download that failed while another screen was open is still explained here.

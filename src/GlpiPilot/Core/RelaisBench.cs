@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
-// Test bench of the GLPI agent on the operator's own workstation. A question file is replayed through
-// the live agent. Each answer is judged locally against the expectations written with the question.
+// Test bench of the assistant on the operator's own workstation. A question file is replayed through the live
+// agent or over the kept tickets. Each answer is judged locally against the expectations written with the question.
 // Two outputs are kept apart: a complete private journal that stays on the workstation, and a report
 // meant to be handed over for analysis, which carries no text read from GLPI unless the operator asks.
 internal sealed record RelaisBenchExpectation(IReadOnlyList<string> Tools, IReadOnlyDictionary<string, string> Filters,
@@ -23,7 +23,15 @@ internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
 internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<RelaisBenchStep> Steps, IReadOnlyList<RelaisBenchPlan> Plans, string Answer,
     IReadOnlyList<RelaisAgentCitation> Sources, bool SynthesisTried, bool SynthesisVerified, bool Draft, bool Workspace, bool HasMore,
     string Intent, double Confidence, string Backend, string ErrorType = "", string ErrorMessage = "", string Skipped = "",
-    IReadOnlyList<RelaisGenerationMeasure>? Generations = null, string StopReason = "", int PlanRetries = 0, int AnswerRetries = 0);
+    IReadOnlyList<RelaisGenerationMeasure>? Generations = null, string StopReason = "", int PlanRetries = 0, int AnswerRetries = 0)
+{
+    /// <summary>How the answer presents itself: written, sources, advice, chat, describe… Empty for what the agent lists.</summary>
+    public string Mode { get; init; } = "";
+    /// <summary>How the message was read, searched and answered, when the local model read it.</summary>
+    public RelaisFigures? Figures { get; init; }
+    /// <summary>The kept tickets answered: GLPI was asked nothing.</summary>
+    public bool Local { get; init; }
+}
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
 
@@ -78,7 +86,8 @@ internal static class RelaisBench
         "group", "entity", "category", "module", "withSolutions", "readTop"];
     private static readonly string[] ToolNames = ["search", "read", "next", "solutions", "modules", "objects", "workspace", "finish", "clarify"];
 
-    // Generic read-only questions for a first run on any GLPI. They carry no expectation about ticket contents.
+    // Generic read-only questions for a first run on any GLPI: what GLPI is asked, then what the assistant is told. They carry no
+    // expectation about ticket contents.
     internal const string StarterQuestions = """
         {
           "format": "glpi-aipilot-banc-questions/1",
@@ -102,7 +111,17 @@ internal static class RelaisBench
             { "id": "solution-imprimante", "categorie": "solutions", "question": "Cherche une solution pour une imprimante qui n’imprime plus",
               "attendu": { "outil": "solutions", "dureeMaxSecondes": 120 } },
             { "id": "solution-absente", "categorie": "abstention", "question": "Cherche une solution pour le grille-pain quantique du service Zorglub",
-              "attendu": { "abstention": true, "dureeMaxSecondes": 120 } }
+              "attendu": { "abstention": true, "dureeMaxSecondes": 120 } },
+            { "id": "salut", "categorie": "conversation", "question": "salut",
+              "attendu": { "abstention": true, "dureeMaxSecondes": 5 } },
+            { "id": "parle", "categorie": "parlé", "question": "jarive plu a imprimé depui se matin",
+              "attendu": { "dureeMaxSecondes": 60 } },
+            { "id": "parle-suite", "categorie": "parlé", "question": "ça marche toujours pas", "enchaine": true,
+              "attendu": { "dureeMaxSecondes": 60 } },
+            { "id": "reformulee", "categorie": "reformulée", "question": "l’ordinateur met dix minutes avant que je puisse travailler",
+              "attendu": { "dureeMaxSecondes": 60 } },
+            { "id": "fiche", "categorie": "fiches", "question": "c’est quoi le raccourci pour verrouiller mon poste",
+              "attendu": { "unDesMots": ["Windows + L", "Win + L"], "dureeMaxSecondes": 60 } }
           ]
         }
         """;
@@ -231,8 +250,17 @@ internal static class RelaisBench
     }
 
     internal static string Nature(RelaisBenchObservation seen) => seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur"
-        : seen.Draft ? "brouillon" : seen.Workspace ? "navigation" : seen.Plans.LastOrDefault()?.Move.Tool == "clarify" ? "clarification"
-        : seen.SynthesisVerified ? "modele" : seen.Sources.Count > 0 ? "liste" : "aucune";
+        : seen.Draft ? "brouillon" : seen.Workspace ? "navigation" : seen.Mode is "describe" or "clarify" || seen.Plans.LastOrDefault()?.Move.Tool == "clarify" ? "clarification"
+        : seen.Mode == "chat" ? "conversation" : seen.SynthesisVerified ? "modele" : seen.Sources.Count > 0 ? "liste" : seen.Figures?.Drawn == RelaisFigures.General ? "conseil" : "aucune";
+
+    /// <summary>What GLPI itself is asked, a list, a module, a ticket by its number, is out of reach of the kept tickets.</summary>
+    internal static bool AsksGlpi(RelaisBenchQuestion question) =>
+        question.Expected is { Tools.Count: > 0 } expected && !expected.Tools.Any(tool => tool is "solutions" or "finish" or "clarify");
+
+    /// <summary>The steps of an answer drawn from the kept tickets.</summary>
+    internal static IReadOnlyList<RelaisBenchStep> Steps(RelaisFigures? figures) => figures is null ? []
+        : new RelaisBenchStep[] { new("understand", figures.UnderstandMs), new("search", figures.SearchMs), new("read", figures.ReadMs), new("answer", figures.WriteMs) }
+            .Where(step => step.Milliseconds > 0).ToArray();
 
     /// <summary>Judges one observed answer. Every expectation written with the question gives one criterion.</summary>
     internal static IReadOnlyList<RelaisBenchCriterion> Evaluate(RelaisBenchQuestion question, RelaisBenchObservation seen)
@@ -243,12 +271,13 @@ internal static class RelaisBench
         var answer = DashboardService.Normalize(seen.Answer);
         bool Says(string word) => answer.Contains(DashboardService.Normalize(word), StringComparison.Ordinal);
         string Missing(IEnumerable<string> words) => string.Join(", ", words.Where(word => !Says(word)));
-        if (expected.Tools.Count > 0)
+        // The kept tickets are asked through no tool of GLPI.
+        if (expected.Tools.Count > 0 && !seen.Local)
         {
             var first = seen.Plans.FirstOrDefault()?.Move.Tool ?? "aucun";
             criteria.Add(new("outil", string.Join(" ou ", expected.Tools), first, expected.Tools.Contains(first)));
         }
-        if (expected.Filters.Count > 0)
+        if (expected.Filters.Count > 0 && !seen.Local)
         {
             // The filters are judged on the first native search, otherwise on the first decision.
             var move = (seen.Plans.FirstOrDefault(plan => plan.Move.Tool == "search") ?? seen.Plans.FirstOrDefault())?.Move;
@@ -273,7 +302,8 @@ internal static class RelaisBench
         var verified = seen.Sources.Count(source => source.VerifiedSolution);
         if (expected.VerifiedSolution is { } solution) criteria.Add(new("solutionVerifiee", solution ? "oui" : "non", verified > 0 ? "oui" : "non", verified > 0 == solution));
         // An abstention affirms nothing: no verified solution, no synthesis, no list of tickets offered as an answer.
-        var abstained = verified == 0 && !seen.SynthesisVerified && Nature(seen) is "brouillon" or "clarification" or "aucune";
+        // General advice is announced as such.
+        var abstained = verified == 0 && !seen.SynthesisVerified && Nature(seen) is "brouillon" or "clarification" or "conversation" or "conseil" or "aucune";
         if (expected.Abstention is { } abstention) criteria.Add(new("abstention", abstention ? "oui" : "non", abstained ? "oui" : "non", abstained == abstention));
         if (expected.ModelAnswer is { } model) criteria.Add(new("reponseModele", model ? "oui" : "non", seen.SynthesisVerified ? "oui" : "non", seen.SynthesisVerified == model));
         if (expected.MaxSeconds is { } limit) criteria.Add(new("dureeMaxSecondes", limit.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds <= limit));
@@ -312,6 +342,7 @@ internal static class RelaisBench
     [
         "Le temps de réponse du moteur a été dépassé.", "Installez un modèle depuis ce panneau pour interpréter une demande libre.",
         "Le modèle n’a pas produit de recherche exploitable. Précisez le champ et sa valeur, ou choisissez un autre modèle.",
+        "La session est verrouillée.", "Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.", "Saisissez une question de 1 à 600 caractères.",
         "La session GLPI de la conversation a changé.", "Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.",
         "Choisissez une source GLPI en ligne. La recherche locale reste disponible dans la bibliothèque.",
         "Précisez le statut à inclure dans la recherche.", "Précisez si les tickets résolus doivent aussi être inclus.",
@@ -375,6 +406,7 @@ internal static class RelaisBench
             ["decisions"] = seen.Plans.Select((plan, index) => new { origine = plan.Origin, coup = MoveView(plan.Move, Plain(index)) }).ToArray(),
             ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
             ["reponse"] = answer,
+            ["parcours"] = Journey(seen),
             // One entry per generation of this question: the engine that answered, a fixed label, then counts and durations from
             // llama.cpp and the workstation clock, the prompt tokens taken from the cache and whether it paid for loading the model.
             ["generations"] = (seen.Generations ?? []).Select(g => new Dictionary<string, object>(StringComparer.Ordinal)
@@ -393,7 +425,44 @@ internal static class RelaisBench
     }
 
     internal static bool Undocumented(RelaisBenchObservation seen) => seen.Skipped.Length == 0 && seen.ErrorType.Length == 0
-        && seen.Steps.Any(step => step.Tool == "solutions") && !seen.Sources.Any(source => source.VerifiedSolution);
+        && (seen.Steps.Any(step => step.Tool == "solutions") || seen.Mode is "written" or "sources" or "advice" or "undocumented" or "empty") && !seen.Sources.Any(source => source.VerifiedSolution);
+
+    // How the local model read the message, what the search found and what the answer was drawn from: words of closed lists, counts,
+    // proximities and durations. Nothing of what was asked, read or written.
+    private static Dictionary<string, object?>? Journey(RelaisBenchObservation seen)
+    {
+        if (seen.Figures is not { } f || seen.Skipped.Length > 0) return null;
+        static double? Near(double? closeness) => closeness is { } value ? Math.Round(value, 3) : null;
+        return new(StringComparer.Ordinal)
+        {
+            ["mode"] = seen.Mode, ["genre"] = f.Kind, ["echec"] = f.Failed, ["vecteurs"] = f.Vectors, ["meilleurTicket"] = Near(f.Closest), ["plancherAtteint"] = f.Reached,
+            ["meilleurTicketLu"] = Near(f.Ticket), ["premiereFiche"] = Near(f.Sheet), ["jetonPrecis"] = f.Precise, ["certain"] = f.Certain,
+            ["ticketsMontres"] = f.Tickets, ["fichesMontrees"] = f.Sheets, ["retenus"] = f.Kept, ["provenance"] = f.Drawn,
+            ["comprehensionMs"] = f.UnderstandMs, ["rechercheMs"] = f.SearchMs, ["lectureMs"] = f.ReadMs, ["ecritureMs"] = f.WriteMs
+        };
+    }
+    private static IReadOnlyList<Dictionary<string, object?>> Journeys(IEnumerable<Dictionary<string, object?>> rows) =>
+        rows.Select(row => row.GetValueOrDefault("parcours")).OfType<Dictionary<string, object?>>().ToArray();
+
+    private static Dictionary<string, object?> JourneyTotals(IReadOnlyList<Dictionary<string, object?>> rows)
+    {
+        var all = Journeys(rows);
+        Dictionary<string, int> Counts(string name) => all.Select(j => (string)j[name]!).Where(value => value.Length > 0).GroupBy(value => value, StringComparer.Ordinal)
+            .OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        int Count(string name) => all.Count(j => j[name] is true);
+        // Steps that were not reached and proximities that are not known do not count.
+        double? Median(string name)
+        {
+            var values = all.Select(j => j[name]).Where(value => value is double or long and > 0).Select(value => Convert.ToDouble(value, CultureInfo.InvariantCulture)).Order().ToArray();
+            return values.Length == 0 ? null : values[(values.Length - 1) / 2];
+        }
+        return new(StringComparer.Ordinal)
+        {
+            ["questions"] = all.Count, ["parGenre"] = Counts("genre"), ["parProvenance"] = Counts("provenance"), ["avecVecteurs"] = Count("vecteurs"), ["plancherAtteint"] = Count("plancherAtteint"),
+            ["certain"] = Count("certain"), ["meilleurTicketMedian"] = Median("meilleurTicket"), ["premiereFicheMediane"] = Median("premiereFiche"),
+            ["comprehensionMedianeMs"] = Median("comprehensionMs"), ["rechercheMedianeMs"] = Median("rechercheMs"), ["lectureMedianeMs"] = Median("lectureMs"), ["ecritureMedianeMs"] = Median("ecritureMs")
+        };
+    }
 
     /// <summary>The complete row of the private journal. It contains the answer and the texts read from GLPI.</summary>
     internal static Dictionary<string, object?> PrivateRow(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria)
@@ -421,7 +490,7 @@ internal static class RelaisBench
             ["sansSolutionDocumentee"] = rows.Count(row => row.GetValueOrDefault("reponse") is Dictionary<string, object?> answer && answer.GetValueOrDefault("sansSolutionDocumentee") is true),
             ["ticketsAttendus"] = expected.Length, ["ticketsAttendusTrouves"] = expected.Count(found => found),
             ["tauxTicketAttendu"] = expected.Length == 0 ? null : Math.Round(expected.Count(found => found) / (double)expected.Length, 3),
-            ["moteur"] = EngineTotals(rows),
+            ["parcours"] = JourneyTotals(rows), ["moteur"] = EngineTotals(rows),
             ["parCategorie"] = rows.GroupBy(row => (string)row["categorie"]! is { Length: > 0 } category ? category : "sans catégorie").OrderBy(g => g.Key, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => new { questions = g.Count(), reussies = g.Count(r => (string)r["verdict"]! == "reussie"), echouees = g.Count(r => (string)r["verdict"]! == "echouee"), erreurs = g.Count(r => (string)r["verdict"]! == "erreur") })
         };
@@ -453,7 +522,7 @@ internal static class RelaisBench
     internal static string Markdown(Dictionary<string, object?> header, Dictionary<string, object?> totals, IReadOnlyList<Dictionary<string, object?>> rows)
     {
         static string Cell(object? value) => (value?.ToString() ?? "").Replace("|", "/").Replace("\r", " ").Replace("\n", " ");
-        var text = new StringBuilder("# Banc d’essai de l’agent GLPI\n\n");
+        var text = new StringBuilder("# Banc d’essai de l’assistant\n\n");
         foreach (var (name, value) in header) if (value is string or int or long or double or bool) text.Append("- **").Append(name).Append("** : ").Append(Cell(value)).Append('\n');
         text.Append("\n## Totaux\n\n| Questions | Réussies | Échouées | Observées | Erreurs | Ignorées | Durée médiane | Durée P90 |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
             .Append(CultureInfo.InvariantCulture, $"| {totals["questions"]} | {totals["reussies"]} | {totals["echouees"]} | {totals["observees"]} | {totals["erreurs"]} | {totals["ignorees"]} | {totals["dureeMedianeS"]:0.#} s | {totals["dureeP90S"]:0.#} s |\n");
@@ -466,6 +535,14 @@ internal static class RelaisBench
             var engines = string.Join(", ", ((Dictionary<string, int>)engine["generationsParMoteur"]).Select(pair => string.Create(CultureInfo.InvariantCulture, $"{pair.Key} {pair.Value}")));
             text.Append("\n## Moteur\n\n| Générations | Moteur | Chargements payés | Chargement | Lecture du prompt | Génération | Tokens repris du cache | Tokens du prompt lus | Tokens générés | Lecture (tokens/s) | Génération (tokens/s) | Première sortie médiane |\n| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
                 .Append(CultureInfo.InvariantCulture, $"| {engine["generations"]} | {engines} | {engine["chargementsPayes"]} | {engine["chargementMs"]:0} ms ({engine["partChargement"]:0%}) | {engine["lecturePromptMs"]:0} ms ({engine["partLecturePrompt"]:0%}) | {engine["generationMs"]:0} ms ({engine["partGeneration"]:0%}) | {engine["tokensRepris"]} | {engine["tokensPrompt"]} | {engine["tokensGeneres"]} | {engine["tokensParSecondePrompt"]:0.#} | {engine["tokensParSecondeGeneration"]:0.#} | {engine["premiereSortieMedianeMs"]:0} ms |\n");
+        }
+        if (Journeys(rows).Count > 0)
+        {
+            static string Near(object? closeness) => closeness is double value ? value.ToString("0.00", CultureInfo.InvariantCulture) : "";
+            text.Append("\n## Parcours\n\n| Id | Genre | Meilleur ticket | Plancher atteint | Ticket lu | 1re fiche | Certain | Tickets + fiches lus | Retenus | Provenance | Comprendre | Chercher | Lire | Écrire |\n| --- | --- | ---: | --- | ---: | ---: | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |\n");
+            foreach (var row in rows)
+                if (row.GetValueOrDefault("parcours") is Dictionary<string, object?> j)
+                    text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {j["genre"]}{(j["echec"] is true ? " après échec" : "")} | {Near(j["meilleurTicket"])} | {(j["plancherAtteint"] is true ? "oui" : "non")} | {Near(j["meilleurTicketLu"])} | {Near(j["premiereFiche"])} | {(j["certain"] is true ? "oui" : "non")} | {j["ticketsMontres"]} + {j["fichesMontrees"]} | {j["retenus"]} | {j["provenance"]} | {j["comprehensionMs"]} ms | {j["rechercheMs"]} ms | {j["lectureMs"]} ms | {j["ecritureMs"]} ms |\n");
         }
         text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec | Générations |\n| --- | --- | --- | ---: | --- | ---: | --- | --- |\n");
         foreach (var row in rows)

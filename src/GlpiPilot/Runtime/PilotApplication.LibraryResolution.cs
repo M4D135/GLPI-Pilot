@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -14,25 +15,7 @@ public sealed partial class PilotApplication
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
             return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisModel().Name };
         });
-        Register("library.relais.ask", async (args, ct) =>
-        {
-            var installation = Text(args, "installation", 3000);
-            var allowed = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
-            if (!allowed.Contains(installation, StringComparer.Ordinal))
-                throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
-            var model = RelaisModel();
-            // The conversation page shows the step in progress, as for a live answer.
-            var requestId = Text(args, "requestId", 80);
-            Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
-            var useModel = Flag(args, "useModel") && !IsSimulationInstance && model.Installed;
-            using var quiet = QuietRelais();
-            // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
-            var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
-                Text(args, "previous", 600), null, ct, broad: Flag(args, "broad"), progress: progress,
-                talk: RelaisTalkOf(args, "cache", useModel ? model.WriteAsync : null)).ConfigureAwait(false);
-            if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-            return answer;
-        });
+        Register("library.relais.ask", async (args, ct) => await AskRelaisLibraryAsync(args, ct).ConfigureAwait(false));
         Register("library.reference", async (args, ct) =>
         {
             var reference = new TicketReference(Text(args, "id", 20), Text(args, "url", 8192));
@@ -43,6 +26,27 @@ public sealed partial class PilotApplication
         });
         Register("library.resolution", async (args, ct) => await TicketLibraryResolutionService.FindAsync(
             TicketLibrary, Text(args, "key", 200), args.TryGetProperty("text", out _) ? Text(args, "text", 300) : null, ct).ConfigureAwait(false));
+    }
+
+    // The kept tickets answer the Assistant page, and the test bench with the model it names.
+    private async Task<RelaisLocalAnswer> AskRelaisLibraryAsync(JsonElement args, CancellationToken ct)
+    {
+        var installation = Text(args, "installation", 3000);
+        var allowed = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+        if (!allowed.Contains(installation, StringComparer.Ordinal))
+            throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
+        var model = Text(args, "modelId", 80) is { Length: > 0 } id ? new RelaisLocalModel(RelaisModelCatalog.PackDirectory, id) : RelaisModel();
+        // The conversation page shows the step in progress, as for a live answer.
+        var requestId = Text(args, "requestId", 80);
+        Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
+        var useModel = Flag(args, "useModel") && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
+        using var quiet = QuietRelais();
+        // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
+            Text(args, "previous", 600), null, ct, broad: Flag(args, "broad"), progress: progress,
+            talk: RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null)).ConfigureAwait(false);
+        if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+        return answer;
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 

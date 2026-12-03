@@ -6,7 +6,7 @@ using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
 
-// Replays a question file through the live agent on this workstation and judges each answer locally.
+// Replays a question file through the live agent, or over the kept tickets, on this workstation and judges each answer locally.
 // The run folder stays under the local application data: it holds the complete private journal and the
 // report meant to be handed over. The interface copies or saves that report on request.
 public sealed partial class PilotApplication
@@ -25,6 +25,11 @@ public sealed partial class PilotApplication
         public RelaisEngineTuning? Tuning { get; init; }
         // Every generation of this run by the short process, to pass the same questions on both engines.
         public bool ShortProcess { get; init; }
+        // The installation whose kept tickets answer, without any call to GLPI. Empty asks GLPI through the live agent.
+        public string Installation { get; init; } = "";
+        public bool Local => Installation.Length > 0;
+        public bool Sheets { get; init; }
+        public RelaisThread? Thread { get; set; }
         public DateTimeOffset Started { get; } = DateTimeOffset.Now;
         public int Next { get; set; }
         public string Conversation { get; set; } = "";
@@ -32,10 +37,10 @@ public sealed partial class PilotApplication
         public string Journal => Path.Combine(Folder, "journal-complet-PRIVE.jsonl");
     }
     private const string RelaisBenchNotice = """
-        Banc d’essai de l’agent GLPI
+        Banc d’essai de l’assistant
 
         rapport-a-transmettre.json et rapport-a-transmettre.md
-          Rapport à transmettre pour analyse : verdicts, durées, outils choisis et compteurs.
+          Rapport à transmettre pour analyse : verdicts, durées, parcours de chaque réponse en chiffres, outils choisis et compteurs.
           Sans l’option « Inclure les textes », il ne contient aucun texte lu dans GLPI.
           Il reprend le texte des questions non marquées "confidentiel".
 
@@ -103,11 +108,14 @@ public sealed partial class PilotApplication
             await File.WriteAllTextAsync(path, RelaisBench.StarterQuestions + Environment.NewLine, new UTF8Encoding(false), ct);
             return new { cancelled = false, path };
         });
-        Register("relais.bench.start", (a, _) =>
+        Register("relais.bench.start", async (a, ct) =>
         {
             RequireRelaisPreferences();
             if (_relaisBenchQuestions is not { } questions) throw new InvalidOperationException("Chargez d’abord des questions.");
-            if (RelaisBenchAgent is null && !RelaisOnline) throw new InvalidOperationException("Passez en direct sur GLPI avant de lancer le banc d’essai.");
+            var source = Text(a, "source", 8, "live");
+            if (source is not ("live" or "cache")) throw new InvalidDataException("Source du banc d’essai inconnue.");
+            var installation = source == "cache" ? await RelaisBenchInstallationAsync(ct) : "";
+            if (source == "live" && RelaisBenchAgent is null && !RelaisOnline) throw new InvalidOperationException("Passez en direct sur GLPI avant de lancer le banc d’essai.");
             var reasoning = Text(a, "reasoning", 16, "balanced");
             if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
             var root = RelaisModelCatalog.PackDirectory;
@@ -123,10 +131,10 @@ public sealed partial class PilotApplication
             {
                 Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
-                Tuning = tuning, ShortProcess = Flag(a, "shortProcess")
+                Tuning = tuning, ShortProcess = Flag(a, "shortProcess"), Installation = installation, Sheets = Flag(a, "sheets", true)
             };
-            return Task.FromResult<object?>(new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "",
-                shortProcess = _relaisBench.ShortProcess });
+            return new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "",
+                shortProcess = _relaisBench.ShortProcess, source };
         });
         Register("relais.bench.next", async (a, ct) =>
         {
@@ -148,6 +156,7 @@ public sealed partial class PilotApplication
             {
                 ["format"] = RelaisBench.ReportFormat, ["application"] = AppPaths.ApplicationVersion, ["commit"] = RelaisBenchCommit(),
                 ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
+                ["source"] = run.Local ? "Bibliothèque locale" : "GLPI en direct", ["fichesIntegrees"] = run.Sheets, ["rechercheParLeSens"] = RelaisBenchMeaning(),
                 ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
                 ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
@@ -189,6 +198,18 @@ public sealed partial class PilotApplication
         return values.All(value => value is null) ? null : RelaisEngineTuning.Create(values[0], values[1], values[2], values[3]);
     }
 
+    // The kept tickets that answer are those the questions of the history come from.
+    private async Task<string> RelaisBenchInstallationAsync(CancellationToken ct)
+    {
+        var installation = "";
+        try { installation = ObjectIdentity.Installation(Settings.PortalUrl); } catch (InvalidDataException) { }
+        return installation.Length > 0 && (await RelaisInstallationsAsync(ct)).Contains(installation, StringComparer.Ordinal) ? installation
+            : throw new InvalidOperationException("La bibliothèque locale ne contient aucun ticket de l’installation GLPI en cours. Collectez d’abord ses fiches.");
+    }
+
+    private string RelaisBenchMeaning() => !RelaisMeaningInstalled ? "non installée"
+        : string.Create(CultureInfo.InvariantCulture, $"{RelaisModelCatalog.MeaningId}, {_relaisIndex?.Ready ?? 0} tickets prêts sur {_relaisIndex?.Total ?? 0}");
+
     private static string RelaisBenchCommit()
     {
         try
@@ -208,6 +229,8 @@ public sealed partial class PilotApplication
         RelaisBenchObservation Skip(string reason) { run.Conversation = ""; return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: reason); }
         if (action.Length > 0 || ParseRelaisCommand(question.Question).Kind is not ("search" or "clarify"))
             return Skip("Demande de modification : le banc d’essai ne prépare aucune écriture dans GLPI.");
+        if (run.Local && RelaisBench.AsksGlpi(question)) return Skip("Question posée à GLPI lui-même : elle se rejoue avec GLPI en direct.");
+        if (run.Local && question.Question.Length > 600) return Skip("Question de plus de 600 caractères : la bibliothèque locale ne la lit pas.");
         // A follow-up replayed without its conversation would be judged on another question.
         if (question.SameConversation && run.Conversation.Length == 0)
             return Skip("La question précédente n’a pas laissé de conversation : cette question enchaînée n’est pas rejouée.");
@@ -218,24 +241,40 @@ public sealed partial class PilotApplication
         var measuring = RelaisLocalModel.Observe(measure => { lock (generations) generations.Add(measure); });
         var tuned = RelaisLocalModel.Tune(run.Tuning);
         var engine = RelaisLocalModel.UseShortProcess(run.ShortProcess);
-        string answer = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
+        string answer = "", mode = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
         bool draft = false, workspace = false, more = false;
+        var requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture);
         try
         {
-            var args = JsonSerializer.SerializeToElement(new
+            if (run.Local)
             {
-                question = question.Question, requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture),
-                conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
-                audience = OperatorView().Active, decisionMode = "auto"
-            }, RelaisJson);
-            var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
-            static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
-            run.Conversation = result.TryGetProperty("conversationId", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString()! : "";
-            answer = result.TryGetProperty("answer", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString()! : "";
-            if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
-                sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
-            draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
-            more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
+                var thread = question.SameConversation ? run.Thread : null;
+                var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
+                    modelId = run.ModelId, useModel = true, sheets = run.Sheets, thread }, RelaisJson), ct);
+                // As on the page, courtesy leaves the exchange as it was.
+                run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
+                mode = found.Mode;
+                // Where nothing was written, the passages quoted are the answer.
+                answer = mode == "written" ? found.Message : string.Join('\n', found.Points.Select(point => point.Quote).Prepend(found.Message));
+                sources = found.Sources.Select(s => new RelaisAgentCitation(s.Key, RelaisTitle(s.Ticket.Id, s.Title), s.Excerpt, s.Ticket.Id, s.Ticket.Url, true)).ToList();
+            }
+            else
+            {
+                var args = JsonSerializer.SerializeToElement(new
+                {
+                    question = question.Question, requestId, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
+                    audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets
+                }, RelaisJson);
+                var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
+                static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+                string Said(string name) => result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+                run.Conversation = Said("conversationId"); answer = Said("answer");
+                mode = Said("mode") is { Length: > 0 } written ? written : Said("talk") is { Length: > 0 } talk ? talk == "describe" ? talk : "chat" : "";
+                if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
+                    sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
+                draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
+                more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -244,9 +283,11 @@ public sealed partial class PilotApplication
         }
         finally { _relaisProbe = null; engine.Dispose(); tuned.Dispose(); measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
-        var steps = probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
+        if (run.Local && probe.Figures is { } figures) (probe.SynthesisTried, probe.SynthesisVerified) = (figures.Kind is RelaisReading.Question or RelaisReading.FollowUp, figures.Kept > 0);
+        var steps = run.Local ? RelaisBench.Steps(probe.Figures) : probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
             probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
-            StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries);
+            StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries)
+        { Mode = mode, Figures = probe.Figures, Local = run.Local };
     }
 }

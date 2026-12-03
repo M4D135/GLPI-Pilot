@@ -139,6 +139,8 @@ internal sealed record RelaisBeside(IReadOnlyList<RelaisSheet> Sheets, bool Firs
 /// <summary>How a message was answered, in figures: nothing of what was asked, read or written. The test bench reports them.</summary>
 internal sealed class RelaisFigures
 {
+    internal const string General = "conseil général";
+
     /// <summary>What the model took the message for, and whether it says that the previous answer did not help.</summary>
     public string Kind { get; set; } = "";
     public bool Failed { get; set; }
@@ -175,7 +177,7 @@ internal sealed class RelaisFigures
     internal void Wrote(int tickets, int sheets, bool advice)
     {
         Kept = tickets + sheets;
-        Drawn = tickets > 0 && sheets > 0 ? "tickets et fiche" : tickets > 0 ? "tickets" : sheets > 0 ? "fiche" : advice ? "conseil général" : "";
+        Drawn = tickets > 0 && sheets > 0 ? "tickets et fiche" : tickets > 0 ? "tickets" : sheets > 0 ? "fiche" : advice ? General : "";
     }
 }
 

@@ -116,7 +116,7 @@ Code : [`web/js/pages/assistant-settings.js`](web/js/pages/assistant-settings.js
 
 ### Banc d’essai
 
-Le **Banc d’essai de l’assistant**, dans **Réglages › Assistant** pour les profils Technicien et Administrateur, rejoue un fichier de questions dans GLPI en direct avec le modèle et le raisonnement choisis. Il chronomètre chaque étape de l’agent et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Il faut d’abord ouvrir une session GLPI.
+Le **Banc d’essai de l’assistant**, dans **Réglages › Assistant** pour les profils Technicien et Administrateur, rejoue un fichier de questions avec le modèle choisi, dans GLPI en direct (il faut alors une session GLPI ouverte) ou dans la bibliothèque locale, sans appeler GLPI. Il chronomètre chaque étape et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée.
 
 Chaque passage produit deux sorties dans les données locales du poste :
 
@@ -303,7 +303,7 @@ Le remplacement manuel reste possible : fermer l’application et extraire le no
 
 - [Guide de la v5 : installation, profils et agent](docs/RELEASE-5.0.0.md)
 - [Guide de collecte](docs/Collecte-des-tickets.md)
-- [Notice du banc d’essai de l’agent](docs/Banc-Relais.md)
+- [Notice du banc d’essai de l’assistant](docs/Banc-Relais.md)
 - [Guide technicien 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-technicien.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-technicien.docx) : suivre ses tickets et préparer ses interventions au quotidien.
 - [Guide administrateur 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.docx) : installation, configuration d’équipe, collecte, partage, sécurité, mises à jour et diagnostic. Sources et méthode dans `guides/`.
 - [Guide utilisateur](docs/Guide-GLPI-Pilot.html)

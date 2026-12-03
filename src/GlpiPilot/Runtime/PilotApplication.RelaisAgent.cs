@@ -53,6 +53,7 @@ public sealed partial class PilotApplication
         public bool SynthesisTried, SynthesisVerified;
         public string StopReason = "";
         public int PlanRetries, AnswerRetries;
+        public RelaisFigures? Figures;
     }
     private RelaisBenchProbe? _relaisProbe;
     // The runtime checks replace the local model: kind, then prompt, give its raw output. The agent asks for "plan" and "answer",
@@ -265,7 +266,7 @@ public sealed partial class PilotApplication
             if (modelReady && requestedAction.Length == 0 && !listed
                 && (shortcut is null or { Tool: "solutions" } || shortcut.Tool == "next" && chat.Query is null && chat.Module.Length == 0))
             {
-                turn = new(chat,RelaisTalkOf(args,audience == "user" ? "user" : "live",RelaisWriterOf(model)),typed,request,listing,steps,Trace,Stage);
+                turn = new(chat,RelaisTalkOf(args,audience == "user" ? "user" : "live",RelaisLiveWriterOf(model)),typed,request,listing,steps,Trace,Stage);
                 try { if (await AnswerRelaisAsync(turn,ct) is { } written) return written; }
                 catch (RelaisWritingException) { silent = true; turn.Talk.Written?.Invoke(""); turn = null; modelReady = false; }
                 Stage("");

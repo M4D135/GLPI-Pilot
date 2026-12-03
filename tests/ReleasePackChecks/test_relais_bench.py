@@ -60,6 +60,24 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Questions ajoutées : nouvelle', text)
         self.assertIn('Après : application 5.1.0 aaaaaaa · Autre modèle · fast', text)
 
+    def test_summary_tells_how_the_answers_were_reached(self):
+        def journey(kind, drawn, ticket, sheet, reached, *ms):
+            return dict(mode='written', genre=kind, provenance=drawn, meilleurTicket=ticket, premiereFiche=sheet, plancherAtteint=reached,
+                        comprehensionMs=ms[0], rechercheMs=ms[1], lectureMs=ms[2], ecritureMs=ms[3])
+        local = report([
+            question('proche', 'reussie', 9.0, parcours=journey('recherche', 'tickets', .72, .41, True, 1500, 60, 20, 6000)),
+            question('suite', 'reussie', 11.0, parcours=journey('suite', 'fiche', .48, .65, False, 1700, 80, 0, 8000)),
+            question('salut', 'reussie', .1, parcours=journey('', '', None, None, False, 0, 0, 0, 0)),
+            question('liste', 'ignoree', 0, parcours=None)],
+            source='Bibliothèque locale', rechercheParLeSens='bge-m3, 288 tickets prêts sur 288', fichesIntegrees=False)
+        text = '\n'.join(bench.summary(local))
+        self.assertIn('Source : Bibliothèque locale · recherche par le sens bge-m3, 288 tickets prêts sur 288 · sans les fiches intégrées', text)
+        self.assertIn('Parcours : 1 recherche, 1 suite, 1 sans modèle · provenance : 1 tickets, 1 fiche, 1 aucune', text)
+        self.assertIn('Proximité médiane : meilleur ticket 0,60, première fiche 0,53 · plancher atteint 1 fois sur 3', text)
+        self.assertIn('Durée médiane par étape : comprendre 1,6 s, chercher 0,1 s, lire 0,0 s, écrire 7,0 s', text)
+        self.assertIn('Après : application 5.1.0 aaaaaaa · Modèle fictif · fast · Bibliothèque locale', '\n'.join(bench.compare(self.before, local)[0]))
+        self.assertNotIn('Parcours', '\n'.join(bench.summary(self.before)))
+
     def test_engine_measures_setting_and_expected_tickets(self):
         def run(load, prompt, generation, tokens=(300, 40), first=1200.0):
             return dict(chargementMs=load, tokensPrompt=tokens[0], lecturePromptMs=prompt, tokensGeneres=tokens[1], generationMs=generation,

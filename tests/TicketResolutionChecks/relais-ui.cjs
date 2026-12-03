@@ -461,7 +461,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'relais.bench.start') {
           benchRows = [{ id: 'actifs', verdict: 'reussie', dureeS: 1.4, criteres: [{ nom: 'outil', attendu: 'search', obtenu: 'search', ok: true }], reponse: { nature: 'liste' } },
             { id: 'modules', verdict: 'echouee', dureeS: 3.2, criteres: [{ nom: 'outil', attendu: 'modules', obtenu: 'search', ok: false }], reponse: { nature: 'liste', sansSolutionDocumentee: true } }];
-          return { runId: 'run1', total: 2, folder: 'C:/banc/run1', model: '4B' };
+          if (args.source === 'cache') Object.assign(benchRows[0], { reponse: { nature: 'modele' }, parcours: { provenance: 'tickets' } });
+          return { runId: 'run1', total: 2, folder: 'C:/banc/run1', model: '4B', source: args.source || 'live' };
         }
         if (op === 'relais.bench.next') { const row = benchRows.shift(); return { done: !benchRows.length, total: 2, row }; }
         if (op === 'relais.bench.finish') return { folder: 'C:/banc/run1', report: '{"format":"glpi-aipilot-banc/1"}', markdown: '',
@@ -594,7 +595,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await bench.getByText('2 questions prêtes · Questions de démarrage', { exact: true }).waitFor();
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false });
     await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
     assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
     await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
@@ -602,6 +603,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal((await last('app.copy')).text, '{"format":"glpi-aipilot-banc/1"}');
     await bench.getByRole('button', { name: 'Enregistrer le rapport…' }).click();
     await bench.getByText('Rapport enregistré : C:/Bureau/rapport-a-transmettre.json', { exact: true }).waitFor();
+    // The same questions over the tickets kept on this workstation, without GLPI: each row says what its answer comes from.
+    await bench.getByLabel('Où poser les questions').selectOption({ label: 'Bibliothèque locale' });
+    await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
+    await bench.getByText('1,4 s · réponse rédigée par le modèle (tickets)', { exact: true }).waitFor();
+    await bench.getByText('Banc terminé · 1 réussie, 1 échouée', { exact: false }).waitFor();
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false });
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
     await page.locator('#cfg-search-list [role=option]', { hasText: 'Banc d’essai de l’assistant' }).first().waitFor();

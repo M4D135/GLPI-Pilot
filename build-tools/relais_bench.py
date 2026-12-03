@@ -1,4 +1,4 @@
-"""Read and compare the reports of the GLPI agent test bench (rapport-a-transmettre.json).
+"""Read and compare the reports of the assistant test bench (rapport-a-transmettre.json).
 
 The report is written by the application on the operator's workstation. It carries verdicts, durations,
 engine timings and tool choices, and no text read from GLPI unless the operator asked for it. This script turns one
@@ -68,6 +68,29 @@ def expected_tickets(questions):
     return (sum(1 for flag in flags if flag), len(flags)) if flags else None
 
 
+def journey_lines(questions):
+    """How the answers were reached, for the messages the local model read: what they were taken for, what the answers come from,
+    how close the closest ticket and the first sheet were, and the time of each step."""
+    journeys = [q['parcours'] for q in questions if q.get('parcours')]
+    if not journeys:
+        return []
+    def counts(name, empty):
+        return ', '.join(f'{count} {value or empty}' for value, count in collections.Counter(j.get(name, '') for j in journeys).most_common())
+    lines = [f"Parcours : {counts('genre', 'sans modèle')} · provenance : {counts('provenance', 'aucune')}"]
+    near = [f'{label} {statistics.median(values):.2f}'.replace('.', ',') for label, values in (
+        ('meilleur ticket', [j['meilleurTicket'] for j in journeys if j.get('meilleurTicket') is not None]),
+        ('première fiche', [j['premiereFiche'] for j in journeys if j.get('premiereFiche') is not None])) if values]
+    if near:
+        reached = sum(1 for j in journeys if j.get('plancherAtteint'))
+        lines.append('Proximité médiane : ' + ', '.join(near) + f' · plancher atteint {reached} fois sur {len(journeys)}')
+    times = [f'{label} {seconds(statistics.median(values) / 1000)}' for label, values in (
+        (label, [j[key] for j in journeys if j.get(key)]) for label, key in
+        (('comprendre', 'comprehensionMs'), ('chercher', 'rechercheMs'), ('lire', 'lectureMs'), ('écrire', 'ecritureMs'))) if values]
+    if times:
+        lines.append('Durée médiane par étape : ' + ', '.join(times))
+    return lines
+
+
 def engines(measured):
     return ', '.join(f'{name} {count}' for name, count in sorted(measured['moteurs'].items())) or 'non renseigné'
 
@@ -97,6 +120,9 @@ def summary(report):
     questions = report['questions']
     lines = [f"Banc {report.get('jeu', '')} · application {report.get('application', '?')} {str(report.get('commit', ''))[:7]}".rstrip(),
              f"Modèle {report.get('modele', '?')} · raisonnement {report.get('raisonnement', '?')} · {report.get('poste', '')}".rstrip(' ·')]
+    if report.get('source'):
+        lines.append(f"Source : {report['source']} · recherche par le sens {report.get('rechercheParLeSens', '?')}"
+                     + ('' if report.get('fichesIntegrees', True) else ' · sans les fiches intégrées'))
     if report.get('reglageMoteur'):
         lines.append(f"Réglage du moteur : {report['reglageMoteur']}")
     if report.get('moteurDemande'):
@@ -116,6 +142,7 @@ def summary(report):
     if tried:
         verified = sum(1 for q in tried if q['reponse'].get('syntheseVerifiee'))
         lines.append(f'Synthèses du modèle : {verified} vérifiées sur {len(tried)} tentées')
+    lines.extend(journey_lines(questions))
     lines.extend(engine_lines(questions))
     if expected := expected_tickets(questions):
         lines.append(f'Ticket attendu parmi les sources : {expected[0]} sur {expected[1]} ({expected[0] / expected[1]:.0%})')
@@ -148,6 +175,7 @@ def compare(before, after):
     lines, regressions = [], []
     for name, report in (('Avant', before), ('Après', after)):
         lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}"
+                     + (f" · {report['source']}" if report.get('source') else '')
                      + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else '')
                      + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else ''))
     shared = [key for key in old if key in new]

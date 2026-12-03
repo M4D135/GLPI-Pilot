@@ -1,20 +1,20 @@
-import { el, badge, button, field, toolbar, formatNumber, showError } from '../ui.js';
+import { el, badge, button, field, select, toolbar, formatNumber, showError } from '../ui.js';
 
-// Test bench of the agent. The host replays the questions through the live agent, judges each answer and
-// keeps the texts read from GLPI in a private journal on this workstation. This panel only receives the
-// rows of the report meant to be handed over.
+// Test bench of the assistant. The host replays the questions through the live agent or over the kept tickets, judges
+// each answer and keeps the texts read from GLPI in a private journal on this workstation. This panel only receives
+// the rows of the report meant to be handed over.
 const verdicts = {
   reussie: ['Réussie', 'success'], echouee: ['Échouée', 'danger'], erreur: ['Erreur', 'danger'],
   observee: ['Observée', ''], ignoree: ['Ignorée', 'warning']
 };
 const natures = {
   modele: 'réponse rédigée par le modèle', liste: 'liste des sources', brouillon: 'brouillon de ticket', navigation: 'vue proposée',
-  clarification: 'demande de précision', aucune: 'aucune réponse', erreur: 'sans réponse', ignoree: 'non rejouée'
+  clarification: 'demande de précision', conversation: 'conversation', conseil: 'conseil général', aucune: 'aucune réponse', erreur: 'sans réponse', ignoree: 'non rejouée'
 };
 const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
 const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
 
-export function relaisBenchPanel({ api, signal, model, reasoning }) {
+export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () => true }) {
   const call = (name, args = {}, ct = signal) => api.call(name, args, { signal: ct });
   let questions = null, running = null, report = null;
   const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
@@ -23,6 +23,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   // Stays in place when the panel is redrawn, so the cause of a failure remains readable.
   const problems = el('div');
   const texts = el('input', { type: 'checkbox' });
+  const source = select([{ value: 'live', label: 'GLPI en direct' }, { value: 'cache', label: 'Bibliothèque locale' }], 'live');
   const panel = el('div', { class: 'relais-bench' });
   // A trial llama.cpp setting for one run. The host validates it and applies it to that run only.
   const tuningFields = [['threads', 'Fils de calcul de la génération (-t)', 1, 64], ['batchThreads', 'Fils de calcul de la lecture du prompt (-tb)', 1, 64],
@@ -61,12 +62,14 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const detail = result.ignoree || result.erreur?.message || failed.join(' · ');
     const engine = result.generations || [];
     const reused = engine.reduce((sum, g) => sum + (g.tokensRepris || 0), 0);
+    // What a written answer comes from: the kept tickets, a sheet of the application, or neither.
+    const drawn = result.reponse?.nature === 'modele' && result.parcours?.provenance ? ' (' + result.parcours.provenance + ')' : '';
     const generated = engine.length ? ' · ' + counted(engine.length, 'génération', 'générations') + ', ' + counted(engine.reduce((sum, g) => sum + (g.tokensGeneres || 0), 0), 'token généré', 'tokens générés')
       + (reused ? ', ' + counted(reused, 'token repris du cache', 'tokens repris du cache') : '') : '';
     return el('li', { class: 'relais-bench-row' },
       el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone),
         result.reponse?.sansSolutionDocumentee ? badge('Sans solution documentée', 'warning') : null,
-        el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + generated })),
+        el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + drawn + generated })),
       detail ? el('p', { class: 'help', text: detail }) : null);
   }
   async function run() {
@@ -77,10 +80,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     let started = null;
     try {
       const trial = tuning();
-      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(trial ? { tuning: trial } : {}),
-        ...(shortProcess.checked ? { shortProcess: true } : {}) });
+      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
+        ...(sheets() ? {} : { sheets: false }), ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
-        state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model
+        state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model + (started.source === 'cache' ? ' · bibliothèque locale' : '')
           + (started.tuning ? ' · réglage d’essai ' + started.tuning : '') + (started.shortProcess ? ' · processus court' : '');
         const step = await call('relais.bench.next', { runId: started.runId }, controller.signal);
         if (step.row) rows.append(row(step.row));
@@ -109,7 +112,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const copied = el('p', { class: 'help', role: 'status' });
     outcome.replaceChildren(
       el('p', { class: 'help', text: 'Dossier du passage : ' + report.folder }),
-      el('p', { class: 'help', text: 'Le rapport à transmettre contient les verdicts, les durées et les outils choisis. Le journal complet, avec les réponses, reste dans ce dossier.' }),
+      el('p', { class: 'help', text: 'Le rapport à transmettre contient les verdicts, les durées et le parcours de chaque réponse, en chiffres. Le journal complet, avec les réponses, reste dans ce dossier.' }),
       toolbar(
         button('Copier le rapport à transmettre', async () => { await call('app.copy', { text: report.report }); copied.textContent = 'Rapport copié dans le presse-papiers.'; }, { primary: true }),
         button('Enregistrer le rapport…', async () => {
@@ -123,7 +126,8 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       ? button('Interrompre le banc', () => running?.abort())
       : button('Lancer le banc' + count, run, { primary: true, disabled: !questions });
     panel.replaceChildren(
-      el('p', { class: 'help', text: 'Le banc rejoue une liste de questions dans GLPI en direct avec le modèle et le raisonnement choisis, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Une réponse qui ne trouve aucune solution documentée est comptée à part.' }),
+      el('p', { class: 'help', text: 'Le banc rejoue une liste de questions avec le modèle choisi, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Une réponse qui ne trouve aucune solution documentée est comptée à part.' }),
+      field('Où poser les questions', source, 'GLPI en direct : avec votre session GLPI et le raisonnement choisi. Bibliothèque locale : avec les fiches conservées sur ce poste, sans appeler GLPI ; les questions posées à GLPI lui-même, une liste ou un comptage, n’y sont pas rejouées.'),
       toolbar(
         button('Questions de démarrage', async () => ready(await call('relais.bench.starter')), { disabled: !!running }),
         button('Générer depuis l’historique', async () => ready(await call('relais.bench.generate')), { disabled: !!running }),
@@ -133,7 +137,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
       tuningBlock, toolbar(launch), problems, state, rows, outcome);
-    texts.disabled = !!running;
+    texts.disabled = !!running; source.disabled = !!running;
     for (const item of tuningFields) item.input.disabled = !!running;
     shortProcess.disabled = !!running;
   }
