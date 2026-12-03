@@ -1,0 +1,181 @@
+import { el, button, card, field, select, toolbar, badge, confirm, formatNumber } from '../ui.js';
+import { relaisBenchPanel } from './relais-bench.js';
+import { readPreference, savePreference } from '../assistant-preferences.js';
+
+// Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
+// the first time the section is shown, because that read may probe the hardware of the local engine.
+const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
+const hostOf = url => { try { return new URL(url).host || url; } catch { return url; } };
+
+export function createAssistantSettings({ api, signal, navigate }) {
+  const call = (name, args = {}) => api.call(name, args, { signal });
+  let status = null, installations = [], install = null, showInstall = null, loading = null, offInstall = null;
+  const mark = (node, setting) => { node.dataset.setting = setting; return node; };
+
+  // ----- Local model -----
+  const modelSummary = el('div', { class: 'assistant-model-summary' }, el('p', { class: 'help', text: 'Lecture de l’état des modèles…' }));
+  const modelList = el('ul', { class: 'relais-models', 'aria-label': 'Modèles locaux' });
+  const modelNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  const engineNote = el('p', { class: 'help' });
+  const importPack = button('Importer le pack LLM…', async () => {
+    const imported = await call('relais.agent.import');
+    if (signal.aborted || imported?.cancelled) return;
+    await reread();
+    modelNotice.textContent = (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.';
+  }, { icon: 'folder' });
+  importPack.dataset.setting = 'assistant-pack';
+  const modelCard = mark(card('Modèle local', modelSummary, engineNote, modelList, modelNotice, toolbar(importPack)), 'assistant-model');
+
+  // ----- Source of a new conversation -----
+  const saved = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  const remember = (name, control, value = () => control.value) => control.addEventListener('change', () => {
+    savePreference(name, value()); saved.textContent = 'Préférence enregistrée sur ce poste.';
+  });
+  const source = select([{ value: 'auto', label: 'Automatique' }, { value: 'live', label: 'GLPI en direct' },
+    { value: 'cache', label: 'Fiches conservées hors connexion' }], readPreference('source'));
+  const installation = select([], '');
+  const writer = el('input', { type: 'checkbox', checked: readPreference('model') === 'on' });
+  remember('source', source); remember('installation', installation); remember('model', writer, () => writer.checked ? 'on' : 'off');
+  const installationField = field('Installation GLPI des fiches conservées', installation);
+  const libraryEmpty = el('div', { class: 'assistant-settings-empty', hidden: true },
+    el('p', { class: 'help', text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }),
+    toolbar(button('Ouvrir Données', () => navigate('data'), { icon: 'folder' })));
+  const sourceCard = mark(card('Source des réponses',
+    field('Source d’une nouvelle conversation', source, 'Automatique : GLPI en direct quand une session GLPI est ouverte, sinon les fiches conservées. La page Assistant change de source à tout moment.'),
+    installationField, libraryEmpty,
+    field('Rédiger la réponse hors connexion avec le modèle local', writer, 'Le modèle reformule la solution trouvée ; la citation reste vérifiée mot pour mot dans son ticket. Sans modèle, la réponse cite directement les solutions documentées.'),
+    saved), 'assistant-source');
+
+  // ----- Reasoning and engine -----
+  const reasoning = select([{ value: 'fast', label: 'Rapide · 1 opération, 2 minutes' }, { value: 'balanced', label: 'Équilibré · 3 opérations, 3 minutes' },
+    { value: 'deep', label: 'Approfondi · 6 opérations, 5 minutes' }], readPreference('reasoning'));
+  const decision = select([{ value: 'auto', label: 'Automatique' }, { value: 'cpu', label: 'Processeur (CPU)' }, { value: 'npu', label: 'Intel NPU si disponible' }], readPreference('decision'));
+  remember('reasoning', reasoning); remember('decision', decision);
+  const hardware = el('div', { class: 'assistant-hardware' });
+  const reasoningCard = mark(card('Raisonnement et calcul',
+    field('Raisonnement en direct', reasoning, 'Opérations GLPI enchaînées au plus pour une question, et temps accordé. Le profil Utilisateur répond toujours en mode rapide.'),
+    field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
+
+  // ----- Test bench -----
+  const benchHost = el('div', {}, el('p', { class: 'help', text: 'Chargement…' }));
+  const benchCard = mark(card('Banc d’essai de l’assistant', benchHost), 'assistant-bench');
+
+  function drawHardware() {
+    const info = status?.hardware;
+    hardware.replaceChildren(...(info ? [el('h3', { class: 'assistant-settings-sub', text: 'Matériel et moteur local' }), el('p', { class: 'help', text: info.summary }),
+      ...(info.devices || []).map(device => el('p', { class: 'help', text: device })),
+      el('p', { class: 'help', text: 'Moteur utilisé : ' + (info.backend || 'à déterminer au chargement du modèle') })] : []));
+  }
+  function drawSources() {
+    const preferred = readPreference('installation');
+    installation.replaceChildren(...installations.map(url => el('option', { value: url, text: hostOf(url), title: url, selected: url === preferred })));
+    installationField.hidden = !installations.length; libraryEmpty.hidden = !!installations.length;
+  }
+  // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
+  function drawModels() {
+    drawHardware();
+    const models = status?.models || [];
+    const used = models.find(model => model.installed && model.id === (status.modelId || status.selectedId));
+    const advised = models.find(model => model.recommended);
+    showInstall = null;
+    // The model in use carries its badge in the list: the summary only says what the list does not.
+    modelSummary.replaceChildren(...[used ? null : el('p', {}, el('strong', { text: 'Aucun modèle installé.' })),
+      advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.installed ? 'Un modèle plus capable est installé : ' + advised.name + '.' : advised.name + ' convient à ce poste et répond mieux.' }) : null].filter(Boolean));
+    modelSummary.hidden = !modelSummary.childElementCount;
+    engineNote.textContent = status?.engineInstalled || models.some(model => model.engineInstalled)
+      ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
+      : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
+    modelList.replaceChildren(...models.map(model => modelRow(model, used)));
+  }
+  function modelRow(model, used) {
+    const current = used?.id === model.id, downloading = install?.modelId === model.id;
+    const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
+    const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive' : '';
+    const row = el('li', { class: 'relais-model' },
+      el('div', { class: 'row' }, el('strong', { text: model.name }),
+        current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
+        model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
+        model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
+      el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
+      model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null);
+    if (downloading) {
+      const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + model.name });
+      const label = el('span', { class: 'help', role: 'status' });
+      showInstall = () => {
+        const received = install?.received || 0, total = install?.total || model.downloadBytes || 0;
+        bar.max = total || 1; bar.value = Math.min(received, total || received);
+        label.textContent = total && received >= total ? 'Vérification de l’empreinte SHA-256…'
+          : received ? gigabytes(received) + ' sur ' + gigabytes(total) + ' · ' + formatNumber(received / total, { style: 'percent', maximumFractionDigits: 0 })
+            : 'Connexion au dépôt du modèle…';
+      };
+      showInstall();
+      row.append(el('div', { class: 'row relais-model-progress' }, bar, label,
+        button('Interrompre', () => call('relais.agent.install.cancel'), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
+    } else if (model.installed && !current)
+      row.append(el('div', { class: 'row' }, button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } })));
+    else if (!model.installed && (status.engineInstalled || model.engineInstalled))
+      row.append(el('div', { class: 'row' }, button('Télécharger (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
+        { icon: 'download', primary: !!model.recommended, disabled: !!install, attributes: { 'aria-label': 'Télécharger ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } })));
+    return row;
+  }
+  async function downloadModel(model) {
+    const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
+    if (!await confirm('Télécharger ' + model.name + ' ?', (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
+      + ' se poursuit en arrière-plan. Interrompu, il reprend où il s’est arrêté.', 'Télécharger')) return;
+    // Shown before the call: the host can report the end of a short download before it answers.
+    install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' };
+    modelNotice.textContent = ''; drawModels();
+    try { await call('relais.agent.install', { modelId: model.id }); }
+    catch (error) {
+      if (signal.aborted) return;
+      if (install?.modelId === model.id && !install.received) install = null;
+      // The redrawn list replaces the button that failed: the cause goes to the notice that stays.
+      modelNotice.textContent = error?.message || 'Le téléchargement n’a pas démarré.'; drawModels();
+    }
+  }
+  async function useModel(model) {
+    await call('relais.agent.select', { modelId: model.id });
+    await reread();
+    if (!signal.aborted) modelNotice.textContent = model.name + ' sert aux prochaines questions.';
+  }
+  async function reread() {
+    status = await call('relais.agent.status');
+    if (!signal.aborted) { modelNotice.textContent = ''; drawModels(); }
+  }
+
+  // Loaded once, when the section is first shown. A failure stays readable in the model card.
+  function load() {
+    loading ??= (async () => {
+      offInstall = api.on('relais.agent.install.progress', async event => {
+        if (!event || signal.aborted) return;
+        if (event.state === 'downloading') {
+          const started = install?.modelId !== event.modelId;
+          install = event;
+          if (started || !showInstall) drawModels(); else showInstall();
+          return;
+        }
+        // The last report of an earlier download must not erase the one that is running now.
+        if (install && install.modelId !== event.modelId) return;
+        install = null; showInstall = null;
+        if (event.state !== 'installed') { modelNotice.textContent = event.message || 'Le téléchargement s’est arrêté.'; drawModels(); return; }
+        try {
+          await reread();
+          modelNotice.textContent = (status.models?.find(model => model.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines questions.';
+        } catch (error) { if (!signal.aborted) modelNotice.textContent = error?.message || 'L’état des modèles n’a pas pu être relu.'; }
+      });
+      const [agent, library] = await Promise.all([call('relais.agent.status').catch(error => ({ failed: error })),
+        call('library.relais.status').catch(() => ({ installations: [] }))]);
+      if (signal.aborted) return;
+      installations = library.installations || []; drawSources();
+      benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning') }));
+      if (agent.failed) { modelSummary.replaceChildren(); modelNotice.textContent = agent.failed.message || 'L’état des modèles n’a pas pu être lu.'; return; }
+      status = agent;
+      // A download that failed while another screen was open is still explained here.
+      if (status.install?.state === 'downloading') install = status.install;
+      else if (status.install?.state === 'failed') modelNotice.textContent = status.install.message || '';
+      drawModels();
+    })();
+    return loading;
+  }
+  return { cards: [modelCard, sourceCard, reasoningCard, benchCard], load, dispose: () => offInstall?.() };
+}

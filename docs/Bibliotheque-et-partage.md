@@ -185,7 +185,7 @@ Les modifications exigent la révision du document ouvert. Un éditeur devenu an
 
 ### Organiser les accès aux outils
 
-**Personnaliser**, en bas de la barre de navigation ou dans la palette, permet de réordonner les six espaces à l’intérieur de leurs deux parties : **Accueil, Tickets, Interventions et Pilotage** d’une part, **Données et Réglages** d’autre part. Une étoile place un accès en tête de sa partie ; les flèches et le glisser-déposer permettent d’en modifier l’ordre. Les entrées peuvent être masquées, sauf **Accueil** et **Réglages**, qui restent disponibles dans le menu. Les espaces masqués restent accessibles par la palette.
+**Personnaliser**, en bas de la barre de navigation ou dans la palette, permet de réordonner les sept espaces à l’intérieur de leurs deux parties : **Accueil, Rechercher, Interventions, Supervision et Assistant** d’une part, **Données et Réglages** d’autre part. Une étoile place un accès en tête de sa partie ; les flèches et le glisser-déposer permettent d’en modifier l’ordre. Les entrées peuvent être masquées, sauf **Accueil** et **Réglages**, qui restent disponibles dans le menu. Les espaces masqués restent accessibles par la palette.
 
 Les changements ne sont appliqués qu’avec **Enregistrer le menu**. **Réinitialiser le menu** modifie le brouillon de l’éditeur, puis demande cet enregistrement. Cette organisation reste propre au poste et n’est pas diffusée avec les configurations métier de l’équipe.
 

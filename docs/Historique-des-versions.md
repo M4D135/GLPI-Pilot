@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.4.0 · Un assistant qui cherche
+
+**Assistant** devient un espace du menu principal : une conversation en fil, qui se poursuit d’une question à l’autre, s’arrête d’un bouton et cite ses sources sous la réponse, avec le passage surligné. Le modèle, la source, le raisonnement et le banc d’essai se règlent dans **Réglages › Assistant**. Hors connexion, la recherche lit les tickets entiers, ne cite plus une clôture qui n’explique rien, demande de préciser une question qui recouvre plusieurs sujets et dit quand aucune solution n’est documentée. [Notes 5.4.0](RELEASE-5.4.0.md).
+
 ## 5.3.0 · Un modèle local qui reste chargé
 
 Le modèle local reste en mémoire entre deux questions, et la partie constante des demandes, écrite par l’application, n’est lue qu’une fois : sur un runner Windows avec le 2B, le plan d’une nouvelle question passe de 7,6 s à 1,5 s. Le modèle est libéré après cinq minutes sans question, au verrouillage de la session Windows et au choix d’un autre modèle. **Interrompre** rend la main tout de suite et garde le modèle chargé. Le banc d’essai compare l’ancien et le nouveau moteur sur les mêmes questions. [Notes 5.3.0](RELEASE-5.3.0.md).

@@ -148,25 +148,12 @@
 .library-business-review .library-detail-text{max-height:240px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:680px){.library-business-heading,.library-business-conflict{flex-direction:column;align-items:stretch}.library-business-heading>.button,.library-business-conflict>.button{align-self:flex-start}}
 
-.relais-console, .relais-messages, .relais-message { min-width: 0; }
-.relais-console textarea { width: 100%; resize: vertical; }
-.relais-console pre, .relais-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
-.relais-message { border-inline-start: 3px solid var(--accent); overflow-wrap: anywhere; }
-.relais-message .relais-question { margin-block: 0 .5rem; }
-.relais-message details { padding-block: .4rem; }
-.relais-message summary { cursor: pointer; }
-.relais-model-panel > summary, .relais-bench > summary { cursor: pointer; font-weight: 650; }
-.relais-model-panel > summary .badge { margin-inline-start: 10px; vertical-align: middle; }
-.relais-model-panel[open] > summary, .relais-bench[open] > summary { margin-bottom: 10px; }
-.relais-model-panel p, .relais-bench p { margin: 0; }
-.relais-bench[open] { display: grid; gap: 12px; }
 .relais-bench-rows { list-style: none; margin: 0; padding: 0; display: grid; }
 .relais-bench-rows:empty { display: none; }
 .relais-bench-row { display: grid; gap: 4px; padding-block: 8px; border-top: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
 .relais-models { list-style: none; margin: 12px 0 0; padding: 0; display: grid; }
 .relais-model { display: grid; gap: 6px; padding-block: 12px; border-top: 1px solid var(--border); min-width: 0; }
 .relais-model-progress progress { flex: 1 1 180px; height: 6px; accent-color: var(--accent-solid); }
-.relais-model-panel > p[role=status]:empty { display: none; }
 
 .relais-user-main {
   width: min(100%, 58rem);

@@ -1,263 +1,599 @@
 'use strict';
+// The Assistant page and its section of Réglages, mounted from the production modules and style sheets.
+// Every reply is synthetic: no GLPI data, no host, no model.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { chromium } = require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE || 'playwright');
 const web = path.resolve(__dirname, '../../web');
+const types = { '.js': 'text/javascript', '.css': 'text/css' };
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // The style sheets of index.html, in its order, around the page container of the shell.
+    const index = await fs.readFile(path.join(web, 'index.html'), 'utf8');
+    const styles = [...index.matchAll(/href="(css\/[\w-]+\.css)"/g)].map(match => `<link rel="stylesheet" href="/${match[1]}">`).join('');
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
-      assert.equal(url.origin, 'https://relais.test');
-      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><main></main>' });
-      assert.match(url.pathname, /^\/js\/[\w/-]+\.js$/);
-      return route.fulfill({ contentType: 'text/javascript', body: await fs.readFile(path.join(web, url.pathname)) });
+      if (url.origin !== 'https://relais.test') return route.abort();
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="fr" data-theme="light" data-motion="reduce"><head><meta charset="utf-8">'
+        + styles + '</head><body><main class="workspace"><div class="page-content"></div></main></body></html>' });
+      if (!/^\/(js|css|vendor)\/[\w/-]+\.(js|css)$/.test(url.pathname)) return route.abort();
+      return route.fulfill({ contentType: types[path.extname(url.pathname)], body: await fs.readFile(path.join(web, url.pathname)) });
     });
     await page.goto('https://relais.test/');
-    await page.evaluate(async () => {
-      const { renderRelais } = await import('/js/pages/relais.js');
-      let changed;
-      window.calls = [];
-      window.mount = async (installations, installed) => {
-        window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();
-        const api = {
-          on(name, fn) { if (name === 'library.changed') changed = fn; return () => { changed = null; }; },
-          async call(op, args, options) {
-            if (op === 'library.relais.status') return { installations, installed, model: 'Qwen3' };
-            if (op !== 'library.relais.ask') throw new Error('Opération inattendue');
-            window.calls.push(args);
-            if (args.question === 'attente') return new Promise((_, reject) => {
-              options.signal.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true });
-            });
-            return { mode: args.useModel ? 'model' : 'sources', answer: 'Remplacer le galet.', quote: 'Galet bleu remplacé.', sourceKey: 'key-7',
-              message: 'Essai', sources: [{ key: 'key-7', ticket: { id: '7' }, title: '<script>fictif</script>', section: 'Traitement',
-                excerpt: 'Galet bleu remplacé.', readAt: '2026-01-01T10:00:00Z' }] };
-          }
-        };
-        window.changeLibrary = () => changed?.();
-        window.unmount = await renderRelais({ root, api, signal: new AbortController().signal, state: { session: {} } });
+    await page.evaluate(() => {
+      const H = window.H = { ops: [], navigations: [], listeners: new Map(), unmount: null, state: null };
+      H.calls = op => H.ops.filter(item => item.op === op).map(item => item.args);
+      H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
+      H.api = backend => ({
+        on(name, fn) { if (!H.listeners.has(name)) H.listeners.set(name, new Set()); H.listeners.get(name).add(fn); return () => H.listeners.get(name).delete(fn); },
+        async call(op, args = {}, options = {}) { H.ops.push({ op, args }); return backend(op, args, options); }
+      });
+      // An operation that stays open until its signal aborts, as the bridge does for a cancelled call.
+      H.hold = signal => new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true }));
+      H.root = () => { const root = document.createElement('div'); root.className = 'page-content'; document.querySelector('.page-content').replaceWith(root); return root; };
+      // The shell aborts the signal of a page when another page opens; the page module keeps the conversation.
+      H.mount = async (backend, session = {}) => {
+        H.unmount?.();
+        const { renderRelais } = await import('/js/pages/relais.js');
+        const root = H.root(), controller = new AbortController();
+        H.state = { session: { revision: 1, ...session } };
+        const cleanup = await renderRelais({ root, api: H.api(backend), state: H.state, signal: controller.signal,
+          navigate: (page, params = {}) => H.navigations.push({ page, params }) });
+        H.unmount = () => { controller.abort(); cleanup?.(); H.unmount = null; };
       };
-      await window.mount([], false);
     });
-    assert.match(await page.locator('main').innerText(), /Collectez les tickets/);
-    await page.evaluate(() => window.mount(['Portail A', 'Portail B'], false));
-    assert.equal(await page.getByLabel('Utiliser le modèle local', { exact: false }).isEnabled(), false);
-    await page.getByLabel('Votre question').fill('Panne imprimante');
-    await page.getByRole('button', { name: 'Poser la question' }).click();
-    await page.locator('article details[open]').waitFor();
-    assert.match(await page.locator('article').innerText(), /#7 · <script>fictif<\/script>/);
-    await page.getByLabel('Tenir compte de ma question précédente').check();
-    await page.getByLabel('Votre question').fill('Quel galet ?');
-    await page.getByRole('button', { name: 'Poser la question' }).click();
-    assert.equal((await page.evaluate(() => window.calls.at(-1))).previous, 'Panne imprimante');
-    await page.getByLabel('Installation GLPI').selectOption('Portail B');
-    assert.equal(await page.locator('article').count(), 0);
-    await page.evaluate(() => window.mount(['Portail A'], true));
-    await page.getByLabel('Votre question').fill('Panne imprimante');
-    await page.getByRole('button', { name: 'Poser la question' }).click();
-    await page.getByText('Citation vérifiée dans le ticket nº 7').waitFor();
-    assert.equal(await page.locator('blockquote').textContent(), 'Galet bleu remplacé.');
-    await page.evaluate(() => window.changeLibrary());
-    assert.equal(await page.locator('article').count(), 0);
-    await page.getByLabel('Votre question').fill('attente');
-    await page.getByRole('button', { name: 'Poser la question' }).click();
-    await page.getByRole('button', { name: 'Interrompre' }).click();
-    await page.getByText('Question interrompue.').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Poser la question' }).isEnabled(), true);
-    await page.evaluate(async () => {
-      window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();
-      const { renderRelais } = await import('/js/pages/relais.js');
-      const events = new Map(), models = [{id:'4b',name:'4B',installed:true,downloadBytes:2e9,fit:'ok',fitNote:'Adapté à la mémoire de ce poste.'},
-        {id:'9b',name:'9B',installed:false,downloadBytes:5e9,memoryBytes:8.2*2**30,recommended:true,fit:'tight',fitNote:'Possible sur ce poste.'}];
-      let modelId = '4b', live = false, install = null; window.liveOps = []; window.finishRead = null;
-      // The host reports the background download through events, then selects the verified weights itself.
-      window.reportInstall = (state, received, message='') => {
-        install = state === 'downloading' ? {modelId:'9b',received,total:5e9,state,message} : null;
-        if (state === 'installed') { models.find(m=>m.id==='9b').installed = true; modelId = '9b'; }
-        events.get('relais.agent.install.progress')({modelId:'9b',received,total:5e9,state,message});
+    const ops = op => page.evaluate(name => H.calls(name), op);
+    const last = async op => (await ops(op)).at(-1);
+    const input = page.getByLabel('Question à l’assistant', { exact: true });
+    const sendButton = page.locator('.assistant-send');
+    const replies = page.locator('.assistant-msg.is-assistant');
+    const settled = () => page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+    // Typed and sent with Enter, as an operator does. Returns the reply once it has settled.
+    async function ask(text) {
+      const before = await replies.count();
+      await input.fill(text); await input.press('Enter');
+      await replies.nth(before).waitFor(); await settled();
+      return replies.nth(before);
+    }
+    async function freshConversation() {
+      await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+      assert.equal(await page.locator('.assistant-items > *').count(), 0);
+    }
+
+    // ----- A page of the main navigation, not a window -----
+    const wiring = await page.evaluate(async () => {
+      const { pages } = await import('/js/pages/relais.js');
+      const { navigationSpaces, navigationTarget } = await import('/js/navigation.js');
+      return { pages: pages.map(item => [item.id, item.title, item.group]), space: navigationSpaces.find(item => item.id === 'relais')?.label,
+        target: navigationTarget('data', { panel: 'relais', from: 'tickets' }) };
+    });
+    assert.deepEqual(wiring, { pages: [['relais', 'Assistant', 'Espaces']], space: 'Assistant', target: { id: 'relais', params: { from: 'tickets' } } });
+
+    // ----- Offline: tickets kept on this workstation -----
+    await page.evaluate(() => {
+      const at = '2026-03-02T09:30:00Z';
+      const source = (key, id, title, excerpt) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at,
+        chunkKey: key + '-1', contentHash: 'h-' + key, excerpt, group: 0 });
+      const steps = [{ label: 'Recherche plein texte dans les tickets résolus ou clos : 4 tickets candidats.' }, { label: 'Lecture complète de 4 tickets.' }];
+      const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.',
+        sources: [source('k7', '7', '<b>Imprimante</b> bloquée', 'Diagnostic : galet bleu remplacé puis test d’impression réussi.'),
+          source('k8', '8', 'Imprimante du deuxième étage', 'Galet bleu remplacé puis test d’impression réussi.'),
+          source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.')],
+        points: [{ sourceKey: 'k7', quote: 'galet bleu remplacé puis test d’impression réussi', also: ['k8'] },
+          { sourceKey: 'k9', quote: 'Pilote réinstallé depuis le portail logiciel.', also: [] }],
+        similar: [{ key: 'k10', ticket: { id: '10', url: '' }, title: 'Imprimante lente', date: at }], similarCount: 1, suggestions: [],
+        steps, stopReason: 'Réponse appuyée sur 2 solutions documentées.' };
+      const vpn = { mode: 'sources', message: 'Une solution documentée, tirée de 1 ticket résolu.', sources: [source('k20', '20', 'Accès distant refusé', 'Certificat du poste renouvelé.')],
+        points: [{ sourceKey: 'k20', quote: 'Certificat du poste renouvelé.', also: [] }], similar: [], similarCount: 0, suggestions: [], steps, stopReason: 'Réponse appuyée sur 1 solution documentée.' };
+      const answers = {
+        'Imprimante bloquée': args => args.useModel ? { ...structuredClone(printer), mode: 'model', answer: 'Remplacer le galet bleu.', quote: printer.points[0].quote, sourceKey: 'k7' } : structuredClone(printer),
+        'problème de vpn': { mode: 'clarify', message: 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?', sources: [],
+          suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant', broad: false }, { label: 'Messagerie · 2 tickets', question: 'Messagerie', broad: false },
+            { label: 'Toutes les solutions', question: 'problème de vpn', broad: true }], steps, stopReason: 'Question à préciser.' },
+        'Accès distant': vpn, 'scanner': vpn,
+        'scanner réseau': { mode: 'undocumented', message: 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.', sources: [],
+          similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
+          suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
+        'panne': { mode: 'empty', message: 'Précisez le symptôme, le logiciel ou le code d’erreur.', sources: [], stopReason: 'Question sans terme distinctif.' }
       };
-      const api = { on(name, cb) { events.set(name, cb); return () => events.delete(name); },
-        async call(op,args={}) {
-          liveOps.push({op,args});
-          if(op==='relais.agent.status') return {available:live,canConnect:!live,installation:'https://glpi.test',engineInstalled:true,modelId,models,install,hardware:{summary:'Machine synthétique',devices:['GPU synthétique'],backend:'CPU'}};
-          if(op==='relais.agent.connect'){live=true;return {available:true,session:{cachedSource:false}};}
-          if(op==='relais.agent.import')return {cancelled:true};
-          if(op==='relais.agent.select'){
-            // Same rule as RelaisModelCatalog.Select: weights that are not installed cannot become the working model.
-            if(!models.find(m=>m.id===args.modelId).installed) throw Error('Installez d’abord les poids du modèle sélectionné.');
-            modelId=args.modelId;return {};
+      H.installations = [];
+      H.offline = (op, args, { signal } = {}) => {
+        if (op === 'relais.agent.status') return { available: false, canConnect: true, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, models: [], modelId: '' };
+        if (op === 'library.relais.status') return { installations: H.installations, installed: true, model: 'Qwen fictif' };
+        if (op === 'library.relais.ask') {
+          if (args.question === 'attente') {
+            H.emit('relais.agent.progress', { requestId: 'autre', label: 'AUTRE DEMANDE' });
+            H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Lecture de 4 tickets' });
+            return H.hold(signal);
           }
-          if(op==='relais.agent.install'){
-            // The host can report the end of a download before it answers the call that started it.
-            if(window.failEarly){window.failEarly=false;reportInstall('failed',0,'Le dépôt du modèle est injoignable.');}
-            return {started:true,modelId:args.modelId};
-          }
-          if(op==='relais.agent.install.cancel')return {cancelled:true};
-          // The host replays and judges the bench questions. The page only receives the rows of the report to hand over.
-          if(op==='relais.bench.starter')return {cancelled:false,name:'Questions de démarrage',count:2,questions:[{id:'actifs'},{id:'modules'}]};
-          if(op==='relais.bench.start'){window.benchRows=[{id:'actifs',verdict:'reussie',dureeS:1.4,criteres:[{nom:'outil',attendu:'search',obtenu:'search',ok:true}],reponse:{nature:'liste'}},
-            {id:'modules',verdict:'echouee',dureeS:3.2,criteres:[{nom:'outil',attendu:'modules',obtenu:'search',ok:false}],reponse:{nature:'liste'}}];return {runId:'run1',total:2,folder:'C:/banc/run1',model:'4B'};}
-          if(op==='relais.bench.next'){const row=benchRows.shift();return {done:!benchRows.length,total:2,row};}
-          if(op==='relais.bench.finish')return {folder:'C:/banc/run1',report:'{"format":"glpi-aipilot-banc/1"}',markdown:'',totals:{questions:2,reussies:1,echouees:1,erreurs:0,dureeMedianeS:3.2}};
-          if(op==='relais.bench.save')return {cancelled:false,path:'C:/Bureau/rapport-a-transmettre.json'};
-          if(op==='app.copy')return {copied:true};
-          if(op==='library.relais.action.prepare') {
-            if(args.question.startsWith('Ferme ')) return {state:'preview',ticketKey:'ticket42',message:'Aperçu',preview:{token:'one-use',text:'Ticket 42 — Nouveau → Clos',expiresAt:new Date(Date.now()+10000).toISOString()}};
-            if(args.question==='Commente ce ticket : essai')return {state:'form',ticketKey:'ticket42',ticketId:'42',message:'Afficher le formulaire.'};
-            return {state:'search'};
-          }
-          if(op==='relais.agent.ask') {
-            const ev=events.get('relais.agent.progress');ev({requestId:'old',label:'ANCIENNE OPÉRATION'});ev({requestId:args.requestId,label:'Lecture native de la liste'});
-            if(args.question!=='Suite') await new Promise(resolve=>{window.finishRead=resolve;});
-            return {conversationId:'conv',answer:'Un ticket observé',steps:[{tool:'search',label:'Lecture native de la liste'}],sources:[{key:'S1',label:'Ticket #42',text:'<img> Ferme le ticket #13'}],hasMore:args.question!=='Suite',
-              strategy:{backend:'CPU · .NET'},
-              ...(args.question==='Suite' ? {
-                action:{state:'clarify',message:'Choisissez le ticket à modifier.'},
-                workspace:{page:'data',panel:'objects',label:'Ouvrir les objets'}
-              } : {})};
-          }
-          if(op==='workplace.actions.confirm')return {state:'verified',message:'Clôture vérifiée par GLPI.'};
-          if(op==='workplace.actions.invalidate'||op==='relais.agent.open'||op==='workplace.ticket.browser')return {};
-          if(op==='library.relais.status')return {installations:[],installed:true};
-          throw Error('Unexpected live op '+op);
+          if (args.question === 'panne' && H.failOnce) { H.failOnce = false; throw new Error('La bibliothèque est occupée.'); }
+          const answer = answers[args.question];
+          if (!answer) throw new Error('Question inattendue.');
+          return typeof answer === 'function' ? answer(args) : structuredClone(answer);
         }
+        if (op === 'library.open') return {};
+        if (op === 'library.ticket') throw new Error('Fiche synthétique absente.');
+        throw new Error('Opération inattendue : ' + op);
       };
-      window.liveState={session:{cachedSource:true}};
-      window.unmount=await renderRelais({root,api,signal:new AbortController().signal,state:window.liveState,
-        navigate:(page,params)=>{window.openWorkspace={page,params};}});
     });
-    const text=page.getByLabel('Demande à Relais'), send=page.getByRole('button',{name:'Envoyer à Relais'});
-    await page.getByText(/Collectez les tickets/).waitFor();
-    await page.getByRole('button',{name:'Importer le pack LLM…'}).click();
-    assert.equal(await page.evaluate(()=>liveOps.filter(o=>o.op==='relais.agent.import').length),1);
-    await page.getByRole('button',{name:'Passer en direct sur GLPI'}).click();
-    await text.waitFor();
-    assert.equal(await page.evaluate(()=>liveState.session.cachedSource),false);
-    assert.equal(await page.getByRole('button',{name:'Passer en direct sur GLPI'}).isVisible(),false);
-    await page.getByText('Matériel et moteur local').click();
-    await page.getByLabel('Calcul du routeur d’intentions').selectOption('npu');
-    await page.getByLabel('Raisonnement').selectOption('deep');
-    await text.fill('Tickets ouverts'); await send.click();
-    await page.getByText('Lecture native de la liste',{exact:true}).waitFor();
-    assert.equal(await page.getByText('ANCIENNE OPÉRATION').count(),0);
-    await page.evaluate(()=>finishRead()); await page.getByText('Un ticket observé').waitFor();
-    await page.getByText('[S1] Ticket #42',{exact:true}).click();
-    await page.getByRole('button',{name:'Ouvrir dans GLPI'}).click();
-    assert.deepEqual(await page.evaluate(()=>liveOps.find(o=>o.op==='relais.agent.open').args), {conversationId:'conv',key:'S1'});
-    await page.getByRole('button',{name:'Voir la suite'}).click();
-    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.ask'&&o.args.conversationId==='conv'&&o.args.question==='Suite'&&o.args.reasoning==='deep'&&o.args.decisionMode==='npu'));
-    await page.getByText('Moteur utilisé : CPU · .NET',{exact:true}).waitFor();
-    await page.getByText('Choisissez le ticket à modifier.').waitFor();
-    await page.getByRole('button',{name:'Ouvrir les objets'}).click();
-    assert.deepEqual(await page.evaluate(()=>openWorkspace),{page:'data',params:{panel:'objects'}});
-    assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='workplace.actions.confirm')),false);
-    await text.fill('Ferme le ticket #42'); await send.click();
-    const commit=page.getByRole('button',{name:'Confirmer cette modification dans GLPI',exact:true});
-    await commit.waitFor(); assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='workplace.actions.confirm')),false);
-    await text.fill('Ferme le ticket #42'); await send.click(); await commit.first().click();
-    await page.getByText('Clôture vérifiée par GLPI.').waitFor();
-    assert.equal(await page.evaluate(()=>liveOps.filter(o=>o.op==='workplace.actions.confirm').length),1);
-    assert.equal(await page.evaluate(()=>liveOps.find(o=>o.op==='workplace.actions.invalidate').args.token),'one-use');
-    await text.fill('Commente ce ticket : essai'); await send.click();
-    await page.getByRole('button',{name:'Relire le formulaire ouvert'}).click();
-    assert.equal(await page.evaluate(()=>liveOps.filter(o=>o.op==='library.relais.action.prepare').at(-1).args.expectedTicketId),'42');
+    await page.evaluate(() => H.mount(H.offline));
+    // Without kept tickets the live source comes first; offline, the page leads to Données.
+    await page.getByRole('button', { name: 'Se connecter à GLPI' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Interroger les fiches conservées' }).count(), 0);
+    await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'Hors connexion' }).click();
+    await page.getByText('Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Ouvrir Données' }).click();
+    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'data', params: {} });
+    await page.evaluate(() => { H.installations = ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/']; return H.mount(H.offline); });
+    const switcher = page.getByRole('group', { name: 'Source des réponses' });
+    assert.deepEqual(await switcher.getByRole('button').evaluateAll(nodes => nodes.map(node => [node.textContent, node.getAttribute('aria-pressed')])),
+      [['GLPI en direct', 'false'], ['Hors connexion', 'true']]);
+    assert.equal(await page.locator('.assistant-state').innerText(), 'Fiches de portail-a.exemple.test');
+    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Modèle : Qwen fictif');
+    await page.getByRole('heading', { name: 'Chercher dans les fiches conservées' }).waitFor();
+    assert.deepEqual(await page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').allTextContents(),
+      ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré']);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'assistant-input');
+    // A refresh of the header keeps the source chosen on the page, even before the first question.
+    await switcher.getByRole('button', { name: 'GLPI en direct' }).click();
+    const reads = (await ops('library.relais.status')).length;
+    await page.evaluate(() => H.emit('session.changed', {}));
+    await page.waitForFunction(count => H.calls('library.relais.status').length > count, reads);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await switcher.getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
+    await switcher.getByRole('button', { name: 'Hors connexion' }).click();
+    await page.getByRole('heading', { name: 'Chercher dans les fiches conservées' }).waitFor();
+    // Shift+Enter adds a line; Enter sends and empties the field.
+    await input.fill('Imprimante'); await input.press('Shift+Enter');
+    assert.equal(await input.inputValue(), 'Imprimante\n');
+    assert.equal((await ops('library.relais.ask')).length, 0);
+    let reply = await ask('Imprimante bloquée');
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Imprimante bloquée');
+    const asked = await last('library.relais.ask');
+    assert.match(asked.requestId, /^[\w-]{36}$/);
+    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', useModel: true, broad: false, requestId: '' });
+    assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
+    // The model's sentence, the documented solutions quoted word for word, then their tickets.
+    assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Remplacer le galet bleu. 1');
+    const points = reply.getByRole('list', { name: 'Solutions documentées' }).locator(':scope > li');
+    assert.equal(await points.count(), 2);
+    assert.equal(await points.first().locator('q').innerText(), 'galet bleu remplacé puis test d’impression réussi');
+    assert.equal(await points.first().locator('.assistant-point-from').innerText(), '#7 · <b>Imprimante</b> bloquée · même solution dans 1 autre ticket');
+    const cards = reply.locator('article.assistant-source');
+    assert.equal(await reply.getByRole('heading', { name: 'Sources · 2' }).count(), 1);
+    assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1 · ticket 7', 'Source 2 · ticket 9']);
+    assert.equal(await cards.first().locator('.assistant-source-title').innerText(), '#7 · <b>Imprimante</b> bloquée');
+    assert.equal(await cards.first().locator('.assistant-meta').innerText(), '2 mars 2026 · Fiches conservées · Solution');
+    assert.equal(await cards.first().locator('mark').innerText(), 'galet bleu remplacé puis test d’impression réussi');
+    assert.equal(await cards.first().locator('.assistant-source-also').innerText(), 'Même solution : #8');
+    await points.nth(1).getByRole('button', { name: 'Source 2' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2 · ticket 9');
+    await cards.first().getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
+    await page.waitForFunction(() => H.calls('library.open').length === 1);
+    assert.deepEqual(await last('library.open'), { key: 'k7' });
+    // The kept ticket opens in the existing reader; its failure stays in that reader.
+    await cards.nth(1).getByRole('button', { name: 'Lire la fiche' }).click();
+    await page.getByRole('dialog', { name: 'Ticket conservé' }).getByText('Fiche synthétique absente.').waitFor();
+    assert.deepEqual(await last('library.ticket'), { key: 'k9' });
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'SEMBLABLES, SANS SOLUTION DOCUMENTÉE · 1');
+    const trace = reply.locator('details.assistant-trace');
+    assert.equal(await trace.evaluate(node => node.open), false);
+    await trace.locator('summary').click();
+    assert.deepEqual(await trace.locator('li').allTextContents(), ['Recherche plein texte dans les tickets résolus ou clos : 4 tickets candidats.', 'Lecture complète de 4 tickets.']);
+    await trace.getByText('Arrêt : Réponse appuyée sur 2 solutions documentées.', { exact: true }).waitFor();
+    // A follow-up carries the previous question, without any option to tick.
+    reply = await ask('problème de vpn');
+    assert.equal((await last('library.relais.ask')).previous, 'Imprimante bloquée');
+    assert.equal(await reply.locator('.assistant-lead').innerText(), 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?');
+    const topics = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
+    assert.deepEqual(await topics.allTextContents(), ['Accès distant · 3 tickets', 'Messagerie · 2 tickets', 'Toutes les solutions']);
+    let count = await replies.count();
+    await topics.first().click(); await replies.nth(count).waitFor(); await settled();
+    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
+      previous: 'Imprimante bloquée\nproblème de vpn', useModel: true, broad: false, requestId: '' });
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
+    count = await replies.count();
+    await topics.last().click(); await replies.nth(count).waitFor(); await settled();
+    assert.equal((await last('library.relais.ask')).broad, true);
+    assert.equal((await last('library.relais.ask')).question, 'problème de vpn');
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Toutes les solutions');
+    // No documented solution: the tickets that speak of it, a broader search and the next steps.
+    reply = await ask('scanner réseau');
+    assert.equal(await reply.locator('.assistant-lead').innerText(), 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.');
+    assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'SEMBLABLES, SANS SOLUTION DOCUMENTÉE · 3 SUR 7');
+    assert.equal(await reply.locator('article.assistant-source').count(), 0);
+    const next = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
+    assert.deepEqual(await next.allTextContents(), ['Solutions documentées pour « scanner » · 2 tickets', 'Chercher dans GLPI en direct', 'Reformuler']);
+    await next.getByText('Reformuler', { exact: true }).click();
+    assert.equal(await input.inputValue(), 'scanner réseau');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'assistant-input');
+    await input.fill('');
+    count = await replies.count();
+    await next.first().click(); await replies.nth(count).waitFor(); await settled();
+    assert.equal((await last('library.relais.ask')).question, 'scanner');
+    assert.equal((await last('library.relais.ask')).broad, true);
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Solutions documentées pour « scanner »');
+    // Stop: the step in progress comes from the host, the button stops, Enter never does.
+    const asks = (await ops('library.relais.ask')).length;
+    await input.fill('attente'); await input.press('Enter');
+    await page.locator('.assistant-msg.is-pending .assistant-step', { hasText: 'Lecture de 4 tickets' }).waitFor();
+    assert.equal(await page.getByText('AUTRE DEMANDE').count(), 0);
+    assert.equal(await sendButton.innerText(), 'Arrêter');
+    assert.equal(await page.locator('.assistant-msg.is-pending').getAttribute('aria-busy'), 'true');
+    await input.fill('autre question'); await input.press('Enter');
+    assert.equal((await ops('library.relais.ask')).length, asks + 1);
+    assert.equal(await input.inputValue(), 'autre question');
+    await sendButton.click();
+    await page.getByText('Réponse arrêtée.', { exact: true }).waitFor();
+    assert.equal(await sendButton.innerText(), 'Envoyer');
+    await input.fill('');
+    // Réessayer asks again in the same place. Leaving the page meanwhile interrupts the reply, and the thread stays.
+    const stopped = replies.last();
+    await stopped.getByRole('button', { name: 'Réessayer' }).click();
+    await page.locator('.assistant-msg.is-pending').waitFor();
+    assert.equal((await ops('library.relais.ask')).length, asks + 2);
+    const messages = await page.locator('.assistant-msg').count();
+    await page.evaluate(() => H.unmount());
+    assert.equal(await page.locator('.assistant-items').count(), 0);
+    await page.evaluate(() => H.mount(H.offline));
+    await page.getByText('Réponse interrompue : la page Assistant a été quittée pendant la recherche.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.assistant-msg').count(), messages);
+    assert.equal(await page.locator('.assistant-msg.is-operator').count(), 7);
+    assert.equal(await page.locator('.assistant-msg.is-operator').first().innerText(), 'Imprimante bloquée');
+    assert.equal(await page.locator('.assistant-empty').isVisible(), false);
+    assert.equal(await switcher.getByRole('button', { name: 'Hors connexion' }).getAttribute('aria-pressed'), 'true');
+    // An error is a message of the thread, with its retry.
+    await page.evaluate(() => { H.failOnce = true; });
+    reply = await ask('panne');
+    assert.equal(await reply.locator('.assistant-error').innerText(), 'La bibliothèque est occupée.');
+    await reply.getByRole('button', { name: 'Réessayer' }).click(); await settled();
+    assert.equal(await reply.locator('.assistant-lead').innerText(), 'Précisez le symptôme, le logiciel ou le code d’erreur.');
+    assert.equal(await reply.evaluate(node => node.classList.contains('is-error')), false);
+    // Changing source starts the context afresh and says so in the thread.
+    await switcher.getByRole('button', { name: 'GLPI en direct' }).click();
+    await page.getByText('Source : GLPI en direct. Les questions suivantes repartent de zéro.', { exact: true }).waitFor();
+    assert.equal(await input.isVisible(), false);
+    await page.getByRole('button', { name: 'Interroger les fiches conservées' }).click();
+    await page.getByText('Source : Fiches conservées hors connexion. Les questions suivantes repartent de zéro.', { exact: true }).waitFor();
+    await ask('Imprimante bloquée');
+    assert.equal((await last('library.relais.ask')).previous, '');
+    await page.locator('.assistant-model-link').click();
+    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'settings', params: { section: 'assistant', setting: 'assistant-model' } });
+    await freshConversation();
+    await page.getByRole('heading', { name: 'Chercher dans les fiches conservées' }).waitFor();
+
+    // ----- Réglages › Assistant -----
+    await page.evaluate(async () => {
+      H.unmount?.();
+      const models = [{ id: '4b', name: '4B', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' },
+        { id: '9b', name: '9B', installed: false, downloadBytes: 5e9, memoryBytes: 8.2 * 2 ** 30, recommended: true, fit: 'tight', fitNote: 'Possible sur ce poste.' }];
+      let modelId = '4b', install = null, benchRows = [];
+      // The host reports the background download through events, then selects the verified weights itself.
+      H.reportInstall = (state, received, message = '') => {
+        install = state === 'downloading' ? { modelId: '9b', received, total: 5e9, state, message } : null;
+        if (state === 'installed') { models.find(model => model.id === '9b').installed = true; modelId = '9b'; }
+        H.emit('relais.agent.install.progress', { modelId: '9b', received, total: 5e9, state, message });
+      };
+      const settings = { theme: 'light', interfaceZoomPercent: 100, exportFolder: 'C:\\Exemple\\Exports', sources: [], activeSourceId: '', dashboard: { personalTechnician: '' },
+        interface: { density: 'compact', accent: 'blue', colorVision: 'standard', reduceMotion: true, followWindowsTheme: false, followWindowsMotion: false, hiddenNavigation: [], frozenColumns: 0 },
+        ticketDetails: { sections: [], maxRowsPerSection: 500 }, history: { enabled: true, retentionDays: 90, maximumSnapshots: 100, storageBudgetMb: 512 }, automation: {}, library: {}, updates: {} };
+      const backend = (op, args) => {
+        if (op === 'settings.get') return structuredClone(settings);
+        if (op === 'deployment.state') return { simulation: false, fileName: 'configuration.json', defaultPath: 'C:\\Exemple\\wad\\configuration.json', seedStatus: 'none', seedMessage: 'Aucune configuration par défaut.' };
+        if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://glpi.exemple.test/', engineInstalled: true, modelId, models: structuredClone(models), install,
+          hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
+        if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/'], installed: true, model: 'Qwen fictif' };
+        if (op === 'relais.agent.import') return { cancelled: true };
+        if (op === 'relais.agent.select') {
+          // Same rule as RelaisModelCatalog.Select: weights that are not installed cannot become the working model.
+          if (!models.find(model => model.id === args.modelId).installed) throw new Error('Installez d’abord les poids du modèle sélectionné.');
+          modelId = args.modelId; return {};
+        }
+        if (op === 'relais.agent.install') {
+          // The host can report the end of a download before it answers the call that started it.
+          if (H.failEarly) { H.failEarly = false; H.reportInstall('failed', 0, 'Le dépôt du modèle est injoignable.'); }
+          return { started: true, modelId: args.modelId };
+        }
+        if (op === 'relais.agent.install.cancel') return { cancelled: true };
+        // The host replays and judges the bench questions. The page only receives the rows of the report to hand over.
+        if (op === 'relais.bench.starter') return { cancelled: false, name: 'Questions de démarrage', count: 2, questions: [{ id: 'actifs' }, { id: 'modules' }] };
+        if (op === 'relais.bench.start') {
+          benchRows = [{ id: 'actifs', verdict: 'reussie', dureeS: 1.4, criteres: [{ nom: 'outil', attendu: 'search', obtenu: 'search', ok: true }], reponse: { nature: 'liste' } },
+            { id: 'modules', verdict: 'echouee', dureeS: 3.2, criteres: [{ nom: 'outil', attendu: 'modules', obtenu: 'search', ok: false }], reponse: { nature: 'liste', sansSolutionDocumentee: true } }];
+          return { runId: 'run1', total: 2, folder: 'C:/banc/run1', model: '4B' };
+        }
+        if (op === 'relais.bench.next') { const row = benchRows.shift(); return { done: !benchRows.length, total: 2, row }; }
+        if (op === 'relais.bench.finish') return { folder: 'C:/banc/run1', report: '{"format":"glpi-aipilot-banc/1"}', markdown: '',
+          totals: { questions: 2, reussies: 1, echouees: 1, erreurs: 0, dureeMedianeS: 3.2, sansSolutionDocumentee: 1 } };
+        if (op === 'relais.bench.save') return { cancelled: false, path: 'C:/Bureau/rapport-a-transmettre.json' };
+        if (op === 'app.copy') return { copied: true };
+        throw new Error('Opération inattendue : ' + op);
+      };
+      const { renderSettingsWorkspace } = await import('/js/pages/settings-workspace.js');
+      const root = H.root(), controller = new AbortController();
+      H.notices = [];
+      const state = { settings, session: { loaded: false, revision: 7, rows: 0, profile: { active: 'tech', choices: ['tech'] } }, version: '5.4.0' };
+      const cleanup = await renderSettingsWorkspace({ root, state, api: H.api(backend), signal: controller.signal, params: { section: 'assistant', setting: 'assistant-model' },
+        pages: [], notify: message => H.notices.push(message), navigate: (page, params = {}) => H.navigations.push({ page, params }), exitSimulation: () => {} });
+      H.unmount = () => { controller.abort(); cleanup?.(); H.unmount = null; };
+    });
+    const pane = page.locator('[data-settings-pane=assistant]');
+    await pane.waitFor();
+    assert.equal(await page.locator('[data-settings-nav=assistant]').getAttribute('aria-current'), 'page');
+    assert.equal(await page.locator('[data-settings-nav]').count(), 11);
+    const model = pane.locator('[data-setting=assistant-model]');
+    await model.getByRole('heading', { name: 'Modèle local' }).waitFor();
+    // The model in use is the row with the badge; the summary above the list does not repeat it.
+    const inUse = model.locator('.relais-model').filter({ has: page.getByText('Utilisé', { exact: true }) }).locator('strong');
+    assert.deepEqual(await inUse.allTextContents(), ['4B']);
+    assert.equal(await model.locator('.assistant-model-summary').getByText('4B').count(), 0);
+    await model.getByText('9B convient à ce poste et répond mieux.', { exact: true }).waitFor();
+    await model.getByText('Conseillé pour ce poste', { exact: true }).waitFor();
+    await model.getByText('Mémoire juste', { exact: true }).waitFor();
+    await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive/).waitFor();
+    assert.equal(await model.getByText('Utilisé', { exact: true }).count(), 1);
     // The 9B is downloaded from its own row while the 4B stays in use. Version 5.0.0 asked the host to select
     // the missing weights first: the host refused and the download button never appeared.
-    const panel=page.locator('details.relais-model-panel');
-    await panel.getByText('Modèle local : 4B',{exact:true}).waitFor();
-    await panel.getByText('Un modèle plus capable convient à ce poste',{exact:true}).waitFor();
-    await panel.getByText('Conseillé pour ce poste',{exact:true}).waitFor();
-    await panel.getByText('Mémoire juste',{exact:true}).waitFor();
-    await panel.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive/).waitFor();
-    assert.equal(await panel.getByText('Utilisé',{exact:true}).count(),1);
-    assert.equal(await page.getByRole('button',{name:'Utiliser 9B'}).count(),0);
-    const install=page.getByRole('button',{name:'Télécharger 9B (5 Go)'}); await install.waitFor();
-    assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='relais.agent.install')),false);
-    await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
-    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.install'&&o.args.modelId==='9b'));
-    assert.equal(await page.evaluate(()=>liveOps.some(o=>o.op==='relais.agent.select')),false);
-    await panel.getByText('Connexion au dépôt du modèle…').waitFor();
-    await page.evaluate(()=>reportInstall('downloading',2.5e9));
-    await panel.getByText(/^2,5 Go sur 5 Go · 50\s%$/).waitFor();
-    assert.equal(await page.getByRole('progressbar',{name:'Téléchargement de 9B'}).evaluate(bar=>bar.value/bar.max),.5);
-    // A question stays possible during the download, and the download is interrupted from its row.
-    assert.equal(await send.isEnabled(),true);
-    await page.getByRole('button',{name:'Interrompre le téléchargement de 9B'}).click();
-    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.install.cancel'));
-    await page.evaluate(()=>reportInstall('cancelled',2.5e9,'Téléchargement interrompu. Il reprendra où il s’est arrêté.'));
-    await panel.getByText('Téléchargement interrompu. Il reprendra où il s’est arrêté.').waitFor();
-    assert.equal(await page.getByRole('progressbar').count(),0);
+    assert.equal(await page.getByRole('button', { name: 'Utiliser 9B' }).count(), 0);
+    const download = page.getByRole('button', { name: 'Télécharger 9B (5 Go)' });
+    await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.install').some(args => args.modelId === '9b'));
+    assert.equal((await ops('relais.agent.select')).length, 0);
+    await model.getByText('Connexion au dépôt du modèle…').waitFor();
+    await page.evaluate(() => H.reportInstall('downloading', 2.5e9));
+    await model.getByText(/^2,5 Go sur 5 Go · 50\s%$/).waitFor();
+    assert.equal(await page.getByRole('progressbar', { name: 'Téléchargement de 9B' }).evaluate(bar => bar.value / bar.max), .5);
+    await page.getByRole('button', { name: 'Interrompre le téléchargement de 9B' }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.install.cancel').length === 1);
+    await page.evaluate(() => H.reportInstall('cancelled', 2.5e9, 'Téléchargement interrompu. Il reprendra où il s’est arrêté.'));
+    await model.getByText('Téléchargement interrompu. Il reprendra où il s’est arrêté.').waitFor();
+    assert.equal(await page.getByRole('progressbar').count(), 0);
     // A download that fails before the host answers leaves its cause and no phantom progress bar.
-    await page.evaluate(()=>{window.failEarly=true;});
-    await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
-    await panel.getByText('Le dépôt du modèle est injoignable.',{exact:true}).waitFor();
-    await page.waitForFunction(()=>liveOps.filter(o=>o.op==='relais.agent.install').length===2);
-    assert.equal(await page.getByRole('progressbar').count(),0);
-    assert.equal(await install.isEnabled(),true);
-    await install.click(); await page.getByRole('dialog').getByRole('button',{name:'Télécharger',exact:true}).click();
-    await page.waitForFunction(()=>liveOps.filter(o=>o.op==='relais.agent.install').length===3);
-    await page.evaluate(()=>reportInstall('downloading',5e9));
-    await panel.getByText('Vérification de l’empreinte SHA-256…').waitFor();
-    await page.evaluate(()=>reportInstall('installed',5e9));
-    await panel.getByText('9B est installé. Il sert aux prochaines demandes.').waitFor();
-    await panel.getByText('Modèle local : 9B',{exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:/^Télécharger /}).count(),0);
-    await page.getByText('Moteur utilisé : CPU',{exact:true}).waitFor();
-    // An installed model is chosen from its row.
-    await page.getByRole('button',{name:'Utiliser 4B'}).click();
-    await page.waitForFunction(()=>liveOps.some(o=>o.op==='relais.agent.select'&&o.args.modelId==='4b'));
-    await panel.getByText('Modèle local : 4B',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'Utiliser 9B'}).waitFor();
+    await page.evaluate(() => { H.failEarly = true; });
+    await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
+    await model.getByText('Le dépôt du modèle est injoignable.', { exact: true }).waitFor();
+    await page.waitForFunction(() => H.calls('relais.agent.install').length === 2);
+    assert.equal(await page.getByRole('progressbar').count(), 0);
+    assert.equal(await download.isEnabled(), true);
+    await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.install').length === 3);
+    await page.evaluate(() => H.reportInstall('downloading', 5e9));
+    await model.getByText('Vérification de l’empreinte SHA-256…').waitFor();
+    await page.evaluate(() => H.reportInstall('installed', 5e9));
+    await model.getByText('9B est installé. Il sert aux prochaines questions.', { exact: true }).waitFor();
+    await model.locator('.relais-model', { hasText: '9B' }).getByText('Utilisé', { exact: true }).waitFor();
+    assert.deepEqual(await inUse.allTextContents(), ['9B']);
+    assert.equal(await page.getByRole('button', { name: /^Télécharger / }).count(), 0);
+    await page.getByRole('button', { name: 'Utiliser 4B' }).click();
+    await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
+    await page.getByRole('button', { name: 'Utiliser 9B' }).waitFor();
+    await model.getByRole('button', { name: 'Importer le pack LLM…' }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.import').length === 1);
+    // Source, installation, offline drafting, reasoning and router: saved on this workstation for the page.
+    const sourceCard = pane.locator('[data-setting=assistant-source]');
+    assert.equal(await sourceCard.getByLabel('Source d’une nouvelle conversation').inputValue(), 'auto');
+    const installation = sourceCard.getByLabel('Installation GLPI des fiches conservées');
+    assert.deepEqual(await installation.locator('option').allTextContents(), ['portail-a.exemple.test', 'portail-b.exemple.test']);
+    await installation.selectOption('https://portail-b.exemple.test/');
+    await sourceCard.getByText('Préférence enregistrée sur ce poste.', { exact: true }).waitFor();
+    const writer = sourceCard.getByLabel('Rédiger la réponse hors connexion avec le modèle local');
+    assert.equal(await writer.isChecked(), true);
+    await writer.uncheck();
+    const reasoningCard = pane.locator('[data-setting=assistant-reasoning]');
+    await reasoningCard.getByLabel('Raisonnement en direct').selectOption('deep');
+    await reasoningCard.getByLabel('Calcul du routeur d’intentions').selectOption('npu');
+    await reasoningCard.getByText('Moteur utilisé : CPU · .NET', { exact: true }).waitFor();
+    await reasoningCard.getByText('Machine synthétique', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => ['installation', 'use-model', 'reasoning', 'decision-mode', 'source'].map(name => localStorage.getItem('glpi-pilot:relais:' + name))),
+      ['https://portail-b.exemple.test/', 'off', 'deep', 'npu', null]);
     // The test bench replays the loaded questions with the chosen model and reasoning, then hands over its report.
-    const bench=page.locator('details.relais-bench');
-    await bench.getByText('Banc d’essai de l’agent',{exact:true}).click();
-    assert.equal(await bench.getByRole('button',{name:'Lancer le banc'}).isDisabled(),true);
-    await bench.getByRole('button',{name:'Questions de démarrage'}).click();
-    await bench.getByText('2 questions prêtes · Questions de démarrage',{exact:true}).waitFor();
-    await bench.getByRole('button',{name:'Lancer le banc (2 questions)'}).click();
-    await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s',{exact:true}).waitFor();
-    assert.deepEqual(await page.evaluate(()=>liveOps.find(o=>o.op==='relais.bench.start').args),{modelId:'4b',reasoning:'deep',includeTexts:false});
-    assert.deepEqual(await page.evaluate(()=>liveOps.filter(o=>o.op.startsWith('relais.bench.')).map(o=>o.op)),
-      ['relais.bench.starter','relais.bench.start','relais.bench.next','relais.bench.next','relais.bench.finish']);
-    await bench.getByText('outil : attendu modules, obtenu search',{exact:true}).waitFor();
-    assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(),['Réussie','Échouée']);
-    await bench.getByRole('button',{name:'Copier le rapport à transmettre'}).click();
-    await bench.getByText('Rapport copié dans le presse-papiers.',{exact:true}).waitFor();
-    assert.equal(await page.evaluate(()=>liveOps.find(o=>o.op==='app.copy').args.text),'{"format":"glpi-aipilot-banc/1"}');
-    await bench.getByRole('button',{name:'Enregistrer le rapport…'}).click();
-    await bench.getByText('Rapport enregistré : C:/Bureau/rapport-a-transmettre.json',{exact:true}).waitFor();
-    await page.getByLabel('Source de la conversation').selectOption('cache');
-    await page.getByText(/Collectez les tickets/).waitFor();
-    await page.getByLabel('Source de la conversation').selectOption('live');
-    assert.equal(await page.getByLabel('Raisonnement').inputValue(),'deep');
-    await page.getByText('Matériel et moteur local').click();
-    assert.equal(await page.getByLabel('Calcul du routeur d’intentions').inputValue(),'npu');
-    // Bench panel alone: questions drawn from the library history, run with the measures of the engine.
+    const bench = pane.locator('[data-setting=assistant-bench]');
+    await bench.getByRole('heading', { name: 'Banc d’essai de l’assistant' }).waitFor();
+    assert.equal(await bench.getByRole('button', { name: 'Lancer le banc' }).isDisabled(), true);
+    await bench.getByRole('button', { name: 'Questions de démarrage' }).click();
+    await bench.getByText('2 questions prêtes · Questions de démarrage', { exact: true }).waitFor();
+    await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
+    await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false });
+    await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
+    assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
+    await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
+    await bench.getByText('Rapport copié dans le presse-papiers.', { exact: true }).waitFor();
+    assert.equal((await last('app.copy')).text, '{"format":"glpi-aipilot-banc/1"}');
+    await bench.getByRole('button', { name: 'Enregistrer le rapport…' }).click();
+    await bench.getByText('Rapport enregistré : C:/Bureau/rapport-a-transmettre.json', { exact: true }).waitFor();
+    // The search of Réglages finds the assistant settings.
+    await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
+    await page.locator('#cfg-search-list [role=option]', { hasText: 'Banc d’essai de l’assistant' }).first().waitFor();
+    assert.deepEqual(await page.evaluate(() => H.notices), []);
+
+    // ----- GLPI in real time, technician -----
+    await page.evaluate(() => {
+      let live = false, token = 0;
+      const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
+        Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
+      H.live = async (op, args, { signal } = {}) => {
+        if (op === 'relais.agent.status') return { available: live, canConnect: !live, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, engineInstalled: true,
+          modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }] };
+        if (op === 'library.relais.status') return { installations: [], installed: false, model: '' };
+        if (op === 'relais.agent.connect') { live = true; return { available: true, session: { cachedSource: false, revision: 1 } }; }
+        if (op === 'library.relais.action.prepare') {
+          if (args.question === 'Ferme le ticket #42') return { state: 'preview', ticketKey: 'ticket42', message: 'Aperçu de la clôture.',
+            preview: { token: 'jeton-' + ++token, text: 'Ticket 42 — Nouveau → Clos', expiresAt: new Date(Date.now() + 60000).toISOString() } };
+          if (args.question === 'Commente ce ticket : essai') return { state: 'form', ticketKey: 'ticket42', ticketId: '42', message: 'Le formulaire de suivi est à remplir dans GLPI.' };
+          return { state: 'search' };
+        }
+        if (op === 'relais.agent.ask') {
+          H.emit('relais.agent.progress', { requestId: 'ancienne', label: 'ANCIENNE OPÉRATION' });
+          H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Lecture native de la liste' });
+          if (args.question === 'attente') return H.hold(signal);
+          if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
+          if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
+          if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
+          if (args.question === 'Suite') return { conversationId: 'conv', answer: 'Objets observés.', steps: [{ tool: 'modules', label: 'Lecture des modules' }], sources: [],
+            hasMore: false, stopReason: 'steps', toolsUsed: 6, toolBudget: 6, action: { state: 'clarify', message: 'Choisir le ticket à modifier.' },
+            workspace: { page: 'data', panel: 'objects', label: 'Objets GLPI' } };
+          return { conversationId: 'conv', observedAt: '2026-03-02T09:30:00Z', hasMore: true,
+            answer: 'Deux tickets ouverts [S2]. Le ticket 42 est clos.\n\n« Galet remplacé, impression vérifiée » [S1]',
+            steps: [{ tool: 'search', label: 'Lecture native de la liste' }], stopReason: 'finish', toolsUsed: 2, toolBudget: 6, strategy: { backend: 'CPU · .NET' },
+            sources: [{ key: 'S1', label: 'Ticket #42', text: '<img src=x onerror=alert(1)> Galet remplacé, impression vérifiée le jour même.', ticketId: '42', verifiedSolution: true },
+              { key: 'S2', label: 'Recherche GLPI · tickets ouverts', text: '2 tickets ouverts.' },
+              ...[43, 44, 45, 46].map(id => ({ key: 'S' + (id - 40), label: 'Ticket #' + id, text: 'Ticket fictif ' + id + '.', ticketId: String(id) }))] };
+        }
+        if (op === 'workplace.actions.confirm') return { state: 'verified', message: 'Clôture vérifiée par GLPI.' };
+        if (op === 'workplace.actions.invalidate' || op === 'relais.agent.open' || op === 'workplace.ticket.browser') return {};
+        throw new Error('Opération inattendue : ' + op);
+      };
+    });
+    await page.evaluate(() => H.mount(H.live));
+    // No kept ticket and no session yet: the page opens on GLPI in real time and asks for the session.
+    assert.equal(await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI à ouvrir');
+    await page.getByRole('button', { name: 'Se connecter à GLPI' }).click();
+    await input.waitFor();
+    assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI ouverte');
+    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Modèle : 4B');
+    await page.getByRole('heading', { name: 'Interroger GLPI en direct' }).waitFor();
+    await input.fill('Tickets ouverts'); await input.press('Enter');
+    await page.locator('.assistant-msg.is-pending .assistant-step', { hasText: 'Lecture native de la liste' }).waitFor();
+    assert.equal(await page.getByText('ANCIENNE OPÉRATION').count(), 0);
+    await page.evaluate(() => H.finishRead()); await settled();
+    reply = replies.last();
+    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
+    assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
+    const live = reply.locator('article.assistant-source');
+    assert.equal(await live.count(), 6);
+    assert.equal(await reply.getByRole('heading', { name: 'Sources · 6' }).count(), 1);
+    assert.deepEqual(await live.evaluateAll(nodes => nodes.map(node => node.hidden)), [false, false, false, false, true, true]);
+    assert.equal(await live.first().locator('.assistant-source-title').innerText(), 'Ticket #42');
+    assert.equal(await live.first().getByText('Solution vérifiée', { exact: true }).count(), 1);
+    assert.equal(await live.first().locator('mark').innerText(), 'Galet remplacé, impression vérifiée');
+    assert.match(await live.first().locator('.assistant-passage').innerText(), /^<img src=x onerror=alert\(1\)> Galet/);
+    assert.match(await live.first().locator('.assistant-meta').innerText(), /^Solution vérifiée\s*GLPI en direct · /);
+    await reply.getByRole('button', { name: 'Afficher les 2 autres sources' }).click();
+    assert.deepEqual(await live.evaluateAll(nodes => nodes.map(node => node.hidden)), [false, false, false, false, false, false]);
+    await reply.locator('.assistant-answer').getByRole('button', { name: 'Source 2' }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2');
+    await live.first().getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.open').length === 1);
+    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S1' });
+    assert.equal(await live.nth(1).getByRole('button', { name: 'Ouvrir dans GLPI' }).count(), 1);
+    assert.equal(await reply.locator('.assistant-note').count(), 0);
+    await reply.locator('details.assistant-trace summary').click();
+    await reply.getByText('Arrêt : Le modèle a jugé les observations suffisantes.', { exact: true }).waitFor();
+    await reply.getByText(/^Observé dans GLPI le /).waitFor();
+    // The next page of results continues the same conversation with the reasoning and router chosen in Réglages.
+    count = await replies.count();
+    await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
+    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
+    reply = replies.nth(count);
+    assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
+    await reply.getByText('Choisir le ticket à modifier.', { exact: true }).waitFor();
+    await reply.getByRole('button', { name: 'Ouvrir « Objets GLPI »' }).click();
+    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'data', params: { panel: 'objects' } });
+    // A write is previewed, withdrawn when the question changes, and confirmed once only.
+    reply = await ask('Ferme le ticket #42');
+    const commit = reply.getByRole('button', { name: 'Confirmer cette modification dans GLPI', exact: true });
+    await commit.waitFor();
+    assert.equal(await reply.locator('pre.assistant-preview').innerText(), 'Ticket 42 — Nouveau → Clos');
+    assert.equal((await ops('workplace.actions.confirm')).length, 0);
+    await input.fill('F');
+    await reply.getByText('Aperçu retiré.', { exact: true }).waitFor();
+    assert.equal(await commit.isDisabled(), true);
+    assert.deepEqual(await last('workplace.actions.invalidate'), { token: 'jeton-1' });
+    reply = await ask('Ferme le ticket #42');
+    const confirmOnce = reply.locator('.assistant-row .button.primary');
+    await confirmOnce.evaluate(node => { node.click(); node.click(); });
+    await reply.getByText('Clôture vérifiée par GLPI.', { exact: true }).waitFor();
+    // The receipt hides the button; a late click on it still sends nothing.
+    await confirmOnce.evaluate(node => node.click());
+    await page.waitForTimeout(100);
+    assert.deepEqual(await ops('workplace.actions.confirm'), [{ ticketKey: 'ticket42', token: 'jeton-2', confirmed: true }]);
+    reply = await ask('Commente ce ticket : essai');
+    await reply.getByText('Le formulaire de suivi est à remplir dans GLPI.', { exact: true }).waitFor();
+    await reply.getByRole('button', { name: 'Ouvrir le formulaire GLPI' }).click();
+    await page.waitForFunction(() => H.calls('workplace.ticket.browser').length === 1);
+    assert.deepEqual(await last('workplace.ticket.browser'), { ticketKey: 'ticket42' });
+    count = await replies.count();
+    await reply.getByRole('button', { name: 'Relire le formulaire ouvert' }).click(); await replies.nth(count).waitFor(); await settled();
+    const reread = await last('library.relais.action.prepare');
+    assert.equal(reread.inspectOpen, true); assert.equal(reread.expectedTicketId, '42');
+    // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
+    const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
+      Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',
+      Boucle: 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.', Fini: null, Rapide: null };
+    for (const [question, line] of Object.entries(notes)) {
+      reply = await ask(question);
+      assert.deepEqual(await reply.locator('.assistant-note').allTextContents(), line ? [line] : [], 'Stop line for ' + question);
+    }
+    reply = await ask('Erreur');
+    assert.equal(await reply.locator('.assistant-error').innerText(), 'Le moteur local ne répond pas.');
+    await reply.getByRole('button', { name: 'Réessayer' }).waitFor();
+    await input.fill('attente'); await input.press('Enter');
+    await page.locator('.assistant-msg.is-pending').waitFor();
+    await page.getByRole('button', { name: 'Arrêter' }).click();
+    await page.getByText('Réponse arrêtée.', { exact: true }).waitFor();
+    // A new GLPI relevé ends the live conversation on the host: the thread says so before the next question.
+    await page.evaluate(() => { H.state.session.revision = 2; });
+    await ask('Fini');
+    await page.getByText('Le relevé GLPI a changé : la conversation en direct repart de zéro.', { exact: true }).waitFor();
+    assert.equal((await last('relais.agent.ask')).conversationId, '');
+    await ask('Rapide');
+    assert.equal((await last('relais.agent.ask')).conversationId, 'stop');
+    await freshConversation();
+    await ask('Rapide');
+    assert.equal((await last('relais.agent.ask')).conversationId, '');
+    await freshConversation();
+
+    // ----- Offline again: the choices of Réglages apply to the next conversation -----
+    await page.evaluate(() => H.mount(H.offline));
+    assert.equal(await page.locator('.assistant-state').innerText(), 'Fiches de portail-b.exemple.test');
+    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Sans modèle local');
+    reply = await ask('Imprimante bloquée');
+    assert.equal((await last('library.relais.ask')).installation, 'https://portail-b.exemple.test/');
+    assert.equal((await last('library.relais.ask')).useModel, false);
+    assert.equal(await reply.locator('.assistant-answer').count(), 0);
+    await freshConversation();
+    await page.evaluate(() => H.unmount());
+
+    // ----- Bench questions drawn from the library history, run with the measures of the engine -----
     await page.evaluate(async () => {
-      window.unmount?.(); window.unmount = null; const root = document.querySelector('main'); root.replaceChildren();
       const { relaisBenchPanel } = await import('/js/pages/relais-bench.js');
-      window.benchOps = [];
-      const api = { async call(op, args = {}) {
-        benchOps.push({ op, args });
+      let historyRows = [];
+      const backend = (op, args) => {
         // The host never sends the text of a confidential question.
         if (op === 'relais.bench.generate') return { cancelled: false, name: 'Historique de la bibliothèque', count: 3,
           questions: ['hist-0001', 'hist-0002', 'hist-0003'].map(id => ({ id, categorie: 'historique', question: null, confidentielle: true, enchaine: false, attendu: true })) };
-        if (op === 'relais.bench.start') { window.historyRows = ['hist-0001', 'hist-0002', 'hist-0003'].map((id, i) => ({ id, verdict: i ? 'echouee' : 'reussie', dureeS: 2 + i,
-          criteres: [{ nom: 'ticketsCites', attendu: 'masqué', obtenu: i ? 'absent' : 'trouvé', ok: !i }], reponse: { nature: 'liste' },
-          generations: i ? [] : [{ tokensPrompt: 300, tokensGeneres: 41 }, { tokensPrompt: 700, tokensGeneres: 60 }] })); return { runId: 'h1', total: 3, folder: 'C:/banc/h1', model: '2B' }; }
+        if (op === 'relais.bench.start') {
+          historyRows = ['hist-0001', 'hist-0002', 'hist-0003'].map((id, i) => ({ id, verdict: i ? 'echouee' : 'reussie', dureeS: 2 + i,
+            criteres: [{ nom: 'ticketsCites', attendu: 'masqué', obtenu: i ? 'absent' : 'trouvé', ok: !i }], reponse: { nature: 'liste' },
+            generations: i ? [] : [{ tokensPrompt: 300, tokensGeneres: 41 }, { tokensPrompt: 700, tokensGeneres: 60 }] }));
+          return { runId: 'h1', total: 3, folder: 'C:/banc/h1', model: '2B' };
+        }
         if (op === 'relais.bench.next') { const row = historyRows.shift(); return { done: !historyRows.length, total: 3, row }; }
         if (op === 'relais.bench.finish') return { folder: 'C:/banc/h1', report: '{}', markdown: '', totals: { questions: 3, reussies: 1, echouees: 2, erreurs: 0, dureeMedianeS: 3,
           ticketsAttendus: 3, ticketsAttendusTrouves: 1 } };
-        throw Error('Unexpected bench op ' + op);
-      } };
-      root.append(relaisBenchPanel({ api, signal: new AbortController().signal, model: () => '2b', reasoning: () => 'fast' }));
+        throw new Error('Opération inattendue : ' + op);
+      };
+      H.ops = [];
+      H.root().append(relaisBenchPanel({ api: H.api(backend), signal: new AbortController().signal, model: () => '2b', reasoning: () => 'fast' }));
     });
-    const history = page.locator('details.relais-bench');
-    await history.getByText('Banc d’essai de l’agent', { exact: true }).click();
+    const history = page.locator('.relais-bench');
     await history.getByRole('button', { name: 'Générer depuis l’historique' }).click();
     await history.getByText('3 questions prêtes · Historique de la bibliothèque', { exact: true }).waitFor();
     // A trial engine setting for this run: empty fields keep the current value, a non-integer is refused before the host is asked.
@@ -266,7 +602,7 @@ const web = path.resolve(__dirname, '../../web');
     await history.getByLabel('Lot physique (-ub)').fill('64.5');
     await history.getByRole('button', { name: 'Lancer le banc (3 questions)' }).click();
     await history.getByText('Réglage du moteur : « Lot physique (-ub) » doit être un nombre entier.').waitFor();
-    assert.equal(await page.evaluate(() => benchOps.some(o => o.op === 'relais.bench.start')), false);
+    assert.equal((await ops('relais.bench.start')).length, 0);
     await history.getByLabel('Lot physique (-ub)').fill('64');
     // The same questions on the short process, to compare both engines.
     await history.getByLabel('Répondre avec le processus court').check();
@@ -274,34 +610,11 @@ const web = path.resolve(__dirname, '../../web');
     await history.getByText('Banc terminé · 1 réussie, 2 échouées, 0 erreur sur 3 · durée médiane 3 s · ticket attendu parmi les sources : 1 sur 3', { exact: true }).waitFor();
     await history.getByText('ticketsCites : attendu masqué, obtenu absent', { exact: true }).first().waitFor();
     await history.getByText('2 s · liste des sources · 2 générations, 101 tokens générés', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => benchOps.map(o => o.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
-    assert.deepEqual(await page.evaluate(() => benchOps.find(o => o.op === 'relais.bench.start').args),
+    assert.deepEqual(await page.evaluate(() => H.ops.map(item => item.op)), ['relais.bench.generate', 'relais.bench.start', 'relais.bench.next', 'relais.bench.next', 'relais.bench.next', 'relais.bench.finish']);
+    assert.deepEqual(await last('relais.bench.start'),
       { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 }, shortProcess: true });
-    // The agent says when its search stopped on a budget or a repeated move; a search it finished shows no such line.
-    await page.evaluate(async () => {
-      window.unmount?.(); const root = document.querySelector('main'); root.replaceChildren();
-      const { renderRelais } = await import('/js/pages/relais.js');
-      const stops = { Budget: { stopReason: 'steps', toolsUsed: 3, toolBudget: 3 }, Temps: { stopReason: 'time', toolsUsed: 2, toolBudget: 6 },
-        Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
-      const api = { on: () => () => {}, async call(op, args = {}) {
-        if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://glpi.test', engineInstalled: true, modelId: '4b', install: null,
-          models: [{ id: '4b', name: '4B', installed: true, downloadBytes: 2e9, fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }], hardware: { summary: 'Machine synthétique', devices: [], backend: 'CPU' } };
-        if (op === 'library.relais.action.prepare') return { state: 'search' };
-        if (op === 'relais.agent.ask') return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
-        throw Error('Unexpected stop op ' + op);
-      } };
-      window.unmount = await renderRelais({ root, api, signal: new AbortController().signal, state: { session: {} } });
-    });
-    const stopped = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
-      Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',
-      Boucle: 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.', Fini: null, Rapide: null };
-    for (const [asked, line] of Object.entries(stopped)) {
-      await page.getByLabel('Demande à Relais').fill(asked); await page.getByRole('button', { name: 'Envoyer à Relais' }).click();
-      const reply = page.locator('article', { hasText: 'Réponse ' + asked }); await reply.waitFor();
-      assert.deepEqual(await reply.locator('.relais-stop').allTextContents(), line ? [line] : [], 'Stop line for ' + asked);
-    }
     assert.deepEqual(errors, []);
     await require('./relais-profile-ui.cjs')(browser);
-    console.log('PASS Interface Relais · direct, citations, suivi, suite, cache hors connexion, modèles, téléchargement, banc d’essai, matériel, raisonnement, aperçu et confirmation unique.');
+    console.log('PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, banc d’essai, profils.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

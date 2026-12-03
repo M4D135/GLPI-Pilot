@@ -6,7 +6,7 @@ using Microsoft.Playwright;
 
 internal static partial class Program
 {
-    private static readonly string[] WorkspaceRoutes = ["home", "records", "interventions", "pilot", "data", "settings"];
+    private static readonly string[] WorkspaceRoutes = ["home", "records", "interventions", "pilot", "relais", "data", "settings"];
     private static readonly string[] OptionalNavigationRoutes = ["assistant", "enrichment", "populations"];
     private static Task DismissCaptureNotificationsAsync(IPage page) => page.Locator("#notifications .toast").EvaluateAllAsync<int>("""
         notices => {
@@ -263,7 +263,7 @@ internal static partial class Program
             "The late successful calendar reply cannot repaint the departed home page.");
         await Navigate("home");
         var inventory = await NavigationRouteIdsAsync(page);
-        Require(inventory.SequenceEqual(WorkspaceRoutes) && await page.Locator(".nav-item").CountAsync() == 6
+        Require(inventory.SequenceEqual(WorkspaceRoutes) && await page.Locator(".nav-item").CountAsync() == 7
             && await page.Locator(".nav-group-toggle,.workspace-view").CountAsync() == 0
             && await page.EvaluateAsync<bool>("""
                 ()=>{const rows=[...document.querySelectorAll('.nav-space-list .nav-item')];return rows.every((node,index)=>{
@@ -271,7 +271,7 @@ internal static partial class Program
                   return r.height>=46&&copy.top>=r.top&&copy.bottom<=r.bottom&&(!index||r.top>=rows[index-1].getBoundingClientRect().bottom);
                 });}
                 """),
-            "Four workspaces and two utility destinations replace the old screen inventory, with legible labels and descriptions that fit without overlapping; no legacy group or local-view tab remains.");
+            "Five workspaces, the Assistant among them, and two utility destinations replace the old screen inventory, with legible labels and descriptions that fit without overlapping; no legacy group or local-view tab remains.");
         foreach (var route in WorkspaceRoutes)
         {
             await Navigate(route);
@@ -288,11 +288,11 @@ internal static partial class Program
             "Accueil directly integrates the personal queue, active alerts and today's tours, with a direct map action.");
         await Capture("workspace-home-light");
         await OpenEditor();
-        Require(await Editor().Locator("[data-nav-page]").CountAsync() == 6
+        Require(await Editor().Locator("[data-nav-page]").CountAsync() == 7
             && await Editor().GetByRole(AriaRole.Checkbox, new() { Name = "Afficher Accueil", Exact = true }).IsDisabledAsync()
             && await Editor().GetByRole(AriaRole.Checkbox, new() { Name = "Afficher Réglages", Exact = true }).IsDisabledAsync()
             && await Editor().Locator(".navigation-group-card").CountAsync() == 0,
-            "Customization controls the six spaces themselves and protects Accueil/Réglages without exposing old screens as choices.");
+            "Customization controls the seven spaces themselves and protects Accueil/Réglages without exposing old screens as choices.");
         await Editor().GetByRole(AriaRole.Checkbox, new() { Name = "Afficher Données", Exact = true }).UncheckAsync();
         await Editor().GetByRole(AriaRole.Button, new() { Name = "Épingler Interventions", Exact = true }).ClickAsync();
         await Editor().GetByRole(AriaRole.Button, new() { Name = "Déplacer Rechercher", Exact = true }).PressAsync("ArrowUp");
@@ -310,29 +310,29 @@ internal static partial class Program
         await OpenEditor(); await Editor().GetByRole(AriaRole.Button, new() { Name = "Réinitialiser le menu", Exact = true }).ClickAsync();
         await Editor().GetByRole(AriaRole.Button, new() { Name = "Annuler", Exact = true }).ClickAsync();
         Require(JsonSerializer.Serialize(AppSettings.Load().Interface, PilotApplication.Json) == beforeCancel,
-            "Cancelling a draft reset preserves the saved six-space arrangement exactly.");
+            "Cancelling a draft reset preserves the saved seven-space arrangement exactly.");
         await OpenEditor();
         await page.EvaluateAsync("window.__navRealDrop=false;document.addEventListener('drop',event=>{if(event.isTrusted&&event.target.closest('[data-nav-page]'))window.__navRealDrop=true;},{once:true})");
         await Editor().Locator("[data-nav-page=settings] .navigation-handle").DragToAsync(Editor().Locator("[data-nav-page=data]"));
         await SaveEditor();
         saved = AppSettings.Load().Interface;
         Require(await page.EvaluateAsync<bool>("window.__navRealDrop") && saved.NavigationOrder.IndexOf("settings") < saved.NavigationOrder.IndexOf("data")
-            && saved.NavigationOrder.Distinct().Count() == 6,
+            && saved.NavigationOrder.Distinct().Count() == 7,
             "A real pointer drag reorders a workspace once, without dropping or duplicating a destination.");
         await OpenEditor(); await Editor().GetByRole(AriaRole.Button, new() { Name = "Réinitialiser le menu", Exact = true }).ClickAsync(); await SaveEditor();
         saved = AppSettings.Load().Interface;
         Require((await page.Locator(".nav-item").EvaluateAllAsync<string[]>("nodes=>nodes.map(node=>node.dataset.page)")).SequenceEqual(WorkspaceRoutes)
             && saved.NavigationOrder.Count == 0 && saved.PinnedNavigation.Count == 0 && saved.HiddenNavigation.Order().SequenceEqual(OptionalNavigationRoutes.Order())
             && saved.Accent == "violet" && saved.FrozenColumns == 3,
-            "Reset restores the six main spaces while retaining optional-tool choices and all nonnavigation preferences.");
+            "Reset restores the seven main spaces while retaining optional-tool choices and all nonnavigation preferences.");
         var legacy = saved.Copy(); legacy.NavigationDefaultsVersion = 1; legacy.NavigationOrder = ["library", "tickets", "home"];
         legacy.PinnedNavigation = ["library"]; legacy.HiddenNavigation = ["assistant", "enrichment", "populations", "queries"];
         legacy.NavigationGroups = new() { ["library"] = "work" }; legacy.NavigationGroupOrder = ["work", "workspace", "collect", "terrain", "admin"];
         await Apply(legacy); var migrated = AppSettings.Load().Interface;
         Require(migrated.NavigationDefaultsVersion == 3 && migrated.PinnedNavigation.SequenceEqual(new[] { "data" })
             && migrated.NavigationOrder.Count == 6 && !migrated.HiddenNavigation.Contains("pilot")
-            && await page.Locator(".nav-item").CountAsync() == 6 && await page.Locator(".nav-utilities .nav-item").First.GetAttributeAsync("data-page") == "data",
-            "A real legacy settings update migrates old favorites and grouping into six destinations without hiding Pilotage because one old query tool was hidden.");
+            && await page.Locator(".nav-item").CountAsync() == 7 && await page.Locator(".nav-utilities .nav-item").First.GetAttributeAsync("data-page") == "data",
+            "A real legacy settings update migrates old favorites and grouping into the six former destinations, with the Assistant shown after them, without hiding Pilotage because one old query tool was hidden.");
         await Apply(saved);
         Require(await page.EvaluateAsync<bool>("""
             async()=>{
@@ -364,17 +364,17 @@ internal static partial class Program
         await Navigate("data"); await Capture("workspace-data-light");
         await Navigate("settings");
         await page.Locator(".page-content").GetByRole(AriaRole.Button, new() { Name = "Organiser le menu", Exact = true }).ClickAsync();
-        Require(await Editor().Locator("[data-nav-page]").CountAsync() == 6, "Réglages opens the same six-space customization controls as the permanent sidebar action.");
+        Require(await Editor().Locator("[data-nav-page]").CountAsync() == 7, "Réglages opens the same seven-space customization controls as the permanent sidebar action.");
         await Editor().GetByRole(AriaRole.Button, new() { Name = "Annuler", Exact = true }).ClickAsync();
         // Réglages follows the Paramètres screen of Domenia: a rail of sections, one section at a time and a search of the settings.
         ILocator SettingsNav(string id) => page.Locator($".page-content [data-settings-nav='{id}']");
         ILocator SettingsPane(string id) => page.Locator($".page-content [data-settings-pane='{id}']");
-        Require(await page.Locator(".page-content .cfg-rail [data-settings-nav]").CountAsync() == 10
+        Require(await page.Locator(".page-content .cfg-rail [data-settings-nav]").CountAsync() == 11
             && await SettingsNav("apparence").GetAttributeAsync("aria-current") == "page"
             && await page.Locator(".page-content [data-settings-pane]:not([hidden])").CountAsync() == 1 && await SettingsPane("apparence").IsVisibleAsync()
             && await page.Locator(".page-content .cfg-pulse-tile").CountAsync() == 4
             && await page.Locator(".page-content .cfg-rail-pill.on").CountAsync() == 1,
-            "Réglages opens on Apparence with the ten sections of its rail, a single visible section, its sliding marker and the four state tiles.");
+            "Réglages opens on Apparence with the eleven sections of its rail, a single visible section, its sliding marker and the four state tiles.");
         await Capture("settings-appearance-light");
         var zoomField = page.GetByRole(AriaRole.Spinbutton, new() { Name = "Zoom (%)", Exact = true });
         var savedZoom = await zoomField.InputValueAsync(); var typedZoom = savedZoom == "137" ? "138" : "137";
@@ -423,7 +423,7 @@ internal static partial class Program
         Require(await Folded() && await fold.GetAttributeAsync("aria-expanded") == "false" && await fold.GetAttributeAsync("aria-label") == "Déplier le menu"
             && await fold.EvaluateAsync<bool>("node=>{const b=node.getBoundingClientRect(),s=node.parentElement.getBoundingClientRect();return Math.round(b.width)===32&&Math.round(b.height)===32&&Math.abs((b.left-s.left)-(s.right-b.right))<=1.5&&!node.querySelector('.nav-fold-label').getClientRects().length;}"),
             "Folding turns the bottom row into a centred 32 px icon alone, offering Déplier le menu.");
-        Require(visibleSpaces == 6, $"The folded rail keeps the six named navigation controls as icons (visible: {visibleSpaces}).");
+        Require(visibleSpaces == 7, $"The folded rail keeps the seven named navigation controls as icons (visible: {visibleSpaces}).");
         Require(app.Settings.Interface.NavigationCollapsed, "The folded choice is saved in the settings of the running C# application (the isolated demonstration profile at this point).");
         await page.Locator(".sidebar .nav-item").Nth(1).HoverAsync();
         await WaitForPageAsync(page, "getComputedStyle(document.querySelector('.rail-tip')).opacity==='1'");

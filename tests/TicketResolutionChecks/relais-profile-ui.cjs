@@ -1,15 +1,21 @@
 'use strict';
+// The production shell behind a synthetic WebView bridge. The Utilisateur profile keeps exactly its rights; the
+// technician finds the Assistant in the main navigation, with its conversation kept from page to page.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const web = path.resolve(__dirname, '../../web');
 
 module.exports = async function checkProfiles(browser) {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(8000);
   const calls = [], errors = [];
   let active = 'user', assigned = 'user', canConfigure = false, token = '', seq = 0;
   const profile = () => ({ active, assigned, canConfigure, choices: assigned === 'admin' ? ['admin','tech','user'] : ['user'] });
   const session = () => ({profile:profile(), loaded:false, revision:1, administration:active==='admin'});
+  const settings = { theme:'light', interfaceZoomPercent:100, exportFolder:'C:\\Exemple\\Exports', sources:[], activeSourceId:'', dashboard:{personalTechnician:'',columnMappings:{}},
+    interface:{density:'compact',accent:'blue',colorVision:'standard',reduceMotion:true,followWindowsTheme:false,followWindowsMotion:false,hiddenNavigation:[],frozenColumns:0},
+    ticketDetails:{sections:[],maxRowsPerSection:500}, history:{enabled:true,retentionDays:90,maximumSnapshots:100,storageBudgetMb:512}, automation:{}, library:{}, updates:{}, cities:{cities:[],sites:[]} };
   let connected=false;
   const askCount = op => calls.filter(c => c.op===op).length;
   page.on('pageerror', e => errors.push(e.message));
@@ -22,8 +28,7 @@ module.exports = async function checkProfiles(browser) {
   });
   await page.exposeFunction('profileBridge', async (op,args) => {
     calls.push({op,args});
-    if(op==='app.bootstrap') return { version:'5.0.0', session:session(), settings: active==='user' ? {theme:'light'} :
-      {theme:'light',interface:{},interfaceZoomPercent:100, dashboard:{personalTechnician:'',columnMappings:{}},automation:{},sources:[],history:{},cities:{cities:[],sites:[]}}, capabilities:[] };
+    if(op==='app.bootstrap') return { version:'5.4.0', session:session(), settings: active==='user' ? {theme:'light'} : structuredClone(settings), capabilities:[] };
     if (op==='relais.agent.connect'){connected=true;return {available:true,session:session()};}
     if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
     if (op==='relais.agent.ask') return {conversationId:'conv1', answer:'Aucune solution vérifiée.', sources:[{key:'safe',label:'Source de test',text:'Notice de test'}],
@@ -43,6 +48,9 @@ module.exports = async function checkProfiles(browser) {
     if(op==='library.relais.action.prepare')return {state:'search'};
     if(op==='app.ready')return {};
     if(active==='user')throw Error('Unexpected restricted call: '+op);
+    if(op==='settings.get')return structuredClone(settings);
+    if(op==='deployment.state')return {simulation:false,fileName:'configuration.json',defaultPath:'C:\\Exemple\\wad\\configuration.json',seedStatus:'none',seedMessage:'Aucune configuration par défaut.'};
+    if(op==='library.relais.status')return {installations:[],installed:false,model:''};
     return {};
   });
   await page.addInitScript(() => {
@@ -66,16 +74,19 @@ module.exports = async function checkProfiles(browser) {
     await page.locator('body[data-ready=true]').waitFor();
     await page.getByRole('heading',{name:'Assistance informatique'}).waitFor();
     assert.equal(await page.locator('nav,aside,.statusbar,.search-command').count(),0);
-    assert.equal(await page.getByLabel('Source de la conversation').count(),0);
+    assert.equal(await page.getByRole('group',{name:'Source des réponses'}).count(),0);
+    assert.equal(await page.locator('.assistant-model-link').count(),0);
     assert.equal(await page.getByRole('button',{name:'Profil du poste'}).count(),0);
     assert.equal(await page.getByLabel('Vue de travail').count(),0);
     await page.keyboard.press('Control+k');
     await page.evaluate(()=>window.hostEvent('app.navigate',{page:'data',params:{panel:'library'}}));
     assert.equal(await page.getByRole('dialog').count(),0);
-    const question=page.getByLabel('Votre demande'), send=page.getByRole('button',{name:'Envoyer à Relais'});
-    assert.equal(await question.count(),0);
+    const question=page.getByLabel('Décrire le problème',{exact:true}), send=page.getByRole('button',{name:'Envoyer',exact:true});
+    assert.equal(await question.isVisible(),false);
+    assert.equal(await page.locator('.assistant-state').innerText(),'Connexion requise');
     await page.getByRole('button',{name:'Se connecter à GLPI'}).click();await question.waitFor();
     assert.equal(askCount('relais.agent.connect'),1);
+    assert.equal(await page.locator('.assistant-state').innerText(),'Connecté à GLPI');
     await question.fill('Besoin d’aide sur le matériel fictif'); await send.click();
     await page.getByText('Aucune solution vérifiée.').waitFor();
     const request=calls.find(c=>c.op==='relais.agent.ask').args;
@@ -83,9 +94,11 @@ module.exports = async function checkProfiles(browser) {
     assert.deepEqual(Object.keys(request).sort(),['audience','question','conversationId','requestId'].sort());
     assert.equal(askCount('library.relais.action.prepare'),0);
     assert.equal(await page.getByRole('button',{name:'Ouvrir dans GLPI'}).count(),0);
-    assert.equal(await page.getByRole('button',{name:'Espace technique'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Ouvrir « Espace technique »'}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Importer le pack LLM…'}).count(),0);
-    await page.getByRole('button',{name:'Rédiger un ticket'}).click();
+    assert.equal(await page.locator('details.assistant-trace').count(),0);
+    // The ticket draft is a card of the thread; its rules are those of 5.3.
+    await page.locator('.assistant-msg').last().getByRole('button',{name:'Rédiger un ticket'}).click();
     assert.equal(await page.getByLabel('Titre du ticket').inputValue(),'Incident fictif');
     await page.getByLabel('Titre du ticket').fill('Titre relu');
     await page.getByLabel('Description du ticket').fill('Description relue et modifiée');
@@ -102,33 +115,50 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(askCount('relais.ticket.create.confirm'),1);
     assert.deepEqual([...new Set(calls.map(c=>c.op))].sort(),['app.bootstrap','app.ready','relais.agent.status','relais.agent.connect','relais.agent.ask','relais.ticket.create.prepare','relais.ticket.create.cancel','relais.ticket.create.confirm'].sort());
 
-    // A technician can preview the assigned views. The host persists the choice
-    // and the production shell mounts a fresh bootstrap when that choice changes.
+    // A workstation assigned to an administrator offers the views beside the title of the user view.
+    // The host persists the choice and the production shell mounts a fresh bootstrap when that choice changes.
     assigned='admin';canConfigure=true;await page.reload();await page.locator('body[data-ready=true]').waitFor();
     const picker=page.getByLabel('Vue de travail');assert.deepEqual(await picker.locator('option').allTextContents(),['Administrateur','Technicien','Utilisateur']);
+    assert.equal(await page.getByRole('button',{name:'Profil du poste'}).count(),1);
     await picker.selectOption('tech');
-    await page.getByRole('navigation',{name:'Navigation principale'}).waitFor();
+    const navigation=page.getByRole('navigation',{name:'Navigation principale'});
+    await navigation.waitFor();
     assert.equal(active,'tech');
-    await page.reload();await page.getByRole('navigation',{name:'Navigation principale'}).waitFor();
-    // Open the same production chat view in isolation to exercise both extended
-    // audiences without mocking the full configuration/editor backend.
-    for(const audience of ['admin','tech']){
-      active=audience;
-      await page.goto('https://profile.test/');
-      await page.getByRole('navigation',{name:'Navigation principale'}).waitFor();
-      await page.evaluate(async () => {
-        const {renderRelais}=await import('/js/pages/relais.js');
-        const {api}=await import('/js/bridge.js');
-        const host=document.createElement('section');host.id='fixture-chat';document.body.append(host);
-        await renderRelais({root:host,state:{session:{}},api,signal:new AbortController().signal});
-      });
-      const chat=page.locator('#fixture-chat');
-      await chat.getByLabel('Demande à Relais').fill('Demande fictive');await chat.getByRole('button',{name:'Envoyer à Relais'}).click();
-      await chat.getByText('Aucune solution vérifiée.').waitFor();
-      assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,audience);
-      assert.equal(await chat.locator('details.relais-model-panel').getByText('Modèle local : Modèle fictif',{exact:true}).isVisible(),true);
-    }
-    await page.locator('#fixture-chat').getByRole('button',{name:'Profil du poste'}).click();
+    // The Assistant is a page of the main navigation, not a window.
+    const chat=page.locator('section.assistant'), field=chat.getByLabel('Question à l’assistant',{exact:true});
+    const open=async()=>{await navigation.locator('.nav-item[data-page=relais]').click();await chat.waitFor();assert.equal(await page.locator('#breadcrumb-page').innerText(),'Assistant');};
+    await open();
+    assert.equal(await page.getByRole('dialog').count(),0);
+    await field.fill('Demande fictive');await field.press('Enter');
+    await chat.locator('.assistant-answer',{hasText:'Aucune solution vérifiée.'}).waitFor();
+    assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,'tech');
+    assert.equal(await chat.locator('.assistant-model-link').innerText(),'Modèle : Modèle fictif');
+    // Another page and back: the conversation is where it was.
+    await navigation.locator('.nav-item[data-page=home]').click();
+    await page.waitForFunction(()=>!document.querySelector('section.assistant'));
+    await open();
+    await chat.locator('.assistant-msg.is-operator',{hasText:'Demande fictive'}).waitFor();
+    assert.equal(await chat.locator('.assistant-msg').count(),2);
+    // The links of 5.3 to the assistant panel of Données open the page.
+    await navigation.locator('.nav-item[data-page=home]').click();
+    await page.waitForFunction(()=>!document.querySelector('section.assistant'));
+    await page.evaluate(()=>window.hostEvent('app.navigate',{page:'data',params:{panel:'relais'}}));
+    await chat.waitFor();assert.equal(await chat.locator('.assistant-msg').count(),2);
+    // The model named in the header leads to its setting.
+    await chat.locator('.assistant-model-link').click();
+    const pane=page.locator('[data-settings-pane=assistant]');
+    await pane.waitFor();
+    await pane.locator('[data-setting=assistant-model] .relais-model',{hasText:'Modèle fictif'}).getByText('Utilisé',{exact:true}).waitFor();
+    // The administrator asks with its own audience.
+    active='admin';await page.reload();await navigation.waitFor();
+    await open();
+    await field.fill('Demande fictive');await field.press('Enter');
+    await chat.locator('.assistant-answer',{hasText:'Aucune solution vérifiée.'}).waitFor();
+    assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,'admin');
+    // The profile of the workstation is assigned from Réglages.
+    await navigation.locator('.nav-item[data-page=settings]').click();
+    await page.locator('[data-settings-nav=deploiement]').click();
+    await page.locator('[data-settings-pane=deploiement]').getByRole('button',{name:'Profil du poste'}).click();
     const policy=page.getByRole('dialog',{name:'Profil du poste'});
     await policy.getByLabel('Profil attribué').selectOption('user');assert.equal(askCount('profile.configure'),0);
     await policy.getByRole('button',{name:'Enregistrer l’attribution'}).click();

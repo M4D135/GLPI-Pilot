@@ -9,6 +9,7 @@ import { renderUpdates } from './terrain-update.js';
 import { pages as automationTools } from './automation.js';
 import { createMotionPreview } from '../motion-controls.js';
 import { createDeploymentConfiguration } from './settings-deployment.js';
+import { createAssistantSettings } from './assistant-settings.js';
 import { themeOptions, themePreference, themeChange } from '../theme.js';
 
 // Réglages follows the Paramètres screen of Domenia 2 (v2/web/js/pages/parametres.js): a hero with the state of the
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: 'collecte', label: 'Collecte', desc: 'Délais, limites, exports, programmation', icon: 'download', tone: 'info' },
   { id: 'tickets', label: 'Tickets', desc: 'Sections lues, repères, limites', icon: 'ticket', tone: 'info' },
   { id: 'historique', label: 'Historique', desc: 'Archives, durée, budget', icon: 'clock', tone: 'ok' },
+  { id: 'assistant', label: 'Assistant', desc: 'Modèle local, source, banc d’essai', icon: 'spark', tone: 'accent' },
   { id: 'equipe', label: 'Équipe et partage', desc: 'Partager, fusionner, reprendre', icon: 'users', tone: 'accent' },
   { id: 'deploiement', label: 'Configuration à diffuser', desc: 'Défaut du pack, export, import', icon: 'folder', tone: 'accent' },
   { id: 'entretien', label: 'Mises à jour et journal', desc: 'Pack, diagnostic, journal', icon: 'refresh', tone: 'info' },
@@ -32,10 +34,10 @@ const SECTIONS = [
 const sectionIds = new Set(SECTIONS.map(section => section.id));
 // Older names and the contextual panels lead to the section that holds them.
 const ALIASES = { demo: 'demonstration', deployment: 'deploiement', about: 'apropos', appearance: 'apparence', storage: 'historique',
-  history: 'historique', team: 'equipe', profile: 'equipe', acquisition: 'collecte', lecture: 'tickets' };
+  history: 'historique', team: 'equipe', profile: 'equipe', acquisition: 'collecte', lecture: 'tickets', relais: 'assistant' };
 const PANEL_SECTION = { 'pilot-settings': 'pilotage', sites: 'pilotage', 'alert-rules': 'pilotage', alerts: 'pilotage',
   acquisition: 'collecte', automation: 'collecte', tickets: 'tickets', storage: 'historique', profile: 'equipe', connection: 'equipe',
-  updates: 'entretien', operations: 'entretien', help: 'apropos' };
+  updates: 'entretien', operations: 'entretien', help: 'apropos', relais: 'assistant' };
 // Cards of the settings editor shown inline, by title: section and search target.
 const EDITOR_CARDS = { 'Collecte et exports': ['collecte', 'acquisition'], 'Repères de l’installation GLPI': ['collecte', 'selectors'],
   'Lecture des tickets': ['tickets', 'ticket-reading'], 'Historique local': ['historique', 'history'], 'Configuration d’équipe': ['equipe', 'team'] };
@@ -73,6 +75,11 @@ const INDEX = [
   ['Archiver les collectes', 'archives historique archiver', 'historique', 'enabled'],
   ['Conservation des archives', 'conservation jours nombre budget stockage mio', 'historique', 'retentionDays'],
   ['Rouvrir la dernière archive au démarrage', 'demarrage rouvrir derniere archive', 'historique', 'restoreLastOnStartup'],
+  ['Modèle local de l’assistant', 'modele llm local ia telecharger utiliser qwen poids assistant relais', 'assistant', 'assistant-model'],
+  ['Importer le pack LLM', 'pack llm moteur importer zip hors ligne assistant', 'assistant', 'assistant-pack'],
+  ['Source des réponses de l’assistant', 'source glpi direct hors connexion fiches conservees installation assistant redaction', 'assistant', 'assistant-source'],
+  ['Raisonnement et calcul de l’assistant', 'raisonnement rapide equilibre approfondi routeur intentions npu processeur cpu materiel', 'assistant', 'assistant-reasoning'],
+  ['Banc d’essai de l’assistant', 'banc essai questions mesure rapport qualite assistant', 'assistant', 'assistant-bench'],
   ['Exporter ou importer une configuration d’équipe', 'equipe exporter importer fusionner conflits versions locales', 'equipe', 'team'],
   ['Partage entre postes', 'partage dossier reseau postgresql postes planning donnees communes', 'equipe', 'connection'],
   ['Définir comme configuration par défaut', 'defaut pack wad premier lancement diffuser deploiement', 'deploiement', 'deployment'],
@@ -228,6 +235,8 @@ export async function renderSettingsWorkspace(ctx) {
   card('Sources des mises à jour', el('ul', { class: 'cfg-notes' },
     note('Un pack vient d’un dossier réseau partagé ou d’un ZIP local ; GLPI Pilot ne contacte aucun site de publication.'),
     note('Chaque pack est contrôlé (SHA-256, version et contenu) et la version en place est sauvegardée avant l’installation.'))));
+  const assistant = createAssistantSettings(ctx);
+  into('assistant', ...assistant.cards);
   const demonstration = demonstrationCard();
   into('demonstration', demonstration);
   into('apropos', mark(card('À propos', el('p', { text: `GLPI Pilot ${state.version} · Windows x64 · C# et WebView2` }),
@@ -237,7 +246,9 @@ export async function renderSettingsWorkspace(ctx) {
   const deployment = await createDeploymentConfiguration(ctx, { onState: value => { deploymentState = value; paintTiles(); } });
   if (signal.aborted) { deployment.dispose(); motionPreview.dispose(); return () => panels.dispose(); }
   into('deploiement', mark(deployment.element, 'deployment'));
-  if (state.session.profile?.canConfigure) into('deploiement', card('Profils de travail', toolbar(...agentProfileControls(api, state.session.profile, signal))));
+  // The view switch was part of the assistant panel until 5.3: it stays reachable for every account offered several views.
+  const profile = state.session.profile;
+  if (profile?.canConfigure || profile?.choices?.length > 1) into('deploiement', card('Profils de travail', toolbar(...agentProfileControls(api, profile, signal))));
   await paintEditor();
   if (signal.aborted) { deployment.dispose(); motionPreview.dispose(); return () => panels.dispose(); }
 
@@ -282,6 +293,7 @@ export async function renderSettingsWorkspace(ctx) {
   const reduced = () => document.documentElement.dataset.motion === 'reduce' || document.documentElement.dataset.domeniaMotion === 'off';
   function show(id, { setting = '', focus = false, first = false } = {}) {
     const section = sectionOf(id) || 'apparence';
+    if (section === 'assistant') void assistant.load();
     if (section !== current) {
       current = section;
       for (const [key, pane] of panes) {
@@ -423,7 +435,7 @@ export async function renderSettingsWorkspace(ctx) {
   }
   if (params.panel) await openTool(params.panel);
   const dispose = async () => {
-    document.removeEventListener('keydown', onKey); resize?.disconnect(); offSettings?.(); offSession?.();
+    document.removeEventListener('keydown', onKey); resize?.disconnect(); offSettings?.(); offSession?.(); assistant.dispose();
     deployment.dispose(); motionPreview.dispose(); await panels.dispose(); root.classList.remove('settings-workspace');
   };
   // Rebuilt in place (Actualiser, identity change): the section shown stays the same.

@@ -6,7 +6,6 @@ import { renderSources, browserOptions } from './foundation.js';
 import { renderQuality, renderMapping } from './records.js';
 import { renderObjectArchive } from './object-archive.js';
 import { renderLibrary } from './library.js';
-import { renderRelais } from './relais.js';
 import { renderLibraryCollection } from './library-collection.js';
 import { renderEnrichment } from './workplace-day.js';
 import { sourceCacheCard } from '../source-cache.js';
@@ -142,7 +141,7 @@ export async function renderDataWorkspace(ctx) {
     el('div', { class: 'workspace-section-grid' }, toolEntry('Chercher une fiche', 'Explorer les tickets et leurs contenus déjà conservés.', 'library', 'folder'),
       !simulation && !isFileSource(state.session) ? toolEntry('Objets GLPI', 'Parcourir les modules, archiver leurs listes et récupérer les documents.', 'objects', 'layers') : null,
       toolEntry('Collecte et reprise', 'Date, filtres, couverture et reprise des contenus.', 'collection', 'download'),
-      isFileSource(state.session) ? null : toolEntry('Assistant Relais', 'Interroger GLPI en direct, préparer une action sur un ticket ou rechercher une solution dans le cache.', 'relais', 'spark'),
+      isFileSource(state.session) ? null : toolEntry('Assistant', 'Interroger GLPI en direct, préparer une action sur un ticket ou retrouver une solution dans les fiches conservées.', 'relais', 'spark'),
       toolEntry('Retrouver une solution', 'Rechercher parmi les résolutions avec leur ticket source.', 'resolution', 'search'),
       toolEntry('Échanges de l’équipe', 'Contributions, partages et conflits à examiner.', 'team', 'users'),
       toolEntry('Relevés partagés', 'Retrouver la liste exacte de tickets recueillie sur un autre poste.', 'shared-records', 'layers'),
@@ -165,13 +164,14 @@ export async function renderDataWorkspace(ctx) {
       const cleanup = await renderReference(local); local.root.dataset.ready = 'true'; return cleanup;
     }, { panel: 'reference', embedded: true });
     if (name === 'enrichment' && !navigationVisible('enrichment', state.settings.interface)) return;
+    // The assistant is a page of its own since 5.4: older links to this panel lead to it.
+    if (name === 'relais') return navigate('relais');
     const definitions = {
       objects: ['Objets GLPI', renderObjectArchive],
       quality: ['Vérifier la qualité des données', renderQuality], mapping: ['Relier les colonnes aux champs métier', renderMapping],
       sources: ['Recherches GLPI mémorisées', renderSources], collect: ['Inspecter et reprendre la collecte', inspectCollection],
       collection: ['Collecte des tickets', renderLibraryCollection],
       library: ['Rechercher une fiche conservée', ctx.params?.view === 'collection' ? renderLibraryCollection : renderLibrary], resolution: ['Retrouver une résolution', renderLibrary],
-      relais: ['Assistant Relais', renderRelais],
       team: ['Échanges et contributions', renderLibrary], connection: ['Configurer le partage entre postes', renderLibrary],
       'shared-records': ['Relevés disponibles dans l’espace commun', renderSharedRecords],
       enrichment: ['Compléter les fiches sélectionnées', renderEnrichment]

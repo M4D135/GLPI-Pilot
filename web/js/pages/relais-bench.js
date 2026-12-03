@@ -23,7 +23,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
   // Stays in place when the panel is redrawn, so the cause of a failure remains readable.
   const problems = el('div');
   const texts = el('input', { type: 'checkbox' });
-  const panel = el('details', { class: 'card relais-bench' });
+  const panel = el('div', { class: 'relais-bench' });
   // A trial llama.cpp setting for one run. The host validates it and applies it to that run only.
   const tuningFields = [['threads', 'Fils de calcul de la génération (-t)', 1, 64], ['batchThreads', 'Fils de calcul de la lecture du prompt (-tb)', 1, 64],
     ['batch', 'Lot logique (-b)', 32, 4096], ['microBatch', 'Lot physique (-ub)', 32, 4096]]
@@ -64,7 +64,9 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const generated = engine.length ? ' · ' + counted(engine.length, 'génération', 'générations') + ', ' + counted(engine.reduce((sum, g) => sum + (g.tokensGeneres || 0), 0), 'token généré', 'tokens générés')
       + (reused ? ', ' + counted(reused, 'token repris du cache', 'tokens repris du cache') : '') : '';
     return el('li', { class: 'relais-bench-row' },
-      el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone), el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + generated })),
+      el('div', { class: 'row' }, el('strong', { text: result.id }), badge(label, tone),
+        result.reponse?.sansSolutionDocumentee ? badge('Sans solution documentée', 'warning') : null,
+        el('span', { class: 'help', text: seconds(result.dureeS) + ' · ' + (natures[result.reponse?.nature] || result.reponse?.nature || '') + generated })),
       detail ? el('p', { class: 'help', text: detail }) : null);
   }
   async function run() {
@@ -102,6 +104,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
     const totals = report.totals;
     state.textContent = (interrupted ? 'Banc interrompu · ' : 'Banc terminé · ') + counted(totals.reussies, 'réussie', 'réussies') + ', ' + counted(totals.echouees, 'échouée', 'échouées') + ', '
       + counted(totals.erreurs, 'erreur', 'erreurs') + ' sur ' + formatNumber(totals.questions) + ' · durée médiane ' + seconds(totals.dureeMedianeS)
+      + (totals.sansSolutionDocumentee > 0 ? ' · ' + counted(totals.sansSolutionDocumentee, 'réponse', 'réponses') + ' sans solution documentée' : '')
       + (totals.ticketsAttendus > 0 ? ' · ticket attendu parmi les sources : ' + formatNumber(totals.ticketsAttendusTrouves) + ' sur ' + formatNumber(totals.ticketsAttendus) : '');
     const copied = el('p', { class: 'help', role: 'status' });
     outcome.replaceChildren(
@@ -120,14 +123,13 @@ export function relaisBenchPanel({ api, signal, model, reasoning }) {
       ? button('Interrompre le banc', () => running?.abort())
       : button('Lancer le banc' + count, run, { primary: true, disabled: !questions });
     panel.replaceChildren(
-      el('summary', { text: 'Banc d’essai de l’agent' }),
-      el('p', { class: 'help', text: 'Le banc rejoue une liste de questions dans GLPI en direct avec le modèle et le raisonnement choisis, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée.' }),
+      el('p', { class: 'help', text: 'Le banc rejoue une liste de questions dans GLPI en direct avec le modèle et le raisonnement choisis, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Une réponse qui ne trouve aucune solution documentée est comptée à part.' }),
       toolbar(
         button('Questions de démarrage', async () => ready(await call('relais.bench.starter')), { disabled: !!running }),
         button('Générer depuis l’historique', async () => ready(await call('relais.bench.generate')), { disabled: !!running }),
         button('Charger des questions…', async () => ready(await call('relais.bench.load')), { icon: 'folder', disabled: !!running }),
         button('Enregistrer un modèle de fichier…', async () => { await call('relais.bench.template'); }, { disabled: !!running })),
-      el('p', { class: 'help', text: 'Générer depuis l’historique : jusqu’à 200 questions tirées des tickets résolus ou clos de la bibliothèque locale qui portent une solution confirmée. Chacune attend son ticket parmi les sources. Elles sont confidentielles : ni leur titre ni le ticket attendu ne figurent dans le rapport à transmettre.' }),
+      el('p', { class: 'help', text: 'Générer depuis l’historique : jusqu’à 200 questions tirées des tickets résolus ou clos de la bibliothèque locale qui portent une solution documentée ; un ticket clos par un texte de clôture générique n’en fait pas partie. Chacune attend son ticket parmi les sources. Elles sont confidentielles : ni leur titre ni le ticket attendu ne figurent dans le rapport à transmettre.' }),
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
       tuningBlock, toolbar(launch), problems, state, rows, outcome);

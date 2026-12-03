@@ -36,9 +36,9 @@ Le modèle de langue n’est pas inclus dans ce pack. Le [pack LLM facultatif Qw
 
 1. Extraire intégralement le ZIP **PROD-LIGHT** dans un nouveau dossier local. Garder `wad` à côté de `GLPI-Pilot.exe`. Le profil et le cache des versions précédentes restent au même emplacement.
 2. Ouvrir `GLPI-Pilot.exe`. Si le runtime WebView2 Evergreen manque, l’application propose de choisir le ZIP WebView2 du [Socle Windows](https://github.com/M4D135/socle-windows/releases). Le profil **Utilisateur** ouvre directement la conversation d’assistance. Le profil **Technicien** donne accès aux recherches en direct, à la bibliothèque, à la collecte et aux interventions ; le profil **Administrateur** y ajoute les opérations de maintenance.
-3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, et choisir Edge ou Chrome. Dans **Agent GLPI**, disponible dans la barre du haut, **Passer en direct sur GLPI** ouvre la session configurée. En profil Utilisateur, le bouton **Se connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
-4. Ajouter un modèle de langue. Télécharger le [pack LLM Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip), choisir **Importer le pack LLM…** dans l’interface et sélectionner le ZIP entier. L’import vérifie l’empreinte des poids et les installe dans les données locales. Les autres modèles se téléchargent depuis le panneau des modèles (voir [Modèles locaux](#modèles-locaux)).
-5. Poser une question dans **Agent GLPI**, par exemple « Recherche les tickets clos dont le titre contient Imprimante. ». La conversation montre les outils utilisés, leurs filtres et les tickets source.
+3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, et choisir Edge ou Chrome. Dans **Assistant**, espace du menu principal, **GLPI en direct** puis **Se connecter à GLPI** ouvrent la session configurée. En profil Utilisateur, le bouton **Se connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
+4. Ajouter un modèle de langue. Télécharger le [pack LLM Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip), choisir **Importer le pack LLM…** dans **Réglages › Assistant** et sélectionner le ZIP entier. L’import vérifie l’empreinte des poids et les installe dans les données locales. Les autres modèles se téléchargent depuis la même section (voir [Modèles locaux](#modèles-locaux)).
+5. Poser une question dans **Assistant**, par exemple « Recherche les tickets clos dont le titre contient Imprimante. ». La réponse cite ses tickets sources ; **Ce que j’ai fait** montre les outils utilisés et leurs filtres.
 
 Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille ces étapes. La collecte des fiches et la configuration d’équipe sont décrites plus bas dans [Premier réglage, puis un clic](#premier-réglage-puis-un-clic).
 
@@ -55,7 +55,7 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 
 ### Technicien
 
-- **Agent GLPI** : recherches en direct, lecture des fiches, recherche de solutions, préparation de suivis, tâches, solutions et changements de priorité, de statut ou d’affectation. Les précédents internes autorisés sont consultables.
+- **Assistant** : recherches en direct, lecture des fiches, recherche de solutions, préparation de suivis, tâches, solutions et changements de priorité, de statut ou d’affectation. Hors connexion, les solutions documentées des fiches conservées sont citées mot pour mot. Les précédents internes autorisés sont consultables.
 - **Recherche dans l’historique** : **Données → Actualiser tout l’historique** charge tous les statuts visibles dans les entités actives, hors corbeille. **Chercher dans les fiches** étend la recherche aux contenus déjà collectés, notamment aux solutions.
 - **Collecte des fiches** : collecte maître de l’historique complet, réglage **Grand volume**, reprise d’un passage avec son périmètre d’origine et bilan des fiches examinées et confirmées.
 - **Bibliothèque** : cache SQLite local des tickets, recherche des précédents résolus avec citations exactes, **Ctrl+K** pour retrouver tickets, écrans et actions.
@@ -76,6 +76,8 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 
 ## L’agent GLPI
 
+Depuis la version 5.4.0, l’agent répond dans **Assistant**, un espace du menu principal : une conversation en fil, que l’on poursuit sans rien cocher, que **Arrêter** interrompt et que **Nouvelle conversation** remet à zéro. Chaque réponse cite ses sources sous le texte, avec le passage surligné, **Lire la fiche** et **Ouvrir dans GLPI**. Les réglages sont dans **Réglages › Assistant**. Voir les [notes 5.4.0](docs/RELEASE-5.4.0.md).
+
 L’agent utilise la session SSO de la personne connectée. L’hôte exécute les outils de lecture sous cette session, vérifie les identités des fiches et limite les pages lues par tour. Exemples de demandes :
 
 | Demande | Ce que fait l’agent |
@@ -90,11 +92,11 @@ L’agent utilise la session SSO de la personne connectée. L’hôte exécute l
 
 L’agent sait également préparer tâches, solutions, changements de priorité, de statut et d’affectation. Les menus et droits du compte ainsi que les champs exposés par la version de GLPI déterminent les possibilités. Une commande ou un filtre invérifiable est signalé à l’écran.
 
-**Rapide**, **Équilibré** et **Approfondi** règlent le budget de calcul et d’exploration. Depuis la version 5.2.0, l’agent observe le résultat de chaque opération avant de décider de la suivante : une opération en mode Rapide, trois au plus en Équilibré, six en Approfondi, dans un temps limité. Un plan invalide ou une citation introuvable est redemandé une fois au modèle. Quand la recherche s’arrête sur une limite, la conversation le dit. Un bouton interrompt la tâche en cours. **Fiches conservées hors connexion** permet de consulter les solutions archivées pendant une coupure réseau.
+**Rapide**, **Équilibré** et **Approfondi** règlent le budget de calcul et d’exploration. Depuis la version 5.2.0, l’agent observe le résultat de chaque opération avant de décider de la suivante : une opération en mode Rapide, trois au plus en Équilibré, six en Approfondi, dans un temps limité. Un plan invalide ou une citation introuvable est redemandé une fois au modèle. Quand la recherche s’arrête sur une limite, la conversation le dit. Un bouton interrompt la tâche en cours. **Hors connexion** interroge les fiches conservées pendant une coupure réseau : la recherche lit les tickets entiers, ne cite jamais une clôture qui n’explique rien, demande de préciser une question qui recouvre plusieurs sujets et dit quand aucun ticket ne documente la résolution.
 
 ### Modèles locaux
 
-Depuis la version 5.1.0, dans **Agent GLPI**, profils Technicien et Administrateur, le panneau **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste.
+Dans **Réglages › Assistant**, profils Technicien et Administrateur, la carte **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste. Jusqu’à la version 5.3.0, ce panneau se trouvait dans l’agent.
 
 | Modèle | Téléchargement | Mémoire vive approximative | Usage |
 | --- | --- | --- | --- |
@@ -109,11 +111,11 @@ Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Fa
 
 Correctif par rapport à la 5.0.0 : dès qu’un modèle était installé, le bouton de téléchargement n’apparaissait pas pour un autre modèle.
 
-Code : [`web/js/pages/relais.js`](web/js/pages/relais.js), [`src/GlpiPilot/Core/RelaisModelCatalog.cs`](src/GlpiPilot/Core/RelaisModelCatalog.cs).
+Code : [`web/js/pages/assistant-settings.js`](web/js/pages/assistant-settings.js), [`src/GlpiPilot/Core/RelaisModelCatalog.cs`](src/GlpiPilot/Core/RelaisModelCatalog.cs).
 
 ### Banc d’essai
 
-Depuis la version 5.1.0, le panneau **Banc d’essai de l’agent**, dans **Agent GLPI** pour les profils Technicien et Administrateur, rejoue un fichier de questions dans GLPI en direct avec le modèle et le raisonnement choisis. Il chronomètre chaque étape de l’agent et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Il faut d’abord passer en direct sur GLPI.
+Le **Banc d’essai de l’assistant**, dans **Réglages › Assistant** pour les profils Technicien et Administrateur, rejoue un fichier de questions dans GLPI en direct avec le modèle et le raisonnement choisis. Il chronomètre chaque étape de l’agent et juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Il faut d’abord ouvrir une session GLPI.
 
 Chaque passage produit deux sorties dans les données locales du poste :
 
@@ -142,7 +144,7 @@ La génération de texte des modèles GGUF utilise llama.cpp sur CPU. Les perfor
 | Ryzen 5 7535U, 11 Gio disponibles, six threads CPU | Qwen3.5-9B | Rapide | 43 s | 8,18 Gio |
 | MacBook Air M5, 24 Go | Qwen3.8-27B sur CPU | non précisé | 13 min 08 s | non publié |
 
-Le volume du contexte et le matériel influencent la durée. Le petit modèle décisionnel inclus, qui reconnaît sept intentions en français, s’exécute sur le NPU Intel quand le pilote et le matériel le permettent, sinon sur CPU. Le panneau **Matériel et moteur local** distingue les périphériques détectés du moteur ayant réellement répondu. Voir [Intel AI Boost et mémoire partagée](docs/RELEASE-5.0.0.md#intel-ai-boost-et-mémoire-partagée).
+Le volume du contexte et le matériel influencent la durée. Le petit modèle décisionnel inclus, qui reconnaît sept intentions en français, s’exécute sur le NPU Intel quand le pilote et le matériel le permettent, sinon sur CPU. Dans **Réglages › Assistant**, **Matériel et moteur local** distingue les périphériques détectés du moteur ayant réellement répondu. Voir [Intel AI Boost et mémoire partagée](docs/RELEASE-5.0.0.md#intel-ai-boost-et-mémoire-partagée).
 
 ## Fonctions en détail
 

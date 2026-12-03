@@ -306,7 +306,7 @@ public sealed class InterfacePreferences
         "dashboard", "queries", "history", "populations", "assistant", "day", "tickets", "enrichment",
         "technicians", "planning", "terrain-reference", "terrain-review", "tours", "updates",
         "automation", "alerts", "settings", "help", "pilot-weather", "pilot-summary", "pilot-groups", "pilot-categories",
-        "pilot-oldest", "pilot-followup", "pilot-participants", "pilot-sites", "pilot-settings", "pilot", "data", "terrain-map", "interventions"
+        "pilot-oldest", "pilot-followup", "pilot-participants", "pilot-sites", "pilot-settings", "pilot", "data", "terrain-map", "interventions", "relais"
     };
     private static readonly HashSet<string> NavigationGroupIds = new(StringComparer.Ordinal)
         { "pinned", "workspace", "collect", "pilot", "analyze", "work", "terrain", "admin" };
@@ -373,7 +373,7 @@ public sealed class InterfacePreferences
         NavigationOrder = NavigationOrder.Select(NavigationSpace).Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         PinnedNavigation = PinnedNavigation.Select(NavigationSpace).Where(value => value.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         HiddenNavigation = HiddenNavigation.Select(value => value == "terrain-map" ? "interventions" : value)
-            .Where(value => value is "pilot" or "records" or "interventions" or "data" or "assistant" or "enrichment" or "populations").Distinct(StringComparer.Ordinal).ToList();
+            .Where(value => value is "pilot" or "records" or "interventions" or "relais" or "data" or "assistant" or "enrichment" or "populations").Distinct(StringComparer.Ordinal).ToList();
         if (NavigationDefaultsVersion < CurrentNavigationDefaultsVersion) NavigationDefaultsVersion = CurrentNavigationDefaultsVersion;
         NavigationGroupOrder.Clear(); NavigationGroups.Clear();
         FrozenColumns = Math.Clamp(FrozenColumns, 0, 8);
@@ -391,6 +391,7 @@ public sealed class InterfacePreferences
         "pilot" or "pilot-weather" or "pilot-summary" or "pilot-groups" or "pilot-categories" or "pilot-oldest" or "pilot-followup" or "pilot-participants"
             or "dashboard" or "queries" or "history" or "technicians" or "planning" or "assistant" => "pilot",
         "interventions" or "terrain-map" or "pilot-sites" or "terrain-reference" or "terrain-review" or "populations" or "tours" => "interventions",
+        "relais" => "relais",
         "data" or "collect" or "sources" or "library" or "quality" or "mapping" or "enrichment" => "data",
         "settings" or "automation" or "updates" or "help" or "operations" or "pilot-settings" => "settings",
         _ => ""

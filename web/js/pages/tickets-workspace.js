@@ -24,7 +24,7 @@ export async function renderTicketsWorkspace(ctx, { resumeActive = false } = {})
         receipt.attention ? el('span', { class: 'tickets-receipt-attention', text: receipt.attention }) : null) : null),
     toolbar(!isSimulation(source) ? button('Rechercher dans les tickets du cache', () => openCachedTicketSearch(ctx),
       { icon: 'search', title: 'Remplacer le relevé affiché par les tickets conservés pour une installation GLPI' }) : null,
-      !isSimulation(source) && !isFileSource(source) ? button('Assistant Relais', () => ctx.navigate('data', { panel: 'relais' }), { icon: 'spark' }) : null,
+      !isSimulation(source) && !isFileSource(source) ? button('Assistant', () => ctx.navigate('relais'), { icon: 'spark' }) : null,
       !source.loaded && !isSimulation(source) ? button('Chercher dans les fiches', () => ctx.navigate('data', { panel: 'library' }), { icon: 'folder' }) : null,
       button('Dossiers conservés', () => savedDossiers(), { icon: 'folder', disabled:isFileSource(source), title:isFileSource(source)?fileSourceDetailHelp:'' }), button('Importer un fichier', () => importLocalTestFile(ctx), { icon: 'folder' }),
       button(isSimulation(source) ? 'Simuler une collecte' : 'Collecter', () => ctx.navigate('collect'), { icon: 'refresh' })));

@@ -56,5 +56,7 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
   return { element: box, retire() {
     invalidate();
     if (!submitted) { review.disabled = true; box.replaceChildren(); }
-  } };
+  },
+  // Leaving the conversation page withdraws a prepared preview; the fields typed so far stay in the thread.
+  pause: invalidate };
 }

@@ -6,9 +6,9 @@ Le banc lit seulement. Une question qui demande une modification, par exemple «
 
 ## Lancer un passage
 
-1. Ouvrir **Agent GLPI** avec le profil Technicien ou Administrateur, puis **Passer en direct sur GLPI**.
-2. Choisir le modèle dans **Modèle local** et le niveau dans **Raisonnement**. Le passage utilise ces deux réglages.
-3. Ouvrir **Banc d’essai de l’agent**.
+1. Ouvrir **Assistant** avec le profil Technicien ou Administrateur, choisir **GLPI en direct**, puis **Se connecter à GLPI** si la session n’est pas ouverte.
+2. Dans **Réglages › Assistant**, choisir le modèle dans **Modèle local** et le niveau dans **Raisonnement et calcul**. Le passage utilise ces deux réglages.
+3. Descendre à **Banc d’essai de l’assistant**, dans la même section.
 4. Choisir **Questions de démarrage** pour un premier passage, **Générer depuis l’historique** pour des questions tirées de vos tickets résolus, ou **Charger des questions…** pour votre propre fichier.
 5. Pour essayer un autre réglage du moteur, l’indiquer dans **Réglages du moteur pour ce passage**. Laisser ce bloc vide garde le réglage actuel. La case **Répondre avec le processus court** du même bloc fait répondre l’ancien moteur, pour [comparer les deux moteurs](#comparer-les-deux-moteurs).
 6. Cliquer sur **Lancer le banc**. Chaque question affiche son verdict et sa durée dès qu’elle est rejouée. **Interrompre le banc** arrête après la question en cours et écrit le rapport des questions déjà rejouées.
@@ -20,7 +20,7 @@ Un passage occupe la file des opérations question par question. Les autres écr
 
 ## Questions tirées de l’historique
 
-**Générer depuis l’historique** construit jusqu’à 200 questions à partir de la bibliothèque locale de l’installation en cours. Seuls les tickets résolus ou clos dont la solution est confirmée sont retenus : fiche lue en entier, contenu confirmé, aucun conflit, au moins un fragment de solution. Ce sont les tickets que l’agent peut citer.
+**Générer depuis l’historique** construit jusqu’à 200 questions à partir de la bibliothèque locale de l’installation en cours. Seuls les tickets résolus ou clos dont la solution est confirmée sont retenus : fiche lue en entier, contenu confirmé, aucun conflit, au moins un fragment de solution. Depuis la version 5.4.0, cette solution doit aussi documenter une action : un texte de clôture répété sur des sujets sans rapport, ou une solution faite de mots de clôture ou du titre, n’en fait pas une. Ce sont les tickets que l’agent peut citer.
 
 - Chaque question s’écrit « Cherche une solution pour » suivi du titre du ticket, débarrassé des numéros de ticket, des caractères de contrôle et des espaces en trop, et coupé à 160 caractères.
 - Chaque question attend son ticket parmi les sources (`ticketsCites`). Son identifiant va de `hist-0001` à `hist-0200`, sa catégorie est `historique`.
@@ -144,10 +144,11 @@ Pour chaque question, le rapport donne :
 - `reponse` : la nature de la réponse (`modele`, `liste`, `brouillon`, `navigation`, `clarification`, `aucune`), le nombre de sources et de solutions vérifiées, et si une synthèse a été tentée puis vérifiée ;
 - `routeur` : l’intention reconnue, sa confiance et le moteur qui a répondu ;
 - `arret`, dans `reponse` : pourquoi la boucle de l’agent s’est arrêtée. `done` pour une opération unique, `finish` quand le modèle a jugé ses preuves suffisantes, `steps` ou `time` quand un budget est atteint, `loop` quand le modèle a répété la même opération, `invalid-plan` après deux plans refusés. `reprisesPlan` et `reprisesSynthese` comptent les nouvelles demandes faites au modèle après un plan invalide ou une citation refusée ;
+- `sansSolutionDocumentee`, dans `reponse` : `true` quand la recherche de solutions a eu lieu sans trouver de solution documentée à citer. Cette réponse honnête est comptée à part ;
 - `generations` : une entrée par génération du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
 - `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false`.
 
-Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le taux de tickets attendus trouvés, le temps du moteur (`moteur`) et le détail par catégorie.
+Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le nombre de réponses sans solution documentée (`sansSolutionDocumentee`), le taux de tickets attendus trouvés, le temps du moteur (`moteur`) et le détail par catégorie.
 
 ## Temps du moteur
 

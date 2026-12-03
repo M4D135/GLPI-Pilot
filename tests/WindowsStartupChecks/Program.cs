@@ -99,9 +99,9 @@ internal sealed partial class WindowsWebViewFixture
                 Check(await page.Locator(".page-content[data-page=home]").CountAsync() == 1
                     && await page.GetByRole(AriaRole.Heading, new() { Name = "Activité", Exact = true, Level = 2 }).IsVisibleAsync()
                     && await page.GetByRole(AriaRole.Heading, new() { Name = "Aucun relevé chargé", Exact = true, Level = 3 }).IsVisibleAsync()
-                    && registeredRoutes.SequenceEqual(new[] { "home", "records", "interventions", "pilot", "data", "settings" })
+                    && registeredRoutes.SequenceEqual(new[] { "home", "records", "interventions", "pilot", "relais", "data", "settings" })
                     && await page.Locator(".workspace-view,.nav-group-toggle").CountAsync() == 0,
-                    "The six common workspaces and the empty-source home load in the pack's WebView2 runtime (fixed or installed) without the old screen inventory or local-view tabs.");
+                    "The seven common workspaces, the Assistant among them, and the empty-source home load in the pack's WebView2 runtime (fixed or installed) without the old screen inventory or local-view tabs.");
                 Check(File.ReadAllText(Path.Combine(_state, "Logs", "demarrage-dernier.log")).Contains("[PRÊT]", StringComparison.Ordinal), "Startup readiness is recorded after bootstrap and first web paint.");
                 Check(await page.EvaluateAsync<bool>("""
                     async()=>{const {api}=await import('/js/bridge.js');
@@ -179,7 +179,7 @@ internal sealed partial class WindowsWebViewFixture
                     await NavigateAsync(page, route);
                     if (await page.Locator(".page-content > .notice.danger[role=alert],.page-content .calendar-message.danger[role=alert],.page-content .terrain-errors .notice.danger,dialog[data-workspace-panel] .notice.danger[role=alert]").CountAsync() > 0) throw new InvalidOperationException("Screen failure: " + route + " · " + await page.Locator(".page-content").InnerTextAsync());
                 }
-                Check(true, "All six workspaces, the integrated planning, map and tours, and every contextual analysis, source, library, ticket-data, terrain and configuration tool open inside the real Windows WebView2 host.");
+                Check(true, "All seven workspaces, the integrated planning, map and tours, and every contextual analysis, source, library, ticket-data, terrain and configuration tool open inside the real Windows WebView2 host.");
                 await NavigateAsync(page, "home");
                 await page.GetByRole(AriaRole.Button, new() { Name = "Thème sombre", Exact = true }).ClickAsync();
                 await WaitForPageAsync(page, "document.documentElement.dataset.theme === 'dark'");

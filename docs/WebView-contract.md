@@ -30,9 +30,9 @@ Les opérations sont fermées/enregistrées. Exécution sérialisée hors du thr
 
 Chaque handler retourne un objet sérialisable borné ; ne pas renvoyer de contexte Dashboard complet avec fonctions/cycles. Les moteurs C# restent responsables des calculs, de la pagination et des validations. Un événement `session.changed` invalide les résultats UI ; les pages abandonnées utilisent leur AbortSignal.
 
-## Quatre espaces de travail et deux accès utilitaires
+## Cinq espaces de travail et deux accès utilitaires
 
-Le registre du shell expose quatre espaces principaux, puis deux accès utilitaires. Les fonctions personnelles et communes appartiennent à la même interface : aucun rôle applicatif ni authentification supplémentaire n’est introduit. L’identité choisie sert aux filtres de travail ; elle n’accorde pas de permission et ne prouve pas une identité GLPI. Les outils détaillés utilisent leur contexte, un panneau latéral ou un dialogue selon leur fonction.
+Le registre du shell expose cinq espaces principaux, puis deux accès utilitaires. Les fonctions personnelles et communes appartiennent à la même interface : aucun rôle applicatif ni authentification supplémentaire n’est introduit. L’identité choisie sert aux filtres de travail ; elle n’accorde pas de permission et ne prouve pas une identité GLPI. Les outils détaillés utilisent leur contexte, un panneau latéral ou un dialogue selon leur fonction.
 
 | Identifiant stable | Libellé | Composition |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ Le registre du shell expose quatre espaces principaux, puis deux accès utilitai
 | `records` | Tickets | Liste source et lecteur adjacent, travail personnel, actions et interventions liées. |
 | `interventions` | Interventions | Planning commun, carte des interventions ou des tickets et tournées. |
 | `pilot` | Pilotage | Météo, activité, vigilance, équipes, catégories, participants et personnalisation de la vue. |
+| `relais` | Assistant | Conversation avec l’agent, sur GLPI en direct ou sur les fiches conservées. Le fil survit aux changements de page ; ses réglages sont dans `settings`, section `assistant`. |
 | `data` | Données | Accès utilitaire : import, collecte, qualité, correspondances, bibliothèque et relevés partagés. |
 | `settings` | Réglages | Accès utilitaire : présentation, règles, profils, partage entre postes, conservation et automatisations. |
 
@@ -68,6 +69,7 @@ Les anciens identifiants restent des aliases de `navigationTarget(id, params)`, 
 | `tours` | `interventions`, `{tab:"tours",panel:"tours"}`, ou `panel:"planning"` lorsqu’un `tourId` / `openDraft` est fourni. |
 | `pilot-settings`, `automation`, `updates`, `operations`, `help` | Panneau de `settings`. |
 | `day`, `alerts` | Outil de priorités ou d’alertes dans `home`. |
+| `data` avec `panel:"relais"` | `relais`, sans le paramètre `panel` : lien vers le panneau d’assistant de Données jusqu’en 5.3.0. |
 
 Les commandes ouvrant un outil exposent `data-open-panel`. Le dialogue résultant expose `data-workspace-panel`. `createWorkspacePanels(ctx)` gère les montages génériques ; la carte des tickets ajoute les vérifications propres au brouillon de tournée et au renouvellement de la carte. `interventions-workspace.js` compose les onglets `planning`, `map` et `tours` et monte les composants carte/tournées avec leurs cleanups. Les onglets exposent `data-calendar-tab`. Une fermeture attend le cleanup asynchrone utile avant de détruire le contexte. Les erreurs restent dans le dialogue concerné.
 
@@ -233,7 +235,7 @@ Les réglages de connexion, secrets, profil SSO, identité de filtre, présentat
 
 ## Navigation et mouvement — 3.5.0
 
-`navigationSpaces` définit les quatre espaces principaux et les deux utilitaires canoniques. Les entrées `utility:true` restent regroupées en bas ; les déplacements et épingles respectent ces deux parties. L’éditeur, la sidebar, le titre de page, le fil d’Ariane et la recherche de pages utilisent ce même contrat. Les préférences personnelles existantes sont relues en tenant compte des aliases ; les anciennes clés ne doivent pas réintroduire une liste d’écrans historiques. Accueil et Réglages restent accessibles.
+`navigationSpaces` définit les cinq espaces principaux et les deux utilitaires canoniques. Les entrées `utility:true` restent regroupées en bas ; les déplacements et épingles respectent ces deux parties. L’éditeur, la sidebar, le titre de page, le fil d’Ariane et la recherche de pages utilisent ce même contrat. Les préférences personnelles existantes sont relues en tenant compte des aliases ; les anciennes clés ne doivent pas réintroduire une liste d’écrans historiques. Accueil et Réglages restent accessibles.
 
 `HiddenNavigation` conserve aussi les trois options `assistant`, `enrichment` et `populations`. `navigationVisible(id, preferences)` vérifie leur activation, y compris lors d’un lien direct. Elles sont réglées dans **Réglages → Fonctions facultatives** et apparaissent uniquement dans leur contexte. Une préférence de visibilité ne modifie pas les données métier conservées.
 

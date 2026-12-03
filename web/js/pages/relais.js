@@ -1,429 +1,615 @@
-import { el, badge, button, field, select, toolbar, formatDate, formatNumber, showError, confirm } from '../ui.js';
-import { agentProfileControls } from '../agent-profile.js';
+import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
 import { ticketDraftEditor } from './relais-ticket-draft.js';
-import { relaisBenchPanel } from './relais-bench.js';
 import { openLibraryTicket } from '../library-ticket.js';
+import { readPreference } from '../assistant-preferences.js';
 
-async function renderCachedRelais(ctx) {
-  const { root, state, api, signal } = ctx;
-  const status = await api.call('library.relais.status', {}, { signal });
-  if (signal.aborted) return;
-  if (!status.installations.length) {
-    root.append(el('p', { class: 'notice', text: 'Collectez les tickets d’une installation GLPI pour poser une question à Relais.' }));
-    return;
-  }
-  const installation = select(status.installations.map(url => ({ value: url, label: url })), status.installations[0]);
-  const question = el('textarea', { rows: 3, maxLength: 600, required: true,
-    placeholder: 'Ex. Comment les tickets précédents ont-ils résolu les coupures VPN ?' });
-  const useModel = el('input', { type: 'checkbox', checked: status.installed, disabled: !status.installed });
-  const followup = el('input', { type: 'checkbox', disabled: true });
-  const progress = el('p', { class: 'help', role: 'status' });
-  const history = el('section', { 'aria-label': 'Questions et réponses' });
-  let previous = '', generation = 0, pending = null;
-  const clear = () => {
-    generation++; pending?.abort(); previous = ''; history.replaceChildren();
-    followup.checked = false; followup.disabled = true; progress.textContent = '';
-  };
-  installation.addEventListener('change', clear);
-  const changed = api.on('library.changed', clear);
-  const dispose = () => { changed(); clear(); };
-  signal.addEventListener('abort', dispose, { once: true });
-  const ask = async () => {
-    if (pending || !question.reportValidity() || !question.value.trim()) return;
-    const controller = new AbortController();
-    pending = controller;
-    const current = ++generation, text = question.value.trim();
-    const previousQuestion = followup.checked ? previous : '';
-    send.disabled = true; cancel.disabled = false;
-    progress.textContent = useModel.checked ? 'Recherche des solutions et lecture par le modèle local…' : 'Recherche dans les solutions confirmées…';
-    try {
-      const result = await api.call('library.relais.ask', {
-        installation: installation.value, question: text, previous: previousQuestion, useModel: useModel.checked
-      }, { signal: controller.signal });
-      if (current !== generation || signal.aborted) return;
-      previous = text; followup.checked = false; followup.disabled = false;
-      const article = el('article', { class: 'card' }, el('h3', { text }),
-        previousQuestion ? el('p', { class: 'help', text: 'Question précédente prise en compte · ' + previousQuestion }) : null,
-        el('p', { class: 'help', text: result.message }));
-      if (result.mode === 'model') {
-        const source = result.sources.find(s => s.key === result.sourceKey);
-        article.append(el('p', { text: result.answer }), el('blockquote', { text: result.quote }),
-          el('p', { class: 'help', text: 'Citation vérifiée dans le ticket nº ' + source.ticket.id }));
-      }
-      for (const source of result.sources) {
-        const date = source.readAt ? ' · ' + formatDate(source.readAt) : '';
-        article.append(el('details', { open: result.mode !== 'model' },
-          el('summary', { text: '#' + source.ticket.id + ' · ' + source.title }),
-          el('p', { text: source.excerpt }), el('p', { class: 'help', text: source.section + date }),
-          button('Lire la fiche conservée', () => openLibraryTicket({ api, state, signal }, source.key), { icon: 'ticket' })));
-      }
-      history.prepend(article);
-      while (history.children.length > 10) history.lastElementChild.remove();
-      question.value = ''; question.focus(); progress.textContent = '';
-    } catch (error) {
-      if (!controller.signal.aborted && current === generation && !signal.aborted) {
-        progress.textContent = ''; showError(form, error);
-      }
-    } finally {
-      if (pending === controller) pending = null;
-      send.disabled = false; cancel.disabled = true;
-    }
-  };
-  const send = el('button', { type: 'submit', class: 'button primary', text: 'Poser la question' });
-  const cancel = el('button', { type: 'button', class: 'button', text: 'Interrompre', disabled: true,
-    onClick: () => { generation++; pending?.abort(); progress.textContent = 'Question interrompue.'; } });
-  const form = el('form', { class: 'card', onSubmit: event => { event.preventDefault(); void ask(); } },
-    field('Installation GLPI', installation), field('Votre question', question),
-    field('Tenir compte de ma question précédente', followup),
-    field('Utiliser le modèle local', useModel, status.installed ? status.model + ' · chargé à la demande sur ce poste.'
-      : 'Les solutions citées sont disponibles. Pour générer une réponse, extrayez le pack Relais local à côté de GLPI-Pilot.exe puis rouvrez ce panneau.'),
-    toolbar(send, cancel, button('Effacer la conversation', clear)), progress);
-  root.append(form, history);
-  return () => { signal.removeEventListener('abort', dispose); dispose(); };
+// The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
+// The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
+const MAX_MESSAGES = 80, SHOWN_SOURCES = 4;
+// The host forgets a live conversation after 20 minutes without use: the next question starts afresh a little before.
+const LIVE_IDLE = 19 * 60 * 1000;
+const LIMITS = { live: 2000, cache: 600 };
+const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors connexion' };
+
+// One conversation for the running application. Its thread element is kept, so leaving the page and coming back
+// shows it unchanged; a profile change reloads the interface and so starts a new one.
+const chat = {
+  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [],
+  pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
+};
+// The page that shows the conversation now. Controls kept in the thread read it when they are used.
+const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, installations: [], page: null };
+
+const plural = (count, one, many) => formatNumber(count) + ' ' + (count > 1 ? many : one);
+const reduced = () => document.documentElement.dataset.motion === 'reduce';
+function shortDate(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(date) : '';
+}
+function hostOf(url) { try { return new URL(url).host || url; } catch { return url; } }
+function elapsed(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + String(seconds % 60).padStart(2, '0') + ' s';
 }
 
-// Only a search cut short by a budget or a repeated move deserves a line: the answer may be incomplete.
-function relaisStopNote({ stopReason, toolsUsed, toolBudget }) {
+// Only a search cut short by a budget or a repeated move deserves a visible line: the answer may be incomplete.
+function stopNote({ stopReason, toolsUsed, toolBudget }) {
   if (stopReason === 'steps') return `Recherche arrêtée après ${toolsUsed} opérations : limite de ${toolBudget} opérations de ce mode de raisonnement. La réponse peut être incomplète.`;
   if (stopReason === 'time') return 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.';
   if (stopReason === 'loop') return 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.';
   return '';
 }
+const LIVE_STOPS = {
+  finish: 'Le modèle a jugé les observations suffisantes.', done: 'Recherche terminée.', clarify: 'Une précision est nécessaire.',
+  workspace: 'Une vue de GLPI-AIPilot répond mieux à la demande.',
+  'invalid-plan': 'Le modèle n’a pas proposé d’opération exploitable ; la réponse s’appuie sur les observations faites.'
+};
 
+// ----- Thread -----
+function operatorMessage(text) {
+  return el('article', { class: 'assistant-msg is-operator', 'aria-label': 'Question' }, el('div', { class: 'assistant-bubble' }, el('p', { text })));
+}
+function assistantMessage() {
+  const bubble = el('div', { class: 'assistant-bubble' });
+  const node = el('article', { class: 'assistant-msg is-assistant', 'aria-label': 'Réponse de l’assistant' },
+    el('span', { class: 'assistant-avatar', 'aria-hidden': 'true' }, icon('spark')), bubble);
+  return { node, bubble };
+}
+function append(...nodes) {
+  chat.thread.append(...nodes);
+  while (chat.thread.childElementCount > MAX_MESSAGES) chat.thread.firstElementChild.remove();
+  env.page?.paint();
+}
+function invalidatePreview() {
+  const old = chat.preview; if (!old) return;
+  chat.preview = null; old.button.disabled = true; old.status.textContent = 'Aperçu retiré.';
+  void env.api?.call('workplace.actions.invalidate', { token: old.token }).catch(() => {});
+}
+function retireDraft() { chat.draft?.retire(); chat.draft = null; }
+function resetContext() {
+  invalidatePreview(); retireDraft();
+  chat.liveId = ''; chat.liveRevision = null; chat.asked = [];
+  chat.scope.abort(); chat.scope = new AbortController();
+}
+function stopPending(reason) {
+  if (!chat.pending) return;
+  chat.pending.reason = reason; chat.pending.controller.abort();
+}
+function newConversation() {
+  if (chat.sending) return;
+  stopPending('stop'); resetContext(); chat.thread.replaceChildren();
+  env.page?.paint(); env.page?.focus();
+}
+function switchSource(source, { note = true } = {}) {
+  if (source === chat.source || chat.pending || chat.sending) return;
+  chat.source = source; resetContext();
+  if (note && chat.thread.childElementCount) append(el('p', { class: 'assistant-divider', text: 'Source : ' + SOURCE_LABELS[source] + '. Les questions suivantes repartent de zéro.' }));
+  env.page?.paint();
+}
+
+// The previous questions of this source give the context of a follow-up, as the host accepts it (600 characters).
+function previousQuestions() {
+  const two = chat.asked.slice(-2).join('\n');
+  return two.length <= LIMITS.cache ? two : chat.asked.at(-1) || '';
+}
+// A new GLPI relevé or a long pause ends the live conversation on the host: say so before the next question.
+function freshLiveContext() {
+  if (!chat.liveId) return;
+  const revision = env.state.session?.revision;
+  const reason = revision !== chat.liveRevision ? 'Le relevé GLPI a changé : la conversation en direct repart de zéro.'
+    : Date.now() - chat.liveUsed > LIVE_IDLE ? 'Plus de 20 minutes sans question : la conversation en direct repart de zéro.' : '';
+  if (!reason) return;
+  invalidatePreview(); retireDraft(); chat.liveId = ''; chat.liveRevision = null;
+  append(el('p', { class: 'assistant-divider', text: reason }));
+}
+
+function send(question, options = {}) {
+  const text = String(question ?? '').trim();
+  if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
+  if (text.length > LIMITS[chat.source]) { env.page.hint(`La question dépasse ${formatNumber(LIMITS[chat.source])} caractères.`); return false; }
+  if (chat.source === 'live') freshLiveContext();
+  invalidatePreview(); retireDraft();
+  const reply = assistantMessage();
+  append(operatorMessage(options.display || text), reply.node);
+  void run({ ...options, text, source: chat.source }, reply);
+  env.page?.settle(reply.node);
+  return true;
+}
+// Retrying the last reply reuses its place; an older one asks again at the end of the thread.
+function retry(request, reply) {
+  if (chat.pending || chat.sending) return;
+  if (reply.node === chat.thread.lastElementChild && request.source === chat.source && env.page?.ready()) {
+    if (request.source === 'live') freshLiveContext();
+    if (reply.node === chat.thread.lastElementChild) { reply.node.classList.remove('is-error'); void run(request, reply); return; }
+  }
+  send(request.text, request);
+}
+
+async function run(request, reply) {
+  const controller = new AbortController(), requestId = crypto.randomUUID();
+  const label = request.source === 'cache' ? 'Recherche dans les fiches conservées' : 'Lecture de la demande';
+  const step = el('span', { class: 'assistant-step', text: label }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
+  reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
+  reply.bubble.replaceChildren(el('p', { class: 'assistant-progress' },
+    el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock));
+  chat.pending = { controller, requestId, reply, step, clock, started: performance.now(), reason: '' };
+  env.page?.paint();
+  const { api, state } = env, signal = controller.signal;
+  try {
+    if (request.source === 'cache') {
+      const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
+        useModel: readPreference('model') === 'on', broad: !!request.broad, requestId }, { signal });
+      chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift();
+      reply.bubble.replaceChildren(...localReply(result, request, reply));
+    } else {
+      const agent = env.agent || {};
+      let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '' }, { signal });
+      let answer = null;
+      if (action.state === 'search') {
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, requestId };
+        if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
+        answer = await api.call('relais.agent.ask', args, { signal });
+        chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
+        action = env.user ? null : answer.action;
+      }
+      reply.bubble.replaceChildren(...liveReply(answer, action, request, reply));
+    }
+  } catch (error) {
+    reply.node.classList.add('is-error');
+    const stopped = signal.aborted || error?.name === 'AbortError';
+    const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
+      : chat.pending?.reason === 'leave' ? 'Réponse interrompue : la page Assistant a été quittée pendant la recherche.' : 'Réponse arrêtée.';
+    reply.bubble.replaceChildren(el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
+    if (!stopped && env.user && env.page) void env.page.recheck();
+  } finally {
+    if (chat.pending?.controller === controller) chat.pending = null;
+    reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
+    env.page?.paint(); env.page?.settle(reply.node);
+  }
+}
+function audience() {
+  return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
+}
+
+// ----- Answers -----
+// The quote is an exact slice of the excerpt, checked by the host. It is marked in place, with some context around it.
+function passageParts(text, quote, limit) {
+  const at = quote ? text.indexOf(quote) : -1;
+  const mark = (slice, offset) => offset < 0 ? [slice] : [slice.slice(0, offset), el('mark', { text: quote }), slice.slice(offset + quote.length)];
+  if (!limit || text.length <= limit) return mark(text, at);
+  let start = 0, end = limit;
+  if (at >= 0) {
+    start = Math.max(0, at - Math.floor(Math.max(0, limit - quote.length) / 3));
+    end = Math.min(text.length, Math.max(at + quote.length, start + limit));
+  }
+  if (start > 0) { const space = text.indexOf(' ', start); if (space > 0 && space < (at < 0 ? end : at)) start = space + 1; }
+  if (end < text.length) { const space = text.lastIndexOf(' ', end); if (space > (at < 0 ? start : at + quote.length)) end = space; }
+  return [start > 0 ? '…' : '', ...mark(text.slice(start, end), at < 0 ? -1 : at - start), end < text.length ? '…' : ''];
+}
+function passage(text, quote = '') {
+  const body = el('p', { class: 'assistant-passage' }, ...passageParts(text, quote, 420));
+  if (text.length <= 420) return body;
+  const more = el('button', { type: 'button', class: 'assistant-link', 'aria-expanded': 'false', text: 'Afficher tout' });
+  more.addEventListener('click', () => {
+    const open = more.getAttribute('aria-expanded') !== 'true';
+    body.replaceChildren(...passageParts(text, quote, open ? 0 : 420));
+    more.setAttribute('aria-expanded', String(open)); more.textContent = open ? 'Réduire' : 'Afficher tout';
+  });
+  return el('div', { class: 'assistant-passage-box' }, body, more);
+}
+function reveal(card) {
+  if (card.hidden) card.closest('.assistant-sources-block')?.querySelector('.assistant-more')?.click();
+  card.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+  card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
+  card.focus({ preventScroll: true });
+}
+function refChip(number, card) {
+  return el('button', { type: 'button', class: 'assistant-ref', text: String(number), title: 'Voir la source ' + number,
+    'aria-label': 'Source ' + number, onClick: () => reveal(card) });
+}
+function sourcesBlock(cards) {
+  const block = el('section', { class: 'assistant-sources-block', 'aria-label': 'Sources' },
+    el('h4', { class: 'assistant-label', text: cards.length > 1 ? 'Sources · ' + cards.length : 'Source' }),
+    el('div', { class: 'assistant-sources' }, ...cards));
+  if (cards.length > SHOWN_SOURCES) {
+    for (const card of cards.slice(SHOWN_SOURCES)) card.hidden = true;
+    const more = el('button', { type: 'button', class: 'assistant-link assistant-more', text: `Afficher les ${cards.length - SHOWN_SOURCES} autres sources` });
+    more.addEventListener('click', () => { for (const card of cards) card.hidden = false; more.remove(); });
+    block.append(more);
+  }
+  return block;
+}
+function trace(steps = [], stop = '', observedAt = '') {
+  if (!steps.length && !stop) return null;
+  return el('details', { class: 'assistant-trace' }, el('summary', { text: 'Ce que j’ai fait' }),
+    steps.length ? el('ol', {}, ...steps.map(item => el('li', { text: item.label }))) : null,
+    stop ? el('p', { text: 'Arrêt : ' + stop }) : null,
+    observedAt ? el('p', { text: 'Observé dans GLPI le ' + formatDate(observedAt) + '.' }) : null);
+}
+function suggestions(items) {
+  if (!items.length) return null;
+  return el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Suites possibles' },
+    ...items.map(item => el('button', { type: 'button', class: 'assistant-chip', text: item.label, onClick: item.run })));
+}
+// Errors of a control stay beside it, in the thread, instead of the top of the page.
+function control(label, run, options = {}) {
+  const node = button(label, null, options);
+  let busy = false;
+  node.addEventListener('click', async () => {
+    if (busy) return; busy = true; node.setAttribute('aria-busy', 'true');
+    const host = node.closest('.assistant-source,.assistant-action,.assistant-bubble') || node.parentElement;
+    host?.querySelector(':scope > .assistant-inline-error')?.remove();
+    try { await run(); }
+    catch (error) { if (error?.name !== 'AbortError') host?.append(el('p', { class: 'assistant-inline-error', role: 'alert', text: error?.message || 'L’action n’a pas abouti.' })); }
+    finally { busy = false; node.removeAttribute('aria-busy'); }
+  });
+  return node;
+}
+function openFiche(key) { return openLibraryTicket({ api: env.api, signal: env.signal, state: env.state }, key); }
+function ticketLink(source) {
+  return el('button', { type: 'button', class: 'assistant-link', text: '#' + source.ticket.id, title: 'Lire la fiche conservée du ticket ' + source.ticket.id,
+    onClick: () => openFiche(source.key) });
+}
+
+// Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
+function localReply(result, request, reply) {
+  const points = result.points || [], sources = new Map((result.sources || []).map(source => [source.key, source]));
+  const cards = points.map((point, index) => localCard(point, index + 1, sources));
+  const refs = new Map(points.map((point, index) => [point.sourceKey, { number: index + 1, card: cards[index] }]));
+  const parts = [el('p', { class: 'assistant-lead', text: result.message })];
+  if (result.mode === 'model' && result.answer) {
+    const ref = refs.get(result.sourceKey);
+    parts.push(el('p', { class: 'assistant-answer' }, result.answer, ref ? ' ' : null, ref ? refChip(ref.number, ref.card) : null));
+  }
+  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': 'Solutions documentées' }, ...points.map((point, index) => {
+    const source = sources.get(point.sourceKey), others = point.also?.length || 0;
+    return el('li', {}, el('q', { text: point.quote }), ' ', refChip(index + 1, cards[index]),
+      el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
+  })));
+  if (cards.length) parts.push(sourcesBlock(cards));
+  if (result.similar?.length) parts.push(similarBlock(result));
+  const next = (result.suggestions || []).map(item => ({ label: item.label,
+    run: () => send(item.question, { display: item.broad ? item.label.replace(/ · \d+ tickets?$/, '') : item.question, broad: item.broad }) }));
+  if (result.mode === 'changed') next.push({ label: 'Réessayer', run: () => retry(request, reply) });
+  if (['empty', 'undocumented'].includes(result.mode)) {
+    if (!env.user && (env.agent?.available || env.agent?.canConnect)) next.push({ label: 'Chercher dans GLPI en direct', run: () => {
+      switchSource('live');
+      if (env.page?.ready()) send(request.text, { display: request.display }); else env.page?.fill(request.text);
+    } });
+    next.push({ label: 'Reformuler', run: () => env.page?.fill(request.text) });
+  }
+  // The sub-topics of a question to clarify are its answer: they come before the trace.
+  const done = trace(result.steps, result.stopReason);
+  parts.push(...(result.mode === 'clarify' ? [suggestions(next), done] : [done, suggestions(next)]));
+  return parts.filter(Boolean);
+}
+function localCard(point, number, sources) {
+  const source = sources.get(point.sourceKey), session = env.state.session || {};
+  const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number + ' · ticket ' + source.ticket.id },
+    el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
+      el('strong', { class: 'assistant-source-title', text: '#' + source.ticket.id + ' · ' + source.title })),
+    el('p', { class: 'assistant-meta', text: [shortDate(source.solvedAt || source.readAt), 'Fiches conservées', source.section].filter(Boolean).join(' · ') }),
+    passage(source.excerpt, point.quote));
+  const also = (point.also || []).map(key => sources.get(key)).filter(Boolean);
+  if (also.length) card.append(el('p', { class: 'assistant-source-also' }, 'Même solution : ', ...also.flatMap((item, index) => [index ? ', ' : '', ticketLink(item)])));
+  card.append(el('div', { class: 'assistant-row' }, control('Lire la fiche', () => openFiche(source.key), { icon: 'ticket' }),
+    session.cachedSource || isSimulation(session) ? null : control('Ouvrir dans GLPI', () => env.api.call('library.open', { key: source.key }), { icon: 'arrow' })));
+  return card;
+}
+function similarBlock(result) {
+  const count = Math.max(result.similarCount || 0, result.similar.length);
+  return el('section', { class: 'assistant-similar', 'aria-label': 'Tickets semblables sans solution documentée' },
+    el('h4', { class: 'assistant-label', text: 'Semblables, sans solution documentée' + (count > result.similar.length ? ` · ${result.similar.length} sur ${count}` : ` · ${count}`) }),
+    el('ul', {}, ...result.similar.map(item => el('li', {},
+      el('button', { type: 'button', class: 'assistant-link', text: '#' + item.ticket.id + ' · ' + item.title, title: 'Lire la fiche conservée', onClick: () => openFiche(item.key) }),
+      item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
+}
+
+// GLPI in real time: the answer, its verified quote, the sources read and, for a technician, the write previews.
+function liveReply(answer, action, request, reply) {
+  const parts = [];
+  if (answer) {
+    const conversation = answer.conversationId, sources = answer.sources || [];
+    // A verified synthesis ends with « quote » [Sn]: the quote is marked in the card of its source.
+    const cited = /\n\n« ([\s\S]+) » \[(S\d+)\]$/.exec(answer.answer || '');
+    const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
+    const refs = new Map(sources.map((source, index) => [source.key, { number: index + 1, card: cards[index] }]));
+    parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
+    if (cited) {
+      const ref = refs.get(cited[2]);
+      parts.push(el('p', { class: 'assistant-quote' }, el('q', { text: cited[1] }), ref ? ' ' : null, ref ? refChip(ref.number, ref.card) : null));
+    }
+    const note = env.user ? '' : stopNote(answer);
+    if (note) parts.push(el('p', { class: 'assistant-note', text: note }));
+    if (cards.length) parts.push(sourcesBlock(cards));
+    if (answer.ticketDraft) {
+      chat.draft = ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId: conversation, draft: answer.ticketDraft });
+      parts.push(el('div', { class: 'assistant-action' }, chat.draft.element));
+    }
+    if (!env.user) parts.push(trace(answer.steps, stopNote(answer) || LIVE_STOPS[answer.stopReason] || '', answer.observedAt));
+    const next = [];
+    if (answer.hasMore) next.push({ label: 'Voir la suite', run: () => {
+      if (chat.liveId === conversation && reply.node === chat.thread.lastElementChild) send('Suite', { display: 'Voir la suite' });
+    } });
+    if (!env.user && answer.workspace && env.navigate) {
+      const workspace = answer.workspace;
+      next.push({ label: 'Ouvrir « ' + workspace.label + ' »', run: () => env.navigate(workspace.page, workspace.panel ? { panel: workspace.panel } : {}) });
+    }
+    if (env.user && !answer.ticketDraft && sources.length) next.push({ label: 'Ça ne marche toujours pas', run: () => send('Ça ne marche toujours pas') },
+      { label: 'Créer une demande', run: () => send('Créer une demande') });
+    if (!env.user && answer.ticketDraft && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
+      switchSource('cache'); send(request.text, { display: request.display });
+    } });
+    parts.push(suggestions(next));
+  }
+  if (action) parts.push(actionCard(action, request));
+  return parts.filter(Boolean);
+}
+function answerText(text, refs) {
+  const node = el('p', { class: 'assistant-answer' });
+  let last = 0;
+  for (const match of text.trimEnd().matchAll(/\[(S\d+)\]/g)) {
+    const ref = refs.get(match[1]);
+    node.append(text.slice(last, match.index), ref ? refChip(ref.number, ref.card) : match[0]);
+    last = match.index + match[0].length;
+  }
+  node.append(text.trimEnd().slice(last));
+  return node;
+}
+function liveCard(source, number, conversation, observedAt, quote) {
+  const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
+    el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
+      el('strong', { class: 'assistant-source-title', text: source.label })),
+    el('p', { class: 'assistant-meta' }, source.verifiedSolution ? badge('Solution vérifiée', 'success') : null,
+      el('span', { text: 'GLPI en direct' + (observedAt ? ' · ' + formatDate(observedAt) : '') })),
+    passage(source.text || '', quote));
+  // Tickets, objects and searches open in GLPI; a summary of an observation has nothing to open.
+  if (!env.user && (source.ticketId || /#\d/.test(source.label) || source.label.startsWith('Recherche GLPI')))
+    card.append(el('div', { class: 'assistant-row' },
+      control('Ouvrir dans GLPI', () => env.api.call('relais.agent.open', { conversationId: conversation, key: source.key }), { icon: 'ticket' })));
+  return card;
+}
+// A write is prepared, shown, then confirmed by a separate click on that preview only, once, before it expires.
+function actionCard(action, request) {
+  const box = el('section', { class: 'assistant-action', 'aria-label': 'Modification demandée' }, el('p', { text: action.message }));
+  if (action.state === 'form') box.append(el('div', { class: 'assistant-row' },
+    control('Ouvrir le formulaire GLPI', () => env.api.call('workplace.ticket.browser', { ticketKey: action.ticketKey })),
+    control('Relire le formulaire ouvert', () => send(request.text, { display: request.display, inspectOpen: true, expectedTicketId: action.ticketId }))));
+  if (action.state === 'preview') {
+    const info = action.preview, status = el('p', { class: 'assistant-action-status', role: 'status' });
+    const commit = control('Confirmer cette modification dans GLPI', async () => {
+      if (chat.sending || chat.pending || chat.preview?.token !== info.token) return;
+      if (!(Date.parse(info.expiresAt) > Date.now())) { invalidatePreview(); status.textContent = 'Aperçu expiré. Reformulez la demande.'; return; }
+      chat.sending = true; chat.preview = null; commit.hidden = true; status.textContent = 'Envoi en cours…'; env.page?.paint();
+      try { status.textContent = (await env.api.call('workplace.actions.confirm', { ticketKey: action.ticketKey, token: info.token, confirmed: true })).message; }
+      catch (error) { status.textContent = ''; throw error; }
+      finally { chat.sending = false; env.page?.paint(); }
+    }, { primary: true });
+    chat.preview = { token: info.token, button: commit, status };
+    box.append(el('pre', { class: 'assistant-preview', text: info.text }), el('p', { class: 'assistant-meta', text: 'Aperçu valable jusqu’au ' + formatDate(info.expiresAt) }),
+      el('div', { class: 'assistant-row' }, commit), status);
+  }
+  return box;
+}
+
+// ----- Page -----
 export async function renderRelais(ctx) {
-  const { root, api, signal } = ctx;
-  const sessionUser = ctx.state.session?.profile?.active === 'user';
-  let agent;
+  const { root, api, state, signal } = ctx;
+  chat.thread ??= el('div', { class: 'assistant-items' });
+  let agent = null, library = null, connecting = null, statusRead = 0;
   try { agent = await api.call('relais.agent.status', {}, { signal }); }
   catch (error) {
     if (signal.aborted) return;
-    if (sessionUser) { showError(root, error); return; }
-    root.append(el('p', { class: 'notice', text: 'Le mode direct est indisponible. Vous pouvez interroger le cache local.' }));
-    return renderCachedRelais(ctx);
+    if (state.session?.profile?.active === 'user') { root.append(el('p', { class: 'notice danger', role: 'alert', text: error?.message || 'L’assistance est indisponible.' })); return; }
+  }
+  const user = state.session?.profile?.active === 'user' || agent?.profile?.active === 'user';
+  if (!user) {
+    try { library = await api.call('library.relais.status', {}, { signal }); }
+    catch { if (signal.aborted) return; }
   }
   if (signal.aborted) return;
-  const profile = agent.profile || ctx.state.session?.profile;
-  const user = sessionUser || profile?.active === 'user';
-  const mode = select([{ value: 'live', label: 'GLPI en direct' }, { value: 'cache', label: 'Fiches conservées hors connexion' }], user || agent.available ? 'live' : 'cache');
-  const host = el('div', { class: 'stack relais-console' });
-  const importPack = button('Importer le pack LLM…', async () => {
-    const imported = await api.call('relais.agent.import', {}, { signal });
-    if (signal.aborted || imported?.cancelled) return;
-    agent = await api.call('relais.agent.status', {}, { signal });
-    if (!signal.aborted) await mount();
-  }, { icon: 'folder' });
-  const connectHelp = el('p', { class: 'help', text: 'Le relevé hors connexion reste conservé sur ce poste.' });
-  let connecting;
-  const connectionStatus = el('p', { class: 'help', role: 'status', hidden: true });
-  const disconnectWait = button('Interrompre la connexion', () => connecting?.abort());
-  disconnectWait.hidden = true;
-  const connect = button(user ? 'Se connecter à GLPI' : 'Passer en direct sur GLPI', async () => {
+  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, installations: library?.installations || [] });
+  adoptSources();
+
+  // Header: the source and its state, the model used as a link to its settings, a new conversation. Nothing else.
+  const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
+    text: source === 'live' ? 'GLPI en direct' : 'Hors connexion', onClick: () => { switchSource(source); input.focus(); } }));
+  const dot = el('span', { class: 'assistant-dot', 'aria-hidden': 'true' }), stateText = el('span');
+  const modelLink = user ? null : el('button', { type: 'button', class: 'assistant-model-link', title: 'Régler le modèle local de l’assistant',
+    onClick: () => env.navigate?.('settings', { section: 'assistant', setting: 'assistant-model' }) });
+  const fresh = el('button', { type: 'button', class: 'button', onClick: newConversation }, icon('plus'), el('span', { text: 'Nouvelle conversation' }));
+  const bar = el('div', { class: 'assistant-bar' },
+    user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
+    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), modelLink, fresh);
+
+  // Empty state, thread and composer.
+  const intro = el('div', { class: 'assistant-empty' });
+  const log = el('div', { class: 'assistant-thread', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation' }, chat.thread);
+  const gate = el('div', { class: 'assistant-gate', role: 'status' });
+  const input = el('textarea', { class: 'assistant-input', id: 'assistant-input', rows: 1, spellcheck: true, 'aria-describedby': 'assistant-hint' });
+  const label = el('label', { class: 'assistant-sr', htmlFor: 'assistant-input', text: user ? 'Décrire le problème' : 'Question à l’assistant' });
+  const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: () => chat.pending ? stopPending('stop') : submit() });
+  const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint' });
+  const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
+    label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
+  const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
+    bar, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+  root.append(page);
+
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    // Enter never stops a reply: a question typed meanwhile waits for the send button.
+    event.preventDefault(); if (!chat.pending) submit();
+  });
+  input.addEventListener('input', () => { invalidatePreview(); hint.classList.remove('is-warning'); paintHint(); fit(); });
+  // The field grows with the question, up to the height set by the style sheet.
+  function fit() { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; }
+  function submit() {
+    if (chat.pending || chat.sending) return;
+    if (send(input.value)) { input.value = ''; fit(); input.focus(); }
+  }
+  function ready() { return chat.source === 'live' ? !!env.agent?.available : !!chat.installation; }
+  function paintHint(text = '') {
+    hint.replaceChildren(...(text ? [text] : [el('kbd', { text: 'Entrée' }), ' envoyer · ', el('kbd', { text: 'Maj+Entrée' }), ' nouvelle ligne']));
+  }
+
+  let ticker = 0;
+  function paint() {
+    if (signal.aborted) return;
+    const live = chat.source === 'live', available = ready(), busy = !!chat.pending || chat.sending;
+    for (const node of sourceButtons) { node.setAttribute('aria-pressed', String(node.dataset.source === chat.source)); node.disabled = busy; }
+    const tone = available ? 'ok' : live && env.agent?.canConnect ? 'warn' : 'off';
+    dot.dataset.tone = tone;
+    stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
+      : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
+        : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : 'Aucune fiche conservée';
+    if (modelLink) {
+      // Offline answers use the model installed in the pack; live answers the model chosen in Réglages.
+      const model = live ? (env.agent?.models || []).find(item => item.installed && item.id === (env.agent.modelId || env.agent.selectedId))?.name
+        : env.library?.installed ? env.library.model : '';
+      const text = !live && readPreference('model') === 'off' ? 'Sans modèle local' : model ? 'Modèle : ' + model : 'Aucun modèle local';
+      modelLink.replaceChildren(icon('settings'), el('span', { text }));
+    }
+    fresh.disabled = chat.sending;
+    input.maxLength = LIMITS[chat.source] || LIMITS.live;
+    input.placeholder = user ? 'Appareil, logiciel, message d’erreur…' : live ? 'Question, numéro de ticket ou modification…' : 'Symptôme, logiciel ou message d’erreur…';
+    composer.hidden = !available; gate.hidden = available;
+    if (available) fit();
+    sendButton.disabled = chat.sending;
+    // While a reply runs, the button stops it: a plain button, not the call to action.
+    sendButton.classList.toggle('is-stop', !!chat.pending);
+    sendButton.classList.toggle('primary', !chat.pending);
+    sendButton.replaceChildren(icon(chat.pending ? 'close' : 'arrow'), el('span', { text: chat.pending ? 'Arrêter' : 'Envoyer' }));
+    paintIntro(available); if (!available) paintGate();
+    clearInterval(ticker);
+    if (chat.pending) ticker = setInterval(tick, 1000);
+  }
+  function tick() {
+    if (!chat.pending) return clearInterval(ticker);
+    chat.pending.clock.textContent = elapsed(performance.now() - chat.pending.started);
+  }
+  function paintIntro(available) {
+    intro.hidden = chat.thread.childElementCount > 0;
+    if (intro.hidden) return;
+    const live = chat.source === 'live';
+    const [title, text] = user ? ['Décrire le problème', 'L’assistant cherche une solution vérifiée dans GLPI. Sans solution, il prépare une demande à relire avant son envoi au service informatique.']
+      : live ? ['Interroger GLPI en direct', 'Rechercher des tickets, lire une fiche, retrouver une solution ou préparer une modification. Chaque réponse cite ses sources ; aucune modification ne part sans confirmation.']
+        : ['Chercher dans les fiches conservées', 'Les solutions documentées des tickets résolus sont citées mot pour mot, avec leur ticket. Les tickets clos sans explication sont signalés à part.'];
+    const examples = user ? ['Mon imprimante n’imprime plus', 'Impossible de me connecter au VPN', 'Créer une demande']
+      : live ? ['Quels tickets sont encore ouverts ?', 'Comment a été résolue une coupure VPN ?', 'Quels modules GLPI sont disponibles ?']
+        : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
+    intro.replaceChildren(el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
+      available ? el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Exemples de questions' },
+        ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null);
+  }
+  function paintGate() {
+    const live = chat.source === 'live', parts = [];
+    if (connecting) parts.push(el('p', { text: 'Terminer la connexion dans la fenêtre GLPI. La conversation s’ouvre au retour.' }),
+      el('div', { class: 'assistant-row' }, el('button', { type: 'button', class: 'button', text: 'Interrompre la connexion', onClick: () => connecting?.abort() })));
+    else if (live) {
+      parts.push(el('p', { text: env.agent?.canConnect ? (user ? 'Connexion avec le compte GLPI requise pour ouvrir l’assistance.' : 'Ouvrir une session GLPI pour interroger les tickets en direct.')
+        : user ? 'La connexion est indisponible sur ce poste. Contacter le service informatique.' : 'GLPI en direct est indisponible avec la source actuelle : fichier, simulation ou portail non configuré.' }));
+      const actions = [];
+      if (env.agent?.canConnect) actions.push(el('button', { type: 'button', class: 'button primary', onClick: connect }, icon('arrow'), el('span', { text: 'Se connecter à GLPI' })));
+      if (!user && env.installations.length) actions.push(el('button', { type: 'button', class: 'button', text: 'Interroger les fiches conservées', onClick: () => switchSource('cache') }));
+      if (actions.length) parts.push(el('div', { class: 'assistant-row' }, ...actions));
+    } else {
+      parts.push(el('p', { text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }));
+      if (env.navigate) parts.push(el('div', { class: 'assistant-row' }, el('button', { type: 'button', class: 'button', text: 'Ouvrir Données', onClick: () => env.navigate('data') })));
+    }
+    gate.replaceChildren(...parts);
+  }
+  async function connect() {
     if (connecting) return;
     const pending = new AbortController(); connecting = pending;
-    const stop = () => pending.abort();
-    signal.addEventListener('abort', stop, { once: true });
-    connectionStatus.textContent = 'Terminez la connexion dans la fenêtre GLPI. La conversation s’ouvrira à votre retour.';
-    connectionStatus.hidden = disconnectWait.hidden = false;
+    const stop = () => pending.abort(); signal.addEventListener('abort', stop, { once: true });
+    paint();
     try {
       const connected = await api.call('relais.agent.connect', {}, { signal: pending.signal });
       if (signal.aborted || pending.signal.aborted) return;
-      if (connected.session) ctx.state.session = connected.session;
-      agent = await api.call('relais.agent.status', {}, { signal });
+      if (connected.session) state.session = connected.session;
+      env.agent = await api.call('relais.agent.status', {}, { signal });
       if (signal.aborted) return;
-      mode.value = user || agent.available ? 'live' : 'cache';
-      await mount();
+      connecting = null; switchSource('live'); paint();
+      if (ready()) input.focus();
     } catch (error) {
-      if (!pending.signal.aborted && !signal.aborted) showError(host, error);
+      if (!pending.signal.aborted && !signal.aborted) { connecting = null; paint(); gate.append(el('p', { class: 'assistant-inline-error', role: 'alert', text: error?.message || 'La connexion n’a pas abouti.' })); }
     } finally {
-      connecting = null; signal.removeEventListener('abort',stop);
-      connectionStatus.hidden = disconnectWait.hidden = true;
+      if (connecting === pending) connecting = null;
+      signal.removeEventListener('abort', stop);
+      if (!signal.aborted && !gate.querySelector('.assistant-inline-error')) paint();
     }
-  }, { icon: 'arrow' });
-  const controls = [...agentProfileControls(api, profile, signal), user ? null : field('Source de la conversation', mode), connect, disconnectWait, user ? null : importPack];
-  root.replaceChildren(toolbar(...controls), connectionStatus, ...(user ? [] : [connectHelp]), host);
-  let stopMode, renderSequence = 0;
-  async function mount() {
-    connect.hidden = connectHelp.hidden = agent.available || !agent.canConnect;
-    const sequence = ++renderSequence;
-    stopMode?.abort();
-    const local = new AbortController(); stopMode = local;
-    host.replaceChildren();
-    if (!user && mode.value === 'cache') { await renderCachedRelais({ ...ctx, root: host, signal: local.signal }); return; }
-    if (!agent.available) {
-      host.append(el('p', { class: 'notice', text: agent.message || (user ? agent.canConnect ? 'Connectez-vous avec votre compte pour ouvrir l’assistance.' : 'La connexion est indisponible sur ce poste. Contactez votre service informatique.' : 'Ouvrez une session GLPI sur le portail configuré pour interroger les tickets en direct.') }));
-      return;
-    }
-    await renderLiveRelais({ ...ctx, root: host, signal: local.signal }, agent, user ? 'user' : profile?.active || 'tech', updated => {
-      if (sequence !== renderSequence) return;
-      agent = updated;
-      if (user && !agent.available) return mount();
-    });
   }
-  mode.addEventListener('change', () => mount().catch(error => showError(host, error)));
-  const stop = () => { renderSequence++; stopMode?.abort(); };
-  signal.addEventListener('abort', stop, { once: true });
-  await mount();
-  return () => { signal.removeEventListener('abort', stop); stop(); };
-}
+  // A user whose session ended after an error is shown the connection again.
+  async function recheck() {
+    const latest = await api.call('relais.agent.status', {}, { signal }).catch(() => null);
+    if (latest && !signal.aborted) { env.agent = latest; paint(); }
+  }
+  // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
+  function settle(node) {
+    const scroller = root.closest('.workspace,.relais-user-main');
+    if (signal.aborted || !node.isConnected || !scroller) return;
+    const behavior = reduced() ? 'auto' : 'smooth';
+    const question = node.previousElementSibling?.classList.contains('is-operator') ? node.previousElementSibling : node;
+    const room = scroller.clientHeight - (composer.hidden ? gate : composer).offsetHeight - 24;
+    if (node.getBoundingClientRect().bottom - question.getBoundingClientRect().top <= room) scroller.scrollTo({ top: scroller.scrollHeight, behavior });
+    else question.scrollIntoView({ block: 'start', behavior });
+  }
+  function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
+  function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
+  env.page = { ready, paint, settle, fill, recheck, hint: hintWarning, focus: () => input.focus() };
 
-async function renderLiveRelais({ root, api, signal, navigate }, initial, audience, updateStatus) {
-  const user = audience === 'user';
-  let currentDraft = null;
-  function retireDraft() { currentDraft?.retire(); currentDraft = null; }
-  let status = initial, conversation = '', pending = null, preview = null;
-  let activeRequest = '', generation = 0, sending = false;
-  const call = (name, args, ct = signal) => api.call(name, args, { signal: ct });
-  const transcript = el('section', { class: 'stack relais-messages', 'aria-label': 'Conversation GLPI', 'aria-live': 'polite' });
-  const modelHost = el('div'), statusText = el('p', { role: 'status', class: 'help' });
-  const stepList = el('ol', { 'aria-label': 'Étapes de la recherche' });
-  const reasoningModes = [{ value: 'fast', label: 'Rapide' }, { value: 'balanced', label: 'Équilibré' }, { value: 'deep', label: 'Approfondi' }];
-  let preference = 'balanced';
-  try {
-    const saved = localStorage.getItem('glpi-pilot:relais:reasoning');
-    if (reasoningModes.some(mode => mode.value === saved)) preference = saved;
-  } catch { /* The preference remains available for this view without local storage. */ }
-  const reasoning = select(reasoningModes, preference);
-  reasoning.addEventListener('change', () => {
-    try { localStorage.setItem('glpi-pilot:relais:reasoning', reasoning.value); } catch { /* Session-only preference. */ }
+  // The step in progress comes from the host; the elapsed time from this page.
+  const offProgress = api.on('relais.agent.progress', event => {
+    if (chat.pending && event?.requestId === chat.pending.requestId && event.label) chat.pending.step.textContent = event.label;
   });
-  const decisionModes = [{ value: 'auto', label: 'Automatique' }, { value: 'cpu', label: 'Processeur (CPU)' }, { value: 'npu', label: 'Intel NPU si disponible' }];
-  let decisionMode = 'auto';
-  try {
-    const saved = localStorage.getItem('glpi-pilot:relais:decision-mode');
-    if (decisionModes.some(mode => mode.value === saved)) decisionMode = saved;
-  } catch { /* Local storage is optional. */ }
-  const decision = select(decisionModes, decisionMode);
-  decision.addEventListener('change', () => {
-    try { localStorage.setItem('glpi-pilot:relais:decision-mode', decision.value); } catch { /* Session-only preference. */ }
-  });
-  const deviceInfo = el('details');
-  function drawHardware() {
-    const hardware = status.hardware; deviceInfo.hidden = !hardware;
-    if (hardware) deviceInfo.replaceChildren(el('summary', { text: 'Matériel et moteur local' }),
-      field('Calcul du routeur d’intentions', decision),
-      el('p', { text: hardware.summary }), ...(hardware.devices || []).map(device => el('p', { text: device })),
-      el('p', { text: 'Moteur utilisé : ' + (hardware.backend || 'à déterminer au chargement du modèle') }));
-  }
-  const question = el('textarea', { rows: 3, maxLength: 2000, required: true,
-    placeholder: user ? 'Décrivez votre problème ou votre demande.' : 'Ex. Quels tickets réseau sont encore ouverts ? Ou : Ferme le ticket #42.' });
-  const send = el('button', { type: 'submit', class: 'button primary', text: 'Envoyer à Relais' });
-  const cancel = button('Interrompre', () => { generation++; pending?.abort(); statusText.textContent = 'Demande interrompue.'; }, { disabled: true });
-  const askForm = el('form', { class: 'card', onSubmit: event => { event.preventDefault(); void ask(question.value); } },
-    user ? null : el('p', { class: 'help', text: status.installation }), user ? null : field('Raisonnement', reasoning), field(user ? 'Votre demande' : 'Demande à Relais', question),
-    toolbar(send, cancel, button('Nouvelle conversation', () => clear())), statusText, stepList);
-  const bench = user ? null : relaisBenchPanel({ api, signal, model: () => status.modelId || status.selectedId || '', reasoning: () => reasoning.value });
-  root.append(...(user ? [] : [modelHost, deviceInfo, bench]), askForm, transcript);
-
-  function invalidate() {
-    if (!preview) return;
-    const old = preview; preview = null;
-    old.button.disabled = true; old.badge.textContent = 'Aperçu retiré.';
-    void api.call('workplace.actions.invalidate', { token: old.token }).catch(() => {});
-  }
-  function clear() {
-    if (sending) return;
-    generation++; pending?.abort(); invalidate(); retireDraft(); conversation = '';
-    transcript.replaceChildren(); stepList.replaceChildren(); statusText.textContent = ''; question.value = ''; question.focus();
-  }
-  function step(label) {
-    if (!user && label && stepList.lastElementChild?.textContent !== label) stepList.append(el('li', { text: label }));
-  }
-  const stopProgress = api.on('relais.agent.progress', event => { if (pending && event.requestId === activeRequest) step(event.label); });
-  const stopSession = api.on('session.changed', clear);
-  signal.addEventListener('abort', () => { generation++; pending?.abort(); invalidate(); retireDraft(); stopProgress(); stopSession(); }, { once: true });
-  question.addEventListener('input', invalidate);
-
-  // One row per catalogue model. A model is downloaded from its own row, then becomes the working
-  // model: choosing it never depends on its weights being installed first.
-  const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
-  const modelNotice = el('p', { class: 'help', role: 'status' });
-  let install = status.install?.state === 'downloading' ? status.install : null, showInstall = null, modelPanel = null;
-  // A download that failed while another screen was open is still explained here.
-  if (status.install?.state === 'failed') modelNotice.textContent = status.install.message || '';
-  const stopInstall = api.on('relais.agent.install.progress', async event => {
-    if (!event || signal.aborted) return;
-    if (event.state === 'downloading') {
-      const started = install?.modelId !== event.modelId;
-      install = event;
-      if (started || !showInstall) drawModels(); else showInstall();
-      return;
-    }
-    // The last report of an earlier download must not erase the one that is running now.
-    if (install && install.modelId !== event.modelId) return;
-    install = null; showInstall = null;
-    modelNotice.textContent = event.state === 'installed' ? '' : event.message || 'Le téléchargement s’est arrêté.';
-    if (event.state === 'installed') {
+  // The state shown in the header follows the session and the library while the page is open.
+  let refresh = 0;
+  const reread = () => {
+    clearTimeout(refresh);
+    refresh = setTimeout(async () => {
+      const generation = ++statusRead;
       try {
-        status = await call('relais.agent.status', {}); if (signal.aborted) return;
-        updateStatus(status);
-        modelNotice.textContent = (status.models?.find(m => m.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines demandes.';
-      } catch (error) { modelNotice.textContent = error?.message || 'L’état des modèles n’a pas pu être relu.'; }
-    }
-    drawModels();
-  });
-  signal.addEventListener('abort', stopInstall, { once: true });
-
-  async function downloadModel(model) {
-    const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
-    if (!await confirm('Télécharger ' + model.name + ' ?', (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
-      + ' se poursuit pendant que vous travaillez. Interrompu, il reprend où il s’est arrêté.', 'Télécharger')) return;
-    // Shown before the call: the host can report the end of a short download before it answers.
-    install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' };
-    modelNotice.textContent = ''; drawModels();
-    try { await call('relais.agent.install', { modelId: model.id }); }
-    catch (error) {
-      if (signal.aborted) return;
-      if (install?.modelId === model.id && !install.received) install = null;
-      // The redrawn panel replaces the button that failed: the cause goes to the notice that stays.
-      modelNotice.textContent = error?.message || 'Le téléchargement n’a pas démarré.'; drawModels();
-    }
-  }
-  async function useModel(model) {
-    if (sending || pending) return;
-    await call('relais.agent.select', { modelId: model.id });
-    status = await call('relais.agent.status', {}); if (signal.aborted) return;
-    modelNotice.textContent = ''; updateStatus(status); clear(); drawModels();
-  }
-  function modelRow(model, used) {
-    const current = used?.id === model.id, loading = install?.modelId === model.id;
-    const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
-    const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive' : '';
-    const row = el('li', { class: 'relais-model' },
-      el('div', { class: 'row' }, el('strong', { text: model.name }),
-        current ? badge('Utilisé', 'success') : model.installed ? badge('Installé') : null,
-        model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
-        model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
-      el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
-      model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null);
-    if (loading) {
-      const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + model.name });
-      const label = el('span', { class: 'help', role: 'status' });
-      showInstall = () => {
-        const received = install?.received || 0, total = install?.total || model.downloadBytes || 0;
-        bar.max = total || 1; bar.value = Math.min(received, total || received);
-        label.textContent = total && received >= total ? 'Vérification de l’empreinte SHA-256…'
-          : received ? gigabytes(received) + ' sur ' + gigabytes(total) + ' · ' + formatNumber(received / total, { style: 'percent', maximumFractionDigits: 0 })
-          : 'Connexion au dépôt du modèle…';
-      };
-      showInstall();
-      row.append(el('div', { class: 'row relais-model-progress' }, bar, label,
-        button('Interrompre', () => call('relais.agent.install.cancel', {}), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
-    } else if (model.installed && !current)
-      row.append(el('div', { class: 'row' }, button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } })));
-    else if (!model.installed && (status.engineInstalled || model.engineInstalled))
-      row.append(el('div', { class: 'row' }, button('Télécharger (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
-        { icon: 'download', primary: !!model.recommended, disabled: !!install, attributes: { 'aria-label': 'Télécharger ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } })));
-    return row;
-  }
-  function drawModels() {
-    drawHardware();
-    const models = status.models || [];
-    if (!models.length) { modelHost.replaceChildren(); return; }
-    const used = models.find(m => m.installed && m.id === (status.modelId || status.selectedId));
-    const advised = models.find(m => m.recommended);
-    const better = advised && advised.id !== used?.id;
-    showInstall = null;
-    const open = modelPanel ? modelPanel.open : !used || !!better || !!install;
-    modelPanel = el('details', { class: 'card relais-model-panel', open: open || !!install },
-      el('summary', {}, el('span', { text: 'Modèle local : ' + (used ? used.name : 'aucun modèle installé') }),
-        better ? badge(advised.installed ? 'Un modèle plus capable est installé' : 'Un modèle plus capable convient à ce poste', 'accent') : null),
-      el('p', { class: 'help', text: status.engineInstalled || models.some(m => m.engineInstalled)
-        ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
-        : 'Installez le pack moteur Relais du logiciel pour utiliser un modèle sur ce poste.' }),
-      el('ul', { class: 'relais-models' }, ...models.map(model => modelRow(model, used))), modelNotice);
-    modelHost.replaceChildren(modelPanel);
-  }
-  if (!user) drawModels();
-
-  async function ask(raw, { inspectOpen = false, expectedTicketId = '' } = {}) {
-    const text = raw.trim();
-    if (!text || pending || sending || signal.aborted) return;
-    invalidate(); retireDraft();
-    const current = ++generation, controller = new AbortController();
-    pending = controller; activeRequest = crypto.randomUUID();
-    send.disabled = true; cancel.disabled = false; stepList.replaceChildren();
-    statusText.textContent = 'Traitement de votre demande…';
-    const currentView = () => current === generation && !signal.aborted;
-    try {
-      let action = user ? { state: 'search' } : await call('library.relais.action.prepare', { question: text, installation: status.installation, conversationId: conversation, inspectOpen, expectedTicketId }, controller.signal);
-      if (!currentView()) return;
-      const article = el('article', { class: 'card relais-message' }, el('h3', { class: 'relais-question', text }));
-      if (action.state === 'search') {
-        const request = { question: text, audience, conversationId: conversation, requestId: activeRequest };
-        if (!user) Object.assign(request, { modelId: status.modelId || status.selectedId || '', reasoning: reasoning.value, decisionMode: decision.value });
-        const answer = await call('relais.agent.ask', request, controller.signal);
-        if (!currentView()) return;
-        conversation = answer.conversationId;
-        if (!user && status.hardware && answer.strategy?.backend) { status.hardware = { ...status.hardware, backend: answer.strategy.backend }; drawHardware(); }
-        const citedConversation = conversation;
-        article.append(el('p', { class: 'relais-answer', text: answer.answer }));
-        const stopNote = user ? '' : relaisStopNote(answer);
-        if (stopNote) article.append(el('p', { class: 'help relais-stop', text: stopNote }));
-        if (answer.observedAt) article.append(el('p', { class: 'help', text: 'Observation GLPI · ' + formatDate(answer.observedAt) }));
-        for (const source of answer.sources || []) {
-          article.append(el('details', {}, el('summary', { text: source.key ? '[' + source.key + '] ' + source.label : source.label }), el('p', { text: source.text }),
-            user ? null : button('Ouvrir dans GLPI', () => call('relais.agent.open', { conversationId: citedConversation, key: source.key }), { icon: 'ticket' })));
-        }
-        if (!user && answer.steps?.length) {
-          const steps = el('ol', {}, ...answer.steps.map(s => el('li', { text: s.label })));
-          article.append(el('details', {}, el('summary', { text: 'Étapes suivies' }), steps));
-        }
-        const controls = toolbar(button('Préciser la recherche', () => {
-          if (conversation !== citedConversation) return;
-          question.focus();
-        }));
-        if (answer.hasMore) controls.append(button('Voir la suite', () => {
-          if (conversation === citedConversation && article === transcript.firstElementChild) return ask('Suite');
-        }));
-        if (!user && answer.workspace && navigate) {
-          const workspace = answer.workspace;
-          controls.append(button(workspace.label, () => navigate(workspace.page, workspace.panel ? { panel: workspace.panel } : {})));
-        }
-        article.append(controls);
-        if (answer.ticketDraft) {
-          currentDraft = ticketDraftEditor({ api, signal, installation: status.installation, conversationId: conversation, draft: answer.ticketDraft });
-          article.append(currentDraft.element);
-        }
-        action = user ? null : answer.action;
-      }
-      if (action) {
-        article.append(el('p', { text: action.message }));
-        if (action.state === 'form') article.append(toolbar(
-          button('Ouvrir le formulaire GLPI', () => call('workplace.ticket.browser', { ticketKey: action.ticketKey })),
-          button('Relire le formulaire ouvert', () => ask(text, { inspectOpen: true, expectedTicketId: action.ticketId }))));
-        if (action.state === 'preview') {
-          const info = action.preview;
-          article.append(el('pre', { text: info.text }), el('p', { class: 'help', text: 'Aperçu valable jusqu’au ' + formatDate(info.expiresAt) }));
-          const badge = el('p', { role: 'status' });
-          const commit = button('Confirmer cette modification dans GLPI', async () => {
-            if (sending || pending || preview?.token !== info.token) return;
-            if (!(Date.parse(info.expiresAt) > Date.now())) { invalidate(); badge.textContent = 'Aperçu expiré. Reformulez la demande.'; return; }
-            sending = true; preview = null; send.disabled = true; question.disabled = true;
-            commit.hidden = true; badge.textContent = 'Envoi en cours…';
-            try {
-              const receipt = await call('workplace.actions.confirm', { ticketKey: action.ticketKey, token: info.token, confirmed: true });
-              badge.textContent = receipt.message;
-            } catch (error) { showError(article, error); }
-            finally { sending = false; send.disabled = false; question.disabled = false; }
-          }, { primary: true });
-          preview = { token: info.token, button: commit, badge };
-          article.append(commit, badge);
-        }
-      }
-      transcript.prepend(article);
-      while (transcript.children.length > 10) transcript.lastElementChild.remove();
-      question.value = ''; question.focus(); statusText.textContent = ''; stepList.replaceChildren();
-    } catch (error) {
-      if (currentView() && !controller.signal.aborted) {
-        if (user) {
-          const latest = await call('relais.agent.status', {}).catch(() => null);
-          if (!currentView()) return;
-          if (latest && !latest.available) { await updateStatus(latest); return; }
-        }
-        statusText.textContent = ''; showError(askForm, error);
-      }
-    } finally {
-      if (pending === controller) { pending = null; activeRequest = ''; send.disabled = false; cancel.disabled = true; }
-    }
-  }
+        const [nextAgent, nextLibrary] = await Promise.all([api.call('relais.agent.status', {}, { signal }),
+          user ? Promise.resolve(null) : api.call('library.relais.status', {}, { signal })]);
+        if (signal.aborted || generation !== statusRead) return;
+        env.agent = nextAgent; if (nextLibrary) { env.library = nextLibrary; env.installations = nextLibrary.installations || []; }
+        adoptSources({ refresh: true }); paint();
+      } catch { /* The header keeps its last state. */ }
+    }, 300);
+  };
+  const offSession = api.on('session.changed', reread), offLibrary = user ? () => {} : api.on('library.changed', reread);
+  let left = false;
+  const leave = () => {
+    if (left) return; left = true;
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offSession(); offLibrary();
+    stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
+    if (env.page?.paint === paint) env.page = null;
+    chat.thread.remove();
+  };
+  signal.addEventListener('abort', leave, { once: true });
+  paintHint(); paint();
+  if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
+  if (!user) input.focus({ preventScroll: true });
+  return leave;
 }
+
+// The source of a new conversation follows the preference of Réglages when the page opens; an open thread keeps its own,
+// and a refresh of the header never overrides the source chosen on the page.
+function adoptSources({ refresh = false } = {}) {
+  const installations = env.installations, preferred = readPreference('installation');
+  const installation = installations.includes(preferred) ? preferred : installations.includes(chat.installation) ? chat.installation : installations[0] || '';
+  if (installation !== chat.installation) {
+    // Without any installation left, the gate of the page says why instead.
+    if (chat.source === 'cache' && chat.installation && installation && chat.thread.childElementCount)
+      append(el('p', { class: 'assistant-divider', text: 'Fiches conservées de ' + hostOf(installation) + '. Les questions suivantes repartent de zéro.' }));
+    chat.installation = installation; chat.asked = [];
+  }
+  if (env.user) { chat.source = 'live'; return; }
+  if (chat.source && (refresh || chat.thread.childElementCount)) return;
+  const preference = readPreference('source');
+  chat.source = preference === 'live' || preference === 'cache' ? preference : env.agent?.available || !installations.length ? 'live' : 'cache';
+}
+
+export const pages = [{ id: 'relais', title: 'Assistant', icon: 'spark', group: 'Espaces', render: renderRelais }];

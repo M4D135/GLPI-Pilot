@@ -238,7 +238,7 @@ public static class TicketLibraryRelaisAssistant
         if (!publicOnly && !broad && gate.Length == 0 && tier.Count >= 3 && topics.Count >= 2 && topics[0].Tickets.Count < 0.7 * tier.Count)
         {
             steps.Add(new($"{Count(tier.Count, "ticket", "tickets")} répartis sur plusieurs sujets : la question est à préciser."));
-            return new("clarify", $"Votre question recouvre plusieurs sujets ({Count(tier.Count, "ticket", "tickets")}). Lequel vous concerne ?", [])
+            return new("clarify", $"La question recouvre plusieurs sujets ({Count(tier.Count, "ticket", "tickets")}). Lequel est concerné ?", [])
             {
                 Suggestions = topics.Select(t => new RelaisSuggestion(t.Label + " · " + Count(t.Tickets.Count, "ticket", "tickets"), t.Label))
                     .Append(new RelaisSuggestion("Toutes les solutions", question, true)).ToList(),
@@ -247,7 +247,7 @@ public static class TicketLibraryRelaisAssistant
         }
         if (documented.Count == 0)
         {
-            if (publicOnly) return new("empty", "Aucune solution publiée ne correspond à votre demande.", []) { Steps = steps, StopReason = "Aucune solution publiée.", Examined = read.Count };
+            if (publicOnly) return new("empty", "Aucune solution publiée ne correspond à cette demande.", []) { Steps = steps, StopReason = "Aucune solution publiée.", Examined = read.Count };
             // Documented tickets matching only part of the question make a broader search worth offering.
             var suggestions = new List<RelaisSuggestion>();
             if (found.Where(v => v.Best is not null).OrderByDescending(v => v.Score).FirstOrDefault() is { } wider)

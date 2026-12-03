@@ -5,6 +5,7 @@ export const navigationSpaces=[
  {id:'records',label:'Rechercher',icon:'search',description:'Tickets, filtres et outils du technicien'},
  {id:'interventions',label:'Interventions',icon:'calendar',description:'Planning commun, carte et tournées'},
  {id:'pilot',label:'Supervision',icon:'chart',description:'Météo, activité et charge du périmètre'},
+ {id:'relais',label:'Assistant',icon:'spark',description:'Questions sur GLPI et solutions des tickets résolus'},
  {id:'data',label:'Données',icon:'folder',description:'Importer, collecter et vérifier',utility:true},
  {id:'settings',label:'Réglages',icon:'settings',description:'Préférences et administration',utility:true}
 ];
@@ -28,6 +29,8 @@ const aliases={
  operations:['settings',{panel:'operations'}],'pilot-settings':['settings',{panel:'pilot-settings'}]
 };
 export function navigationTarget(id,params={}){
+ // Until 5.3 the assistant was a panel of Données: its old links open the Assistant page.
+ if(id==='data'&&params.panel==='relais'){const {panel,...rest}=params;return {id:'relais',params:rest};}
  const alias=aliases[id];if(!alias)return {id,params};
  const defaults=id==='tours'&&(params.tourId||params.openDraft)?{tab:'tours',panel:'planning'}:id==='tickets'&&params.rowIndex==null&&!params.ticketKey?{resumeTicket:true}:id==='day'&&params.section?{panel:params.section==='list'?'priorities':params.section}:alias[1];
  return {id:alias[0],params:{...defaults,...params}};
@@ -49,7 +52,7 @@ export function openNavigationEditor({pages,preferences={},save}){
   hiddenNavigation:[...(preferences.hiddenNavigation||[])],pinnedNavigation:[...(preferences.pinnedNavigation||[])],
   navigationGroupOrder:[],navigationGroups:{}};
  const list=el('div',{class:'navigation-space-list'}),status=el('p',{class:'navigation-editor-status',role:'status','aria-live':'polite'});
- const body=el('div',{class:'navigation-editor'},el('p',{class:'navigation-editor-intro',text:'Quatre espaces de travail et deux accès aux données et réglages. Les flèches et les poignées changent l’ordre à l’intérieur de chaque partie ; une étoile met un accès en tête. Accueil et Réglages restent visibles.'}),
+ const body=el('div',{class:'navigation-editor'},el('p',{class:'navigation-editor-intro',text:'Cinq espaces de travail et deux accès aux données et réglages. Les flèches et les poignées changent l’ordre à l’intérieur de chaque partie ; une étoile met un accès en tête. Accueil et Réglages restent visibles.'}),
   el('div',{class:'navigation-editor-tools'},button('Tout afficher',()=>{draft.hiddenNavigation=draft.hiddenNavigation.filter(id=>!spaces.has(id));paint('Tous les espaces sont visibles.');}),
    button('Réinitialiser le menu',()=>{draft.navigationOrder=[];draft.pinnedNavigation=[];draft.hiddenNavigation=draft.hiddenNavigation.filter(id=>!spaces.has(id));paint('Ordre du menu restauré. Enregistrez pour le conserver.');},{icon:'refresh'})),status,list);
  const modal=dialog('Personnaliser la navigation',body,[{label:'Annuler',action:close=>close()},

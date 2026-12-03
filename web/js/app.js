@@ -12,7 +12,8 @@ import {pages as library} from './pages/library.js';
 import {navigationModel,navigationLabel,navigationTarget,openNavigationEditor} from './navigation.js';
 import {pages as pilotWorkspace} from './pages/pilot-workspace.js';
 import {pages as dataWorkspace} from './pages/data-workspace.js';
-import {renderRelais} from './pages/relais.js';
+import {pages as relaisPages,renderRelais} from './pages/relais.js';
+import {agentProfileControls} from './agent-profile.js';
 import {initializeDomeniaMotion} from './domenia-motion.js';
 import {createCommandPalette} from './command-palette.js';
 import {importLocalTestFile,localFileTestSummary} from './local-file-test.js';
@@ -22,7 +23,7 @@ import {offerDeploymentConfiguration} from './pages/settings-deployment.js';
 import {themes,themePreference,resolvedTheme,themeChange,themeQueries} from './theme.js';
 import {workspaceContextKey,readWorkspaceView,saveWorkspaceView} from './work-context.js';
 
-const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace];
+const pages=[...foundation,...library,...records,...business,...analytics,...workplace,...terrain,...automation,...configuration,...pilotWorkspace,...dataWorkspace,...interventionsWorkspace,...relaisPages];
 const registry=new Map(pages.map(page=>[page.id,page]));
 const state={settings:null,session:{loaded:false},version:'',capabilities:[]};
 let current='home',params={},controller=null,cleanup=null,cleanupPending=null,rendering=null,refreshing=null,changingContext=false,revision=0,logOpen=false,navRequest=0;
@@ -359,7 +360,8 @@ async function startUserConversation(){
  controller=new AbortController();
  content=el('main',{id:'content',class:'relais-user-main',tabIndex:-1},
    el('header',{class:'relais-user-heading'},el('img',{src:'brand/glpi-pilot-icon.png',alt:'',width:40,height:40}),el('div',{},
-     el('p',{text:'GLPI-AIPilot'}),el('h1',{text:'Assistance informatique'}))));
+     el('p',{text:'GLPI-AIPilot'}),el('h1',{text:'Assistance informatique'})),
+     el('div',{class:'relais-user-profile'},...agentProfileControls(sessionApi,state.session.profile,controller.signal))));
  const host=el('section',{class:'stack','aria-label':'Assistant GLPI'});content.append(host);root.replaceChildren(content);
  cleanup=await renderRelais({root:host,state,api:sessionApi,signal:controller.signal,notify});
  await api.call('app.ready');document.body.dataset.ready='true';
@@ -378,7 +380,7 @@ async function start(){
   el('option',{value:'simulation',text:'Démonstration'}));
  sourceSelector.addEventListener('change',async()=>{const requested=sourceSelector.value;await selectDataSource(requested);sessionChanged();});
  refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
- const topbar=el('header',{class:'topbar'},el('div',{class:'breadcrumb'},navToggle,el('span',{class:'breadcrumb-home',text:'GLPI-AIPilot'}),el('span',{class:'breadcrumb-separator',text:'/','aria-hidden':'true'}),el('strong',{id:'breadcrumb-page',text:'GLPI-AIPilot'})),el('div',{class:'top-actions'},sourceLabel,sourceSelector,identityTrigger,button('Agent GLPI',()=>navigate('data',{panel:'relais'}),{icon:'spark',title:'Interroger et piloter GLPI'}),el('button',{type:'button',class:'search-command',onClick:commandPalette,title:'Rechercher un écran, une action ou un ticket (Ctrl K)','aria-label':'Rechercher un écran, une action ou un ticket'},icon('search'),el('span',{text:'Rechercher'}),el('kbd',{text:'Ctrl K'})),el('div',{class:'segmented theme-switch',role:'group','aria-label':'Thème'},...themes.map(theme=>el('button',{type:'button','data-set':theme.id,'aria-pressed':'false','aria-label':theme.label,title:theme.label,onClick:()=>setTheme(theme.id)},icon(theme.icon))))));
+ const topbar=el('header',{class:'topbar'},el('div',{class:'breadcrumb'},navToggle,el('span',{class:'breadcrumb-home',text:'GLPI-AIPilot'}),el('span',{class:'breadcrumb-separator',text:'/','aria-hidden':'true'}),el('strong',{id:'breadcrumb-page',text:'GLPI-AIPilot'})),el('div',{class:'top-actions'},sourceLabel,sourceSelector,identityTrigger,button('Assistant',()=>navigate('relais'),{icon:'spark',title:'Ouvrir l’assistant : questions sur GLPI et solutions des tickets résolus'}),el('button',{type:'button',class:'search-command',onClick:commandPalette,title:'Rechercher un écran, une action ou un ticket (Ctrl K)','aria-label':'Rechercher un écran, une action ou un ticket'},icon('search'),el('span',{text:'Rechercher'}),el('kbd',{text:'Ctrl K'})),el('div',{class:'segmented theme-switch',role:'group','aria-label':'Thème'},...themes.map(theme=>el('button',{type:'button','data-set':theme.id,'aria-pressed':'false','aria-label':theme.label,title:theme.label,onClick:()=>setTheme(theme.id)},icon(theme.icon))))));
  testFileName=el('span',{class:'local-test-file-name'});testFileDetails=el('span',{class:'local-test-details'});testExit=button('Quitter la simulation',exitLocalTest,{icon:'close'});
  testBanner=el('aside',{class:'local-test-banner',hidden:true,'aria-label':'Mode simulation'},icon('folder'),el('div',{class:'local-test-copy'},el('strong',{text:'Simulation'}),testFileName,testFileDetails),testExit);
  root.replaceChildren(el('div',{class:'shell'},sidebar,topbar,el('main',{class:'workspace'},testBanner,el('div',{class:'page-heading'},el('div',{},groupTitle,pageTitle),refreshButton),content),el('footer',{class:'statusbar'},el('span',{class:'local-dot'}),statusLabel,progress,cancel,button('Journal',openLog,{icon:'log'}),button('−',()=>changeZoom(-5),{title:'Réduire le zoom',attributes:{'aria-label':'Réduire le zoom'}}),button(`${state.settings.interfaceZoomPercent} %`,()=>changeZoom(0),{title:'Revenir à 100 %',attributes:{id:'zoom-label','aria-label':'Réinitialiser le zoom'}}),button('+',()=>changeZoom(5),{title:'Augmenter le zoom',attributes:{'aria-label':'Augmenter le zoom'}}))),overlay,railTip);
