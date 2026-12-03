@@ -8,6 +8,7 @@ public sealed partial class PilotApplication
     private void RegisterLibraryResolutionOperations()
     {
         RegisterRelaisAgentOperations();
+        RegisterRelaisMeaningOperations();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
@@ -24,11 +25,11 @@ public sealed partial class PilotApplication
             var requestId = Text(args, "requestId", 80);
             Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
             var useModel = Flag(args, "useModel") && !IsSimulationInstance && model.Installed;
+            using var quiet = QuietRelais();
             // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
-            var talk = new RelaisTalk(Text(args, "thread", 4000), Flag(args, "advice"))
-            { Converse = useModel ? (input, token) => model.GenerateChatAsync(input, token) : null };
             var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
-                Text(args, "previous", 600), useModel ? model.GenerateAsync : null, ct, broad: Flag(args, "broad"), progress: progress, talk: talk).ConfigureAwait(false);
+                Text(args, "previous", 600), null, ct, broad: Flag(args, "broad"), progress: progress,
+                talk: RelaisTalkOf(args, "cache", useModel ? model.WriteAsync : null)).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             return answer;
         });

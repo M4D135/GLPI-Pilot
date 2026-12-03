@@ -440,10 +440,11 @@ internal static class RelaisLlamaChecks
         {
             Use("works");
             var grown = new List<string>();
-            var answer = await local.WriteAsync(RelaisPrompts.Answer, data, default, grown.Add);
+            var writing = RelaisPrompts.Answer(4, false);
+            var answer = await local.WriteAsync(writing, data, default, grown.Add);
             var request = Seen(answer);
-            Require(answer.EndsWith("é<fin>", StringComparison.Ordinal) && request.Sealed && request.Prompt == seen && request.System == RelaisPrompts.Answer.Instructions
-                && request.Grammar == RelaisPrompts.Answer.Grammar && request.Tokens == RelaisPrompts.Answer.Tokens && request.Stop is null && request.Stable == "" && request.Suffix == 0,
+            Require(answer.EndsWith("é<fin>", StringComparison.Ordinal) && request.Sealed && request.Prompt == seen && request.System == writing.Instructions
+                && request.Grammar == writing.Grammar && request.Tokens == writing.Tokens && request.Stop is null && request.Stable == "" && request.Suffix == 0,
                 "The answer must reach the engine with its own instructions, its grammar, its tokens and data that opens no special token: " + answer);
             Require(grown.Count > 3 && grown.Zip(grown.Skip(1)).All(pair => pair.Second.StartsWith(pair.First, StringComparison.Ordinal)) && grown[^1] == answer
                 && grown.All(text => !text.Contains('\uFFFD') && !text.Contains('‹')), "The text must grow without a broken character: " + grown.FirstOrDefault());
@@ -451,13 +452,13 @@ internal static class RelaisLlamaChecks
             var direct = Seen(await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.Talk, "Message : salut", default));
             Require(direct.Suffix == RelaisLocalModel.DirectSuffix.Length && direct.Grammar is null && direct.Tokens == RelaisPrompts.Talk.Tokens && direct.Prompt == "Message : salut",
                 "A reasoning model must answer directly: " + direct);
-            Require(!RelaisPrompts.Answer.Instructions.Contains('\r') && !RelaisPrompts.Understand.Grammar!.Contains('\r'), "The instructions must not depend on the line endings of the source.");
+            Require(!writing.Instructions.Contains('\r') && !RelaisPrompts.Understand.Grammar!.Contains('\r'), "The instructions must not depend on the line endings of the source.");
 
             // Cancelled while it grows: nothing more is given and the same engine writes the next text.
             using (var stop = new CancellationTokenSource())
             {
                 int given = 0;
-                var asked = local.WriteAsync(RelaisPrompts.Answer, "attends", stop.Token, _ => { given++; stop.Cancel(); });
+                var asked = local.WriteAsync(writing, "attends", stop.Token, _ => { given++; stop.Cancel(); });
                 try { await asked.WaitAsync(TimeSpan.FromSeconds(30)); throw new InvalidOperationException("The text was not cancelled."); }
                 catch (OperationCanceledException) { }
                 Require(Seen(await local.WriteAsync(RelaisPrompts.Talk, "Message : merci", default)).Prompt == "Message : merci" && starts == 1 && given == 1,

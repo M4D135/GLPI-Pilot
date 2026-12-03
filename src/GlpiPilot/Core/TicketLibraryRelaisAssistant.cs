@@ -14,8 +14,13 @@ public sealed record RelaisSolutionSource(string Key, TicketReference Ticket, st
     /// <summary>The documented solution this ticket carries, as an index into <see cref="RelaisLocalAnswer.Points"/>.</summary>
     public int Group { get; init; }
 }
-/// <summary>One documented solution: the source quoted, the exact passage, and other tickets that record the same text.</summary>
-public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyList<string> Also);
+/// <summary>One documented solution: the source quoted, the exact passage, and other tickets that record the same text. A sheet of the
+/// application has no ticket: it is shown whole.</summary>
+public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyList<string> Also)
+{
+    public RelaisSheetSource? Sheet { get; init; }
+}
+public sealed record RelaisSheetSource(string Title, string Text);
 /// <summary>A ticket that speaks of the question without documenting how it was solved. It is listed, never cited.</summary>
 public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date);
 /// <summary>A follow-up offered under an answer. <paramref name="Broad"/> asks for every solution, without clarification;
@@ -36,6 +41,12 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public string Talk { get; init; } = "";
     /// <summary>The mark shown with a reply the local model wrote on its own, without any ticket to back it.</summary>
     public string Mark { get; init; } = "";
+    /// <summary>What a written answer names and no ticket read for it holds: exact slices of its message.</summary>
+    public IReadOnlyList<string> Unverified { get; init; } = [];
+    /// <summary>What a question that continues a written answer starts from.</summary>
+    public IReadOnlyList<string> Continue { get; init; } = [];
+    /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
+    public RelaisSheetSource? Sheet { get; init; }
 }
 
 /// <summary>The conversation around a question: the previous exchange, given to the local model only and never stored; the
@@ -43,6 +54,15 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
 internal sealed record RelaisTalk(string Thread = "", bool Advice = false)
 {
     internal Func<string, CancellationToken, Task<string>>? Converse { get; init; }
+    /// <summary>The local model that reads the message and writes the answer, and the text given as it grows.</summary>
+    internal RelaisWriter? Write { get; init; }
+    internal Action<string>? Written { get; init; }
+    /// <summary>The vector of a text, for the search by meaning.</summary>
+    internal Func<string, CancellationToken, Task<byte[]?>>? Vector { get; init; }
+    /// <summary>The sheets of the application, unless they are not wanted.</summary>
+    internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
+    /// <summary>What the previous answer was drawn from.</summary>
+    internal IReadOnlyList<string> Cited { get; init; } = [];
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
     internal string Where { get; init; } = "cache";
 }
@@ -228,12 +248,12 @@ public static class TicketLibraryRelaisAssistant
 {
     private const int CandidateTickets = 60, MaximumPoints = 4, TicketsPerPoint = 3, SimilarShown = 5;
 
-    /// <summary>Answers from the library alone. The message is read first: courtesy, a message naming nothing to search and a
-    /// question about the previous answer read no ticket. Otherwise candidates come from a full-text search, then each
-    /// candidate is read whole: a solution counts only if it documents a fix, and a ticket is shown only if its title or the
-    /// passage cited from it names the question. Documented solutions are grouped, ranked by relevance, quality of the
-    /// evidence and freshness, and each one is quoted exactly. The optional local model writes a lead sentence whose
-    /// citation is verified; without it, or when its citation fails, the solutions are quoted as they are.</summary>
+    /// <summary>Answers from the library alone. The local model, when there is one, reads the message and writes the answer from the
+    /// solved tickets found (<see cref="RelaisAnswer"/>). Without it, or when it fails, the message is read by its words: courtesy, a
+    /// message naming nothing to search and a question about the previous answer read no ticket. Otherwise candidates come from the
+    /// search by words, and by meaning when it is possible, then each candidate is read whole: a solution counts only if it documents
+    /// a fix, and a ticket is shown only if its title or the passage cited from it names the question. Documented solutions are
+    /// grouped, ranked, and each one is quoted exactly.</summary>
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string question, string previous,
         Func<string, CancellationToken, Task<string>>? generate, CancellationToken ct, bool publicOnly = false, bool broad = false, Action<string>? progress = null,
         RelaisTalk? talk = null)
@@ -243,6 +263,17 @@ public static class TicketLibraryRelaisAssistant
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         talk ??= new();
         if (talk.Thread.Length > 4000) throw new InvalidDataException("Le fil de la conversation dépasse 4 000 caractères.");
+        var steps = new List<RelaisLocalStep>();
+        if (talk.Write is not null)
+        {
+            try { return await RelaisAnswer.AskAsync(store, installation, question, talk, publicOnly, ct, progress).ConfigureAwait(false); }
+            catch (Exception error) when (RelaisAnswer.Failed(error))
+            {
+                ct.ThrowIfCancellationRequested();
+                steps.Add(new("Le modèle local n’a pas répondu : les solutions sont citées telles quelles."));
+                talk.Written?.Invoke("");
+            }
+        }
         // The internal texts of the library shape nothing for an audience limited to published solutions.
         var vocabulary = publicOnly ? new RelaisVocabulary() : await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
         var canAdvise = talk.Converse is not null && !publicOnly;
@@ -256,7 +287,8 @@ public static class TicketLibraryRelaisAssistant
         var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();
         // A follow-up asking for more repeats the previous search.
-        if (primary.Length == 0) { primary = context; context = []; }
+        var meaning = reading.Query;
+        if (primary.Length == 0) { primary = context; context = []; meaning = previous; }
         if (primary.Length == 0) return new("empty", "Précisez le symptôme, le logiciel ou le code d’erreur.", []) { StopReason = "Question sans terme distinctif." };
         // The subject named now decides what the tickets must be about. A refinement without one keeps the previous subject.
         var gate = primary.Where(t => t.Subject).ToArray();
@@ -265,13 +297,16 @@ public static class TicketLibraryRelaisAssistant
         var named = primary.Where(t => !RelaisMessage.IsVague(t)).ToArray();
         if (named.Length == 0) named = primary;
         var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
-        var steps = new List<RelaisLocalStep>();
         RelaisSuggestion[] nothing = canAdvise ? [AdviceSuggestion(question)] : [];
-        progress?.Invoke("Recherche dans les fiches conservées");
-        var match = TicketLibraryResolutionService.RelaisFts(string.Join(' ', primary.Concat(context).Select(t => t.Text)));
-        var keys = await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, CandidateTickets).ConfigureAwait(false);
-        steps.Add(new($"Recherche plein texte de {asked} dans les tickets résolus ou clos : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
-        if (keys.Count == 0) return Nothing(asked, steps, 0, nothing);
+        progress?.Invoke("Je cherche");
+        var vector = await RelaisAnswer.VectorAsync(talk, meaning, ct).ConfigureAwait(false);
+        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct).ConfigureAwait(false))
+            .Take(CandidateTickets).ToList();
+        // A sheet of the application is offered as it is when it is about most of what the question names.
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct).ConfigureAwait(false)).Take(1)
+            .Where(s => named.Count(t => s.IsAbout(t.Key)) > named.Length / 2).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
+        steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(vector is null ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
+        if (keys.Count == 0) return Nothing(asked, steps, 0, nothing) with { Sheet = sheet };
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         progress?.Invoke("Lecture de " + Count(keys.Count, "ticket", "tickets"));
         var read = await store.RelaisTicketsAsync(installation, keys, ct).ConfigureAwait(false);
@@ -301,12 +336,12 @@ public static class TicketLibraryRelaisAssistant
             found.Add(view);
         }
         if (unseen > 0) steps.Add(new($"{Count(unseen, "ticket écarté", "tickets écartés")} : ni le titre ni le passage cité ne nomment {asked}."));
-        if (found.Count == 0) return Nothing(asked, steps, read.Count, nothing);
+        if (found.Count == 0) return Nothing(asked, steps, read.Count, nothing) with { Sheet = sheet };
         // A ticket matching fewer of the requested terms answers another question. A long question tolerates one missing term.
         var most = found.Max(v => v.Coverage);
         var tier = found.Where(v => v.Coverage >= (most >= 3 ? most - 1 : most)).ToList();
-        var documented = tier.Where(v => v.Best is not null).OrderByDescending(v => v.Score).ThenByDescending(v => Quality(v.Best!, primary))
-            .ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
+        var documented = tier.Where(v => v.Best is not null).OrderBy(v => vector is null ? 0 : keys.IndexOf(v.Document.Key)).ThenByDescending(v => v.Score)
+            .ThenByDescending(v => Quality(v.Best!, primary)).ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.Date)
             .ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         steps.Add(new($"{Count(documented.Count, "ticket avec une solution documentée", "tickets avec une solution documentée")}, "
@@ -327,7 +362,7 @@ public static class TicketLibraryRelaisAssistant
         }
         if (documented.Count == 0)
         {
-            if (publicOnly) return new("empty", "Aucune solution publiée ne correspond à cette demande.", []) { Steps = steps, StopReason = "Aucune solution publiée.", Examined = read.Count };
+            if (publicOnly) return new("empty", "Aucune solution publiée ne correspond à cette demande.", []) { Steps = steps, StopReason = "Aucune solution publiée.", Examined = read.Count, Sheet = sheet };
             // Documented tickets matching only part of the question make a broader search worth offering.
             var suggestions = new List<RelaisSuggestion>();
             if (found.Where(v => v.Best is not null).OrderByDescending(v => v.Score).FirstOrDefault() is { } wider)
@@ -342,7 +377,7 @@ public static class TicketLibraryRelaisAssistant
             return new("undocumented", $"Aucune solution documentée : {Count(undocumented.Count, "ticket en parle", "tickets en parlent")} sans expliquer la résolution.", [])
             {
                 Similar = undocumented.Take(SimilarShown).Select(Mention).ToList(), SimilarCount = undocumented.Count, Suggestions = suggestions,
-                Steps = steps, StopReason = "Aucune solution documentée.", Examined = read.Count
+                Steps = steps, StopReason = "Aucune solution documentée.", Examined = read.Count, Sheet = sheet
             };
         }
         // Tickets recording the same text form one solution, quoted once and credited to each of them. Over several
@@ -361,7 +396,7 @@ public static class TicketLibraryRelaisAssistant
         {
             Points = points, Similar = publicOnly ? [] : undocumented.Take(SimilarShown).Select(Mention).ToList(), SimilarCount = publicOnly ? 0 : undocumented.Count,
             Suggestions = topics.Count >= 2 ? topics.Take(3).Select(t => new RelaisSuggestion("Préciser : " + t.Label, t.Label)).ToList() : [],
-            StopReason = $"Réponse appuyée sur {Count(groups.Count, "solution documentée", "solutions documentées")}.", Examined = read.Count
+            StopReason = $"Réponse appuyée sur {Count(groups.Count, "solution documentée", "solutions documentées")}.", Examined = read.Count, Sheet = sheet
         };
         progress?.Invoke("Vérification des citations");
         if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return Changed();
@@ -464,7 +499,7 @@ public static class TicketLibraryRelaisAssistant
         return topics.Where(t => t.Tickets.Count >= 2).OrderByDescending(t => t.Tickets.Count).ThenBy(t => t.Label, StringComparer.OrdinalIgnoreCase).Take(4).ToList();
     }
 
-    private static RelaisSolutionSource Source(RelaisTicketView view, int group, bool publicOnly)
+    internal static RelaisSolutionSource Source(RelaisTicketView view, int group, bool publicOnly)
     {
         var citation = view.Cited ?? view.Best!.Citation;
         var excerpt = view.Excerpt.Length > 0 ? view.Excerpt : Utf8Prefix(citation.Excerpt, 850, BrowserService.RelaisEvidenceCharacters);
@@ -596,7 +631,7 @@ public static class TicketLibraryRelaisAssistant
         return excerpt[start..end].TrimEnd();
     }
 
-    private static RelaisLocalAnswer Changed() => new("changed", "Les tickets ont changé pendant la recherche. Posez de nouveau la question pour lire leur dernière version.", [])
+    internal static RelaisLocalAnswer Changed() => new("changed", "Les tickets ont changé pendant la recherche. Posez de nouveau la question pour lire leur dernière version.", [])
     { StopReason = "Tickets modifiés pendant la recherche." };
 
     // The optional UTF-16 bound keeps a cached excerpt inside the live read window,

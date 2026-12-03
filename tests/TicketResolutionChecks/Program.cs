@@ -44,6 +44,18 @@ try
         await RelaisQualityChecks.MeaningAsync(Path.Combine(root, "search"), searchPack, searchFiles.ElementAtOrDefault(0), searchFiles.ElementAtOrDefault(1));
         return;
     }
+    // Messages of the invented library answered with real weights: a dozen printed, or a file of them, one line per answer.
+    if (args is ["--relais-answers", var answersPack, var answersId, .. var answersKept] && answersKept.Length <= 1)
+    {
+        await RelaisQualityChecks.AnswersAsync(Path.Combine(root, "answers"), null, null, answersPack, answersId, answersKept.FirstOrDefault(), null);
+        return;
+    }
+    if (args is ["--relais-quality", var qualityFile, var qualityOutput, var qualityPack, var qualityId, .. var qualityMore] && qualityMore.Length <= 2)
+    {
+        static string? Given(string? value) => value is null or "-" ? null : value;
+        await RelaisQualityChecks.AnswersAsync(Path.Combine(root, "quality"), Given(qualityFile), qualityOutput, qualityPack, qualityId, Given(qualityMore.ElementAtOrDefault(0)), Given(qualityMore.ElementAtOrDefault(1)));
+        return;
+    }
     if (args is ["--relais-model", var pack])
     {
         await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
@@ -67,6 +79,10 @@ try
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));
     await Check("Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI", RelaisBenchChecks.Run);
     await Check("Banc d’essai · questions tirées de l’historique : éligibilité, répartition, déterminisme et rapport sans titre ni numéro", () => RelaisBenchChecks.HistoryAsync(root));
+    await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);
+    await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);
+    await Check("Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés", () => RelaisAnswerChecks.RunAsync(root));
+    await Check("Assistant · solutions publiées seules, et sans modèle de langage", () => RelaisAnswerChecks.OtherwiseAsync(root));
     await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
     {
         var store = Store("relais-local"); var solved = Seed("300", "Imprimante Delta E42", 6);

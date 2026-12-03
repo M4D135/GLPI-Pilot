@@ -77,6 +77,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
             // generation runs.
             if (value && !IsSimulationInstance) _ = RelaisLocalModel.UnloadAsync();
+            else if (!value) WakeRelaisIndex();
         }
     }
     private bool _sessionLocked;
@@ -325,7 +326,13 @@ public sealed partial class PilotApplication : IAsyncDisposable
         if (Path.GetFileName(fixedName) != fixedName || fixedName.Contains(':')) throw new ArgumentException("Nom de donnée locale invalide.", nameof(fixedName));
         return Path.Combine(AppPaths.DataRoot, fixedName);
     }
-    private void Publish(string eventName, object? data) { if (!_disposed && (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress")) _publish(eventName, data); }
+    private void Publish(string eventName, object? data)
+    {
+        if (_disposed) return;
+        if (!ConversationOnly || eventName is "session.changed" or "operation.state" or "relais.agent.progress" or "relais.answer.text") _publish(eventName, data);
+        // Tickets came in or changed: the search by meaning follows.
+        if (eventName == "library.changed") WakeRelaisIndex();
+    }
     private void Log(string message)
     {
         var safe = AppPaths.SafeLog(message); _logs.Enqueue(safe); while (_logs.Count > 500) _logs.TryDequeue(out _);
@@ -392,6 +399,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
         await Task.WhenAll(pending).ConfigureAwait(false);
+        lock (_relaisBackground) _relaisIndex?.Close();
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
         Task? relaisInstall;
         lock (_relaisInstallGate) relaisInstall = _relaisInstall?.Completion;
