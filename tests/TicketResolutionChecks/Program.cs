@@ -36,6 +36,8 @@ try
         await RelaisModelChecks.RealAsync(agentPack, agentId, reasoning, published.FirstOrDefault());
         return;
     }
+    // The texts of the assistant and the vectors of the search by meaning, with real weights.
+    if (args is ["--relais-writing", var writingPack, var writingId]) { await RelaisWritingChecks.RealAsync(writingPack, writingId); return; }
     if (args is ["--relais-model", var pack])
     {
         await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
@@ -139,6 +141,7 @@ try
     await Check("Moteur résident · grammaires synchronisées avec les schémas, suffixes des gabarits et structures llama.cpp", () => { RelaisLlamaChecks.Static(); return Task.CompletedTask; });
     await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation", RelaisLlamaChecks.ProtocolAsync);
     await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
+    await Check("Moteur résident · textes de l’assistant : texte qui s’écrit, annulation en cours, données sans jeton spécial, tête lue d’avance, vecteurs, repli sur le processus court", () => RelaisLlamaChecks.WritingAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
     {
         var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);

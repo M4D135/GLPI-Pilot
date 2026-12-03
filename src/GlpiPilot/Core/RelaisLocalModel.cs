@@ -187,7 +187,7 @@ internal sealed class RelaisLocalModel
         if (device is not null && (device.Length is < 1 or > 96 || device.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not '_' and not '-' and not '.' and not ':')))
             throw new InvalidDataException("Identifiant de périphérique llama.cpp invalide.");
         _device = device;
-        _model = RelaisModelCatalog.Get(modelId ?? RelaisModelCatalog.SelectedId(packRoot));
+        _model = RelaisModelCatalog.Language(modelId ?? RelaisModelCatalog.SelectedId(packRoot));
         _executable = RelaisModelCatalog.ExecutablePath(packRoot);
     }
     internal bool Installed => File.Exists(_executable) && RelaisModelCatalog.WeightsPath(_packRoot, _model) is not null;
@@ -237,19 +237,20 @@ internal sealed class RelaisLocalModel
     }
 
     // The caller of a cancelled generation already has its answer. The resident engine may still be stopping: the next user of
-    // Inference finds it settled, having answered or been killed.
-    private static void Release()
+    // Inference finds it settled, having answered or been killed. Work in the background does not push the idle stop back.
+    private static void Release(bool background = false)
     {
         var settled = resident?.Settled ?? Task.CompletedTask;
         if (settled.IsCompleted) Done();
         else settled.ContinueWith(_ => Done(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-        static void Done()
+        void Done()
         {
             // Released whatever happens here: Process.Kill(true) may throw an AggregateException that no catch expects.
             try
             {
                 if (resident is { Alive: false }) StopResident(); // killed: the next generation starts another engine
+                if (background) return;
                 lastUse = Environment.TickCount64;
                 if (resident is not null) Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
             }
@@ -278,6 +279,92 @@ internal sealed class RelaisLocalModel
         try { request = JsonSerializer.Deserialize<JsonElement>(input); }
         catch (JsonException) { request = input; }
         return JsonSerializer.Serialize(new { demandeInitiale = request, brouillonPriveNonVerifie = draft }, CompactJson);
+    }
+
+    // Data opens no special token of the template, and what the model quotes of it gets its own signs back.
+    internal static string Sealed(string text) => text.ReplaceLineEndings("\n").Replace('<', '‹').Replace('>', '›').Replace("\0", "").Replace("\u001A", "");
+    internal static string Unsealed(string text) => text.Replace('‹', '<').Replace('›', '>');
+
+    // What the model wrote, whichever engine answered: without the mark and the line endings the short process prints, nor a
+    // reflection that a direct answer should not hold.
+    internal static string Written(string raw)
+    {
+        var text = raw.ReplaceLineEndings("\n");
+        int closing = text.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+        if (closing >= 0) text = text[(closing + "</think>".Length)..];
+        text = text.TrimEnd();
+        if (text.EndsWith(EndOfText, StringComparison.Ordinal)) text = text[..^EndOfText.Length];
+        return Unsealed(text).Trim();
+    }
+    private const string EndOfText = "[end of text]";
+
+    // A request whose only constant head is its instructions, read again from its exact length.
+    private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed)
+    {
+        var tuning = Tuning ?? RelaisEngineTuning.Current;
+        return new(weights, writing.Instructions, prompt, _model.Style == RelaisPromptStyle.Gguf ? null : DirectSuffix, writing.Grammar, null,
+            tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed);
+    }
+
+    /// <summary>One text of the assistant, written under its constant instructions: freely, or under its own grammar. The resident
+    /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
+    internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
+    {
+        if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
+        var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
+        if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        var prompt = Sealed(text);
+        Action<byte[]>? piece = null;
+        if (written is not null)
+        {
+            // A piece may end inside a character.
+            var decoder = Encoding.UTF8.GetDecoder();
+            var soFar = new StringBuilder();
+            piece = bytes =>
+            {
+                var characters = new char[decoder.GetCharCount(bytes, 0, bytes.Length, flush: false)];
+                int count = decoder.GetChars(bytes, 0, bytes.Length, characters, 0, flush: false);
+                written(Unsealed(soFar.Append(characters, 0, count).ToString()));
+            };
+        }
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, written is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
+                return Written(Encoding.UTF8.GetString(reply.Output));
+            StopResident();
+            return Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false));
+        }
+        finally { Release(); }
+    }
+
+    /// <summary>Loads the model and reads the constant head of these requests, so that the next one starts writing at once. Nothing
+    /// without the resident engine.</summary>
+    internal async Task WarmAsync(RelaisWriting writing, CancellationToken ct)
+    {
+        if (!Installed || _device is not null) return;
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try { await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
+        finally { Release(); }
+    }
+
+    private static readonly TimeSpan VectorLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>The vector of each text for the search by meaning, or null when there is none to have here: no weights for it, or no
+    /// resident engine. In the background it takes fewer threads.</summary>
+    internal static async Task<byte[][]?> VectorsAsync(string packRoot, IReadOnlyList<string> texts, CancellationToken ct, bool background = false)
+    {
+        var weights = RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Meaning);
+        if (texts.Count == 0 || weights is null) return null;
+        int threads = background ? Math.Max(1, RelaisEngineTuning.DefaultThreads / 2) : RelaisEngineTuning.DefaultThreads;
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0, Texts: [.. texts]), VectorLimit, ct).ConfigureAwait(false);
+            if (reply is null || reply.Output.Length == 0 || reply.Output.Length % texts.Count != 0) return null;
+            return reply.Output.Chunk(reply.Output.Length / texts.Count).ToArray();
+        }
+        finally { Release(background); }
     }
 
     private async Task<string> RunOnceAsync(string input, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
@@ -329,12 +416,10 @@ internal sealed class RelaisLocalModel
     }
 
     // The resident engine answers as llama-completion would, or returns null for the short process: a request or weights it
-    // does not reproduce exactly, or an unexpected stop. The short process answers the request that met the stop; the next one
-    // starts the engine again, once: after a second stop the short process answers until the application restarts.
+    // does not reproduce exactly, or an unexpected stop.
     private async Task<string?> RunResidentAsync(string prompt, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
     {
-        if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || _device is not null
-            || ResidentRefused.Contains(weights)) return null;
+        if (_device is not null) return null;
         // -f is read in text mode: a CR or SUB would be translated there. One final line feed is dropped there.
         if (prompt.Contains('\r') || prompt.Contains('\u001A') || instructions.Contains('\0')) return null;
         string? grammar = schema is null ? null : RelaisGrammars.For(schema);
@@ -344,23 +429,39 @@ internal sealed class RelaisLocalModel
         var request = new RelaisLlamaRequest(weights, instructions, prompt.EndsWith('\n') ? prompt[..^1] : prompt,
             _model.Style == RelaisPromptStyle.Gguf ? null : schema is null ? ThinkingSuffix : DirectSuffix,
             grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable);
+        if (await AskResidentAsync(_packRoot, request, _model.GenerationLimit, ct).ConfigureAwait(false) is not { } reply) return null;
+        // Same decoding and limit as the standard output of the short process.
+        using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var result = await DrainAsync(reader, keep: 65536).ConfigureAwait(false);
+        if (result is null) throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
+        return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+    }
+
+    // Under Inference. Null when the resident engine does not answer: not here, refused weights, a request it declines, or an
+    // unexpected stop. The short process answers the request that met the stop; the next one starts the engine again, once: after a
+    // second stop the short process answers until the application restarts.
+    private static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null)
+    {
+        if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(_model.GenerationLimit);
-        var observer = Observer.Value;
+        limit.CancelAfter(allowed);
+        // Vectors are not a generation: neither measured nor counted as one.
+        var observer = request.Texts is null ? Observer.Value : null;
         var clock = Stopwatch.StartNew();
         double started = 0, sent = 0;
         RelaisLlamaReply reply;
         try
         {
-            if (resident is null || residentPack != _packRoot)
+            if (resident is null || residentPack != packRoot)
             {
                 StopResident();
-                if ((resident = await startResident(_packRoot, limit.Token).ConfigureAwait(false)) is null) return null;
-                residentPack = _packRoot;
+                if ((resident = await startResident(packRoot, limit.Token).ConfigureAwait(false)) is null) return null;
+                residentPack = packRoot;
                 started = clock.Elapsed.TotalMilliseconds;
+                Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
             }
             sent = clock.Elapsed.TotalMilliseconds;
-            reply = await resident.GenerateAsync(request, limit.Token).ConfigureAwait(false);
+            reply = await resident.GenerateAsync(request, limit.Token, piece).ConfigureAwait(false);
         }
         catch (Exception) when (limit.IsCancellationRequested)
         {
@@ -375,28 +476,27 @@ internal sealed class RelaisLocalModel
             // Any other stop of this optional engine: the short process answers this request.
             residentStops++;
             ResidentFailure = error.Message;
+            StopResident();
             return null;
         }
         if (reply.Status != "ok")
         {
-            if (reply.Status == "unsupported") ResidentRefused.Add(weights);
+            if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
             return null;
         }
+        if (request.Texts is not null) return reply;
         ResidentAnswers++;
         ReusedTokens += reply.ReusedTokens;
         LastResident = reply with { Output = [] };
-        // Same decoding and limit as the standard output of the short process.
-        using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var result = await DrainAsync(reader, keep: 65536).ConfigureAwait(false);
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
             Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
             true, reply.ReusedTokens, started > 0 || reply.Loaded));
-        if (result is null) throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
-        return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+        return reply;
     }
 
-    private async Task<string> RunProcessAsync(string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
+    // A text of the assistant ends with the answer itself: its grammar, if any, is passed as it is and nothing else stops it.
+    private async Task<string> RunProcessAsync(string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing = null)
     {
         // The b12921 interactive stdin path subtracts the input tokens from -n.
         // File-prompt mode reads the same private pipe to EOF before token generation.
@@ -417,9 +517,10 @@ internal sealed class RelaisLocalModel
         if (_model.Style != RelaisPromptStyle.Gguf)
         {
             start.ArgumentList.Add("--jinja"); start.ArgumentList.Add("--chat-template");
-            start.ArgumentList.Add(schema is null ? ThinkingPrompt : DirectPrompt);
+            start.ArgumentList.Add(schema is null && writing is null ? ThinkingPrompt : DirectPrompt);
         }
-        if (schema is not null) { start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(schema); }
+        if (writing is not null) { if (writing.Grammar is { } grammar) { start.ArgumentList.Add("--grammar"); start.ArgumentList.Add(grammar); } }
+        else if (schema is not null) { start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(schema); }
         else { start.ArgumentList.Add("--reverse-prompt"); start.ArgumentList.Add("</think>"); }
         if (_device is not null) { start.ArgumentList.Add("--device"); start.ArgumentList.Add(_device); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -469,7 +570,7 @@ internal sealed class RelaisLocalModel
             if (process.ExitCode != 0) throw new IOException($"Le moteur a signalé un échec (code 0x{unchecked((uint)process.ExitCode):X8}).");
             var result = await output.ConfigureAwait(false)
                 ?? throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
-            return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+            return writing is not null ? result : schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
         }
         catch (Exception) when (limit.IsCancellationRequested)
         {

@@ -8,7 +8,9 @@ using System.Text;
 namespace GlpiPilot.Core;
 
 /// <summary>llama.cpp b12921 through the llama.dll of the pack, driven as llama-completion drives one request of
-/// <see cref="RelaisLocalModel"/>: same prompt, tokens, batches, greedy choice under the grammar, stop rules and printed bytes.</summary>
+/// <see cref="RelaisLocalModel"/>: same prompt, tokens, batches, greedy choice under the grammar, stop rules and printed bytes.
+/// A plain request keeps the prompt, the tokens and the greedy choice, and answers with what the model writes alone. The model of the
+/// search by meaning is loaded beside the language model when vectors are asked for, never instead of it.</summary>
 internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 {
     // include/llama.h at b12921. The ABI check of the Windows CI compares their size and defaults with the shipped llama.dll.
@@ -70,7 +72,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool SetPosition(IntPtr batch, int index, int[] position);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool SetOutput(IntPtr batch, int index, [MarshalAs(UnmanagedType.U1)] bool value);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ProcessFn(IntPtr context, int type, IntPtr batch);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Logits(IntPtr context, int index);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Logits(IntPtr context, int index); // also llama_get_embeddings_seq
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate PerfData Perf(IntPtr context);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr ChainInit(byte noPerf); // llama_sampler_chain_params is one bool
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ChainAdd(IntPtr chain, IntPtr sampler);
@@ -98,9 +100,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
         "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
         "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
-        "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data"];
+        "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
+        "llama_get_embeddings_seq", "llama_model_n_embd"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
-    private const int DecodeProcess = 1; // LLAMA_PROCESS_TYPE_DECODE
+    private const int EncodeProcess = 0, DecodeProcess = 1; // LLAMA_PROCESS_TYPE_ENCODE, LLAMA_PROCESS_TYPE_DECODE
+    /// <summary>The tokens of a text that its vector represents: the context of the search by meaning.</summary>
+    internal const int VectorTokens = 512;
 
     // Snapshots of declared constant heads. Qwen3.5 mixes attention with recurrent layers whose state cannot be cut at a
     // position, so a head is kept whole: llama_state_seq_get_data after its last token.
@@ -118,7 +123,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly ContextSize _contextSize; private readonly MetaValue _meta; private readonly Template _template; private readonly ApplyTemplate _applyTemplate;
     private readonly Tokenize _tokenize; private readonly Piece _piece; private readonly TokenTest _isEog; private readonly Count _vocabSize; private readonly Suppressed _suppressed;
     private readonly MemoryClear _clearMemory; private readonly AddToken _addToken; private readonly SetPosition _setPosition; private readonly SetOutput _setOutput;
-    private readonly ProcessFn _process; private readonly Logits _logitsOf; private readonly Perf _perf;
+    private readonly ProcessFn _process; private readonly Logits _logitsOf, _vectorOf; private readonly Perf _perf; private readonly Count _vectorSize;
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
     private readonly Apply _apply; private readonly Accept _accept;
     private readonly PositionMax _positionMax; private readonly StateSize _stateSize; private readonly StateCopy _getState, _setState;
@@ -137,6 +142,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private TokenData[] _candidates = [];
     private GCHandle _pinned;
     private readonly RelaisHeadCache _snapshots = new(MaxSnapshots, MaxSnapshotBytes);
+    // The model of the search by meaning, with a context of its own.
+    private string? _vectorWeights;
+    private IntPtr _vectorModel, _vectorContext, _vectorBatch;
+    private int _vectorThreads;
 
     internal RelaisLlamaNative(string bin)
     {
@@ -167,6 +176,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
         _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
         _setAbort = Function<AbortSet>("llama_set_abort_callback");
+        _vectorOf = Function<Logits>("llama_get_embeddings_seq"); _vectorSize = Function<Count>("llama_model_n_embd");
         _abortCheck = _ => _cancel.IsCancellationRequested;
         Function<LogSet>("llama_log_set")(Silent, IntPtr.Zero);
         // ggml loads each backend with a plain LoadLibraryW. llama-completion finds libomp.dll beside its executable;
@@ -188,15 +198,15 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     /// <summary>A cancellation stops the request at its next graph node or token and answers "cancelled": the model, the context
     /// and the snapshots stay for the next request, and Clear forgets the rest.</summary>
-    public RelaisLlamaReply Generate(RelaisLlamaRequest request, CancellationToken cancel)
+    public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
     {
         _cancel = cancel;
-        try { return Answer(request); }
+        try { return request.Texts is { } texts ? Vectors(request, texts) : Answer(request, piece); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
         finally { _cancel = default; }
     }
 
-    private RelaisLlamaReply Answer(RelaisLlamaRequest request)
+    private RelaisLlamaReply Answer(RelaisLlamaRequest request, Action<byte[]> piece)
     {
         var clock = Stopwatch.StartNew();
         FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
@@ -221,9 +231,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _clearMemory(_memoryOf(_context), true);
         _resetPerf(_context);
         var head = Resume(request, prompt, tokens);
-        var (output, first) = Complete(tokens, head.Start, request, clock);
+        var (output, first) = Complete(tokens, head.Start, request, clock, piece);
         var perf = _perf(_context);
-        return new("ok", Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
+        return new("ok", request.Plain ? output.ToArray() : Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
             Math.Round(perf.EvalMs, 2), Math.Round(first, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1));
     }
 
@@ -240,6 +250,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             _clearMemory(_memoryOf(_context), true);
         }
         if (_batch != IntPtr.Zero) _clearBatch(_batch);
+        if (_vectorContext != IntPtr.Zero) { _synchronize(_vectorContext); _clearBatch(_vectorBatch); }
         Array.Clear(_logits); Array.Clear(_candidates);
     }
 
@@ -253,7 +264,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private (int Start, int Reused, RelaisHeadCache.Snapshot? Snapshot, double Ms) Resume(RelaisLlamaRequest request, byte[] prompt, int[] tokens)
     {
         if (StableTokens(request, prompt) is not { } stable) return (0, 0, null, 0);
-        int start = Reusable(tokens, stable, request.Batch, request.MicroBatch, token => _isEog(_vocab, token));
+        // The batches of llama-completion only matter where its output is reproduced.
+        int start = request.Plain ? Reusable(tokens, stable, 1, 1) : Reusable(tokens, stable, request.Batch, request.MicroBatch, token => _isEog(_vocab, token));
         if (start == 0) return (0, 0, null, 0);
         var memory = _memoryOf(_context);
         var key = tokens[..start];
@@ -295,7 +307,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     // the prompt, or when the rendering does not start the same way: nothing is kept then.
     private int[]? StableTokens(RelaisLlamaRequest request, byte[] prompt)
     {
-        if (request.Stable is not { Length: > 0 } stable || !request.Prompt.StartsWith(stable, StringComparison.Ordinal)) return null;
+        if (request.Stable is not { } stable || stable.Length == 0 && !request.Plain || !request.Prompt.StartsWith(stable, StringComparison.Ordinal)) return null;
         var marked = Prompt(request with { Prompt = stable + StableEnd });
         int end = marked is null ? -1 : marked.AsSpan().LastIndexOf(Encoding.UTF8.GetBytes(StableEnd));
         if (end <= 0 || !prompt.AsSpan().StartsWith(marked.AsSpan(0, end))) return null;
@@ -413,7 +425,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
-    private (List<byte> Output, double First) Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock)
+    private (List<byte> Output, double First) Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
     {
         var output = new List<byte>(4096);
         double first = 0;
@@ -434,7 +446,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 past += pending.Count;
             }
             pending.Clear();
-            if (consumed >= prompt.Length)
+            bool sampled = consumed >= prompt.Length;
+            if (sampled)
             {
                 int token = Sample();
                 if (_grammar != IntPtr.Zero) _accept(_grammar, token);
@@ -442,8 +455,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 // Printed with LOG("%s"): a piece ends at its first NUL byte.
                 var piece = PieceOf(token, special: false);
                 int end = Array.IndexOf(piece, (byte)0);
-                output.AddRange(end < 0 ? piece : piece[..end]);
+                if (end >= 0) piece = piece[..end];
+                output.AddRange(piece);
                 if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
+                if (request.Streamed) written(piece);
             }
             else
                 while (consumed < prompt.Length)
@@ -453,10 +468,15 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                     if (consumed % request.Batch == 0) break;
                 }
             if (consumed >= prompt.Length && stop is not null) reverse = Reverse(history, stop, stopToken);
+            if (request.Plain)
+            {
+                // Only what the model writes ends its answer: the prompt of a conversation holds such tokens too.
+                if (sampled && _isEog(_vocab, pending[^1])) break;
+            }
             // As llama-completion, an end-of-generation token closes the output, even at the end of a prompt chunk.
-            if (pending.Count > 0 && _isEog(_vocab, pending[^1])) { output.AddRange(" [end of text]\n"u8.ToArray()); break; }
+            else if (pending.Count > 0 && _isEog(_vocab, pending[^1])) { output.AddRange(" [end of text]\n"u8.ToArray()); break; }
         }
-        output.AddRange("\n\n"u8.ToArray());
+        if (!request.Plain) output.AddRange("\n\n"u8.ToArray());
         return (output, first);
     }
 
@@ -471,18 +491,23 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return last.Count > 0 && stopToken >= 0 && history[^1] == stopToken;
     }
 
-    private void Decode(ReadOnlySpan<int> tokens, int start)
+    private void Fill(IntPtr batch, ReadOnlySpan<int> tokens, int start, bool everyOutput)
     {
-        _clearBatch(_batch);
+        _clearBatch(batch);
         var position = new int[4]; // GGML_MROPE_SECTIONS, only the first one used for text, as common_batch fills it
         for (int i = 0; i < tokens.Length; i++)
         {
-            int index = _addToken(_batch, 0, tokens[i]);
+            int index = _addToken(batch, 0, tokens[i]);
             position[0] = start + i;
-            // common_batch_get_one: logits for the last token of each batch only.
-            if (index != i || !_setPosition(_batch, index, position) || i == tokens.Length - 1 && !_setOutput(_batch, index, true))
+            // common_batch_get_one: logits for the last token of each batch only. A vector is pooled from every token.
+            if (index != i || !_setPosition(batch, index, position) || (everyOutput || i == tokens.Length - 1) && !_setOutput(batch, index, true))
                 throw new InvalidOperationException("Le lot du moteur local a été refusé.");
         }
+    }
+
+    private void Decode(ReadOnlySpan<int> tokens, int start)
+    {
+        Fill(_batch, tokens, start, everyOutput: false);
         int status = _process(_context, DecodeProcess, _batch);
         if (status == 0) return;
         // 2 when the abort callback stopped the graph: llama.cpp has already removed the positions of this batch.
@@ -528,6 +553,82 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return printed.ToArray();
     }
 
+    // The vector of each text, in signed bytes scaled to its own largest component: the cosine of two vectors depends on neither
+    // scale. Weights that cannot be used are refused, and the engine goes on.
+    private RelaisLlamaReply Vectors(RelaisLlamaRequest request, string[] texts)
+    {
+        var clock = Stopwatch.StartNew();
+        bool loaded = false;
+        if (!string.Equals(_vectorWeights, request.Weights, StringComparison.Ordinal))
+        {
+            UnloadVectors();
+            var parameters = _modelDefaults();
+            parameters.NGpuLayers = 0;
+            _vectorModel = _loadModel(request.Weights, parameters);
+            if (_vectorModel == IntPtr.Zero) return new("unsupported", []);
+            _vectorWeights = request.Weights;
+            loaded = true;
+        }
+        if ((_vectorContext == IntPtr.Zero || _vectorThreads != request.Threads) && !CreateVectorContext(request.Threads)) { UnloadVectors(); return new("unsupported", []); }
+        double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
+        int size = _vectorSize(_vectorModel), read = 0;
+        var output = new byte[checked(texts.Length * size)];
+        var vocab = _vocabOf(_vectorModel);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            // The text of a ticket names no special token here.
+            var text = Encoding.UTF8.GetBytes(texts[i]);
+            var tokens = new int[text.Length + 2];
+            int count = Math.Min(_tokenize(vocab, text, text.Length, tokens, tokens.Length, true, false), VectorTokens);
+            if (count <= 0) continue; // a vector of zeros, close to nothing
+            if (_memoryOf(_vectorContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
+            Fill(_vectorBatch, tokens.AsSpan(0, count), 0, everyOutput: true);
+            int status = _process(_vectorContext, EncodeProcess, _vectorBatch);
+            if (status != 0)
+            {
+                _cancel.ThrowIfCancellationRequested();
+                throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+            }
+            var pointer = _vectorOf(_vectorContext, 0);
+            if (pointer == IntPtr.Zero) { UnloadVectors(); return new("unsupported", []); }
+            var values = new float[size];
+            Marshal.Copy(pointer, values, 0, size);
+            RelaisVectors.Pack(values).CopyTo(output, i * size);
+            read += count;
+        }
+        return new("ok", output, loaded, Math.Round(loading, 1), read, Math.Round(clock.Elapsed.TotalMilliseconds - loading, 1));
+    }
+
+    private bool CreateVectorContext(int threads)
+    {
+        FreeVectorContext();
+        var parameters = _contextDefaults();
+        // The weights declare how their vectors are pooled.
+        parameters.NCtx = parameters.NBatch = parameters.NUbatch = VectorTokens;
+        parameters.NThreads = parameters.NThreadsBatch = threads;
+        parameters.Embeddings = 1;
+        _vectorContext = _initContext(_vectorModel, parameters);
+        if (_vectorContext == IntPtr.Zero) return false;
+        _setAbort(_vectorContext, _abortCheck, IntPtr.Zero);
+        _vectorThreads = threads;
+        _vectorBatch = _batchInit(_vectorContext);
+        return _vectorBatch != IntPtr.Zero;
+    }
+
+    private void FreeVectorContext()
+    {
+        if (_vectorBatch != IntPtr.Zero) { _freeBatch(_vectorBatch); _vectorBatch = IntPtr.Zero; }
+        if (_vectorContext != IntPtr.Zero) { _freeContext(_vectorContext); _vectorContext = IntPtr.Zero; }
+    }
+
+    private void UnloadVectors()
+    {
+        FreeVectorContext();
+        if (_vectorModel != IntPtr.Zero) { _freeModel(_vectorModel); _vectorModel = IntPtr.Zero; }
+        _vectorWeights = null;
+    }
+
     // Snapshots belong to one context and one model: they go with them.
     private void FreeContext()
     {
@@ -547,7 +648,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _logits = []; _candidates = []; _weights = null; _refusal = null; _vocab = IntPtr.Zero;
     }
 
-    public void Dispose() => Unload();
+    public void Dispose() { Unload(); UnloadVectors(); }
 }
 
 /// <summary>Snapshots of declared constant heads for one context, found by their exact tokens. Beyond the bounds in count and in

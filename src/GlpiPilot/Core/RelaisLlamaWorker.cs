@@ -10,22 +10,29 @@ namespace GlpiPilot.Core;
 
 /// <summary>What llama-completion reads from its command line and prompt file for one generation of <see cref="RelaisLocalModel"/>.
 /// A null suffix formats the prompt with the template of the weights, as without --jinja. Stable is the head of Prompt that the
-/// application declares constant: the only text whose engine state may outlive the request.</summary>
+/// application declares constant: the only text whose engine state may outlive the request.
+/// Plain asks for what the model writes and nothing else, without the output of llama-completion to reproduce: the head is then read
+/// again from its exact length, and an empty Stable declares the instructions alone. No token to write reads that head and keeps it.
+/// Streamed sends each piece of the answer as soon as it is written.
+/// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
-    int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null);
+    int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null, bool Plain = false, bool Streamed = false,
+    string[]? Texts = null);
 
-/// <summary>"ok" with the bytes llama-completion would print, "declined" for a request the short process must answer,
-/// "unsupported" for weights it must always answer, or "cancelled" when the parent asked the engine to stop. Besides the output,
-/// numbers only: ReusedTokens came from a snapshot of the constant head, SnapshotBytes and SnapshotHash describe that snapshot,
-/// and Leftover counts the tokens found in the working sequence when the request arrived.</summary>
+/// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request or the vectors asked for,
+/// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
+/// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
+/// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
+/// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
     long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0);
 
 internal interface IRelaisLlamaEngine
 {
-    /// <summary>The token is cancelled when the parent asks to stop: the engine then answers "cancelled" and keeps its model.</summary>
-    RelaisLlamaReply Generate(RelaisLlamaRequest request, CancellationToken cancel);
+    /// <summary>The token is cancelled when the parent asks to stop: the engine then answers "cancelled" and keeps its model.
+    /// The pieces of a streamed answer are given as they are written, before the reply.</summary>
+    RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel);
     /// <summary>Forgets the last request, answered or failed, before the next one. Snapshots of constant heads stay.</summary>
     void Clear();
 }
@@ -40,6 +47,8 @@ internal sealed class RelaisLlamaWorker : IDisposable
     internal static readonly byte[] Ready = "relais-llama/1"u8.ToArray();
     // Written by the parent while it waits for a reply. Never JSON, so never taken for a request.
     private static readonly byte[] CancelFrame = "annuler"u8.ToArray();
+    // The first byte of a frame that carries a piece of a streamed answer, in UTF-8. A reply is JSON and never starts with it.
+    private const byte PieceMark = 1;
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
     /// <summary>How long a cancelled engine has to answer before it is killed.</summary>
     internal static readonly TimeSpan CancelLimit = TimeSpan.FromMilliseconds(500);
@@ -130,8 +139,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
     }
 
     /// <summary>Cancellation returns at once. The engine is asked to stop its generation and keeps its model if it answers within
-    /// <see cref="CancelLimit"/>; otherwise it is killed. <see cref="Settled"/> tells when either happened.</summary>
-    internal async Task<RelaisLlamaReply> GenerateAsync(RelaisLlamaRequest request, CancellationToken ct)
+    /// <see cref="CancelLimit"/>; otherwise it is killed. <see cref="Settled"/> tells when either happened. The pieces of a streamed
+    /// answer are given in order on the reading thread, none after the cancellation.</summary>
+    internal async Task<RelaisLlamaReply> GenerateAsync(RelaisLlamaRequest request, CancellationToken ct, Action<byte[]>? piece = null)
     {
         ct.ThrowIfCancellationRequested();
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(request);
@@ -142,7 +152,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             // Frames are written whole: a cancellation is a frame of its own, after the request. Until the request is written, an
             // engine that does not drain its pipe can only be killed: that alone ends the write.
             using (ct.Register(Kill)) await WriteAsync(payload).ConfigureAwait(false);
-            answer = ReadAsync(CancellationToken.None);
+            answer = ReplyAsync(piece, ct);
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { ct.ThrowIfCancellationRequested(); throw Failure(e); }
         finally { Array.Clear(payload); }
@@ -161,6 +171,18 @@ internal sealed class RelaisLlamaWorker : IDisposable
             return reply;
         }
         catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { throw Failure(e); }
+    }
+
+    // The reply, after the pieces of a streamed answer. A cancelled caller no longer receives them; they are read all the same, so
+    // the reply that ends them is found.
+    private async Task<byte[]> ReplyAsync(Action<byte[]>? piece, CancellationToken cancelled)
+    {
+        while (true)
+        {
+            var frame = await ReadAsync(CancellationToken.None).ConfigureAwait(false);
+            if (frame[0] != PieceMark) return frame;
+            if (!cancelled.IsCancellationRequested) piece?.Invoke(frame[1..]);
+        }
     }
 
     // The engine stops at its next step and answers; without that answer in time it is killed as before.
@@ -255,7 +277,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             {
                 var request = JsonSerializer.Deserialize<RelaisLlamaRequest>(frame);
                 if (request?.Weights is null || request.System is null || request.Prompt is null) return 65;
-                reply = engine.Generate(request, cancel);
+                reply = engine.Generate(request, piece => { if (piece.Length > 0) Write(output, [PieceMark, .. piece]); }, cancel);
             }
             catch (JsonException) { return 65; }
             finally

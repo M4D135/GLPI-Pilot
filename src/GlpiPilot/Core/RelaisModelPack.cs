@@ -8,7 +8,7 @@ namespace GlpiPilot.Core;
 internal static partial class RelaisModelCatalog
 {
     internal static Task<string> ImportPackAsync(string packRoot, string path, CancellationToken ct) =>
-        ImportArchiveAsync(packRoot, path, ManagedDirectory, Models, ct);
+        ImportArchiveAsync(packRoot, path, ManagedDirectory, [.. Models, Meaning], ct);
 
     internal static async Task<string> ImportArchiveAsync(string packRoot, string path, string directory,
         IReadOnlyList<RelaisModelFile> catalog, CancellationToken ct)

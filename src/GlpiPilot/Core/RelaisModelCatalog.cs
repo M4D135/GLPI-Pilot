@@ -33,6 +33,7 @@ internal static partial class RelaisModelCatalog
     internal const string BalancedId = "qwen3.5-9b";
     internal const string ExpertId = "qwen3.8-27b";
     internal const string BonsaiId = "bonsai-2.5-27b";
+    internal const string MeaningId = "bge-m3";
     // The Qwen 3.5 models are the fast range. The two Qwen 3.8 entries take minutes per answer on a processor.
     private static readonly RelaisModelFile[] Models =
     [
@@ -56,6 +57,12 @@ internal static partial class RelaisModelCatalog
             "Expert, pour un poste de 32 Go : le plus capable et le plus lent, plusieurs minutes par réponse sur le processeur.",
             "Qwen 3.8", RelaisPromptStyle.Thinking, Slow: true)
     ];
+    /// <summary>The search by meaning: the vectors of the tickets and of the messages. Installed beside a language model, never
+    /// selected as one.</summary>
+    internal static readonly RelaisModelFile Meaning = new(MeaningId, "Recherche par le sens · bge-m3 Q4_K_M", "BAAI/bge-m3", "gpustack/bge-m3-GGUF",
+        "2d48f1737679ad900d5c26c5aad5410e9c70fdca", "bge-m3-Q4_K_M.gguf", "bge-m3-q4_k_m.gguf", 437778496,
+        "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+        "Retrouve les tickets qui parlent de la même chose avec d’autres mots, même mal écrits.", "", RelaisPromptStyle.Gguf);
     private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
     internal static TimeSpan DownloadIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
@@ -63,7 +70,10 @@ internal static partial class RelaisModelCatalog
     private static string ChoicePath => Path.Combine(AppPaths.DataRoot, "Relais", "selected-model.txt");
     internal static string PackDirectory => Path.Combine(AppContext.BaseDirectory, "wad", "relais");
     internal static string ExecutablePath(string root) => Path.GetFullPath(Path.Combine(root, "bin", OperatingSystem.IsWindows() ? "llama-completion.exe" : "llama-completion"));
-    internal static RelaisModelFile Get(string id) => Models.FirstOrDefault(model => model.Id == id)
+    /// <summary>Anything the catalogue installs.</summary>
+    internal static RelaisModelFile Get(string id) => id == MeaningId ? Meaning : Language(id);
+    /// <summary>A model that writes answers.</summary>
+    internal static RelaisModelFile Language(string id) => Models.FirstOrDefault(model => model.Id == id)
         ?? throw new InvalidDataException("Modèle absent du catalogue Relais.");
 
     internal static string? WeightsPath(string root, RelaisModelFile model)
@@ -88,7 +98,7 @@ internal static partial class RelaisModelCatalog
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
 
-    internal static long MemoryNeed(string modelId) => MemoryNeeds[Get(modelId).Id];
+    internal static long MemoryNeed(string modelId) => MemoryNeeds[Language(modelId).Id];
 
     /// <summary>"ok" leaves most of the memory to Windows and the other applications. "tight" runs when
     /// they leave the memory free. "too-large" would push the workstation into its page file.</summary>
@@ -152,12 +162,12 @@ internal static partial class RelaisModelCatalog
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         // Without a valid choice, the fast range first; a slow model only when it is the one installed.
-        return new[] { BalancedId, DefaultId, FastId, BonsaiId, ExpertId }.FirstOrDefault(id => WeightsPath(root, Get(id)) is not null) ?? DefaultId;
+        return new[] { BalancedId, DefaultId, FastId, BonsaiId, ExpertId }.FirstOrDefault(id => WeightsPath(root, Language(id)) is not null) ?? DefaultId;
     }
 
     internal static void Select(string packRoot, string modelId)
     {
-        var model = Get(modelId);
+        var model = Language(modelId);
         if (WeightsPath(packRoot, model) is null) throw new InvalidOperationException("Installez d’abord les poids du modèle sélectionné.");
         var path = ChoicePath;
         UpdateService.EnsureNoLinks(path);
