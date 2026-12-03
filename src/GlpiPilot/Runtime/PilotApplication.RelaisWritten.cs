@@ -12,9 +12,10 @@ public sealed partial class PilotApplication
     private const string RelaisNoSolution = "Aucune solution vérifiable trouvée pour ce problème. Vous pouvez compléter le brouillon pour le transmettre au service informatique.";
     private const string RelaisNoAccess = "GLPI n’a pas permis de vérifier une solution avec cette session. Vous pouvez transmettre le problème au service informatique.";
 
-    /// <summary>What the model reads of a source, the source, and how close it is by its meaning where that is known. An article of the
-    /// FAQ and a ticket the agent read are in no ranking: a message that continues reads them first.</summary>
-    private sealed record RelaisPiece(string Text, RelaisAgentCitation Source, double? Closeness = null, bool Unranked = false)
+    /// <summary>What the model reads of a source, the source, how close it is by its meaning where that is known, and whether it holds what
+    /// the message names exactly. An article of the FAQ and a ticket the agent read are in no ranking: a message that continues reads
+    /// them first.</summary>
+    private sealed record RelaisPiece(string Text, RelaisAgentCitation Source, double? Closeness = null, bool Unranked = false, bool Precise = false)
     {
         public bool IsSheet => !RelaisAnswer.IsTicket(Source.Key);
         /// <summary>What it is known by from one turn to the next: a ticket by its key in the library.</summary>
@@ -28,6 +29,7 @@ public sealed partial class PilotApplication
     {
         public RelaisReading Reading { get; set; } = new(RelaisReading.Question, "", "");
         public byte[]? Vector { get; set; }
+        public RelaisRanking Ranking { get; set; } = new([], new Dictionary<string, double>(), []);
         public bool Refused { get; set; }
         public bool User => Chat.Audience == "user";
         public RelaisAsked Asked => Reading.Kind == RelaisReading.FollowUp ? new(Question, Chat.Thread, Reading.Failed) : new(Question);
@@ -55,7 +57,10 @@ public sealed partial class PilotApplication
         // A greeting or thanks alone need no model.
         if (RelaisMessage.Alone(turn.Question) is { } courtesy) return TalkRelais(chat, RelaisMessage.Greeting, courtesy, turn.Steps, turn.Trace);
         turn.Stage("Je lis votre message");
+        var figures = turn.Talk.Figures;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         turn.Reading = await RelaisReading.ReadAsync(turn.Talk.Write!, turn.Question, chat.Thread, ct);
+        (figures.Kind, figures.Failed, figures.UnderstandMs) = (turn.Reading.Kind, turn.Reading.Failed, clock.ElapsedMilliseconds);
         if (turn.Reading.Kind == RelaisReading.Vague) return DescribeRelais(chat, turn.Question, RelaisPrompts.Vague, turn.Steps, turn.Trace);
         if (turn.Reading.Kind == RelaisReading.Talk)
         {
@@ -67,6 +72,7 @@ public sealed partial class PilotApplication
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Reading.Meaning(turn.Question, chat.Thread), ct);
         var found = await SearchRelaisPiecesAsync(turn, ct);
+        figures.SearchMs = clock.ElapsedMilliseconds - figures.UnderstandMs;
         if (!turn.User) return await WriteRelaisAsync(turn, found, advise: !turn.Listing, ct, searched: true);
         // An end user is offered only what a published solution or a sheet of the application attests.
         if (await WriteRelaisAsync(turn, found, advise: false, ct) is { } written) return written;
@@ -85,12 +91,12 @@ public sealed partial class PilotApplication
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = turn.Asked is { Thread: not null, Failed: false } ? chat.Cited.Where(p => !p.IsSheet).ToList() : [];
         var said = turn.Asked is { Failed: true, Thread: { } thread } ? thread.Said : [];
-        var pieces = cited.Where(p => p.Unranked).Take(2).ToList();
+        var pieces = cited.Where(p => p.Unranked).Take(RelaisThresholds.Continued).ToList();
         bool Known(string key) => said.Contains(key) || pieces.Any(p => p.Key == key);
 
         if (user)
         {
-            var terms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(reading.Subject.Length > 0 ? reading.Subject : reading.Words(turn.Question)));
+            var terms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(reading.Subject.Length > 0 ? reading.Subject : reading.Search.Length > 0 ? reading.Search : turn.Question));
             if (terms.Length > 0)
                 await Try(async () =>
                 {
@@ -99,10 +105,10 @@ public sealed partial class PilotApplication
                         pieces.Add(new(RelaisAnswer.SheetPiece(article.Title, article.Text), CiteRelais(chat, "FAQ GLPI · " + article.Title, article.Text, url: article.Url, verifiedSolution: true), Unranked: true));
                 });
         }
-        if (pieces.Count < RelaisAnswer.Tickets) await Try(ReadKeptAsync);
+        if (pieces.Count < RelaisThresholds.Tickets) await Try(ReadKeptAsync);
         // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
         if (!user && pieces.Count < 2) await ReadTitlesAsync();
-        return pieces.Take(RelaisAnswer.Tickets).ToList();
+        return pieces.Take(RelaisThresholds.Tickets).ToList();
 
         // A refusal of GLPI leaves out what it refused, while the session and its scope provably hold.
         async Task Try(Func<Task> read)
@@ -118,18 +124,17 @@ public sealed partial class PilotApplication
 
         async Task ReadKeptAsync()
         {
-            var ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList());
-            var cases = await RelaisSearch.CasesAsync(TicketLibrary, chat.Installation, ranking.After(turn.Asked.Failed, said.Where(RelaisAnswer.IsTicket).ToList()),
-                turn.Question + " " + reading.Search, RelaisAnswer.Tickets, user, ct, said);
+            turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question);
+            var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct);
             if (cases.Count == 0) return;
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
             var sources = cases.SelectMany((found, group) => found.Also.Take(RelaisAnswer.OthersCited).Prepend(found.Ticket).Select(view => TicketLibraryRelaisAssistant.Source(view, group, user)));
             await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key)), async source =>
             {
                 if (await CorroborateRelaisAsync(chat, source, ct) is not { } seen) return false;
-                pieces.Add(RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id, ranking.Closeness(source.Key)));
+                pieces.Add(RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id, turn.Ranking.Closeness(source.Key)) with { Precise = cases[source.Group].Precise });
                 return true;
-            }, RelaisAnswer.Tickets - pieces.Count);
+            }, RelaisThresholds.Tickets - pieces.Count);
         }
 
         async Task ReadTitlesAsync()
@@ -162,10 +167,10 @@ public sealed partial class PilotApplication
                 cited.Select(p => p.Source.TicketId).Where(named.Contains).ToList());
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
-            foreach (var hit in ranking.Take(RelaisAnswer.Tickets).Select(id => hits[id]))
+            foreach (var hit in ranking.Take(RelaisThresholds.Tickets).Select(id => hits[id]))
                 await Try(async () =>
                 {
-                    if (pieces.Count + read.Count == RelaisAnswer.Tickets) return;
+                    if (pieces.Count + read.Count == RelaisThresholds.Tickets) return;
                     turn.Trace("read", "Lecture de la fiche GLPI #" + hit.Id);
                     var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
                     BindRelaisScope(chat, detail.Scope);
@@ -180,7 +185,7 @@ public sealed partial class PilotApplication
             for (var i = 0; i < read.Count; i++)
             {
                 double? close = closeness is null ? null : RelaisVectors.Cosine(turn.Vector, closeness[i]);
-                if (RelaisAnswer.Reads(close, turn.Asked.Failed)) pieces.Add(read[i].Piece with { Closeness = close });
+                if (turn.Ranking.Reads(close, turn.Asked.Failed)) pieces.Add(read[i].Piece with { Closeness = close });
             }
         }
     }
@@ -199,15 +204,20 @@ public sealed partial class PilotApplication
     private async Task<object?> WriteRelaisAsync(RelaisTurn turn, IReadOnlyList<RelaisPiece> found, bool advise, CancellationToken ct, bool searched = false)
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
-        var beside = RelaisAnswer.Beside(turn.Question, found.Select(p => p.Closeness).ToList(),
-            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, asked.Failed ? [] : asked.Thread?.Cited), talk.Sheets);
+        var beside = RelaisAnswer.Beside(turn.Question, found.Select(p => p.Closeness).ToList(), found.Any(p => p.Precise),
+            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct), talk.Sheets);
+        talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", ""))).ToList();
         var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).ToList();
         if (searched && found.Count == 0 && (turn.Listing || !beside.Certain)) return null;
         turn.Stage("J’écris");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
         turn.Trace("answer", "Rédaction à partir de " + found.Count + (found.Count > 1 ? " solutions et de " : " solution et de ") + sheets.Count + (sheets.Count > 1 ? " fiches intégrées" : " fiche intégrée"));
         var written = await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
+        talk.Figures.WriteMs = clock.ElapsedMilliseconds;
+        var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
+        talk.Figures.Wrote(written.Cited.Count - fromSheets, fromSheets, written.Text.Length > 0);
         if (written.Cited.Count == 0 && written.Text.Length == 0) return null;
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);

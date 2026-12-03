@@ -63,6 +63,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null, bool Advice = fal
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
     internal string Where { get; init; } = "cache";
+    /// <summary>How this message is answered, in figures.</summary>
+    internal RelaisFigures Figures { get; } = new();
 }
 
 public sealed partial class TicketLibraryStore

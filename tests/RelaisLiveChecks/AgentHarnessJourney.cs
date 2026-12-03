@@ -140,7 +140,7 @@ internal static class AgentHarnessJourney
             && texts[1].Text.StartsWith("Cas résolus",StringComparison.Ordinal) && texts[1].Text.Contains("[1] Ticket #1",StringComparison.Ordinal) && texts[1].Text.Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
             && texts[1].Text.EndsWith("Message : C’est quoi un diagnostic vérifié ?\n(Le message précise la situation ou demande un détail.)",StringComparison.Ordinal)
             && texts.Count == 2 && prompts.Count == 0,"The follow-up must read the previous exchange: " + string.Join("\n---\n",texts.Select(t => t.Text)));
-        Ensure(searched.Count(r => r.Contains("[field]=1&",StringComparison.Ordinal)) <= 4 && searched.Count(r => r.StartsWith("ticket.form.php",StringComparison.Ordinal)) <= RelaisAnswer.Tickets,
+        Ensure(searched.Count(r => r.Contains("[field]=1&",StringComparison.Ordinal)) <= 4 && searched.Count(r => r.StartsWith("ticket.form.php",StringComparison.Ordinal)) <= RelaisThresholds.Tickets,
             "Too many GLPI requests: " + string.Join(" | ",searched));
         // Courtesy after the answer leaves the exchange as it was.
         await Talk("merci",balancedId,"",RelaisMessage.Greeting);

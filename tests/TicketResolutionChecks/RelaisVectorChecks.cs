@@ -70,9 +70,18 @@ internal static class RelaisVectorChecks
         // What the previous answer was drawn from counts for more, without going before what is clearly closer.
         Require(RelaisSearch.Fuse(["a", "b", "c", "d"], ["a", "b", "c", "d"], ["d"]).SequenceEqual(["d", "a", "b", "c"]) && RelaisSearch.Fuse(["a", "b"], ["a", "b"], ["z"]).SequenceEqual(["a", "b", "z"])
             && RelaisSearch.Fuse(["a"], ["a"], ["x", "y", "a"]).SequenceEqual(["a", "x", "y"]), "Ce qui a été cité compte davantage.");
-        var ranking = new RelaisRanking(["f", "a", "b", "c"], new Dictionary<string, double> { ["f"] = .46, ["a"] = .57, ["b"] = .58, ["s"] = .9 });
-        Require(ranking.After(false, ["s"]).SequenceEqual(["a", "b", "c"]) && ranking.After(true, ["s"]).SequenceEqual(["s", "b", "c"])
-            && new RelaisRanking(["a", "c"], new Dictionary<string, double>()).After(true, ["c"]).SequenceEqual(["c", "a"]), "Ce qui est assez proche ou pas encore connu ; après un échec, ce qui a été dit d’abord.");
+        // A ticket is read when it is close enough, or when that is not known yet. After a failure, closer, and nearly as close as the closest.
+        bool Reads(double? closeness, bool failed, params double[] known) => new RelaisRanking([], known.Select((k, i) => (Key: "k" + i, k)).ToDictionary(x => x.Key, x => x.k), []).Reads(closeness, failed);
+        Require(Reads(.42, false, .9) && !Reads(.41, false, .9) && Reads(null, false, .9) && Reads(null, true, .9) && Reads(.58, true, .6, .67) && !Reads(.57, true, .6) && Reads(.58, true)
+            && !Reads(.69, true, .8, .5) && Reads(.71, true, .8, .5), "Ce qui est assez proche ou pas encore connu.");
+        // A code, an extension, a model, a version or a file: not an hour, a rank, a word or a short number.
+        foreach (var (message, expected) in new[]
+        {
+            ("erreur 0x80070BC9, puis 0X80070bc9 !", "\"0x80070bc9\"*"), ("mon fichier .pst est trop gros", "\"pst\""), ("Anyconnect 4.10.04059.", "\"4 10 04059\"*"),
+            ("la HP4250 bourre", "\"hp4250\"*"), ("impossible d’ouvrir gpedit.msc", "\"gpedit msc\"*"), ("code ERR_CONNECTION_RESET", "\"err connection reset\"*"), ("KB-5034", "\"kb 5034\"*"),
+            ("depuis 14h30, 8h, au 2ème et 1er étage, la 10e fois, 2 écrans", ""), ("mon vpn est coupé. Outlook aussi", "")
+        }) Require(string.Join(" | ", RelaisSearch.PreciseQueries(message)) == expected, "Ce qu’un message nomme exactement dans « " + message + " » : " + string.Join(" | ", RelaisSearch.PreciseQueries(message)));
+        Require(RelaisSearch.PreciseQueries("a1b a2b a3b a4b a5b a6b").Count == 4, "Quelques jetons au plus.");
         var long1 = Enumerable.Range(0, 100).Select(i => "m" + i).ToList();
         Require(RelaisSearch.Fuse(long1, long1).Count == 60, "Chaque liste est lue sur 60 rangs.");
         // 0.5/20 + 1/79 for the first of the words and last of the meaning, against 1/20 alone.
@@ -110,6 +119,14 @@ internal static class RelaisVectorChecks
         Require((await store.RelaisClosestAsync(installation, "autre modèle", Embed("vpn"), default)).Count == 0, "Un vecteur d’un autre modèle ne compte pas.");
         Require((await store.RelaisClosestAsync(installation + "x", RelaisVectors.Model, Embed("vpn"), default)).Count == 0, "Une autre installation ne voit rien.");
         Require((await store.RelaisClosestAsync(installation, RelaisVectors.Model, Embed("vpn"), default, publicOnly: true)).Count == 0, "Sans solution publiée, rien pour une audience limitée.");
+
+        // What a message names exactly puts first the tickets that hold it, two at most, whatever their meaning and unless many hold it.
+        var exact = await RelaisSearch.RankAsync(store, installation, "erreur", Embed("imprimante"), false, default, message: "je tape vpn_coup et c’est refusé");
+        Require(exact.Precise.Count == 1 && (await store.GetAsync(exact.Precise[0]))!.Seed.Title == "VPN coupé en télétravail", "Ce que le message nomme exactement : " + string.Join(",", exact.Precise));
+        var ahead = await RelaisSearch.ReadAsync(store, installation, exact, "imprimante", null, false, default);
+        Require(ahead[0] is { Precise: true } && ahead[0].Ticket.Document.Key == exact.Precise[0] && ahead.Count(c => c.Precise) == 1, "Le ticket exact est lu d’abord.");
+        Require((await RelaisSearch.RankAsync(store, installation, "erreur", null, false, default, message: "vpn_")).Precise.Count == 0, "Ce que beaucoup de tickets contiennent ne désigne rien.");
+        Require((await RelaisSearch.ReadAsync(store, installation, exact, "imprimante", [exact.Precise[0]], false, default)).All(c => !c.Precise && c.Ticket.Document.Key != exact.Precise[0]), "Ce qui n’a pas suffi reste écarté.");
 
         // Documented solutions only, one case for each distinct solution, four at most, each cited exactly.
         var cases = await RelaisSearch.CasesAsync(store, installation, fused.Keys, "vpn coupé", 3, false, default);

@@ -74,13 +74,12 @@ internal static class RelaisSheets
     internal static bool NamedBy(RelaisSheet sheet, string message, IReadOnlyList<RelaisSheet> all)
     {
         var said = TicketLibraryResolutionService.RelaisContentWords(message);
-        return sheet.TitleWords.Any(word => word.Length >= 5 && said.Contains(word) && all.Count(other => other.TitleWords.Contains(word)) <= 2);
+        return sheet.TitleWords.Any(word => word.Length >= RelaisThresholds.RareCharacters && said.Contains(word)
+            && all.Count(other => other.TitleWords.Contains(word)) <= RelaisThresholds.RareTitles);
     }
 
-    /// <summary>The sheets closest to a message, by its words and by its vector when there is one, and how close each is by its meaning.
-    /// Those the previous answer was drawn from count for more.</summary>
-    internal static async Task<List<(RelaisSheet Sheet, double Closeness)>> RankAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet> sheets, string words, byte[]? vector, CancellationToken ct,
-        IReadOnlyList<string>? cited = null)
+    /// <summary>The sheets closest to a message, by its words and by its vector when there is one, and how close each is by its meaning.</summary>
+    internal static async Task<List<(RelaisSheet Sheet, double Closeness)>> RankAsync(TicketLibraryStore store, IReadOnlyList<RelaisSheet> sheets, string words, byte[]? vector, CancellationToken ct)
     {
         if (sheets.Count == 0) return [];
         var known = sheets.ToDictionary(sheet => sheet.Key, StringComparer.Ordinal);
@@ -88,8 +87,7 @@ internal static class RelaisSheets
         if (vector is not null)
             foreach (var row in (await store.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Values)
                 if (known.TryGetValue(row.Source, out var sheet) && sheet.ContentHash == row.ContentHash) meaning[row.Source] = RelaisVectors.Cosine(vector, row.Vector);
-        return RelaisSearch.Fuse(ByWords(sheets, words).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList(),
-                cited?.Where(known.ContainsKey).ToList())
+        return RelaisSearch.Fuse(ByWords(sheets, words).Select(sheet => sheet.Key).ToList(), meaning.OrderByDescending(m => m.Value).Select(m => m.Key).ToList())
             .Select(key => (known[key], meaning.GetValueOrDefault(key))).ToList();
     }
 }

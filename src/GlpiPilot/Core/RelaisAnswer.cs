@@ -48,7 +48,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             message, thread);
 
     /// <summary>At the start of a conversation, a message that names something is searched and nothing is continued. Later, nothing is
-    /// vague, and the words of the search tell whether the subject changes. What cannot be read is searched as it was typed.</summary>
+    /// vague, and words tell whether the subject changes. What cannot be read is searched as it was typed.</summary>
     internal static RelaisReading From(string output, string message, RelaisThread? thread)
     {
         string kind = "", subject = "", search = "", failed = "";
@@ -68,20 +68,77 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
         else if (thread is not null && kind == Vague) kind = FollowUp;
         if (thread is { IsOpen: false } && kind is Question or FollowUp)
         {
-            var shared = Told((search.Length > 0 ? search : message).Split('(')[0]).Intersect(Told(thread.Subject)).Count();
-            if (kind == FollowUp && shared == 0 && TicketLibraryResolutionService.RelaisContentWords(message).Length >= OtherSubjectWords) kind = Question;
-            else if (kind == Question && shared >= SameSubjectWords) (kind, failed) = (FollowUp, "");
+            var asked = search.Length > 0 ? search : message;
+            // Something is named and nothing of the search was said before: another subject, even when the message has mistakes in it.
+            var other = named && !Told(asked).Intersect(Told(thread.Subject + "\n" + thread.Question + "\n" + thread.Answer)).Any();
+            if (kind == FollowUp && other) kind = Question;
+            // Words of the subject, or something only the thread can have named: the same one.
+            else if (kind == Question && !other && (Told(asked.Split('(')[0]).Intersect(Told(thread.Subject)).Count() >= RelaisThresholds.SameSubject
+                || named && !Names(message, subject))) (kind, failed) = (FollowUp, "");
+            // What is already done did not help.
+            if (kind == FollowUp && Already.IsMatch(message) && !message.TrimEnd().EndsWith('?')) failed = "oui";
         }
         return new(kind, named ? subject : "", search, kind == FollowUp && failed == "oui");
     }
 
-    private const int OtherSubjectWords = 3, SameSubjectWords = 2;
-    private static IEnumerable<string> Told(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Where(word => word.Length >= 4);
+    private static readonly Regex Already = new(@"\bd[ée]j[àa]\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static IEnumerable<string> Told(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Where(word => word.Length >= RelaisThresholds.ThreadCharacters);
+    private static bool Names(string message, string subject)
+    {
+        static HashSet<string> Said(string text) => TicketLibraryResolutionService.RelaisContentWords(text.Replace("wi-fi", "wifi", StringComparison.OrdinalIgnoreCase).Replace('-', ' '))
+            .Where(word => word.Length >= RelaisThresholds.NamedCharacters).ToHashSet(StringComparer.Ordinal);
+        var named = Said(subject);
+        return named.Count == 0 || named.Overlaps(Said(message));
+    }
 
-    /// <summary>The words to search: a message that continues is searched by its rewording alone.</summary>
-    internal string Words(string message) => Kind != FollowUp ? message + " " + Search : Search.Length > 0 ? Search : message;
-    /// <summary>The text whose meaning is searched: the rewording, which needs no thread, once there is one.</summary>
-    internal string Meaning(string message, RelaisThread? thread) => thread is null || Search.Length == 0 ? message : Search;
+    /// <summary>The words to search: those of the message and those of its rewording.</summary>
+    internal string Words(string message) => Search.Length == 0 || Search == message ? message : message + " " + Search;
+    /// <summary>The text whose meaning is searched: once there is a thread, the rewording, which needs none, and what a message that
+    /// continues says itself when it says something.</summary>
+    internal string Meaning(string message, RelaisThread? thread) => thread is null || Search.Length == 0 ? message
+        : Kind == FollowUp && TicketLibraryResolutionService.RelaisQueryTerms(message).Length >= RelaisThresholds.MessageWords ? Search + ". " + message : Search;
+}
+
+/// <summary>The sheets read beside the tickets, whether they come first, whether one piece speaks of the problem of the message for certain
+/// or holds what it names exactly, and how close are the closest ticket read and the first sheet.</summary>
+internal sealed record RelaisBeside(IReadOnlyList<RelaisSheet> Sheets, bool First, bool Certain, bool Precise, double? Ticket, double? Closest);
+
+/// <summary>How a message was answered, in figures: nothing of what was asked, read or written. The test bench reports them.</summary>
+internal sealed class RelaisFigures
+{
+    /// <summary>What the model took the message for, and whether it says that the previous answer did not help.</summary>
+    public string Kind { get; set; } = "";
+    public bool Failed { get; set; }
+    /// <summary>Whether the meaning was searched, and how close are the closest ticket of all, the closest one read and the first sheet.</summary>
+    public bool Vectors { get; set; }
+    public double? Closest { get; set; }
+    public double? Ticket { get; set; }
+    public double? Sheet { get; set; }
+    /// <summary>The closest ticket of all is close enough to be read; a ticket holds what the message names exactly; one piece speaks of
+    /// the problem for certain.</summary>
+    public bool Reached { get; set; }
+    public bool Precise { get; set; }
+    public bool Certain { get; set; }
+    /// <summary>The tickets and the sheets read by the model, the pieces it kept, and what the answer comes from.</summary>
+    public int Tickets { get; set; }
+    public int Sheets { get; set; }
+    public int Kept { get; set; }
+    public string Drawn { get; set; } = "";
+    public long UnderstandMs { get; set; }
+    public long SearchMs { get; set; }
+    public long ReadMs { get; set; }
+    public long WriteMs { get; set; }
+
+    internal void Found(bool vectors, RelaisRanking ranking, int tickets, RelaisBeside beside)
+    {
+        (Vectors, Closest, Reached) = (vectors, ranking.Meaning.Count > 0 ? ranking.Closest : null, ranking.Meaning.Count > 0 && ranking.Reads(ranking.Closest, Failed));
+        (Ticket, Sheet, Precise, Certain, Tickets, Sheets) = (beside.Ticket, beside.Closest, beside.Precise, beside.Certain, tickets, beside.Sheets.Count);
+    }
+    internal void Wrote(int tickets, int sheets, bool advice)
+    {
+        Kept = tickets + sheets;
+        Drawn = tickets > 0 && sheets > 0 ? "tickets et fiche" : tickets > 0 ? "tickets" : sheets > 0 ? "fiche" : advice ? "conseil général" : "";
+    }
 }
 
 /// <summary>An answer the model wrote: its text, where <c>[n]</c> names the n-th piece cited, and the numbers of those pieces. Without
@@ -253,12 +310,8 @@ internal static class RelaisAnswerText
 /// <summary>Answers a message from the kept tickets and the sheets of the application, with the local model.</summary>
 internal static class RelaisAnswer
 {
-    internal const int Tickets = 3, OthersCited = 2;
+    internal const int OthersCited = 2;
     private const int ProblemCharacters = 240, SolutionCharacters = 520;
-    // Measured with the vectors of the catalogue. A ticket is read from Related on, and from Enough on after a failure. Below Close, none
-    // tells the problem, and a second sheet is worth reading from Near on. A sheet closer by Ahead is read first. From Told on, a piece
-    // tells the problem of the message.
-    private const double Related = .47, Enough = .58, Close = .62, Near = .5, Ahead = .05, Told = .63;
 
     /// <summary>What the model may fail with: the solutions found are then quoted as they are.</summary>
     internal static bool Failed(Exception error) => error is IOException or InvalidOperationException or InvalidDataException or Win32Exception or TimeoutException;
@@ -316,20 +369,20 @@ internal static class RelaisAnswer
         ? RelaisPrompts.PublishedPiece(Part(solution, SolutionCharacters))
         : RelaisPrompts.TicketPiece(RelaisVectors.Flat(title), RelaisVectors.Flat(category), Part(problem, ProblemCharacters), Part(solution, SolutionCharacters));
     internal static string SheetPiece(string title, string answer) => RelaisPrompts.SheetPiece(title, Part(answer, SolutionCharacters));
-    /// <summary>Whether a ticket is close enough by its meaning to be read. One whose vector is not known yet is.</summary>
-    internal static bool Reads(double? closeness, bool failed) => !(closeness < (failed ? Enough : Related));
 
-    /// <summary>What is read beside the tickets found, from how close each one is: the closest sheet, and a second where no ticket tells
-    /// the problem. It comes first when it is clearly closer than they are. A piece speaks of the problem of the message when it is close
-    /// by its meaning, or when the message says a word that hardly any sheet but the first has in its title.</summary>
-    internal static (List<RelaisSheet> Sheets, bool First, bool Certain) Beside(string message, IReadOnlyList<double?> tickets,
+    /// <summary>What is read beside the tickets found, from how close each one is: the closest sheet, and a second where no ticket is close.
+    /// It comes first when it is clearly closer than they are, unless one holds what the message names exactly. A piece speaks of the
+    /// problem of the message when it holds that or is close by its meaning, or when the message says a word that hardly any sheet but the
+    /// first has in its title.</summary>
+    internal static RelaisBeside Beside(string message, IReadOnlyList<double?> tickets, bool precise,
         IReadOnlyList<(RelaisSheet Sheet, double Closeness)> ranked, IReadOnlyList<RelaisSheet> all)
     {
         var ticket = tickets.Max() ?? 0;
-        var sheets = ranked.Take(ticket < Close ? 2 : 1).Where((s, i) => i == 0 || s.Closeness >= Near).ToList();
+        var sheets = ranked.Take(ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1).Where((s, i) => i == 0 || s.Closeness >= RelaisThresholds.SecondSheet).ToList();
         var sheet = sheets.Count > 0 ? sheets[0].Closeness : 0;
-        return (sheets.Select(s => s.Sheet).ToList(), sheet >= ticket + Ahead && tickets.All(t => t is not null),
-            Math.Max(ticket, sheet) >= Told || sheets.Count > 0 && RelaisSheets.NamedBy(sheets[0].Sheet, message, all));
+        return new(sheets.Select(s => s.Sheet).ToList(), !precise && sheet >= ticket + RelaisThresholds.SheetAhead && tickets.All(t => t is not null),
+            precise || ticket >= RelaisThresholds.TicketTells || sheet >= RelaisThresholds.SheetTells || sheets.Count > 0 && RelaisSheets.NamedBy(sheets[0].Sheet, message, all),
+            precise, tickets.Max(), sheets.Count > 0 ? sheet : null);
     }
 
     /// <summary>The words a citation supports, to show the passage of its source that says it.</summary>
@@ -347,11 +400,12 @@ internal static class RelaisAnswer
         if (RelaisMessage.Alone(message) is { } courtesy)
             return new("chat", RelaisMessage.Fixed(courtesy, talk.Where), [])
             { Talk = RelaisMessage.Greeting, Steps = [new("Message de politesse : les tickets ne sont pas consultés.")] };
-        var write = talk.Write!;
+        var (write, figures) = (talk.Write!, talk.Figures);
         var steps = new List<RelaisLocalStep>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
         var reading = await RelaisReading.ReadAsync(write, message, talk.Thread, ct).ConfigureAwait(false);
+        (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
             {
@@ -363,26 +417,34 @@ internal static class RelaisAnswer
             { Talk = RelaisMessage.Greeting, Steps = [new("Message de conversation : les tickets ne sont pas consultés.")] };
 
         progress?.Invoke("Je cherche");
+        var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, talk.Thread, reading.Failed) : new RelaisAsked(message);
         var vector = await VectorAsync(talk, reading.Meaning(message, talk.Thread), ct).ConfigureAwait(false);
         var words = reading.Words(message);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var said = asked.Failed ? asked.Thread!.Said.Where(IsTicket).ToList() : [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList()).ConfigureAwait(false);
+        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message).ConfigureAwait(false);
         steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(vector is null ? "par les mots" : "par les mots et par le sens")}."));
-        var cases = await RelaisSearch.CasesAsync(store, installation, ranking.After(asked.Failed, said), message + " " + reading.Search, Tickets, publicOnly, ct, said).ConfigureAwait(false);
-        var beside = Beside(message, cases.Select(c => ranking.Closeness(c.Ticket.Document.Key)).ToList(),
-            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, cited).ConfigureAwait(false), talk.Sheets);
+        figures.SearchMs = part.ElapsedMilliseconds;
+        part.Restart();
+        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct).ConfigureAwait(false);
+        var beside = Beside(message, cases.Select(c => ranking.Closeness(c.Ticket.Document.Key)).ToList(), cases.Any(c => c.Precise),
+            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct).ConfigureAwait(false), talk.Sheets);
         var tickets = cases.Select(c => (Case: (RelaisCase?)c, Sheet: (RelaisSheet?)null,
             Text: TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly)));
         var sheets = beside.Sheets.Select(s => (Case: (RelaisCase?)null, Sheet: (RelaisSheet?)s, Text: SheetPiece(s.Title, s.Answer)));
         var pieces = (beside.First ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
         steps.Add(new($"Lecture de {Count(cases.Count, "ticket résolu", "tickets résolus")} et de {Count(beside.Sheets.Count, "fiche intégrée", "fiches intégrées")}."));
+        figures.Found(vector is not null, ranking, cases.Count, beside);
+        figures.ReadMs = part.ElapsedMilliseconds;
+        part.Restart();
 
         progress?.Invoke("J’écris");
         var written = await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, beside.Certain, !publicOnly, asked, talk.Written, ct).ConfigureAwait(false);
         steps.Add(new($"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
+        figures.WriteMs = part.ElapsedMilliseconds;
+        var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
+        figures.Wrote(written.Cited.Count - fromSheets, fromSheets, written.Text.Length > 0);
         RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, message, answer, cited);
         if (written.Cited.Count == 0)
         {

@@ -1,27 +1,26 @@
+using System.Text.RegularExpressions;
+
 namespace GlpiPilot.Core;
 
-/// <summary>One documented solution among the kept tickets: the ticket it is read from, and others that record the same text.</summary>
-internal sealed record RelaisCase(RelaisTicketView Ticket, List<RelaisTicketView> Also);
+/// <summary>One documented solution among the kept tickets: the ticket it is read from, others that record the same text, and whether the
+/// ticket holds what the message names exactly.</summary>
+internal sealed record RelaisCase(RelaisTicketView Ticket, List<RelaisTicketView> Also, bool Precise = false);
 
-/// <summary>The keys a search found, the closest first, and how close each is by its meaning, up to 1.</summary>
-internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictionary<string, double> Meaning)
+/// <summary>The keys a search found, the closest first, how close each is by its meaning, up to 1, and those of the tickets that hold what
+/// the message names exactly.</summary>
+internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictionary<string, double> Meaning, IReadOnlyList<string> Precise)
 {
     internal double? Closeness(string key) => Meaning.TryGetValue(key, out var closeness) ? closeness : null;
-    /// <summary>The keys to read, in order: those close enough by their meaning, where it is known. After a failure, what did not help
-    /// comes first, to be left out with all that says the same.</summary>
-    internal List<string> After(bool failed, IReadOnlyCollection<string> said) =>
-        (failed ? said : []).Concat(Keys.Where(key => RelaisAnswer.Reads(Closeness(key), failed))).Distinct().ToList();
+    /// <summary>How close the closest ticket of all is.</summary>
+    internal double Closest { get; } = Meaning.Values.DefaultIfEmpty().Max();
+    /// <summary>Whether a ticket is close enough by its meaning to be read. One whose vector is not known yet is.</summary>
+    internal bool Reads(double? closeness, bool failed) =>
+        !(closeness < (failed ? Math.Max(RelaisThresholds.TicketAgain, Closest - RelaisThresholds.BehindClosest) : RelaisThresholds.Ticket));
 }
 
 /// <summary>Which solved tickets answer a message: those that share its words and those that share its meaning, merged by their ranks.</summary>
 internal static class RelaisSearch
 {
-    /// <summary>How far each ranking is read, and the weights measured on the invented library of the checks.</summary>
-    internal const int Depth = 60;
-    private const int Constant = 20;
-    private const double WordsWeight = 0.5, MeaningWeight = 1, ContinuedWeight = 0.7;
-    private const int Continued = 2;
-
     /// <summary>Only the rank in each list counts: scores of words and of meaning do not compare. Equal ranks keep the order of the words.
     /// The first keys of what the previous answer was drawn from count for more.</summary>
     internal static List<string> Fuse(IReadOnlyList<string> words, IReadOnlyList<string> meaning, IReadOnlyList<string>? cited = null)
@@ -30,25 +29,58 @@ internal static class RelaisSearch
         var order = new List<string>();
         void Add(IReadOnlyList<string> ranking, double weight)
         {
-            for (int rank = 0; rank < Math.Min(ranking.Count, Depth); rank++)
+            for (int rank = 0; rank < Math.Min(ranking.Count, RelaisThresholds.Depth); rank++)
             {
                 if (!scores.TryGetValue(ranking[rank], out var score)) order.Add(ranking[rank]);
-                scores[ranking[rank]] = score + weight / (Constant + rank);
+                scores[ranking[rank]] = score + weight / (RelaisThresholds.MergeConstant + rank);
             }
         }
-        if (cited is not null) Add(cited.Take(Continued).ToList(), ContinuedWeight);
-        Add(words, WordsWeight); Add(meaning, MeaningWeight);
+        if (cited is not null) Add(cited.Take(RelaisThresholds.Continued).ToList(), RelaisThresholds.ContinuedWeight);
+        Add(words, RelaisThresholds.WordsWeight); Add(meaning, RelaisThresholds.MeaningWeight);
         return order.OrderByDescending(key => scores[key]).ToList();
     }
 
-    /// <summary>The solved tickets closest to a message: by its words, and by its vector when there is one.</summary>
+    // A code, a file or its extension, a model, a version: neither an hour nor a rank.
+    private static readonly Regex Precise = new(@"(?<!\w)(?!\d{1,2}(?:h\d{0,2}|er|[eè]me|[eè]re|e)\b)(?:\.[a-z]{2,5}|0x[0-9a-f]{4,}|[\w-]*\d[\w.-]*|[a-z]{2,}[\w-]*_[\w-]+|\w+\.(?:msc|exe|xml|ini|dll|cpl))(?!\w)",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>What a message names exactly, as the full text is asked for it: its parts in a row, the last one whole or begun, except an
+    /// extension.</summary>
+    internal static IReadOnlyList<string> PreciseQueries(string message) => Precise.Matches(message).Select(m => m.Value.TrimEnd('.', '-').ToLowerInvariant())
+        .Where(text => text.Length >= RelaisThresholds.PreciseCharacters).Distinct(StringComparer.Ordinal).Take(4)
+        .Select(text => "\"" + string.Join(' ', Regex.Matches(text, @"[\p{L}\p{N}]+").Select(m => m.Value)) + (text[0] == '.' ? "\"" : "\"*")).ToList();
+
+    /// <summary>The solved tickets closest to a message: by the words searched, by its vector when there is one, and those that hold what
+    /// the message names exactly.</summary>
     internal static async Task<RelaisRanking> RankAsync(TicketLibraryStore store, string installation, string words, byte[]? vector, bool publicOnly, CancellationToken ct,
-        IReadOnlyList<string>? cited = null)
+        IReadOnlyList<string>? cited = null, string message = "")
     {
         var match = TicketLibraryResolutionService.RelaisFts(words);
-        var lexical = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, Depth).ConfigureAwait(false);
+        var lexical = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, RelaisThresholds.Depth).ConfigureAwait(false);
         var meaning = vector is null ? [] : await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct, publicOnly).ConfigureAwait(false);
-        return new(Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited), meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal));
+        var keys = Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited);
+        var precise = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var query in PreciseQueries(message))
+        {
+            var holders = await store.RelaisCandidateKeysAsync(installation, query, ct, publicOnly, RelaisThresholds.PreciseTickets + 1).ConfigureAwait(false);
+            if (holders.Count <= RelaisThresholds.PreciseTickets) precise.UnionWith(holders);
+        }
+        return new(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList());
+    }
+
+    /// <summary>What is read for a message: first the tickets that hold what it names exactly, then those close enough by their meaning, in
+    /// the order of the ranking. After a failure, what did not help is left out with all that says the same.</summary>
+    internal static async Task<List<RelaisCase>> ReadAsync(TicketLibraryStore store, string installation, RelaisRanking ranking, string question,
+        IReadOnlyCollection<string>? failed, bool publicOnly, CancellationToken ct)
+    {
+        var left = failed?.Where(RelaisAnswer.IsTicket).ToList() ?? [];
+        bool Close(string key) => ranking.Reads(ranking.Closeness(key), failed is not null);
+        var precise = ranking.Precise.Where(key => failed is null || Close(key)).ToList();
+        if (precise.Count > 0)
+            precise = (await CasesAsync(store, installation, left.Union(precise).ToList(), question, RelaisThresholds.PreciseRead, publicOnly, ct, left).ConfigureAwait(false))
+                .Select(c => c.Ticket.Document.Key).ToList();
+        var cases = await CasesAsync(store, installation, left.Union(precise).Union(ranking.Keys.Where(Close)).ToList(), question, RelaisThresholds.Tickets, publicOnly, ct, left).ConfigureAwait(false);
+        return cases.Select(c => c with { Precise = precise.Contains(c.Ticket.Document.Key) }).ToList();
     }
 
     /// <summary>The first documented solutions of a ranking, each read from the passage that speaks most of the question. Tickets that
