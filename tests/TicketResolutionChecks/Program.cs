@@ -38,6 +38,12 @@ try
     }
     // The texts of the assistant and the vectors of the search by meaning, with real weights.
     if (args is ["--relais-writing", var writingPack, var writingId]) { await RelaisWritingChecks.RealAsync(writingPack, writingId); return; }
+    // Every way to look for tickets, measured on the invented library with the vectors of a pack.
+    if (args is ["--relais-search", var searchPack, .. var searchFiles] && searchFiles.Length <= 2)
+    {
+        await RelaisQualityChecks.MeaningAsync(Path.Combine(root, "search"), searchPack, searchFiles.ElementAtOrDefault(0), searchFiles.ElementAtOrDefault(1));
+        return;
+    }
     if (args is ["--relais-model", var pack])
     {
         await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
@@ -75,6 +81,11 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids", RelaisVectorChecks.Numbers);
+    await Check("Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports", () => RelaisVectorChecks.KeptAsync(Path.Combine(root, "sens-vecteurs")));
+    await Check("Recherche par le sens · lecture en arrière-plan interrompue par une question, reprise ensuite, sans poids ni moteur", () => RelaisVectorChecks.BackgroundAsync(Path.Combine(root, "sens-fond")));
+    await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
+    await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
     await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));

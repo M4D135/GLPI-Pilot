@@ -1,8 +1,27 @@
+using System.Text.RegularExpressions;
+
 namespace GlpiPilot.Core;
 
 /// <summary>Vectors of the search by meaning, kept as signed bytes: one thousand bytes for a ticket instead of four thousand.</summary>
 internal static class RelaisVectors
 {
+    /// <summary>The weights and the text a vector was made from. Changing either makes every vector again.</summary>
+    internal const string Model = RelaisModelCatalog.MeaningId + "/1";
+    private const int TextCharacters = 900, DescriptionCharacters = 500;
+
+    /// <summary>What the vector of a ticket reads: its title, its category, the start of its description, its solutions. For an audience
+    /// limited to published solutions, those alone.</summary>
+    internal static string Text(TicketLibraryDocument document, IEnumerable<TicketLibraryCitation> solutions, bool published)
+    {
+        var solution = Flat(string.Join(' ', solutions.Where(c => c.IsSolution && (!published || c.IsPublicSolution)).Select(c => c.Excerpt)));
+        return Cut(published ? solution : document.Seed.Title + ". " + document.Seed.Category + ". " + Cut(Flat(RelaisTicketView.Description(document)), DescriptionCharacters) + " " + solution);
+    }
+
+    internal static string Cut(string text, int length = TextCharacters) =>
+        text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
+    /// <summary>A text on one line.</summary>
+    internal static string Flat(string text) => Regex.Replace(text, @"\s+", " ", RegexOptions.CultureInvariant).Trim();
+
     /// <summary>Scaled to its largest component, whatever its length: only the direction of a vector means anything.</summary>
     internal static byte[] Pack(ReadOnlySpan<float> values)
     {

@@ -37,6 +37,7 @@
     <EmbeddedResource Include="BrowserScripts/native-export.js" />
     <EmbeddedResource Include="BrowserScripts/native-columns.js" />
     <EmbeddedResource Include="BrowserScripts/ticket-details.js" />
+    <EmbeddedResource Include="Resources/fiches-generales.json" />
   </ItemGroup>
   <!-- The SDK adds both desktop adapters; this application hosts only WinForms. -->
   <Target Name="RemoveUnusedWebViewWpfAdapter" BeforeTargets="ResolveAssemblyReferences">

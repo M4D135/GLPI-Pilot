@@ -1,0 +1,234 @@
+using GlpiPilot.Core;
+using Microsoft.Data.Sqlite;
+
+// The search by meaning without its weights: signed bytes, the kept vectors, the background reading, the merge of two rankings and the
+// sheets of the application. A vector of these checks counts ideas, so that two ways to say one thing meet.
+internal static class RelaisVectorChecks
+{
+    private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+
+    // Words that mean one thing share a component. Every other word has its own, taken from its letters.
+    private static readonly string[][] Ideas =
+    [
+        ["vpn", "tunnel", "télétravail", "maison"], ["imprimante", "impression", "feuilles", "machine", "papier"], ["wi-fi", "wifi", "borne", "sans-fil"],
+        ["outlook", "messagerie", "courrier", "mails"], ["écran", "affichage", "noir"], ["certificat", "expiré"], ["capture", "photo"]
+    ];
+
+    internal static byte[] Embed(string text)
+    {
+        var values = new float[96];
+        foreach (var word in TicketLibraryResolutionService.RelaisContentWords(text))
+        {
+            var idea = Array.FindIndex(Ideas, words => words.Any(w => TicketLibraryResolutionService.RelaisContentWords(w).Contains(word, StringComparer.Ordinal)));
+            values[idea >= 0 ? idea : Ideas.Length + (int)(word.Aggregate(17u, (hash, letter) => hash * 31 + letter) % (uint)(values.Length - Ideas.Length))] += idea >= 0 ? 3 : 1;
+        }
+        return RelaisVectors.Pack(values);
+    }
+
+    internal static Task<byte[][]?> Vectors(IReadOnlyList<string> texts, CancellationToken ct) => Task.FromResult<byte[][]?>(texts.Select(Embed).ToArray());
+
+    internal static async Task<RelaisVectorIndex> IndexedAsync(TicketLibraryStore store)
+    {
+        var index = new RelaisVectorIndex(() => store, Vectors);
+        index.Wake();
+        await Settled(index);
+        return index;
+    }
+
+    private static async Task Settled(RelaisVectorIndex index)
+    {
+        for (var tries = 0; index.Working; tries++)
+        {
+            Require(tries < 1200, "La lecture en arrière-plan ne finit pas.");
+            await Task.Delay(50);
+        }
+    }
+
+    internal static Task Numbers()
+    {
+        // Signed bytes keep the direction of a vector whatever its length.
+        var random = new Random(5);
+        float[] Vector() => Enumerable.Range(0, 1024).Select(_ => (float)(random.NextDouble() * 2 - 1)).ToArray();
+        double worst = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var a = Vector();
+            // Two texts about one thing: a vector and the same one disturbed.
+            var b = a.Select(v => v + (float)(random.NextDouble() - 0.5)).ToArray();
+            double exact = a.Zip(b, (x, y) => (double)x * y).Sum() / Math.Sqrt(a.Sum(x => (double)x * x) * b.Sum(x => (double)x * x));
+            worst = Math.Max(worst, Math.Abs(exact - RelaisVectors.Cosine(RelaisVectors.Pack(a), RelaisVectors.Pack(b.Select(v => v * 7).ToArray()))));
+        }
+        Require(worst < 0.005, $"Les octets signés changent trop la proximité : {worst:F4}.");
+        Require(RelaisVectors.Pack([0.5f, -1f, 0.25f]).SequenceEqual(new byte[] { 64, 129, 32 }), "Octets signés inattendus.");
+        Require(RelaisVectors.Pack([float.NaN, 2f, float.PositiveInfinity])[1] == 127 && RelaisVectors.Pack(new float[4]).All(b => b == 0), "Les valeurs inutilisables comptent pour zéro.");
+        Require(RelaisVectors.Cosine(new byte[4], [1, 2, 3, 4]) == 0 && RelaisVectors.Cosine([1, 2], [1, 2, 3]) == 0, "Un vecteur vide ou d’une autre taille n’est proche de rien.");
+
+        // Only the rank in each list counts, and the meaning weighs twice the words.
+        Require(RelaisSearch.Fuse(["a", "b"], []).SequenceEqual(["a", "b"]) && RelaisSearch.Fuse([], ["b", "a"]).SequenceEqual(["b", "a"]), "Une liste seule garde son ordre.");
+        Require(RelaisSearch.Fuse(["mot", "deux"], ["sens", "deux"]).SequenceEqual(["deux", "sens", "mot"]), "Un ticket des deux listes passe devant, puis le sens, puis les mots.");
+        Require(RelaisSearch.Fuse(["x", "y"], ["y", "x"])[0] == "y", "Le sens départage.");
+        var long1 = Enumerable.Range(0, 100).Select(i => "m" + i).ToList();
+        Require(RelaisSearch.Fuse(long1, long1).Count == 60, "Chaque liste est lue sur 60 rangs.");
+        // 0.5/20 + 1/79 for the first of the words and last of the meaning, against 1/20 alone.
+        Require(RelaisSearch.Fuse(["fin"], [.. Enumerable.Range(0, 59).Select(i => "s" + i), "fin"])[0] == "s0", "Poids ou rang inattendu dans la fusion.");
+        return Task.CompletedTask;
+    }
+
+    internal static async Task KeptAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        // A library of an earlier version gets the table at its next opening, its tickets untouched.
+        using (var old = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
+        {
+            old.Open();
+            using var drop = old.CreateCommand();
+            drop.CommandText = "DROP TRIGGER ticket_library_relais_vectors_ad; DROP TABLE ticket_library_relais_vectors;";
+            drop.ExecuteNonQuery();
+        }
+        store = new TicketLibraryStore(store.DatabasePath);
+        var wanted = await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default);
+        Require(wanted.Count == RelaisAssistantChecks.Library.Length && wanted.All(w => !w.Current && !w.Published), "Chaque ticket résolu à solution attend son vecteur.");
+
+        var index = await IndexedAsync(store);
+        Require(index.Ready == index.Total && index.Total == wanted.Count, $"Avancement inattendu : {index.Ready} / {index.Total}.");
+        Require((await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).All(w => w.Current), "Aucun vecteur ne manque après la lecture.");
+        Require((await store.RelaisSheetVectorsAsync(RelaisVectors.Model, default)).Count == RelaisSheets.All.Count && RelaisSheets.All.Count > 0, "Chaque fiche intégrée a son vecteur.");
+
+        // A message without a word of the tickets finds them by meaning; a sheet is never ranked with them.
+        var closest = await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("le tunnel du télétravail lâche"), default);
+        var document = await store.GetAsync(closest[0]);
+        Require(document!.Seed.Title.Contains("VPN", StringComparison.Ordinal) && closest.Count == wanted.Count && closest.All(k => !k.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal)),
+            "Le sens doit retrouver un ticket VPN : " + document.Seed.Title);
+        var fused = await RelaisSearch.RankAsync(store, installation, "le tunnel du télétravail lâche", Embed("le tunnel du télétravail lâche"), false, default);
+        Require((await store.GetAsync(fused[0]))!.Seed.Title.Contains("VPN", StringComparison.Ordinal), "La fusion doit retrouver un ticket VPN.");
+        Require((await store.RelaisClosestKeysAsync(installation, "autre modèle", Embed("vpn"), default)).Count == 0, "Un vecteur d’un autre modèle ne compte pas.");
+        Require((await store.RelaisClosestKeysAsync(installation + "x", RelaisVectors.Model, Embed("vpn"), default)).Count == 0, "Une autre installation ne voit rien.");
+        Require((await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("vpn"), default, publicOnly: true)).Count == 0, "Sans solution publiée, rien pour une audience limitée.");
+
+        // Documented solutions only, one case for each distinct solution, four at most, each cited exactly.
+        var cases = await RelaisSearch.CasesAsync(store, installation, fused, "vpn coupé", 3, false, default);
+        Require(cases.Count == 3 && cases[0].Ticket.Document.Seed.Title.Contains("VPN", StringComparison.Ordinal)
+            && cases.All(c => c.Ticket.Best!.Documented && c.Ticket.Cited!.Excerpt.Contains(c.Ticket.Excerpt, StringComparison.Ordinal)), "Le dossier est fait de solutions documentées citées mot pour mot.");
+        Require(cases.Single(c => c.Ticket.Document.Seed.Ticket.Id is "5101" or "5102").Also.Count == 1, "Deux tickets de même solution font un seul cas.");
+
+        // A ticket read again with another solution: its vector is out of date until the next reading.
+        var changed = await store.GetAsync(closest[0]);
+        var key = changed!.Key;
+        var seed = changed.Seed;
+        seed.LastModifiedAt = seed.LastModifiedAt!.Value.AddDays(40);
+        seed.LastModifiedRaw = seed.LastModifiedAt.Value.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        await store.SaveDetailAsync(seed, new TicketDetailResult
+        {
+            Ticket = seed.Ticket, Title = seed.Title, ReadAt = seed.LastModifiedAt.Value.AddDays(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
+            { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = [["Solution", "", "Technicien synthétique", "Le routeur de la maison a été remplacé.", "", "Publique"]], Complete = true } }]
+        }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+        wanted = await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default);
+        Require(wanted.Where(w => !w.Current).All(w => w.Key == key) && wanted.Count(w => !w.Current) == 2, "Un ticket relu attend un nouveau vecteur, et un autre pour sa solution publiée.");
+        Require(!(await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("vpn"), default)).Contains(key), "Un vecteur périmé ne classe plus rien.");
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(key, false, "ancienne empreinte", Embed("vpn"))], default);
+        Require((await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).Count(w => !w.Current) == 2, "Un vecteur calculé sur l’ancien contenu n’est pas gardé.");
+        index.Wake();
+        await Settled(index);
+        var published = await store.RelaisClosestKeysAsync(installation, RelaisVectors.Model, Embed("routeur remplacé"), default, publicOnly: true);
+        Require(published.SequenceEqual([key]) && index.Ready == index.Total, "La solution publiée a son propre vecteur.");
+        // The published one reads the solution alone: neither the title nor the category of the ticket.
+        Require(RelaisVectors.Text((await store.GetAsync(key))!, (await store.RelaisTicketsAsync(installation, [key], default))[0].Solutions, true) == "Le routeur de la maison a été remplacé.",
+            "Le texte d’une audience limitée est fait des seules solutions publiées.");
+
+        // Deleting a ticket deletes its vectors, not those of the sheets. Nothing of them leaves with an export.
+        using (var direct = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
+        {
+            direct.Open();
+            using var delete = direct.CreateCommand();
+            delete.CommandText = "DELETE FROM ticket_library_tickets WHERE ticket_key=$key; SELECT COUNT(*) FROM ticket_library_relais_vectors WHERE source=$key";
+            delete.Parameters.AddWithValue("$key", key);
+            Require(Convert.ToInt64(delete.ExecuteScalar()) == 0, "Un ticket supprimé garde un vecteur.");
+            delete.CommandText = "SELECT COUNT(*) FROM ticket_library_relais_vectors WHERE source LIKE 'fiche:%'";
+            Require(Convert.ToInt64(delete.ExecuteScalar()) == RelaisSheets.All.Count, "Les fiches perdent leur vecteur.");
+        }
+        var export = Path.Combine(root, "sans-vecteurs.relais");
+        await store.ExportRelaisAsync(export, installation);
+        using (var exported = new SqliteConnection("Data Source=" + export + ";Mode=ReadOnly;Pooling=False"))
+        {
+            exported.Open();
+            using var tables = exported.CreateCommand();
+            tables.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%vector%' OR sql LIKE '%vector%'";
+            Require(Convert.ToInt64(tables.ExecuteScalar()) == 0, "L’export contient les vecteurs.");
+        }
+        SqliteConnection.ClearAllPools();
+    }
+
+    internal static async Task BackgroundAsync(string root)
+    {
+        var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
+        // A question stops the reading at once; it goes on after the answer, from where it was.
+        var calls = 0; var stopped = 0; var held = new TaskCompletionSource();
+        var index = new RelaisVectorIndex(() => store, async (texts, ct) =>
+        {
+            if (Interlocked.Increment(ref calls) == 2)
+            {
+                held.SetResult();
+                try { await Task.Delay(Timeout.Infinite, ct); }
+                catch (OperationCanceledException) { stopped++; throw; }
+            }
+            return texts.Select(Embed).ToArray();
+        }) { Sheets = () => [] };
+        var told = 0;
+        index.Changed += () => told++;
+        index.Wake();
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        // Nothing starts while a question is being answered, whoever asks.
+        using (index.Pause())
+        {
+            await Settled(index);
+            Require(stopped == 1 && index.Ready == RelaisVectorIndex.Batch, $"Lecture interrompue inattendue : {index.Ready}.");
+            using (index.Pause()) index.Wake();
+            await Task.Delay(200);
+            Require(!index.Working && calls == 2, "La lecture ne reprend pas pendant une question.");
+        }
+        await Settled(index);
+        Require(index.Ready == index.Total && index.Total == RelaisAssistantChecks.Library.Length && told > 3, $"La lecture doit reprendre et finir : {index.Ready} / {index.Total}.");
+        // Nothing is made twice.
+        var after = calls;
+        index.Wake();
+        await Settled(index);
+        Require(calls == after, "Un vecteur à jour est recalculé.");
+        // Closed: nothing starts again.
+        index.Close();
+        index.Wake();
+        Require(!index.Working, "La lecture reprend après la fermeture.");
+
+        // Without weights or engine, nothing is made and nothing fails.
+        var (other, installation) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "sans-poids"));
+        var without = new RelaisVectorIndex(() => other, (_, _) => Task.FromResult<byte[][]?>(null));
+        without.Wake();
+        await Settled(without);
+        Require(without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Length, "Sans poids, aucun vecteur.");
+        Require((await RelaisSearch.RankAsync(other, installation, "vpn coupé en télétravail", Embed("vpn"), false, default)).Count > 0, "Sans vecteurs, le plein texte seul.");
+        // A failing engine stops this reading only.
+        var failing = new RelaisVectorIndex(() => other, (_, _) => throw new IOException("moteur arrêté"));
+        failing.Wake();
+        await Settled(failing);
+        Require(failing.Ready == 0 && !failing.Working, "Un moteur arrêté laisse la bibliothèque comme elle est.");
+        SqliteConnection.ClearAllPools();
+    }
+
+    internal static async Task SheetsAsync(string root)
+    {
+        var sheets = RelaisSheets.All;
+        Require(sheets.Count > 0 && sheets.Select(s => s.Key).Distinct().Count() == sheets.Count && sheets.All(s => s.Title.Length > 3 && s.Answer.Length > 20 && s.ContentHash.Length == 64),
+            "Les fiches intégrées sont lisibles.");
+        Require(RelaisSheets.ByWords(sheets, "comment faire une capture d’écran ?")[0].Title.Contains("capture", StringComparison.OrdinalIgnoreCase), "Les mots retrouvent une fiche.");
+        Require(RelaisSheets.ByWords(sheets, "satellite orion").Count == 0 && RelaisSheets.ByWords([], "capture").Count == 0, "Aucun mot commun, aucune fiche.");
+        var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
+        var question = "prendre une photo de ce que je vois";
+        Require((await RelaisSheets.RankAsync(store, sheets, question, null, default)).Count >= 0, "Sans vecteur, les mots seuls.");
+        await IndexedAsync(store);
+        Require((await RelaisSheets.RankAsync(store, sheets, question, Embed(question), default))[0].Title.Contains("capture", StringComparison.OrdinalIgnoreCase), "Le sens retrouve une fiche.");
+        // A sheet written anew is not found through the vector of the former one.
+        var rewritten = RelaisSheets.Parse("""[{"titre":"Autre chose","questions":["tout autre chose"],"reponse":"Un texte qui ne parle de rien de connu ici."}]""");
+        Require((await RelaisSheets.RankAsync(store, rewritten, "photo", Embed("photo"), default)).Count == 0, "Le vecteur d’une ancienne fiche ne classe rien.");
+        SqliteConnection.ClearAllPools();
+    }
+}

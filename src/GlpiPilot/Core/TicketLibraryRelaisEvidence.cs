@@ -138,6 +138,19 @@ internal sealed class RelaisTicketView
     public TicketLibraryCitation? Cited { get; set; }
     public string Excerpt { get; set; } = "";
 
+    /// <summary>The problem as its requester described it, empty when the ticket holds no description.</summary>
+    internal static string Description(TicketLibraryDocument document)
+    {
+        foreach (var section in document.Detail?.Sections ?? [])
+            foreach (var row in section.Data.Rows)
+            {
+                if (section.Kind == "timeline" ? row.Length > 3 && row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) && row[3].Trim().Length > 0
+                    : row.Length > 1 && TicketLibraryResolutionService.RelaisNormalize(row[0]) == "description" && row[1].Trim().Length > 0)
+                    return section.Kind == "timeline" ? row[3] : string.Join(' ', row.Skip(1));
+            }
+        return "";
+    }
+
     /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
     /// follow-ups are internal to the helpdesk.</summary>
     internal static RelaisTicketView Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures, bool publicOnly)

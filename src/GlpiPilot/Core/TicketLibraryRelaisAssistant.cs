@@ -53,8 +53,8 @@ public sealed partial class TicketLibraryStore
     private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
 
-    // FTS ranks individual matches. Bound the evidence window before deserializing
-    // documents, keeping even a common term on a large installation a disk query.
+    // FTS ranks individual fragments: a ticket is worth what its fragments are together. Bound the evidence window before
+    // deserializing documents, keeping even a common term on a large installation a disk query.
     internal Task<List<string>> RelaisCandidateKeysAsync(string installation, string match, CancellationToken ct, bool publicOnly = false, int limit = 60) => Run(c =>
     {
         using var command = Command(c, null, """
@@ -68,7 +68,7 @@ public sealed partial class TicketLibraryStore
                 AND NOT EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
               ORDER BY f.rank LIMIT 2000
             )
-            SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY MIN(score),ticket_key LIMIT $limit
+            SELECT ticket_key FROM hits GROUP BY ticket_key ORDER BY SUM(score),ticket_key LIMIT $limit
             """, ("$query", match), ("$installation", installation), ("$publicOnly", publicOnly), ("$limit", limit));
         return Interruptible(c, ct, () =>
         {

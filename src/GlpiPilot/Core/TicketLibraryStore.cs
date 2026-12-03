@@ -379,7 +379,7 @@ public sealed partial class TicketLibraryStore
                     throw new InvalidDataException("Version du schéma de bibliothèque non prise en charge. La base est conservée.");
             using (var tx = c.BeginTransaction())
             {
-                Execute(c, tx, SchemaSql); Execute(c, tx, CaptureSchemaSql); InitializeKnowledge(c, tx); ct.ThrowIfCancellationRequested(); tx.Commit();
+                Execute(c, tx, SchemaSql); Execute(c, tx, CaptureSchemaSql); InitializeKnowledge(c, tx); InitializeRelaisVectors(c, tx); ct.ThrowIfCancellationRequested(); tx.Commit();
             }
             var indexCursor = "";
             while (BackfillKnowledgeBatch(c, ct, indexCursor, out indexCursor) > 0) ct.ThrowIfCancellationRequested();

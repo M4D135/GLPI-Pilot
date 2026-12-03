@@ -24,7 +24,9 @@ public static class LocalDatabaseMaintenance
             while (await reader.ReadAsync(ct))
             {
                 var name = reader.GetString(0);
-                if (name.StartsWith("gp_team_", StringComparison.Ordinal) || name.StartsWith("ticket_library_", StringComparison.Ordinal) && !name.StartsWith("ticket_library_fts", StringComparison.Ordinal)) tables.Add(name);
+                // The vectors of the assistant are made from the tickets, in the background: they say nothing the tickets do not.
+                if (name.StartsWith("gp_team_", StringComparison.Ordinal) || name.StartsWith("ticket_library_", StringComparison.Ordinal) && !name.StartsWith("ticket_library_fts", StringComparison.Ordinal)
+                    && name != "ticket_library_relais_vectors") tables.Add(name);
             }
         }
         foreach (var table in tables)

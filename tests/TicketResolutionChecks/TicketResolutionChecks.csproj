@@ -11,5 +11,7 @@
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/bridge.js" Link="BrowserScripts/bridge.js" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/native-export.js" Link="BrowserScripts/native-export.js" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/ticket-details.js" Link="BrowserScripts/ticket-details.js" />
+    <EmbeddedResource Include="../../src/GlpiPilot/Resources/fiches-generales.json" Link="Resources/fiches-generales.json" />
+    <EmbeddedResource Include="fixtures/bibliotheque.json" LogicalName="bibliotheque.json" />
   </ItemGroup>
 </Project>

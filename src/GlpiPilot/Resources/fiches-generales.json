@@ -1,0 +1,22 @@
+[
+  {
+    "titre": "Faire une capture d’écran sous Windows",
+    "questions": ["comment faire une capture d’écran ?", "prendre une photo de mon écran", "capturer seulement une partie de l’écran"],
+    "reponse": "Appuyez sur Windows + Maj + S, puis tracez la zone à capturer : l’image est copiée dans le presse-papiers. Collez-la avec Ctrl + V dans un message ou un document. La touche Impr. écran capture l’écran entier."
+  },
+  {
+    "titre": "Cc et Cci dans un message",
+    "questions": ["c’est quoi Cci ?", "quelle différence entre Cc et Cci ?", "cacher les destinataires d’un mail"],
+    "reponse": "Cc met une personne en copie : tous les destinataires voient son adresse. Cci la met en copie cachée : elle reçoit le message, et les autres destinataires ne voient pas son adresse."
+  },
+  {
+    "titre": "Verrouiller la session Windows",
+    "questions": ["comment verrouiller mon poste ?", "bloquer mon écran quand je pars", "fermer la session sans tout quitter"],
+    "reponse": "Appuyez sur Windows + L : l’écran se verrouille aussitôt et les applications restent ouvertes. Pour revenir, saisissez votre code ou votre mot de passe."
+  },
+  {
+    "titre": "Vider le cache du navigateur",
+    "questions": ["comment vider le cache ?", "un site s’affiche mal ou garde une ancienne version", "effacer les fichiers temporaires de Chrome ou Edge"],
+    "reponse": "Dans Edge, Chrome ou Firefox, appuyez sur Ctrl + Maj + Suppr, cochez les images et fichiers en cache, laissez les mots de passe décochés, puis validez. Rechargez ensuite la page avec Ctrl + F5."
+  }
+]
