@@ -140,15 +140,34 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').allTextContents(),
       ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré']);
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'assistant-input');
-    // A refresh of the header keeps the source chosen on the page, even before the first question.
+    // A refresh of the header keeps the source chosen on the page, even before the first question, and leaves the focus
+    // on the control that had it: the gate and the examples are not rebuilt when nothing they say changed.
+    async function refreshKeepsFocus(event, control, mark) {
+      await control.focus(); await control.evaluate((node, value) => { node.dataset.mark = value; }, mark);
+      const reads = (await ops('library.relais.status')).length;
+      await page.evaluate(name => H.emit(name, {}), event);
+      await page.waitForFunction(count => H.calls('library.relais.status').length > count, reads);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.mark), mark, 'Focus lost on refresh: ' + mark);
+    }
     await switcher.getByRole('button', { name: 'GLPI en direct' }).click();
-    const reads = (await ops('library.relais.status')).length;
-    await page.evaluate(() => H.emit('session.changed', {}));
-    await page.waitForFunction(count => H.calls('library.relais.status').length > count, reads);
-    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await refreshKeepsFocus('session.changed', page.getByRole('button', { name: 'Se connecter à GLPI' }), 'gate');
     assert.equal(await switcher.getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
     await switcher.getByRole('button', { name: 'Hors connexion' }).click();
     await page.getByRole('heading', { name: 'Chercher dans les fiches conservées' }).waitFor();
+    await refreshKeepsFocus('library.changed', page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').first(), 'intro');
+    // A question over the limit is refused aloud; typing again brings the keyboard hint back, which no other key rewrites.
+    const hintLine = page.locator('#assistant-hint');
+    assert.equal(await hintLine.getAttribute('aria-live'), 'polite');
+    await input.evaluate(node => { node.value = 'a'.repeat(601); });
+    await input.press('Enter');
+    assert.equal(await hintLine.innerText(), 'La question dépasse 600 caractères.');
+    await input.fill('');
+    assert.match(await hintLine.innerText(), /^Entrée envoyer/i);
+    await hintLine.evaluate(node => { node.firstElementChild.dataset.mark = 'hint'; });
+    await input.press('a'); await input.press('b');
+    assert.equal(await hintLine.evaluate(node => node.firstElementChild?.dataset.mark), 'hint');
+    await input.fill('');
     // Shift+Enter adds a line; Enter sends and empties the field.
     await input.fill('Imprimante'); await input.press('Shift+Enter');
     assert.equal(await input.inputValue(), 'Imprimante\n');
@@ -485,6 +504,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.match(await live.first().locator('.assistant-meta').innerText(), /^Solution vérifiée\s*GLPI en direct · /);
     await reply.getByRole('button', { name: 'Afficher les 2 autres sources' }).click();
     assert.deepEqual(await live.evaluateAll(nodes => nodes.map(node => node.hidden)), [false, false, false, false, false, false]);
+    // The button is gone: the keyboard goes on with the first source it revealed.
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 5');
     await reply.locator('.assistant-answer').getByRole('button', { name: 'Source 2' }).click();
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Source 2');
     await live.first().getByRole('button', { name: 'Ouvrir dans GLPI' }).click();
@@ -558,6 +579,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await freshConversation();
     await ask('Rapide');
     assert.equal((await last('relais.agent.ask')).conversationId, '');
+    await freshConversation();
+    // « Voir la suite » of a conversation the host has already forgotten is not asked afresh: the thread says it restarts.
+    reply = await ask('Autres tickets');
+    const liveAsks = (await ops('relais.agent.ask')).length;
+    await page.evaluate(() => { H.state.session.revision = 3; });
+    await reply.getByRole('button', { name: 'Voir la suite' }).click();
+    await page.getByText('Le relevé GLPI a changé : la conversation en direct repart de zéro.', { exact: true }).waitFor();
+    assert.equal((await ops('relais.agent.ask')).length, liveAsks);
     await freshConversation();
 
     // ----- Offline again: the choices of Réglages apply to the next conversation -----

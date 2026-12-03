@@ -116,7 +116,7 @@ public sealed partial class TicketLibraryStore
         }
         lock (_relaisClosureGate)
             if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
-        var closures = RelaisClosures.Learn(RelaisSolutionTexts(c, installation, ct));
+        var closures = RelaisClosures.Learn(RelaisSolutionTexts(c, installation, ct), ct);
         lock (_relaisClosureGate)
         {
             if (_relaisClosures.Count >= 8) _relaisClosures.Clear();
@@ -460,6 +460,24 @@ public static class TicketLibraryRelaisAssistant
                 sources, answer, verified, source.Key);
         }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>Corroborates at most <paramref name="keep"/> documented solutions, in the order of the answer. A solution is
+    /// dropped only when none of its tickets can be read again: the first one may have been deleted or moved out of reach.
+    /// Each attempt costs live requests, so attempts stop at <paramref name="attempts"/>.</summary>
+    internal static async Task<int> CorroborateAsync(IEnumerable<RelaisSolutionSource> sources, Func<RelaisSolutionSource, Task<bool>> cite,
+        int keep = 3, int attempts = 6)
+    {
+        var kept = 0;
+        foreach (var solution in sources.GroupBy(s => s.Group))
+            foreach (var source in solution)
+            {
+                if (kept == keep || attempts-- == 0) return kept;
+                if (!await cite(source).ConfigureAwait(false)) continue;
+                kept++;
+                break;
+            }
+        return kept;
     }
 
     // Text cited from the cache must still be visible in the live GLPI evidence.

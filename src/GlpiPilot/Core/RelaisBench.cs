@@ -37,7 +37,7 @@ public sealed partial class TicketLibraryStore
     internal Task<List<RelaisBenchHistoryTicket>> RelaisBenchHistoryAsync(string installation, CancellationToken ct) => Run(c =>
     {
         var texts = RelaisSolutionTexts(c, installation, ct);
-        var closures = RelaisClosures.Learn(texts);
+        var closures = RelaisClosures.Learn(texts, ct);
         var documented = texts.Where(row => closures.Documents(TicketLibraryResolutionService.RelaisContentWords(row.Text),
             TicketLibraryResolutionService.RelaisContentWords(row.Title).ToHashSet(StringComparer.Ordinal))).Select(row => row.Ticket).ToHashSet(StringComparer.Ordinal);
         using var command = Command(c, null, """

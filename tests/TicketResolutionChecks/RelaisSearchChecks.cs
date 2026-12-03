@@ -71,5 +71,16 @@ internal static class RelaisSearchChecks
             "Un texte affiché différent ne corrobore pas la solution.");
         Require(TicketLibraryRelaisAssistant.CorroboratedExcerpt(reflowed, ["Cocher « Wi-Fi Atlas » puis valider."]) == "Cocher « Wi-Fi Atlas » puis valider.",
             "Une phrase encore affichée reste citable seule.");
+        // A solution whose first ticket can no longer be read in GLPI is cited from another ticket recording it.
+        static RelaisSolutionSource Source(string id, int group) => new("S" + id, Seed(id, "Solution " + group).Ticket, "Solution " + group, "Traitement",
+            At(12), "chunk-" + id, "hash-" + id, "Texte " + group) { Group = group };
+        var tried = new List<string>();
+        var kept = await TicketLibraryRelaisAssistant.CorroborateAsync([Source("1", 0), Source("2", 0), Source("3", 0), Source("4", 1), Source("5", 1), Source("6", 2), Source("7", 3)],
+            source => { tried.Add(source.Ticket.Id); return Task.FromResult(source.Ticket.Id != "1"); });
+        Require(kept == 3 && string.Join(',', tried) == "1,2,4,6", "Une solution dont le premier ticket est illisible doit être citée d’un autre ticket : " + string.Join(',', tried));
+        tried.Clear();
+        kept = await TicketLibraryRelaisAssistant.CorroborateAsync(Enumerable.Range(0, 12).Select(i => Source((10 + i).ToString(), i / 3)),
+            source => { tried.Add(source.Ticket.Id); return Task.FromResult(false); });
+        Require(kept == 0 && tried.Count == 6, "Les lectures dans GLPI restent bornées quand rien ne se corrobore : " + tried.Count);
     }
 }

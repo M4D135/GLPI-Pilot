@@ -13,13 +13,15 @@ internal sealed class RelaisClosures
 
     internal static string Key(IReadOnlyList<string> words) => string.Join(' ', words);
 
-    /// <summary>Learns from every solution of the installation: ticket key, ticket title, solution text.</summary>
-    internal static RelaisClosures Learn(IEnumerable<(string Ticket, string Title, string Text)> solutions)
+    /// <summary>Learns from every solution of the installation: ticket key, ticket title, solution text. A large
+    /// installation takes a while: the question that waits for it can still be stopped.</summary>
+    internal static RelaisClosures Learn(IEnumerable<(string Ticket, string Title, string Text)> solutions, CancellationToken ct = default)
     {
         var groups = new Dictionary<string, (string[] Words, Dictionary<string, string> Titles)>(StringComparer.Ordinal);
         var titles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (ticket, title, text) in solutions)
         {
+            ct.ThrowIfCancellationRequested();
             titles.TryAdd(ticket, title);
             var words = TicketLibraryResolutionService.RelaisContentWords(text);
             var key = Key(words);
@@ -37,21 +39,27 @@ internal sealed class RelaisClosures
         var generic = new HashSet<string>(StringComparer.Ordinal); var lexicon = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (key, group) in groups)
         {
+            ct.ThrowIfCancellationRequested();
             if (group.Words.Length == 0 || group.Titles.Count < threshold) continue;
             var family = group.Titles.Keys.Select(ticket => titleWords[ticket].Where(w => !boilerplate.Contains(w)).ToHashSet(StringComparer.Ordinal)).ToList();
-            if (Specific(group.Words, family)) continue;
-            generic.Add(key); lexicon.UnionWith(group.Words.Where(w => w.Any(char.IsLetter)));
+            var (oneFamily, names) = Family(group.Words, family);
+            // The same fix repeated within one family documents it. A text of two words must also name what the tickets
+            // are about, like « Toner remplacé » on toner tickets; a text of one word closes them.
+            var letters = group.Words.Count(w => w.Any(char.IsLetter));
+            if (letters >= 3 && (oneFamily || names) || letters == 2 && names) continue;
+            generic.Add(key);
+            // Only a text spread over unrelated tickets teaches closing words. Those of a terse fix kept to one family
+            // would turn other short fixes into closures: « remplacée » would reject « Batterie remplacée ».
+            if (!oneFamily && !names) lexicon.UnionWith(group.Words.Where(w => w.Any(char.IsLetter)));
         }
         return new() { Generic = generic, Lexicon = lexicon, Tickets = titles.Count, Threshold = threshold };
     }
 
-    // The same fix repeated for one family of tickets documents that family: one title word shared by most of them,
-    // or a text naming what most of them are about. A text of one or two words repeated across tickets closes them.
-    private static bool Specific(string[] words, IReadOnlyList<HashSet<string>> titles)
+    // One family: a title word shared by most of the tickets. Named: the text shares a word with most of their titles.
+    private static (bool OneFamily, bool Names) Family(string[] words, IReadOnlyList<HashSet<string>> titles)
     {
-        if (words.Count(w => w.Any(char.IsLetter)) < 3) return false;
         var shared = titles.SelectMany(t => t).GroupBy(w => w, StringComparer.Ordinal).Select(g => g.Count()).DefaultIfEmpty(0).Max();
-        return shared >= 0.6 * titles.Count || titles.Count(t => t.Overlaps(words)) >= 0.5 * titles.Count;
+        return (shared >= 0.6 * titles.Count, titles.Count(t => t.Overlaps(words)) >= 0.5 * titles.Count);
     }
 
     /// <summary>A solution documents a fix unless it is a learnt closure, or names nothing beyond closure words, numbers

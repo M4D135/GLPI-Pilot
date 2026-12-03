@@ -183,6 +183,21 @@ internal static class RelaisAssistantChecks
         Require(!learnt.Documents(Words("Résolu."), Title("Badge refusé")) && !learnt.Documents(Words("Badge refusé"), Title("Badge refusé")),
             "Une solution sans action, faite de mots de clôture ou du titre, n’est pas une solution.");
         Require(learnt.Documents(Words("Badge réactivé dans la console d’accès."), Title("Badge refusé")), "Une action documentée reste une solution.");
+        // Two words: a fix naming what its tickets are about stays a solution; a text naming nothing of them is a closure,
+        // but its words, kept to one family, must not turn another terse fix into a closure.
+        var terse = RelaisClosures.Learn([
+            ("a", "VPN lent", Closing), ("b", "Imprimante en panne", Closing), ("c", "Écran noir", Closing),
+            ("t1", "Toner vide", "Toner remplacé."), ("t2", "Toner épuisé", "Toner remplacé."), ("t3", "Plus de toner", "Toner remplacé."),
+            ("p1", "Imprimante pâle", "Cartouche remplacée."), ("p2", "Impression pâle", "Cartouche remplacée."), ("p3", "Imprimante qui bave", "Cartouche remplacée.")]);
+        Require(terse.Documents(Words("Toner remplacé."), Title("Toner vide")), "Un correctif de deux mots qui nomme le sujet de ses tickets reste une solution.");
+        Require(!terse.Documents(Words("Cartouche remplacée."), Title("Imprimante pâle")), "Un texte de deux mots qui ne nomme rien de ses tickets reste une clôture.");
+        Require(terse.Documents(Words("Batterie remplacée."), Title("Batterie HS")), "Les mots d’un texte propre à une famille ne font pas d’autres clôtures.");
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        var stopped = false;
+        try { RelaisClosures.Learn([("a", "VPN lent", Closing)], stop.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        Require(stopped, "Une question arrêtée n’attend pas la fin de l’apprentissage des clôtures.");
         return Task.CompletedTask;
     }
 }

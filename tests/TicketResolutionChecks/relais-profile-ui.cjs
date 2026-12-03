@@ -16,7 +16,7 @@ module.exports = async function checkProfiles(browser) {
   const settings = { theme:'light', interfaceZoomPercent:100, exportFolder:'C:\\Exemple\\Exports', sources:[], activeSourceId:'', dashboard:{personalTechnician:'',columnMappings:{}},
     interface:{density:'compact',accent:'blue',colorVision:'standard',reduceMotion:true,followWindowsTheme:false,followWindowsMotion:false,hiddenNavigation:[],frozenColumns:0},
     ticketDetails:{sections:[],maxRowsPerSection:500}, history:{enabled:true,retentionDays:90,maximumSnapshots:100,storageBudgetMb:512}, automation:{}, library:{}, updates:{}, cities:{cities:[],sites:[]} };
-  let connected=false;
+  let connected=false, confirmGate=null;
   const askCount = op => calls.filter(c => c.op===op).length;
   page.on('pageerror', e => errors.push(e.message));
   await page.route('https://profile.test/**', async r => {
@@ -41,6 +41,7 @@ module.exports = async function checkProfiles(browser) {
     if(op==='relais.ticket.create.cancel'){if(args.token===token)token='';return {};}
     if(op==='relais.ticket.create.confirm'){
       assert.ok(token && token===args.token && args.confirmed===true);token='';
+      await confirmGate;
       return {state:'created',ticketId:'998',message:'Création fictive vérifiée.'};
     }
     if(op==='profile.select'){assert.ok(profile().choices.includes(args.audience));active=args.audience;return {profile:profile(),session:session()};}
@@ -110,8 +111,18 @@ module.exports = async function checkProfiles(browser) {
     await page.getByLabel('Titre du ticket').fill('Dernière relecture');
     await page.waitForFunction(()=>!document.body.innerText.includes('Confirmer la création dans GLPI'));
     await review.click(); await commit.waitFor(); assert.equal(askCount('relais.ticket.create.cancel'),1);
+    // While GLPI creates the ticket the conversation can be neither reset nor continued: the receipt reaches the thread.
+    let release;confirmGate=new Promise(resolve=>{release=resolve;});
     await commit.evaluate(node=>{node.click();node.click();});
+    await page.getByText('Création en cours…',{exact:true}).waitFor();
+    const fresh=page.getByRole('button',{name:'Nouvelle conversation'});
+    assert.equal(await fresh.isDisabled(),true);assert.equal(await send.isDisabled(),true);
+    await question.fill('Autre demande');await question.press('Enter');
+    assert.equal(askCount('relais.agent.ask'),1);
+    release();
     await page.getByText('Ticket créé dans GLPI · nº 998').waitFor();
+    assert.equal(await fresh.isDisabled(),false);
+    await question.fill('');
     assert.equal(askCount('relais.ticket.create.confirm'),1);
     assert.deepEqual([...new Set(calls.map(c=>c.op))].sort(),['app.bootstrap','app.ready','relais.agent.status','relais.agent.connect','relais.agent.ask','relais.ticket.create.prepare','relais.ticket.create.cancel','relais.ticket.create.confirm'].sort());
 

@@ -11,7 +11,7 @@ La 5.4.0 fait de l’assistant une page à part entière, range ses réglages da
 - Une réponse donne d’abord le texte, puis ses sources : numéro et titre du ticket, date, provenance, passage cité surligné, **Lire la fiche** et **Ouvrir dans GLPI**. **Ce que j’ai fait** se déplie pour montrer les recherches menées et pourquoi elles se sont arrêtées.
 - Une erreur s’affiche dans le fil avec **Réessayer**. À l’ouverture, des exemples adaptés au profil se posent d’un clic ; après une réponse, des pistes de relance aussi.
 - L’en-tête montre seulement la source et son état, le modèle utilisé, qui mène à son réglage, et **Nouvelle conversation**.
-- Le brouillon de ticket du profil Utilisateur et les aperçus de modification de GLPI en direct s’affichent dans le fil. Leurs règles ne changent pas : rien ne part sans aperçu GLPI puis confirmation, et une confirmation n’envoie qu’une fois.
+- Le brouillon de ticket du profil Utilisateur et les aperçus de modification de GLPI en direct s’affichent dans le fil. Leurs règles ne changent pas : rien ne part sans aperçu GLPI puis confirmation, et une confirmation n’envoie qu’une fois. Pendant la création du ticket, **Nouvelle conversation** et l’envoi attendent son reçu.
 - Thème clair ou sombre, zoom, fenêtre étroite et clavier sont pris en charge. Le fil est une zone annoncée par les lecteurs d’écran.
 
 ## Réglages › Assistant
@@ -30,13 +30,13 @@ Ces préférences restent sur le poste, comme le raisonnement et le routeur aupa
 Hors connexion, la 5.3.0 retenait les tickets dont un passage contenait les mots de la question et citait leur solution, même quand cette solution se résumait à « Problème résolu ». La 5.4.0 :
 
 - lit chaque ticket candidat en entier : titre, catégorie, description, suivis, tâches et solution ;
-- apprend des tickets de l’installation les textes de clôture qui ne documentent rien : un même texte répété sur des sujets sans rapport, ou une solution faite de mots de clôture ou du titre, n’est jamais citée. Un même correctif répété dans une famille de tickets reste une solution ;
+- apprend des tickets de l’installation les textes de clôture qui ne documentent rien : un même texte répété sur des sujets sans rapport, ou une solution faite de mots de clôture ou du titre, n’est jamais citée. Un même correctif répété dans une famille de tickets reste une solution ; s’il tient en deux mots, il doit nommer le sujet de ces tickets, comme « Toner remplacé » sur des tickets de toner. Un texte d’un seul mot répété reste une clôture ;
 - classe les solutions par pertinence, puis qualité de la preuve, puis fraîcheur. Les tickets qui portent la même solution forment un seul point, cité une fois ;
 - répond par une question quand la demande recouvre plusieurs sujets : les sujets, tirés des catégories GLPI ou des titres, se choisissent d’un clic, ou **Toutes les solutions** ;
 - dit quand aucun ticket n’explique la résolution : « Aucune solution documentée : 6 tickets en parlent sans expliquer la résolution. » Ces tickets sont listés à part, jamais cités, et une recherche plus large est proposée ;
 - avec le modèle local, ouvre la réponse par une phrase dont la citation est vérifiée mot pour mot dans le ticket. Une citation introuvable est écartée et les solutions restent citées telles quelles.
 
-En direct, l’outil de recherche de solutions de l’agent utilise la même recherche : une source par solution documentée, trois au plus, chacune relue dans GLPI avant d’être citée.
+En direct, l’outil de recherche de solutions de l’agent utilise la même recherche : une source par solution documentée, trois au plus, chacune relue dans GLPI avant d’être citée. Si le premier ticket d’une solution n’est plus lisible, un autre ticket qui porte la même solution est relu, dans la limite de six lectures.
 
 Le banc d’essai ne tire plus de questions des tickets sans solution documentée et compte à part les réponses sans solution documentée.
 

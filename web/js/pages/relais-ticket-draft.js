@@ -1,7 +1,8 @@
 import { el, button, field, input, toolbar, showError, formatDate } from '../ui.js';
 
-/** The host supplies the draft. Only a separate click on its native preview can submit it. */
-export function ticketDraftEditor({ api, signal, installation, conversationId, draft }) {
+/** The host supplies the draft. Only a separate click on its native preview can submit it. <code>hold</code> is told
+ * while GLPI creates the ticket, so that the conversation keeps the page until the receipt is shown. */
+export function ticketDraftEditor({ api, signal, installation, conversationId, draft, hold = () => {} }) {
   const box = el('section', { class: 'relais-draft' });
   const result = el('div', { class: 'stack', 'aria-live': 'polite' });
   const title = input(draft.title || '', { maxLength: 250, required: true });
@@ -32,6 +33,7 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
       const confirmed = token; token = ''; submitted = true;
       title.disabled = description.disabled = review.disabled = true;
       result.textContent = 'Création en cours…';
+      hold(true);
       try {
         const receipt = await api.call('relais.ticket.create.confirm', { token: confirmed, confirmed: true }, { signal });
         if (signal.aborted) return;
@@ -39,6 +41,7 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
           ? 'Ticket créé dans GLPI' + (receipt.ticketId ? ' · nº ' + receipt.ticketId : '') : 'Création à vérifier dans GLPI' }));
         if (receipt.message) result.append(el('p', { text: receipt.message }));
       } catch (error) { if (!signal.aborted) { result.replaceChildren(el('p', { text: 'Vérifiez la création dans GLPI avant une nouvelle demande.' })); showError(result, error); } }
+      finally { hold(false); }
     }, { primary: true });
     const details = el('dl', { class: 'relais-draft-fields' });
     for (const pair of [{ label: 'Titre', value: preview.title }, { label: 'Description', value: preview.description }, ...(preview.fields || [])])

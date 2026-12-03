@@ -215,7 +215,13 @@ function sourcesBlock(cards) {
   if (cards.length > SHOWN_SOURCES) {
     for (const card of cards.slice(SHOWN_SOURCES)) card.hidden = true;
     const more = el('button', { type: 'button', class: 'assistant-link assistant-more', text: `Afficher les ${cards.length - SHOWN_SOURCES} autres sources` });
-    more.addEventListener('click', () => { for (const card of cards) card.hidden = false; more.remove(); });
+    more.addEventListener('click', () => {
+      // The button disappears: the keyboard goes on with the first source it revealed.
+      const focused = document.activeElement === more;
+      for (const card of cards) card.hidden = false;
+      more.remove();
+      if (focused) cards[SHOWN_SOURCES].focus();
+    });
     block.append(more);
   }
   return block;
@@ -324,13 +330,18 @@ function liveReply(answer, action, request, reply) {
     if (note) parts.push(el('p', { class: 'assistant-note', text: note }));
     if (cards.length) parts.push(sourcesBlock(cards));
     if (answer.ticketDraft) {
-      chat.draft = ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId: conversation, draft: answer.ticketDraft });
+      // While GLPI creates the ticket the conversation is neither reset nor continued: its receipt must reach the thread.
+      chat.draft = ticketDraftEditor({ api: env.api, signal: chat.scope.signal, installation: env.agent?.installation || '', conversationId: conversation,
+        draft: answer.ticketDraft, hold: busy => { chat.sending = busy; env.page?.paint(); } });
       parts.push(el('div', { class: 'assistant-action' }, chat.draft.element));
     }
     if (!env.user) parts.push(trace(answer.steps, stopNote(answer) || LIVE_STOPS[answer.stopReason] || '', answer.observedAt));
     const next = [];
+    // A conversation the host has already forgotten has no next page: the divider says so instead of asking « Suite » afresh.
     if (answer.hasMore) next.push({ label: 'Voir la suite', run: () => {
-      if (chat.liveId === conversation && reply.node === chat.thread.lastElementChild) send('Suite', { display: 'Voir la suite' });
+      if (chat.pending || chat.sending || reply.node !== chat.thread.lastElementChild) return;
+      freshLiveContext();
+      if (chat.liveId === conversation) send('Suite', { display: 'Voir la suite' });
     } });
     if (!env.user && answer.workspace && env.navigate) {
       const workspace = answer.workspace;
@@ -430,7 +441,8 @@ export async function renderRelais(ctx) {
   const input = el('textarea', { class: 'assistant-input', id: 'assistant-input', rows: 1, spellcheck: true, 'aria-describedby': 'assistant-hint' });
   const label = el('label', { class: 'assistant-sr', htmlFor: 'assistant-input', text: user ? 'Décrire le problème' : 'Question à l’assistant' });
   const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: () => chat.pending ? stopPending('stop') : submit() });
-  const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint' });
+  // A refused question is announced; the keyboard hint is written again only after a warning, never at each key.
+  const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint', 'aria-live': 'polite' });
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
@@ -442,7 +454,11 @@ export async function renderRelais(ctx) {
     // Enter never stops a reply: a question typed meanwhile waits for the send button.
     event.preventDefault(); if (!chat.pending) submit();
   });
-  input.addEventListener('input', () => { invalidatePreview(); hint.classList.remove('is-warning'); paintHint(); fit(); });
+  input.addEventListener('input', () => {
+    invalidatePreview();
+    if (hint.classList.contains('is-warning')) { hint.classList.remove('is-warning'); paintHint(); }
+    fit();
+  });
   // The field grows with the question, up to the height set by the style sheet.
   function fit() { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; }
   function submit() {
@@ -475,7 +491,7 @@ export async function renderRelais(ctx) {
     input.maxLength = LIMITS[chat.source] || LIMITS.live;
     input.placeholder = user ? 'Appareil, logiciel, message d’erreur…' : live ? 'Question, numéro de ticket ou modification…' : 'Symptôme, logiciel ou message d’erreur…';
     composer.hidden = !available; gate.hidden = available;
-    if (available) fit();
+    if (available) { fit(); gateKey = ''; }
     sendButton.disabled = chat.sending;
     // While a reply runs, the button stops it: a plain button, not the call to action.
     sendButton.classList.toggle('is-stop', !!chat.pending);
@@ -489,10 +505,14 @@ export async function renderRelais(ctx) {
     if (!chat.pending) return clearInterval(ticker);
     chat.pending.clock.textContent = elapsed(performance.now() - chat.pending.started);
   }
+  // The empty state and the gate are rebuilt only when what they say changes: a refresh of the header keeps the focus
+  // where it is, an error beside the connection stays, and the gate is not announced again.
+  let introKey = '', gateKey = '';
   function paintIntro(available) {
     intro.hidden = chat.thread.childElementCount > 0;
-    if (intro.hidden) return;
-    const live = chat.source === 'live';
+    const live = chat.source === 'live', key = live + '|' + available;
+    if (intro.hidden || key === introKey) return;
+    introKey = key;
     const [title, text] = user ? ['Décrire le problème', 'L’assistant cherche une solution vérifiée dans GLPI. Sans solution, il prépare une demande à relire avant son envoi au service informatique.']
       : live ? ['Interroger GLPI en direct', 'Rechercher des tickets, lire une fiche, retrouver une solution ou préparer une modification. Chaque réponse cite ses sources ; aucune modification ne part sans confirmation.']
         : ['Chercher dans les fiches conservées', 'Les solutions documentées des tickets résolus sont citées mot pour mot, avec leur ticket. Les tickets clos sans explication sont signalés à part.'];
@@ -505,6 +525,9 @@ export async function renderRelais(ctx) {
   }
   function paintGate() {
     const live = chat.source === 'live', parts = [];
+    const key = [live, !!connecting, !!env.agent?.canConnect, env.installations.length > 0].join('|');
+    if (key === gateKey) return;
+    gateKey = key;
     if (connecting) parts.push(el('p', { text: 'Terminer la connexion dans la fenêtre GLPI. La conversation s’ouvre au retour.' }),
       el('div', { class: 'assistant-row' }, el('button', { type: 'button', class: 'button', text: 'Interrompre la connexion', onClick: () => connecting?.abort() })));
     else if (live) {
@@ -518,7 +541,10 @@ export async function renderRelais(ctx) {
       parts.push(el('p', { text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }));
       if (env.navigate) parts.push(el('div', { class: 'assistant-row' }, el('button', { type: 'button', class: 'button', text: 'Ouvrir Données', onClick: () => env.navigate('data') })));
     }
+    // A button of the gate that changes keeps the keyboard in the gate.
+    const focused = gate.contains(document.activeElement);
     gate.replaceChildren(...parts);
+    if (focused) gate.querySelector('button')?.focus();
   }
   async function connect() {
     if (connecting) return;

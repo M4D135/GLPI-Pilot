@@ -123,31 +123,30 @@ public sealed partial class PilotApplication
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
         // The agent cannot answer a clarification card: ask for every solution.
         var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct,publicOnly:chat.Audience == "user",broad:true);
-        var retained = 0;
-        // One ticket per documented solution, three at most: each one costs two live reads.
-        foreach (var source in local.Sources.GroupBy(s => s.Group).Select(g => g.First()).Take(3))
+        // One ticket per documented solution, three at most: each attempt costs two live reads.
+        var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources,async source =>
         {
             // The archive can outlive a permission. In a live conversation only cite
             // a cached body if the current GLPI identity can still read this ticket.
             var check = await Browser.SearchRelaisLiveAsync(Settings.Copy(),new(TicketId:source.Ticket.Id),null,ct);
             BindRelaisScope(chat,check.Scope);
-            if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url) continue;
+            if (check.Rows.Count != 1 || check.Rows[0].Url != source.Ticket.Url) return false;
             RelaisLiveDetail visible;
             try { visible = await Browser.ReadRelaisLiveTicketAsync(Settings.Copy(),source.Ticket.Id,chat.Scope,ct); }
             catch (InvalidOperationException)
             {
                 await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
-                continue;
+                return false;
             }
             BindRelaisScope(chat,visible.Scope);
             // Ticket visibility alone does not establish visibility of a formerly
             // readable follow-up or solution. Return only contiguous, visible text.
             var excerpt = TicketLibraryRelaisAssistant.CorroboratedExcerpt(source.Excerpt,
                 visible.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).Select(e => e.Text).ToArray());
-            if (visible.Url != source.Ticket.Url || excerpt.Length == 0) continue;
+            if (visible.Url != source.Ticket.Url || excerpt.Length == 0) return false;
             CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url,true);
-            retained++;
-        }
+            return true;
+        });
         if (retained == 0) CiteRelais(chat,"Recherche de solutions",local.Mode == "undocumented" ? local.Message
             : "Aucune solution du cache n’a pu être corroborée dans les fiches GLPI actuelles.");
         return retained;
