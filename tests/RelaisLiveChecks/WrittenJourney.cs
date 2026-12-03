@@ -156,6 +156,24 @@ internal static class WrittenJourney
             reply = await Ask("merci", "", "", chat);
             Ensure(asked.Count == 0 && titles.Count == 0 && RelaisMessage.Replies("thanks", "live").Contains(reply.GetProperty("answer").GetString()), "thanks alone", Trace(reply));
 
+            // Asked for the same again, the application says its steps as GLPI showed them: no model, nothing read again.
+            chat = (await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].")).GetProperty("conversationId").GetString()!;
+            reply = await Ask("j’ai rien compris", Read("conversation", "rien", ""), "", chat);
+            Ensure(Kinds() == "understand" && titles.Count == 0 && read.Count == 0 && Mode(reply) == "written" && reply.GetProperty("answer").GetString() == "Le ticket résolu « Kyocera FS-2100 : bourrage papier dans le bac 2 » dit [1] :\n"
+                + "1. Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\nDites-moi à quelle étape vous bloquez." && reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString() == ""
+                && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "71" && reply.GetProperty("mark").GetString() == "", "told again", Trace(reply));
+            // Asked for something else, what was cited is left out, however the model read the message.
+            reply = await Ask("une autre solution ?", Read("conversation", "rien", ""), "", chat);
+            Ensure(Kinds() == "understand,plan,general" && titles.Count > 0 && !read.Contains("71") && Mode(reply) == "advice" && reply.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true)
+                && asked[^1].Text.StartsWith("Question précédente : j’ai rien compris\nDéjà proposé : Le ticket résolu « Kyocera FS-2100 : bourrage papier dans le bac 2 » dit :\n1. Le galet", StringComparison.Ordinal), "something else", Trace(reply) + asked[^1].Text);
+            // A message that closes the subject and goes on with another is that other question, without the thread.
+            reply = await Ask("c’est bon merci, par contre écran noir au démarrage", Read("recherche", "écran noir", "Écran noir au démarrage"), "Utiles : 1\nChangez le câble vidéo [1].", chat);
+            Ensure(asked[0].Text == RelaisPrompts.UnderstandText(null, "écran noir au démarrage") && asked[1].Text.EndsWith("\n\nMessage : écran noir au démarrage", StringComparison.Ordinal)
+                && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "73", "a closed subject", Trace(reply) + asked[0].Text);
+            reply = await Ask("explique", Read("suite", "rien", "Écran noir", "non"), "", chat);
+            Ensure(Kinds() == "understand" && reply.GetProperty("answer").GetString()!.StartsWith("Le ticket résolu « Écran noir au démarrage » dit [1] :\n1. Le câble vidéo a été changé.", StringComparison.Ordinal), "the new subject told again", Trace(reply));
+            Pass("redite sans modèle, autre solution, sujet clos puis nouveau problème");
+
             // A ticket GLPI refuses is left out, and it is said.
             denied = "71";
             reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRecréez la file d’impression [1].");
@@ -190,10 +208,17 @@ internal static class WrittenJourney
             Ensure(embedded[0] == "ma Kyocera a disparu du réseau" && embedded.Contains("Imprimante Kyocera hors ligne") && embedded.Any(t => t.StartsWith("Imprimante Kyocera hors ligne. . L’imprimante apparaît hors ligne", StringComparison.Ordinal))
                 && Piece(1).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "72", "titles ordered by meaning", Trace(reply) + string.Join(" | ", embedded));
             chat = reply.GetProperty("conversationId").GetString()!;
+            // A ticket close enough that the model did not keep is listed under the advice, and opens.
+            var left = await Ask("ma Kyocera a disparu du réseau", Read("recherche", "Kyocera", "Kyocera absente (adresse)"), "Utiles : aucun");
+            var near = left.GetProperty("similar").EnumerateArray().Single();
+            Ensure(Mode(left) == "advice" && left.GetProperty("sources").GetArrayLength() == 0 && near.GetProperty("title").GetString() == "Imprimante Kyocera hors ligne" && near.GetProperty("ticket").GetProperty("id").GetString() == "72"
+                && reply.GetProperty("similar").GetArrayLength() == 0, "a close ticket not kept", Trace(left));
+            Ensure(JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.open", JsonSerializer.SerializeToElement(new { conversationId = left.GetProperty("conversationId").GetString(), key = near.GetProperty("key").GetString() })))
+                .GetProperty("opened").GetBoolean() && read[^1] == "72", "a close ticket opens", string.Join(",", read));
             reply = await Ask("c’est pareil", Read("suite", "Kyocera", "Kyocera absente du réseau", "oui"), "Utiles : 1\nNon [1].", chat);
             Ensure(read.Contains("71") && !asked.Any(a => a.Kind == "write") && Mode(reply) == "advice", "what is too far after a failure", Trace(reply));
             app.ScriptRelaisVectorsFixture(null);
-            Pass("sens : titres classés, fiche trop loin écartée après un échec");
+            Pass("sens : titres classés, ticket proche non retenu listé, fiche trop loin écartée après un échec");
 
             // Sheets of the application: beside a ticket, and alone when they speak of the problem, without calling the agent.
             reply = await Ask("comment faire une capture de mon écran ?", Read("recherche", "capture d’écran", "Faire une capture d’écran (outil, raccourci)"), "Utiles : 2\nFaites Windows + Maj + S [2].", sheets: true);

@@ -242,6 +242,9 @@ public sealed partial class PilotApplication
             var request = original; var typed = question;
             if (requestedAction.Length == 0)
             {
+                // « C’est bon merci, par contre le wifi rame » closes the subject of the conversation and asks something else.
+                if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
+                    (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (plain.Kind == RelaisMessage.Search) question = request = plain.Query;
                 else if (!modelReady) return plain.Kind == RelaisMessage.Describe ? DescribeRelais(chat,plain.Query,RelaisMessage.DescribeText,steps,Trace)

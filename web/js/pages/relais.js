@@ -312,12 +312,13 @@ function doubtNote(doubts) {
 }
 function isWritten(result) { return result?.mode === 'written' || result?.mode === 'advice'; }
 // What the local model wrote from the tickets, with its sources; or its general advice, said to be one. The card of a ticket is
-// made where the answer comes from.
-function writtenReply(result, text, request, cardOf) {
+// made where the answer comes from, and so does the opening of one that was close and that the model did not keep.
+function writtenReply(result, text, request, cardOf, open) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
   return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, result.unverified)),
-    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
+    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock('Tickets proches, non retenus', result.similar, open) : null,
+    env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
     suggestions(result.mode === 'written' ? unsolved() : elsewhere(request))].filter(Boolean);
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
@@ -348,7 +349,7 @@ function sheetCard(sheet, number = 0) {
 
 // Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
 function localReply(result, request, reply) {
-  if (isWritten(result)) return writtenReply(result, result.message, request, localCard);
+  if (isWritten(result)) return writtenReply(result, result.message, request, localCard, item => openFiche(item.key));
   // Courtesy, a question about the answer or a request to describe the problem: no ticket was read.
   if (result.mode === 'chat' || result.mode === 'describe') {
     const done = trace(result.steps, result.stopReason);
@@ -366,7 +367,7 @@ function localReply(result, request, reply) {
       el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
   })));
   if (cards.length) parts.push(sourcesBlock(cards));
-  if (result.similar?.length) parts.push(similarBlock(result));
+  if (result.similar?.length) parts.push(similarBlock('Semblables, sans solution documentée', result.similar, item => openFiche(item.key), result.similarCount));
   if (result.sheet) parts.push(el('section', { class: 'assistant-sources-block', 'aria-label': 'Fiche intégrée proche de la question' },
     el('h4', { class: 'assistant-label', text: 'Peut aider' }), sheetCard(result.sheet)));
   const next = nextSteps(result.suggestions);
@@ -390,12 +391,13 @@ function localCard(point, number, sources) {
     session.cachedSource || isSimulation(session) ? null : control('Ouvrir dans GLPI', () => env.api.call('library.open', { key: source.key }), { icon: 'arrow' })));
   return card;
 }
-function similarBlock(result) {
-  const count = Math.max(result.similarCount || 0, result.similar.length);
-  return el('section', { class: 'assistant-similar', 'aria-label': 'Tickets semblables sans solution documentée' },
-    el('h4', { class: 'assistant-label', text: 'Semblables, sans solution documentée' + (count > result.similar.length ? ` · ${result.similar.length} sur ${count}` : ` · ${count}`) }),
-    el('ul', {}, ...result.similar.map(item => el('li', {},
-      el('button', { type: 'button', class: 'assistant-link', text: '#' + item.ticket.id + ' · ' + item.title, title: 'Lire la fiche conservée', onClick: () => openFiche(item.key) }),
+// Tickets that are listed, not cited.
+function similarBlock(label, tickets, open, total = 0) {
+  const count = Math.max(total || 0, tickets.length);
+  return el('section', { class: 'assistant-similar', 'aria-label': label },
+    el('h4', { class: 'assistant-label', text: label + (count > tickets.length ? ` · ${tickets.length} sur ${count}` : ` · ${count}`) }),
+    el('ul', {}, ...tickets.map(item => el('li', {},
+      control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
       item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
 }
 
@@ -403,7 +405,8 @@ function similarBlock(result) {
 function liveReply(answer, action, request, reply) {
   const parts = [];
   if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
-    liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote)));
+    liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote),
+    item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
   else if (answer) {
     const conversation = answer.conversationId, sources = answer.sources || [];
     // A verified synthesis ends with « quote » [Sn]: the quote is marked in the card of its source.

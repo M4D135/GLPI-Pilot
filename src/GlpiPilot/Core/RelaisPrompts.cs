@@ -30,13 +30,16 @@ internal static class RelaisThresholds
     internal const int Sheets = 2;
     internal const double Sheet = .55, SecondSheet = .58, TicketEnough = .62, SheetAhead = .05;
 
-    // One piece speaks of the problem of the message: it is close, or a long word of the message is in its title and hardly any other.
-    internal const double TicketTells = .62, SheetTells = .63;
-    internal const int RareCharacters = 5, RareTitles = 2;
+    // One piece speaks of the problem of the message: it is close; a long word of the message is in the title of a sheet and hardly any
+    // other; or words of the message begin as words of the title of a ticket close enough.
+    internal const double TicketTells = .62, SheetTells = .63, TitleTells = .50;
+    internal const int RareCharacters = 5, RareTitles = 2, TitleWords = 2, TitleCharacters = 4, TitleLetters = 6;
+    // The tickets shown, not kept, below what no ticket answers.
+    internal const double TicketNear = .50;
 
-    // A message and the thread: the words long enough to compare, how many tell the same subject, and how many make a message worth
-    // searching by its own meaning too.
-    internal const int ThreadCharacters = 4, NamedCharacters = 3, SameSubject = 2, MessageWords = 2;
+    // A message and the thread: the words long enough to compare, how many tell the same subject, how many make a message worth searching
+    // by its own meaning too, and the most a message has when it only asks for something else or for the same answer told again.
+    internal const int ThreadCharacters = 4, NamedCharacters = 3, SameSubject = 2, MessageWords = 2, ShortMessage = 8;
 
     // What two answers, then two sentences, have in common when they say the same, and the words long enough to compare in a sentence.
     internal const double SameAnswer = .75, SameSentence = .8;
@@ -144,6 +147,15 @@ internal static class RelaisPrompts
         : "Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :";
     internal static string SheetsMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus ; d’après une fiche générale :"
         : "Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :";
+
+    /// <summary>Sources told step by step, each step as it is written.</summary>
+    internal static string StepByStep(IEnumerable<(string Source, IReadOnlyList<string> Steps)> told) => string.Join("\n\n", told.Select((source, i) =>
+        source.Source + " dit [" + (i + 1).ToString(CultureInfo.InvariantCulture) + "] :\n" + string.Join('\n', source.Steps.Select((step, k) => (k + 1).ToString(CultureInfo.InvariantCulture) + ". " + step)))
+        .Append("Dites-moi à quelle étape vous bloquez."));
+    /// <summary>A source as these steps name it. The title of a ticket is not for an audience limited to published solutions.</summary>
+    internal static string TicketTold(string title) => title.Length > 0 ? "Le ticket résolu « " + title + " »" : "La solution publiée";
+    internal static string SheetTold(string title) => "La fiche générale « " + title + " »";
+    internal static string ArticleTold(string title) => "L’article de la FAQ « " + title + " »";
 
     /// <summary>One piece of the dossier, without its number.</summary>
     internal static string TicketPiece(string title, string category, string problem, string solution) =>

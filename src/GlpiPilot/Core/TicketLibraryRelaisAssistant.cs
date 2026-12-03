@@ -21,7 +21,8 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
     public RelaisSheetSource? Sheet { get; init; }
 }
 public sealed record RelaisSheetSource(string Title, string Text);
-/// <summary>A ticket that speaks of the question without documenting how it was solved. It is listed, never cited.</summary>
+/// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
+/// keep it.</summary>
 public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date);
 /// <summary>A follow-up offered under an answer. <paramref name="Broad"/> asks for every solution, without clarification;
 /// <paramref name="Advice"/> asks the local model for general advice on the question, never presented as a solution.</summary>
@@ -517,7 +518,7 @@ public static class TicketLibraryRelaisAssistant
             citation.ChunkKey, citation.ContentHash, excerpt) { SolvedAt = view.Date, Group = group };
     }
 
-    private static RelaisTicketMention Mention(RelaisTicketView view) => new(view.Document.Key, view.Document.Seed.Ticket, view.Document.Seed.Title, view.Date);
+    internal static RelaisTicketMention Mention(RelaisTicketView view) => new(view.Document.Key, view.Document.Seed.Ticket, view.Document.Seed.Title, view.Date);
 
     private static RelaisLocalAnswer Nothing(string asked, List<RelaisLocalStep> steps, int examined, IReadOnlyList<RelaisSuggestion> suggestions) =>
         new("empty", $"Aucun ticket résolu ou clos des fiches conservées ne correspond à {asked}. Précisez l’appareil ou le logiciel, le message affiché ou le code d’erreur.", [])

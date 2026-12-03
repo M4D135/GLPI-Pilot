@@ -103,7 +103,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         sources: printer.sources, points: [printer.points[0], printer.points[1], { sourceKey: 'fiche:3', quote: '', also: [], sheet }], thread: writtenThread,
         steps: [{ label: 'Recherche « traits noirs » : 12 tickets résolus par les mots et par le sens.' }, { label: 'Réponse écrite en 4,2 s.' }] };
       const advice = { mode: 'advice', mark: ALONE, message: 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.', sources: [], points: [], thread: { ...vagueThread, question: 'ma webcam ne marche plus' },
-        steps: [{ label: 'Lecture de 3 tickets résolus et de 1 fiche intégrée.' }], stopReason: '' };
+        similar: [{ key: 'k10', ticket: { id: '10', url: '' }, title: 'Webcam <b>noire</b>', date: at }], similarCount: 1, steps: [{ label: 'Lecture de 3 tickets résolus et de 1 fiche intégrée.' }], stopReason: '' };
       const vpn = { mode: 'sources', message: 'Une solution documentée, tirée de 1 ticket résolu.', sources: [source('k20', '20', 'Accès distant refusé', 'Certificat du poste renouvelé.')],
         points: [{ sourceKey: 'k20', quote: 'Certificat du poste renouvelé.', also: [] }], similar: [], similarCount: 0, suggestions: [], steps, stopReason: 'Réponse appuyée sur 1 solution documentée.' };
       const answers = {
@@ -380,6 +380,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.');
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
+    // The close tickets that the model did not keep come below, for the person to read.
+    assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'TICKETS PROCHES, NON RETENUS · 1');
+    assert.deepEqual(await reply.getByRole('region', { name: 'Tickets proches, non retenus' }).locator('li').allTextContents(), ['#10 · Webcam <b>noire</b>2 mars 2026']);
+    await reply.getByRole('button', { name: '#10 · Webcam <b>noire</b>' }).click();
+    await page.getByRole('dialog', { name: 'Ticket conservé' }).getByText('Fiche synthétique absente.').waitFor();
+    assert.deepEqual(await last('library.ticket'), { key: 'k10' });
+    await page.keyboard.press('Escape');
     reply = await ask('vider un cache');
     assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
     assert.equal(await reply.getByRole('note').innerText(), SHEET_ALONE);
@@ -642,7 +649,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
             H.emit('relais.answer.text', { requestId: args.requestId, text: 'Le galet était' });
             H.finishWriting = () => resolve(structuredClone(written));
           });
-          if (args.question === 'Mon traceur ne fonctionne plus') return { ...written, mode: 'advice', mark: ALONE, answer: 'Vérifiez le câble, puis redémarrez le traceur.', sources: [], points: [], unverified: [] };
+          if (args.question === 'Mon traceur ne fonctionne plus') return { ...written, mode: 'advice', mark: ALONE, answer: 'Vérifiez le câble, puis redémarrez le traceur.', sources: [], points: [], unverified: [],
+            similar: [{ key: 'S7', ticket: { id: '77', url: '' }, title: 'Traceur muet', date: null }] };
           if (args.question === 'Suite') return { conversationId: 'conv', answer: 'Objets observés.', steps: [{ tool: 'modules', label: 'Lecture des modules' }], sources: [],
             hasMore: false, stopReason: 'steps', toolsUsed: 6, toolBudget: 6, action: { state: 'clarify', message: 'Choisir le ticket à modifier.' },
             workspace: { page: 'data', panel: 'objects', label: 'Objets GLPI' } };
@@ -785,6 +793,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez le câble, puis redémarrez le traceur.');
     assert.equal(await reply.locator('article.assistant-source, .assistant-quote').count(), 0);
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Créer une demande', 'Reformuler']);
+    assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'TICKETS PROCHES, NON RETENUS · 1');
+    await reply.getByRole('button', { name: '#77 · Traceur muet' }).click();
+    await page.waitForFunction(() => H.calls('relais.agent.open').length === 3);
+    assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S7' });
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
       Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',

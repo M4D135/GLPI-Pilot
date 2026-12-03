@@ -31,16 +31,25 @@ internal static class RelaisAnswerChecks
     private static string Read(string kind, string subject, string search, string failed = "") => "{\"objet\":\"" + subject + "\",\"genre\":\"" + kind + "\","
         + (failed.Length > 0 ? "\"echec\":\"" + failed + "\"," : "") + "\"recherche\":\"" + search + "\"}";
     private static string Key(string id) => TicketLibraryRules.Key(new(id, "https://assistance.example/glpi/front/ticket.form.php?id=" + id));
+    private static bool MayBeNone(Model model) => model.Answered.Writing.Grammar!.Contains("aucun", StringComparison.Ordinal);
+
+    // A vector as close as wanted to that of a text, and hardly to any other.
+    private static byte[] Near(string text, double closeness)
+    {
+        var values = RelaisVectorChecks.Embed(text).Select(b => (float)(sbyte)b).ToArray();
+        values[Array.LastIndexOf(values, 0f)] = (float)(Math.Sqrt(values.Sum(v => v * v)) * Math.Sqrt(1 / (closeness * closeness) - 1));
+        return RelaisVectors.Pack(values);
+    }
 
     /// <summary>What the model says of a message, made certain.</summary>
     internal static Task Reading()
     {
         var open = RelaisThread.After(null, RelaisPrompts.VagueSubject, "ça marche pas", RelaisPrompts.Vague, []);
         void Expect(string output, bool later, string kind, string subject, string search, bool failed = false) => Continue(output, "le message", later ? open : null, kind, subject, search, failed);
-        static void Continue(string output, string message, RelaisThread? about, string kind, string subject, string search, bool failed = false)
+        static void Continue(string output, string message, RelaisThread? about, string kind, string subject, string search, bool failed = false, bool retold = false)
         {
             var reading = RelaisReading.From(output, message, about);
-            Require(reading == new RelaisReading(kind, subject, search, failed), "Lecture inattendue de « " + message + " », " + output + " : " + reading);
+            Require(reading == new RelaisReading(kind, subject, search, failed, retold), "Lecture inattendue de « " + message + " », " + output + " : " + reading);
         }
         Expect(Read("recherche", "vpn", "VPN coupé"), false, "recherche", "vpn", "VPN coupé");
         Expect(Read("conversation", "rien", ""), false, "conversation", "", "");
@@ -72,7 +81,7 @@ internal static class RelaisAnswerChecks
         // Two words of the subject before its likely causes, or something the message does not name itself: the thread continues.
         Continue(Read("recherche", "imprimante", "Imprimante Brother, traits noirs (bloc image)"), "mon imprimante Brother", printer, "suite", "imprimante", "Imprimante Brother, traits noirs (bloc image)");
         Continue(Read("recherche", "imprimante", "Imprimante hors ligne (tambour, four)"), "mon imprimante est hors ligne", printer, "recherche", "imprimante", "Imprimante hors ligne (tambour, four)");
-        Continue(Read("recherche", "tambour", "Changer le tambour (kit)"), "y’a pas plus simple ?", printer, "suite", "tambour", "Changer le tambour (kit)");
+        Continue(Read("recherche", "tambour", "Changer le tambour (kit)"), "on le change avec quoi ?", printer, "suite", "tambour", "Changer le tambour (kit)");
         Continue(Read("recherche", "Wi-Fi", "Wi-Fi lent (tambour)"), "le wifi rame", printer, "recherche", "Wi-Fi", "Wi-Fi lent (tambour)");
         // A new subject typed with mistakes is named by the search alone, and the thread never spoke of it.
         Continue(Read("recherche", "imprimante", "Session bloquée (mot de passe expiré)"), "jarrive pu a me conecté", printer, "recherche", "imprimante", "Session bloquée (mot de passe expiré)");
@@ -83,6 +92,39 @@ internal static class RelaisAnswerChecks
         Continue(Read("suite", "tambour", "Imprimante, emplacement du tambour", "non"), "il est déjà où, ce tambour ? ", printer, "suite", "tambour", "Imprimante, emplacement du tambour");
         Continue(Read("suite", "wifi", "Wi-Fi déjà lent", "non"), "déjà que le wifi rame", printer, "recherche", "wifi", "Wi-Fi déjà lent");
         Continue(Read("suite", "tambour", "Tambour neuf", "non"), "le tambour est déjà neuf", open, "suite", "tambour", "Tambour neuf");
+
+        // Something else is asked for: the subject is searched again without what did not help, however the model read it.
+        foreach (var other in new[] { "une autre solution ?", "autre chose ?", "et autre chose", "autrement ?", "rien d’autre ?", "quoi d'autre", "une autre idée" })
+        {
+            Continue(Read("conversation", "rien", ""), other, printer, "suite", "", printer.Subject, failed: true);
+            Continue(Read("suite", "rien", "Autre titre", "non"), other, printer, "suite", "", printer.Subject, failed: true);
+        }
+        Continue(Read("conversation", "rien", ""), "autre chose à me dire sur le wifi", printer, "conversation", "", "");
+        Continue(Read("conversation", "rien", ""), "une autre solution ?", null, "conversation", "", "");
+        Continue(Read("conversation", "rien", ""), "une autre solution ?", open, "conversation", "", "");
+        Continue(Read("recherche", "wifi", "Wi-Fi lent"), "une autre idée pour le wifi ?", printer, "recherche", "wifi", "Wi-Fi lent");
+        Continue(Read("conversation", "rien", ""), "franchement je pensais que vous auriez une autre solution", printer, "conversation", "", "");
+        Continue(Read("conversation", "rien", ""), "autrement ?", RelaisThread.After(null, "", "traits noirs", "Nettoyez [1].", ["k1"]), "suite", "", "traits noirs", failed: true);
+        // The same is asked for again: it is told again when something was cited.
+        foreach (var again in new[] { "j’ai rien compris", "y’a pas plus simple ?", "explique", "c’est à dire ?", "c'est-à-dire ?", "je comprends pas", "expliquez simplement", "détaille", "résume", "pas tout compris", "plus clair svp" })
+        {
+            Continue(Read("suite", "tambour", "Changer le tambour", "oui"), again, printer, "suite", "tambour", printer.Subject, retold: true);
+            Continue(Read("conversation", "rien", ""), again, RelaisThread.After(printer, printer.Subject, again, "Vérifiez le câble.", []), "conversation", "", "");
+        }
+        foreach (var kept in new[] { "toujours pareil", "c’est où ?" }) Continue(Read("suite", "rien", "Imprimante (four)", "non"), kept, printer, "suite", "", "Imprimante (four)");
+        // A message that closes the subject and goes on with another is the other, unless it denies, or asks about the answer.
+        foreach (var (message, then) in new (string, string?)[]
+        {
+            ("c’est bon merci, par contre le wifi rame", "le wifi rame"), ("merci ! maintenant excel plante au démarrage", "excel plante au démarrage"), ("ça marche, j'ai aussi un souci de vpn", "un souci de vpn"),
+            ("ok parfait, sinon mon écran scintille", "mon écran scintille"), ("Nickel. Autre problème, le scanner bloque", "le scanner bloque"), ("merci beaucoup pour votre aide, par contre le scanner bloque", "le scanner bloque"),
+            ("réglé, et maintenant outlook rame", "outlook rame"), ("c'est réglé ! en revanche la souris saute", "la souris saute"), ("merci bien par contre le vpn coupe", "le vpn coupe"),
+            ("ok merci, j’ai un autre souci avec teams", "souci avec teams"), ("merci mais j'ai aussi un souci de vpn", "un souci de vpn"), ("oui super merci, sinon le badge ne passe plus", "le badge ne passe plus"),
+            ("Super, autre question : où sont les pilotes", null), ("merci mais ça marche toujours pas", null), ("ok mais comment je fais", null), ("merci, sinon comment je fais", null), ("ça marche pas, par contre le voyant est rouge", null),
+            ("merci", null), ("c’est bon", null), ("par contre le wifi rame", null), ("merci, par contre ça coupe encore", null), ("merci, sinon c’est grave ?", null), ("super, autre question : comment imprimer", null),
+            ("ça marche toujours pas, sinon je change le câble", null), ("ça marche plus, maintenant l’écran est noir", null), ("merci, par contre où est le galet", null), ("merci, par contre il clignote", null),
+            ("ok, par contre le wifi rame", null), ("c’est bon je n’ai plus rien, sinon", null)
+        })
+            Require(RelaisReading.Next(message) == then, "Suite d’un sujet clos, « " + message + " » : " + RelaisReading.Next(message));
 
         // The exchange kept for the next message is short and has no citation. A new subject forgets what the one before was answered with.
         var thread = RelaisThread.After(null, "Imprimante, traits noirs", "traits noirs", "Changez le galet [1].", ["k1"]);
@@ -174,6 +216,18 @@ internal static class RelaisAnswerChecks
         Uniform("1. Redémarrez le service d’impression du poste [1, 3].\n2. Redémarrez le service impression du poste [2]\n3. Testez.", "1. Redémarrez le service d’impression du poste [1][3][2].\n3. Testez.");
         Uniform("Videz le cache [1]. Videz le cache [2].", "Videz le cache [1]. Videz le cache [2].");
         Uniform("Redémarrez le service d’impression du poste [1]. Redémarrez le service de messagerie du serveur [1].", "Redémarrez le service d’impression du poste [1]. Redémarrez le service de messagerie du serveur [1].");
+        // The steps of a source, each as it is written: its own numbers are left to those it is shown with, and what looks like a citation is none.
+        foreach (var (written, steps) in new (string, string[])[]
+        {
+            ("Ouvrez le capot. Changez le galet, réf. n°12. Testez : 2 pages.", ["Ouvrez le capot.", "Changez le galet, réf. n°12.", "Testez : 2 pages."]),
+            ("1. Ouvrez le capot\n2) Changez le galet\n\n3. Testez", ["Ouvrez le capot", "Changez le galet", "Testez"]),
+            ("Puis 1. redémarrer 2. tester", ["Puis", "redémarrer", "tester"]), ("Le poste [2] a été remplacé ! OK.", ["Le poste (2) a été remplacé !", "OK."]), ("Attendre. « Valider » ensuite.", ["Attendre.", "« Valider » ensuite."]), ("", [])
+        })
+            Require(RelaisAnswerText.Steps(written).SequenceEqual(steps), "Étapes de « " + written + " » : " + string.Join(" | ", RelaisAnswerText.Steps(written)));
+        Require(RelaisAnswerText.Steps(string.Join(' ', Enumerable.Repeat("Redémarrez le poste.", 200))) is { Count: > 50 and < 90 } shortened && shortened[^1].EndsWith('…') && shortened[0] == "Redémarrez le poste.", "Une longue source est coupée, et le dit.");
+        Require(RelaisPrompts.StepByStep([(RelaisPrompts.TicketTold("Bourrage"), ["Ouvrez.", "Changez."]), (RelaisPrompts.SheetTold("Nettoyer"), ["Soufflez."]), (RelaisPrompts.TicketTold(""), ["Testez."]), (RelaisPrompts.ArticleTold("Bac"), ["Tirez."])])
+            == "Le ticket résolu « Bourrage » dit [1] :\n1. Ouvrez.\n2. Changez.\n\nLa fiche générale « Nettoyer » dit [2] :\n1. Soufflez.\n\nLa solution publiée dit [3] :\n1. Testez.\n\nL’article de la FAQ « Bac » dit [4] :\n1. Tirez.\n\n"
+            + "Dites-moi à quelle étape vous bloquez.", "Des sources dites pas à pas.");
         Require(RelaisAnswerText.WordsCiting("Videz le cache [1]. Changez le galet [2].", 2).SetEquals(TicketLibraryResolutionService.RelaisContentWords(". Changez le galet")), "Mots d’un renvoi.");
 
         // While it is written, nothing of the first line, no copied label, no half citation; and it ends as the answer does.
@@ -237,7 +291,6 @@ internal static class RelaisAnswerChecks
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
         static byte[]? Far(string text) => new byte[96];
-        static bool MayBeNone(Model model) => model.Answered.Writing.Grammar!.Contains("aucun", StringComparison.Ordinal);
 
         // The question: three tickets that document a solution, one sheet, and the answer drawn from those the model chose.
         var model = new Model { Reading = Read("recherche", "vpn", "VPN refusé (certificat, client)"), Answer = "Utiles : 3, 1\nRenouvelez le certificat depuis la console [3]. Sinon réinstallez le client VPN [1], puis attendez 15 minutes [7]." };
@@ -306,6 +359,21 @@ internal static class RelaisAnswerChecks
         model = new Model { Reading = Read("suite", "rien", "Zorglub, pièce refusée", "non"), General = "Connu : non" };
         answer = await Ask(model, "c’est la pièce du fond", answer.Thread, embed: Far);
         Require(answer.Message == RelaisPrompts.Unknown && model.Asked[1].Text == "Question précédente : Zorglub refuse la pièce\nDéjà proposé : \n\nMessage : c’est la pièce du fond", "Sujet toujours inconnu : " + Show(answer) + model.Asked[1].Text);
+        // The tickets close enough that the model did not keep are listed below, for the person to decide: at .5, and whatever was answered.
+        var jam = RelaisVectors.Text("Bourrage papier sur l’imprimante de l’accueil", "Impression", "Le papier se coince.", "Le galet d’entraînement usé a été remplacé.");
+        model = new Model { Reading = Read("recherche", "copieur", "Copieur qui coince"), Answer = "Utiles : aucun", General = "Connu : oui\nOuvrez le capot." };
+        answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
+        Require(MayBeNone(model) && answer.Mode == "advice" && answer.Similar.Single() is { Title: "Bourrage papier sur l’imprimante de l’accueil", Ticket.Id: "5501" } && answer.SimilarCount == 1 && answer.Sources.Count == 0, "Ticket proche non retenu : " + Show(answer));
+        model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non" };
+        answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
+        Require(answer is { Message: RelaisPrompts.Unknown, SimilarCount: 1 }, "Ticket proche d’un sujet inconnu : " + Show(answer));
+        answer = await Ask(model = new() { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non" }, "le copieur coince", embed: _ => Near(jam, .49));
+        Require(model.Answered.Text.Contains("Bourrage", StringComparison.Ordinal) && answer is { Similar.Count: 0, SimilarCount: 0 }, "Un ticket lu mais plus loin n’est pas listé : " + Show(answer));
+        answer = await Ask(model = new() { Reading = model.Reading, Answer = "Utiles : 1\nChangez le galet [1]." }, "le copieur coince", embed: _ => Near(jam, .51));
+        Require(answer is { Mode: "written", Similar.Count: 0 }, "Une réponse sourcée ne liste rien d’autre : " + Show(answer));
+        // Two words of its title, in the message or in its rewording, and the ticket speaks of the problem for certain.
+        await Ask(model = new() { Reading = Read("recherche", "imprimante", "Imprimante, bourrage (galet)"), Answer = "Utiles : 1\nChangez le galet [1]." }, "ça coince", embed: _ => Near(jam, .51));
+        Require(!MayBeNone(model), "Deux mots du titre.");
         // An audience limited to published solutions gets none.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : aucun", General = "Conseil." };
         answer = await Ask(model, "mon vpn est refusé", publicOnly: true, embed: Words);
@@ -394,6 +462,33 @@ internal static class RelaisAnswerChecks
         model = new() { Reading = model.Reading, Answer = "Utiles : 1\nCliquez sur Reconnecter [1]." };
         Require((await Ask(model, "toujours pareil", refused, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText))).Mark == RelaisPrompts.SheetsMark(true), "Après un échec, une fiche seule : " + model.Answered.Text);
 
+        // Something else is asked for: like a failure, whatever the model made of the message.
+        model = new Model { Reading = Read("conversation", "rien", ""), Answer = "Utiles : 1\nRenouvelez le certificat [1]." };
+        answer = await Ask(model, "une autre solution ?", refused, embed: Expired);
+        Require(MayBeNone(model) && asked.SequenceEqual(["VPN refusé. une autre solution ?"]) == (TicketLibraryResolutionService.RelaisQueryTerms("une autre solution ?").Length >= RelaisThresholds.MessageWords)
+            && model.Answered.Text.EndsWith("(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal) && answer.Sources.All(s => s.Ticket.Id is not ("5101" or "5102")) && answer.Thread!.Said[0] == Key("5101"), "Autre chose : " + Show(answer));
+        // The same is asked for again: the application says the steps of the first two sources as they are written, without the model.
+        model = new Model { Reading = Read("conversation", "rien", "") };
+        answer = await Ask(model, "j’ai rien compris", paper);
+        Require(model.Asked.Count == 1 && asked.Count == 0 && answer is { Mode: "written", Mark.Length: 0, Unverified.Count: 0, Examined: 1 } && answer.Message == "Le ticket résolu « Bourrage papier sur l’imprimante de l’accueil » dit [1] :\n"
+            + "1. Le galet d’entraînement usé a été remplacé.\n\nLa fiche générale « Cc et Cci » dit [2] :\n1. Cci cache les destinataires.\n\nDites-moi à quelle étape vous bloquez."
+            && answer.Points.Select(p => p.SourceKey).SequenceEqual(paper.Cited) && answer.Points[0].Quote.Length == 0 && answer.Points[1].Sheet is { Title: "Cc et Cci" } && answer.Sources.Single().Excerpt == "Le galet d’entraînement usé a été remplacé."
+            && answer.Thread is { Subject: "Imprimante, bourrage papier (galet)", Question: "j’ai rien compris" } && answer.Thread.Cited.SequenceEqual(paper.Cited) && answer.Thread.Said.SequenceEqual(paper.Cited), "Redite : " + Show(answer));
+        answer = await Ask(model = new() { Reading = Read("suite", "rien", "Imprimante", "oui") }, "c’est à dire ?", answer.Thread);
+        Require(model.Asked.Count == 1 && answer.Message.StartsWith("Le ticket résolu « Bourrage papier", StringComparison.Ordinal), "Redite d’une redite : " + Show(answer));
+        // At most two sources, those still readable; none of them, and the model answers as it does elsewhere.
+        answer = await Ask(new() { Reading = Read("suite", "rien", "VPN", "non") }, "explique", RelaisThread.After(null, "VPN", "vpn", "Oui.", ["inconnu", Key("5103"), Key("5501")]));
+        Require(answer.Points.Select(p => p.SourceKey).SequenceEqual([Key("5103")]) && answer.Message.StartsWith("Le ticket résolu « Accès VPN impossible depuis la maison » dit [1] :\n1. Le certificat VPN de l’utilisateur avait expiré", StringComparison.Ordinal), "Redite de ce qui reste : " + Show(answer));
+        model = new Model { Reading = Read("suite", "rien", "VPN refusé", "non"), Answer = "Utiles : 1\nRéinstallez [1]." };
+        Require((await Ask(model, "explique", RelaisThread.After(null, "VPN refusé", "vpn", "Oui.", ["inconnu"]))).Message == "Réinstallez [1].", "Sans source lisible, le modèle.");
+        // The subject is closed and another is opened in one message: it is the whole question, and the thread is left.
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
+        answer = await Ask(model, "c’est bon merci, par contre mon vpn est refusé", paper);
+        Require(model.Asked[0].Writing == RelaisPrompts.Understand && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "mon vpn est refusé") && asked.SequenceEqual(["mon vpn est refusé"])
+            && model.Answered.Text.EndsWith("\n\nMessage : mon vpn est refusé", StringComparison.Ordinal) && answer.Thread is { Question: "mon vpn est refusé" } && !answer.Thread.Said.Contains(Key("5501")), "Sujet clos puis autre sujet : " + Show(answer));
+        await Ask(model = new() { Reading = model.Reading, Answer = model.Answer }, "c’est bon merci, par contre mon vpn est refusé");
+        Require(model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "c’est bon merci, par contre mon vpn est refusé"), "Sans fil, le message entier.");
+
         // What a message names exactly: the ticket that holds it is read first whatever its meaning, and something is useful for certain.
         model = new Model { Reading = Read("recherche", "mise à jour", "Mise à jour en échec (espace disque)"), Answer = "Utiles : 1\nVidez le dossier [1]." };
         answer = await Ask(model, "la mise à jour échoue avec 0x80070bc9", embed: Far);
@@ -421,14 +516,19 @@ internal static class RelaisAnswerChecks
             && !await None(new("q", RelaisThread.After(null, RelaisPrompts.VagueSubject, "q", "r", [])), false), "Quand rien peut être utile.");
         // A piece speaks of it when it is close by its meaning, or when the message says the rare word of the title of the first sheet.
         var alike = RelaisSheets.Parse("""[{"titre":"Fermer le navigateur","reponse":"x"},{"titre":"Navigateur lent","reponse":"x"},{"titre":"Navigateur bloqué","reponse":"x"},{"titre":"Capture d’écran","reponse":"x"}]""");
-        bool Certain(string message, double closest, IReadOnlyList<RelaisSheet> all, int first, bool precise = false) => RelaisAnswer.Beside(new(message), [closest], precise, first < 0 ? [] : [(all[first], .55)], all).Certain;
+        bool Certain(string message, double closest, IReadOnlyList<RelaisSheet> all, int first, bool precise = false) => RelaisAnswer.Beside(new(message), "", [("", closest)], precise, first < 0 ? [] : [(all[first], .55)], all).Certain;
         Require(Certain("q", .62, [], -1) && !Certain("q", .61, [], -1) && Certain("q", .1, [], -1, precise: true) && Certain("comment faire une capture ?", 0, alike, 3) && !Certain("comment faire une capture ?", 0, alike, 0)
             && !Certain("mon navigateur", 0, alike, 1) && Certain("mon navigateur", 0, alike.Take(2).ToList(), 1) && !Certain("cc ou cci ?", 0, sheets, 2), "Le mot rare d’un titre.");
+        // Or when two long words of the title of a ticket close enough begin as words of the message, or of its rewording before its causes.
+        static bool Titled(string message, string search, double? closest, string title = "Bourrage papier sur l’imprimante de l’accueil") => RelaisAnswer.Beside(new(message), search, [("", .1), (title, closest)], false, [], []).Certain;
+        Require(Titled("le papier bourre dans l’imprimante", "", .5) && Titled("ça coince", "Imprimante, bourrage papier (galet)", .5) && Titled("ça imprime de travers", "Bourrages (galet)", .55) && Titled("imprimer du papier", "", .61)
+            && !Titled("le papier bourre dans l’imprimante", "", .49) && !Titled("le papier bourre dans l’imprimante", "", null) && !Titled("mon imprimante fait du bruit", "Imprimante bruyante (papier, bourrage)", .61)
+            && !Titled("mon pc et le vpn", "", .61, "VPN : PC bloqué") && !Titled("le papier bourre dans l’imprimante", "", .61, ""), "Deux mots du titre d’un ticket.");
         // One sheet close enough beside the tickets, two when no ticket tells the problem and the second is closer still.
         // The sheet comes first when it is clearly closer than every ticket read, unless a ticket holds what the message names exactly.
         string Beside(double?[] tickets, bool precise, params double?[] closeness)
         {
-            var found = RelaisAnswer.Beside(new(""), tickets, precise, sheets.Select((sheet, i) => (sheet, closeness[i])).ToList(), sheets);
+            var found = RelaisAnswer.Beside(new(""), "", tickets.Select(t => ("", t)).ToList(), precise, sheets.Select((sheet, i) => (sheet, closeness[i])).ToList(), sheets);
             Require(found.Ticket == tickets.Max() && found.Closest == closeness[0] && found.Precise == precise, "Les proximités du dossier : " + found);
             return (found.First ? "fiches " : "tickets ") + string.Join(',', found.Sheets.Select(s => s.Key[RelaisSheet.Prefix.Length..])) + (found.Certain ? " certain" : "");
         }
@@ -490,6 +590,17 @@ internal static class RelaisAnswerChecks
         Console.WriteLine("TRACE réponse publiée : " + Show(answer));
         Require(answer.Mode == "written" && answer.Sources.Single().Title == "Solution publiée" && model.Answered.Text.StartsWith("Cas résolus :\n[1] Solution publiée\nRéglé ainsi : La file", StringComparison.Ordinal)
             && model.Asked.All(a => !a.Text.Contains("interne", StringComparison.OrdinalIgnoreCase)), "Rien d’interne pour une audience limitée : " + model.Answered.Text);
+        // Nor do they decide anything: a title that the message speaks is not that of a published solution, and the steps are told without it.
+        await RelaisVectorChecks.IndexedAsync(store);
+        foreach (var limited in new[] { true, false })
+        {
+            model = new Model { Reading = Read("recherche", "Neptune", "Titre interne Neptune"), Answer = "Utiles : aucun", General = "Connu : non" };
+            var near = limited ? "La file de l’imprimante Atlas a été vidée, puis le service relancé." : RelaisVectors.Text((await store.GetAsync(Key("6001")))!, (await store.RelaisTicketsAsync(installation, [Key("6001")], default))[0].Solutions, false);
+            var about = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "titre Neptune", "", null, default, publicOnly: limited, talk: new() { Write = model.WriteAsync, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => Near(near, .55)).ToArray()) });
+            Require(MayBeNone(model) == limited && about.Mode == "advice" && about.SimilarCount == (limited ? 0 : 1) && about.Similar.Count == about.SimilarCount, "Titre interne, audience limitée " + limited + " : " + Show(about));
+        }
+        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "explique", "", null, default, publicOnly: true, talk: new(answer.Thread) { Write = new Model { Reading = Read("suite", "rien", "Imprimante", "non") }.WriteAsync });
+        Require(answer.Message == "La solution publiée dit [1] :\n1. La file de l’imprimante Atlas a été vidée, puis le service relancé.\n\nDites-moi à quelle étape vous bloquez." && answer.Sources.Single().Title == "Solution publiée", "Redite pour une audience limitée : " + Show(answer));
 
         // Without a language model, the search by meaning ranks what the words find.
         var (library, home) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "answer-none"));

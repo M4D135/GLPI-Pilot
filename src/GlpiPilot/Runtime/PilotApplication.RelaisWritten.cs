@@ -18,6 +18,10 @@ public sealed partial class PilotApplication
     private sealed record RelaisPiece(string Text, RelaisAgentCitation Source, double? Closeness = null, bool Unranked = false, bool Precise = false)
     {
         public bool IsSheet => !RelaisAnswer.IsTicket(Source.Key);
+        /// <summary>The title of a ticket, for who may see it.</summary>
+        public string Title { get; init; } = "";
+        /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
+        public string Told { get; init; } = "";
         /// <summary>What it is known by from one turn to the next: a ticket by its key in the library.</summary>
         public string Key => Source.TicketId.Length > 0 ? RelaisTicketKey(Source.TicketId, Source.Url) : IsSheet ? Source.Key : Source.Url;
     }
@@ -70,6 +74,7 @@ public sealed partial class PilotApplication
 
         turn.Stage("Je cherche");
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        if (turn.Reading.Retold && chat.Cited.Take(RelaisThresholds.Continued).Where(piece => piece.Told.Length > 0).ToList() is { Count: > 0 } told) return RetellRelais(turn, told);
         turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Reading.Meaning(turn.Question, chat.Thread), ct);
         var found = await SearchRelaisPiecesAsync(turn, ct);
         figures.SearchMs = clock.ElapsedMilliseconds - figures.UnderstandMs;
@@ -102,7 +107,8 @@ public sealed partial class PilotApplication
                 {
                     turn.Trace("solutions", "Recherche dans la FAQ publiée de votre portail GLPI");
                     foreach (var article in (await Browser.SearchPublicFaqAsync(settings, terms, ct)).Where(a => !Known(a.Url)))
-                        pieces.Add(new(RelaisAnswer.SheetPiece(article.Title, article.Text), CiteRelais(chat, "FAQ GLPI · " + article.Title, article.Text, url: article.Url, verifiedSolution: true), Unranked: true));
+                        pieces.Add(new(RelaisAnswer.SheetPiece(article.Title, article.Text), CiteRelais(chat, "FAQ GLPI · " + article.Title, article.Text, url: article.Url, verifiedSolution: true), Unranked: true)
+                        { Told = RelaisPrompts.ArticleTold(article.Title) });
                 });
         }
         if (pieces.Count < RelaisThresholds.Tickets) await Try(ReadKeptAsync);
@@ -195,8 +201,13 @@ public sealed partial class PilotApplication
     private static string TitleOf(RelaisAgentCitation source) => source.Label.StartsWith(RelaisTitlePrefix + source.TicketId + " · ", StringComparison.Ordinal)
         ? source.Label[(RelaisTitlePrefix + source.TicketId + " · ").Length..] : "";
 
-    private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null) =>
-        new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, chat.Audience == "user"), CiteRelais(chat, label, solution, detail.Id, detail.Url, true), closeness);
+    private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null)
+    {
+        var user = chat.Audience == "user";
+        var shown = user ? "" : RelaisVectors.Flat(title);
+        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true), closeness)
+        { Title = shown, Told = RelaisPrompts.TicketTold(shown) };
+    }
 
     /// <summary>Writes the answer from what was found and the sheets of the application, or general advice when it is wanted. Null when
     /// nothing found is useful. Right after the search, sheets answer alone only when they speak of the problem: the agent looks further
@@ -204,10 +215,10 @@ public sealed partial class PilotApplication
     private async Task<object?> WriteRelaisAsync(RelaisTurn turn, IReadOnlyList<RelaisPiece> found, bool advise, CancellationToken ct, bool searched = false)
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
-        var beside = RelaisAnswer.Beside(asked, found.Select(p => p.Closeness).ToList(), found.Any(p => p.Precise),
+        var beside = RelaisAnswer.Beside(asked, reading.Search, found.Select(p => (p.Title, p.Closeness)).ToList(), found.Any(p => p.Precise),
             await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
-        var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", ""))).ToList();
+        var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", "")) { Told = RelaisPrompts.SheetTold(s.Title) }).ToList();
         var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).ToList();
         if (searched && found.Count == 0 && (turn.Listing || !beside.Certain)) return null;
         turn.Stage("J’écris");
@@ -224,21 +235,43 @@ public sealed partial class PilotApplication
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;
 
-        // One card per citation, in the order of the text: the passage of the ticket that says it, or the whole sheet.
         var cited = written.Cited.Select(number => pieces[number - 1]).ToList();
-        var points = cited.Select((piece, index) => piece.IsSheet ? new RelaisLocalPoint(piece.Source.Key, "", []) { Sheet = new(piece.Source.Label, piece.Source.Text) }
-            : new(piece.Source.Key, TicketLibraryRelaisAssistant.Passage(piece.Source.Text, RelaisAnswer.Supported(written.Text, index + 1, turn.Question + " " + reading.Search)), [])).ToList();
-        var sources = cited.Where(piece => !piece.IsSheet).Select(piece => turn.User ? PublicRelaisSource(piece.Source) : piece.Source).ToList();
         var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici ce qui a réglé des problèmes proches." : asked.Unknown;
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
-        var unverified = cited.Count > 0 ? RelaisAnswerText.Unverified(answer, known) : [];
+        return AnsweredRelais(turn, cited, answer, reading.Search,
+            (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search)),
+            cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : cited.All(piece => piece.IsSheet) ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
+            cited.Count > 0 ? RelaisAnswerText.Unverified(answer, known) : [],
+            // The model may be wrong about what it left out: the person decides.
+            cited.Count > 0 || turn.User ? [] : found.Where(p => p.Source.TicketId.Length > 0 && p.Closeness >= RelaisThresholds.TicketNear)
+                .Select(p => new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null)).ToList());
+    }
+
+    /// <summary>What the previous answer was drawn from, told step by step as it was read: a model that rewords it adds to it.</summary>
+    private object RetellRelais(RelaisTurn turn, IReadOnlyList<RelaisPiece> told)
+    {
+        turn.Trace("answer", "Étapes reprises telles qu’elles sont écrites dans les sources de la réponse précédente");
+        var sheets = told.Count(piece => piece.IsSheet);
+        turn.Talk.Figures.Retold(told.Count - sheets, sheets);
+        return AnsweredRelais(turn, told, RelaisPrompts.StepByStep(told.Select(piece => (piece.Told, (IReadOnlyList<string>)RelaisAnswerText.Steps(piece.Source.Text)))),
+            turn.Chat.Thread!.Subject, (_, _) => "");
+    }
+
+    /// <summary>The answer of a turn, with one card per citation in the order of the text: the passage of the ticket that says it, or the
+    /// whole sheet.</summary>
+    private static object AnsweredRelais(RelaisTurn turn, IReadOnlyList<RelaisPiece> cited, string answer, string subject, Func<string, int, string> quote,
+        string mark = "", IReadOnlyList<string>? unverified = null, IReadOnlyList<RelaisTicketMention>? similar = null)
+    {
+        var (chat, asked) = (turn.Chat, turn.Asked);
+        var points = cited.Select((piece, index) => piece.IsSheet ? new RelaisLocalPoint(piece.Source.Key, "", []) { Sheet = new(piece.Source.Label, piece.Source.Text) }
+            : new(piece.Source.Key, quote(piece.Source.Text, index + 1), [])).ToList();
+        var sources = cited.Where(piece => !piece.IsSheet).Select(piece => turn.User ? PublicRelaisSource(piece.Source) : piece.Source).ToList();
         if (asked.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
-        KeepRelaisTurn(chat, turn.Question, answer, cited, reading.Search, asked.Thread);
+        KeepRelaisTurn(chat, turn.Question, answer, cited, subject, asked.Thread);
         return new
         {
-            conversationId = chat.Id, mode = cited.Count > 0 ? "written" : "advice", answer, points, sources, unverified, steps = turn.Steps,
-            mark = cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : sources.Count == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
-            stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow
+            conversationId = chat.Id, mode = cited.Count > 0 ? "written" : "advice", answer, points, sources, unverified = unverified ?? [], mark, similar = similar ?? [],
+            steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow
         };
     }
 
