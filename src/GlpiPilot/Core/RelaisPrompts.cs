@@ -25,17 +25,22 @@ internal static class RelaisThresholds
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
-    // The closest sheet is read too, and a second one that is close where no ticket is. A sheet clearly closer than the tickets comes first.
+    // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
+    // comes first.
     internal const int Sheets = 2;
-    internal const double TicketEnough = .62, SecondSheet = .50, SheetAhead = .05;
+    internal const double Sheet = .55, SecondSheet = .58, TicketEnough = .62, SheetAhead = .05;
 
     // One piece speaks of the problem of the message: it is close, or a long word of the message is in its title and hardly any other.
-    internal const double TicketTells = .60, SheetTells = .63;
+    internal const double TicketTells = .62, SheetTells = .63;
     internal const int RareCharacters = 5, RareTitles = 2;
 
     // A message and the thread: the words long enough to compare, how many tell the same subject, and how many make a message worth
     // searching by its own meaning too.
     internal const int ThreadCharacters = 4, NamedCharacters = 3, SameSubject = 2, MessageWords = 2;
+
+    // What two answers, then two sentences, have in common when they say the same, and the words long enough to compare in a sentence.
+    internal const double SameAnswer = .75, SameSentence = .8;
+    internal const int SentenceWords = 4, SentenceCharacters = 3;
 }
 
 /// <summary>Every text the assistant sends to the local model, and every one it says itself without it, measured together on the
@@ -111,11 +116,12 @@ internal static class RelaisPrompts
         "root ::= \"Utiles : \" ( " + (mayBeNone ? "\"aucun\" | " : "") + "n (\", \" n)* \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
 
     private const string GeneralInstructions = """
-        Tu es Relais, l'assistant du support informatique d'une entreprise (postes Windows, Microsoft 365, réseau, imprimantes, téléphones). Aucun cas résolu ne traite du message : réponds de tête, en français, en vouvoyant, comme un technicien expérimenté, en trois phrases au plus, sans introduction ni conclusion.
-        Pour une définition, un raccourci ou un mode d'emploi courant, donne la réponse exacte et rien d'autre. Pour une panne, donne les deux ou trois vérifications les plus utiles, à l'impératif, de la plus simple à la plus lourde. N'avance que ce dont tu es certain : aucun menu, chemin, commande, raccourci ou réglage inventé. Si le message parle d'une application, d'une machine, d'un fichier ou d'une règle que tu ne connais pas avec certitude, dis-le et conseille de noter le message exact et l'heure dans un ticket. Si quelque chose a déjà été proposé, ne le répète pas. Ni titre, ni gras, ni liste.
+        Tu es Relais, l'assistant du support informatique d'une entreprise (postes Windows, Microsoft 365, réseau, imprimantes, téléphones). Aucun cas résolu ni aucune fiche ne traite du message.
+        Première ligne : « Connu : oui » si le message porte sur une notion ou un produit informatique courant que tu connais avec certitude ; « Connu : non » s'il nomme une application, une machine, un code d'erreur ou une règle propre à l'entreprise, ou une chose qui n'est pas de l'informatique de bureau.
+        Ensuite, si c'est connu, réponds de tête, en français, en vouvoyant, en trois phrases au plus, sans introduction ni conclusion. Pour une définition, un raccourci ou un mode d'emploi, donne la réponse exacte et rien d'autre. Pour une panne, donne les deux ou trois vérifications les plus utiles, à l'impératif, de la plus simple à la plus lourde. N'avance que ce dont tu es certain : aucun menu, chemin, commande, raccourci ou réglage inventé. Si quelque chose a déjà été proposé, ne le répète pas. Ni titre, ni gras, ni liste.
         """;
-    /// <summary>Answers without any ticket, when none is useful: marked as general advice.</summary>
-    internal static readonly RelaisWriting General = new(GeneralInstructions, null, 200);
+    /// <summary>Answers without any ticket, when none is useful and the model says that it knows the subject: marked as general advice.</summary>
+    internal static readonly RelaisWriting General = new(GeneralInstructions, "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", 200);
 
     /// <summary>The constant heads read in advance, the first needed first.</summary>
     internal static IReadOnlyList<RelaisWriting> Heads => [Understand, Talk, Answer(1, true), General];
@@ -123,8 +129,15 @@ internal static class RelaisPrompts
     /// <summary>What the assistant says itself of a message that names nothing, and the subject of the exchange that follows.</summary>
     internal const string Vague = "De quoi s’agit-il ? Dites-moi l’appareil ou le logiciel, ce qui s’affiche et depuis quand, et je cherche dans les tickets résolus.";
     internal const string VagueSubject = "à préciser";
-    /// <summary>What it says itself where no advice is given.</summary>
-    internal const string NothingFound = "Je n’ai trouvé aucun ticket résolu sur ce sujet.";
+    /// <summary>What it says itself where nothing answers and the model does not know either: first, then once something was offered.</summary>
+    internal const string Unknown = "Je n’ai trouvé ni ticket résolu ni fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";
+    internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
+    private const string Same = "Avec cette précision, la piste reste la même :";
+    /// <summary>An answer made of the words of the one before, said to be so.</summary>
+    internal static string SameAs(string answer) => Same + (!char.IsLetter(answer[0]) ? "\n" + answer
+        : " " + (answer.Length > 1 && char.IsUpper(answer[1]) ? answer : char.ToLower(answer[0], CultureInfo.InvariantCulture) + answer[1..]));
+    /// <summary>What an answer offers, without what the application says in it itself.</summary>
+    internal static string Offered(string answer) => answer is Unknown or UnknownAgain ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
     /// <summary>What the application says before an advice no ticket supports, then before an answer drawn from its sheets alone. Once
     /// something was offered, it says that the tickets hold nothing else.</summary>
     internal static string GeneralMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus. Piste générale du modèle, à vérifier :"

@@ -91,6 +91,13 @@ internal static class RelaisAnswerChecks
             && next.Subject.Length == RelaisThread.SubjectCharacters && next.Question.Length == RelaisThread.QuestionCharacters && next.Answer.Length == RelaisThread.AnswerCharacters
             && RelaisThread.After(null, "", "q", "r", ["k2"]).Said.SequenceEqual(["k2"])
             && RelaisThread.After(next, "", "q", "r", Enumerable.Range(0, 60).Select(i => "n" + i)).Said.Count == RelaisThread.Keys, "L’échange gardé reste court : " + thread + " / " + next);
+        // What the application says itself is nothing offered: the model never reads it, and the next answer is not compared with it.
+        Require(RelaisThread.After(null, "", "q", RelaisPrompts.Unknown, []).Answer.Length == 0 && RelaisThread.After(thread, "", "q", RelaisPrompts.UnknownAgain, []).Answer.Length == 0
+            && RelaisThread.After(thread, "", "q", RelaisPrompts.SameAs("Changez le galet [1]."), ["k1"]).Answer == "changez le galet.", "Les phrases de l’application restent hors du fil.");
+        Require(thread.Repeats("Changez le galet [2].") && thread.Repeats(RelaisPrompts.SameAs("Le galet, changez le galet.")) && !thread.Repeats("Changez le galet, puis nettoyez le rouleau d’entraînement.")
+            && !thread.Repeats("") && !RelaisThread.After(null, "", "q", RelaisPrompts.Unknown, []).Repeats(""), "Une réponse faite des mêmes mots.");
+        Require(RelaisPrompts.SameAs("Changez le galet.") == "Avec cette précision, la piste reste la même : changez le galet." && RelaisPrompts.SameAs("VPN : relancez-le.").EndsWith(" : VPN : relancez-le.", StringComparison.Ordinal)
+            && RelaisPrompts.SameAs("1. Ouvrez.").EndsWith(" :\n1. Ouvrez.", StringComparison.Ordinal), "La même piste, dite comme telle.");
         Require(RelaisPrompts.UnderstandText(null, "salut") == "Fil : (début de conversation)\n\nMessage : salut"
             && RelaisPrompts.UnderstandText(thread, "et sinon ?") == "Fil :\nSujet : Imprimante, traits noirs\nQuestion : traits noirs\nRéponse : Changez le galet.\n\nMessage : et sinon ?", "Le fil lu par le modèle.");
         Require(RelaisPrompts.TalkText(null, "merci") == "Message : merci" && RelaisPrompts.TalkText(next, "merci").Length == "Conversation précédente :\n\n\nMessage : merci".Length + 500, "La fin du fil suffit à une politesse.");
@@ -111,6 +118,7 @@ internal static class RelaisAnswerChecks
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("\"aucun\" | n", StringComparison.Ordinal) && RelaisPrompts.Answer(4, true).Grammar!.Contains("n ::= [1-4]\n", StringComparison.Ordinal)
             && !RelaisPrompts.Answer(3, false).Grammar!.Contains("aucun", StringComparison.Ordinal) && RelaisPrompts.Answer(3, false).Grammar!.Contains("n ::= [1-3]\n", StringComparison.Ordinal)
             && RelaisPrompts.Answer(3, false).Instructions == RelaisPrompts.Answer(4, true).Instructions, "La grammaire de la réponse suit les pièces du dossier.");
+        Require(RelaisPrompts.General.Grammar == "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", "Un conseil dit d’abord s’il connaît le sujet : " + RelaisPrompts.General.Grammar);
         Require(RelaisPrompts.Heads.Select(h => h.Instructions).Distinct().Count() == 4, "Quatre têtes constantes.");
         return Task.CompletedTask;
     }
@@ -130,6 +138,8 @@ internal static class RelaisAnswerChecks
         Split("Utiles : 1\nsolution : le câble [1].", 2, "1", "le câble [1].");
         Split("Utiles : 1\nSolutions possibles : le câble [1].", 2, "1", "Solutions possibles : le câble [1].");
         Split("Le câble a été changé [1].", 2, "1,2", "Le câble a été changé [1].");
+        foreach (var (written, text) in new[] { ("Connu : oui\nAppuyez sur **Windows + E**.\n", "Appuyez sur Windows + E."), ("Connu : non", ""), ("Connu : oui", ""), ("Conn", ""), ("", ""), ("Appuyez sur Windows + E.", "Appuyez sur Windows + E.") })
+            Require(RelaisAnswerText.Advice(written) == text, "Conseil mal lu : " + written);
 
         static void Cite(string text, int[] useful, string shown, string cited)
         {
@@ -158,6 +168,12 @@ internal static class RelaisAnswerChecks
         Uniform("Ouvrez l’outil [1]. Laquelle est-ce ? [1][2]", "Ouvrez l’outil [1]. Laquelle est-ce ?");
         Uniform("Attendez (10 min), recommencez 3 fois, puis (8), le cas 9 et le code 12.", "Attendez (10 min), recommencez 3 fois, puis (8), le cas 9 et le code 12.");
         Uniform("1. Ouvrez le capot [1].\n2. Changez le galet [1].", "1. Ouvrez le capot [1].\n2. Changez le galet [1].");
+        // A sentence said again with nearly the same words is said once, with the citations of both.
+        Uniform("Redémarrez le service d’impression du poste [1]. Vérifiez le câble. Redémarrez le service d’impression du poste [2].", "Redémarrez le service d’impression du poste [1][2]. Vérifiez le câble.");
+        Uniform("Redémarrez le service d’impression du poste [1].\nRedémarrez le service d’impression du poste.\nVérifiez le câble réseau du poste [2].", "Redémarrez le service d’impression du poste [1].\nVérifiez le câble réseau du poste [2].");
+        Uniform("1. Redémarrez le service d’impression du poste [1, 3].\n2. Redémarrez le service impression du poste [2]\n3. Testez.", "1. Redémarrez le service d’impression du poste [1][3][2].\n3. Testez.");
+        Uniform("Videz le cache [1]. Videz le cache [2].", "Videz le cache [1]. Videz le cache [2].");
+        Uniform("Redémarrez le service d’impression du poste [1]. Redémarrez le service de messagerie du serveur [1].", "Redémarrez le service d’impression du poste [1]. Redémarrez le service de messagerie du serveur [1].");
         Require(RelaisAnswerText.WordsCiting("Videz le cache [1]. Changez le galet [2].", 2).SetEquals(TicketLibraryResolutionService.RelaisContentWords(". Changez le galet")), "Mots d’un renvoi.");
 
         // While it is written, nothing of the first line, no copied label, no half citation; and it ends as the answer does.
@@ -258,31 +274,38 @@ internal static class RelaisAnswerChecks
 
         // A sheet alone, then a sheet beside a ticket.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 4\nCliquez sur Reconnecter (fiche 4)." };
-        answer = await Ask(model, "mon vpn est refusé");
+        answer = await Ask(model, "mon vpn est refusé", embed: Words);
         Require(answer.Message == "Cliquez sur Reconnecter [1]." && answer.Sources.Count == 0 && answer.Points.Single().Sheet == new RelaisSheetSource("Se reconnecter au VPN", "Cliquez sur Reconnecter dans le client VPN.")
             && answer.Mark == RelaisPrompts.SheetsMark(false) && answer.Thread!.Cited.SequenceEqual([RelaisSheet.Prefix + "1"]), "Fiche seule : " + Show(answer));
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 4, 1\nCliquez sur Reconnecter [4], sinon réinstallez [1]." };
-        answer = await Ask(model, "mon vpn est refusé");
+        answer = await Ask(model, "mon vpn est refusé", embed: Words);
         Require(answer.Points.Count == 2 && answer.Points[0].Sheet is not null && answer.Points[1].Sheet is null && answer.Sources.All(s => s.Group == 1) && answer.Mark.Length == 0, "Fiche et ticket : " + Show(answer));
-        // A sheet clearly closer than the tickets is read before them; a ticket close to nothing is not read.
+        // A sheet clearly closer than the tickets is read before them; a ticket or a sheet close to nothing is not read.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1, 2\nCliquez sur Reconnecter [1], sinon réinstallez [2]." };
         answer = await Ask(model, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText));
         Require(model.Answered.Text.StartsWith("Cas résolus et fiches générales :\n[1] Fiche générale · Se reconnecter au VPN\n", StringComparison.Ordinal) && model.Answered.Text.Contains("\n\n[2] ", StringComparison.Ordinal)
             && model.Answered.Text.Contains("Réglé ainsi : ", StringComparison.Ordinal) && !MayBeNone(model) && answer.Message == "Cliquez sur Reconnecter [1], sinon réinstallez [2]." && answer.Points.Count == 2
             && answer.Points[0].Sheet is not null && answer.Points[1].Sheet is null && answer.Sources[0].Key == answer.Points[1].SourceKey && model.Answered.Text.Contains("[2] " + answer.Sources[0].Title, StringComparison.Ordinal), "Une fiche plus proche d’abord : " + model.Answered.Text + Show(answer));
-        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nCliquez sur Reconnecter [1]." };
-        await Ask(model, "mon vpn est refusé", embed: Far);
-        Require(model.Answered.Text.StartsWith("Cas résolus et fiches générales :\n[1] Fiche générale", StringComparison.Ordinal) && !model.Answered.Text.Contains("Réglé ainsi", StringComparison.Ordinal), "Rien de loin : " + model.Answered.Text);
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), General = "Connu : oui\nVérifiez la connexion." };
+        answer = await Ask(model, "mon vpn est refusé", embed: Far);
+        Require(model.Asked.Count == 2 && Model.Is(model.Asked[1].Writing, RelaisPrompts.General) && answer.Mode == "advice" && answer.Examined == 0, "Rien de loin : " + Show(answer));
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
         await Ask(model, "mon vpn est refusé", withSheets: false);
         Require(model.Answered.Text.StartsWith("Cas résolus :\n", StringComparison.Ordinal) && !model.Answered.Text.Contains("Fiche", StringComparison.Ordinal), "Fiches désactivées.");
 
-        // No useful piece: general advice, without the dossier, under its mark.
-        model = new Model { Reading = Read("recherche", "casque", "Casque sans son"), Answer = "Utiles : aucun", General = "Vérifiez le **volume**, puis un autre port." };
-        answer = await Ask(model, "mon casque ne marche pas", embed: Far);
+        // No useful piece: general advice, without the dossier, under its mark. Its first line is never shown.
+        model = new Model { Reading = Read("recherche", "casque", "Casque sans son"), Answer = "Utiles : aucun", General = "Connu : oui\nVérifiez le **volume**, puis un autre port." };
+        answer = await Ask(model, "mon casque ne marche pas sur le vpn", embed: Words);
         Require(answer.Mode == "advice" && answer.Message == "Vérifiez le volume, puis un autre port." && answer.Mark == RelaisPrompts.GeneralMark(false) && answer.Sources.Count == 0 && answer.Points.Count == 0
             && answer.Thread is { Subject: "Casque sans son", Cited.Count: 0, Said.Count: 0 } && model.Asked.Count == 3 && Model.Is(model.Asked[2].Writing, RelaisPrompts.General)
-            && model.Asked[2].Text == "Message : mon casque ne marche pas" && shown[^1] == answer.Message, "Conseil général : " + Show(answer));
+            && model.Asked[2].Text == "Message : mon casque ne marche pas sur le vpn" && shown[^1] == answer.Message && shown.All(t => !t.Contains("Connu", StringComparison.Ordinal)), "Conseil général : " + Show(answer));
+        // The model does not know: the application says so, without a mark, and what it says is not an offer.
+        model = new Model { Reading = Read("recherche", "Zorglub", "Zorglub refuse la pièce"), General = "Connu : non" };
+        answer = await Ask(model, "Zorglub refuse la pièce", embed: Far);
+        Require(answer is { Mode: "advice", Message: RelaisPrompts.Unknown, Mark.Length: 0, Sources.Count: 0 } && answer.Thread is { Subject: "Zorglub refuse la pièce", Answer.Length: 0 } && shown.Count == 0, "Sujet inconnu : " + Show(answer));
+        model = new Model { Reading = Read("suite", "rien", "Zorglub, pièce refusée", "non"), General = "Connu : non" };
+        answer = await Ask(model, "c’est la pièce du fond", answer.Thread, embed: Far);
+        Require(answer.Message == RelaisPrompts.Unknown && model.Asked[1].Text == "Question précédente : Zorglub refuse la pièce\nDéjà proposé : \n\nMessage : c’est la pièce du fond", "Sujet toujours inconnu : " + Show(answer) + model.Asked[1].Text);
         // An audience limited to published solutions gets none.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : aucun", General = "Conseil." };
         answer = await Ask(model, "mon vpn est refusé", publicOnly: true, embed: Words);
@@ -324,9 +347,25 @@ internal static class RelaisAnswerChecks
         Require(answer.Thread is { Question: "c’est où ?", Subject: "Imprimante, bourrage papier, galet" } && answer.Thread.Cited.SequenceEqual([Key("5501")])
             && answer.Thread.Said.SequenceEqual([Key("5501"), RelaisSheet.Prefix + "3"]), "L’échange d’une suite garde ce qui a été dit du sujet : " + string.Join(",", answer.Thread!.Said));
         // After general advice nothing was cited: the next question may find nothing either.
-        model = new Model { Reading = Read("suite", "rien", "Casque sans son", "non"), Answer = "Utiles : aucun", General = "Essayez un autre casque." };
-        answer = await Ask(model, "et sinon ?", RelaisThread.After(null, "Casque sans son", "casque", "Vérifiez le volume.", []), embed: Far);
-        Require(MayBeNone(model) && answer.Mode == "advice" && answer.Mark == RelaisPrompts.GeneralMark(false) && model.Asked[2].Text == "Question précédente : casque\nDéjà proposé : Vérifiez le volume.\n\nMessage : et sinon ?", "Suite d’un conseil : " + Show(answer));
+        var advice = RelaisThread.After(null, "VPN refusé", "vpn", "Vérifiez la connexion.", []);
+        model = new Model { Reading = Read("suite", "rien", "VPN refusé", "non"), Answer = "Utiles : aucun", General = "Connu : oui\nEssayez un autre réseau." };
+        answer = await Ask(model, "et sinon ?", advice, embed: Words);
+        Require(MayBeNone(model) && answer.Mode == "advice" && answer.Mark == RelaisPrompts.GeneralMark(false) && model.Asked[2].Text == "Question précédente : vpn\nDéjà proposé : Vérifiez la connexion.\n\nMessage : et sinon ?", "Suite d’un conseil : " + Show(answer));
+        model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non" };
+        Require((await Ask(model, "et sinon ?", advice, embed: Words)) is { Message: RelaisPrompts.UnknownAgain, Mark.Length: 0 }, "Rien d’autre à proposer.");
+        // The same words as before are said to be the same.
+        model = new Model { Reading = model.Reading, Answer = "Utiles : 1\nVérifiez la connexion [1]." };
+        answer = await Ask(model, "c’est un poste neuf", advice, embed: Words);
+        Require(answer.Message == "Avec cette précision, la piste reste la même : vérifiez la connexion [1]." && answer.Points.Count == 1 && answer.Thread!.Answer == "vérifiez la connexion.", "La même réponse : " + Show(answer));
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nVérifiez la connexion [1]." };
+        Require((await Ask(model, "mon vpn est refusé", advice, embed: Words)).Message == "Vérifiez la connexion [1].", "Un nouveau sujet ne répète rien.");
+        // A sheet already cited comes back for a question only.
+        var reconnected = RelaisThread.After(null, "VPN refusé", "vpn", "Cliquez sur Reconnecter.", [sheets[0].Key]);
+        foreach (var (message, back) in new[] { ("c’est un poste neuf", false), ("toujours pareil", false), ("c’est où ?", true), ("où ça se trouve", true), ("Et comment on fait", true), ("quelle version il faut", true) })
+        {
+            await Ask(model = new() { Reading = Read("suite", "rien", "VPN refusé", "non"), Answer = "Utiles : 1\nOui [1]." }, message, reconnected, embed: Words);
+            Require(model.Answered.Text.Contains("Fiche générale", StringComparison.Ordinal) == back, "Fiche déjà citée, « " + message + " » : " + model.Answered.Text);
+        }
         // A new subject leaves the exchange and what was cited; its rewording needs no thread, so its meaning is the one searched.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
         answer = await Ask(model, "et mon vpn est refusé", paper);
@@ -345,29 +384,29 @@ internal static class RelaisAnswerChecks
             && model.Answered.Text.EndsWith("Message : ça n’a pas suffi\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal)
             && answer.Mode == "written" && answer.Mark.Length == 0 && answer.Sources.All(s => s.Ticket.Id is not ("5101" or "5102")) && answer.Thread!.Said.Count == 2 && answer.Thread.Said[0] == Key("5101"), "Après un échec : " + model.Answered.Text + Show(answer));
         // Then a ticket must be close enough by its meaning.
-        model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Testez un autre réseau." };
-        await Ask(model, "ça n’a pas suffi", refused, embed: Far);
-        Require(model.Answered.Text.StartsWith("Cas résolus et fiches générales :\n[1] Fiche générale", StringComparison.Ordinal) && !model.Answered.Text.Contains("Réglé ainsi", StringComparison.Ordinal), "Après un échec, rien de loin : " + model.Answered.Text);
-        model = new Model { Reading = Read("suite", "rien", "VPN refusé (certificat)", "oui"), Answer = "Utiles : aucun", General = "Testez un autre réseau." };
+        model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non" };
+        answer = await Ask(model, "ça n’a pas suffi", refused, embed: Far);
+        Require(model.Asked.Count == 2 && answer is { Mode: "advice", Message: RelaisPrompts.UnknownAgain, Mark.Length: 0 } && answer.Thread!.Said.SequenceEqual([Key("5101")]), "Après un échec, rien de loin : " + Show(answer));
+        model = new Model { Reading = Read("suite", "rien", "VPN refusé (certificat)", "oui"), Answer = "Utiles : aucun", General = "Connu : oui\nTestez un autre réseau." };
         answer = await Ask(model, "toujours pareil", refused);
         Require(answer.Mode == "advice" && answer.Mark == RelaisPrompts.GeneralMark(true) && model.Asked[2].Text == "Question précédente : mon vpn est refusé\nDéjà proposé : Réinstallez le client VPN.\n\nMessage : toujours pareil"
             && answer.Thread!.Cited.Count == 0 && answer.Thread.Said.SequenceEqual([Key("5101")]), "Après un échec, rien d’autre : " + Show(answer));
         model = new() { Reading = model.Reading, Answer = "Utiles : 1\nCliquez sur Reconnecter [1]." };
-        Require((await Ask(model, "toujours pareil", refused, embed: Far)).Mark == RelaisPrompts.SheetsMark(true), "Après un échec, une fiche seule : " + model.Answered.Text);
+        Require((await Ask(model, "toujours pareil", refused, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText))).Mark == RelaisPrompts.SheetsMark(true), "Après un échec, une fiche seule : " + model.Answered.Text);
 
         // What a message names exactly: the ticket that holds it is read first whatever its meaning, and something is useful for certain.
         model = new Model { Reading = Read("recherche", "mise à jour", "Mise à jour en échec (espace disque)"), Answer = "Utiles : 1\nVidez le dossier [1]." };
         answer = await Ask(model, "la mise à jour échoue avec 0x80070bc9", embed: Far);
-        Require(model.Answered.Text.StartsWith("Cas résolus et fiches générales :\n[1] Mise à jour du poste en échec", StringComparison.Ordinal) && !model.Answered.Text.Contains("Réinstaller le client VPN", StringComparison.Ordinal)
+        Require(model.Answered.Text.StartsWith("Cas résolus :\n[1] Mise à jour du poste en échec", StringComparison.Ordinal) && !model.Answered.Text.Contains("Réinstaller le client VPN", StringComparison.Ordinal)
             && !MayBeNone(model) && answer.Sources[0].Ticket.Id == "5802", "Un code exact : " + model.Answered.Text + Show(answer));
         // A sheet closer than it stays behind.
         await Ask(model = new() { Reading = model.Reading, Answer = model.Answer }, "la mise à jour échoue avec 0x80070bc9", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText));
         Require(model.Answered.Text.StartsWith("Cas résolus et fiches générales :\n[1] Mise à jour du poste en échec", StringComparison.Ordinal), "Un code exact devant une fiche : " + model.Answered.Text);
         await Ask(model = new() { Reading = model.Reading, Answer = model.Answer }, "la mise à jour échoue avec 0x80070bc0", embed: Far);
-        Require(!model.Answered.Text.Contains("Réglé ainsi", StringComparison.Ordinal) && MayBeNone(model), "Un code inconnu ne désigne rien : " + model.Answered.Text);
+        Require(!model.Asked.Any(a => Model.IsAnswer(a.Writing)), "Un code inconnu ne désigne rien.");
         // After a failure, the ticket that holds it must be close too.
         await Ask(model = new() { Reading = Read("suite", "mise à jour", "VPN refusé après la mise à jour 0x80070bc9", "oui"), Answer = "Utiles : 1\nOui [1]." }, "pareil avec 0x80070bc9", refused, embed: Far);
-        Require(!model.Answered.Text.Contains("Réglé ainsi", StringComparison.Ordinal), "Un code exact après un échec : " + model.Answered.Text);
+        Require(!model.Asked.Any(a => Model.IsAnswer(a.Writing)), "Un code exact après un échec doit être proche aussi.");
 
         // Something is useful where a piece speaks of the problem, and to what precises a question, unless what was found did not help.
         async Task<bool> None(RelaisAsked about, bool certain)
@@ -382,19 +421,20 @@ internal static class RelaisAnswerChecks
             && !await None(new("q", RelaisThread.After(null, RelaisPrompts.VagueSubject, "q", "r", [])), false), "Quand rien peut être utile.");
         // A piece speaks of it when it is close by its meaning, or when the message says the rare word of the title of the first sheet.
         var alike = RelaisSheets.Parse("""[{"titre":"Fermer le navigateur","reponse":"x"},{"titre":"Navigateur lent","reponse":"x"},{"titre":"Navigateur bloqué","reponse":"x"},{"titre":"Capture d’écran","reponse":"x"}]""");
-        bool Certain(string message, double closest, IReadOnlyList<RelaisSheet> all, int first, bool precise = false) => RelaisAnswer.Beside(message, [closest], precise, first < 0 ? [] : [(all[first], 0)], all).Certain;
-        Require(Certain("q", .60, [], -1) && !Certain("q", .59, [], -1) && Certain("q", .1, [], -1, precise: true) && Certain("comment faire une capture ?", 0, alike, 3) && !Certain("comment faire une capture ?", 0, alike, 0)
+        bool Certain(string message, double closest, IReadOnlyList<RelaisSheet> all, int first, bool precise = false) => RelaisAnswer.Beside(new(message), [closest], precise, first < 0 ? [] : [(all[first], .55)], all).Certain;
+        Require(Certain("q", .62, [], -1) && !Certain("q", .61, [], -1) && Certain("q", .1, [], -1, precise: true) && Certain("comment faire une capture ?", 0, alike, 3) && !Certain("comment faire une capture ?", 0, alike, 0)
             && !Certain("mon navigateur", 0, alike, 1) && Certain("mon navigateur", 0, alike.Take(2).ToList(), 1) && !Certain("cc ou cci ?", 0, sheets, 2), "Le mot rare d’un titre.");
-        // One sheet beside the tickets, two when no ticket tells the problem and the second is close.
+        // One sheet close enough beside the tickets, two when no ticket tells the problem and the second is closer still.
         // The sheet comes first when it is clearly closer than every ticket read, unless a ticket holds what the message names exactly.
-        string Beside(double?[] tickets, bool precise, params double[] closeness)
+        string Beside(double?[] tickets, bool precise, params double?[] closeness)
         {
-            var found = RelaisAnswer.Beside("", tickets, precise, sheets.Select((sheet, i) => (sheet, closeness[i])).ToList(), sheets);
+            var found = RelaisAnswer.Beside(new(""), tickets, precise, sheets.Select((sheet, i) => (sheet, closeness[i])).ToList(), sheets);
             Require(found.Ticket == tickets.Max() && found.Closest == closeness[0] && found.Precise == precise, "Les proximités du dossier : " + found);
             return (found.First ? "fiches " : "tickets ") + string.Join(',', found.Sheets.Select(s => s.Key[RelaisSheet.Prefix.Length..])) + (found.Certain ? " certain" : "");
         }
-        Require(Beside([.4, .59], false, .5, .49, .4, .1) == "tickets 1" && Beside([.59], false, .1, .5, .5, .5) == "tickets 1,2" && Beside([.62], false, .6, .8, .8, .1) == "tickets 1 certain" && Beside([], false, .2, .1, 0, 0) == "fiches 1", "Les fiches du dossier.");
-        Require(Beside([.5], false, .54, .2, 0, 0) == "tickets 1" && Beside([.5, .3], false, .56, .2, 0, 0) == "fiches 1" && Beside([.5, null], false, .56, .2, 0, 0) == "tickets 1" && Beside([null], false, 0, 0, 0, 0) == "tickets 1"
+        Require(Beside([.4, .59], false, .55, .57, .4, .1) == "tickets 1" && Beside([.59], false, .54, .5, .5, .5) == "tickets " && Beside([.59], false, .55, .58, .9, .9) == "tickets 1,2" && Beside([.62], false, .6, .8, .8, .1) == "tickets 1 certain"
+            && Beside([.61], false, .54, 0, 0, 0) == "tickets " && Beside([], false, .54, .57, 0, 0) == "tickets " && Beside([], false, .55, .1, 0, 0) == "fiches 1" && Beside([], false, .1, .58, 0, 0) == "fiches 2", "Les fiches du dossier.");
+        Require(Beside([.52], false, .56, .2, 0, 0) == "tickets 1" && Beside([.5, .3], false, .56, .2, 0, 0) == "fiches 1" && Beside([.5, null], false, .56, .2, 0, 0) == "tickets 1" && Beside([null], false, null, null, null, null) == "tickets 1"
             && Beside([.5], true, .8, .2, 0, 0) == "tickets 1 certain" && Beside([.7], false, .62, 0, 0, 0) == "tickets 1 certain" && Beside([.5], false, .63, .9, 0, 0) == "fiches 1,2 certain"
             && Beside([.5], false, .62, .9, 0, 0) == "fiches 1,2", "Une fiche nettement plus proche passe devant.");
 

@@ -87,12 +87,12 @@ internal static class WrittenJourney
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
             // What the model says: how it reads the message, then what it writes. The agent, when it is called, finds nothing.
-            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = ""; Action? writing = null;
+            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", advised = "Connu : oui\nVérifiez le câble, puis redémarrez."; Action? writing = null;
             app.ScriptRelaisModelFixture((kind, text, _) =>
             {
                 asked.Add((kind, text));
                 if (kind == "write") writing?.Invoke();
-                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => "Vérifiez le câble, puis redémarrez.", "plan" => """{"tool":"finish"}""", _ => "" });
+                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => """{"tool":"finish"}""", _ => "" });
             });
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
@@ -140,7 +140,16 @@ internal static class WrittenJourney
             // Nothing else: the agent looks for something, then general advice is given as such.
             reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "", chat);
             Ensure(Kinds() == "understand,plan,general" && Mode(reply) == "advice" && reply.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true)
+                && reply.GetProperty("answer").GetString() == "Vérifiez le câble, puis redémarrez." && shown[^1] == "Vérifiez le câble, puis redémarrez."
                 && reply.GetProperty("sources").GetArrayLength() == 0 && !read.Contains("71") && !read.Contains("72") && asked[^1].Text.StartsWith("Question précédente : ça n’a pas suffi\nDéjà proposé : Recréez la file d’impression.", StringComparison.Ordinal), "nothing else", Trace(reply));
+            // The model does not know either: the application says so, and what it says is not an offer.
+            advised = "Connu : non";
+            reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "", chat);
+            Ensure(Kinds() == "understand,plan,general" && Mode(reply) == "advice" && reply.GetProperty("mark").GetString() == "" && reply.GetProperty("answer").GetString() == RelaisPrompts.UnknownAgain
+                && !shown.Any(text => text.Contains("Connu", StringComparison.Ordinal)), "an unknown subject", Trace(reply));
+            reply = await Ask("et maintenant ?", Read("suite", "rien", "Kyocera, bourrage bac 2", "oui"), "", chat);
+            Ensure(asked[0].Text.Contains("\nQuestion : toujours pareil\nRéponse : \n", StringComparison.Ordinal) && reply.GetProperty("answer").GetString() == RelaisPrompts.Unknown, "nothing was offered", Trace(reply) + asked[0].Text);
+            advised = "Connu : oui\nVérifiez le câble, puis redémarrez.";
             Pass("suite : précision, échec puis conseil général annoncé, sans redire ce qui n’a pas suffi");
 
             // A greeting reads nothing, and leaves the exchange as it was.

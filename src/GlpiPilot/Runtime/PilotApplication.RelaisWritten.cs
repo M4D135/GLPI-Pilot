@@ -204,7 +204,7 @@ public sealed partial class PilotApplication
     private async Task<object?> WriteRelaisAsync(RelaisTurn turn, IReadOnlyList<RelaisPiece> found, bool advise, CancellationToken ct, bool searched = false)
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
-        var beside = RelaisAnswer.Beside(turn.Question, found.Select(p => p.Closeness).ToList(), found.Any(p => p.Precise),
+        var beside = RelaisAnswer.Beside(asked, found.Select(p => p.Closeness).ToList(), found.Any(p => p.Precise),
             await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", ""))).ToList();
@@ -218,7 +218,8 @@ public sealed partial class PilotApplication
         talk.Figures.WriteMs = clock.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
         talk.Figures.Wrote(written.Cited.Count - fromSheets, fromSheets, written.Text.Length > 0);
-        if (written.Cited.Count == 0 && written.Text.Length == 0) return null;
+        // A list that nothing answers is the affair of the agent. Elsewhere the application says that it does not know.
+        if (written.Cited.Count == 0 && written.Text.Length == 0 && (!advise || turn.Listing)) return null;
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;
@@ -228,7 +229,7 @@ public sealed partial class PilotApplication
         var points = cited.Select((piece, index) => piece.IsSheet ? new RelaisLocalPoint(piece.Source.Key, "", []) { Sheet = new(piece.Source.Label, piece.Source.Text) }
             : new(piece.Source.Key, TicketLibraryRelaisAssistant.Passage(piece.Source.Text, RelaisAnswer.Supported(written.Text, index + 1, turn.Question + " " + reading.Search)), [])).ToList();
         var sources = cited.Where(piece => !piece.IsSheet).Select(piece => turn.User ? PublicRelaisSource(piece.Source) : piece.Source).ToList();
-        var answer = written.Text.Length > 0 ? written.Text : "Voici ce qui a réglé des problèmes proches.";
+        var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici ce qui a réglé des problèmes proches." : asked.Unknown;
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
         var unverified = cited.Count > 0 ? RelaisAnswerText.Unverified(answer, known) : [];
         if (asked.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
@@ -236,7 +237,7 @@ public sealed partial class PilotApplication
         return new
         {
             conversationId = chat.Id, mode = cited.Count > 0 ? "written" : "advice", answer, points, sources, unverified, steps = turn.Steps,
-            mark = cited.Count == 0 ? RelaisPrompts.GeneralMark(asked.Again) : sources.Count == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
+            mark = cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : sources.Count == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
             stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow
         };
     }
