@@ -86,7 +86,9 @@ public static class TicketLibraryResolutionService
         "resoudre", "resolu", "regler", "trouve", "trouver", "solution", "precedent", "obtenir", "moi",
         "je", "ai", "me", "dois", "puis", "faut", "existe",
         "reparer", "parviens", "arrive", "manipulation", "fonctionne", "fonctionner", "fonctionnait",
-        "correctif", "intervention", "tenter", "depanner", "retrouver", "etapes", "suivre", "lorsque", "lorsqu", "apres", "avant", "depuis", "chez", "collegue"
+        "correctif", "intervention", "tenter", "depanner", "retrouver", "etapes", "suivre", "lorsque", "lorsqu", "apres", "avant", "depuis", "chez", "collegue",
+        // Words of a follow-up that point back at the conversation rather than at a symptom.
+        "autre", "autres", "encore", "aussi", "alors", "plutot", "sinon", "ensuite", "pareil", "souci", "soucis", "marche", "marcher", "marchait", "voir", "montre", "cherche"
     };
 
     private static IEnumerable<Word> RelaisWords(string text) =>
@@ -111,13 +113,42 @@ public static class TicketLibraryResolutionService
     }.SelectMany(forms => forms.Select(form => (Form: Normalize(form), Forms: forms)))
         .DistinctBy(entry => entry.Form).ToDictionary(entry => entry.Form, entry => entry.Forms, StringComparer.Ordinal);
 
+    // Plural, feminine and infinitive endings fold in turn, so "imprimantes", "expirée", "expiré" or "redémarrer" and
+    // "redémarré" meet. Each step is tried against the closed families before the next one.
+    private static IEnumerable<string> RelaisStems(string key)
+    {
+        yield return key;
+        if (key.Length > 4 && key[^1] is 's' or 'x') yield return key = key[..^1];
+        for (var step = 0; step < 2 && key.Length > 4 && key[^1] == 'e'; step++) yield return key = key[..^1];
+        if (key.Length > 5 && key.EndsWith("er", StringComparison.Ordinal)) yield return key[..^2];
+    }
+
+    /// <summary>The comparison key of a normalized word: its closed family, otherwise its shortest stem.</summary>
+    internal static string RelaisCanonical(string key)
+    {
+        var stem = key;
+        foreach (var form in RelaisStems(key))
+        {
+            if (RelaisVariants.TryGetValue(form, out var forms)) return forms[0];
+            stem = form;
+        }
+        return stem;
+    }
+
     internal static string RelaisFts(string terms)
     {
         var words = RelaisWords(terms).ToArray();
         // Literal diagnostics take priority: synonyms can displace the very snippet containing the supplied error code.
         if (words.Any(word => word.Code)) return TicketLibrarySearch.MatchQuery(terms);
-        return string.Join(" OR ", words.SelectMany(word => RelaisVariants.TryGetValue(word.Key, out var variants) ? variants : [word.Text])
-            .Distinct(StringComparer.OrdinalIgnoreCase).Select(term => "\"" + term + "\""));
+        return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
+    // Family forms stay literal. Another word of four letters or more also matches its plural and feminine forms.
+    private static IEnumerable<string> RelaisFtsTerms(Word word)
+    {
+        var stem = RelaisCanonical(word.Key);
+        if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return forms.Select(form => "\"" + form + "\"");
+        return [stem.Length >= 4 ? "\"" + stem + "\"*" : "\"" + word.Text + "\""];
     }
 
     private static readonly HashSet<string> RelaisSubjects = new(StringComparer.Ordinal) {
@@ -125,39 +156,28 @@ public static class TicketLibraryResolutionService
         "calendrier", "licence", "disque", "lecteur", "casque", "photocopieur", "vpn", "internet",
         "windows", "linux", "macos", "outlook", "excel", "word", "teams", "chrome", "firefox", "sap", "citrix", "mot-de-passe"
     };
+    private static readonly HashSet<string> RelaisSubjectKeys = RelaisSubjects.Select(subject => RelaisCanonical(Normalize(subject))).ToHashSet(StringComparer.Ordinal);
 
-    internal static int RelaisRelevance(TicketLibraryResolutionEvidence evidence, string terms)
+    /// <summary>One distinctive term of a question: its comparison key and the form the operator typed.</summary>
+    internal sealed record RelaisTerm(string Key, string Text, bool Code)
     {
-        static string Canonical(Word word) => RelaisVariants.TryGetValue(word.Key, out var forms) ? forms[0] : word.Key;
-        var termsToMatch = RelaisWords(terms).DistinctBy(Canonical).ToArray();
-        var title = RelaisWords(evidence.Ticket.Title).Select(Canonical).ToHashSet(StringComparer.Ordinal);
-        var solutions = evidence.Citations.Where(c => c.Current && c.IsSolution).SelectMany(c => RelaisWords(c.Excerpt)).Select(Canonical).ToHashSet(StringComparer.Ordinal);
-        var content = evidence.Citations.Where(c => c.Current && c.SectionKey != "index").SelectMany(c => RelaisWords(c.Excerpt)).Select(Canonical).ToHashSet(StringComparer.Ordinal);
-        int count = 0, direct = 0, codes = 0, matchedSubjects = 0;
-        bool subjectInContent = false, broadSubject = false;
-        bool hasSubject = termsToMatch.Any(w => w.Code || RelaisSubjects.Contains(Canonical(w)));
-        foreach (var word in termsToMatch)
-        {
-            var key = Canonical(word);
-            if (!title.Contains(key) && !content.Contains(key)) continue;
-            count++;
-            var subject = word.Code || RelaisSubjects.Contains(key);
-            subjectInContent |= subject;
-            if (title.Contains(key) || solutions.Contains(key))
-            {
-                direct++;
-                if (subject) matchedSubjects++;
-                broadSubject |= key is "réseau" or "serveur" or "restaurer";
-            }
-            if (word.Code) codes++;
-        }
-        bool allTerms = termsToMatch.Length >= 3 && count == termsToMatch.Length;
-        bool strongContext = subjectInContent && allTerms;
-        if (codes == 0 && termsToMatch.Any(word => word.Code)) return 0;
-        if (hasSubject && matchedSubjects == 0 && !strongContext) return 0;
-        bool eligible = count >= 2 || codes > 0 || matchedSubjects > 0 || broadSubject || count == 1 && termsToMatch.Length == 1;
-        return eligible ? codes * 100 + (allTerms ? 40 : 0) + matchedSubjects * 12 + count * 4 + direct * 3 : 0;
+        /// <summary>An error code or a named device, product or service: a ticket must be about it.</summary>
+        public bool Subject => Code || RelaisSubjectKeys.Contains(Key);
+        public bool Broad => Key is "réseau" or "serveur" or "restaurer";
     }
+
+    internal static RelaisTerm[] RelaisQueryTerms(string text) => RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
+        .Select(w => new RelaisTerm(RelaisCanonical(w.Key), w.Text, w.Code)).DistinctBy(t => t.Key, StringComparer.Ordinal)
+        .OrderByDescending(t => t.Code).Take(MaximumTerms).ToArray();
+
+    /// <summary>Distinctive words of a text in reading order, folded like question terms. Stop words and repeats are dropped.</summary>
+    internal static string[] RelaisContentWords(string text) => RelaisWords(text).Select(w => RelaisCanonical(w.Key)).Distinct(StringComparer.Ordinal).ToArray();
+
+    /// <summary>The surface form of each distinctive word of a text, by comparison key, for labels shown to the operator.</summary>
+    internal static Dictionary<string, string> RelaisForms(string text) => RelaisWords(text)
+        .GroupBy(w => RelaisCanonical(w.Key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
+
+    internal static string RelaisNormalize(string text) => Normalize(text);
 
     private static IOrderedEnumerable<Ranked> Order(IEnumerable<Ranked> candidates) => candidates
         .OrderByDescending(candidate => candidate.CodeCount).ThenByDescending(candidate => candidate.TitleTerms.Count)

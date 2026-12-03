@@ -20,8 +20,12 @@ public sealed partial class PilotApplication
             if (!allowed.Contains(installation, StringComparer.Ordinal))
                 throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
             var model = RelaisModel();
+            // The conversation page shows the step in progress, as for a live answer.
+            var requestId = Text(args, "requestId", 80);
+            Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
             var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
-                Text(args, "previous", 600), Flag(args, "useModel") && !IsSimulationInstance && model.Installed ? model.GenerateAsync : null, ct).ConfigureAwait(false);
+                Text(args, "previous", 600), Flag(args, "useModel") && !IsSimulationInstance && model.Installed ? model.GenerateAsync : null, ct,
+                broad: Flag(args, "broad"), progress: progress).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             return answer;
         });

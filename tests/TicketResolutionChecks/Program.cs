@@ -73,6 +73,11 @@ try
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
+    await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);
+    await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
+    await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));
+    await Check("Assistant · question vague : sujets tirés des catégories, puis relance qui affine la recherche", () => RelaisAssistantChecks.ClarifyAndFollowUpAsync(Path.Combine(root, "assistant-precision")));
+    await Check("Assistant · synthèse du modèle vérifiée, citation inventée écartée sans texte inventé", () => RelaisAssistantChecks.ModelLeadAsync(Path.Combine(root, "assistant-modele")));
     await Check("Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu", () => RelaisSearchChecks.CorroborationAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
     {

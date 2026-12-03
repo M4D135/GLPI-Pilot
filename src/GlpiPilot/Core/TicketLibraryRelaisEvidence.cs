@@ -1,0 +1,118 @@
+namespace GlpiPilot.Core;
+
+/// <summary>Solution texts that close tickets without documenting a fix, learnt from the library itself: no closing
+/// phrase is written in the code.</summary>
+internal sealed class RelaisClosures
+{
+    /// <summary>Keys of solution texts repeated across unrelated tickets.</summary>
+    public IReadOnlySet<string> Generic { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    /// <summary>Words of those texts. A short solution made only of them, or of its own title, states no action.</summary>
+    public IReadOnlySet<string> Lexicon { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public int Tickets { get; init; }
+    public int Threshold { get; init; }
+
+    internal static string Key(IReadOnlyList<string> words) => string.Join(' ', words);
+
+    /// <summary>Learns from every solution of the installation: ticket key, ticket title, solution text.</summary>
+    internal static RelaisClosures Learn(IEnumerable<(string Ticket, string Title, string Text)> solutions)
+    {
+        var groups = new Dictionary<string, (string[] Words, Dictionary<string, string> Titles)>(StringComparer.Ordinal);
+        var titles = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (ticket, title, text) in solutions)
+        {
+            titles.TryAdd(ticket, title);
+            var words = TicketLibraryResolutionService.RelaisContentWords(text);
+            var key = Key(words);
+            if (!groups.TryGetValue(key, out var group)) groups[key] = group = (words, new(StringComparer.Ordinal));
+            group.Titles.TryAdd(ticket, title);
+        }
+        // A text repeated in one ticket out of two hundred is common enough to be a closing habit, never fewer than three times.
+        var threshold = Math.Max(3, (int)Math.Ceiling(titles.Count / 200d));
+        var titleWords = titles.ToDictionary(p => p.Key, p => TicketLibraryResolutionService.RelaisContentWords(p.Value).Where(w => w.Any(char.IsLetter)).ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+        // On a library large enough for frequencies to mean something, a word present in most titles (a site name,
+        // a prefix of the helpdesk) tells no family of tickets apart.
+        var boilerplate = new HashSet<string>(StringComparer.Ordinal);
+        if (titles.Count >= 50)
+            boilerplate.UnionWith(titleWords.Values.SelectMany(w => w).GroupBy(w => w, StringComparer.Ordinal).Where(g => g.Count() > 0.3 * titles.Count).Select(g => g.Key));
+        var generic = new HashSet<string>(StringComparer.Ordinal); var lexicon = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, group) in groups)
+        {
+            if (group.Words.Length == 0 || group.Titles.Count < threshold) continue;
+            var family = group.Titles.Keys.Select(ticket => titleWords[ticket].Where(w => !boilerplate.Contains(w)).ToHashSet(StringComparer.Ordinal)).ToList();
+            if (Specific(group.Words, family)) continue;
+            generic.Add(key); lexicon.UnionWith(group.Words.Where(w => w.Any(char.IsLetter)));
+        }
+        return new() { Generic = generic, Lexicon = lexicon, Tickets = titles.Count, Threshold = threshold };
+    }
+
+    // The same fix repeated for one family of tickets documents that family: one title word shared by most of them,
+    // or a text naming what most of them are about. A text of one or two words repeated across tickets closes them.
+    private static bool Specific(string[] words, IReadOnlyList<HashSet<string>> titles)
+    {
+        if (words.Count(w => w.Any(char.IsLetter)) < 3) return false;
+        var shared = titles.SelectMany(t => t).GroupBy(w => w, StringComparer.Ordinal).Select(g => g.Count()).DefaultIfEmpty(0).Max();
+        return shared >= 0.6 * titles.Count || titles.Count(t => t.Overlaps(words)) >= 0.5 * titles.Count;
+    }
+
+    /// <summary>A solution documents a fix unless it is a learnt closure, or names nothing beyond closure words, numbers
+    /// and its own title. A long text is kept: it carries more than a closing habit.</summary>
+    internal bool Documents(string[] words, IReadOnlySet<string> title) => words.Any(w => w.Any(char.IsLetter)) && !Generic.Contains(Key(words))
+        && (words.Length > 12 || words.Any(w => w.Any(char.IsLetter) && !Lexicon.Contains(w) && !title.Contains(w)));
+
+    /// <summary>Words of a solution that are neither closure words, numbers nor title words: the action it describes.</summary>
+    internal int Actions(string[] words, IReadOnlySet<string> title) => words.Count(w => w.Any(char.IsLetter) && !Lexicon.Contains(w) && !title.Contains(w));
+}
+
+/// <summary>One solution row of a ticket: its first, citable fragment and the words of the whole row.</summary>
+internal sealed record RelaisSolutionRow(TicketLibraryCitation Citation, string[] Words, bool Documented, int Actions);
+
+/// <summary>What the library holds for one solved ticket, as words: title, problem statement (title, category,
+/// description), the rest of the treatment (follow-ups, tasks, fields) and each solution.</summary>
+internal sealed class RelaisTicketView
+{
+    public required TicketLibraryDocument Document { get; init; }
+    public HashSet<string> Title { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Problem { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> Other { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> TitleForms { get; private init; } = new(StringComparer.Ordinal);
+    public List<RelaisSolutionRow> Solutions { get; } = [];
+    public HashSet<string> SolutionWords { get; } = new(StringComparer.Ordinal);
+    public DateTimeOffset? Date => Document.Seed.LastModifiedAt ?? Document.ReadAt;
+    public int Score { get; set; }
+    public int Coverage { get; set; }
+    public RelaisSolutionRow? Best { get; set; }
+
+    /// <summary>For an audience limited to published solutions, only those solutions are read: titles, descriptions and
+    /// follow-ups are internal to the helpdesk.</summary>
+    internal static RelaisTicketView Read(TicketLibraryDocument document, IReadOnlyList<TicketLibraryCitation> solutions, RelaisClosures closures, bool publicOnly)
+    {
+        var view = new RelaisTicketView { Document = document, TitleForms = TicketLibraryResolutionService.RelaisForms(document.Seed.Title) };
+        static void Add(HashSet<string> set, string text) => set.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text));
+        Add(view.Title, document.Seed.Title);
+        if (!publicOnly)
+        {
+            view.Problem.UnionWith(view.Title); Add(view.Problem, document.Detail?.Title ?? ""); Add(view.Problem, document.Seed.Category);
+            foreach (var section in document.Detail?.Sections ?? [])
+                foreach (var row in section.Data.Rows)
+                {
+                    if (section.Kind == "timeline")
+                    {
+                        // Solutions are read from their indexed fragments below, which carry the citation keys.
+                        if (row.Length <= 3 || row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase)) continue;
+                        Add(row[0].StartsWith("Description", StringComparison.OrdinalIgnoreCase) ? view.Problem : view.Other, row[3]);
+                        continue;
+                    }
+                    var label = row.Length > 1 ? TicketLibraryResolutionService.RelaisNormalize(row[0]) : "";
+                    Add(label is "description" or "titre" or "title" or "categorie" or "category" ? view.Problem : view.Other, string.Join(' ', row.Skip(row.Length > 1 ? 1 : 0)));
+                }
+        }
+        // A long solution spans several fragments: the first one is citable, all of them carry words.
+        foreach (var row in solutions.Where(c => c.IsSolution && (!publicOnly || c.IsPublicSolution)).GroupBy(c => (c.Section, c.SectionKey, c.Row)))
+        {
+            var words = TicketLibraryResolutionService.RelaisContentWords(string.Join('\n', row.Select(c => c.Excerpt)));
+            view.SolutionWords.UnionWith(words);
+            view.Solutions.Add(new(row.First(), words, closures.Documents(words, view.Title), closures.Actions(words, view.Title)));
+        }
+        return view;
+    }
+}

@@ -133,12 +133,12 @@ internal static class RelaisBenchChecks
         LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date.AddDays(1)
     };
 
-    private static Task<TicketLibraryWriteResult> HistorySave(TicketLibraryStore store, TicketLibrarySeed seed, string kind = "Solution", bool complete = true) =>
+    private static Task<TicketLibraryWriteResult> HistorySave(TicketLibraryStore store, TicketLibrarySeed seed, string kind = "Solution", bool complete = true, string? text = null) =>
         store.SaveDetailAsync(seed, new TicketDetailResult
         {
             Ticket = seed.Ticket, Title = seed.Title, ReadAt = seed.ObservedAt, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
             Sections = [new() { Name = "Traitement recueilli", Kind = "timeline", TabKey = "timeline", Data = new()
-            { Headers = ["Type", "Date", "Auteur", "Contenu"], Rows = [new[] { kind, "2026-10-20 09:00", "Technicien synthétique", "Remplacer la pièce Zéphyrin " + seed.Ticket.Id + "." }], Complete = true } }]
+            { Headers = ["Type", "Date", "Auteur", "Contenu"], Rows = [new[] { kind, "2026-10-20 09:00", "Technicien synthétique", text ?? "Remplacer la pièce Zéphyrin " + seed.Ticket.Id + "." }], Complete = true } }]
         }, new() { Complete = complete, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
 
     // Questions drawn from the solved tickets of a synthetic library: eligibility, spread, determinism and confidentiality.
@@ -162,6 +162,11 @@ internal static class RelaisBenchChecks
         await HistorySave(store, HistorySeed("986002", "Panne Zéphyrin sans solution", 6, "Imprimantes", start), kind: "Suivi");
         await HistorySave(store, HistorySeed("986003", "Panne Zéphyrin lecture partielle", 6, "Imprimantes", start), complete: false);
         await HistorySave(store, HistorySeed("986004", "Panne Zéphyrin ailleurs", 6, "Imprimantes", start, "https://ailleurs.example/glpi"));
+        // Excluded too: a closing text repeated across unrelated tickets documents no fix, nor does a solution stating no action.
+        string[] unrelated = ["Badge refusé", "Écran figé", "Clavier muet", "Souris lente", "Imprimante absente"];
+        for (var i = 0; i < unrelated.Length; i++)
+            await HistorySave(store, HistorySeed("98601" + i, unrelated[i], 6, "Divers", start.AddDays(i)), text: "Problème résolu, ticket clôturé.");
+        await HistorySave(store, HistorySeed("986020", "Casque Zéphyrin muet", 6, "Divers", start), text: "Résolu.");
         var installation = ObjectIdentity.Installation("https://histoire.example/glpi/front/ticket.form.php?id=1");
         var found = await store.RelaisBenchHistoryAsync(installation, default);
         Require(found.Count == eligible.Count && found.All(t => eligible.ContainsKey(t.Id) && t.Title.StartsWith("Panne Zéphyrin", StringComparison.Ordinal) && t.Date == eligible[t.Id].Date
@@ -214,6 +219,10 @@ internal static class RelaisBenchChecks
             && shared.Contains("Ticket attendu parmi les sources : 67 sur 200 (33.5%).", StringComparison.Ordinal)
             && rows.Count(row => row["ticketAttendu"] is true) == 67 && rows.All(row => (string)row["verdict"]! is "reussie" or "echouee"),
             "Le taux de tickets attendus trouvés parmi les sources est faux : " + JsonSerializer.Serialize(totals, RelaisBench.Compact));
+        // A third of the answers searched solutions and cited none: they are counted apart, without any text.
+        Require((int)totals["sansSolutionDocumentee"]! == 67 && rows.Count(row => ((Dictionary<string, object?>)row["reponse"]!)["sansSolutionDocumentee"] is true) == 67
+            && shared.Contains("Réponses sans solution documentée : 67 sur 200.", StringComparison.Ordinal),
+            "Le rapport doit compter les réponses sans solution documentée : " + JsonSerializer.Serialize(totals, RelaisBench.Compact));
         // A question without expected ticket, or an ignored one, stays out of the rate; an error counts as not found.
         var nothing = new RelaisBenchObservation(1, [], [], "", [], false, false, false, false, false, "", 0, "");
         Require(RelaisBench.ShareableRow(questions[0] with { Expected = null }, nothing, [], false)["ticketAttendu"] is null

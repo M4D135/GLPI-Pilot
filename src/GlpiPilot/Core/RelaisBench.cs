@@ -33,10 +33,15 @@ internal sealed record RelaisBenchHistoryTicket(string Id, string Title, string 
 public sealed partial class TicketLibraryStore
 {
     // The same proof the agent requires before citing a solution: confirmed current body, no conflict, a solution fragment.
+    // A ticket closed only by a repeated closing text, or by one stating no action, documents no fix: it makes no question.
     internal Task<List<RelaisBenchHistoryTicket>> RelaisBenchHistoryAsync(string installation, CancellationToken ct) => Run(c =>
     {
+        var texts = RelaisSolutionTexts(c, installation, ct);
+        var closures = RelaisClosures.Learn(texts);
+        var documented = texts.Where(row => closures.Documents(TicketLibraryResolutionService.RelaisContentWords(row.Text),
+            TicketLibraryResolutionService.RelaisContentWords(row.Title).ToHashSet(StringComparer.Ordinal))).Select(row => row.Ticket).ToHashSet(StringComparer.Ordinal);
         using var command = Command(c, null, """
-            SELECT json_extract(t.seed_json,'$.ticket.id'), t.title, json_extract(t.seed_json,'$.category'), json_extract(t.seed_json,'$.lastModifiedAt')
+            SELECT json_extract(t.seed_json,'$.ticket.id'), t.title, json_extract(t.seed_json,'$.category'), json_extract(t.seed_json,'$.lastModifiedAt'), t.ticket_key
             FROM ticket_library_tickets t
             WHERE t.installation=$installation AND t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1
               AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash
@@ -52,6 +57,7 @@ public sealed partial class TicketLibraryStore
         while (reader.Read())
         {
             ct.ThrowIfCancellationRequested();
+            if (!documented.Contains(Column(4))) continue;
             tickets.Add(new(Column(0), Column(1), Column(2),
                 DateTimeOffset.TryParse(Column(3), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null));
         }
@@ -351,7 +357,9 @@ internal static class RelaisBench
             ["solutionsVerifiees"] = seen.Sources.Count(source => source.VerifiedSolution), ["ticketsDistincts"] = seen.Sources.Select(s => s.TicketId).Where(id => id.Length > 0).Distinct().Count(),
             ["syntheseTentee"] = seen.SynthesisTried, ["syntheseVerifiee"] = seen.SynthesisVerified, ["suiteDisponible"] = seen.HasMore,
             // Why the agent loop stopped, and how many times a rejected plan or citation was asked again.
-            ["arret"] = seen.StopReason, ["reprisesPlan"] = seen.PlanRetries, ["reprisesSynthese"] = seen.AnswerRetries
+            ["arret"] = seen.StopReason, ["reprisesPlan"] = seen.PlanRetries, ["reprisesSynthese"] = seen.AnswerRetries,
+            // The solution search ran and no documented solution could be cited: an honest answer, counted apart.
+            ["sansSolutionDocumentee"] = Undocumented(seen)
         };
         if (texts)
         {
@@ -384,6 +392,9 @@ internal static class RelaisBench
         };
     }
 
+    internal static bool Undocumented(RelaisBenchObservation seen) => seen.Skipped.Length == 0 && seen.ErrorType.Length == 0
+        && seen.Steps.Any(step => step.Tool == "solutions") && !seen.Sources.Any(source => source.VerifiedSolution);
+
     /// <summary>The complete row of the private journal. It contains the answer and the texts read from GLPI.</summary>
     internal static Dictionary<string, object?> PrivateRow(RelaisBenchQuestion question, RelaisBenchObservation seen, IReadOnlyList<RelaisBenchCriterion> criteria)
     {
@@ -407,6 +418,7 @@ internal static class RelaisBench
             ["questions"] = rows.Count, ["reussies"] = Count("reussie"), ["echouees"] = Count("echouee"), ["observees"] = Count("observee"),
             ["erreurs"] = Count("erreur"), ["ignorees"] = Count("ignoree"), ["tauxReussite"] = judged == 0 ? null : Math.Round(Count("reussie") / (double)judged, 3),
             ["dureeMedianeS"] = Rank(.5), ["dureeP90S"] = Rank(.9), ["dureeTotaleS"] = Math.Round(rows.Sum(row => (double)row["dureeS"]!), 1),
+            ["sansSolutionDocumentee"] = rows.Count(row => row.GetValueOrDefault("reponse") is Dictionary<string, object?> answer && answer.GetValueOrDefault("sansSolutionDocumentee") is true),
             ["ticketsAttendus"] = expected.Length, ["ticketsAttendusTrouves"] = expected.Count(found => found),
             ["tauxTicketAttendu"] = expected.Length == 0 ? null : Math.Round(expected.Count(found => found) / (double)expected.Length, 3),
             ["moteur"] = EngineTotals(rows),
@@ -445,6 +457,8 @@ internal static class RelaisBench
         foreach (var (name, value) in header) if (value is string or int or long or double or bool) text.Append("- **").Append(name).Append("** : ").Append(Cell(value)).Append('\n');
         text.Append("\n## Totaux\n\n| Questions | Réussies | Échouées | Observées | Erreurs | Ignorées | Durée médiane | Durée P90 |\n| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
             .Append(CultureInfo.InvariantCulture, $"| {totals["questions"]} | {totals["reussies"]} | {totals["echouees"]} | {totals["observees"]} | {totals["erreurs"]} | {totals["ignorees"]} | {totals["dureeMedianeS"]:0.#} s | {totals["dureeP90S"]:0.#} s |\n");
+        if (totals.GetValueOrDefault("sansSolutionDocumentee") is int undocumented and > 0)
+            text.Append(CultureInfo.InvariantCulture, $"\nRéponses sans solution documentée : {undocumented} sur {totals["questions"]}.\n");
         if (totals.GetValueOrDefault("ticketsAttendus") is int asked and > 0)
             text.Append(CultureInfo.InvariantCulture, $"\nTicket attendu parmi les sources : {totals["ticketsAttendusTrouves"]} sur {asked} ({totals["tauxTicketAttendu"]:0.#%}).\n");
         if (totals.GetValueOrDefault("moteur") is Dictionary<string, object> { } engine && (int)engine["generations"] > 0)

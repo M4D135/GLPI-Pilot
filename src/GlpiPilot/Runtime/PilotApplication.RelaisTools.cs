@@ -121,9 +121,11 @@ public sealed partial class PilotApplication
     private async Task<int> ReadRelaisSolutionsAsync(RelaisConversation chat,string terms,Action<string,string> trace,CancellationToken ct)
     {
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
-        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct,publicOnly:chat.Audience == "user");
+        // The agent cannot answer a clarification card: ask for every solution.
+        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct,publicOnly:chat.Audience == "user",broad:true);
         var retained = 0;
-        foreach (var source in local.Sources)
+        // One ticket per documented solution, three at most: each one costs two live reads.
+        foreach (var source in local.Sources.GroupBy(s => s.Group).Select(g => g.First()).Take(3))
         {
             // The archive can outlive a permission. In a live conversation only cite
             // a cached body if the current GLPI identity can still read this ticket.
@@ -146,7 +148,8 @@ public sealed partial class PilotApplication
             CiteRelais(chat,"Cache et GLPI · solution #" + source.Ticket.Id,excerpt,source.Ticket.Id,visible.Url,true);
             retained++;
         }
-        if (retained == 0) CiteRelais(chat,"Recherche de solutions","Aucune solution du cache n’a pu être corroborée dans les fiches GLPI actuelles.");
+        if (retained == 0) CiteRelais(chat,"Recherche de solutions",local.Mode == "undocumented" ? local.Message
+            : "Aucune solution du cache n’a pu être corroborée dans les fiches GLPI actuelles.");
         return retained;
     }
 
