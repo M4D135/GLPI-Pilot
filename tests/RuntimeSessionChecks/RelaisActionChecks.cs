@@ -99,6 +99,61 @@ internal static class RelaisActionChecks
             Require((await Last("failed")).GetProperty("message").GetString() == "Espace disque insuffisant pour les poids sélectionnés.", "A failed download must keep its cause.");
             Require((await f.Call("relais.agent.status")).GetProperty("install").GetProperty("state").GetString() == "failed", "The status must keep the last outcome.");
         }),
+        ("Relais actions: the search by meaning is downloaded after a language model in one click, never after a failure, and never selected to write", async () =>
+        {
+            await using var f = new SessionFixture();
+            var asked = new List<string>();
+            string failing = "";
+            f.App.UseRelaisInstallerFixture((_, id, _, progress) =>
+            {
+                lock (asked) asked.Add(id);
+                if (id == failing) throw new IOException("Espace disque insuffisant pour les poids sélectionnés.");
+                progress.Report(RelaisModelCatalog.Get(id).Bytes);
+                return Task.CompletedTask;
+            });
+            JsonElement[] Reports() => f.Events.Where(e => e.Name == "relais.agent.install.progress")
+                .Select(e => JsonSerializer.SerializeToElement(e.Data, PilotApplication.Json)).ToArray();
+            async Task<string> Download(object request, string last)
+            {
+                int before = Reports().Length;
+                lock (asked) asked.Clear();
+                await f.Call("relais.agent.install", request);
+                for (var attempt = 0; attempt < 400; attempt++)
+                {
+                    if (Reports().Skip(before).Any(r => r.GetProperty("modelId").GetString() == last && r.GetProperty("state").GetString() != "downloading")) break;
+                    await Task.Delay(25);
+                }
+                // Nothing else may start on its own.
+                await Task.Delay(150);
+                Require(RelaisLocalModel.PackWrites == 0, "The resident engine must be free to start again.");
+                lock (asked) return string.Join(",", asked);
+            }
+            const string meaning = RelaisModelCatalog.MeaningId, fast = RelaisModelCatalog.FastId;
+            var status = await f.Call("relais.agent.status");
+            Require(status.GetProperty("meaning").GetProperty("id").GetString() == meaning && !status.GetProperty("meaning").GetProperty("installed").GetBoolean()
+                && status.GetProperty("meaning").GetProperty("downloadBytes").GetInt64() == RelaisModelCatalog.Meaning.Bytes
+                && status.GetProperty("models").EnumerateArray().All(m => m.GetProperty("id").GetString() != meaning)
+                && status.GetProperty("vectors").GetProperty("total").GetInt32() == 0, "The status must show the search by meaning beside the language models.");
+            Require(await Download(new { modelId = fast, withMeaning = true }, meaning) == fast + "," + meaning, "The search by meaning must follow the language model.");
+            Require(string.Join(",", Reports().Where(r => r.GetProperty("state").GetString() == "installed").Select(r => r.GetProperty("modelId").GetString())) == fast + "," + meaning,
+                "Each download must report its own end.");
+            Require(await Download(new { modelId = fast }, fast) == fast, "A language model alone must stay alone.");
+            Require(await Download(new { modelId = meaning, withMeaning = true }, meaning) == meaning, "The search by meaning must be downloaded once.");
+            failing = fast;
+            Require(await Download(new { modelId = fast, withMeaning = true }, fast) == fast, "A failed download must not start the next one.");
+            failing = meaning;
+            Require(await Download(new { modelId = fast, withMeaning = true }, meaning) == fast + "," + meaning
+                && Reports()[^1].GetProperty("state").GetString() == "failed" && (await f.Call("relais.agent.status")).GetProperty("install").GetProperty("modelId").GetString() == meaning,
+                "The search by meaning must report its own failure.");
+            failing = "";
+            try { await f.Call("relais.agent.select", new { modelId = meaning }); throw new InvalidOperationException("The search by meaning was selected to write."); }
+            catch (InvalidDataException) { }
+            var weights = Path.Combine(AppPaths.DataRoot, "Relais", "models", RelaisModelCatalog.Meaning.FileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(weights)!);
+            using (var file = File.Create(weights)) file.SetLength(RelaisModelCatalog.Meaning.Bytes);
+            try { Require(await Download(new { modelId = fast, withMeaning = true }, fast) == fast, "An installed search by meaning must not be downloaded again."); }
+            finally { File.Delete(weights); }
+        }),
         ("Relais actions: the resident engine of the local model stops before an import into the pack, an update and the close of the application", async () =>
         {
             var f = new SessionFixture();

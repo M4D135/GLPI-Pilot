@@ -87,7 +87,7 @@ public sealed partial class PilotApplication
             var id = RelaisModelCatalog.SelectedId(root);
             return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
                 canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
-                install = RelaisInstallState() });
+                meaning = RelaisModelCatalog.MeaningOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState() });
         });
         Register("relais.agent.connect", async (_, ct) =>
         {
@@ -119,16 +119,13 @@ public sealed partial class PilotApplication
         {
             RequireRelaisPreferences();
             var model = RelaisModelCatalog.Get(Text(a,"modelId",80));
-            var root = RelaisModelCatalog.PackDirectory;
             lock (_relaisInstallGate)
             {
                 if (_relaisInstall is { State: "downloading" } running)
                     throw new InvalidOperationException(running.ModelId == model.Id ? "Ce modèle est déjà en cours de téléchargement."
                         : "Un autre modèle est en cours de téléchargement. Attendez sa fin ou interrompez-le.");
-                var job = new RelaisInstallJob(model.Id, model.Bytes, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
-                _relaisInstall = job;
-                // Several gigabytes arrive outside the operation queue: questions and screens stay available meanwhile.
-                job.Completion = Task.Run(() => RunRelaisInstallAsync(job, root));
+                // The search by meaning comes with a language model in one click, after it.
+                StartRelaisInstall(model, Flag(a,"withMeaning") && model != RelaisModelCatalog.Meaning && !RelaisMeaningInstalled ? RelaisModelCatalog.Meaning : null);
             }
             return Task.FromResult<object?>(new { started = true, modelId = model.Id });
         });
@@ -142,9 +139,13 @@ public sealed partial class PilotApplication
             RequireRelaisPreferences();
             var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
             if (path is null) return new { cancelled = true, modelId = "" };
-            using var writing = await RelaisLocalModel.WritingPackAsync(ct);
-            var modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
-            RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
+            string modelId;
+            using (await RelaisLocalModel.WritingPackAsync(ct))
+            {
+                modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
+                if (modelId != RelaisModelCatalog.MeaningId) RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
+            }
+            WakeRelaisIndex();
             return new { cancelled = false, modelId };
         });
         Register("relais.agent.ask", AskRelaisAgentAsync);
@@ -457,10 +458,12 @@ public sealed partial class PilotApplication
     // Reports from the download thread as they happen. Progress<T> would defer them to a captured context.
     private sealed class RelaisInstallProgress(Action<long> report) : IProgress<long> { public void Report(long value) => report(value); }
 
-    private sealed class RelaisInstallJob(string modelId, long total, CancellationTokenSource cancellation)
+    private sealed class RelaisInstallJob(RelaisModelFile model, RelaisModelFile? next, CancellationTokenSource cancellation)
     {
-        public string ModelId { get; } = modelId;
-        public long Total { get; } = total;
+        public string ModelId { get; } = model.Id;
+        public long Total { get; } = model.Bytes;
+        /// <summary>What is downloaded after it.</summary>
+        public RelaisModelFile? Next { get; } = next;
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public long Received;
         // "downloading", then "installed", "cancelled" or "failed".
@@ -469,12 +472,22 @@ public sealed partial class PilotApplication
     }
     private readonly object _relaisInstallGate = new();
     private RelaisInstallJob? _relaisInstall;
-    // Downloads, verifies, then selects the weights like an imported pack. The runtime checks replace it.
+    // Downloads, verifies, then selects the weights of a language model like an imported pack. The runtime checks replace it.
     private Func<string,string,CancellationToken,IProgress<long>,Task> _relaisInstaller = async (root,id,ct,progress) =>
     {
         await RelaisModelCatalog.InstallAsync(root,id,ct,progress).ConfigureAwait(false);
-        RelaisModelCatalog.Select(root,id);
+        if (id != RelaisModelCatalog.MeaningId) RelaisModelCatalog.Select(root,id);
     };
+
+    // Called under the gate.
+    private void StartRelaisInstall(RelaisModelFile model, RelaisModelFile? next)
+    {
+        var root = RelaisModelCatalog.PackDirectory;
+        var job = new RelaisInstallJob(model, next, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
+        _relaisInstall = job;
+        // Several gigabytes arrive outside the operation queue: questions and screens stay available meanwhile.
+        job.Completion = Task.Run(() => RunRelaisInstallAsync(job, root));
+    }
 
     private static object RelaisInstallView(RelaisInstallJob job) =>
         new { modelId = job.ModelId, received = Interlocked.Read(ref job.Received), total = job.Total, state = job.State, message = job.Message };
@@ -502,7 +515,12 @@ public sealed partial class PilotApplication
         // Nothing awaits this task: every other failure must still end in a state the panel can show.
         catch (Exception) { state = "failed"; message = "Le téléchargement a échoué. Relancez-le pour reprendre où il s’est arrêté."; }
         // The last report leaves under the gate: the next download cannot start, and report, before it.
-        lock (_relaisInstallGate) { job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell(); }
+        lock (_relaisInstallGate)
+        {
+            job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell();
+            if (state == "installed" && job.Next is { } next && !_lifetime.IsCancellationRequested) StartRelaisInstall(next, null);
+        }
+        if (state == "installed") WakeRelaisIndex();
     }
 
     private sealed record RelaisWorkspace(string Page,string Label,string? Panel = null);

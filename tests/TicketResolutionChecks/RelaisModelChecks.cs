@@ -25,8 +25,31 @@ internal static class RelaisModelChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         var options = RelaisModelCatalog.List(pack);
-        if (options.Count != 5 || options.Any(row => row.Installed || !row.EngineInstalled)
+        if (options.Count != 7 || options.Any(row => row.Installed || !row.EngineInstalled)
             || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId) throw new Exception("État du catalogue vide incorrect.");
+        // The search by meaning is downloaded like a model and never becomes the one that writes: not in the list of the language
+        // models, refused as a choice, and not chosen when it is the only one installed.
+        var meaning = RelaisModelCatalog.MeaningOption(pack);
+        if (meaning is not { Id: RelaisModelCatalog.MeaningId, Installed: false, EngineInstalled: true, Recommended: false } || options.Any(row => row.Id == meaning.Id)
+            || RelaisModelCatalog.Get(meaning.Id) != RelaisModelCatalog.Meaning) throw new Exception("La recherche par le sens est mal présentée.");
+        var vectors = Path.Combine(directory, RelaisModelCatalog.Meaning.FileName);
+        using (var weights = File.Create(vectors)) weights.SetLength(RelaisModelCatalog.Meaning.Bytes);
+        try
+        {
+            if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId)
+                throw new Exception("La recherche par le sens est prise pour un modèle de langage.");
+            try { RelaisModelCatalog.Select(pack, meaning.Id); throw new Exception("La recherche par le sens a été choisie pour écrire."); }
+            catch (InvalidDataException) { }
+        }
+        finally { File.Delete(vectors); }
+        // Without a valid choice, the only installed model serves, whatever it is.
+        foreach (var only in new[] { RelaisModelCatalog.PortableId, RelaisModelCatalog.DistilledId })
+        {
+            var path = Path.Combine(directory, RelaisModelCatalog.Get(only).FileName);
+            using (var weights = File.Create(path)) weights.SetLength(RelaisModelCatalog.Get(only).Bytes);
+            try { if (RelaisModelCatalog.SelectedId(pack) != only) throw new Exception("Seul modèle installé ignoré : " + only + "."); }
+            finally { File.Delete(path); }
+        }
         byte[] bytes = Encoding.UTF8.GetBytes("poids de démonstration");
         var file = RelaisModelCatalog.Get(RelaisModelCatalog.FastId) with
         {
@@ -110,13 +133,16 @@ internal static class RelaisModelChecks
         var pack = Path.Combine(root, "pack-advice");
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
-        // The Qwen 3.8 Bonsai is the one for 16 GB: tight there, too large below, never advised, like the 27B for 32 GB.
+        // The 9B from 24 GB on, the 4B of Qwen 3.5 below, the 2B when it does not fit. The Qwen 3.8 Bonsai is the one for 16 GB: tight
+        // there, too large below, never advised, like the 27B for 32 GB.
         foreach (var (total, available, fast, portable, balanced, bonsai, expert, advised) in new[]
         {
             (78 * gib / 10, 3 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.FastId),
-            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.DefaultId),
-            (156 * gib / 10, 6 * gib, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.DefaultId),
-            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.BalancedId),
+            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.FastId),
+            (78 * gib / 10, 52 * gib / 10, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.PortableId),
+            (156 * gib / 10, 3 * gib, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.PortableId),
+            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.PortableId),
+            (229 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "tight", RelaisModelCatalog.PortableId),
             (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "ok", "tight", RelaisModelCatalog.BalancedId),
             (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
             (0L, 0L, "unknown", "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
@@ -124,7 +150,7 @@ internal static class RelaisModelChecks
         {
             var options = RelaisModelCatalog.List(pack, (total, available)).ToDictionary(option => option.Id);
             string Fit(string id) => options[id].Fit;
-            if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable
+            if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable || Fit(RelaisModelCatalog.PortableId) != portable
                 || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.BonsaiId) != bonsai || Fit(RelaisModelCatalog.ExpertId) != expert
                 || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
                 || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes
@@ -142,16 +168,36 @@ internal static class RelaisModelChecks
             || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
             throw new Exception("Explication du conseil de modèle incorrecte.");
 
-        // The Bonsai downloads the file read in the Hugging Face API, at its pinned revision. Only the two slow Qwen 3.8 get
+        // Each of these downloads the file read in the Hugging Face API, at its pinned revision. Only the two slow Qwen 3.8 get
         // 12 minutes per generation: the fast range keeps 4. The 2B, the 9B and Bonsai needs were measured, not estimated.
-        var pinned = RelaisModelCatalog.Get(RelaisModelCatalog.BonsaiId);
-        if (pinned.DownloadUrl != "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf"
-            || pinned.Bytes != 7673194848 || pinned.Sha256 != "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa" || pinned.Style != RelaisPromptStyle.Direct)
-            throw new Exception("Le Bonsaï du catalogue n’est pas le fichier épinglé.");
+        foreach (var (id, url, size, sha, style) in new[]
+        {
+            (RelaisModelCatalog.BonsaiId, "prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf", 7673194848L,
+                "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa", RelaisPromptStyle.Direct),
+            (RelaisModelCatalog.PortableId, "unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf", 2740937888L,
+                "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", RelaisPromptStyle.Thinking),
+            (RelaisModelCatalog.DistilledId, "empero-ai/Qwen3.8-4B-Distill-GGUF/resolve/391fc7d103e3942a408def3e4f51c2f85d464417/Qwen3.8-4B-Q4_K_M.gguf", 2783446304L,
+                "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790", RelaisPromptStyle.Direct),
+            (RelaisModelCatalog.MeaningId, "gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf", 437778496L,
+                "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06", RelaisPromptStyle.Gguf)
+        })
+        {
+            var pinned = RelaisModelCatalog.Get(id);
+            if (pinned.DownloadUrl != "https://huggingface.co/" + url || pinned.Bytes != size || pinned.Sha256 != sha || pinned.Style != style)
+                throw new Exception("Le fichier du catalogue n’est pas celui qui a été épinglé : " + id + ".");
+        }
+        if (!RelaisModelCatalog.Get(RelaisModelCatalog.DistilledId).Description.StartsWith("Français plus fluide, mais il invente plus souvent un détail quand la question est précise.", StringComparison.Ordinal))
+            throw new Exception("Le modèle distillé ne dit pas son défaut.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
         {
             bool slow = option.Id is RelaisModelCatalog.BonsaiId or RelaisModelCatalog.ExpertId;
-            var generation = option.Id switch { RelaisModelCatalog.DefaultId => "Qwen 3", RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId => "Qwen 3.5", _ => "Qwen 3.8" };
+            var generation = option.Id switch
+            {
+                RelaisModelCatalog.DefaultId => "Qwen 3",
+                RelaisModelCatalog.FastId or RelaisModelCatalog.PortableId or RelaisModelCatalog.BalancedId => "Qwen 3.5",
+                RelaisModelCatalog.DistilledId => "Distillé de Qwen 3.8",
+                _ => "Qwen 3.8"
+            };
             if (option.Slow != slow || RelaisModelCatalog.Get(option.Id).GenerationLimit != TimeSpan.FromMinutes(slow ? 12 : 4) || (slow && option.Recommended)
                 || option.Generation != generation || option.MemoryEstimated != (option.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId or RelaisModelCatalog.BonsaiId)))
                 throw new Exception("Génération, lenteur ou délai par génération incorrect pour " + option.Id + ".");
@@ -518,7 +564,8 @@ internal static class RelaisModelChecks
         Console.WriteLine(FormattableString.Invariant($"{id} · cache · plan B : {reused[1]} tokens repris, {replies[1].Measure.PromptTokens} lus, total {Ms(1):F0} ms (processus court {ShortMs(1):F0} ms) · plan A après la synthèse : {reused[3]} repris, total {Ms(3):F0} ms · synthèse B : {reused[4]} repris, {replies[4].Measure.PromptTokens} lus, total {Ms(4):F0} ms (processus court {ShortMs(4):F0} ms)"));
         Console.WriteLine($"{id} · cache · sorties et totaux de tokens identiques au processus court, séquence de travail vide après chaque demande, B après A identique à B seul sur un moteur neuf, instantanés identiques quelle que soit la question");
 
-        // balanced: a private draft then the plan written from it, each with its own head; the second pass reads both from the cache.
+        // balanced: a private draft then the plan written from it, each with its own head; the second pass reads both from the
+        // cache. A model without private reasoning writes the plan alone.
         var plan = requests[0];
         RelaisLocalModel.UseResident(null);
         first = measures.Count;
@@ -530,13 +577,13 @@ internal static class RelaisModelChecks
             int at = measures.Count, served = RelaisLocalModel.ResidentAnswers;
             var output = await RelaisLlamaChecks.AskAsync(model, plan, "balanced");
             var taken = measured(plan.Label + $" (balanced, passage {pass})", "moteur résident avec cache", at);
-            if (RelaisLocalModel.ResidentAnswers != served + 2 || output != drafted)
+            if (RelaisLocalModel.ResidentAnswers != served + shortDrafts.Length || output != drafted)
                 throw new InvalidDataException($"balanced, passage {pass} : « {output} » / processus court « {drafted} » · " + (RelaisLocalModel.ResidentFailure ?? ""));
             if (taken.Length != shortDrafts.Length || taken.Zip(shortDrafts).Any(p => p.First.ReusedTokens + p.First.PromptTokens != p.Second.PromptTokens || p.First.GeneratedTokens != p.Second.GeneratedTokens)
                 || taken.Any(m => pass == 1 ? m.ReusedTokens != 0 : m.ReusedTokens <= 0))
                 throw new InvalidDataException($"balanced, passage {pass} : tokens repris {string.Join(", ", taken.Select(m => m.ReusedTokens))}");
             if (pass == 2)
-                Console.WriteLine(FormattableString.Invariant($"{id} · cache · balanced : brouillon {taken[0].ReusedTokens} repris + {taken[0].PromptTokens} lus, plan {taken[1].ReusedTokens} repris + {taken[1].PromptTokens} lus · total {taken.Sum(m => m.TotalMs):F0} ms (processus court {shortDrafts.Sum(m => m.TotalMs):F0} ms) · même plan"));
+                Console.WriteLine(FormattableString.Invariant($"{id} · cache · balanced : {string.Join(", ", taken.Select(m => $"{m.ReusedTokens} repris + {m.PromptTokens} lus"))} · total {taken.Sum(m => m.TotalMs):F0} ms (processus court {shortDrafts.Sum(m => m.TotalMs):F0} ms) · même plan"));
         }
     }
 }

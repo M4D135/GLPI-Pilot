@@ -76,8 +76,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(wiring, { pages: [['relais', 'Assistant', 'Espaces']], space: 'Assistant', target: { id: 'relais', params: { from: 'tickets' } } });
 
     // ----- Offline: tickets kept on this workstation -----
-    const ALONE = 'Aucun ticket résolu ne parle de ce problème. Conseil général du modèle local, à vérifier';
-    const SHEET_ALONE = 'Aucun ticket résolu n’en parle : réponse tirée d’une fiche intégrée';
+    const ALONE = 'Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :';
+    const SHEET_ALONE = 'Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :';
     // What the host says of an answer for the question that follows: the page keeps it and sends it back, as it is.
     const printerThread = { subject: '', question: 'Imprimante bloquée', answer: 'Deux solutions documentées.', cited: ['k7', 'k9'], said: ['k7', 'k9'] };
     const writtenThread = { subject: 'Imprimante, traits noirs (galet)', question: 'traits noirs', answer: 'Le galet bleu était usé.', cited: ['k7', 'k9', 'fiche:3'], said: ['k7', 'k9', 'fiche:3'] };
@@ -414,13 +414,19 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         { id: '9b', name: '9B', generation: 'Qwen 3.5', installed: false, downloadBytes: 5e9, memoryBytes: 8.2 * 2 ** 30, recommended: true, fit: 'tight', fitNote: 'Possible sur ce poste.' },
         { id: 'lent', name: 'Modèle lent', generation: 'Qwen 3.8', slow: true, installed: true, downloadBytes: 7.7e9, memoryBytes: 9.5 * 2 ** 30, memoryEstimated: true,
           description: 'À titre d’essai, trop lent pour converser.', fit: 'ok', fitNote: 'Adapté à la mémoire de ce poste.' }];
-      let modelId = '4b', install = null, benchRows = [];
+      // The search by meaning: downloaded with a model or alone, never used as one.
+      const meaning = { id: 'sens', name: 'Recherche par le sens', generation: '', installed: false, downloadBytes: 0.44e9, engineInstalled: true,
+        description: 'Retrouve les tickets qui parlent de la même chose avec d’autres mots.' };
+      let modelId = '4b', install = null, benchRows = [], vectors = { ready: 0, total: 0, working: false };
       // The host reports the background download through events, then selects the verified weights itself.
-      H.reportInstall = (state, received, message = '') => {
-        install = state === 'downloading' ? { modelId: '9b', received, total: 5e9, state, message } : null;
-        if (state === 'installed') { models.find(model => model.id === '9b').installed = true; modelId = '9b'; }
-        H.emit('relais.agent.install.progress', { modelId: '9b', received, total: 5e9, state, message });
+      H.reportInstall = (state, received, message = '', id = '9b') => {
+        const total = id === 'sens' ? meaning.downloadBytes : 5e9;
+        install = state === 'downloading' ? { modelId: id, received, total, state, message } : null;
+        if (state === 'installed' && id === 'sens') { meaning.installed = true; vectors = { ready: 312, total: 878, working: true }; }
+        else if (state === 'installed') { models.find(model => model.id === id).installed = true; modelId = id; }
+        H.emit('relais.agent.install.progress', { modelId: id, received, total, state, message });
       };
+      H.reportVectors = now => { vectors = now; H.emit('relais.vectors.progress', now); };
       const settings = { theme: 'light', interfaceZoomPercent: 100, exportFolder: 'C:\\Exemple\\Exports', sources: [], activeSourceId: '', dashboard: { personalTechnician: '' },
         interface: { density: 'compact', accent: 'blue', colorVision: 'standard', reduceMotion: true, followWindowsTheme: false, followWindowsMotion: false, hiddenNavigation: [], frozenColumns: 0 },
         ticketDetails: { sections: [], maxRowsPerSection: 500 }, history: { enabled: true, retentionDays: 90, maximumSnapshots: 100, storageBudgetMb: 512 }, automation: {}, library: {}, updates: {} };
@@ -428,7 +434,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'settings.get') return structuredClone(settings);
         if (op === 'deployment.state') return { simulation: false, fileName: 'configuration.json', defaultPath: 'C:\\Exemple\\wad\\configuration.json', seedStatus: 'none', seedMessage: 'Aucune configuration par défaut.' };
         if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://glpi.exemple.test/', engineInstalled: true, modelId, models: structuredClone(models), install,
-          hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
+          meaning: structuredClone(meaning), vectors, hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
+        if (op === 'relais.warm') return null;
         if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/'], installed: true, model: 'Qwen fictif' };
         if (op === 'relais.agent.import') return { cancelled: true };
         if (op === 'relais.agent.select') {
@@ -475,20 +482,32 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await inUse.allTextContents(), ['4B']);
     assert.equal(await model.locator('.assistant-model-summary').getByText('4B').count(), 0);
     await model.getByText('9B convient à ce poste et répond mieux.', { exact: true }).waitFor();
+    // Opening the section counts the tickets still to read, without loading a language model.
+    assert.deepEqual(await last('relais.warm'), { useModel: false });
+    await model.getByText('Sans la recherche par le sens, l’assistant ne retrouve que les tickets écrits avec les mêmes mots que la question.', { exact: true }).waitFor();
     await model.getByText('Conseillé pour ce poste', { exact: true }).waitFor();
     await model.getByText('Mémoire juste', { exact: true }).waitFor();
     await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive\.$/).waitFor();
     // Each row names the Qwen release of its weights; a slow model says so, and a need that was never measured is an estimate.
-    assert.deepEqual(await model.locator('.relais-model').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.row:first-child .badge')].map(item => item.textContent))),
+    assert.deepEqual(await model.getByRole('list', { name: 'Modèles locaux' }).locator('.relais-model').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.row:first-child .badge')].map(item => item.textContent))),
       [['Qwen 3', 'Utilisé'], ['Qwen 3.5', 'Conseillé pour ce poste', 'Mémoire juste'], ['Qwen 3.8', 'Lent', 'Installé']]);
+    const sense = model.getByRole('list', { name: 'Recherche par le sens' });
+    await sense.getByText('Retrouve les tickets qui parlent de la même chose avec d’autres mots. 0,4 Go à télécharger.', { exact: true }).waitFor();
+    assert.equal(await sense.locator('.badge').count(), 0);
     await model.getByText('À titre d’essai, trop lent pour converser. 7,7 Go sur le disque · environ 9,5 Gio de mémoire vive (estimation).', { exact: true }).waitFor();
     assert.equal(await model.getByText('Utilisé', { exact: true }).count(), 1);
     // The 9B is downloaded from its own row while the 4B stays in use. Version 5.0.0 asked the host to select
     // the missing weights first: the host refused and the download button never appeared.
     assert.equal(await page.getByRole('button', { name: 'Utiliser 9B' }).count(), 0);
     const download = page.getByRole('button', { name: 'Télécharger 9B (5 Go)' });
-    await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
+    // One click downloads the model, then the search by meaning, unless it is refused.
+    const both = model.getByLabel('Télécharger aussi la recherche par le sens');
+    assert.equal(await both.isChecked(), true);
+    await download.click();
+    await page.getByRole('dialog').getByText(/Le téléchargement de 5 Go, puis celui de la recherche par le sens \(0,4 Go\), se poursuivent en arrière-plan\./).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
     await page.waitForFunction(() => H.calls('relais.agent.install').some(args => args.modelId === '9b'));
+    assert.deepEqual(await last('relais.agent.install'), { modelId: '9b', withMeaning: true });
     assert.equal((await ops('relais.agent.select')).length, 0);
     await model.getByText('Connexion au dépôt du modèle…').waitFor();
     await page.evaluate(() => H.reportInstall('downloading', 2.5e9));
@@ -501,9 +520,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.getByRole('progressbar').count(), 0);
     // A download that fails before the host answers leaves its cause and no phantom progress bar.
     await page.evaluate(() => { H.failEarly = true; });
+    await both.uncheck();
     await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
     await model.getByText('Le dépôt du modèle est injoignable.', { exact: true }).waitFor();
     await page.waitForFunction(() => H.calls('relais.agent.install').length === 2);
+    assert.deepEqual(await last('relais.agent.install'), { modelId: '9b' });
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.equal(await download.isEnabled(), true);
     await download.click(); await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
@@ -514,7 +535,23 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await model.getByText('9B est installé. Il sert aux prochaines questions.', { exact: true }).waitFor();
     await model.locator('.relais-model', { hasText: '9B' }).getByText('Utilisé', { exact: true }).waitFor();
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
-    assert.equal(await page.getByRole('button', { name: /^Télécharger / }).count(), 0);
+    // The search by meaning follows on its own; the model in use does not change. Then its tickets are read in the background.
+    assert.equal(await both.isVisible(), false);
+    assert.deepEqual(await page.getByRole('button', { name: /^Télécharger / }).evaluateAll(buttons => buttons.map(item => item.getAttribute('aria-label'))), ['Télécharger Recherche par le sens (0,4 Go)']);
+    await page.evaluate(() => H.reportInstall('downloading', 0.22e9, '', 'sens'));
+    await sense.getByText(/^0,2 Go sur 0,4 Go · 50\s%$/).waitFor();
+    await page.evaluate(() => H.reportInstall('installed', 0.44e9, '', 'sens'));
+    await model.getByText('La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.', { exact: true }).waitFor();
+    assert.deepEqual(await inUse.allTextContents(), ['9B']);
+    assert.equal(await sense.getByRole('button').count(), 0);
+    await sense.getByText('312 / 878 tickets, lecture en cours.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('progressbar', { name: 'Lecture des tickets pour la recherche par le sens' }).evaluate(bar => Math.round(bar.value / bar.max * 100)), 36);
+    await page.evaluate(() => H.reportVectors({ ready: 640, total: 878, working: false }));
+    await sense.getByText('640 / 878 tickets. La lecture reprend quand l’assistant ne répond pas.', { exact: true }).waitFor();
+    await page.evaluate(() => H.reportVectors({ ready: 878, total: 878, working: false }));
+    await sense.getByText('878 tickets prêts.', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('progressbar').count(), 0);
+    assert.equal(await model.locator('.assistant-model-summary').isVisible(), false);
     await page.getByRole('button', { name: 'Utiliser 4B' }).click();
     await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
     assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
@@ -531,13 +568,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const writer = sourceCard.getByLabel('Rédiger la réponse hors connexion avec le modèle local');
     assert.equal(await writer.isChecked(), true);
     await writer.uncheck();
+    // The sheets of the application complete the tickets unless they are refused.
+    const sheetsField = sourceCard.locator('[data-setting=assistant-sheets]').getByLabel('Fiches intégrées');
+    assert.equal(await sheetsField.isChecked(), true);
+    await sheetsField.uncheck();
     const reasoningCard = pane.locator('[data-setting=assistant-reasoning]');
     await reasoningCard.getByLabel('Raisonnement en direct').selectOption('deep');
     await reasoningCard.getByLabel('Calcul du routeur d’intentions').selectOption('npu');
     await reasoningCard.getByText('Moteur utilisé : CPU · .NET', { exact: true }).waitFor();
     await reasoningCard.getByText('Machine synthétique', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => ['installation', 'use-model', 'reasoning', 'decision-mode', 'source'].map(name => localStorage.getItem('glpi-pilot:relais:' + name))),
-      ['https://portail-b.exemple.test/', 'off', 'deep', 'npu', null]);
+    assert.deepEqual(await page.evaluate(() => ['installation', 'use-model', 'sheets', 'reasoning', 'decision-mode', 'source'].map(name => localStorage.getItem('glpi-pilot:relais:' + name))),
+      ['https://portail-b.exemple.test/', 'off', 'off', 'deep', 'npu', null]);
     // The test bench replays the loaded questions with the chosen model and reasoning, then hands over its report.
     const bench = pane.locator('[data-setting=assistant-bench]');
     await bench.getByRole('heading', { name: 'Banc d’essai de l’assistant' }).waitFor();
@@ -557,6 +598,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
     await page.locator('#cfg-search-list [role=option]', { hasText: 'Banc d’essai de l’assistant' }).first().waitFor();
+    for (const [words, label] of [['recherche sens', 'Recherche par le sens'], ['fiches integrees', 'Fiches intégrées de l’assistant']]) {
+      await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill(words);
+      await page.locator('#cfg-search-list [role=option]', { hasText: label }).first().waitFor();
+    }
     assert.deepEqual(await page.evaluate(() => H.notices), []);
 
     // ----- GLPI in real time, technician -----
@@ -574,7 +619,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         Boucle: { stopReason: 'loop', toolsUsed: 1, toolBudget: 3 }, Fini: { stopReason: 'finish', toolsUsed: 2, toolBudget: 3 }, Rapide: { stopReason: 'done', toolsUsed: 1, toolBudget: 1 } };
       H.live = async (op, args, { signal } = {}) => {
         if (op === 'relais.agent.status') return { available: live, canConnect: !live, installation: 'https://glpi.exemple.test/', profile: { active: 'tech' }, engineInstalled: true,
-          modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }] };
+          modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }], meaning: { id: 'sens', name: 'Recherche par le sens', installed: false, downloadBytes: 0.44e9 } };
         if (op === 'library.relais.status') return { installations: [], installed: false, model: '' };
         if (op === 'relais.agent.connect') { live = true; return { available: true, session: { cachedSource: false, revision: 1 } }; }
         if (op === 'library.relais.action.prepare') {
@@ -622,13 +667,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI ouverte');
     assert.equal(await page.locator('.assistant-model-link').innerText(), 'Modèle : 4B');
     await page.getByRole('heading', { name: 'Interroger GLPI en direct' }).waitFor();
+    // A model without the search by meaning: one quiet line of the empty page offers it, and leads to its settings.
+    await page.getByText('Pour retrouver aussi les tickets écrits avec d’autres mots, ajoutez la recherche par le sens (0,4 Go).', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'ajoutez la recherche par le sens (0,4 Go)' }).click();
+    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'settings', params: { section: 'assistant', setting: 'assistant-meaning' } });
     await input.fill('Tickets ouverts'); await input.press('Enter');
     await page.locator('.assistant-msg.is-pending .assistant-step', { hasText: 'Lecture native de la liste' }).waitFor();
     assert.equal(await page.getByText('ANCIENNE OPÉRATION').count(), 0);
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -658,7 +707,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -729,7 +778,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), ALONE);

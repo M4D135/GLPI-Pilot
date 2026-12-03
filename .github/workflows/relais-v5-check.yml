@@ -117,8 +117,11 @@ jobs:
           $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-RelaisV5'
           $drive = Get-PSDrive -Name (Split-Path -Qualifier $env:RUNNER_TEMP).TrimEnd(':')
           "Espace libre avant le téléchargement : $([math]::Round($drive.Free / 1GB, 1)) Gio"
-          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
-          if ($LASTEXITCODE) { throw "Le téléchargement et le contrôle SHA-256 du GGUF $env:RELAIS_MODEL ont échoué." }
+          # The search by meaning comes with the language model, as in the application.
+          foreach ($id in $env:RELAIS_MODEL, 'bge-m3') {
+            dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" "$id"
+            if ($LASTEXITCODE) { throw "Le téléchargement et le contrôle SHA-256 du GGUF $id ont échoué." }
+          }
           $models = New-Item -ItemType Directory -Path (Join-Path $env:RELAIS_OUTPUT 'models') -Force
           foreach ($weights in Get-ChildItem -LiteralPath (Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models') -Filter '*.gguf' -File) {
             New-Item -ItemType HardLink -Path (Join-Path $models.FullName $weights.Name) -Target $weights.FullName | Out-Null
@@ -130,6 +133,18 @@ jobs:
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-model-agent "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL" fast "$env:RELAIS_APP"
           if ($LASTEXITCODE) { throw 'Le moteur Windows doit rendre un plan JSON et une citation acceptés.' }
 
+      - name: Comprendre, rédiger et chercher par le sens avec les modèles réels
+        id: writing
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-writing "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
+          if ($LASTEXITCODE) { throw 'Le moteur Windows doit comprendre un message, écrire une réponse au fil de l’eau et calculer les vecteurs.' }
+
+      - name: Répondre à douze messages de la bibliothèque inventée
+        if: env.RELAIS_MODEL != 'qwen3.5-2b'
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-answers "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
+          if ($LASTEXITCODE) { throw 'Les douze messages doivent recevoir leur réponse.' }
+
       - name: Piloter le portail synthétique avec Chromium et Qwen
         id: portal
         if: env.RELAIS_MODEL == 'qwen3.5-2b'
@@ -139,7 +154,7 @@ jobs:
           "Relais v5 validé sur Windows x64 pour $($env:GITHUB_SHA). Chromium, transport local llama.cpp b12921, Qwen3.5-2B Q4_K_M et repli CPU vérifiés sur fixtures." >> $env:GITHUB_STEP_SUMMARY
 
       - name: Diagnostiquer un échec du modèle sur ce runner
-        if: failure() && (steps.inference.outcome == 'failure' || steps.portal.outcome == 'failure')
+        if: failure() && (steps.inference.outcome == 'failure' || steps.writing.outcome == 'failure' || steps.portal.outcome == 'failure')
         run: ./tests/TicketResolutionChecks/llama-runner-diagnostic.ps1 -Pack $env:RELAIS_OUTPUT
 
       - name: Retirer les poids et fichiers de qualification

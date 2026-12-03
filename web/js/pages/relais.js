@@ -599,7 +599,10 @@ export async function renderRelais(ctx) {
   let introKey = '', gateKey = '';
   function paintIntro(available) {
     intro.hidden = chat.thread.childElementCount > 0;
-    const live = chat.source === 'live', key = live + '|' + available;
+    const live = chat.source === 'live', meaning = env.agent?.meaning;
+    // With a model and without the search by meaning, tickets are found by the words of the question alone: said here only.
+    const offered = available && !user && !!meaning && !meaning.installed && (env.agent.models || []).some(model => model.installed);
+    const key = [live, available, offered].join('|');
     if (intro.hidden || key === introKey) return;
     introKey = key;
     const [title, text] = user ? ['Décrire le problème', 'L’assistant cherche une solution vérifiée dans GLPI. Sans solution, il prépare une demande à relire avant son envoi au service informatique.']
@@ -608,9 +611,12 @@ export async function renderRelais(ctx) {
     const examples = user ? ['Mon imprimante n’imprime plus', 'Impossible de me connecter au VPN', 'Créer une demande']
       : live ? ['Quels tickets sont encore ouverts ?', 'Comment a été résolue une coupure VPN ?', 'Quels modules GLPI sont disponibles ?']
         : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
-    intro.replaceChildren(el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
+    intro.replaceChildren(...[el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
       available ? el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Exemples de questions' },
-        ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null);
+        ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null,
+      offered ? el('p', { class: 'assistant-empty-note' }, 'Pour retrouver aussi les tickets écrits avec d’autres mots, ', el('button', { type: 'button', class: 'assistant-link',
+        text: 'ajoutez la recherche par le sens (' + formatNumber(meaning.downloadBytes / 1e9, { maximumFractionDigits: 1 }) + ' Go)',
+        onClick: () => env.navigate?.('settings', { section: 'assistant', setting: 'assistant-meaning' }) }), '.') : null].filter(Boolean));
   }
   function paintGate() {
     const live = chat.source === 'live', parts = [];
