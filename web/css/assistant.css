@@ -53,6 +53,18 @@
 .assistant-bubble p { margin: 0; }
 .assistant-lead { color: var(--muted); }
 .assistant-answer { white-space: pre-wrap; line-height: 1.6; }
+/* A written answer: paragraphs and steps, its references, and what no ticket holds. */
+.assistant-written { display: grid; gap: 8px; min-width: 0; line-height: 1.6; }
+.assistant-written p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-written ol, .assistant-written ul { margin: 0; padding-left: 22px; display: grid; gap: 5px; }
+.assistant-written li { overflow-wrap: anywhere; }
+.assistant-written li::marker { color: var(--muted); font-weight: 650; }
+.assistant-written.is-writing > :last-child::after, .assistant-written.is-writing > :last-child > li:last-child::after { content: ''; display: inline-block; width: 7px; height: 1em; margin-left: 3px; vertical-align: -2px; border-radius: 2px; background: var(--accent); }
+.assistant-written.is-writing > ol:last-child::after, .assistant-written.is-writing > ul:last-child::after { display: none; }
+:root[data-motion=normal] .assistant-written.is-writing > :last-child::after, :root[data-motion=normal] .assistant-written.is-writing > :last-child > li:last-child::after { animation: assistant-caret 1s steps(2, start) infinite; }
+@keyframes assistant-caret { to { opacity: 0; } }
+.assistant-doubt { text-decoration: underline dotted var(--warning) 2px; text-underline-offset: 3px; }
+:root[data-theme=contrast] .assistant-doubt { text-decoration-style: solid; }
 .assistant-quote, .assistant-points q { font-style: normal; }
 .assistant q { quotes: '«\202F' '\202F»'; }
 .assistant-quote { padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--surface-2); }
@@ -91,6 +103,7 @@
 .assistant-label { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .assistant-sources { display: grid; gap: 10px; }
 .assistant-source { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); scroll-margin: 90px 0; }
+.assistant-source.is-sheet { border-style: dashed; }
 .assistant-source:focus { outline: none; }
 .assistant-source:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .assistant-source.is-flash { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }

@@ -9,15 +9,16 @@ const MAX_MESSAGES = 80, SHOWN_SOURCES = 4;
 // The host forgets a live conversation after 20 minutes without use: the next question starts afresh a little before.
 const LIVE_IDLE = 19 * 60 * 1000;
 const LIMITS = { live: 2000, cache: 600 };
-// The end of the offline conversation that the local model may read to answer a question about an answer. It stays on this
-// workstation: the host gives it to the local engine only and keeps nothing of it.
+// The last exchange, which the local model reads to understand a question that continues it. It stays on this workstation: the
+// host gives it to the local engine only and keeps nothing of it.
 const TALK_LIMIT = 1500;
+const DOUBT = 'À vérifier : ne figure pas dans les tickets';
 const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors connexion' };
 
 // One conversation for the running application. Its thread element is kept, so leaving the page and coming back
 // shows it unchanged; a profile change reloads the interface and so starts a new one.
 const chat = {
-  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [], talk: '',
+  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [], talk: '', cited: [],
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
@@ -71,7 +72,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext() {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.talk = '';
+  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.talk = ''; chat.cited = [];
   chat.scope.abort(); chat.scope = new AbortController();
 }
 function stopPending(reason) {
@@ -97,14 +98,12 @@ function previousQuestions() {
 }
 // Courtesy and a request to describe the problem leave the thread as it was: a question asked after « merci » still
 // concerns the previous answer.
-function remember(question, answer) {
-  chat.talk = ((chat.talk ? chat.talk + '\n' : '') + 'Question : ' + question + '\nRéponse : ' + answer).slice(-TALK_LIMIT);
+function remember(question, answer, cited = []) {
+  chat.talk = ('Question : ' + question + '\nRéponse : ' + answer).slice(-TALK_LIMIT); chat.cited = cited;
 }
-// An offline answer as the model may read it again: the lead, the model's sentence and each quoted solution with its ticket.
+// An answer without the model, as it may be read again: its lead and each quoted solution.
 function spoken(result) {
-  const sources = new Map((result.sources || []).map(source => [source.key, source]));
-  return [result.message, result.answer, ...(result.points || []).map((point, index) =>
-    `${index + 1}. « ${point.quote} » (#${sources.get(point.sourceKey)?.ticket.id || ''})`)].filter(Boolean).join('\n');
+  return [result.message, ...(result.mode === 'sources' ? result.points || [] : []).filter(point => point.quote).map((point, index) => `${index + 1}. « ${point.quote} »`)].join('\n');
 }
 // A new GLPI relevé or a long pause ends the live conversation on the host: say so before the next question.
 function freshLiveContext() {
@@ -141,24 +140,30 @@ function retry(request, reply) {
 
 async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
-  // The host names the search when it starts one: courtesy or a question about the answer searches nothing.
-  const label = request.source === 'cache' ? 'Lecture de la question' : 'Lecture de la demande';
-  const step = el('span', { class: 'assistant-step', text: label }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
+  // The host names each step; the text then grows above it.
+  const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
   reply.bubble.replaceChildren(el('p', { class: 'assistant-progress' },
     el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock));
-  chat.pending = { controller, requestId, reply, step, clock, started: performance.now(), reason: '' };
+  const writing = el('div', { class: 'assistant-written is-writing' });
+  const show = text => {
+    if (!text) { writing.remove(); return; }
+    writing.replaceChildren(...answerBlocks(text));
+    if (!writing.isConnected) reply.bubble.prepend(writing);
+    env.page?.follow(reply.node);
+  };
+  chat.pending = { controller, requestId, reply, step, clock, show, started: performance.now(), reason: '' };
   env.page?.paint();
   const { api, state } = env, signal = controller.signal;
   try {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
-        thread: chat.talk, useModel: readPreference('model') === 'on', broad: !!request.broad, advice: !!request.advice, requestId }, { signal });
+        thread: chat.talk, cited: chat.cited, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad, requestId }, { signal });
       // Only a search gives the context of the next question; a conversation reply adds to the thread unless it was courtesy.
       if (result.mode !== 'chat' && result.mode !== 'describe') {
         chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift();
-        remember(request.text, spoken(result));
-      } else if (result.talk === 'suite' || result.talk === 'conseil') remember(request.text, result.message);
+        remember(request.text, spoken(result), result.continue || []);
+      } else if (result.talk === 'suite') remember(request.text, result.message);
       reply.bubble.replaceChildren(...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
@@ -293,8 +298,67 @@ function nextSteps(items) {
       : send(item.question, { display: item.broad ? item.label.replace(/ · \d+ tickets?$/, '') : item.question, broad: item.broad }) }));
 }
 
+// ----- Written answers -----
+// Paragraphs and steps. Each [n] leads to its source once there are cards, and what no ticket holds is pointed out.
+function answerBlocks(text, cards = null, doubts = []) {
+  const escape = value => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const words = [...doubts].sort((a, b) => b.length - a.length).map(escape);
+  const marks = new RegExp('\\[(\\d{1,2})\\]' + (words.length ? '|(?<![\\p{L}\\d])(' + words.join('|') + ')(?![\\p{L}\\d])' : ''), 'gu');
+  const inline = line => {
+    const parts = []; let last = 0;
+    for (const match of line.matchAll(marks)) {
+      const card = match[1] ? cards?.[Number(match[1]) - 1] : null;
+      // While the text is being written, a reference has no card yet.
+      const node = match[2] ? el('span', { class: 'assistant-doubt', title: DOUBT, text: match[2] }) : card ? refChip(Number(match[1]), card)
+        : cards ? null : el('span', { class: 'assistant-ref', 'aria-hidden': 'true', text: match[1] });
+      parts.push(line.slice(last, match.index), node); last = match.index + match[0].length;
+    }
+    return [...parts, line.slice(last)].filter(part => part !== null && part !== '');
+  };
+  const blocks = []; let list = null;
+  for (const line of text.split('\n')) {
+    const item = /^\s*(?:(\d{1,2})[.)]|[-•])\s+(.*)$/u.exec(line);
+    if (!item) { list = null; if (line.trim()) blocks.push(el('p', {}, ...inline(line.trim()))); continue; }
+    const tag = item[1] ? 'OL' : 'UL';
+    if (list?.tagName !== tag) {
+      list = el(tag.toLowerCase()); if (item[1]) list.start = Number(item[1]);
+      blocks.push(list);
+    }
+    list.append(el('li', {}, ...inline(item[2])));
+  }
+  return blocks;
+}
+function markNote(text) { return el('p', { class: 'assistant-advice-mark', role: 'note' }, icon('spark'), el('span', { text })); }
+function doubtNote(doubts) {
+  return doubts?.length ? el('p', { class: 'assistant-note', role: 'note', text: DOUBT + ' : ' + doubts.map(item => '« ' + item + ' »').join(', ') + '.' }) : null;
+}
+// What the local model wrote from the tickets, with its sources; or its general advice, said to be one.
+function writtenReply(result, request, reply) {
+  const sources = new Map((result.sources || []).map(source => [source.key, source]));
+  const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
+  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(result.message, cards, result.unverified)),
+    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, trace(result.steps, result.stopReason),
+    suggestions(result.mode === 'written' ? [{ label: 'Ça n’a pas suffi', run: () => send('Ça n’a pas suffi.') }] : elsewhere(request, reply))].filter(Boolean);
+}
+function elsewhere(request) {
+  const next = [];
+  if (!env.user && (env.agent?.available || env.agent?.canConnect)) next.push({ label: 'Chercher dans GLPI en direct', run: () => {
+    switchSource('live');
+    if (env.page?.ready()) send(request.text, { display: request.display }); else env.page?.fill(request.text);
+  } });
+  next.push({ label: 'Reformuler', run: () => env.page?.fill(request.text) });
+  return next;
+}
+function sheetCard(sheet, number = 0) {
+  return el('article', { class: 'assistant-source is-sheet', tabIndex: -1, 'aria-label': (number ? 'Source ' + number + ' · ' : '') + 'fiche intégrée' },
+    el('header', { class: 'assistant-source-head' }, number ? el('span', { class: 'assistant-source-n', text: String(number) }) : null,
+      el('strong', { class: 'assistant-source-title', text: 'Fiche intégrée · ' + sheet.title })),
+    el('p', { class: 'assistant-meta', text: 'Savoir général livré avec l’application' }), passage(sheet.text));
+}
+
 // Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
 function localReply(result, request, reply) {
+  if (result.mode === 'written' || result.mode === 'advice') return writtenReply(result, request, reply);
   // Courtesy, a question about the answer, general advice or a request to describe the problem: no ticket was read.
   if (result.mode === 'chat' || result.mode === 'describe') {
     const done = trace(result.steps, result.stopReason);
@@ -303,29 +367,21 @@ function localReply(result, request, reply) {
       suggestions(examples), done].filter(Boolean);
   }
   const points = result.points || [], sources = new Map((result.sources || []).map(source => [source.key, source]));
-  const cards = points.map((point, index) => localCard(point, index + 1, sources));
-  const refs = new Map(points.map((point, index) => [point.sourceKey, { number: index + 1, card: cards[index] }]));
+  const cards = points.map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
   const parts = [el('p', { class: 'assistant-lead', text: result.message })];
-  if (result.mode === 'model' && result.answer) {
-    const ref = refs.get(result.sourceKey);
-    parts.push(el('p', { class: 'assistant-answer' }, result.answer, ref ? ' ' : null, ref ? refChip(ref.number, ref.card) : null));
-  }
   if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
+    if (point.sheet) return el('li', {}, 'Fiche intégrée · ' + point.sheet.title, ' ', refChip(index + 1, cards[index]));
     return el('li', {}, el('q', { text: point.quote }), ' ', refChip(index + 1, cards[index]),
       el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
   })));
   if (cards.length) parts.push(sourcesBlock(cards));
   if (result.similar?.length) parts.push(similarBlock(result));
+  if (result.sheet) parts.push(el('section', { class: 'assistant-sources-block', 'aria-label': 'Fiche intégrée proche de la question' },
+    el('h4', { class: 'assistant-label', text: 'Peut aider' }), sheetCard(result.sheet)));
   const next = nextSteps(result.suggestions);
   if (result.mode === 'changed') next.push({ label: 'Réessayer', run: () => retry(request, reply) });
-  if (['empty', 'undocumented'].includes(result.mode)) {
-    if (!env.user && (env.agent?.available || env.agent?.canConnect)) next.push({ label: 'Chercher dans GLPI en direct', run: () => {
-      switchSource('live');
-      if (env.page?.ready()) send(request.text, { display: request.display }); else env.page?.fill(request.text);
-    } });
-    next.push({ label: 'Reformuler', run: () => env.page?.fill(request.text) });
-  }
+  if (['empty', 'undocumented'].includes(result.mode)) next.push(...elsewhere(request));
   // The sub-topics of a question to clarify are its answer: they come before the trace.
   const done = trace(result.steps, result.stopReason);
   parts.push(...(result.mode === 'clarify' ? [suggestions(next), done] : [done, suggestions(next)]));
@@ -559,7 +615,7 @@ export async function renderRelais(ctx) {
     introKey = key;
     const [title, text] = user ? ['Décrire le problème', 'L’assistant cherche une solution vérifiée dans GLPI. Sans solution, il prépare une demande à relire avant son envoi au service informatique.']
       : live ? ['Interroger GLPI en direct', 'Rechercher des tickets, lire une fiche, retrouver une solution ou préparer une modification. Chaque réponse cite ses sources ; aucune modification ne part sans confirmation.']
-        : ['Chercher dans les fiches conservées', 'Les solutions documentées des tickets résolus sont citées mot pour mot, avec leur ticket. Les tickets clos sans explication sont signalés à part.'];
+        : ['Poser une question', 'Comme à un collègue : l’assistant cherche dans les tickets résolus de ce poste, explique ce qui a réglé le problème et montre d’où vient chaque phrase.'];
     const examples = user ? ['Mon imprimante n’imprime plus', 'Impossible de me connecter au VPN', 'Créer une demande']
       : live ? ['Quels tickets sont encore ouverts ?', 'Comment a été résolue une coupure VPN ?', 'Quels modules GLPI sont disponibles ?']
         : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
@@ -626,13 +682,22 @@ export async function renderRelais(ctx) {
     if (node.getBoundingClientRect().bottom - question.getBoundingClientRect().top <= room) scroller.scrollTo({ top: scroller.scrollHeight, behavior });
     else question.scrollIntoView({ block: 'start', behavior });
   }
+  // While a text grows, the end stays in view for whoever is already reading it there.
+  function follow(node) {
+    const scroller = root.closest('.workspace,.relais-user-main');
+    if (signal.aborted || !node.isConnected || !scroller) return;
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160) scroller.scrollTop = scroller.scrollHeight;
+  }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  env.page = { ready, paint, settle, fill, recheck, hint: hintWarning, focus: () => input.focus() };
+  env.page = { ready, paint, settle, follow, fill, recheck, hint: hintWarning, focus: () => input.focus() };
 
   // The step in progress comes from the host; the elapsed time from this page.
   const offProgress = api.on('relais.agent.progress', event => {
     if (chat.pending && event?.requestId === chat.pending.requestId && event.label) chat.pending.step.textContent = event.label;
+  });
+  const offText = api.on('relais.answer.text', event => {
+    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.show(event.text || '');
   });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;
@@ -653,7 +718,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offSession(); offLibrary();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary();
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     if (env.page?.paint === paint) env.page = null;
     chat.thread.remove();
@@ -662,6 +727,8 @@ export async function renderRelais(ctx) {
   paintHint(); paint();
   if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
   if (!user) input.focus({ preventScroll: true });
+  // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
+  void Promise.resolve(api.call('relais.warm', { useModel: user || readPreference('model') === 'on' }, { signal })).catch(() => {});
   return leave;
 }
 
@@ -674,7 +741,7 @@ function adoptSources({ refresh = false } = {}) {
     // Without any installation left, the gate of the page says why instead.
     if (chat.source === 'cache' && chat.installation && installation && chat.thread.childElementCount)
       append(el('p', { class: 'assistant-divider', text: 'Fiches conservées de ' + hostOf(installation) + '. Les questions suivantes repartent de zéro.' }));
-    chat.installation = installation; chat.asked = []; chat.talk = '';
+    chat.installation = installation; chat.asked = []; chat.talk = ''; chat.cited = [];
   }
   if (env.user) { chat.source = 'live'; return; }
   if (chat.source && (refresh || chat.thread.childElementCount)) return;

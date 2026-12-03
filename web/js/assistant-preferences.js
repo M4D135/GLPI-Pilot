@@ -2,10 +2,11 @@
 // storage the values chosen stay valid until the application closes.
 const keys = {
   reasoning: 'glpi-pilot:relais:reasoning', decision: 'glpi-pilot:relais:decision-mode',
-  source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation', model: 'glpi-pilot:relais:use-model'
+  source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation', model: 'glpi-pilot:relais:use-model',
+  sheets: 'glpi-pilot:relais:sheets'
 };
 // The first choice is the default.
-const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'] };
+const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'] };
 const session = new Map();
 
 export function readPreference(name) {

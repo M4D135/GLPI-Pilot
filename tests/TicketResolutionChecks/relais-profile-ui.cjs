@@ -47,7 +47,7 @@ module.exports = async function checkProfiles(browser) {
     if(op==='profile.select'){assert.ok(profile().choices.includes(args.audience));active=args.audience;return {profile:profile(),session:session()};}
     if(op==='profile.configure'){assert.ok(canConfigure);assigned=args.assigned;active=assigned;return {profile:profile(),session:session()};}
     if(op==='library.relais.action.prepare')return {state:'search'};
-    if(op==='app.ready')return {};
+    if(op==='app.ready'||op==='relais.warm')return {};
     if(active==='user')throw Error('Unexpected restricted call: '+op);
     if(op==='settings.get')return structuredClone(settings);
     if(op==='deployment.state')return {simulation:false,fileName:'configuration.json',defaultPath:'C:\\Exemple\\wad\\configuration.json',seedStatus:'none',seedMessage:'Aucune configuration par défaut.'};
@@ -124,7 +124,7 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await fresh.isDisabled(),false);
     await question.fill('');
     assert.equal(askCount('relais.ticket.create.confirm'),1);
-    assert.deepEqual([...new Set(calls.map(c=>c.op))].sort(),['app.bootstrap','app.ready','relais.agent.status','relais.agent.connect','relais.agent.ask','relais.ticket.create.prepare','relais.ticket.create.cancel','relais.ticket.create.confirm'].sort());
+    assert.deepEqual([...new Set(calls.map(c=>c.op))].sort(),['app.bootstrap','app.ready','relais.agent.status','relais.agent.connect','relais.agent.ask','relais.ticket.create.prepare','relais.ticket.create.cancel','relais.ticket.create.confirm','relais.warm'].sort());
 
     // A workstation assigned to an administrator offers the views beside the title of the user view.
     // The host persists the choice and the production shell mounts a fresh bootstrap when that choice changes.
