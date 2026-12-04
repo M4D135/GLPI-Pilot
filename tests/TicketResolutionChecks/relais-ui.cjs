@@ -78,6 +78,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // ----- Offline: tickets kept on this workstation -----
     const ALONE = 'Je n’ai trouvé aucun ticket résolu sur ce sujet. Conseil général du modèle, à vérifier :';
     const SHEET_ALONE = 'Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :';
+    // The application keeps a double sign with the word before it in what it says itself.
+    const spaced = text => text.replace(/ (?=[:;?!])/g, '\u00a0');
     // What the host says of an answer for the question that follows: the page keeps it and sends it back, as it is.
     const printerThread = { subject: '', question: 'Imprimante bloquée', answer: 'Deux solutions documentées.', cited: ['k7', 'k9'], said: ['k7', 'k9'] };
     const writtenThread = { subject: 'Imprimante, traits noirs (galet)', question: 'traits noirs', answer: 'Le galet bleu était usé.', cited: ['k7', 'k9', 'fiche:3'], said: ['k7', 'k9', 'fiche:3'] };
@@ -117,7 +119,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         }),
         'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
-        'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau [1].', sources: [], points: [written.points[2]], unverified: [] },
+        'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau ; attendez [1].', sources: [], points: [written.points[2]], unverified: [] },
+        'borne en erreur': { ...advice, mark: '', message: 'Je préfère ne pas inventer. Notez l’heure ; donnez un autre mot.', similar: [], similarCount: 0 },
         'sans modèle': { ...printer, sheet },
         'problème de vpn': { mode: 'clarify', message: 'La question recouvre plusieurs sujets (5 tickets). Lequel est concerné ?', sources: [], thread: vagueThread,
           suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant', broad: false }, { label: 'Messagerie · 2 tickets', question: 'Messagerie', broad: false },
@@ -366,7 +369,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
       previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, requestId: '' });
-    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.');
+    assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
@@ -376,7 +379,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
     assert.deepEqual((await last('library.relais.ask')).thread, againThread);
-    assert.equal(await reply.getByRole('note').innerText(), ALONE);
+    assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));
     assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez que la webcam est autorisée dans les paramètres de confidentialité, puis rebranchez-la.');
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
@@ -389,14 +392,21 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.keyboard.press('Escape');
     reply = await ask('vider un cache');
     assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
-    assert.equal(await reply.getByRole('note').innerText(), SHEET_ALONE);
+    assert.equal(await reply.getByRole('note').innerText(), spaced(SHEET_ALONE));
     assert.equal(await reply.locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · fiche intégrée');
+    // An answer is left as it is: it may hold a command to copy.
+    assert.match(await reply.locator('.assistant-written').innerText(), /^Essuyez le rouleau ; attendez/);
+    // Nothing at all: the application says so itself, and gives the same ways out.
+    reply = await ask('borne en erreur');
+    assert.equal(await reply.getByRole('note').count(), 0);
+    assert.equal(await reply.locator('.assistant-written').innerText(), spaced('Je préfère ne pas inventer. Notez l’heure ; donnez un autre mot.'));
+    assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
     // Without the model, the closest sheet comes under the tickets, as it is written.
     reply = await ask('sans modèle');
     assert.equal(await reply.locator('[aria-label="Fiche intégrée proche de la question"] .assistant-source-title').innerText(), 'Fiche intégrée · Nettoyer une <b>imprimante</b> laser');
     // A message naming nothing: the problem is asked for, with the subjects the kept tickets know best.
     reply = await ask('ça ne marche pas');
-    assert.equal(await reply.locator('.assistant-answer').innerText(), 'Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.');
+    assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand.'));
     assert.equal(await reply.locator('.assistant-lead').innerText(), 'Sujets fréquents dans les fiches conservées :');
     const subjects = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
     assert.deepEqual(await subjects.allTextContents(), ['Accès distant · 3 tickets', 'Imprimantes · 2 tickets']);
@@ -760,7 +770,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     for (const [question, answer, step] of [['salut', 'Bonjour ! Quel problème rencontrez-vous ?', 'Message de conversation : GLPI n’est pas consulté'],
       ['ça marche pas', 'De quoi s’agit-il ?', 'Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté']]) {
       reply = await ask(question);
-      assert.equal(await reply.locator('.assistant-answer').innerText(), answer);
+      assert.equal(await reply.locator('.assistant-answer').innerText(), spaced(answer));
       assert.equal(await reply.locator('article.assistant-source, .assistant-quote, .assistant-note, .assistant-suggestions, .assistant-advice-mark').count(), 0);
       await reply.locator('details.assistant-trace summary').click();
       assert.deepEqual(await reply.locator('details.assistant-trace li').allTextContents(), [step]);
@@ -796,7 +806,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
-    assert.equal(await reply.getByRole('note').innerText(), ALONE);
+    assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));
     assert.equal(await reply.locator('.assistant-advice-mark + .assistant-written').innerText(), 'Vérifiez le câble, puis redémarrez le traceur.');
     assert.equal(await reply.locator('article.assistant-source, .assistant-quote').count(), 0);
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Créer une demande', 'Reformuler']);

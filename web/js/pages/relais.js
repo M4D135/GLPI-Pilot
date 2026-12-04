@@ -270,7 +270,9 @@ function ticketLink(source) {
     onClick: () => openFiche(source.key) });
 }
 
-function talkReply(text) { return el('p', { class: 'assistant-answer', text }); }
+// What the application says keeps a double sign on the line of the word before it. An answer is left as it is: it may hold a command.
+const spaced = text => text.replace(/ (?=[:;?!»])/g, '\u00a0').replace(/« /g, '«\u00a0');
+function talkReply(text) { return el('p', { class: 'assistant-answer', text: spaced(text) }); }
 function nextSteps(items) {
   return (items || []).map(item => ({ label: item.label,
     run: () => send(item.question, { display: item.broad ? item.label.replace(/ · \d+ tickets?$/, '') : item.question, broad: item.broad }) }));
@@ -306,7 +308,7 @@ function answerBlocks(text, cards = null, doubts = []) {
   }
   return blocks;
 }
-function markNote(text) { return el('p', { class: 'assistant-advice-mark', role: 'note' }, icon('spark'), el('span', { text })); }
+function markNote(text) { return el('p', { class: 'assistant-advice-mark', role: 'note' }, icon('spark'), el('span', { text: spaced(text) })); }
 function doubtNote(doubts) {
   return doubts?.length ? el('p', { class: 'assistant-note', role: 'note', text: DOUBT + ' : ' + doubts.map(item => '« ' + item + ' »').join(', ') + '.' }) : null;
 }
@@ -316,7 +318,9 @@ function isWritten(result) { return result?.mode === 'written' || result?.mode =
 function writtenReply(result, text, request, cardOf, open) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
-  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, result.unverified)),
+  // Nothing was found, and the application says so itself.
+  const unknown = result.mode === 'advice' && !result.mark;
+  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
     doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock('Tickets proches, non retenus', result.similar, open) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
     suggestions(result.mode === 'written' ? unsolved() : elsewhere(request))].filter(Boolean);
