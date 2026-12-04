@@ -220,8 +220,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Imprimante bloquée');
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
-    assert.deepEqual({ ...asked, requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, requestId: '' });
+    assert.deepEqual({ ...asked, conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
+      useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -262,8 +262,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await topics.allTextContents(), ['Accès distant · 3 tickets', 'Messagerie · 2 tickets', 'Toutes les solutions']);
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, requestId: '' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -367,14 +367,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // A follow-up carries the last exchange. Courtesy reads no ticket: a plain reply without source nor suggestion. It leaves the
     // exchange as it was.
     reply = await ask('salut');
-    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, requestId: '' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('library.relais.ask')), requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, requestId: '' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -702,7 +702,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -732,7 +732,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -803,7 +803,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));
@@ -903,6 +903,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await last('relais.bench.start'),
       { modelId: '2b', reasoning: 'fast', includeTexts: false, tuning: { threads: 8, batchThreads: null, batch: null, microBatch: 64 }, shortProcess: true });
     assert.deepEqual(errors, []);
+    await require('./relais-memory-ui.cjs')(browser);
     await require('./relais-profile-ui.cjs')(browser);
     console.log('PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, banc d’essai, profils.');
   } finally { await browser.close(); }

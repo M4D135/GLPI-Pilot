@@ -10,12 +10,13 @@ public sealed partial class PilotApplication
     {
         RegisterRelaisAgentOperations();
         RegisterRelaisMeaningOperations();
+        RegisterRelaisMemoryOperations();
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
             return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisModel().Name };
         });
-        Register("library.relais.ask", async (args, ct) => await AskRelaisLibraryAsync(args, ct).ConfigureAwait(false));
+        Register("library.relais.ask", (args, ct) => AskWithMemoryAsync(args, live: false, async (asked, token) => await AskRelaisLibraryAsync(asked, token).ConfigureAwait(false), ct));
         Register("library.reference", async (args, ct) =>
         {
             var reference = new TicketReference(Text(args, "id", 20), Text(args, "url", 8192));

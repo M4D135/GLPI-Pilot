@@ -76,6 +76,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
             _sessionLocked = value;
             // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
             // generation runs.
+            if (value) CloseRelaisMemory();
             if (value && !IsSimulationInstance) _ = RelaisLocalModel.UnloadAsync();
             else if (!value) WakeRelaisIndex();
         }

@@ -1,5 +1,6 @@
 import { el, button, card, field, select, toolbar, badge, confirm, formatNumber } from '../ui.js';
 import { relaisBenchPanel } from './relais-bench.js';
+import { assistantMemoryPanel } from './assistant-memory.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
@@ -66,6 +67,10 @@ export function createAssistantSettings({ api, signal, navigate }) {
   const reasoningCard = mark(card('Raisonnement et calcul',
     field('Raisonnement en direct', reasoning, 'Opérations GLPI au plus, et temps accordé, quand une demande se mène étape par étape : une liste, un objet, une vue. Un problème à résoudre suit toujours la même recherche courte. Le profil Utilisateur répond toujours en mode rapide.'),
     field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
+
+  // ----- Memory -----
+  const memory = assistantMemoryPanel({ api, signal });
+  const memoryCard = mark(card('Mémoire', memory.element), 'assistant-memory');
 
   // ----- Test bench -----
   const benchHost = el('div', {}, el('p', { class: 'help', text: 'Chargement…' }));
@@ -202,6 +207,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
         call('library.relais.status').catch(() => ({ installations: [] }))]);
       if (signal.aborted) return;
       installations = library.installations || []; drawSources();
+      void memory.load();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         sheets: () => readPreference('sheets') === 'on' }));
       if (agent.failed) { modelSummary.replaceChildren(); modelNotice.textContent = agent.failed.message || 'L’état des modèles n’a pas pu être lu.'; return; }
@@ -215,5 +221,5 @@ export function createAssistantSettings({ api, signal, navigate }) {
     })();
     return loading;
   }
-  return { cards: [modelCard, sourceCard, reasoningCard, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
+  return { cards: [modelCard, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
 }

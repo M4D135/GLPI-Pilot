@@ -44,6 +44,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<string> Unverified { get; init; } = [];
     /// <summary>The exchange the next message may continue; null leaves the previous one as it was.</summary>
     public RelaisThread? Thread { get; init; }
+    /// <summary>What the memory keeps about the question, shown above the answer.</summary>
+    public IReadOnlyList<RelaisMemoryNote> Memory { get; init; } = [];
     /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
     public RelaisSheetSource? Sheet { get; init; }
 }
@@ -58,6 +60,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
+    /// <summary>What the memory does to this question; null without it.</summary>
+    internal RelaisRecall? Recall { get; init; }
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
     internal string Where { get; init; } = "cache";
     /// <summary>How this message is answered, in figures.</summary>
@@ -287,26 +291,26 @@ public static class TicketLibraryRelaisAssistant
         if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
         if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
+        if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
         var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();
         // A follow-up asking for more repeats the previous search.
         var meaning = reading.Query;
+        // Words of the house are other ways to ask the same: each finds what it finds, and none asks more of a ticket than the question does.
+        var others = (talk.Recall?.Rewordings(reading.Query) ?? []).Select(text => RelaisMessage.SearchTerms(text, vocabulary.Common))
+            .Where(terms => terms.Length > 0 && !terms.Select(t => t.Key).ToHashSet(StringComparer.Ordinal).SetEquals(primary.Select(t => t.Key))).ToList();
+        if (primary.Length == 0 && others.Count > 0) { primary = others[0]; others.RemoveAt(0); }
         if (primary.Length == 0) { primary = context; context = []; meaning = previous; }
         if (primary.Length == 0) return new("empty", "Précisez le symptôme, le logiciel ou le code d’erreur.", []) { StopReason = "Question sans terme distinctif." };
-        // The subject named now decides what the tickets must be about. A refinement without one keeps the previous subject.
-        var gate = primary.Where(t => t.Subject).ToArray();
-        if (gate.Length == 0) gate = context.Where(t => t.Subject).ToArray();
-        // What a shown ticket must name: the precise terms of the question, its vague symptoms only when it has nothing else.
-        var named = primary.Where(t => !RelaisMessage.IsVague(t)).ToArray();
-        if (named.Length == 0) named = primary;
+        var ways = others.Prepend(primary).Select(terms => new Way(terms, context)).ToList();
         var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
         progress?.Invoke("Je cherche");
-        var vector = await RelaisAnswer.VectorAsync(talk, meaning, ct).ConfigureAwait(false);
-        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct).ConfigureAwait(false))
+        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
+        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall).ConfigureAwait(false))
             .Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.
-        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
-            .Where(s => named.Count(t => s.IsAbout(t.Key)) > named.Length / 2).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
+            .Where(s => ways.Any(way => way.Named.Count(t => s.IsAbout(t.Key)) > way.Named.Length / 2)).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
         steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(vector is null ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
         if (keys.Count == 0) return Nothing(asked, steps, 0) with { Sheet = sheet };
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
@@ -316,43 +320,59 @@ public static class TicketLibraryRelaisAssistant
             : $"Lecture complète de {Count(read.Count, "ticket", "tickets")} : titre, catégorie, description, suivis, tâches et solution."));
         progress?.Invoke("Tri des solutions documentées");
         var found = new List<RelaisTicketView>();
-        var looked = named.Concat(gate).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
-        var subjects = gate.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        // What did not work is left out with every ticket that records the same.
+        var left = new HashSet<string>(StringComparer.Ordinal);
+        if (talk.Recall is { Failed.Count: > 0 } lived)
+            foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
+                left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
+        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words));
+        var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)
         {
             var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
-            (view.Score, view.Coverage) = Relevance(view, primary, context, gate);
-            if (view.Score == 0) continue;
-            // The subject read in the title needs no passage to show it; otherwise the passage cited must name it.
-            var titled = !publicOnly && gate.Any(t => view.Title.Contains(t.Key));
-            // The best documented solution whose cited passage names the question, rather than the best one alone.
-            foreach (var solution in view.Solutions.Where(s => s.Documented).OrderByDescending(s => Quality(s, primary)))
+            if (left.Count > 0 && view.Solutions.Any(s => s.Documented) && !view.Solutions.Any(Stays)) continue;
+            var matched = false;
+            foreach (var way in ways)
             {
-                (view.Cited, view.Excerpt) = Window(solution, looked, titled ? null : subjects);
-                view.Best = solution;
-                if (Visible(view, named, gate, publicOnly)) break;
-                (view.Best, view.Cited, view.Excerpt) = (null, null, "");
+                var (score, coverage) = Relevance(view, way.Primary, context, way.Gate);
+                if (score == 0) continue;
+                matched = true;
+                if (shown.ContainsKey(view) && score <= view.Score) continue;
+                var before = (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt);
+                (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt) = (score, coverage, null, null, "");
+                // The subject read in the title needs no passage to show it; otherwise the passage cited must name it.
+                var titled = !publicOnly && way.Gate.Any(t => view.Title.Contains(t.Key));
+                // The best documented solution whose cited passage names the question, rather than the best one alone.
+                foreach (var solution in view.Solutions.Where(Stays).OrderByDescending(s => Quality(s, way.Primary)))
+                {
+                    (view.Cited, view.Excerpt) = Window(solution, way.Looked, titled ? null : way.Subjects);
+                    view.Best = solution;
+                    if (Visible(view, way.Named, way.Gate, publicOnly)) break;
+                    (view.Best, view.Cited, view.Excerpt) = (null, null, "");
+                }
+                if (Visible(view, way.Named, way.Gate, publicOnly)) shown[view] = way;
+                else (view.Score, view.Coverage, view.Best, view.Cited, view.Excerpt) = before;
             }
-            if (!Visible(view, named, gate, publicOnly)) { unseen++; continue; }
-            found.Add(view);
+            if (shown.ContainsKey(view)) found.Add(view);
+            else if (matched) unseen++;
         }
         if (unseen > 0) steps.Add(new($"{Count(unseen, "ticket écarté", "tickets écartés")} : ni le titre ni le passage cité ne nomment {asked}."));
         if (found.Count == 0) return Nothing(asked, steps, read.Count) with { Sheet = sheet };
         // A ticket matching fewer of the requested terms answers another question. A long question tolerates one missing term.
-        var most = found.Max(v => v.Coverage);
-        var tier = found.Where(v => v.Coverage >= (most >= 3 ? most - 1 : most)).ToList();
+        var most = found.GroupBy(v => shown[v]).ToDictionary(group => group.Key, group => group.Max(v => v.Coverage));
+        var tier = found.Where(v => v.Coverage >= (most[shown[v]] >= 3 ? most[shown[v]] - 1 : most[shown[v]])).ToList();
         var documented = tier.Where(v => v.Best is not null).OrderBy(v => vector is null ? 0 : keys.IndexOf(v.Document.Key)).ThenByDescending(v => v.Score)
-            .ThenByDescending(v => Quality(v.Best!, primary)).ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
+            .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.Date)
             .ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         steps.Add(new($"{Count(documented.Count, "ticket avec une solution documentée", "tickets avec une solution documentée")}, "
             + $"{Count(undocumented.Count, "ticket", "tickets")} sans solution documentée (clôture répétée ou sans action)"
             + (found.Count > tier.Count ? $", {Count(found.Count - tier.Count, "ticket moins proche écarté", "tickets moins proches écartés")}." : ".")));
-        var askedKeys = primary.Concat(context).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        var askedKeys = ways.SelectMany(way => way.Primary).Concat(context).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         var topics = publicOnly ? new List<Topic>() : Subtopics(tier, askedKeys);
         // A vague question over tickets of several subjects is answered by a question: which subject?
-        if (!publicOnly && !broad && gate.Length == 0 && tier.Count >= 3 && topics.Count >= 2 && topics[0].Tickets.Count < 0.7 * tier.Count)
+        if (!publicOnly && !broad && ways.All(way => way.Gate.Length == 0) && tier.Count >= 3 && topics.Count >= 2 && topics[0].Tickets.Count < 0.7 * tier.Count)
         {
             steps.Add(new($"{Count(tier.Count, "ticket", "tickets")} répartis sur plusieurs sujets : la question est à préciser."));
             return new("clarify", $"La question recouvre plusieurs sujets ({Count(tier.Count, "ticket", "tickets")}). Lequel est concerné ?", [])
@@ -369,7 +389,7 @@ public static class TicketLibraryRelaisAssistant
             var suggestions = new List<RelaisSuggestion>();
             if (found.Where(v => v.Best is not null).OrderByDescending(v => v.Score).FirstOrDefault() is { } wider)
             {
-                var shared = primary.Where(t => Has(wider, t.Key)).ToArray();
+                var shared = shown[wider].Primary.Where(t => Has(wider, t.Key)).ToArray();
                 var count = found.Count(v => v.Best is not null && shared.All(t => Has(v, t.Key)));
                 var text = string.Join(' ', shared.Select(t => t.Text));
                 if (shared.Length > 0) suggestions.Add(new($"Solutions documentées pour « {text} » · {Count(count, "ticket", "tickets")}", text, true));
@@ -404,6 +424,28 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Write is null) steps.Add(new("Sans modèle local : les solutions sont citées telles quelles."));
         steps.Add(new("Citations revérifiées dans la bibliothèque juste avant la réponse."));
         return result with { Steps = steps };
+    }
+
+    /// <summary>One way to ask: its terms, the subject the tickets must be about, and what a shown ticket must name.</summary>
+    private sealed class Way
+    {
+        internal Way(TicketLibraryResolutionService.RelaisTerm[] primary, TicketLibraryResolutionService.RelaisTerm[] context)
+        {
+            Primary = primary;
+            // The subject named now decides what the tickets must be about. A refinement without one keeps the previous subject.
+            Gate = primary.Where(t => t.Subject).ToArray();
+            if (Gate.Length == 0) Gate = context.Where(t => t.Subject).ToArray();
+            // What a shown ticket must name: the precise terms of the question, its vague symptoms only when it has nothing else.
+            Named = primary.Where(t => !RelaisMessage.IsVague(t)).ToArray();
+            if (Named.Length == 0) Named = primary;
+            Looked = Named.Concat(Gate).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            Subjects = Gate.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        }
+        internal TicketLibraryResolutionService.RelaisTerm[] Primary { get; }
+        internal TicketLibraryResolutionService.RelaisTerm[] Gate { get; }
+        internal TicketLibraryResolutionService.RelaisTerm[] Named { get; }
+        internal HashSet<string> Looked { get; }
+        internal HashSet<string> Subjects { get; }
     }
 
     private static string Count(int count, string one, string many) => count.ToString(CultureInfo.InvariantCulture) + " " + (count == 1 ? one : many);

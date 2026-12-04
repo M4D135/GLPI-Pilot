@@ -15,13 +15,16 @@ internal delegate Task<string> RelaisWriter(RelaisWriting writing, string text, 
 public sealed record RelaisThread(string Subject, string Question, string Answer, IReadOnlyList<string> Cited, IReadOnlyList<string> Said)
 {
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
+    /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
+    public string Root { get; init; } = "";
 
     /// <summary>The exchange after an answer. A new subject forgets what the one before was answered with.</summary>
     internal static RelaisThread After(RelaisThread? continued, string subject, string question, string answer, IEnumerable<string> cited)
     {
         var keys = cited.ToList();
         return new(RelaisVectors.Cut(subject, SubjectCharacters), RelaisVectors.Cut(question, QuestionCharacters), Kept(answer), keys,
-            (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList());
+            (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList())
+        { Root = continued is { IsOpen: false, Root.Length: > 0 } ? continued.Root : RelaisVectors.Cut(question, QuestionCharacters) };
     }
     private static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 
@@ -550,18 +553,18 @@ internal static class RelaisAnswer
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
         if (reading.Retold && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
-        var vector = await VectorAsync(talk, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         var words = reading.Words(message);
+        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message).ConfigureAwait(false);
+        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall).ConfigureAwait(false);
         steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(vector is null ? "par les mots" : "par les mots et par le sens")}."));
         figures.SearchMs = part.ElapsedMilliseconds;
         part.Restart();
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var beside = Beside(asked, reading.Search, cases.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), cases.Any(c => c.Precise),
-            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct).ConfigureAwait(false), talk.Sheets);
+            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall).ConfigureAwait(false), talk.Sheets);
         var tickets = cases.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));

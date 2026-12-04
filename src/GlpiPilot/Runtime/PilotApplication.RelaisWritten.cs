@@ -82,7 +82,7 @@ public sealed partial class PilotApplication
         turn.Stage("Je cherche");
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         if (turn.Reading.Retold && chat.Cited.Take(RelaisThresholds.Continued).Where(piece => piece.Told.Length > 0).ToList() is { Count: > 0 } told) return RetellRelais(turn, told);
-        turn.Vector = await RelaisAnswer.VectorAsync(turn.Talk, turn.Reading.Meaning(turn.Question, chat.Thread), ct);
+        turn.Vector = await RelaisRecall.VectorAsync(turn.Talk, chat.Installation, turn.User, turn.Reading.Words(turn.Question), turn.Reading.Meaning(turn.Question, chat.Thread), ct);
         var found = await SearchRelaisPiecesAsync(turn, ct);
         figures.SearchMs = clock.ElapsedMilliseconds - figures.UnderstandMs;
         if (!turn.User) return await WriteRelaisAsync(turn, found, advise: !turn.Listing, ct, searched: true);
@@ -104,7 +104,7 @@ public sealed partial class PilotApplication
         var cited = turn.Asked is { Thread: not null, Failed: false } ? chat.Cited.Where(p => !p.IsSheet).ToList() : [];
         var said = turn.Asked is { Failed: true, Thread: { } thread } ? thread.Said : [];
         var pieces = cited.Where(p => p.Unranked).Take(RelaisThresholds.Continued).ToList();
-        bool Known(string key) => said.Contains(key) || pieces.Any(p => p.Key == key);
+        bool Known(string key) => said.Contains(key) || RelaisRecall.Leaves(turn.Talk.Recall, key) || pieces.Any(p => p.Key == key);
 
         if (user)
         {
@@ -137,7 +137,7 @@ public sealed partial class PilotApplication
 
         async Task ReadKeptAsync()
         {
-            turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question);
+            turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question, turn.Talk.Recall);
             var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct);
             if (cases.Count == 0) return;
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
@@ -154,7 +154,7 @@ public sealed partial class PilotApplication
         {
             var words = TicketLibraryResolutionService.RelaisContentWords(turn.Question + " " + reading.Search).ToHashSet(StringComparer.Ordinal);
             // GLPI matches a title as one contiguous text: single words, those the message names first, without the mark of a plural.
-            var terms = new[] { reading.Subject, reading.Search, turn.Question }.SelectMany(text => DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(text)))
+            var terms = new[] { reading.Subject }.Concat(turn.Talk.Recall?.Widened ?? []).Append(reading.Search).Append(turn.Question).SelectMany(text => DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(text)))
                 .Select(term => term.Length > 4 ? term.TrimEnd('s', 'x') : term).Distinct(StringComparer.Ordinal).Take(RelaisTitleSearches).ToArray();
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
             for (var i = 0; i < terms.Length && (i < 2 || hits.Count == 0); i++)
@@ -177,7 +177,8 @@ public sealed partial class PilotApplication
             var vectors = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, named.Select(id => hits[id].Title).ToArray(), ct);
             var ranking = RelaisSearch.Fuse(named, vectors is null ? [] :
                 named.Select((id, i) => (Id: id, Score: RelaisVectors.Cosine(turn.Vector, vectors[i]))).OrderByDescending(x => x.Score).Select(x => x.Id).ToArray(),
-                cited.Select(p => p.Source.TicketId).Where(named.Contains).ToList());
+                cited.Select(p => p.Source.TicketId).Where(named.Contains).ToList(),
+                turn.Talk.Recall is not { } recall ? null : named.Where(id => recall.Worked.Contains(RelaisTicketKey(id, hits[id].Url))).ToList());
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
             foreach (var hit in ranking.Take(RelaisThresholds.Tickets).Select(id => hits[id]))
@@ -223,7 +224,7 @@ public sealed partial class PilotApplication
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
         var beside = RelaisAnswer.Beside(asked, reading.Search, found.Select(p => (p.Title, p.Closeness)).ToList(), found.Any(p => p.Precise),
-            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct), talk.Sheets);
+            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", "")) { Told = RelaisPrompts.SheetTold(s.Title) }).ToList();
         var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).ToList();
