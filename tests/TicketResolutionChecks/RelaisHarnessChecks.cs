@@ -9,9 +9,11 @@ internal static class RelaisHarnessChecks
 {
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
+    // A loaded Windows runner may hold a process for some hundreds of milliseconds: the silence that stops a question stays well above the
+    // 400 ms of the late answer, and well below the deadline of the stops.
     private static readonly RelaisHarnessLimits Fast = new()
     {
-        Turn = TimeSpan.FromSeconds(8), Frozen = TimeSpan.FromMilliseconds(700), Reading = TimeSpan.FromSeconds(3), Engine = TimeSpan.FromSeconds(20), Component = TimeSpan.FromSeconds(15),
+        Turn = TimeSpan.FromSeconds(8), Frozen = TimeSpan.FromSeconds(2), Reading = TimeSpan.FromSeconds(3), Engine = TimeSpan.FromSeconds(20), Component = TimeSpan.FromSeconds(15),
         Tools = TimeSpan.FromSeconds(10), Tool = TimeSpan.FromMilliseconds(700), Cancel = TimeSpan.FromMilliseconds(800), Idle = TimeSpan.FromMinutes(5), Answer = 1500
     };
 
