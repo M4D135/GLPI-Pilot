@@ -328,9 +328,10 @@ internal static class RelaisActionChecks
             Require(totals.GetProperty("ticketsAttendus").GetInt32() == 5 && totals.GetProperty("ticketsAttendusTrouves").GetInt32() == 2 && totals.GetProperty("tauxTicketAttendu").GetDouble() == .4
                 && totals.GetProperty("reussies").GetInt32() == 2 && totals.GetProperty("echouees").GetInt32() == 3,
                 "The report must count the questions whose expected ticket was among the sources: " + totals.GetRawText());
-            Require(!new[] { "Imprimante", "Orion", "Vasseur", "Messagerie", "Camille", "Martin", "Atlas", "Scanner", "Vega", "Borée" }.Any(word => shared.Contains(word, StringComparison.Ordinal))
-                && !shared.Contains("7310", StringComparison.Ordinal) && !shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal),
-                "The report to hand over of a history run must carry no title, no expected number and no excerpt, even with the texts option.");
+            // Whole numbers: the digits of a date or of a duration may hold the first ones of a ticket by chance.
+            var leaked = new[] { "Imprimante", "Orion", "Vasseur", "Messagerie", "Camille", "Martin", "Atlas", "Scanner", "Vega", "Borée", "Texte privé", "session-glpi" }
+                .Concat(titles.Keys).FirstOrDefault(word => shared.Contains(word, StringComparison.Ordinal));
+            Require(leaked is null, "The report to hand over of a history run must carry no title, no expected number and no excerpt, even with the texts option: " + leaked);
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(journal.Contains("Imprimante Orion du bureau Vasseur bloquée", StringComparison.Ordinal) && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal),
                 "The private journal keeps the questions and the sources of a history run.");
