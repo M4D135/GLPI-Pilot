@@ -122,7 +122,7 @@ public sealed partial class PilotApplication
     {
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
         // The agent cannot answer a clarification card: ask for every solution.
-        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",null,ct,publicOnly:chat.Audience == "user",broad:true,
+        var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",ct,publicOnly:chat.Audience == "user",broad:true,
             talk:new() { Vectors = RelaisMeaningVectors });
         // One ticket per documented solution, three at most: each attempt costs two live reads.
         var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources,async source =>

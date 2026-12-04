@@ -43,7 +43,7 @@ public sealed partial class PilotApplication
         using var quiet = QuietRelais();
         // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
         var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
-            Text(args, "previous", 600), null, ct, broad: Flag(args, "broad"), progress: progress,
+            Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,
             talk: RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null)).ConfigureAwait(false);
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
         return answer;

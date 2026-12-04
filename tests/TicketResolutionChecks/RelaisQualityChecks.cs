@@ -174,7 +174,7 @@ internal static class RelaisQualityChecks
         Task<RelaisLocalAnswer> Ask(string text, RelaisThread? thread)
         {
             clock.Restart(); shown = 0; read = "";
-            return TicketLibraryRelaisAssistant.AskAsync(store, installation, text, "", null, default, talk: new RelaisTalk(thread)
+            return TicketLibraryRelaisAssistant.AskAsync(store, installation, text, "", default, talk: new RelaisTalk(thread)
             {
                 Sheets = RelaisSheets.All, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
                 Vectors = vectors.OfAsync,

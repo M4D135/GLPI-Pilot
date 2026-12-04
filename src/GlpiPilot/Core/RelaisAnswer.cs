@@ -460,7 +460,7 @@ internal static class RelaisAnswer
         static string Said(string text) => RelaisAnswerText.Tidy(text) is { Length: > 0 } said ? char.ToUpper(said[0], CultureInfo.InvariantCulture) + said[1..] : "";
         var reply = Said(await talk.Write!(RelaisPrompts.Talk, RelaisPrompts.TalkText(thread, message), ct,
             talk.Written is null ? null : soFar => talk.Written(Said(soFar))).ConfigureAwait(false));
-        return reply.Length > 0 ? reply : RelaisMessage.Prepared(RelaisMessage.Greeting, "greeting", talk.Where, false);
+        return reply.Length > 0 ? reply : RelaisMessage.Prepared(RelaisMessage.Greeting, "greeting", talk.Where);
     }
 
     /// <summary>The vectors of texts, or null where the search by meaning is not possible.</summary>

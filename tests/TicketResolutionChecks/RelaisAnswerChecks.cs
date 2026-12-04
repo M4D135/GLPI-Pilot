@@ -285,7 +285,7 @@ internal static class RelaisAnswerChecks
         Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null)
         {
             asked.Clear(); progress.Clear(); shown.Clear();
-            return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", null, default, publicOnly, progress: progress.Add,
+            return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, progress: progress.Add,
                 talk: new(thread) { Write = model.WriteAsync, Written = shown.Add, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
@@ -550,12 +550,12 @@ internal static class RelaisAnswerChecks
         catch (OperationCanceledException) { }
         // The search by meaning refused: by words alone.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
-        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", null, default, talk: new() { Write = model.WriteAsync, Vectors = (_, _) => throw new IOException("sens") });
+        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", default, talk: new() { Write = model.WriteAsync, Vectors = (_, _) => throw new IOException("sens") });
         Require(answer.Mode == "written" && answer.Steps.Any(s => s.Label.EndsWith("par les mots.", StringComparison.Ordinal)), "Sans le sens : " + Show(answer));
 
         // A ticket that changes while the answer is written is not cited.
         var changing = new Model { Reading = Read("recherche", "bourrage", "Bourrage papier"), Answer = "Utiles : 1\nRemplacez le galet [1]." };
-        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "bourrage papier accueil", "", null, default, talk: new()
+        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "bourrage papier accueil", "", default, talk: new()
         {
             Write = async (writing, text, ct, written) =>
             {
@@ -586,7 +586,7 @@ internal static class RelaisAnswerChecks
         }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
         var installation = ObjectIdentity.Installation(reference.Url);
         var model = new Model { Reading = Read("recherche", "imprimante", "Imprimante Atlas bloquée"), Answer = "Utiles : 1\nVidez la file, puis relancez le service [1]." };
-        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "imprimante Atlas bloquée", "", null, default, publicOnly: true, talk: new() { Write = model.WriteAsync });
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "imprimante Atlas bloquée", "", default, publicOnly: true, talk: new() { Write = model.WriteAsync });
         Console.WriteLine("TRACE réponse publiée : " + Show(answer));
         Require(answer.Mode == "written" && answer.Sources.Single().Title == "Solution publiée" && model.Answered.Text.StartsWith("Cas résolus :\n[1] Solution publiée\nRéglé ainsi : La file", StringComparison.Ordinal)
             && model.Asked.All(a => !a.Text.Contains("interne", StringComparison.OrdinalIgnoreCase)), "Rien d’interne pour une audience limitée : " + model.Answered.Text);
@@ -596,27 +596,27 @@ internal static class RelaisAnswerChecks
         {
             model = new Model { Reading = Read("recherche", "Neptune", "Titre interne Neptune"), Answer = "Utiles : aucun", General = "Connu : non" };
             var near = limited ? "La file de l’imprimante Atlas a été vidée, puis le service relancé." : RelaisVectors.Text((await store.GetAsync(Key("6001")))!, (await store.RelaisTicketsAsync(installation, [Key("6001")], default))[0].Solutions, false);
-            var about = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "titre Neptune", "", null, default, publicOnly: limited, talk: new() { Write = model.WriteAsync, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => Near(near, .55)).ToArray()) });
+            var about = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "titre Neptune", "", default, publicOnly: limited, talk: new() { Write = model.WriteAsync, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => Near(near, .55)).ToArray()) });
             Require(MayBeNone(model) == limited && about.Mode == "advice" && about.SimilarCount == (limited ? 0 : 1) && about.Similar.Count == about.SimilarCount, "Titre interne, audience limitée " + limited + " : " + Show(about));
         }
-        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "explique", "", null, default, publicOnly: true, talk: new(answer.Thread) { Write = new Model { Reading = Read("suite", "rien", "Imprimante", "non") }.WriteAsync });
+        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "explique", "", default, publicOnly: true, talk: new(answer.Thread) { Write = new Model { Reading = Read("suite", "rien", "Imprimante", "non") }.WriteAsync });
         Require(answer.Message == "La solution publiée dit [1] :\n1. La file de l’imprimante Atlas a été vidée, puis le service relancé.\n\nDites-moi à quelle étape vous bloquez." && answer.Sources.Single().Title == "Solution publiée", "Redite pour une audience limitée : " + Show(answer));
 
         // Without a language model, the search by meaning ranks what the words find.
         var (library, home) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "answer-none"));
         await RelaisVectorChecks.IndexedAsync(library);
-        var plain = await TicketLibraryRelaisAssistant.AskAsync(library, home, "connexion vpn impossible", "", null, default, broad: true);
-        var ranked = await TicketLibraryRelaisAssistant.AskAsync(library, home, "connexion vpn impossible", "", null, default, broad: true,
+        var plain = await TicketLibraryRelaisAssistant.AskAsync(library, home, "connexion vpn impossible", "", default, broad: true);
+        var ranked = await TicketLibraryRelaisAssistant.AskAsync(library, home, "connexion vpn impossible", "", default, broad: true,
             talk: new() { Vectors = (_, _) => Task.FromResult<byte[][]?>([RelaisVectorChecks.Embed("certificat expiré renouvelé")]), Sheets = RelaisSheets.All });
         Require(plain.Thread is { Subject.Length: 0, Question: "connexion vpn impossible" } before && before.Answer.StartsWith(plain.Message + "\n1. « ", StringComparison.Ordinal) && before.Cited.SequenceEqual(plain.Points.Select(p => p.SourceKey)),
             "L’échange sans modèle : " + plain.Thread);
-        Require((await TicketLibraryRelaisAssistant.AskAsync(library, home, "salut", "", null, default)).Thread is null, "Une politesse laisse l’échange précédent.");
+        Require((await TicketLibraryRelaisAssistant.AskAsync(library, home, "salut", "", default)).Thread is null, "Une politesse laisse l’échange précédent.");
         Require(plain.Mode == "sources" && ranked.Mode == "sources" && plain.Points.Count == ranked.Points.Count && plain.Sheet is null && ranked.Sheet is null
             && ranked.Steps.Any(s => s.Label.Contains("par les mots et par le sens", StringComparison.Ordinal)), "Sans modèle de langage : " + Show(plain) + " / " + Show(ranked));
         Require(ranked.Sources[0].Excerpt.Contains("certificat", StringComparison.Ordinal), "Le sens classe les solutions : " + Show(ranked));
         // The sheet closest to the question is offered below, when it is about most of what it names.
-        var offered = await TicketLibraryRelaisAssistant.AskAsync(library, home, "capture d’écran", "", null, default, talk: new() { Sheets = RelaisSheets.Parse("""[{"titre":"Faire une capture d’écran","questions":["prendre une photo de mon écran"],"reponse":"Windows + Maj + S."}]""") });
+        var offered = await TicketLibraryRelaisAssistant.AskAsync(library, home, "capture d’écran", "", default, talk: new() { Sheets = RelaisSheets.Parse("""[{"titre":"Faire une capture d’écran","questions":["prendre une photo de mon écran"],"reponse":"Windows + Maj + S."}]""") });
         Require(offered.Sheet == new RelaisSheetSource("Faire une capture d’écran", "Windows + Maj + S."), "Fiche proposée sans modèle : " + Show(offered));
-        Require((await TicketLibraryRelaisAssistant.AskAsync(library, home, "écran noir", "", null, default, talk: new() { Sheets = RelaisSheets.Parse("""[{"titre":"Faire une capture","questions":["photo"],"reponse":"Sur un écran, Windows + Maj + S."}]""") })).Sheet is null, "Une fiche qui n’en parle pas n’est pas proposée.");
+        Require((await TicketLibraryRelaisAssistant.AskAsync(library, home, "écran noir", "", default, talk: new() { Sheets = RelaisSheets.Parse("""[{"titre":"Faire une capture","questions":["photo"],"reponse":"Sur un écran, Windows + Maj + S."}]""") })).Sheet is null, "Une fiche qui n’en parle pas n’est pas proposée.");
     }
 }

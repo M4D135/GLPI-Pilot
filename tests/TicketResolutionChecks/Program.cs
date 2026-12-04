@@ -56,24 +56,6 @@ try
         await RelaisQualityChecks.AnswersAsync(Path.Combine(root, "quality"), Given(qualityFile), qualityOutput, qualityPack, qualityId, Given(qualityMore.ElementAtOrDefault(0)), Given(qualityMore.ElementAtOrDefault(1)));
         return;
     }
-    if (args is ["--relais-model", var pack])
-    {
-        await Check("Pack Relais · réponse réelle de Qwen avec citation unique et ticket confirmé", async () =>
-        {
-            var model = new RelaisLocalModel(pack);
-            Require(model.Installed);
-            var store = Store("relais-real");
-            var seed = Seed("240", "Imprimante laser Aster P14 · erreur A42", 6);
-            const string solution = "Le remplacement du galet bleu a rétabli l’impression sur Aster P14.";
-            await Save(store, seed, solution);
-            var result = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url),
-                "Quelle solution a rétabli l’impression sur Aster P14 après erreur A42 ?", "", model.GenerateAsync, default);
-            Console.WriteLine($"Mode={result.Mode}, ticket={result.Sources.SingleOrDefault()?.Ticket.Id}, réponse={result.Answer}, citation={result.Quote}");
-            Require(result.Mode == "model" && result.SourceKey == TicketLibraryRules.Key(seed.Ticket) && solution.Contains(result.Quote, StringComparison.Ordinal));
-        });
-        Environment.ExitCode = passed == total ? 0 : 1;
-        return;
-    }
     await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
     await Check("Relais local · modèle conseillé selon la mémoire du poste, génération Qwen, délai des modèles lents et Bonsaï épinglé", () => RelaisModelChecks.Advice(root));
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));
@@ -91,9 +73,9 @@ try
         var other = Seed("302", "Imprimante Delta E42", 6); other.Ticket = new("302", "https://ailleurs.example/front/ticket.form.php?id=302");
         await Save(store, other);
         var installation = ObjectIdentity.Installation(solved.Ticket.Url);
-        var result = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment réparer l’imprimante Delta E42 ?", "", null, default);
+        var result = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment réparer l’imprimante Delta E42 ?", "", default);
         Require(result.Mode == "sources" && result.Sources.Count == 1 && result.Sources[0].Ticket.Id == "300");
-        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Satellite Orion", "", (_, _) => throw new Exception("Le moteur ne doit pas démarrer"), default);
+        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Satellite Orion", "", default);
         Require(absent.Mode == "empty");
     });
     await Check("Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents", () => RelaisSearchChecks.RankingAsync(root));
@@ -106,9 +88,8 @@ try
     await Check("Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution", () => RelaisAssistantChecks.GenericClosureAsync(Path.Combine(root, "assistant-generique")));
     await Check("Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée", () => RelaisAssistantChecks.UndocumentedAsync(Path.Combine(root, "assistant-sans-solution")));
     await Check("Assistant · question vague : sujets tirés des catégories, puis relance qui affine la recherche", () => RelaisAssistantChecks.ClarifyAndFollowUpAsync(Path.Combine(root, "assistant-precision")));
-    await Check("Assistant · synthèse du modèle vérifiée, citation inventée écartée sans texte inventé", () => RelaisAssistantChecks.ModelLeadAsync(Path.Combine(root, "assistant-modele")));
     await Check("Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu", () => RelaisSearchChecks.CorroborationAsync(root));
-    await Check("Assistant · salut, bonjour, merci, ça va, ok, tu fais quoi : conversation sans recherche ni source ; demande vide, rien de proche, question sur la réponse et conseil général marqué", () => RelaisConversationChecks.RunAsync(root));
+    await Check("Assistant · salut, bonjour, merci, ça va, ok, tu fais quoi : conversation sans recherche ni source ; demande vide, rien de proche et question sur la réponse, sans modèle", () => RelaisConversationChecks.RunAsync(root));
     await Check("Assistant · mots répétés par presque tous les tickets appris des données, jamais cherchés", () => RelaisConversationChecks.CommonWordsAsync(root));
     await Check("Assistant · la solution, puis le passage, qui nomme le sujet est citée quand le titre ne le nomme pas", () => RelaisConversationChecks.PassageAsync(root));
     await Check("Relais local · visibilité du fragment et séparation des audiences", async () =>
@@ -127,11 +108,11 @@ try
         await Record("310", "Publique", ""); await Record("311", "Privée", "");
         await Record("312", "Publique", "Privé"); await Record("313", "", "Public");
         await Save(store, Seed("314", "Titre interne ancien", 6), "Public : remplacer le galet de l’imprimante Atlas.");
-        var published = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", null, default, publicOnly: true);
+        var published = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", default, publicOnly: true);
         Require(published.Sources.Count == 1 && published.Sources[0].Ticket.Id == "310" && published.Sources[0].Title == "Solution publiée");
-        var hiddenTitle = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Titre interne Neptune", "", null, default, publicOnly: true);
+        var hiddenTitle = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Titre interne Neptune", "", default, publicOnly: true);
         Require(hiddenTitle.Mode == "empty");
-        var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", null, default);
+        var technical = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Atlas", "", default);
         Require(technical.Sources.Any(s => s.Ticket.Id != "310"));
     });
     await Check("Relais local · paraphrase française, sujet demandé et code de diagnostic", async () =>
@@ -141,21 +122,18 @@ try
         var installation = ObjectIdentity.Installation(seed.Ticket.Url);
         await Save(store, seed, "Le remplacement du galet a rétabli le service.");
         await Save(store, Seed("321", "Connexion au réseau", 6), "L’accès au réseau a été rétabli.");
-        var printing = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment rétablir les impressions en réseau ?", "", null, default);
+        var printing = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment rétablir les impressions en réseau ?", "", default);
         Require(printing.Sources.FirstOrDefault()?.Ticket.Id == "320" && printing.Sources.All(s => s.Ticket.Id != "321"));
-        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Mon réseau VPN ne se connecte plus", "", null, default);
+        var absent = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Mon réseau VPN ne se connecte plus", "", default);
         Require(absent.Mode == "empty");
-        var code = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante atelier code ZQ908", "", null, default);
+        var code = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante atelier code ZQ908", "", default);
         Require(code.Mode == "empty");
     });
     await Check("Relais local · citations exactes, espaces reformattés, citations ambiguës ou inventées", () =>
     {
-        var source = new RelaisSolutionSource("test", new("300", "https://resolution.example/glpi/front/ticket.form.php?id=300"), "Titre", "Solution", null, "chunk", "hash", "Remplacer le galet.\nRelancer l’impression.");
-        var known = new[] { source };
-        var result = TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S1","quote":"le galet. Relancer","answer":"Vérifiez le galet."}""", known);
-        Require(result?.Quote == "le galet.\nRelancer" && result.SourceKey == "test");
-        Require(TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S9","quote":"Remplacer le galet.","answer":"Changer le galet."}""", known) is null);
-        Require(TicketLibraryRelaisAssistant.VerifiedAnswer("""{"source":"S1","quote":"Supprimer le port","answer":"Supprimer le port."}""", known) is null);
+        const string kept = "Remplacer le galet.\nRelancer l’impression.";
+        Require(TicketLibraryRelaisAssistant.ResolveQuote(kept, "le galet. Relancer") == "le galet.\nRelancer");
+        Require(TicketLibraryRelaisAssistant.ResolveQuote(kept, "Supprimer le port") is null);
         Require(TicketLibraryRelaisAssistant.ResolveQuote("galet galet", "galet") is null);
         Require(TicketLibraryRelaisAssistant.ResolveQuote("a a a", "a\na") is null);
         return Task.CompletedTask;
@@ -169,17 +147,17 @@ try
     await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation", RelaisLlamaChecks.ProtocolAsync);
     await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
     await Check("Moteur résident · textes de l’assistant : texte qui s’écrit, annulation en cours, données sans jeton spécial, tête lue d’avance, vecteurs, repli sur le processus court", () => RelaisLlamaChecks.WritingAsync(root));
-    await Check("Relais local · retrait des preuves devenues obsolètes pendant la génération", async () =>
+    await Check("Relais local · retrait des preuves devenues obsolètes pendant la recherche", async () =>
     {
         var store = Store("relais-revision"); var seed = Seed("300", "Imprimante Delta E42", 6);
         await Save(store, seed, "Remplacer le galet bleu.");
-        var result = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), "Imprimante Delta E42", "", async (_, ct) =>
+        var result = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), "Imprimante Delta E42", "", default, progress: step =>
         {
+            if (step != "Vérification des citations") return;
             seed.LastModifiedAt = At(11); seed.LastModifiedRaw = "2026-10-20 11:00:00";
-            await store.ObserveSeedAsync(seed, ct);
-            return """{"source":"S1","quote":"Remplacer le galet bleu.","answer":"Changer le galet."}""";
-        }, default);
-        Require(result.Mode == "changed" && result.Answer.Length == 0 && result.Sources.Count == 0);
+            store.ObserveSeedAsync(seed, default).GetAwaiter().GetResult();
+        });
+        Require(result.Mode == "changed" && result.Points.Count == 0 && result.Sources.Count == 0);
     });
     await Check("Shared title terms lead the ranking and category-only or one-word automatic suggestions are refused", async () =>
     {

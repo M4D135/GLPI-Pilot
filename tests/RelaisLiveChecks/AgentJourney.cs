@@ -153,7 +153,7 @@ internal static class AgentJourney
             {
                 var explained = await Call("relais.agent.ask",new {audience="user",question="Explique-moi la réponse",conversationId=miss.GetProperty("conversationId").GetString()});
                 Ensure(explained.GetProperty("talk").GetString() == RelaisMessage.Explain
-                    && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user",false),"An end user's question about the answer: " + explained.GetRawText());
+                    && explained.GetProperty("answer").GetString() == RelaisMessage.Prepared(RelaisMessage.Explain,"","user"),"An end user's question about the answer: " + explained.GetRawText());
             }
             Ensure(calls.Count == quiet,"A conversation turn of an end user read GLPI.");
             Console.WriteLine("PASS Profil Utilisateur : politesse et question sur la réponse sans GLPI");

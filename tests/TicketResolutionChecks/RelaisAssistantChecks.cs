@@ -76,7 +76,6 @@ internal static class RelaisAssistantChecks
             var source = answer.Sources.Single(s => s.Key == point.SourceKey);
             Require(point.Quote.Length >= 8 && source.Excerpt.Contains(point.Quote, StringComparison.Ordinal), "Citation inexacte : " + point.Quote);
         }
-        if (answer.Mode == "model") Require(answer.Sources.Single(s => s.Key == answer.SourceKey).Excerpt.Contains(answer.Quote, StringComparison.Ordinal), "Citation du modèle inexacte.");
     }
 
     private static string Describe(RelaisLocalAnswer answer) => answer.Mode + " · " + answer.Message + " · sources " + string.Join(",", answer.Sources.Select(Id))
@@ -86,7 +85,7 @@ internal static class RelaisAssistantChecks
     internal static async Task GenericClosureAsync(string root)
     {
         var (store, installation) = await LibraryAsync(root);
-        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", null, default);
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", default);
         Console.WriteLine("TRACE problème de vpn : " + Describe(answer));
         Require(answer.Mode == "sources" && answer.Points.Count == 2, "Deux solutions documentées attendues : " + Describe(answer));
         Require(answer.Sources.Select(Id).Order().SequenceEqual(["5101", "5102", "5103"]), "Seuls les tickets à solution réelle sont cités : " + Describe(answer));
@@ -106,18 +105,18 @@ internal static class RelaisAssistantChecks
     internal static async Task UndocumentedAsync(string root)
     {
         var (store, installation) = await LibraryAsync(root);
-        var slow = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN lent", "", (_, _) => throw new Exception("Le moteur ne doit pas démarrer"), default);
+        var slow = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN lent", "", default);
         Console.WriteLine("TRACE VPN lent : " + Describe(slow));
-        Require(slow.Mode == "undocumented" && slow.Sources.Count == 0 && slow.Points.Count == 0 && slow.Answer.Length == 0
+        Require(slow.Mode == "undocumented" && slow.Sources.Count == 0 && slow.Points.Count == 0
             && slow.Message == "Aucune solution documentée : 1 ticket en parle sans expliquer la résolution."
             && slow.Similar.Single().Ticket.Id == "5104", "Clôture seule : aucune solution documentée attendue : " + Describe(slow));
         Require(slow.Suggestions.Any(s => s.Broad && s.Question == "VPN" && s.Label.Contains("3 tickets", StringComparison.Ordinal)),
             "Une recherche plus large est proposée : " + Describe(slow));
-        var token = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "jeton VPN", "", null, default);
+        var token = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "jeton VPN", "", default);
         Require(token.Mode == "undocumented" && token.Similar.Single().Ticket.Id == "5106", "Une solution sans action n’est pas citée : " + Describe(token));
-        var wider = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN", "VPN lent", null, default, broad: true);
+        var wider = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN", "VPN lent", default, broad: true);
         Require(wider.Mode == "sources" && wider.Sources.Select(Id).Order().SequenceEqual(["5101", "5102", "5103"]), "La suggestion plus large retrouve les solutions : " + Describe(wider));
-        var nothing = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "grille-pain quantique", "", null, default);
+        var nothing = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "grille-pain quantique", "", default);
         Require(nothing.Mode == "empty" && nothing.Sources.Count == 0 && nothing.Similar.Count == 0, "Rien ne correspond : " + Describe(nothing));
     }
 
@@ -125,50 +124,28 @@ internal static class RelaisAssistantChecks
     internal static async Task ClarifyAndFollowUpAsync(string root)
     {
         var (store, installation) = await LibraryAsync(root);
-        var vague = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "connexion impossible", "", null, default);
+        var vague = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "connexion impossible", "", default);
         Console.WriteLine("TRACE connexion impossible : " + Describe(vague));
         Require(vague.Mode == "clarify" && vague.Sources.Count == 0, "Question vague : clarification attendue : " + Describe(vague));
         Require(new[] { "VPN", "Wi-Fi", "Messagerie" }.All(topic => vague.Suggestions.Any(s => s.Question == topic && s.Label.StartsWith(topic + " · 2 tickets", StringComparison.Ordinal)))
             && vague.Suggestions.Any(s => s.Broad && s.Question == "connexion impossible"), "Les sujets viennent des catégories : " + Describe(vague));
-        var vpn = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN", "connexion impossible", null, default);
+        var vpn = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN", "connexion impossible", default);
         Console.WriteLine("TRACE VPN après connexion impossible : " + Describe(vpn));
         Require(vpn.Mode == "sources" && vpn.Sources.All(s => VpnTickets.Contains(Id(s))) && vpn.Sources.Count == 3
             && Id(vpn.Sources[0]) is "5101" or "5103", "Le sujet choisi ne cite que le VPN : " + Describe(vpn));
         // A follow-up without a subject of its own keeps the previous one: the Wi-Fi access point restarted is left out.
-        var restart = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "redémarrer", "problème de vpn", null, default);
-        var alone = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "redémarrer", "", null, default, broad: true);
+        var restart = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "redémarrer", "problème de vpn", default);
+        var alone = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "redémarrer", "", default, broad: true);
         Console.WriteLine("TRACE redémarrer après problème de vpn : " + Describe(restart) + " / seul : " + Describe(alone));
         Require(restart.Mode == "sources" && restart.Sources.All(s => VpnTickets.Contains(Id(s))) && restart.Sources.Any(s => Id(s) == "5101")
             && alone.Sources.Any(s => Id(s) == "5301"), "La relance affine la recherche précédente : " + Describe(restart));
-        var certificate = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "certificat", "problème de vpn", null, default);
+        var certificate = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "certificat", "problème de vpn", default);
         Require(certificate.Mode == "sources" && certificate.Sources.Single().Ticket.Id == "5103", "Une précision sans sujet garde le sujet précédent : " + Describe(certificate));
-        var all = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "connexion impossible", "", null, default, broad: true);
+        var all = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "connexion impossible", "", default, broad: true);
         string[][] subjects = [VpnTickets, ["5301", "5302"], ["5401", "5402"]];
         Require(all.Mode == "sources" && all.Points.Count >= 3 && subjects.All(subject => all.Sources.Take(3).Any(s => subject.Contains(Id(s)))),
             "Toutes les solutions sur demande, une par sujet d’abord : " + Describe(all));
         foreach (var answer in new[] { vpn, restart, alone, certificate, all }) RequireExact(answer);
-    }
-
-    // The local model leads with one sentence whose citation is checked; an invented citation leaves the solutions quoted as they are.
-    internal static async Task ModelLeadAsync(string root)
-    {
-        var (store, installation) = await LibraryAsync(root);
-        static Task<string> Faithful(string input, CancellationToken _)
-        {
-            using var request = JsonDocument.Parse(input);
-            var first = request.RootElement.GetProperty("sources")[0].GetProperty("solution").GetString()!;
-            var sentence = first.Split(" : ")[0];
-            return Task.FromResult(JsonSerializer.Serialize(new { source = "S1", quote = sentence, answer = "Vérifiez d’abord ce point." }));
-        }
-        var led = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", Faithful, default);
-        Require(led.Mode == "model" && led.Answer.Length > 0 && led.SourceKey == led.Points[0].SourceKey && led.Points[0].Quote == led.Quote && led.Points.Count == 2,
-            "Synthèse vérifiée attendue : " + Describe(led));
-        RequireExact(led);
-        var invented = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "",
-            (_, _) => Task.FromResult("""{"source":"S1","quote":"Désactiver le pare-feu du poste.","answer":"Désactivez le pare-feu."}"""), default);
-        Require(invented.Mode == "sources" && invented.Answer.Length == 0 && invented.Quote.Length == 0 && invented.Points.Count == 2
-            && invented.Steps.Any(s => s.Label.StartsWith("Synthèse du modèle local écartée", StringComparison.Ordinal)), "Une citation inventée est écartée : " + Describe(invented));
-        RequireExact(invented);
     }
 
     // The closing habit is learnt from the data: a fix repeated within one family of tickets stays a solution.

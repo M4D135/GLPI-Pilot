@@ -35,7 +35,7 @@ internal static class RelaisSearchChecks
         var filler = string.Join(" ", Enumerable.Range(0, 260).Select(i => "contrôle" + i));
         await Save(store, Seed("800", "Demande atelier"), filler + " Le bac de l’imprimante Kyocera a été remplacé.");
         var installation = ObjectIdentity.Installation(Seed("800", "").Ticket.Url);
-        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Kyocera", "", null, default);
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Imprimante Kyocera", "", default);
         Require(answer.Mode == "sources" && answer.Sources.FirstOrDefault()?.Ticket.Id == "800",
             "La solution couvrant tous les termes doit passer devant les répétitions d’un seul terme : "
             + string.Join(", ", answer.Sources.Select(s => s.Ticket.Id)));
@@ -50,7 +50,7 @@ internal static class RelaisSearchChecks
         async Task<string> Cached(string id, string title, string solution)
         {
             var seed = Seed(id, title); await Save(store, seed, solution);
-            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), title, "", null, default);
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, ObjectIdentity.Installation(seed.Ticket.Url), title, "", default);
             Require(answer.Mode == "sources" && answer.Sources.Count == 1 && answer.Sources[0].Ticket.Id == id, "Solution absente du cache : " + id);
             return answer.Sources[0].Excerpt;
         }

@@ -402,20 +402,6 @@ internal static class RelaisModelChecks
                 throw new InvalidDataException("Le repli sur le processus court doit rendre le même plan : " + fallback);
             Console.WriteLine($"{id} · {reasoning} · repli sur le processus court après l’arrêt du moteur résident : même plan");
 
-            // « salut » gets a conversation reply through the resident engine, under the declared head of the conversation
-            // protocol: no ticket, no source, and the time it took in this log.
-            RelaisLocalModel.UseResident(Resident);
-            served = RelaisLocalModel.ResidentAnswers;
-            from = measures.Count;
-            watch.Restart();
-            var greeting = await model.GenerateChatAsync(RelaisMessage.ChatInput(RelaisMessage.Greeting, "salut", ""), default);
-            watch.Stop();
-            var greetingMeasures = Measured("« salut »", "moteur résident", from);
-            if (RelaisLocalModel.ResidentAnswers - served != greetingMeasures.Length)
-                throw new InvalidDataException("Le moteur résident n’a pas servi la réponse de conversation : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));
-            var hello = RelaisMessage.Reply(greeting, RelaisMessage.Greeting, "")
-                ?? throw new InvalidDataException("Le modèle n’a pas rendu de réponse exploitable à « salut » : " + greeting);
-            Console.WriteLine($"{id} · {reasoning} · « salut » : réponse de conversation sans ticket ni source en {RelaisMessage.Seconds(watch.Elapsed)} (moteur résident, tête déclarée) · « {hello} »");
             RelaisLocalModel.UseResident(null); // the checks below choose their own engine
 
             if (reasoning == "fast")
@@ -466,7 +452,7 @@ internal static class RelaisModelChecks
     }
 
     // A slow model takes minutes per answer on this processor: after the plan of the short process, the resident engine reads the
-    // same plan, writes the quoted synthesis and the reply to « salut ». The rates and the peak memory of the engine go to this log.
+    // same plan and writes the quoted synthesis. The rates and the peak memory of the engine go to this log.
     private static async Task SlowAsync(RelaisLocalModel model, string id, string reasoning, string plan, RelaisGenerationMeasure[] shortPlan,
         Func<Task<string>> askPlan, Func<Task<string>> askAnswer, RelaisAgentCitation[] sources, List<RelaisGenerationMeasure> measures,
         Func<string, string, int, RelaisGenerationMeasure[]> measured)
@@ -489,14 +475,6 @@ internal static class RelaisModelChecks
             throw new InvalidDataException("La synthèse de la fixture n’a pas rendu la citation vérifiable : " + answer);
         Console.WriteLine($"{id} · {reasoning} · synthèse avec citation exacte validée (moteur résident) · {watch.Elapsed.TotalSeconds:F2}s");
         measured("synthèse", "moteur résident", from);
-        from = measures.Count;
-        watch.Restart();
-        var greeting = await model.GenerateChatAsync(RelaisMessage.ChatInput(RelaisMessage.Greeting, "salut", ""), default);
-        watch.Stop();
-        measured("« salut »", "moteur résident", from);
-        var hello = RelaisMessage.Reply(greeting, RelaisMessage.Greeting, "")
-            ?? throw new InvalidDataException("Le modèle n’a pas rendu de réponse exploitable à « salut » : " + greeting);
-        Console.WriteLine($"{id} · {reasoning} · « salut » : réponse de conversation sans ticket ni source en {RelaisMessage.Seconds(watch.Elapsed)} (moteur résident, tête déclarée) · « {hello} »");
         var resident = measures.Skip(first).ToArray();
         if (RelaisLocalModel.ResidentAnswers - served != resident.Length || resident.Any(m => !m.Resident))
             throw new InvalidDataException("Le moteur résident n’a pas rendu toutes les générations : " + (RelaisLocalModel.ResidentFailure ?? "demande déclinée ou poids refusés"));

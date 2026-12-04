@@ -31,7 +31,7 @@ public sealed partial class PilotApplication
     private static object TalkRelais(RelaisConversation chat,string kind,string courtesy,List<RelaisAgentStep> steps,Action<string,string> trace)
     {
         trace("talk",kind == RelaisMessage.Greeting ? "Message de politesse : GLPI n’est pas consulté" : "Question sur la réponse précédente : GLPI n’est pas consulté");
-        return RelaisReply(chat,kind,RelaisMessage.Prepared(kind,courtesy,chat.Audience == "user" ? "user" : "live",false),steps);
+        return RelaisReply(chat,kind,RelaisMessage.Prepared(kind,courtesy,chat.Audience == "user" ? "user" : "live"),steps);
     }
 
     private static readonly Regex NewTicketRequest = new(@"^\s*(?:(?:peux-tu|pouvez-vous|merci de)\s+)?(?:cr[ée]{1,2}[rz]?|ouvr(?:e|ir|ez)|pr[ée]par(?:e|er|ez)|d[ée]clar(?:e|er|ez))\s+(?:(?:moi|nous)\s+)?(?:un|une|le|ma)\s+(?:nouve(?:au|lle)\s+)?(?:ticket|demande|incident)\b\s*(?:(?:pour|sur)\s+|[:–-]\s*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

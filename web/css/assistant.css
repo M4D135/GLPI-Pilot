@@ -76,7 +76,6 @@
 /* A reply the local model wrote on its own: marked before its text, never mistaken for a solution from the tickets. */
 .assistant-advice-mark { display: flex; align-items: flex-start; gap: 8px; padding: 7px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1.45; }
 .assistant-advice-mark .icon { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--accent); }
-.assistant-model-note { color: var(--faint); font-size: 12px; }
 :root[data-theme=contrast] .assistant-advice-mark { border-style: solid; border-color: var(--accent); color: var(--text); }
 .assistant-note { padding: 8px 12px; border-radius: 8px; background: var(--warning-soft); color: var(--text); border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border)); font-size: 13px; }
 .assistant-error { color: var(--danger); }

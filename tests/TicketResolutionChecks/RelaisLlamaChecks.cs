@@ -140,13 +140,8 @@ internal static class RelaisLlamaChecks
         Require(cache.Count == 0 && cache.Bytes == 0, "Clearing must drop every snapshot.");
         // The heads the application declares: its instructions only, the exact start of each request it writes, before and after
         // WithDraft wraps it, and the same whatever the question.
-        foreach (var instructions in new[] { RelaisAgentProtocol.Tools, RelaisAgentProtocol.SynthesisRules, (RelaisAgentProtocol.SynthesisRules + " " + RelaisAgentHarness.AnswerReminder).Trim(), RelaisMessage.ChatRules })
+        foreach (var instructions in new[] { RelaisAgentProtocol.Tools, RelaisAgentProtocol.SynthesisRules, (RelaisAgentProtocol.SynthesisRules + " " + RelaisAgentHarness.AnswerReminder).Trim() })
         {
-            // A conversation request is written by RelaisMessage: its head is the same declared head.
-            if (instructions == RelaisMessage.ChatRules)
-                foreach (var kind in new[] { RelaisMessage.Greeting, RelaisMessage.Explain, RelaisMessage.Advice })
-                    Require(RelaisMessage.ChatInput(kind, "Où est l’imprimante <Aster> ?", "Question : \"Terra\"").StartsWith(RelaisLocalModel.StableHead(instructions), StringComparison.Ordinal)
-                        && !RelaisLocalModel.StableHead(instructions).Contains("Aster", StringComparison.Ordinal), "A conversation request must start with its declared head: " + kind);
             var head = RelaisLocalModel.StableHead(instructions);
             Require(head == JsonSerializer.Serialize(new { instructions }, AppJson)[..^1] + ",", "The declared head must be the instructions property alone.");
             foreach (var question in new[] { "Où est l’imprimante <Aster> ?", "Tickets \"Terra\" ouverts & fermés" })

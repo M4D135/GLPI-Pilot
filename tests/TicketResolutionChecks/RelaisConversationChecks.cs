@@ -1,4 +1,3 @@
-using System.Text.Json;
 using GlpiPilot.Core;
 using Fixture = RelaisAssistantChecks.Fixture;
 
@@ -24,18 +23,11 @@ internal static class RelaisConversationChecks
     // Nothing was searched: no source, no similar ticket, no ticket examined, no step or progress about a search.
     private static void RequireNoSearch(RelaisLocalAnswer answer, IReadOnlyCollection<string> progress, string asked)
     {
-        Require(answer.Sources.Count == 0 && answer.Points.Count == 0 && answer.Similar.Count == 0 && answer.SimilarCount == 0 && answer.Examined == 0
-            && answer.Answer.Length == 0 && answer.Quote.Length == 0 && answer.SourceKey.Length == 0, "« " + asked + " » ne doit rien citer : " + Describe(answer));
+        Require(answer.Sources.Count == 0 && answer.Points.Count == 0 && answer.Similar.Count == 0 && answer.SimilarCount == 0 && answer.Examined == 0, "« " + asked + " » ne doit rien citer : " + Describe(answer));
         Require(answer.Steps.Count > 0 && answer.Steps.All(s => !s.Label.Contains("echerche", StringComparison.OrdinalIgnoreCase))
             && progress.All(p => !p.Contains("echerche", StringComparison.OrdinalIgnoreCase) && !p.StartsWith("Lecture", StringComparison.Ordinal)),
             "« " + asked + " » ne doit lancer aucune recherche : " + Describe(answer) + " / " + string.Join(" | ", progress));
     }
-
-    private static Func<string, CancellationToken, Task<string>> Model(List<string> inputs, string answer) => (input, _) =>
-    {
-        inputs.Add(input);
-        return Task.FromResult(JsonSerializer.Serialize(new { answer, source = "", quote = "" }));
-    };
 
     internal static async Task RunAsync(string root)
     {
@@ -44,10 +36,10 @@ internal static class RelaisConversationChecks
         Task<RelaisLocalAnswer> Ask(string question, RelaisTalk? talk = null, string previous = "")
         {
             progress.Clear();
-            return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, previous, null, default, progress: progress.Add, talk: talk);
+            return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, previous, default, progress: progress.Add, talk: talk);
         }
 
-        // Courtesy: an answer of the application without a model, never a ticket, although tickets greet and thank.
+        // Courtesy: an answer of the application, never a ticket, although tickets greet and thank.
         foreach (var (question, nature) in new[] { ("salut", "greeting"), ("Bonjour", "greeting"), ("merci", "thanks"), ("ça va ?", "wellbeing"), ("ok", "ack"), ("tu fais quoi ?", "capabilities"), ("Merci beaucoup, bonne journée !", "farewell") })
         {
             var answer = await Ask(question);
@@ -56,20 +48,6 @@ internal static class RelaisConversationChecks
                 "« " + question + " » attend la réponse de conversation prévue : " + Describe(answer));
             RequireNoSearch(answer, progress, question);
         }
-
-        // With the local model: its reply, framed by the conversation protocol and marked; the declared head opens the request.
-        var inputs = new List<string>();
-        var greeted = await Ask("salut", new() { Converse = Model(inputs, "Bonjour ! Décrivez le problème : l’appareil, le message affiché, depuis quand.") });
-        using (var request = JsonDocument.Parse(inputs.Single()))
-            Require(inputs[0].StartsWith(RelaisLocalModel.StableHead(RelaisMessage.ChatRules), StringComparison.Ordinal)
-                && request.RootElement.GetProperty("demande").GetString() == RelaisMessage.Greeting && request.RootElement.GetProperty("message").GetString() == "salut",
-                "La demande de conversation doit commencer par sa tête déclarée : " + inputs[0]);
-        Require(greeted.Mode == "chat" && greeted.Message.StartsWith("Bonjour !", StringComparison.Ordinal) && greeted.Mark == RelaisMessage.ModelMark
-            && greeted.Steps.Any(s => s.Label.StartsWith("Réponse rédigée par le modèle local en ", StringComparison.Ordinal)), "Réponse du modèle attendue : " + Describe(greeted));
-        RequireNoSearch(greeted, progress, "salut");
-        // A ticket number the conversation never showed is an invention: the application answers instead.
-        var invented = await Ask("Bonjour", new() { Converse = Model([], "Bonjour, le ticket #5701 parle de votre casque.") });
-        Require(RelaisMessage.Replies("greeting", "cache").Contains(invented.Message) && invented.Mark.Length == 0, "Un numéro de ticket inventé doit être écarté : " + Describe(invented));
 
         // A real request after a greeting searches the request only.
         var vpn = await Ask("salut, mon vpn ne marche plus");
@@ -86,40 +64,32 @@ internal static class RelaisConversationChecks
         {
             var vague = await Ask(question);
             Console.WriteLine($"TRACE {question} : {Describe(vague)} · {string.Join(" | ", vague.Suggestions.Select(s => s.Label))}");
-            Require(vague.Mode == "describe" && vague.Message == RelaisMessage.DescribeText && vague.Suggestions.Any(s => s.Label == "VPN · 6 tickets" && s.Question == "VPN" && !s.Advice),
+            Require(vague.Mode == "describe" && vague.Message == RelaisMessage.DescribeText && vague.Suggestions.Any(s => s.Label == "VPN · 6 tickets" && s.Question == "VPN"),
                 "« " + question + " » demande une description : " + Describe(vague));
             RequireNoSearch(vague, progress, question);
         }
 
         // Nothing close: the webcam is named only in a follow-up, so no ticket is cited or listed and a precision is asked.
-        var webcam = await Ask("ma webcam ne marche plus", new() { Converse = Model([], "Vérifiez le câble.") });
+        var webcam = await Ask("ma webcam ne marche plus");
         Console.WriteLine("TRACE ma webcam ne marche plus : " + Describe(webcam));
         Require(webcam.Mode == "empty" && webcam.Sources.Count == 0 && webcam.Similar.Count == 0
             && webcam.Message.StartsWith("Aucun ticket résolu ou clos des fiches conservées ne correspond à « webcam ». Précisez", StringComparison.Ordinal)
             && webcam.Steps.Any(s => s.Label.StartsWith("1 ticket écarté", StringComparison.Ordinal)), "Un ticket sans rapport visible ne doit pas être cité : " + Describe(webcam));
-        Require(webcam.Suggestions.Single(s => s.Advice) is { Label: "Demander un conseil général", Question: "ma webcam ne marche plus" },
-            "Le conseil général est proposé, jamais donné d’office : " + Describe(webcam));
-        Require((await Ask("ma webcam ne marche plus")).Suggestions.All(s => !s.Advice), "Sans modèle, aucun conseil général n’est proposé.");
+        Require(webcam.Suggestions.Count == 0 && webcam.Mark.Length == 0, "Sans modèle, aucun conseil général n’est donné ni proposé : " + Describe(webcam));
 
-        // A question about the previous answer: the model answers from the thread, marked, without a new search.
+        // A question about the previous answer takes the local model: the application says so, without a new search.
         var exchange = new RelaisThread("", "problème de vpn", "2 solutions documentées, tirées de 3 tickets résolus.\n"
             + "1. « Le certificat VPN de l’utilisateur avait expiré : il a été renouvelé depuis la console de gestion, puis importé sur le poste. » (#5103)\n"
             + "2. « Réinstaller le client VPN depuis le portail logiciel, puis redémarrer le poste. » (#5101)", [], []);
         var thread = exchange.Text;
         foreach (var question in new[] { "explique l’étape 2", "c’est quoi un galet ?", "et si ça ne marche pas ?", "pourquoi ?" })
         {
-            var told = new List<string>();
-            var explained = await Ask(question, new(exchange) { Converse = Model(told, "Il faut supprimer le client VPN, puis l’installer de nouveau depuis le portail logiciel [S1].") }, "problème de vpn");
+            var explained = await Ask(question, new(exchange), "problème de vpn");
             Console.WriteLine($"TRACE {question} : {Describe(explained)}");
-            using var request = JsonDocument.Parse(told.Single());
-            Require(explained.Mode == "chat" && explained.Talk == RelaisMessage.Explain && explained.Mark == RelaisMessage.AdviceMark && !explained.Message.Contains("[S1]", StringComparison.Ordinal)
-                && request.RootElement.GetProperty("demande").GetString() == RelaisMessage.Explain && request.RootElement.GetProperty("fil").GetString() == thread,
-                "« " + question + " » se répond depuis le fil, marqué comme conseil du modèle : " + Describe(explained));
+            Require(explained.Mode == "chat" && explained.Talk == RelaisMessage.Explain && explained.Message == RelaisMessage.NoModelFollowUp && explained.Mark.Length == 0 && explained.Thread is null,
+                "Sans modèle, la question sur la réponse le dit : " + Describe(explained));
             RequireNoSearch(explained, progress, question);
         }
-        var alone = await Ask("explique l’étape 2", new(exchange), "problème de vpn");
-        Require(alone.Mode == "chat" && alone.Message == RelaisMessage.NoModelFollowUp && alone.Mark.Length == 0, "Sans modèle, la question sur la réponse le dit : " + Describe(alone));
-        RequireNoSearch(alone, progress, "explique l’étape 2");
         // Another subject, or more results, is a search again.
         Require((await Ask("explique comment configurer Outlook", new(exchange), "problème de vpn")).Mode != "chat", "Un autre sujet relance une recherche.");
         var more = await Ask("autres solutions ?", new(exchange), "problème de vpn");
@@ -137,32 +107,8 @@ internal static class RelaisConversationChecks
         // Live, a message that names nothing new stays with the agent, which keeps the conversation; a question about the answer does not.
         Require(RelaisMessage.Read("j’ai essayé, ça ne marche pas", thread, live: true).Kind == RelaisMessage.Search
             && RelaisMessage.Read("explique l’étape 2", thread, live: true).Kind == RelaisMessage.FollowUp, "Lecture d’un message en direct après une réponse.");
-        // A reply names a ticket only under a number the thread shows as one: « étape 2 » shows no ticket 2.
-        static string Output(string answer) => JsonSerializer.Serialize(new { answer, source = "", quote = "" });
-        var steps = "Réponse : 1 solution documentée. Étape 2 : importer le certificat. (#5103)";
-        Require(RelaisMessage.Reply(Output("Le ticket #2 décrit la même panne."), RelaisMessage.Explain, steps) is null
-            && RelaisMessage.Reply(Output("Le ticket 2 décrit la même panne."), RelaisMessage.Explain, steps) is null
-            && RelaisMessage.Reply(Output("À l’étape 2, importez le certificat, comme dans le ticket #5103."), RelaisMessage.Explain, steps) is not null,
-            "Un numéro du fil qui n’est pas celui d’un ticket ne suffit pas.");
-
-        // General advice, asked for after « aucune solution documentée »: marked, without any citation.
-        var slow = await Ask("VPN lent", new() { Converse = Model([], "Vérifiez le Wi-Fi.") });
-        Require(slow.Mode == "undocumented" && slow.Suggestions.Any(s => s.Advice && s.Question == "VPN lent" && s.Label == "Demander un conseil général"),
-            "Le conseil général est proposé après « aucune solution documentée » : " + Describe(slow));
-        var asked = new List<string>();
-        var advice = await Ask("VPN lent", new(exchange, Advice: true) { Converse = Model(asked, "Testez le débit sans VPN [S1], puis comparez avec la connexion VPN active [C2].") });
-        Console.WriteLine("TRACE conseil général : " + Describe(advice));
-        using (var request = JsonDocument.Parse(asked.Single()))
-            Require(advice.Mode == "chat" && advice.Talk == RelaisMessage.Advice && advice.Mark == RelaisMessage.AdviceMark
-                && advice.Message == "Testez le débit sans VPN, puis comparez avec la connexion VPN active." && request.RootElement.GetProperty("demande").GetString() == RelaisMessage.Advice,
-                "Le conseil général est marqué et sans citation : " + Describe(advice));
-        RequireNoSearch(advice, progress, "conseil général");
-        var noAdvice = await Ask("VPN lent", new(Advice: true));
-        Require(noAdvice.Message == RelaisMessage.NoModelAdvice && noAdvice.Mark.Length == 0, "Sans modèle, le conseil général le dit : " + Describe(noAdvice));
-        // For an audience limited to published solutions, general advice is not written at all.
-        var limited = new List<string>();
-        var published = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "VPN lent", "", null, default, publicOnly: true, talk: new(exchange, Advice: true) { Converse = Model(limited, "Vérifiez le Wi-Fi.") });
-        Require(published.Talk != RelaisMessage.Advice && published.Mark.Length == 0 && limited.Count == 0, "Aucun conseil général pour cette audience : " + Describe(published));
+        var slow = await Ask("VPN lent");
+        Require(slow.Mode == "undocumented" && slow.Suggestions.All(s => s.Broad) && slow.Mark.Length == 0, "Sans modèle, « aucune solution documentée » ne propose qu’une recherche plus large : " + Describe(slow));
 
         // How a message is read, phrase by phrase.
         foreach (var (message, kind, query) in new[]
@@ -202,7 +148,7 @@ internal static class RelaisConversationChecks
         var (store, installation) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "conversation-passage"),
             new("5801", "Accès distant impossible", "Accès distant", 90, "Connexion VPN refusée : certificat expiré.", first, SecondSolution: second),
             new("5802", "Accès distant refusé", "Accès distant", 91, "Connexion VPN refusée : certificat expiré.", opening + closing));
-        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "certificat vpn expiré", "", null, default);
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "certificat vpn expiré", "", default);
         Console.WriteLine("TRACE certificat vpn expiré : " + Describe(answer));
         Require(answer.Mode == "sources" && answer.Sources.Any(s => s.Ticket.Id == "5801" && s.Excerpt == second),
             "La solution qui nomme le VPN est citée, même si une autre est mieux notée : " + Describe(answer));
@@ -223,10 +169,10 @@ internal static class RelaisConversationChecks
             "Les mots répétés par la plupart des tickets sont appris des données : " + string.Join(",", vocabulary.Common.Order()));
         foreach (var question in new[] { "Hélios", "agence Hélios, bâtiment B" })
         {
-            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", null, default);
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default);
             Require(answer.Mode == "describe" && answer.Examined == 0, "« " + question + " » ne nomme rien de distinctif : " + Describe(answer));
         }
-        var printer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "imprimante Hélios", "", null, default);
+        var printer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "imprimante Hélios", "", default);
         Require(printer.Mode == "sources" && printer.Steps[0].Label.Contains("« imprimante »", StringComparison.Ordinal), "Le nom du site n’est pas cherché : " + Describe(printer));
     }
 }
