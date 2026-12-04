@@ -17,7 +17,7 @@ internal static class HarnessJourney
             new("42", "VPN coupé en télétravail", "Le VPN coupe toutes les dix minutes.", "Le client VPN a été relancé puis réinstallé en version 7."),
             new("77", "Imprimante bloquée", "Rien ne sort.", "Le bac a été vidé.")
         ];
-        var read = new List<string>(); string entity = "Nord", denied = "";
+        var read = new List<string>(); string entity = "Nord", denied = "", moving = "";
         static string H(string s) => WebUtility.HtmlEncode(s);
         static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
             + string.Concat(options.Select(o => "<option value='" + H(o.Key) + "' " + (o.Key == selected ? "selected" : "") + ">" + H(o.Label) + "</option>")) + "</select>";
@@ -33,6 +33,7 @@ internal static class HarnessJourney
             if (uri.AbsolutePath.EndsWith("ticket.form.php"))
             {
                 var ticket = tickets.Single(t => t.Id == query["id"]); read.Add(ticket.Id);
+                if (ticket.Id == moving) entity = "Sud";
                 if (ticket.Id == denied) { await r.FulfillAsync(new() { Status = 403, Body = "Accès refusé" }); return; }
                 await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = $$"""
                     <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
@@ -72,7 +73,7 @@ internal static class HarnessJourney
         {
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", scratch);
             var labels = new List<string>(); var shown = new List<string>(); var engines = Path.Combine(scratch, "moteur.log");
-            var app = new PilotApplication(new AgentJourney.NoDialogs(), (name, data) =>
+            await using var app = new PilotApplication(new AgentJourney.NoDialogs(), (name, data) =>
             {
                 var json = JsonSerializer.SerializeToElement(data, PilotApplication.Json);
                 if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
@@ -155,7 +156,11 @@ internal static class HarnessJourney
             denied = ""; entity = "Sud";
             try { await Ask("[[outil]] et maintenant ?", chat); throw new InvalidDataException("A changed scope must refuse the answer."); }
             catch (InvalidOperationException) { }
-            entity = "Nord";
+            Ensure(read.Count == 0 && labels.Count == 0, "a changed scope is found before anything is asked", string.Join(" | ", labels));
+            entity = "Nord"; moving = "42";
+            try { await Ask("[[outil]] mon VPN coupe"); throw new InvalidDataException("A scope that changes during the question must refuse the answer."); }
+            catch (InvalidOperationException) { }
+            entity = "Nord"; moving = "";
             Pass("échecs dits, parcours habituel, refus de GLPI, périmètre changé");
 
             // Stopped by the person, then asked again.
