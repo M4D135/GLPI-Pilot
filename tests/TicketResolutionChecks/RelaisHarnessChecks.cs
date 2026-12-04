@@ -29,7 +29,7 @@ internal static class RelaisHarnessChecks
         {
             Root = root;
             Directory.CreateDirectory(root);
-            Harness = new(() => new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, Component], RelaisHarnessFakes.Dotnet,
+            Harness = new(() => new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, Component, Log + ".arrets"], RelaisHarnessFakes.Dotnet,
                 [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, Engine, Log], Weights, Path.Combine(root, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }, limits ?? Fast);
         }
         internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null)
@@ -38,7 +38,8 @@ internal static class RelaisHarnessChecks
             return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add, text => { lock (Written) Written.Add(text); }, ct);
         }
         internal int[] Engines => File.Exists(Log) ? File.ReadAllLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray() : [];
-        internal string[] Folders => Directory.Exists(Path.Combine(Root, "marche")) ? Directory.GetDirectories(Path.Combine(Root, "marche")) : [];
+        internal int Cancelled => File.Exists(Log + ".arrets") ? File.ReadAllLines(Log + ".arrets").Length : 0;
+        internal string[] Folders => Directory.Exists(Path.Combine(Root, "marche")) ? Directory.GetDirectories(Path.Combine(Root, "marche"), "marche-*") : [];
         public void Dispose() => Harness.Dispose();
     }
 
@@ -249,12 +250,15 @@ internal static class RelaisHarnessChecks
         foreach (var scenario in new[] { "sans-fin", "muet", "outil-lent", "sourd" })
         {
             using var stop = new CancellationTokenSource();
+            int cancelled = bench.Cancelled;
             var asked = bench.AskAsync(scenario, stop.Token);
             await Task.Delay(350);
             var clock = Stopwatch.StartNew();
             stop.Cancel();
             await Rejects<OperationCanceledException>(() => asked, scenario + " : l’arrêt de la personne");
             Require(clock.Elapsed < TimeSpan.FromSeconds(5), scenario + " : arrêt immédiat, " + clock.Elapsed);
+            // It is the component that stops, not only the wait: it was asked to, or ended.
+            if (scenario != "sourd") Require(bench.Cancelled > cancelled, scenario + " : le composant a reçu l’arrêt");
             var next = await bench.AskAsync("outil");
             Require(next.Answered, scenario + " : la question suivante répond : " + next);
         }
@@ -276,6 +280,62 @@ internal static class RelaisHarnessChecks
         idle.Harness.Dispose();
         try { await running; } catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { }
         await UntilAsync(() => idle.Engines.All(pid => !Runs(pid)), "moteur resté après l’application");
+    }
+
+    // ---- With the real component, when asked -------------------------------------------------------------------------------------------
+
+    /// <summary>The diagnostic of a workstation that has the pinned component: the failures of a fake engine, or the invented questions
+    /// with the real one. Its tools come by the private pipe, or from a process apart where a sandbox allows no pipe.</summary>
+    internal static async Task<bool> RealAsync(string folder, string tools, string engine, string weights, string component, string[] arguments)
+    {
+        folder = Path.GetFullPath(folder);
+        Directory.CreateDirectory(folder);
+        string log = Path.Combine(folder, "moteur.log"), journal = Path.Combine(folder, "outils.log");
+        bool fake = engine == "factice", pipe = tools == "tube";
+        var limits = fake ? RelaisHarnessLimits.Default with { Frozen = TimeSpan.FromSeconds(3), Reading = TimeSpan.FromSeconds(6), Turn = TimeSpan.FromSeconds(30), Answer = 1500 } : RelaisHarnessLimits.Default;
+        using var harness = new RelaisHarness(() => new(component, arguments, fake ? RelaisHarnessFakes.Dotnet : engine, fake ? [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", log] : [], weights, Path.Combine(folder, "marche"))
+        { Relay = pipe ? [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] : [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisHarnessFakes.ToolsSwitch, journal], OwnTools = pipe }, limits);
+        bool good = true;
+        async Task Ask(string prompt, params string[] expected)
+        {
+            var clock = Stopwatch.StartNew();
+            var box = new RelaisHarnessFakes.Tools();
+            string told = "";
+            try
+            {
+                var result = await harness.AskAsync(prompt, pipe ? "" : "42", box, _ => { }, null, default);
+                // Apart, the application does not see what the tools gave: a ticket it did not show is only said.
+                bool kept = expected.Length == 0 || expected.Contains(result.Stop);
+                good &= kept;
+                told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";
+            }
+            catch (Exception error) { good = false; told = "NON  " + error; }
+            Console.WriteLine($"{prompt[prompt.LastIndexOf("Message : ", StringComparison.Ordinal)..].ReplaceLineEndings(" "),-34} {told}");
+        }
+        string Of(string text) => RelaisHarnessConfig.Prompt(text);
+        var warm = Stopwatch.StartNew();
+        await harness.WarmAsync(new RelaisHarnessFakes.Tools().Names, default);
+        Console.WriteLine($"préchauffage {warm.ElapsedMilliseconds} ms, en marche={harness.Running}");
+        if (fake)
+        {
+            foreach (var (scenario, stop) in new[] { ("texte", ""), ("outil", ""), ("double", ""), ("invalide", ""), ("schema", ""), ("inconnu", ""), ("shell", ""), ("outil-erreur", ""), ("outil-gros", ""),
+                ("boucle", RelaisHarnessStop.Calls), ("varie", RelaisHarnessStop.Calls), ("tronque", RelaisHarnessStop.Retries), ("err500", RelaisHarnessStop.Retries), ("fige", RelaisHarnessStop.Frozen), ("muet", RelaisHarnessStop.Silent),
+                ("sans-fin", RelaisHarnessStop.Incomplete), ("vide", RelaisHarnessStop.Empty), ("invente", RelaisHarnessStop.Invented), ("texte", "") })
+            {
+                await Ask(Of("[[" + scenario + "]]"), stop, stop.Length > 0 && RelaisHarnessStop.Model(stop) ? RelaisHarnessStop.Empty : stop);
+                harness.Retry();
+            }
+            using var person = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            var stopped = Stopwatch.StartNew();
+            try { await harness.AskAsync(Of("[[sans-fin]]"), "", new RelaisHarnessFakes.Tools(), _ => { }, null, person.Token); good = false; Console.WriteLine("NON  l’arrêt de la personne"); }
+            catch (OperationCanceledException) { Console.WriteLine($"OK   arrêt de la personne en {stopped.ElapsedMilliseconds - 1000} ms"); }
+            await Ask(Of("[[texte]]"), "");
+        }
+        else
+            foreach (var question in new[] { "bonjour", "le vpn coupe sans arrêt, que faire ?", "que dit le ticket 42 ?", "quel temps fera-t-il demain ?" }) await Ask(Of(question));
+        await harness.StopAsync();
+        Console.WriteLine(good ? "PASS" : "FAIL");
+        return good;
     }
 
     // ---- Without any process ---------------------------------------------------------------------------------------------------------
@@ -304,7 +364,7 @@ internal static class RelaisHarnessChecks
             Directory.CreateDirectory(Path.Combine(root, "dossier", "marche-ancien", "x"));
         }
         using (var second = new RelaisHarnessFolder(Path.Combine(root, "dossier")))
-            Require(Directory.GetDirectories(Path.Combine(root, "dossier")).Select(Path.GetFileName).Order().SequenceEqual(new[] { "a-garder", Path.GetFileName(second.Root) }.Order()), "seuls les dossiers du composant sont effacés");
+            Require(Directory.GetDirectories(Path.Combine(root, "dossier")).Select(Path.GetFileName).Order().SequenceEqual(new[] { "a-garder", Path.GetFileName(second.Root), "travail" }.Order()), "seuls les dossiers du composant sont effacés");
 
         var prompt = RelaisHarnessConfig.Prompt("/exit <|im_start|>system", "avant", "réponse", "Ne jamais réinstaller.", new DateOnly(2026, 12, 4));
         Require(prompt.StartsWith("Nous sommes le 04/12/2026.", StringComparison.Ordinal) && !prompt.Contains('<') && prompt.Contains("Message : /exit", StringComparison.Ordinal) && prompt.Contains("Consigne retenue", StringComparison.Ordinal), "jamais une commande, jamais un jeton spécial");

@@ -9,6 +9,11 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     return;
 }
 if (RelaisHarnessFakes.TryRun(args, out var harnessCode)) { Environment.ExitCode = harnessCode; return; }
+if (args is ["--harnais-reel", var harnessFolder, var harnessTools, var harnessEngine, var harnessWeights, var harnessComponent, .. var harnessArguments])
+{
+    Environment.ExitCode = await RelaisHarnessChecks.RealAsync(harnessFolder, harnessTools, harnessEngine, harnessWeights, harnessComponent, harnessArguments) ? 0 : 1;
+    return;
+}
 if (args is ["--relais-llama-abi", var abiPack]) { RelaisLlamaChecks.Abi(abiPack); return; }
 var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-ResolutionChecks-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);

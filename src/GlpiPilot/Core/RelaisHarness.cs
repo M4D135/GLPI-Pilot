@@ -70,6 +70,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     private readonly RelaisHarnessLimits limits = given ?? RelaisHarnessLimits.Default;
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly CancellationTokenSource ended = new();
+    private CancellationTokenSource? warming;
     private RelaisHarnessServer? engine;
     private Component? component;
     private System.Threading.Timer? idle;
@@ -109,6 +110,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         // The application that stops ends the question as the person would.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, ended.Token);
         ct = linked.Token;
+        try { Volatile.Read(ref warming)?.Cancel(); } catch (ObjectDisposedException) { }
         await one.WaitAsync(ct).ConfigureAwait(false);
         var clock = Stopwatch.StartNew();
         try
@@ -147,11 +149,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     {
         if (result.Answered) Failures = 0;
         else if (!RelaisHarnessStop.Model(result.Stop)) Failures++;
+        if (Suspended) { StopComponent(); StopEngine(); }
         return result;
     }
 
-    /// <summary>Starts the engine and the component ahead of a question and has the model read what every question starts with. Nothing
-    /// while a question runs, and no error: the question itself says what fails.</summary>
+    /// <summary>Starts the engine and the component ahead of a question and has the model read what every question starts with, which is
+    /// most of the wait for a first word. A question ends it, and goes on from what was read. Nothing while a question runs, and no error:
+    /// the question itself says what fails.</summary>
     internal async Task WarmAsync(IReadOnlyList<string> names, CancellationToken ct)
     {
         if (ended.IsCancellationRequested || Suspended || !await one.WaitAsync(0, ct).ConfigureAwait(false)) return;
@@ -162,17 +166,19 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             var current = await StartAsync(names, _ => { }, () => { }, ct).ConfigureAwait(false);
             if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) return;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(limits.Reading);
+            limit.CancelAfter(limits.Turn);
+            Volatile.Write(ref warming, limit);
             var session = await SessionAsync(current, limit.Token).ConfigureAwait(false);
             var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             current.Updated = (id, update) => { if (id == session && RelaisAcpClient.Text(update, "sessionUpdate") is "agent_message_chunk" or "tool_call") first.TrySetResult(); };
-            var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, "Message : bonjour"), limit.Token);
+            var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, "Message : bonjour"), CancellationToken.None);
             try { await Task.WhenAny(first.Task, asked).WaitAsync(limit.Token).ConfigureAwait(false); }
-            finally { await EndAsync(current, session, asked).ConfigureAwait(false); }
+            finally { if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent(); }
         }
         catch (Exception error) when (error is IOException or TimeoutException or InvalidDataException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception or JsonException) { }
         finally
         {
+            Volatile.Write(ref warming, null);
             if (component is { } warmed) warmed.Updated = null;
             lastUse = Environment.TickCount64;
             idle ??= new(_ => _ = IdleAsync());
@@ -249,7 +255,6 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
 
     private async Task<RelaisHarnessResult> TurnAsync(Component current, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, double started, CancellationToken ct)
     {
-        using var turn = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var events = Channel.CreateUnbounded<object>(new() { SingleReader = true });
         string session;
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -275,7 +280,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         double firstWord = 0;
         string stop = "";
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
-        var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), turn.Token);
+        // Its own end only: a question that is stopped is cancelled in the component too.
+        var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
 
         void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } writing = false; }
@@ -287,7 +293,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 // Text written before a call announces it, and is not the answer.
                 Forget();
                 if (++served > limits.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(turn.Token, call.Call.Cancelled);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, call.Call.Cancelled);
                 var left = limits.Turn - clock.Elapsed;
                 limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
                 try { call.Answer.TrySetResult(await tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token).WaitAsync(limit.Token).ConfigureAwait(false)); }
@@ -334,7 +340,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 // Everything the component said before its answer was read before it.
                 if (asked.IsCompleted) { if (events.Reader.TryPeek(out _)) continue; break; }
                 ct.ThrowIfCancellationRequested();
-                if (lost.IsCompleted) { stop = RelaisHarnessStop.Tools; break; }
+                // The tools end with the component too: which of the two ended is seen a moment later.
+                if (lost.IsCompleted) { stop = await Task.WhenAny(current.Acp.Closed, Task.Delay(500, ct)).ConfigureAwait(false) == current.Acp.Closed ? RelaisHarnessStop.Component : RelaisHarnessStop.Tools; break; }
                 var silence = (writing ? limits.Frozen : limits.Reading) - (clock.Elapsed - active);
                 var left = limits.Turn - clock.Elapsed;
                 if (left <= TimeSpan.Zero) { stop = RelaisHarnessStop.Time; break; }
@@ -368,9 +375,10 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         if (stop.Length > 0) written?.Invoke("");
         if (!RelaisHarnessStop.Model(stop) && stop.Length > 0)
         {
-            // It starts again for the next question; its engine too when it does not answer.
-            StopComponent();
-            if (engine is not null && !await engine.HealthyAsync(ct).ConfigureAwait(false)) StopEngine();
+            // A component that ended its question as asked is kept, and an engine that is only slow goes on from what it read: it starts
+            // again when it says nothing twice in a row.
+            if (stop is RelaisHarnessStop.Component or RelaisHarnessStop.Tools or RelaisHarnessStop.Refused) StopComponent();
+            if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
         var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
         return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds);

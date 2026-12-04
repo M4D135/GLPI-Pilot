@@ -3,13 +3,14 @@ using System.Text.Json;
 
 namespace GlpiPilot.Core;
 
-/// <summary>The folder one start of the component runs in: its home, its configuration, its temporary files and the empty folder it works
-/// in. It is deleted when the component stops, with all that it wrote there.</summary>
+/// <summary>The folder one start of the component runs in: its home, its configuration and its temporary files. It is deleted when the
+/// component stops, with all that it wrote there. The empty folder it works in keeps one name: the component tells it to the model, which
+/// would read everything again under another one.</summary>
 internal sealed class RelaisHarnessFolder : IDisposable
 {
     private const string Prefix = "marche-";
     internal string Root { get; }
-    internal string Work => Path.Combine(Root, "travail");
+    internal string Work { get; }
     internal string Config => Path.Combine(Root, "config");
     internal string ConfigFile => Path.Combine(Config, "opencode", "opencode.json");
     private string Of(string name) => Path.Combine(Root, name);
@@ -20,6 +21,8 @@ internal sealed class RelaisHarnessFolder : IDisposable
         // What an earlier start could not delete, because the application was ended meanwhile.
         foreach (var old in Directory.EnumerateDirectories(parent, Prefix + "*")) Delete(old);
         Root = Path.Combine(parent, Prefix + Guid.NewGuid().ToString("N"));
+        Work = Path.Combine(parent, "travail");
+        Delete(Work);
         foreach (var folder in new[] { Work, Path.GetDirectoryName(ConfigFile)!, Of("accueil"), Of("donnees"), Of("cache"), Of("etat"), Of("temp"), Of("machine") }) Directory.CreateDirectory(folder);
     }
 
@@ -52,7 +55,7 @@ internal sealed class RelaisHarnessFolder : IDisposable
         "DISABLE_CLAUDE_CODE_SKILLS", "DISABLE_EXTERNAL_SKILLS", "DISABLE_FILEWATCHER", "DISABLE_DEFAULT_PLUGINS", "DISABLE_LSP", "DISABLE_LSP_DOWNLOAD", "DISABLE_FREE_MODELS",
         "DISABLE_AUTOCOMPACT", "DISABLE_EMBEDDED_WEB_UI", "DISABLE_SHARE", "PURE"];
 
-    public void Dispose() => Delete(Root);
+    public void Dispose() { Delete(Root); Delete(Work); }
 
     private static void Delete(string folder)
     {

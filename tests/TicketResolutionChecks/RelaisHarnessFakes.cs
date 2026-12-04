@@ -10,7 +10,7 @@ using GlpiPilot.Core;
 // measured on the real component.
 internal static class RelaisHarnessFakes
 {
-    internal const string AcpSwitch = "--fake-acp", EngineSwitch = "--fake-engine";
+    internal const string AcpSwitch = "--fake-acp", EngineSwitch = "--fake-engine", ToolsSwitch = "--fake-mcp";
 
     /// <summary>The dotnet that runs these checks, which starts their assembly again whatever the environment of the child.</summary>
     internal static string Dotnet { get; } = Path.Combine(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", "..")), OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
@@ -19,15 +19,30 @@ internal static class RelaisHarnessFakes
     internal static bool TryRun(string[] args, out int code)
     {
         code = 0;
-        if (args is [AcpSwitch, var mode, ..]) { code = new Acp(mode).Run(); return true; }
+        if (args is [AcpSwitch, var mode, ..]) { code = new Acp(mode, args.ElementAtOrDefault(2)).Run(); return true; }
         if (args is [EngineSwitch, var engineMode, var log, ..]) { code = Engine(engineMode, log, args); return true; }
+        if (args is [ToolsSwitch, var journal]) { Apart(journal); return true; }
         if (RelaisMcpRelay.TryRunBundled(args, out code)) return true;
         return false;
     }
 
+    /// <summary>The same tools in a process of their own, for the real component in a sandbox that allows no pipe.</summary>
+    private static void Apart(string journal)
+    {
+        var tools = new Tools();
+        using var server = new RelaisMcpServer(RelaisTools.Definitions(tools.Names.ToArray()), async call =>
+        {
+            var output = await tools.RunAsync(call.Name, call.Arguments, _ => { }, call.Cancelled);
+            lock (tools) File.AppendAllText(journal, call.Session + " " + call.Name + " " + output.Failed + "\n");
+            return output;
+        }, () => File.AppendAllText(journal, "liste\n"));
+        using var input = Console.OpenStandardInput(); using var output = Console.OpenStandardOutput();
+        server.ServeAsync(new RelaisLineReader(input, RelaisMcpServer.MaximumLine), output, default).GetAwaiter().GetResult();
+    }
+
     // ---- The component -------------------------------------------------------------------------------------------------------------
 
-    private sealed class Acp(string mode)
+    private sealed class Acp(string mode, string? cancels)
     {
         private readonly Stream output = Console.OpenStandardOutput();
         private readonly Lock writing = new();
@@ -51,7 +66,7 @@ internal static class RelaisHarnessFakes
                     if (message.TryGetProperty("id", out var mine) && asked.TryGetValue(mine.GetInt64(), out var waiting)) waiting.TrySetResult(message);
                     continue;
                 }
-                if (method == "session/cancel") { prompts.GetValueOrDefault(RelaisAcpClient.Text(message.GetProperty("params"), "sessionId"))?.Cancel(); continue; }
+                if (method == "session/cancel") { if (cancels is not null) File.AppendAllText(cancels, "arrêt\n"); prompts.GetValueOrDefault(RelaisAcpClient.Text(message.GetProperty("params"), "sessionId"))?.Cancel(); continue; }
                 var id = message.GetProperty("id").GetInt64();
                 var parameters = message.GetProperty("params");
                 switch (method)
