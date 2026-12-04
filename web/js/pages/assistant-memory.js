@@ -16,6 +16,7 @@ export function assistantMemoryPanel({ api, signal }) {
   const kind = select([{ value: '', label: 'Tous les types' }, ...KINDS, { value: 'solution', label: 'Solutions' }], '');
   const filter = el('div', { class: 'assistant-memory-filter', hidden: true }, field('Chercher', search), field('Type', kind));
   const pending = el('div', { class: 'assistant-memory-pending' }), summary = el('p', { class: 'help', text: 'Lecture de la mémoire…' });
+  const locked = el('p', { class: 'notice', role: 'note', hidden: true });
   const list = el('ul', { class: 'assistant-memory-list', 'aria-label': 'Souvenirs' });
   const more = button('Afficher plus', () => { shown += SHOWN; draw(); }); more.hidden = true;
   const save = button('Exporter…', async () => {
@@ -31,7 +32,7 @@ export function assistantMemoryPanel({ api, signal }) {
   const element = el('div', { class: 'assistant-memory-settings' },
     el('p', { class: 'help', text: 'Ce que l’assistant a retenu, sur demande : écrire « retiens que … », « chez nous, X veut dire Y » ou « oublie … » dans la conversation, ou utiliser les boutons sous une réponse. Rien n’est retenu sans un clic. Tout reste sur ce poste, chiffré par le compte Windows de la session, hors des exports et des sauvegardes.' }),
     field('Utiliser la mémoire dans la conversation', enabled, 'Sans elle, les questions sont posées comme si rien n’était retenu ; ce qui est retenu reste ici.'),
-    pending, filter, summary, list, toolbar(more, save, erase), status);
+    locked, pending, filter, summary, list, toolbar(more, save, erase), status);
 
   function found() {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
@@ -41,8 +42,9 @@ export function assistantMemoryPanel({ api, signal }) {
   function draw() {
     const items = found(), total = state?.items?.length || 0;
     filter.hidden = !total; save.disabled = !total;
+    locked.hidden = !state?.locked; locked.textContent = state?.locked || '';
     // A file that cannot be read can still be taken away.
-    erase.disabled = !state || (!state.available ? !state.damaged : !total && !state.unreadable);
+    erase.disabled = !state || (!state.available ? !state.damaged : !total && !state.unreadable && !state.locked && !state.pending?.length);
     summary.textContent = !state ? 'Lecture de la mémoire…' : !state.available ? state.reason
       : (!total ? 'Aucun souvenir.' : items.length === total ? plural(total, 'souvenir', 'souvenirs') + (total >= state.limit * .9 ? ' sur ' + state.limit + ' au plus' : '') + '.' : plural(items.length, 'souvenir', 'souvenirs') + ' sur ' + total + '.')
         + (state.unreadable ? ' ' + plural(state.unreadable, 'souvenir illisible', 'souvenirs illisibles') + ' : écrits par un autre compte Windows ou abîmés, ils ne servent pas. « Tout effacer » les retire.' : '');
@@ -56,10 +58,20 @@ export function assistantMemoryPanel({ api, signal }) {
   function waits(item) {
     return el('li', {}, memoryLine({ ...item, text: words(item), label: KINDS.find(entry => entry.value === item.kind)?.label || 'Souvenir' }), el('div', { class: 'row' },
       button('Retenir', async () => {
-        await call('relais.memory.save', { token: item.token, kind: item.kind, text: item.text, term: item.term, meaning: item.meaning, confirmed: true });
-        await done('Retenu.');
+        const args = { token: item.token, kind: item.kind, text: item.text, term: item.term, meaning: item.meaning, confirmed: true };
+        if (await again(await call('relais.memory.save', args), () => call('relais.memory.save', { ...args, again: true }))) await done('Retenu.');
       }, { primary: true, attributes: { 'aria-label': 'Retenir : ' + words(item) } }),
       button('Ne pas retenir', async () => { await call('relais.memory.dismiss', { token: item.token }); await done('Non retenu.'); }, { attributes: { 'aria-label': 'Ne pas retenir : ' + words(item) } })));
+  }
+  // A sentence that was forgotten is only kept again when its own click asks for it.
+  async function again(saved, retry) {
+    if (!saved?.forgotten) return true;
+    const yes = await new Promise(resolve => {
+      const modal = dialog('Retenir de nouveau ?', el('p', { text: saved.message }), [{ label: 'Annuler', action: close => close(false) }, { label: 'Retenir de nouveau', primary: true, action: close => close(true) }]);
+      modal.element.addEventListener('pilot:closed', event => resolve(event.detail === true), { once: true });
+    });
+    if (yes) await retry();
+    return yes;
   }
   function row(item) {
     const facts = ['Retenu le ' + longDate(item.date) + (item.author ? ' par ' + item.author : ''), item.source, item.site,
@@ -68,7 +80,8 @@ export function assistantMemoryPanel({ api, signal }) {
       el('p', { class: 'assistant-meta' }, item.published ? badge('Profil Utilisateur') : null, el('span', { text: facts })),
       item.versions?.length ? el('details', { class: 'assistant-memory-versions' }, el('summary', { text: plural(item.versions.length, 'version remplacée', 'versions remplacées') }),
         el('ul', {}, ...item.versions.map(version => el('li', { text: longDate(version.date) + ' : ' + version.text })))) : null,
-      el('div', { class: 'row' }, button('Corriger…', () => correct(item), { attributes: { 'aria-label': 'Corriger : ' + item.text } }),
+      // The words of an end user stay theirs: here they are only forgotten.
+      el('div', { class: 'row' }, item.published ? null : button('Corriger…', () => correct(item), { attributes: { 'aria-label': 'Corriger : ' + item.text } }),
         button('Oublier…', async () => {
           const count = await forget(api, [item.id], signal);
           if (count !== null) await done(plural(count, 'élément oublié.', 'éléments oubliés.'));
@@ -80,12 +93,12 @@ export function assistantMemoryPanel({ api, signal }) {
     return new Promise(resolve => {
       const modal = dialog('Corriger ce souvenir', el('div', { class: 'assistant-memory-forget' },
         solution ? el('p', { text: item.text + ' · ' + item.source }) : fields.element, solution ? field('Résultat', worked) : null,
-        el('p', { class: 'help', text: 'La nouvelle version sert aussitôt. L’ancienne reste dans l’historique jusqu’à ce que le souvenir soit oublié.' })),
+        el('p', { class: 'help', text: 'La nouvelle version sert aussitôt. Les dix dernières restent dans l’historique jusqu’à ce que le souvenir soit oublié.' })),
       [{ label: 'Annuler', action: close => close(false) }, { label: 'Enregistrer', primary: true, action: async close => {
         const { text, term, meaning } = solution ? {} : fields.value();
-        await call('relais.memory.correct', solution ? { id: item.id, works: worked.value === 'oui', confirmed: true }
-          : item.kind === 'vocabulaire' ? { id: item.id, term, meaning, confirmed: true } : { id: item.id, text, confirmed: true });
-        close(true);
+        const args = solution ? { id: item.id, works: worked.value === 'oui', confirmed: true }
+          : item.kind === 'vocabulaire' ? { id: item.id, term, meaning, confirmed: true } : { id: item.id, text, confirmed: true };
+        if (await again(await call('relais.memory.correct', args), () => call('relais.memory.correct', { ...args, again: true }))) close(true);
       } }]);
       fields?.focus();
       modal.element.addEventListener('pilot:closed', async event => { if (event.detail) await done('Souvenir corrigé.'); resolve(); }, { once: true });

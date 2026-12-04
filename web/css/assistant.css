@@ -162,6 +162,7 @@
 .assistant-memory-fields p, .assistant-memory-forget p { margin: 0; }
 .assistant-memory-words { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; }
 .assistant-memory-fields > [hidden] { display: none; }
+.assistant-memory-again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .assistant-memory-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .assistant-memory-list > li { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .assistant-memory-line { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 8px; margin: 0; min-width: 0; }

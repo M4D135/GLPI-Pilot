@@ -10,27 +10,38 @@ export function relaisMemory({ env, control }) {
   const counted = count => count ? plural(count, 'élément oublié.', 'éléments oubliés.') : 'Rien n’était retenu.';
 
   // ----- Cards -----
-  /** The reply to a message that speaks to the memory. <code>place</code> is where it was said. */
-  function reply(result, place) {
+  /** The reply to a message that speaks to the memory. <code>place</code> is where it was said; <code>ask</code> asks it as a question. */
+  function reply(result, place, ask) {
     const card = result.memoryCard || {}, message = el('p', { class: 'assistant-answer', text: result.message });
-    if (card.action === 'keep') return [message, keepCard(card, place)];
-    if (card.action === 'clear') return [message, clearCard()];
-    if (card.action === 'list' || card.action === 'forget') return [message, listCard(card)].filter(Boolean);
-    return [message];
+    const shown = card.action === 'keep' ? keepCard(card, place) : card.action === 'clear' ? clearCard()
+      : card.action === 'list' || card.action === 'forget' ? listCard(card) : null;
+    return [message, shown, card.elsewhere ? el('p', { class: 'assistant-meta' }, el('span', { text: card.elsewhere }), settings()) : null,
+      el('div', { class: 'assistant-row' }, control('Poser la question telle quelle', ask, { attributes: { class: 'assistant-link' } }))].filter(Boolean);
+  }
+  // A sentence that was forgotten is only kept again when its own click asks for it.
+  function keeping(save, done) {
+    const box = el('div', { class: 'assistant-memory-again' }, control('Retenir', () => run(false), { primary: true }));
+    async function run(again) {
+      const saved = await save(again ? { again: true } : {});
+      if (!saved.forgotten) { done(saved); return; }
+      const told = el('span', { role: 'status', tabIndex: -1, text: saved.message });
+      box.replaceChildren(told, control('Retenir de nouveau', () => run(true), { primary: true }));
+      told.focus();
+    }
+    return box;
   }
   function keepCard(card, place) {
-    const fields = memoryFields(card), note = status();
+    const fields = memoryFields(card), note = focusable(status());
     const box = el('section', { class: 'assistant-action', 'aria-label': 'À retenir' }, el('h4', { text: 'À retenir' }), fields.element,
       el('p', { class: 'assistant-meta', text: 'Gardé sur ce poste seulement, chiffré par le compte Windows de la session.' }));
     const row = el('div', { class: 'assistant-row' },
-      control('Retenir', async () => {
-        const saved = await env.api.call('relais.memory.save', { ...place, token: card.token, ...fields.value(), confirmed: true });
-        done(saved.known ? 'C’était déjà retenu.' : 'Retenu.');
-      }, { primary: true }),
+      keeping(again => env.api.call('relais.memory.save', { ...place, token: card.token, ...fields.value(), ...again, confirmed: true }),
+        saved => done(saved.known ? 'C’était déjà retenu.' : 'Retenu.')),
       control('Ne pas retenir', async () => { await env.api.call('relais.memory.dismiss', { token: card.token }); done('Non retenu.', false); }));
     function done(text, link = true) {
       fields.element.remove(); row.remove(); note.textContent = text;
       if (link) note.append(' ', settings() || '');
+      note.focus();
     }
     box.append(row, note);
     return box;
@@ -82,6 +93,7 @@ export function relaisMemory({ env, control }) {
     const box = el('div', { class: 'assistant-memory' }), panel = el('div', { class: 'assistant-memory-panel' }), note = focusable(status());
     const close = () => { panel.replaceChildren(); };
     const named = source => ({ key: source.key, chunkKey: source.chunkKey || '' });
+    const solutions = sources.filter(source => source.solution);
     const picker = list => select(list.map((source, index) => ({ value: String(index), label: source.label })), '0');
     async function feedback(works, source) {
       const saved = await env.api.call('relais.memory.feedback', { ...place, ...named(source), works, question, confirmed: true });
@@ -91,27 +103,25 @@ export function relaisMemory({ env, control }) {
       note.focus();
     }
     function ask(works) {
-      if (sources.length === 1) return feedback(works, sources[0]);
-      const choice = picker(sources);
+      if (solutions.length === 1) return feedback(works, solutions[0]);
+      const choice = picker(solutions);
       panel.replaceChildren(field(works ? 'Quelle source a marché ?' : 'Quelle source n’a pas marché ?', choice),
-        el('div', { class: 'assistant-row' }, control('Noter', () => feedback(works, sources[Number(choice.value)]), { primary: true }), control('Annuler', close)));
+        el('div', { class: 'assistant-row' }, control('Noter', () => feedback(works, solutions[Number(choice.value)]), { primary: true }), control('Annuler', close)));
       choice.focus();
     }
     function keep() {
       const fields = memoryFields(), linked = [{ label: 'Aucune source', key: '' }, ...sources];
       const about = select(linked.map((source, index) => ({ value: String(index), label: source.label })), sources.length ? '1' : '0');
       panel.replaceChildren(fields.element,
-        sources.length ? field('À propos de', about, 'Lié à un ticket, le souvenir n’est montré que si ce ticket reste visible.') : '',
-        el('div', { class: 'assistant-row' }, control('Retenir', async () => {
-          const source = linked[Number(about.value)];
-          const saved = await env.api.call('relais.memory.save', { ...place, ...fields.value(), ...named(source), answer, cited: sources.map(item => item.key), confirmed: true });
-          close(); note.replaceChildren(saved.known ? 'C’était déjà retenu. ' : 'Retenu. ', settings() || ''); note.focus();
-        }, { primary: true }), control('Annuler', close)));
+        sources.length ? field('À propos de', about, env.user ? '' : 'Lié à un ticket, le souvenir n’est rappelé que si ce ticket reste visible. Réglages › Assistant › Mémoire le montre toujours.') : '',
+        el('div', { class: 'assistant-row' }, keeping(again => env.api.call('relais.memory.save',
+          { ...place, ...fields.value(), ...named(linked[Number(about.value)]), answer, cited: sources.map(item => item.key), ...again, confirmed: true }),
+        saved => { close(); note.replaceChildren(saved.known ? 'C’était déjà retenu. ' : 'Retenu. ', settings() || ''); note.focus(); }), control('Annuler', close)));
       fields.focus();
     }
     const chip = (label, run) => control(label, run, { attributes: { class: 'assistant-chip' } });
     box.append(el('div', { class: 'assistant-memory-row', role: 'group', 'aria-label': 'Mémoire' },
-      sources.length ? chip('Ça a marché', () => ask(true)) : null, sources.length ? chip('Ça n’a pas marché', () => ask(false)) : null, chip('Retenir…', keep)), panel, note);
+      solutions.length ? chip('Ça a marché', () => ask(true)) : null, solutions.length ? chip('Ça n’a pas marché', () => ask(false)) : null, chip('Retenir…', keep)), panel, note);
     return box;
   }
   return { reply, notes, row };

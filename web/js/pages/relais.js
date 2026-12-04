@@ -26,7 +26,7 @@ const memory = relaisMemory({ env, control });
 const remembers = () => readPreference('memory') === 'on';
 // Where the memory was spoken to: the host knows the sources of a live conversation, and reads again those of the kept tickets.
 function place(source) {
-  return source === 'live' ? { source, conversationId: chat.liveId }
+  return source === 'live' ? { source, conversationId: chat.liveId, installation: env.agent?.installation || '' }
     : { source, conversationId: chat.id, installation: chat.installation, cited: (chat.exchange?.said || []).slice(-8) };
 }
 
@@ -152,13 +152,15 @@ async function run(request, reply) {
   chat.pending = { controller, requestId, reply, step, clock, show, started: performance.now(), reason: '' };
   env.page?.paint();
   const { api, state } = env, signal = controller.signal;
+  // A message taken for a word to the memory may be asked as it is.
+  const plain = request.plain ? { plain: true } : {}, ask = () => send(request.text, { display: request.display, plain: true });
   try {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), conversationId: chat.id, requestId }, { signal });
+        memory: remembers(), ...plain, conversationId: chat.id, requestId }, { signal });
       // What speaks to the memory is neither a question nor a part of the exchange.
-      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' })); return; }
+      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
@@ -167,13 +169,13 @@ async function run(request, reply) {
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
-        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers() }, { signal });
+        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', memory: remembers(), requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', memory: remembers(), ...plain, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
-        if (answer.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(answer, place('live'))); return; }
+        if (answer.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(answer, place('live'), ask)); return; }
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
@@ -339,7 +341,8 @@ function memoryRow(result, answer, request, points = null) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
   const shown = (points || [...sources.keys()].map(sourceKey => ({ sourceKey }))).map(point => {
     const source = sources.get(point.sourceKey);
-    return { key: point.sourceKey, chunkKey: source?.chunkKey,
+    // A list, a page or a ticket read for something else is no solution: nothing is told of whether it worked.
+    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !!point.sheet || !!source && source.verifiedSolution !== false,
       label: point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
   return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });

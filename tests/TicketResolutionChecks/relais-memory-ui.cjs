@@ -24,7 +24,7 @@ module.exports = async function checkMemory(browser) {
   });
   await page.goto('https://memoire.test/');
   await page.evaluate(async () => {
-    const at = '2026-03-02T09:30:00Z', H = window.H = { ops: [], navigations: [], items: [], pending: [], failSave: '', live: false };
+    const at = '2026-03-02T09:30:00Z', H = window.H = { ops: [], navigations: [], items: [], pending: [], failSave: '', forgotten: false, live: false };
     const item = (id, kind, text, more = {}) => ({ id, kind, label: { consigne: 'Consigne', correction: 'Correction', vocabulaire: 'Vocabulaire' }[kind] || (more.works ? 'Solution qui a marché' : 'Solution qui n’a pas marché'),
       text, term: '', meaning: '', works: false, date: at, uses: 0, usedAt: null, source: '', author: 'camille', site: 'https://portail.exemple.test', published: false, ticket: '', versions: [], ...more });
     H.item = item;
@@ -41,28 +41,32 @@ module.exports = async function checkMemory(browser) {
       'Retiens que Vega purge': () => memory('À confirmer avant d’être retenu.', { action: 'keep', token: 'jeton-1', kind: 'consigne', text: 'Vega purge', term: '', meaning: '', expiresAt: at }),
       'Chez nous bidule veut dire imprimante': () => memory('À confirmer avant d’être retenu.', { action: 'keep', token: 'jeton-2', kind: 'vocabulaire', text: '', term: 'bidule', meaning: 'imprimante', expiresAt: at }),
       'Retiens le mot de passe': () => memory('La mémoire ne garde aucun secret.', { action: 'refused' }),
-      'Qu’as-tu retenu ?': () => memory('Un souvenir est retenu.', { action: 'list', total: 1, items: [item('m1', 'consigne', 'Purger <b>depuis</b> Vega.')] }),
+      'Qu’as-tu retenu ?': () => memory('Un souvenir est retenu.', { action: 'list', total: 1, items: [item('m1', 'consigne', 'Purger <b>depuis</b> Vega.')], elsewhere: 'Un souvenir lié à un ticket se revoit dans Réglages › Assistant › Mémoire.' }),
       'Oublie Vega': () => memory('Ce souvenir correspond.', { action: 'forget', items: [item('m1', 'consigne', 'Purger <b>depuis</b> Vega.')] }),
+      'Oublie Orion': () => memory('Aucun souvenir ne parle de « Orion ».', { action: 'none', elsewhere: '' }),
       'Oublie tout': () => memory('Tout effacer retire tous les souvenirs, définitivement.', { action: 'clear' })
     };
     H.backend = (op, args) => {
       if (op === 'relais.agent.status') return { available: H.live, canConnect: false, installation: 'https://portail.exemple.test/', profile: { active: 'tech' }, models: [], modelId: '' };
       if (op === 'library.relais.status') return { installations: ['https://portail.exemple.test/'], installed: true, model: 'Modèle fictif' };
       if (op === 'relais.warm') return null;
-      if (op === 'library.relais.ask') { const answer = answers[args.question]; if (!answer) throw new Error('Question inattendue.'); return structuredClone(answer()); }
+      if (op === 'library.relais.ask') { const answer = args.plain ? answers['toujours pareil'] : answers[args.question]; if (!answer) throw new Error('Question inattendue.'); return structuredClone(answer()); }
       if (op === 'library.relais.action.prepare') return { state: 'search', message: '' };
       if (op === 'relais.agent.ask') {
-        if (answers[args.question]?.().mode === 'memory') return { ...answers[args.question](), conversationId: args.conversationId };
+        // Nothing found by the search: the tickets it read are sources, and only one of them is a solution.
+        if (args.question === 'La liste') return { mode: 'agent', conversationId: 'conv', answer: 'Voir [S1] et [S2].', observedAt: at, sources: [{ key: 'S1', label: 'Recherche GLPI', text: 'Trois tickets.', ticketId: '', url: '', verifiedSolution: false },
+          { key: 'S2', label: 'Ticket #43', text: 'Câble changé.', ticketId: '43', url: '', verifiedSolution: true }], steps: [], hasMore: false, memory: [] };
+        if (!args.plain && answers[args.question]?.().mode === 'memory') return { ...answers[args.question](), conversationId: args.conversationId };
         return { mode: 'written', conversationId: 'conv', answer: 'Essayez le câble [1].', observedAt: at, sources: [{ key: 'S1', label: 'Ticket #42', text: 'Câble changé.', ticketId: '42', url: '', verifiedSolution: true }],
           points: [{ sourceKey: 'S1', quote: 'Câble changé.', also: [] }], similar: [], unverified: [], steps: [], hasMore: false, memory: [{ id: 'm1', kind: 'correction', text: 'Le câble est rouge.', date: at }] };
       }
-      if (op === 'relais.memory.save') { if (H.failSave) throw new Error(H.failSave); H.pending = H.pending.filter(p => p.token !== args.token); return { saved: true, known: false, item: item('m2', args.kind, args.text) }; }
+      if (op === 'relais.memory.save') { if (H.failSave) throw new Error(H.failSave); if (H.forgotten && !args.again) return { saved: false, forgotten: true, message: 'Ce souvenir a été oublié, sur demande.' }; H.pending = H.pending.filter(p => p.token !== args.token); return { saved: true, known: false, item: item('m2', args.kind, args.text) }; }
       if (op === 'relais.memory.feedback') return { saved: true, known: false, item: item('m3', 'solution', args.question, { works: args.works }) };
       if (op === 'relais.memory.dismiss') { H.pending = H.pending.filter(p => p.token !== args.token); return { dismissed: true }; }
-      if (op === 'relais.memory.list') return structuredClone(H.state || { available: true, reason: '', damaged: false, items: H.items, pending: H.pending, total: H.items.length, unreadable: 0, limit: 500 });
-      if (op === 'relais.memory.correct') { const old = H.items.find(i => i.id === args.id); H.items = H.items.map(i => i.id === args.id ? { ...i, text: args.text, versions: [{ id: 'v', text: old.text, date: old.date }] } : i); return { saved: true, item: H.items[0] }; }
+      if (op === 'relais.memory.list') return structuredClone(H.state || { available: true, reason: '', damaged: false, items: H.items, pending: H.pending, total: H.items.length, unreadable: 0, limit: 500, locked: '' });
+      if (op === 'relais.memory.correct') { if (H.forgotten && !args.again) return { saved: false, forgotten: true, message: 'Ce souvenir a été oublié, sur demande.' }; const old = H.items.find(i => i.id === args.id); H.items = H.items.map(i => i.id === args.id ? { ...i, text: args.text, versions: [{ id: 'v', text: old.text, date: old.date }] } : i); return { saved: true, item: H.items[0] }; }
       if (op === 'relais.memory.forget.preview') return { token: 'oubli', total: 2, all: false, expiresAt: at, items: [{ id: args.ids[0], label: 'Consigne', text: 'Purger <b>depuis</b> Vega.', date: at, current: true }, { id: 'v', label: 'Consigne', text: 'Ancien texte.', date: at, current: false }] };
-      if (op === 'relais.memory.clear.preview') return { token: 'vide', total: 40, all: true, expiresAt: at, items: Array.from({ length: 30 }, (_, i) => ({ id: 'x' + i, label: 'Consigne', text: 'Souvenir ' + i, date: at, current: true })) };
+      if (op === 'relais.memory.clear.preview') return { token: 'vide', total: 42, unreadable: 2, all: true, expiresAt: at, items: Array.from({ length: 30 }, (_, i) => ({ id: i ? 'x' + i : '', label: 'Consigne', text: 'Souvenir ' + i, date: at, current: true, pending: !i })) };
       if (op === 'relais.memory.forget') { if (H.failForget) throw new Error(H.failForget); H.items = args.token === 'vide' ? [] : H.items.filter(i => i.id !== 'm1'); return { forgotten: args.token === 'vide' ? 40 : 2 }; }
       if (op === 'relais.memory.export') return { saved: true, name: 'memoire.txt' };
       throw new Error('Opération inattendue : ' + op);
@@ -133,6 +137,18 @@ module.exports = async function checkMemory(browser) {
   await reply.getByRole('alert').getByText('À écrire autrement.').waitFor();
   assert.equal(await words.inputValue(), 'Garder deux galets.');
   await page.evaluate(() => { H.failSave = ''; });
+  // A forgotten sentence is told to be one, and is only kept again by a second click, on a button that says so.
+  await page.evaluate(() => { H.forgotten = true; });
+  await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
+  await reply.getByText('Ce souvenir a été oublié, sur demande.').waitFor();
+  assert.equal(await focusedText(), 'Ce souvenir a été oublié, sur demande.');
+  assert.equal((await last('relais.memory.save')).again, undefined);
+  await reply.getByRole('button', { name: 'Retenir de nouveau' }).click();
+  await reply.getByText(/^Retenu\./).waitFor();
+  assert.equal((await last('relais.memory.save')).again, true);
+  await page.evaluate(() => { H.forgotten = false; });
+  await reply.getByRole('button', { name: 'Retenir…' }).click();
+  await words.fill('Garder deux galets.');
   await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
   await reply.getByText(/^Retenu\./).waitFor();
   const { conversationId, installation, ...kept } = await last('relais.memory.save');
@@ -165,6 +181,23 @@ module.exports = async function checkMemory(browser) {
   const confirmed = await last('relais.memory.save');
   assert.deepEqual([confirmed.token, confirmed.kind, confirmed.text, confirmed.confirmed, confirmed.answer], ['jeton-1', 'correction', 'Vega purge la nuit', true, 'Remplacez le galet.'], 'The last answer goes with it: a sentence copied from it is refused');
   assert.deepEqual(await card.getByRole('button').allTextContents(), ['Voir la mémoire'], 'A card answers once');
+  assert.match(await focusedText(), /^Retenu\./, 'The button is gone: the keyboard goes on from what says the result');
+  // A message taken for a word to the memory is asked as it is by one click, and answered as a question.
+  reply = await ask('Retiens que Vega purge');
+  await page.evaluate(() => { H.forgotten = true; });
+  card = reply.getByRole('region', { name: 'À retenir' });
+  await card.getByRole('button', { name: 'Retenir', exact: true }).click();
+  await card.getByRole('button', { name: 'Retenir de nouveau' }).click();
+  await card.getByText(/^Retenu\./).waitFor();
+  assert.deepEqual([(await last('relais.memory.save')).token, (await last('relais.memory.save')).again], ['jeton-1', true]);
+  await page.evaluate(() => { H.forgotten = false; });
+  let count = await replies.count();
+  await reply.getByRole('button', { name: 'Poser la question telle quelle' }).click();
+  await replies.nth(count).waitFor(); await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+  assert.deepEqual([(await last('library.relais.ask')).question, (await last('library.relais.ask')).plain], ['Retiens que Vega purge', true]);
+  await replies.nth(count).getByText('Remplacez le galet').waitFor();
+  reply = await ask('Oublie Orion');
+  assert.deepEqual([(await last('library.relais.ask')).plain, await reply.getByRole('button').allTextContents()], [undefined, ['Poser la question telle quelle']]);
   reply = await ask('Chez nous bidule veut dire imprimante');
   card = reply.getByRole('region', { name: 'À retenir' });
   assert.deepEqual([await card.getByLabel('Le mot').inputValue(), await card.getByLabel('Ce qu’il veut dire').inputValue(), await card.getByLabel('Phrase à retenir').isVisible()], ['bidule', 'imprimante', false]);
@@ -173,15 +206,16 @@ module.exports = async function checkMemory(browser) {
   assert.deepEqual(await last('relais.memory.dismiss'), { token: 'jeton-2' });
   reply = await ask('Retiens le mot de passe');
   assert.equal(await reply.locator('.assistant-answer').innerText(), 'La mémoire ne garde aucun secret.');
-  assert.equal(await reply.getByRole('button').count(), 0);
+  assert.deepEqual(await reply.getByRole('button').allTextContents(), ['Poser la question telle quelle']);
   // What speaks to the memory is no part of the exchange.
   await ask('salut');
   asked = await last('library.relais.ask');
-  assert.equal(asked.previous.includes('Retiens'), false);
+  assert.equal(asked.previous.includes('Retiens le mot de passe'), false);
   assert.notEqual(asked.thread, null); assert.equal(thread.question, 'toujours pareil');
   reply = await ask('Qu’as-tu retenu ?');
   card = reply.getByRole('region', { name: 'Souvenirs' });
   assert.equal(await card.getByRole('listitem').locator('.assistant-memory-line').innerText().then(text => text.replace(/\s+/g, ' ')), 'Consigne Purger <b>depuis</b> Vega.');
+  await reply.getByText('Un souvenir lié à un ticket se revoit dans Réglages › Assistant › Mémoire.').waitFor();
   // Forgotten in two steps: what leaves is shown, older versions included, and an error stays in the dialog.
   reply = await ask('Oublie Vega');
   card = reply.getByRole('region', { name: 'À oublier' });
@@ -202,7 +236,10 @@ module.exports = async function checkMemory(browser) {
   reply = await ask('Oublie tout');
   await reply.getByRole('button', { name: 'Tout effacer…' }).click();
   dialog = page.getByRole('dialog', { name: 'Tout effacer ?' });
+  await dialog.getByText('Tout ce qui suit sera effacé de ce poste : 42 éléments.').waitFor();
   await dialog.getByText('Et 10 autres éléments.').waitFor();
+  assert.equal(await dialog.getByText('En attente de confirmation').count(), 1, 'What waits leaves with the rest, and is shown');
+  await dialog.getByText('Dont 2 éléments illisibles').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await reply.getByRole('button', { name: 'Tout effacer…' }).count(), 1);
 
@@ -215,11 +252,22 @@ module.exports = async function checkMemory(browser) {
   await reply.getByRole('complementary', { name: 'Mémoire' }).getByText('Correction retenue le 2 mars 2026 :').waitFor();
   await reply.getByRole('button', { name: 'Ça a marché' }).click();
   await reply.getByText('Noté : Ticket #42 a marché pour cette question.').waitFor();
-  assert.deepEqual(await last('relais.memory.feedback'), { source: 'live', conversationId: 'conv', key: 'S1', chunkKey: '', works: true, question: 'Le câble', confirmed: true });
+  assert.deepEqual(await last('relais.memory.feedback'), { source: 'live', conversationId: 'conv', installation: 'https://portail.exemple.test/', key: 'S1', chunkKey: '', works: true, question: 'Le câble', confirmed: true });
   reply = await ask('Retiens que Vega purge');
   await reply.getByRole('region', { name: 'À retenir' }).getByRole('button', { name: 'Retenir', exact: true }).click();
   await reply.getByText(/^Retenu\./).waitFor();
   assert.deepEqual([(await last('relais.memory.save')).source, (await last('relais.memory.save')).conversationId], ['live', 'conv']);
+  count = await replies.count();
+  await reply.getByRole('button', { name: 'Poser la question telle quelle' }).click();
+  await replies.nth(count).waitFor(); await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+  assert.deepEqual([(await last('relais.agent.ask')).plain, (await last('library.relais.action.prepare')).plain], [true, true]);
+  // What the search read is a source: only a solution may be told to have worked.
+  reply = await ask('La liste');
+  await reply.getByRole('button', { name: 'Ça n’a pas marché' }).click();
+  await reply.getByText('Noté : Ticket #43 n’a pas marché pour cette question.').waitFor();
+  assert.equal((await last('relais.memory.feedback')).key, 'S2');
+  await reply.getByRole('button', { name: 'Retenir…' }).click();
+  assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', 'Recherche GLPI', 'Ticket #43']);
   await ask('Le câble');
   assert.equal((await last('relais.agent.ask')).conversationId, 'conv', 'The conversation goes on after a card');
 
@@ -242,6 +290,7 @@ module.exports = async function checkMemory(browser) {
   assert.equal(await items.count(), 43);
   assert.equal((await items.first().locator('.assistant-meta').innerText()).trim(), 'Retenu le 2 mars 2026 par camille · Retenu sous le ticket #7 · https://portail.exemple.test · servi 3 fois, le 4 mars 2026 la dernière');
   assert.equal(await items.nth(1).getByText('Profil Utilisateur').count(), 1);
+  assert.deepEqual(await items.nth(1).getByRole('button').allTextContents(), ['Oublier…'], 'The words of an end user are only forgotten here');
   await panel.getByLabel('Chercher').fill('imprimante BIDULE');
   assert.equal(await items.count(), 1);
   await panel.getByText('1 souvenir sur 43.', { exact: true }).waitFor();
@@ -258,9 +307,17 @@ module.exports = async function checkMemory(browser) {
   dialog = page.getByRole('dialog', { name: 'Corriger ce souvenir' });
   assert.equal(await dialog.getByLabel('Type').count(), 0, 'A correction keeps its kind');
   await dialog.getByLabel('Phrase à retenir').fill('Purger le soir.');
+  await page.evaluate(() => { H.forgotten = true; });
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  const again = page.getByRole('dialog', { name: 'Retenir de nouveau ?' });
+  await again.getByText('Ce souvenir a été oublié, sur demande.').waitFor();
+  await again.getByRole('button', { name: 'Annuler' }).click();
+  assert.equal(await dialog.getByLabel('Phrase à retenir').inputValue(), 'Purger le soir.', 'Refused, nothing typed is lost');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await again.getByRole('button', { name: 'Retenir de nouveau' }).click();
   await panel.getByText('Souvenir corrigé.', { exact: true }).waitFor();
-  assert.deepEqual(await last('relais.memory.correct'), { id: 'm1', text: 'Purger le soir.', confirmed: true });
+  assert.deepEqual(await last('relais.memory.correct'), { id: 'm1', text: 'Purger le soir.', confirmed: true, again: true });
+  await page.evaluate(() => { H.forgotten = false; });
   await items.first().getByText('1 version remplacée').click();
   await items.first().getByText('2 mars 2026 : Purger <b>depuis</b> Vega.').waitFor();
   await panel.getByRole('button', { name: 'Exporter…' }).click();
@@ -291,6 +348,18 @@ module.exports = async function checkMemory(browser) {
   await panel.getByText('La mémoire est vide.', { exact: true }).waitFor();
   await panel.getByText('Aucun souvenir.', { exact: true }).waitFor();
   assert.equal(await panel.getByRole('button', { name: 'Exporter…' }).isDisabled() && await panel.getByRole('button', { name: 'Tout effacer…' }).isDisabled(), true);
+  // What another account sealed says so, and can be taken away; so can what only waits.
+  for (const [state, text] of [[{ locked: 'La mémoire de ce poste a été chiffrée par un autre compte Windows.' }, 'La mémoire de ce poste a été chiffrée par un autre compte Windows.'],
+    [{ pending: [{ token: 'seul', kind: 'consigne', text: 'Phrase seule', term: '', meaning: '' }] }, 'À confirmer']]) {
+    await page.evaluate(async state => {
+      H.state = { available: true, damaged: false, reason: '', items: [], pending: [], total: 0, unreadable: 0, limit: 500, locked: '', ...state };
+      const { assistantMemoryPanel } = await import('/js/pages/assistant-memory.js');
+      const panel = assistantMemoryPanel({ api: H.api, signal: H.controller.signal });
+      H.root().append(panel.element); await panel.load();
+    }, state);
+    await panel.getByText(text, { exact: true }).waitFor();
+    assert.equal(await panel.getByRole('button', { name: 'Tout effacer…' }).isEnabled(), true);
+  }
   // A file that cannot be read says so, and can still be taken away.
   await page.evaluate(async () => {
     H.state = { available: false, damaged: true, reason: 'Le fichier de la mémoire ne peut pas être lu.', items: [], pending: [], total: 0, unreadable: 0, limit: 500 };

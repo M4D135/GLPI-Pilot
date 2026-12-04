@@ -44,13 +44,14 @@ export async function forget(api, ids = null, signal = undefined) {
   const preview = await api.call(ids ? 'relais.memory.forget.preview' : 'relais.memory.clear.preview', ids ? { ids } : {}, { signal });
   if (signal?.aborted) return null;
   if (!preview.token) return 0;
-  const shown = preview.items || [];
+  const shown = preview.items || [], unreadable = preview.unreadable || 0;
   const content = el('div', { class: 'assistant-memory-forget' },
     el('p', { text: preview.total ? (preview.all ? 'Tout ce qui suit sera effacé de ce poste : ' : 'Sera effacé de ce poste : ') + plural(preview.total, 'élément.', 'éléments.')
       : 'Le fichier de la mémoire sera supprimé de ce poste.' }),
     shown.length ? el('ul', { class: 'assistant-memory-list' }, ...shown.map(item => el('li', {}, memoryLine(item),
-      el('p', { class: 'assistant-meta', text: 'Retenu le ' + longDate(item.date) + (item.current ? '' : ' · ancienne version') })))) : null,
-    preview.total > shown.length ? el('p', { class: 'help', text: 'Et ' + plural(preview.total - shown.length, 'autre élément.', 'autres éléments.') }) : null,
+      el('p', { class: 'assistant-meta', text: item.pending ? 'En attente de confirmation' : 'Retenu le ' + longDate(item.date) + (item.current ? '' : ' · ancienne version') })))) : null,
+    preview.total - unreadable > shown.length ? el('p', { class: 'help', text: 'Et ' + plural(preview.total - unreadable - shown.length, 'autre élément.', 'autres éléments.') }) : null,
+    unreadable ? el('p', { class: 'help', text: 'Dont ' + plural(unreadable, 'élément illisible', 'éléments illisibles') + ' : le texte ne peut pas être montré (autre compte Windows, ou fichier abîmé).' }) : null,
     el('p', { class: 'help', text: preview.all ? 'L’effacement est définitif. Exportez d’abord la mémoire pour en garder une copie lisible.'
       : 'L’effacement est définitif : le texte disparaît du fichier, et ce souvenir ne revient pas tout seul.' }));
   return new Promise(resolve => {
