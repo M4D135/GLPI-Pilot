@@ -70,6 +70,7 @@ try
     await Check("Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application", RelaisMcpChecks.Arguments);
     await Check("Assistant approfondi · outils : aperçus sans enregistrement, sorties bornées, étapes visibles", RelaisMcpChecks.ToolboxAsync);
     await Check("Assistant approfondi · outils sur la bibliothèque inventée : chercher, lire, compter, autre installation", () => RelaisMcpChecks.LibraryAsync(Path.Combine(root, "harnais-bibliotheque")));
+    await Check("Assistant approfondi · composant épinglé : téléchargement, empreinte, reprise, archive importée, retrait", () => RelaisHarnessComponentChecks.InstallAsync(root));
     await Check("Assistant approfondi · réponses, outils, reprise et arrêt complet", () => RelaisHarnessChecks.AnswersAsync(Path.Combine(root, "harnais-reponses")));
     await Check("Assistant approfondi · tout ce que le composant demande de plus est refusé", () => RelaisHarnessChecks.RefusesAsync(Path.Combine(root, "harnais-refus")));
     await Check("Assistant approfondi · chaque panne mesurée arrête la question et la suivante répond", () => RelaisHarnessChecks.StopsAsync(Path.Combine(root, "harnais-pannes")));

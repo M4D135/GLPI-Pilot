@@ -20,7 +20,9 @@ internal enum RelaisPromptStyle { Gguf, Thinking, Direct }
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false)
 {
-    internal string DownloadUrl => $"https://huggingface.co/{Repository}/resolve/{Revision}/{RemoteFile}";
+    /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
+    internal string? Release { get; init; }
+    internal string DownloadUrl => Release ?? $"https://huggingface.co/{Repository}/resolve/{Revision}/{RemoteFile}";
     // A slow model takes minutes per answer on a laptop processor: only its generations get the longer limit.
     internal TimeSpan GenerationLimit => TimeSpan.FromMinutes(Slow ? 12 : 4);
 }
