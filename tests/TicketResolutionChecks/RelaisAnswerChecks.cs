@@ -344,6 +344,9 @@ internal static class RelaisAnswerChecks
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nInventé [1].", General = "Connu : oui\nInventé." };
         answer = await Ask(model, "mon vpn est refusé", embed: Words, withSheets: false, quotes: true);
         Require(answer.Mode == "sources" && answer.Points.Count is 1 or 2 && !Show(answer).Contains("Inventé", StringComparison.Ordinal), "Sans le sens, les cartes : " + Show(answer));
+        // An end user is offered no unsure card: without a model either, the application says that nothing published answers.
+        answer = await Ask(model, "mon vpn est refusé", publicOnly: true, embed: Words, withSheets: false, quotes: true);
+        Require(answer.Points.Count == 0 && answer.Sources.Count == 0 && !Show(answer).Contains("Inventé", StringComparison.Ordinal), "Utilisateur, rien de sûr, aucune carte : " + Show(answer));
         answer = await Ask(new() { Reading = Read("recherche", "cafetière", "Cafetière en panne"), General = "Connu : oui\nInventé." }, "la cafetière est en panne", quotes: true);
         Require(answer.Mode == "advice" && answer.Message is RelaisPrompts.Unknown or RelaisPrompts.Near && answer.Mark.Length == 0 && answer.Points.Count == 0, "Rien de sûr : " + Show(answer));
         Require(RelaisModelCatalog.Language(RelaisModelCatalog.FastId).Quotes && !RelaisModelCatalog.Language(RelaisModelCatalog.PortableId).Quotes, "Le 2B cite, le 4B rédige.");
@@ -416,6 +419,10 @@ internal static class RelaisAnswerChecks
         Require(answer.Mode == "chat" && answer.Message == "Je fais de mon mieux ! Que puis-je faire pour vous ?" && answer.Mark.Length == 0 && answer.Examined == 0 && answer.Thread is null && model.Asked.Count == 2
             && model.Asked[1].Text == "Conversation précédente :\n" + paper.Text + "\n\nMessage : t’es nul" && asked.Count == 0 && progress.SequenceEqual(["Je lis votre message"]) && shown[^1] == answer.Message
             && shown.All(t => t.StartsWith('J')), "Conversation : " + Show(answer));
+        // A model that does not write leaves the conversation to the application.
+        model = new Model { Reading = Read("conversation", "rien", ""), Talk = "Le service informatique a déjà tout vérifié." };
+        answer = await Ask(model, "t’es nul", paper, quotes: true);
+        Require(answer.Mode == "chat" && RelaisMessage.Replies("capabilities", "cache").Contains(answer.Message) && model.Asked.Count == 1, "Conversation d’un modèle qui cite : " + Show(answer));
         model = new Model { Reading = Read("vague", "rien", "") };
         answer = await Ask(model, "ça marche pas");
         Require(answer.Mode == "describe" && answer.Message == RelaisPrompts.Vague && model.Asked.Count == 1 && asked.Count == 0

@@ -47,7 +47,7 @@ Le modèle bge-m3 (0,4 Go) représente chaque ticket résolu par un vecteur : «
 
 Qwen3.5-4B devient le modèle conseillé en dessous de 24 Go de mémoire, Qwen3.5-9B à partir de 24 Go, Qwen3.5-2B quand le 4B ne tient pas. Un modèle déjà choisi le reste ; Qwen3-4B-Instruct-2507 demeure au catalogue.
 
-Qwen3.5-2B lit le message et l’application cherche, mais il ne rédige pas : quand il écrivait, il inventait un détail dans quatre réponses sur dix. L’application cite les étapes des sources telles qu’elles sont écrites, et l’étape affichée le dit : « Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas. » Quand aucune source n’est assez sûre, l’assistant le dit et liste les tickets les plus proches, à vérifier ; il ne donne pas de conseil général.
+Qwen3.5-2B lit le message et l’application cherche, mais il ne rédige pas : quand il écrivait, il inventait un détail dans quatre réponses sur dix. L’application cite les étapes des sources telles qu’elles sont écrites, et l’étape affichée le dit : « Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas. » Quand aucune source n’est assez sûre, l’assistant le dit et liste les tickets les plus proches, à vérifier ; il ne donne pas de conseil général. En profil Utilisateur, il cite la FAQ publiée que trouve le portail, comme l’application sans modèle, et propose sinon le brouillon de demande. Les réponses de conversation sont aussi celles de l’application.
 
 | Ajouté au catalogue | Téléchargement | Révision | SHA-256 |
 | --- | ---: | --- | --- |
