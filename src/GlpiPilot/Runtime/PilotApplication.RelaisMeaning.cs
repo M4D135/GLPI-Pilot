@@ -84,10 +84,11 @@ public sealed partial class PilotApplication
         return index?.Pause();
     }
 
-    // The runtime checks replace the search by meaning.
+    // The runtime checks replace the search by meaning; a scripted model never uses the weights of the pack.
     private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisTestVectors { get; set; }
     private Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? RelaisMeaningVectors =>
-        RelaisTestVectors ?? (IsSimulationInstance ? null : (texts, ct) => RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct));
+        RelaisTestVectors ?? (IsSimulationInstance || RelaisTestModel is not null ? null
+            : (texts, ct) => RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct));
 
     // What every question brings from the page: the last exchange of its conversation, and where to show the text.
     private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisWriter? write)
