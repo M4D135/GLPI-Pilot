@@ -10,7 +10,7 @@ export function relaisHarnessCard({ api, signal, reasoning = () => readPreferenc
   const state = el('div', { class: 'row' }), help = el('p', { class: 'help' }), progress = el('div', { class: 'row relais-model-progress' });
   const notice = el('p', { class: 'help assistant-settings-status', role: 'status' }), actions = el('div');
   const node = card('Assistant approfondi (à l’essai)',
-    el('p', { class: 'help', text: 'Avec ce composant facultatif, le modèle local choisit lui-même quoi chercher, lire et compter dans les tickets avant d’écrire. Il sert en mode Approfondi, et quand le parcours habituel n’a pas trouvé. Tout reste sur ce poste. S’il échoue, le parcours habituel répond et l’assistant le dit.' }),
+    el('p', { class: 'help', text: 'Avec ce composant facultatif, le modèle local choisit lui-même quoi chercher, lire et compter dans les tickets avant d’écrire. Il sert en mode Approfondi, en direct comme sur les fiches conservées, et dans aucun autre mode. Tout reste sur ce poste. S’il échoue, le parcours habituel répond et l’assistant le dit.' }),
     state, help, progress, notice, actions);
 
   async function run(name, args, done) {
@@ -29,9 +29,9 @@ export function relaisHarnessCard({ api, signal, reasoning = () => readPreferenc
       ...(status.running ? [badge('En marche', 'accent')] : []));
     help.textContent = (!status.installed ? ['Archive publiée par son éditeur (' + megabytes(status.downloadBytes) + ', licence MIT). Sa taille et son empreinte SHA-256 sont vérifiées avant l’installation.'] : [
       suspended ? 'Il a échoué plusieurs fois de suite : il ne sert plus jusqu’à sa relance.' : '',
-      status.engineInstalled ? '' : 'Le pack moteur installé ne contient pas le serveur de modèle : importez un pack LLM récent.',
+      status.engineInstalled ? '' : 'Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.',
       status.modelReady ? '' : 'Le modèle utilisé n’est pas installé, ou il est trop lent pour ce mode : choisissez-en un plus rapide.',
-      on && reasoning() !== 'deep' ? 'Pour l’utiliser à chaque question, choisissez « Approfondi » dans Raisonnement et calcul.' : '']).filter(Boolean).join(' ');
+      on && reasoning() !== 'deep' ? 'Pour qu’il serve, choisissez « Approfondi » dans Raisonnement et calcul.' : '']).filter(Boolean).join(' ');
     help.hidden = !help.textContent; progress.hidden = !busy;
     if (busy) {
       const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + status.name }), label = el('span', { class: 'help' });

@@ -65,7 +65,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
   remember('reasoning', reasoning); remember('decision', decision);
   const hardware = el('div', { class: 'assistant-hardware' });
   const reasoningCard = mark(card('Raisonnement et calcul',
-    field('Raisonnement en direct', reasoning, 'Opérations GLPI au plus, et temps accordé, quand une demande se mène étape par étape : une liste, un objet, une vue. Un problème à résoudre suit toujours la même recherche courte. Le profil Utilisateur répond toujours en mode rapide.'),
+    field('Raisonnement', reasoning, 'Opérations GLPI au plus, et temps accordé, quand une demande se mène étape par étape : une liste, un objet, une vue. Un problème à résoudre suit la même recherche courte, sauf en Approfondi quand l’assistant approfondi est activé : le modèle choisit alors ses lectures, en direct comme sur les fiches conservées. Le profil Utilisateur répond toujours en mode rapide.'),
     field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
 
   // ----- The optional component of the deep mode -----

@@ -80,12 +80,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual([await badges(), await actions(), await ops('relais.harness.enable')], [['Installé, désactivé'], ['Activer', 'Retirer'], []]);
     // Turned on by the person; what it still lacks is said.
     await card.getByRole('button', { name: 'Activer' }).click();
-    await card.getByText('Pour l’utiliser à chaque question, choisissez « Approfondi » dans Raisonnement et calcul.', { exact: true }).waitFor();
+    await card.getByText('Pour qu’il serve, choisissez « Approfondi » dans Raisonnement et calcul.', { exact: true }).waitFor();
     assert.deepEqual([await ops('relais.harness.enable'), await badges(), await actions()], [[{ on: true }], ['Activé'], ['Désactiver', 'Retirer']]);
     await page.evaluate(() => { H.reasoning = 'deep'; });
     await reload({ engineInstalled: false, modelReady: false, running: true });
     assert.deepEqual(await badges(), ['Activé', 'En marche']);
-    await card.getByText('importez un pack LLM récent. Le modèle utilisé n’est pas installé', { exact: false }).waitFor();
+    await card.getByText('réparez-la ou réinstallez-la. Le modèle utilisé n’est pas installé', { exact: false }).waitFor();
     // Suspended after its failures: the person starts it again.
     await reload({ engineInstalled: true, modelReady: true, running: false, suspended: true });
     assert.deepEqual([await badges(), await actions()], [['Suspendu'], ['Relancer', 'Désactiver', 'Retirer']]);
