@@ -25,7 +25,8 @@ MODEL_ZIP = "GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip"
 MODEL_ZIP_SHA = "74d00162e237ae0cdd353001d8a555941d74e1d1800ecf652b28ec55c7da74e1"
 MODEL_MEMBER = "wad/relais/models/" + ASSETS["model"][0]
 LLAMA_FILES = ["ggml-base.dll", "ggml.dll", "llama.dll", "llama-common.dll", "llama-completion.exe", "llama-completion-impl.dll",
-               "mtmd.dll", "libomp.dll", "LICENSE-LLVM-OpenMP", "ggml-rpc.dll"]
+               # The engine of the optional component of the assistant: the same library, behind 127.0.0.1 and a key of one run.
+               "llama-server.exe", "llama-server-impl.dll", "mtmd.dll", "libomp.dll", "LICENSE-LLVM-OpenMP", "ggml-rpc.dll"]
 LLAMA_CPUS = "alderlake cannonlake cascadelake cooperlake haswell icelake ivybridge piledriver sandybridge sapphirerapids skylakex sse42 x64 zen4".split()
 
 

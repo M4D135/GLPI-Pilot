@@ -57,4 +57,6 @@ class RelaisPackChecks(unittest.TestCase):
         self.assertIn('decision/runtime/openvino_intel_npu_plugin.dll', keys)
         self.assertIn('decision/intent.bin', keys)
         self.assertFalse(any(k.endswith('.gguf') for k in keys))
-        self.assertTrue(all(k == 'bin/llama-completion.exe' for k in keys if k.endswith('.exe')))
+        self.assertTrue(all(k in ('bin/llama-completion.exe', 'bin/llama-server.exe') for k in keys if k.endswith('.exe')))
+        self.assertEqual({k for k in keys if k.startswith('bin/llama-server')}, {'bin/llama-server.exe', 'bin/llama-server-impl.dll'})
+        self.assertEqual({k[4:] for k in keys if k.startswith('bin/')}, set(pack.LLAMA_FILES) | {'ggml-cpu-' + c + '.dll' for c in pack.LLAMA_CPUS})
