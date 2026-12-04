@@ -205,6 +205,9 @@ internal static class RelaisAnswerChecks
         // What a small model may write instead of an answer: « aucun » under its choice, the instructions themselves.
         Uniform("Aucun\n\nVidez le cache [1].", "Videz le cache [1].");
         Uniform("Aucun redémarrage n’est nécessaire [1].", "Aucun redémarrage n’est nécessaire [1].");
+        // Only that: a general advice may answer « aucun », and a sentence that says more than an instruction stays.
+        Require(RelaisAnswerText.Uniform("Aucun.\nWindows l’installe seul.", 0) == "Aucun.\nWindows l’installe seul.", "Conseil qui répond « aucun ».");
+        Uniform("Le mot de passe commun ne suffit pas [1].", "Le mot de passe commun ne suffit pas [1].");
         Uniform("Explique ce qui a réglé le problème le plus proche et comment le refaire, en deux à cinq phrases, ou en étapes 1. 2. 3. si l'ordre compte. Une fiche complète les cas, ou répond seule si aucun cas ne convient.\n- Ouvrez le dossier d’Outlook et corrigez les droits [1].\n1. N'ajoute rien qui n'y soit pas écrit : ni menu, ni réglage, ni commande, ni chemin, ni valeur, ni pièce, ni explication.", "- Ouvrez le dossier d’Outlook et corrigez les droits [1].");
         Uniform("Videz le cache (cas 1). Redémarrez (1 et 3), puis testez (fiche générale 2).", "Videz le cache [1]. Redémarrez [1][3], puis testez [2].");
         Uniform("Ouvrez le capot (cas 1 et 9), puis (voir tickets 2 et 3).", "Ouvrez le capot [1], puis [2][3].");
@@ -549,6 +552,10 @@ internal static class RelaisAnswerChecks
         bool Certain(string message, double closest, IReadOnlyList<RelaisSheet> all, int first, bool precise = false) => RelaisAnswer.Beside(new(message), "", [("", closest)], precise, first < 0 ? [] : [(all[first], .55)], all).Certain;
         Require(Certain("q", .62, [], -1) && !Certain("q", .61, [], -1) && Certain("q", .1, [], -1, precise: true) && Certain("comment faire une capture ?", 0, alike, 3) && !Certain("comment faire une capture ?", 0, alike, 0)
             && !Certain("mon navigateur", 0, alike, 1) && Certain("mon navigateur", 0, alike.Take(2).ToList(), 1) && !Certain("cc ou cci ?", 0, sheets, 2), "Le mot rare d’un titre.");
+        // When only the sheet makes it certain, an answer quoted as it is written starts with that sheet.
+        RelaisBeside Sure(double ticket, double sheet) => RelaisAnswer.Beside(new("comment faire une capture ?"), "", [("", ticket), ("", ticket)], false, [(alike[3], sheet)], alike);
+        Require(Sure(.53, .56) is { First: false, Certain: true, SheetSure: true } && Sure(.62, .56) is { Certain: true, SheetSure: false } && Sure(.53, .2) is { Certain: false, SheetSure: false },
+            "Seule la fiche est sûre.");
         // Or when two long words of the title of a ticket close enough begin as words of the message, or of its rewording before its causes.
         static bool Titled(string message, string search, double? closest, string title = "Bourrage papier sur l’imprimante de l’accueil") => RelaisAnswer.Beside(new(message), search, [("", .1), (title, closest)], false, [], []).Certain;
         Require(Titled("le papier bourre dans l’imprimante", "", .5) && Titled("ça coince", "Imprimante, bourrage papier (galet)", .5) && Titled("ça imprime de travers", "Bourrages (galet)", .55) && Titled("imprimer du papier", "", .61)

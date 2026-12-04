@@ -97,7 +97,7 @@ public sealed partial class PilotApplication
         var talk = new RelaisTalk(RelaisThreadOf(args))
         {
             // A scripted model is not one of the catalog.
-            Quotes = RelaisTestModel is null && model.Quotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
+            Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Vectors = RelaisMeaningVectors,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };

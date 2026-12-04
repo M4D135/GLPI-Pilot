@@ -95,6 +95,15 @@ internal static class PublicFaqChecks
             Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()=="Rebranchez le câble USB [1]."&&said.SequenceEqual(new[]{"understand","write"})
                 &&written.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · Imprimante",StringComparison.Ordinal)&&written.GetProperty("ticketId").GetString()==""&&written.GetProperty("url").GetString()==""
                 &&reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString()=="Rebranchez le câble USB."&&unexpected==0,"avec le modèle local, la réponse est écrite depuis la FAQ publiée");
+            // A model that only reads: the application quotes the published FAQ, never an unsure sheet beside it, and writes nothing.
+            app.QuoteRelaisFixture(true);said.Clear();
+            reply=await Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId});
+            var quotedFaq=reply.GetProperty("sources").EnumerateArray().ToArray();
+            Require(said.SequenceEqual(new[]{"understand"})&&reply.GetProperty("answer").GetString()!.Contains("Rebranchez le câble USB.",StringComparison.Ordinal)&&quotedFaq.Length>0
+                &&quotedFaq.All(s=>s.GetProperty("verifiedSolution").GetBoolean()&&s.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · ",StringComparison.Ordinal))
+                &&reply.GetProperty("points").EnumerateArray().All(p=>p.GetProperty("sheet").ValueKind==JsonValueKind.Null)
+                &&(!reply.TryGetProperty("ticketDraft",out var quotedDraft)||quotedDraft.ValueKind==JsonValueKind.Null)&&unexpected==0,"avec un modèle qui cite, la FAQ publiée est citée telle quelle, sans fiche incertaine");
+            app.QuoteRelaisFixture(false);
             output="Utiles : aucun";said.Clear();reply=await Written();
             Require(!said.Contains("general")&&reply.GetProperty("ticketDraft").ValueKind==JsonValueKind.Object&&reply.GetProperty("sources").GetArrayLength()==0&&unexpected==0,"sans article utile, un brouillon à transmettre et aucun conseil général");
         }
