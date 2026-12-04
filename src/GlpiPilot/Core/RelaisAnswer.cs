@@ -380,7 +380,8 @@ internal static class RelaisAnswerText
         // Citations and the numbers of steps are not values.
         static string Blank(Match m) => new(' ', m.Length);
         var left = Step.Replace(References.Replace(text, Blank), Blank).ToCharArray();
-        var held = Fold(known);
+        // What a source adds between parentheses may be left out: « Bluetooth et appareils (Périphériques) > Imprimantes ».
+        string[] held = [Fold(known), Fold(Regex.Replace(known, @"\s*\([^()\n]*\)", "", Options))];
         var found = new List<(int At, string Text)>();
         foreach (var form in Precise)
             foreach (Match match in form.Matches(new string(left)))
@@ -390,7 +391,7 @@ internal static class RelaisAnswerText
                 Array.Fill(left, ' ', match.Index, match.Length);
                 // A number is looked for without the word that follows it.
                 var precise = form == Precise[^1] ? Regex.Match(value, @"^[\d.,:/]*\d").Value : value;
-                if (!Holds(held, Fold(precise))) found.Add((match.Index, value));
+                if (!held.Any(h => Holds(h, Fold(precise)))) found.Add((match.Index, value));
             }
         return found.OrderBy(f => f.At).Select(f => f.Text).DistinctBy(Fold).Take(6).ToList();
     }

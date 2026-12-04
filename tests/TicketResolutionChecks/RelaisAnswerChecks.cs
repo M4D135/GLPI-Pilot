@@ -248,7 +248,7 @@ internal static class RelaisAnswerChecks
         }
 
         const string known = "Écran noir (Poste)\nRéglé ainsi : ouvrir « Paramètres » > Réseau > VPN, lancer ipconfig /flushdns puis C:\\Windows\\System32\\spool\\PRINTERS ; code E42, 0x80070005, "
-            + "délai de 30 minutes, 12,5 %, serveur srv-impr-2, Ctrl+Maj+Suppr, Get-Service spooler, fichier sync.log, version 2.5.1, https://portail.example/aide";
+            + "délai de 30 minutes, 12,5 %, serveur srv-impr-2, Ctrl+Maj+Suppr, Get-Service spooler, fichier sync.log, version 2.5.1, https://portail.example/aide, Bluetooth et appareils (Périphériques) > Imprimantes";
         static void Doubtful(string text, params string[] expected)
         {
             var found = RelaisAnswerText.Unverified(text, known);
@@ -257,6 +257,7 @@ internal static class RelaisAnswerChecks
         Doubtful("Ouvrez Paramètres > Réseau > VPN [1], lancez ipconfig /flushdns et videz C:\\Windows\\System32\\spool\\PRINTERS.");
         Doubtful("1. Notez le code e42 ou 0x80070005. 2. Attendez 30 minutes [2]. 3. Vérifiez 12,5 % puis SRV-IMPR-2.");
         Doubtful("Appuyez sur Ctrl + Maj + Suppr, relancez Get-Service, lisez sync.log en 2.5.1 sur https://portail.example/aide.");
+        Doubtful("Ouvrez Bluetooth et appareils > Imprimantes [1], ou Bluetooth et appareils (Périphériques) > Imprimantes.");
         Doubtful("Ouvrez Paramètres > Système [1].", "Paramètres > Système");
         Doubtful("Lancez ipconfig /release, puis sfc /scannow.", "ipconfig /release", "sfc /scannow");
         Doubtful("Supprimez D:\\Temp\\cache\\7.tmp et HKLM\\Software\\Acme.", "D:\\Temp\\cache\\7.tmp", "HKLM\\Software\\Acme");
