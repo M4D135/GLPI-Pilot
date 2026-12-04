@@ -68,6 +68,31 @@ internal static class RelaisHarnessComponentChecks
         Require(await RelaisHarnessComponent.VerifiedAsync(default) == RelaisHarnessComponent.ExecutablePath, "vérifié");
         RelaisHarnessComponent.Enable(true);
         Require(RelaisHarnessComponent.Enabled, "allumé");
+        // The person turned that version on, and no other.
+        var accepted = Path.Combine(RelaisHarnessComponent.Root, "actif");
+        System.IO.File.WriteAllText(accepted, "2.3.0");
+        Require(!RelaisHarnessComponent.Enabled, "allumé pour une autre version : éteint");
+        System.IO.File.WriteAllText(accepted, "");
+        Require(!RelaisHarnessComponent.Enabled, "accord illisible : éteint");
+        RelaisHarnessComponent.Enable(true);
+        using (var again = Serving(good)) await Install(good, again);
+        Require(!RelaisHarnessComponent.Enabled && !System.IO.File.Exists(accepted), "installé de nouveau : il attend d’être allumé");
+        System.IO.File.WriteAllText(receipt, System.IO.File.ReadAllText(receipt).Replace(File(good).Sha256, RelaisHarnessComponent.Published.Sha256, StringComparison.Ordinal));
+        RelaisHarnessComponent.Enable(true);
+        // Once the application knows the executable itself, a receipt written with another one is none.
+        RelaisHarnessComponent.ExecutableSha256 = Convert.ToHexString(SHA256.HashData(program));
+        try
+        {
+            Require(RelaisHarnessComponent.IsInstalled, "exécutable connu");
+            byte[] swapped = [.. "MZ programme quelconque"u8];
+            var replaced = System.IO.File.ReadAllText(receipt);
+            System.IO.File.WriteAllBytes(RelaisHarnessComponent.ExecutablePath, swapped);
+            System.IO.File.WriteAllText(receipt, System.Text.Json.JsonSerializer.Serialize(new RelaisHarnessComponent.Receipt(RelaisHarnessComponent.Version, RelaisHarnessComponent.Published.Sha256, swapped.Length, Convert.ToHexString(SHA256.HashData(swapped)).ToLowerInvariant())));
+            Require(!RelaisHarnessComponent.IsInstalled, "exécutable remplacé avec son reçu");
+            await Refused<InvalidDataException>(() => RelaisHarnessComponent.VerifiedAsync(default), "exécutable remplacé avec son reçu");
+            System.IO.File.WriteAllBytes(RelaisHarnessComponent.ExecutablePath, program); System.IO.File.WriteAllText(receipt, replaced);
+        }
+        finally { RelaisHarnessComponent.ExecutableSha256 = ""; }
         // Changed since: same size, another content.
         var changed = (byte[])program.Clone(); changed[^1] ^= 1;
         System.IO.File.WriteAllBytes(RelaisHarnessComponent.ExecutablePath, changed);

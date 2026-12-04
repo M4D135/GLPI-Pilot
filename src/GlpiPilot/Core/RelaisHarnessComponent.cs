@@ -18,6 +18,9 @@ internal static class RelaisHarnessComponent
     { Release = "https://github.com/anomalyco/opencode/releases/download/v" + Version + "/opencode-windows-x64-baseline.zip" };
     internal const string SourceUrl = "https://github.com/anomalyco/opencode/releases/tag/v" + Version;
     private const string Executable = "opencode.exe";
+    /// <summary>The executable of that archive. Empty until a diagnostic has read it on Windows: the receipt of the installation then says
+    /// alone what the executable was, which detects a damaged file and not one replaced with its receipt. The checks set it.</summary>
+    internal static string ExecutableSha256 { get; set; } = "";
     private const long MaximumExecutable = 400L * 1024 * 1024;
 
     /// <summary>What the archive held when it was verified: the published figures are those of the archive only.</summary>
@@ -37,7 +40,13 @@ internal static class RelaisHarnessComponent
     /// <summary>It is there, as it was when it was verified. Its content is verified again before its first start of each session.</summary>
     internal static bool IsInstalled => Read() is { } receipt && new FileInfo(ExecutablePath) is { Exists: true } file && file.Length == receipt.Bytes;
     /// <summary>Off until the person turns it on.</summary>
-    internal static bool Enabled => File.Exists(EnabledPath);
+    internal static bool Enabled => Accepted() == Version;
+    // The version the person turned on: another one asks again.
+    private static string Accepted()
+    {
+        try { return new FileInfo(EnabledPath) is { Exists: true, Length: <= 64 } ? File.ReadAllText(EnabledPath).Trim() : ""; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return ""; }
+    }
 
     private static Receipt? Read()
     {
@@ -45,14 +54,17 @@ internal static class RelaisHarnessComponent
         {
             if (new FileInfo(ReceiptPath) is not { Exists: true, Length: <= 4096 }) return null;
             var receipt = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(ReceiptPath));
-            return receipt is { Sha256.Length: 64, Bytes: > 0 } && receipt.Version == Version && receipt.Archive.Equals(Published.Sha256, StringComparison.OrdinalIgnoreCase) ? receipt : null;
+            return receipt is { Sha256.Length: 64, Bytes: > 0 } && receipt.Version == Version && receipt.Archive.Equals(Published.Sha256, StringComparison.OrdinalIgnoreCase) && Expects(receipt.Sha256, ExecutableSha256) ? receipt : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
+    /// <summary>What the receipt says is what the application knows of the executable, once it knows it.</summary>
+    internal static bool Expects(string sha256, string known) => known.Length == 0 || sha256.Equals(known, StringComparison.OrdinalIgnoreCase);
+
     internal static void Enable(bool on)
     {
-        if (!on) { if (Enabled) File.Delete(EnabledPath); return; }
+        if (!on) { if (File.Exists(EnabledPath)) File.Delete(EnabledPath); return; }
         if (!Available || !IsInstalled) throw new InvalidOperationException("Installez d’abord le composant.");
         UpdateService.EnsureNoLinks(EnabledPath);
         File.WriteAllText(EnabledPath, Version);
@@ -133,8 +145,11 @@ internal static class RelaisHarnessComponent
                 output.Position = 0;
                 sha = Convert.ToHexString(await SHA256.HashDataAsync(output, ct).ConfigureAwait(false)).ToLowerInvariant();
             }
+            if (file.Sha256 == Published.Sha256 && !Expects(sha, ExecutableSha256)) throw new InvalidDataException("L’archive du composant ne contient pas l’exécutable attendu.");
             await File.WriteAllTextAsync(Path.Combine(fresh, "recu.json"), JsonSerializer.Serialize(new Receipt(Version, file.Sha256, entry.Length, sha)), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            // Installed again, it waits to be turned on again.
+            Enable(false);
             if (Directory.Exists(Installed)) { UpdateService.EnsureNoLinks(Installed); Directory.Delete(Installed, recursive: true); }
             Directory.Move(fresh, Installed);
         }
