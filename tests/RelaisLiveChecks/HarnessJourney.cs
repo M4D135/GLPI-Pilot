@@ -79,11 +79,11 @@ internal static class HarnessJourney
                 if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
-            var asked = new List<string>();
+            var asked = new List<string>(); var subject = "VPN coupé";
             app.ScriptRelaisModelFixture((kind, _, _) =>
             {
                 asked.Add(kind);
-                return Task.FromResult(kind switch { "understand" => """{"objet":"VPN","genre":"recherche","recherche":"VPN coupé"}""", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : oui\nVérifiez le câble.", "plan" => """{"tool":"finish"}""", _ => "" });
+                return Task.FromResult(kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", _ => "" });
             });
             var starts = 0;
             app.ScriptRelaisHarnessFixture(() => { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; });
@@ -146,7 +146,14 @@ internal static class HarnessJourney
                     && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "harness-failed") && reply.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()).Distinct().Single() == "42", scenario, Trace(reply));
             }
             reply = await Ask("[[outil]] mon VPN coupe", reasoning: "balanced");
-            Ensure(Text(reply) == "Parcours habituel [1].", "the usual mode is unchanged", Trace(reply));
+            Ensure(Text(reply) == "Parcours habituel [1]." && labels.All(l => l != RelaisHarness.Thinking), "the usual mode is unchanged", Trace(reply));
+            // Where the usual path found nothing and knows nothing, the component is asked before the agent; not in the fast mode.
+            subject = "Fourchette tordue";
+            reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: "balanced");
+            Ensure(Text(reply) == "Voir le ticket [1] : relancer le client." && asked.SequenceEqual(["understand"]), "asked where nothing was found", Trace(reply));
+            reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: "fast");
+            Ensure(!Text(reply).Contains("relancer le client", StringComparison.Ordinal) && labels.All(l => l != RelaisHarness.Thinking), "never in the fast mode", Trace(reply));
+            subject = "VPN coupé";
             // A refusal of GLPI is told; a changed scope ends the conversation.
             reply = await Ask("[[outil]] mon VPN coupe");
             chat = reply.GetProperty("conversationId").GetString()!;
@@ -162,6 +169,29 @@ internal static class HarnessJourney
             catch (InvalidOperationException) { }
             entity = "Nord"; moving = "";
             Pass("échecs dits, parcours habituel, refus de GLPI, périmètre changé");
+
+            // The kept tickets, without GLPI.
+            foreach (var ticket in tickets) await app.KeepHarnessTicketFixture(ticket.Id, ticket.Title, ticket.Problem, ticket.Solution);
+            var installation = ObjectIdentity.Installation("https://glpi-harness.invalid/glpi/front/ticket.form.php?id=42");
+            async Task<JsonElement> Kept(string question, object? thread = null, string reasoning = "deep")
+            {
+                read.Clear(); labels.Clear(); shown.Clear(); asked.Clear();
+                return JsonSerializer.SerializeToElement(await app.ExecuteAsync("library.relais.ask", JsonSerializer.SerializeToElement(new { question, installation, useModel = true, reasoning, modelId = RelaisModelCatalog.FastId, requestId = "kept", thread })), PilotApplication.Json);
+            }
+            reply = await Kept("[[outil]] mon VPN coupe");
+            Ensure(reply.GetProperty("mode").GetString() == "written" && reply.GetProperty("message").GetString() == "Voir le ticket [1] : relancer le client." && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "42"
+                && reply.GetProperty("notice").GetString() == "" && labels.Contains("Je cherche « vpn »") && shown[^1].Contains("relancer", StringComparison.Ordinal) && asked.Count == 0 && read.Count == 0, "a kept ticket", Trace(reply));
+            reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"42\"}))", reply.GetProperty("thread"));
+            Ensure(reply.GetProperty("message").GetString()!.Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal) && reply.GetProperty("sources").GetArrayLength() == 1, "read again", Trace(reply));
+            reply = await Kept("[[appel]] combien ? ((compter_tickets {}))");
+            Ensure(reply.GetProperty("message").GetString()!.Contains("Total : 2 tickets conservés sur ce poste.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "counted", Trace(reply));
+            reply = await Kept("[[appel]] ferme le ticket 42 ((preparer_action {\"demande\":\"Ferme le ticket #42\"}))");
+            Ensure(reply.GetProperty("message").GetString()!.Contains("Outil inconnu", StringComparison.Ordinal), "no action over kept tickets", Trace(reply));
+            reply = await Kept("[[meurt]] mon VPN coupe");
+            Ensure(reply.GetProperty("notice").GetString()!.StartsWith("L’assistant approfondi n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString() == "Parcours habituel [1]." && asked.Contains("write"), "the usual path over kept tickets", Trace(reply));
+            reply = await Kept("[[outil]] mon VPN coupe", reasoning: "balanced");
+            Ensure(reply.GetProperty("notice").GetString() == "" && reply.GetProperty("message").GetString() == "Parcours habituel [1].", "the usual mode over kept tickets", Trace(reply));
+            Pass("fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel");
 
             // Stopped by the person, then asked again.
             using (var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
@@ -188,5 +218,20 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch> launch) => RelaisTestHarness = launch;
+        internal Task KeepHarnessTicketFixture(string id, string title, string problem, string solution)
+        {
+            var date = new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero);
+            var seed = new TicketLibrarySeed
+            {
+                Ticket = new(id, "https://glpi-harness.invalid/glpi/front/ticket.form.php?id=" + id), Title = title, StatusCode = 6, Status = "Clos", Category = "Postes",
+                LastModifiedRaw = "2026-01-05 09:00:00", LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date.AddDays(1)
+            };
+            return TicketLibrary.SaveDetailAsync(seed, new TicketDetailResult
+            {
+                Ticket = seed.Ticket, Title = title, ReadAt = date.AddDays(1), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+                Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
+                { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = [["Description initiale", "", "Demandeur synthétique", problem, "", ""], ["Solution", "", "Technicien synthétique", solution, "", ""]], Complete = true } }]
+            }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+        }
     }
 }
