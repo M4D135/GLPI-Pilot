@@ -446,7 +446,7 @@ try {
                 @{ Project = 'RelaisExportChecks'; Log = 'relais-export-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 Relais export checks passed\.\r?$' },
                 @{ Project = 'LibraryCollectionJournalChecks'; Log = 'library-collection-journal-checks.log'; Summary = '10/10 vérifications du journal de collecte réussies.' },
                 @{ Project = 'LibraryIndexProgressChecks'; Log = 'library-index-progress-checks.log'; Summary = "9/9 contrôles purs de progression de l’index réussis." },
-                @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$' },
+                @{ Project = 'TicketResolutionChecks'; Log = 'ticket-resolution-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 ticket resolution checks passed\.\r?$'; TimeoutSeconds = 360 },
                 @{ Project = 'SharedWorkspaceChecks'; Log = 'shared-workspace-checks.log'; Summary = ''; Pattern = '(?m)^25/25 shared workspace checks passed\.\r?$' },
                 @{ Project = 'CalendarChecks'; Log = 'calendar-checks.log'; Summary = ''; Pattern = '(?m)^52/52 contrôles calendrier réussis\.\r?$' },
                 @{ Project = 'CalendarBridgeChecks'; Log = 'calendar-bridge-checks.log'; Summary = ''; Pattern = '(?m)^52/52 Calendar bridge checks passed\.\r?$' },
@@ -456,8 +456,10 @@ try {
             foreach ($suite in $suites) {
                 $project = 'tests/' + $suite.Project + '/' + $suite.Project + '.csproj'
                 $pattern = if ($suite.ContainsKey('Pattern')) { $suite.Pattern } else { '' }
+                # The checks of the deep assistant start many fake processes, which Windows starts slowly: that suite has its own deadline.
+                $timeout = if ($suite.ContainsKey('TimeoutSeconds')) { $suite.TimeoutSeconds } else { 180 }
                 Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', $project, '-c', 'Release', '-p:PlaywrightPlatform=win') `
-                    -LogName $suite.Log -TimeoutSeconds 180 -ExpectedSummary $suite.Summary -ExpectedPattern $pattern
+                    -LogName $suite.Log -TimeoutSeconds $timeout -ExpectedSummary $suite.Summary -ExpectedPattern $pattern
             }
         }
         'BrowserChecks' {

@@ -51,7 +51,7 @@ jobs:
       - name: Contrôler le client, l’arrêt et le Job Object avec les factices
         run: |
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --harnais
-          if ($LASTEXITCODE) { throw 'Les contrôles de l’assistant approfondi ont échoué sous Windows.' }
+          if ($LASTEXITCODE) { throw "Les contrôles de l’assistant approfondi ont échoué sous Windows." }
 
       - name: Installer le composant comme l’application
         run: |
@@ -106,7 +106,7 @@ jobs:
           $folder = Join-Path $env:RUNNER_TEMP 'harnais-factice'
           # The host itself, not the SDK, whose own connections would be refused and written down.
           dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --harnais-reel "$folder" tube factice - "$env:HARNESS_COMPONENT" acp
-          if ($LASTEXITCODE) { throw 'Une panne n’a pas l’arrêt attendu avec le vrai composant.' }
+          if ($LASTEXITCODE) { throw "Une panne n’a pas l’arrêt attendu avec le vrai composant." }
 
       - name: Télécharger les poids vérifiés
         if: inputs.model != ''
@@ -130,15 +130,15 @@ jobs:
           if (-not $weights) { throw 'Poids introuvables.' }
           $server = (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-server.exe')).Path
           dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --harnais-reel (Join-Path $env:RUNNER_TEMP 'harnais-reel') tube "$server" "$($weights.FullName)" "$env:HARNESS_COMPONENT" acp | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          if ($LASTEXITCODE) { throw 'L’essai du vrai moteur n’a pas abouti.' }
+          if ($LASTEXITCODE) { throw "L’essai du vrai moteur n’a pas abouti." }
 
       - name: Rien ne reste, rien n’est sorti
         if: always()
         run: |
           # The essays check it too, while their host still runs: the end of its Job Object would hide what it left.
           $left = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'opencode.exe', 'llama-server.exe' -or $_.CommandLine -match '--relais-mcp|--fake-engine|--fake-acp' })
-          if ($left.Count) { $left | Format-Table Name, ProcessId, CreationDate; throw 'Des processus de l’assistant approfondi sont restés.' }
-          if (-not $env:HARNESS_WITNESS) { throw 'Les connexions n’ont pas été relevées : rien n’est prouvé.' }
+          if ($left.Count) { $left | Format-Table Name, ProcessId, CreationDate; throw "Des processus de l’assistant approfondi sont restés." }
+          if (-not $env:HARNESS_WITNESS) { throw "Les connexions n’ont pas été relevées : rien n’est prouvé." }
           # A second witness, after the essays: what was written before it is there too.
           $PSNativeCommandUseErrorActionPreference = $false
           $until = (Get-Date).AddSeconds(90)
@@ -148,13 +148,13 @@ jobs:
             $lines = @(Get-Content -LiteralPath $env:HARNESS_FIREWALL -ErrorAction SilentlyContinue)
             $seen = @($lines | Where-Object { $_ -match '\bDROP\b.*\s192\.0\.2\.2\s.*\bSEND\b' }).Count -gt 0
           } until ($seen -or (Get-Date) -gt $until)
-          if (-not $seen) { throw 'Le journal du pare-feu ne relève plus le témoin : rien n’est prouvé.' }
+          if (-not $seen) { throw "Le journal du pare-feu ne relève plus le témoin : rien n’est prouvé." }
           # The full log rolls over into another file.
           $old = $env:HARNESS_FIREWALL + '.old'
           if (Test-Path -LiteralPath $old) { $lines += @(Get-Content -LiteralPath $old) }
           $out = @($lines | Where-Object { $_ -match '\bDROP\b.*\bSEND\b' -and $_ -notmatch '\s192\.0\.2\.[12]\s' })
           "Connexions sortantes refusées, témoins mis à part : $($out.Count)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          if ($out.Count) { $out | Select-Object -First 20; throw 'Une connexion vers l’extérieur a été tentée.' }
+          if ($out.Count) { $out | Select-Object -First 20; throw "Une connexion vers l’extérieur a été tentée." }
           exit 0
 
       - name: Retirer les règles, le composant et les poids

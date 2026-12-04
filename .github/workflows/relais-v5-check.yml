@@ -88,7 +88,7 @@ jobs:
           dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-actions-only
           if ($LASTEXITCODE) { throw 'Échec des confirmations et du pilotage.' }
           dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-memory-only
-          if ($LASTEXITCODE) { throw 'Échec de la mémoire de l’assistant.' }
+          if ($LASTEXITCODE) { throw "Échec de la mémoire de l’assistant." }
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks
           if ($LASTEXITCODE) { throw 'Échec du catalogue, des citations ou des imports de poids.' }
           dotnet run --no-build -c Release --project tests/RelaisLiveChecks
