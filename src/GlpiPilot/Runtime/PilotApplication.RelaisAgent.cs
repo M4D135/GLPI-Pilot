@@ -59,6 +59,8 @@ public sealed partial class PilotApplication
     // The runtime checks replace the local model: kind, then prompt, give its raw output. The agent asks for "plan" and "answer",
     // a written answer for "understand", "talk", "write" and "general".
     private Func<string,string,CancellationToken,Task<string>>? RelaisTestModel { get; set; }
+    // A scripted model writes unless the checks say that it stands for one whose answers are quoted.
+    private bool RelaisTestQuotes { get; set; }
     private RelaisDecisionEngine? _relaisDecision;
     private RelaisDecisionEngine RelaisDecision => _relaisDecision ??= new(RelaisModelCatalog.PackDirectory);
     private static readonly JsonSerializerOptions RelaisJson = new(Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

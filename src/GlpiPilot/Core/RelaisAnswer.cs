@@ -137,7 +137,11 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
 
 /// <summary>The sheets read beside the tickets, whether they come first, whether one piece speaks of the problem of the message for certain
 /// or holds what it names exactly, and how close are the closest ticket read and the first sheet, read or not.</summary>
-internal sealed record RelaisBeside(IReadOnlyList<RelaisSheet> Sheets, bool First, bool Certain, bool Precise, double? Ticket, double? Closest);
+internal sealed record RelaisBeside(IReadOnlyList<RelaisSheet> Sheets, bool First, bool Certain, bool Precise, double? Ticket, double? Closest)
+{
+    /// <summary>Only the first sheet makes the answer certain: an answer quoted as it is written starts with it.</summary>
+    internal bool SheetSure { get; init; }
+}
 
 /// <summary>How a message was answered, in figures: nothing of what was asked, read or written. The test bench reports them.</summary>
 internal sealed class RelaisFigures
@@ -255,7 +259,7 @@ internal static class RelaisAnswerText
             return numbers.Count > 0 ? " " + string.Concat(numbers.Select(n => "[" + n.ToString(CultureInfo.InvariantCulture) + "]")) : match.Value;
         }
         string AllListed(Match match) => Numbers(match.Groups[1].Value).All(n => n <= pieces) ? Listed(match) : match.Value;
-        text = NoneAgain.Replace(text, "");
+        if (pieces > 0) text = NoneAgain.Replace(text, "");
         text = Lonely.Replace(AfterStop.Replace(Named.Replace(InParentheses.Replace(text, Listed), AllListed), Listed), match => Listed(match).Trim());
         text = Heading.Replace(text, match => match.Groups[1].Value + (References.IsMatch(match.Groups[3].Value) ? match.Groups[3].Value : match.Groups[3].Value.TrimEnd() + " " + match.Groups[2].Value));
         var lines = new List<string>();
@@ -301,7 +305,7 @@ internal static class RelaisAnswerText
             foreach (var part in parts)
             {
                 var sentence = Said(part);
-                if (sentence.Words.Count >= RelaisThresholds.SentenceWords && Instructed.Value.Any(words => Alike(words, sentence.Words, RelaisThresholds.SameSentence))) continue;
+                if (sentence.Words.Count >= RelaisThresholds.SentenceWords && Instructed.Value.Any(words => sentence.Words.IsSubsetOf(words) && Alike(words, sentence.Words, RelaisThresholds.SameSentence))) continue;
                 if (sentence.Words.Count >= RelaisThresholds.SentenceWords && said.Find(s => Alike(s.Words, sentence.Words, RelaisThresholds.SameSentence)) is { } twin)
                 {
                     var more = sentence.Cited.Except(twin.Cited).ToList();
@@ -525,9 +529,10 @@ internal static class RelaisAnswer
         var sheets = left.Take(ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
             .Where((s, i) => i == 0 ? !(s.Closeness < RelaisThresholds.Sheet) : s.Closeness >= RelaisThresholds.SecondSheet).ToList();
         var sheet = sheets.Count > 0 ? sheets[0].Closeness ?? 0 : 0;
+        var ticketSure = precise || titled || ticket >= RelaisThresholds.TicketTells;
+        var sheetSure = sheet >= RelaisThresholds.SheetTells || sheets.Count > 0 && RelaisSheets.NamedBy(sheets[0].Sheet, asked.Message, all);
         return new(sheets.Select(s => s.Sheet).ToList(), !precise && sheet >= ticket + RelaisThresholds.SheetAhead && tickets.All(t => t is not null),
-            precise || titled || ticket >= RelaisThresholds.TicketTells || sheet >= RelaisThresholds.SheetTells || sheets.Count > 0 && RelaisSheets.NamedBy(sheets[0].Sheet, asked.Message, all),
-            precise, tickets.Max(), left.Count > 0 ? left[0].Closeness : null);
+            ticketSure || sheetSure, precise, tickets.Max(), left.Count > 0 ? left[0].Closeness : null) { SheetSure = sheetSure && !ticketSure };
     }
 
     // An acronym has its capitals in a title that is not written in capitals throughout.
@@ -590,7 +595,7 @@ internal static class RelaisAnswer
         var tickets = cases.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
-        var pieces = (beside.First ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
+        var pieces = (beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
         steps.Add(new(Counted("Lecture de ", "Rien d’assez proche à lire", (cases.Count, "ticket résolu", "tickets résolus"), (beside.Sheets.Count, "fiche intégrée", "fiches intégrées")) + "."));
         figures.Found(vector is not null, ranking, cases.Count, beside);
         figures.ReadMs = part.ElapsedMilliseconds;

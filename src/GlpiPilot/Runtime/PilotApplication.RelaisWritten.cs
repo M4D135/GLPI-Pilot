@@ -227,16 +227,20 @@ public sealed partial class PilotApplication
             await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", "")) { Told = RelaisPrompts.SheetTold(s.Title) }).ToList();
-        var pieces = (beside.First ? sheets.Concat(found) : found.Concat(sheets)).ToList();
+        var pieces = (beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(found) : found.Concat(sheets)).ToList();
         if (searched && found.Count == 0 && (turn.Listing || !beside.Certain)) return null;
         turn.Stage("J’écris");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
         turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans solution ni fiche assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées")));
         if (talk.Quotes) turn.Trace("answer", RelaisAnswer.Quoted);
-        // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less.
-        var quoted = beside.Certain || turn.User && found.Count > 0 && found.All(p => p.Unranked && p.Source.VerifiedSolution);
-        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (p.Told, (IReadOnlyList<string>)(p.Told.Length > 0 ? RelaisAnswerText.Steps(p.Source.Text) : []))), quoted, turn.Vector is null && !turn.User, asked)
+        // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less, and
+        // nothing else unsure. The solution of a ticket that the agent read is quoted in what follows it.
+        static bool Published(RelaisPiece p) => p.Unranked && p.Source.VerifiedSolution;
+        var faq = turn.User && !beside.Certain && found.Any(Published);
+        string Told(RelaisPiece p) => p.Told.Length > 0 ? p.Told : !turn.User && Published(p) && p.Source.TicketId.Length > 0 ? RelaisPrompts.TicketTold(TitleOf(p.Source)) : "";
+        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (Told(p), (IReadOnlyList<string>)(Told(p).Length > 0 && (!faq || Published(p)) ? RelaisAnswerText.Steps(p.Source.Text) : []))),
+                beside.Certain || faq, turn.Vector is null && !turn.User, asked)
             : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
         talk.Figures.WriteMs = clock.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
