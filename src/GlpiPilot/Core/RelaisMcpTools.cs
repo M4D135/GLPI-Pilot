@@ -1,0 +1,293 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Core;
+
+/// <summary>A souvenir as it is recalled: what the person typed, when, and the ticket it is about if any.</summary>
+internal sealed record RelaisRecalled(string Id, string Kind, string Text, DateTimeOffset Date, string Ticket = "");
+
+/// <summary>What would be remembered, for the person to confirm. Refused says why it would not be.</summary>
+internal sealed record RelaisRememberPreview(string Token, string Kind, string Text, string Refused = "");
+
+/// <summary>The memory of the assistant as the tools see it: it recalls, and prepares what the person may keep. Nothing here records.</summary>
+internal interface IRelaisToolMemory
+{
+    Task<IReadOnlyList<RelaisRecalled>> RecallAsync(string subject, int limit, CancellationToken ct);
+    Task<RelaisRememberPreview> PreviewAsync(string kind, string text, CancellationToken ct);
+}
+
+/// <summary>A call the model may correct: its text tells it what is wrong, and nothing else.</summary>
+internal sealed class RelaisToolException(string message) : Exception(message);
+
+/// <summary>One valid call. Dates are computed here from the period the model names.</summary>
+internal sealed record RelaisToolCall(string Tool, string Text = "", string Ticket = "", int Limit = 3, string Category = "", DateOnly? From = null, DateOnly? Until = null,
+    string By = "", bool Mine = false, string Kind = "")
+{
+    /// <summary>The step shown while it runs.</summary>
+    internal string Step => Tool switch
+    {
+        RelaisTools.Search => "Je cherche « " + RelaisTools.Short(Text) + " »",
+        RelaisTools.Read => "Je lis le ticket " + Ticket,
+        RelaisTools.Count => Category.Length > 0 ? "Je compte les tickets « " + RelaisTools.Short(Category) + " »" : "Je compte les tickets",
+        RelaisTools.Recall => "Je regarde ce que vous avez demandé de retenir",
+        RelaisTools.Remember => "Je prépare un souvenir à confirmer",
+        _ => "Je prépare un aperçu"
+    };
+}
+
+/// <summary>The tools of the harness: their parameters, and what a call of the model must be before it is run.</summary>
+internal static class RelaisTools
+{
+    internal const string Search = "chercher_tickets", Read = "lire_ticket", Count = "compter_tickets", Recall = "rappeler", Remember = "proposer_souvenir", Prepare = "preparer_action";
+    private const int TextCharacters = 300;
+    private static readonly string[] Periods = ["aujourdhui", "hier", "semaine", "semaine_derniere", "mois", "mois_dernier", "annee", "annee_derniere"];
+    private static readonly string[] Groups = ["categorie", "mois", "statut"], Kinds = ["correction", "vocabulaire", "consigne", "solution"];
+
+    private static readonly RelaisToolDefinition[] All =
+    [
+        Tool(Search, "Cherche les tickets résolus proches d’un problème. Rend numéro, titre, catégorie, date et solution.", """{"question":{"type":"string","description":"le problème en quelques mots"}}""", "question"),
+        Tool(Read, "Lit un ticket : problème, suivis, solution.", """{"ticket":{"type":"string","description":"numéro du ticket"}}""", "ticket"),
+        Tool(Count, "Compte les tickets. Les dates sont calculées par l’application.", """{"categorie":{"type":"string","description":"un mot de la catégorie"},"periode":{"type":"string","enum":""" + JsonSerializer.Serialize(Periods)
+            + """},"par":{"type":"string","enum":""" + JsonSerializer.Serialize(Groups) + """},"mes":{"type":"boolean","description":"seulement les tickets de la personne"}}"""),
+        Tool(Recall, "Retrouve ce que la personne a demandé de retenir.", """{"question":{"type":"string"}}""", "question"),
+        Tool(Remember, "Prépare un souvenir que la personne confirmera. Seulement si elle demande de retenir quelque chose.", """{"texte":{"type":"string","description":"le fait, en une phrase"},"type":{"type":"string","enum":""" + JsonSerializer.Serialize(Kinds) + "}}", "texte"),
+        Tool(Prepare, "Prépare l’aperçu d’une action sur un ticket, que la personne confirmera. Seulement si elle la demande.", """{"demande":{"type":"string","description":"par exemple : Ferme le ticket #42"}}""", "demande")
+    ];
+
+    internal static IReadOnlyList<RelaisToolDefinition> Definitions(IReadOnlyCollection<string> names) => All.Where(tool => names.Contains(tool.Name)).ToList();
+
+    private static RelaisToolDefinition Tool(string name, string description, string properties, params string[] required) =>
+        new(name, description, JsonSerializer.Deserialize<JsonElement>("{\"type\":\"object\",\"properties\":" + properties + ",\"required\":" + JsonSerializer.Serialize(required) + ",\"additionalProperties\":false}"));
+
+    /// <summary>The call the model makes, or what to tell it.</summary>
+    internal static RelaisToolCall Parse(string name, JsonElement arguments, DateOnly today)
+    {
+        var tool = All.FirstOrDefault(t => t.Name == name) ?? throw new RelaisToolException("Outil inconnu.");
+        var known = tool.Parameters.GetProperty("properties");
+        if (arguments.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined or JsonValueKind.Null)) throw new RelaisToolException("Les paramètres doivent être un objet.");
+        var given = arguments.ValueKind == JsonValueKind.Object ? arguments.EnumerateObject().ToList() : [];
+        if (given.Any(p => !known.TryGetProperty(p.Name, out _)))
+            throw new RelaisToolException("Paramètre inconnu. Paramètres de " + name + " : " + string.Join(", ", known.EnumerateObject().Select(p => p.Name)) + ".");
+        string Value(string parameter)
+        {
+            var found = given.LastOrDefault(p => p.Name == parameter).Value;
+            // A model often writes the number of a ticket as a number.
+            var text = found.ValueKind switch
+            {
+                JsonValueKind.Undefined or JsonValueKind.Null => "", JsonValueKind.String => found.GetString()!, JsonValueKind.Number => found.GetRawText(),
+                _ => throw new RelaisToolException("Le paramètre " + parameter + " doit être un texte.")
+            };
+            text = Regex.Replace(new string(text.Where(c => !char.IsControl(c) || c is '\n' or '\t').ToArray()), @"\s+", " ", RegexOptions.CultureInvariant).Trim();
+            if (text.Length == 0 && tool.Parameters.GetProperty("required").EnumerateArray().Any(r => r.GetString() == parameter)) throw new RelaisToolException("Le paramètre " + parameter + " est vide.");
+            return text.Length <= TextCharacters ? text : throw new RelaisToolException("Le paramètre " + parameter + " est trop long.");
+        }
+        string Choice(string parameter, string[] among) => Value(parameter) is not { Length: > 0 } value ? "" : among.Contains(value) ? value
+            : throw new RelaisToolException("Le paramètre " + parameter + " accepte : " + string.Join(", ", among) + ".");
+        switch (name)
+        {
+            case Search: return new(name, Text: Value("question"));
+            case Read:
+                var ticket = Value("ticket").TrimStart('#', '[').TrimEnd(']');
+                return Regex.IsMatch(ticket, @"\A[1-9][0-9]{0,19}\z", RegexOptions.CultureInvariant) ? new(name, Ticket: ticket) : throw new RelaisToolException("Le numéro de ticket doit être un nombre.");
+            case Count:
+                var (from, until) = Period(Choice("periode", Periods), today);
+                var mine = given.LastOrDefault(p => p.Name == "mes").Value.ValueKind;
+                if (mine is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.True or JsonValueKind.False)) throw new RelaisToolException("Le paramètre mes accepte true ou false.");
+                return new(name, Category: Value("categorie"), From: from, Until: until, By: Choice("par", Groups), Mine: mine == JsonValueKind.True);
+            case Recall: return new(name, Text: Value("question"));
+            case Remember: return new(name, Text: Value("texte"), Kind: Choice("type", Kinds));
+            default: return new(name, Text: Value("demande"));
+        }
+    }
+
+    /// <summary>The days of a period, its first and its last, and neither without a period.</summary>
+    internal static (DateOnly? From, DateOnly? Until) Period(string period, DateOnly today)
+    {
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var month = new DateOnly(today.Year, today.Month, 1);
+        return period switch
+        {
+            "aujourdhui" => (today, today),
+            "hier" => (today.AddDays(-1), today.AddDays(-1)),
+            "semaine" => (monday, today),
+            "semaine_derniere" => (monday.AddDays(-7), monday.AddDays(-1)),
+            "mois" => (month, today),
+            "mois_dernier" => (month.AddMonths(-1), month.AddDays(-1)),
+            "annee" => (new DateOnly(today.Year, 1, 1), today),
+            "annee_derniere" => (new DateOnly(today.Year - 1, 1, 1), new DateOnly(today.Year - 1, 12, 31)),
+            _ => (null, null)
+        };
+    }
+
+    internal static string Day(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    internal static string Short(string text, int characters = 60) => text.Length <= characters ? text : text[..characters].TrimEnd() + "…";
+    /// <summary>One line of a text, cut to its length.</summary>
+    internal static string Line(string text, int characters) => Short(Regex.Replace(text, @"\s+", " ", RegexOptions.CultureInvariant).Trim(), characters);
+}
+
+/// <summary>A ticket a tool showed, for the sources of the answer.</summary>
+internal sealed record RelaisToolTicket(string Id, string Url, string Title, string Category = "", string Status = "", DateTimeOffset? Date = null, string Solution = "", string Problem = "");
+
+/// <summary>The tools of one question. The reading itself is that of the application; what they return is written here, short, with the
+/// numbers and dates of the tickets. Everything they show the model is kept to check its answer against.</summary>
+internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
+{
+    protected const string Nothing = "Aucun ticket proche de cette recherche.";
+    private readonly Dictionary<string, RelaisToolOutput> done = new(StringComparer.Ordinal);
+    private readonly System.Text.StringBuilder told = new();
+
+    internal IReadOnlyList<string> Names { get; } = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, .. memory is null ? Array.Empty<string>() : [RelaisTools.Recall, RelaisTools.Remember], .. actions ? [RelaisTools.Prepare] : Array.Empty<string>()];
+    /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
+    internal List<RelaisToolTicket> Tickets { get; } = [];
+    internal List<RelaisRecalled> Recalled { get; } = [];
+    internal RelaisRememberPreview? Remembering { get; private set; }
+    /// <summary>The preview of an action, in the form the application shows it.</summary>
+    internal object? Action { get; private set; }
+    /// <summary>Every text the tools gave.</summary>
+    internal string Told => told.ToString();
+    internal int Calls { get; private set; }
+
+    protected abstract Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct);
+    protected abstract Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct);
+    protected abstract Task<string> CountAsync(RelaisToolCall call, CancellationToken ct);
+    protected virtual Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>((null, "Aucun aperçu n’est possible ici."));
+
+    /// <summary>Runs one call. A call that is not valid, or fails, says so to the model; a change of the GLPI session and a stop of the
+    /// person end the question.</summary>
+    internal async Task<RelaisToolOutput> RunAsync(string name, JsonElement arguments, Action<RelaisToolCall> step, CancellationToken ct)
+    {
+        Calls++;
+        RelaisToolCall call;
+        try
+        {
+            if (!Names.Contains(name)) throw new RelaisToolException("Outil inconnu.");
+            call = RelaisTools.Parse(name, arguments, DateOnly.FromDateTime(DateTime.Now));
+        }
+        catch (RelaisToolException error) { return Tell(new(error.Message, Failed: true)); }
+        // The same call again would give the same answer and waste a step.
+        var key = call.ToString();
+        if (done.TryGetValue(key, out var before)) return new("Vous avez déjà cette réponse : " + before.Text, before.Failed);
+        step(call);
+        RelaisToolOutput output;
+        try { output = await AnswerAsync(call, ct).ConfigureAwait(false); }
+        catch (Exception error) when (error is not OperationCanceledException && error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException or IOException)
+        { output = new("Lecture impossible. " + (error is InvalidDataException ? RelaisTools.Line(error.Message, 200) : "Essayez autrement ou dites-le."), Failed: true); }
+        return done[key] = Tell(output);
+    }
+
+    private RelaisToolOutput Tell(RelaisToolOutput output)
+    {
+        var clipped = output with { Text = RelaisMcpServer.Clip(output.Text) };
+        if (!output.Failed) told.Append(clipped.Text).Append('\n');
+        return clipped;
+    }
+
+    private async Task<RelaisToolOutput> AnswerAsync(RelaisToolCall call, CancellationToken ct)
+    {
+        switch (call.Tool)
+        {
+            case RelaisTools.Search:
+                var found = (await SearchAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).ToList();
+                foreach (var ticket in found) Show(ticket);
+                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
+            case RelaisTools.Read:
+                if (await ReadAsync(call.Ticket, ct).ConfigureAwait(false) is not { } read) return new("Ticket " + call.Ticket + " introuvable ou non lisible.", Failed: true);
+                Show(read);
+                return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 420) : "")
+                    + (read.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(read.Solution, 700) : "\nAucune solution écrite."));
+            case RelaisTools.Count: return new(await CountAsync(call, ct).ConfigureAwait(false));
+            case RelaisTools.Recall:
+                var recalled = await memory!.RecallAsync(call.Text, 4, ct).ConfigureAwait(false);
+                foreach (var souvenir in recalled.Where(r => Recalled.All(k => k.Id != r.Id))) Recalled.Add(souvenir);
+                return new(recalled.Count == 0 ? "Rien n’a été retenu à ce sujet."
+                    : string.Join('\n', recalled.Select(r => "Retenu le " + RelaisTools.Day(DateOnly.FromDateTime(r.Date.LocalDateTime)) + " (" + r.Kind + ")" + (r.Ticket.Length > 0 ? ", ticket [" + r.Ticket + "]" : "") + " : " + RelaisTools.Line(r.Text, 300))));
+            case RelaisTools.Remember:
+                if (Remembering is { Refused.Length: 0 }) return new("Un souvenir attend déjà la confirmation de la personne.", Failed: true);
+                Remembering = await memory!.PreviewAsync(call.Kind.Length > 0 ? call.Kind : "consigne", call.Text, ct).ConfigureAwait(false);
+                return Remembering.Refused.Length > 0 ? new("Refusé : " + Remembering.Refused, Failed: true) : new("Aperçu prêt. Rien n’est enregistré : la personne confirme dans l’application.");
+            default:
+                if (Action is not null) return new("Un aperçu attend déjà la confirmation de la personne.", Failed: true);
+                (Action, var message) = await PrepareAsync(call.Text, ct).ConfigureAwait(false);
+                return new(Action is null ? message : "Aperçu prêt. Rien n’est modifié : la personne confirme dans l’application.", Failed: Action is null);
+        }
+    }
+
+    private static string Head(RelaisToolTicket ticket) => string.Join(" · ", new[] { "[" + ticket.Id + "] " + RelaisTools.Line(ticket.Title, 110), RelaisTools.Line(ticket.Category, 60), ticket.Status,
+        ticket.Date is { } date ? RelaisTools.Day(DateOnly.FromDateTime(date.LocalDateTime)) : "" }.Where(part => part.Length > 0));
+
+    private void Show(RelaisToolTicket ticket)
+    {
+        int known = Tickets.FindIndex(t => t.Id == ticket.Id);
+        if (known < 0) Tickets.Add(ticket);
+        else if (ticket.Solution.Length + ticket.Problem.Length >= Tickets[known].Solution.Length + Tickets[known].Problem.Length) Tickets[known] = ticket;
+    }
+}
+
+/// <summary>The tools over the kept tickets of one installation, with the search and the thresholds of the written answers.</summary>
+internal sealed class RelaisLibraryTools(TicketLibraryStore store, string installation, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? vectors, IRelaisToolMemory? memory)
+    : RelaisToolbox(memory, actions: false)
+{
+    protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
+    {
+        var vector = vectors is null ? null : (await vectors([question], ct).ConfigureAwait(false))?[0];
+        var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question).ConfigureAwait(false);
+        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct).ConfigureAwait(false);
+        return cases.Select(found => Ticket(found.Ticket.Document, found.Ticket.Excerpt)).ToList();
+    }
+
+    protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
+    {
+        var document = await store.GetAsync(TicketLibraryRules.Key(new TicketReference(ticket, installation + "/front/ticket.form.php?id=" + ticket)), ct).ConfigureAwait(false);
+        if (document is null || document.Installation != installation || document.Conflicts > 0) return null;
+        // The written solutions, then the follow-ups where there is none.
+        var rows = (document.Detail?.Sections ?? []).Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows).Where(r => r.Length > 3).ToList();
+        string Of(Func<string, bool> kind) => string.Join(" / ", rows.Where(r => kind(r[0])).Select(r => r[3].Trim()).Where(text => text.Length > 0));
+        var solution = Of(kind => kind.Equals("Solution", StringComparison.OrdinalIgnoreCase));
+        return Ticket(document, solution) with
+        {
+            Problem = RelaisTicketView.Description(document) + (Of(kind => !kind.Equals("Solution", StringComparison.OrdinalIgnoreCase) && !kind.StartsWith("Description", StringComparison.OrdinalIgnoreCase)) is { Length: > 0 } follow ? " Suivis : " + follow : "")
+        };
+    }
+
+    private static RelaisToolTicket Ticket(TicketLibraryDocument document, string solution) =>
+        new(document.Seed.Ticket.Id, document.Seed.Ticket.Url, document.Seed.Title, document.Seed.Category, document.Seed.Status, document.Seed.LastModifiedAt ?? document.ReadAt, solution);
+
+    protected override async Task<string> CountAsync(RelaisToolCall call, CancellationToken ct)
+    {
+        if (call.Mine) return "Les tickets conservés sur ce poste ne disent pas qui les suit. Aucun compte n’est possible pour « mes tickets ».";
+        var rows = (await store.RelaisCountRowsAsync(installation, ct).ConfigureAwait(false))
+            .Where(r => (call.Category.Length == 0 || DashboardService.Normalize(r.Category).Contains(DashboardService.Normalize(call.Category), StringComparison.Ordinal))
+                && (call.From is null || r.Date is { } date && date >= call.From && date <= call.Until)).ToList();
+        var total = "Total : " + rows.Count.ToString(CultureInfo.InvariantCulture) + (rows.Count > 1 ? " tickets conservés sur ce poste" : " ticket conservé sur ce poste")
+            + (call.Category.Length > 0 ? ", catégorie contenant « " + call.Category + " »" : "") + (call.From is { } from ? ", dernière modification du " + RelaisTools.Day(from) + " au " + RelaisTools.Day(call.Until!.Value) : "") + ".";
+        if (call.By.Length == 0 || rows.Count == 0) return total;
+        var groups = rows.GroupBy(r => call.By switch { "mois" => r.Date is { } date ? date.ToString("yyyy-MM", CultureInfo.InvariantCulture) : "sans date", "statut" => r.Status.Length > 0 ? r.Status : "sans statut", _ => r.Category.Length > 0 ? r.Category : "sans catégorie" }, StringComparer.Ordinal)
+            .Select(g => (g.Key, Count: g.Count())).OrderByDescending(g => g.Count).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
+        return total + "\nPar " + (call.By == "categorie" ? "catégorie" : call.By) + " : " + string.Join(" ; ", groups.Take(12).Select(g => RelaisTools.Line(g.Key, 60) + " = " + g.Count.ToString(CultureInfo.InvariantCulture)))
+            + (groups.Count > 12 ? " ; et " + (groups.Count - 12).ToString(CultureInfo.InvariantCulture) + " autres." : ".");
+    }
+}
+
+public sealed partial class TicketLibraryStore
+{
+    /// <summary>What every kept ticket of an installation counts by: its category, its status and its last known day.</summary>
+    internal Task<List<(string Category, string Status, DateOnly? Date)>> RelaisCountRowsAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, "SELECT COALESCE(json_extract(seed_json,'$.category'),''),COALESCE(json_extract(seed_json,'$.status'),''),COALESCE(json_extract(seed_json,'$.lastModifiedAt'),'') FROM ticket_library_tickets WHERE installation=$installation",
+            ("$installation", installation));
+        return Interruptible(c, ct, () =>
+        {
+            var rows = new List<(string, string, DateOnly?)>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                rows.Add((Convert.ToString(reader.GetValue(0), CultureInfo.InvariantCulture) ?? "", Convert.ToString(reader.GetValue(1), CultureInfo.InvariantCulture) ?? "",
+                    DateTimeOffset.TryParse(Convert.ToString(reader.GetValue(2), CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? DateOnly.FromDateTime(date.LocalDateTime) : null));
+            }
+            return rows;
+        });
+    }, ct);
+}

@@ -210,6 +210,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            TakeBack();
             if (reasoning == "fast") return await RunOnceAsync(input, stable, instructions, schema, Math.Min(tokens, 384), weights, ct).ConfigureAwait(false);
             string review = instructions + " Vérifie le périmètre, les ambiguïtés et les références avant de valider ta réponse.";
             if (_model.Style == RelaisPromptStyle.Thinking)
@@ -325,6 +326,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            TakeBack();
             if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, written is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
                 return Written(Encoding.UTF8.GetString(reply.Output));
             StopResident();
@@ -339,7 +341,7 @@ internal sealed class RelaisLocalModel
     {
         if (!Installed || _device is not null) return;
         await Inference.WaitAsync(ct).ConfigureAwait(false);
-        try { await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
+        try { if (!HandedOver) await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
         finally { Release(); }
     }
 
@@ -379,6 +381,23 @@ internal sealed class RelaisLocalModel
         resident = null; residentPack = null;
     }
 
+    // The engine of the harness is another process with its own copy of the model. It takes the place of the resident engine, and is
+    // stopped before any generation here.
+    private static Action? otherEngine;
+    internal static bool HandedOver => otherEngine is not null;
+    internal static async Task HandOverAsync(Action stop, CancellationToken ct)
+    {
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (PackWrites > 0) throw new IOException("Le moteur local est en cours de mise à jour.");
+            TakeBack(); StopResident(); otherEngine = stop;
+        }
+        finally { Inference.Release(); }
+    }
+    internal static void TakenBack(Action stop) => Interlocked.CompareExchange(ref otherEngine, null, stop);
+    private static void TakeBack() => Interlocked.Exchange(ref otherEngine, null)?.Invoke();
+
     /// <summary>For the checks: requests to stop the resident engine, served once no generation ran.</summary>
     internal static int Unloads { get; private set; }
     /// <summary>For the checks: writes into the pack in progress, during which the resident engine stays stopped.</summary>
@@ -393,7 +412,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Unloads++; StopResident();
+            Unloads++; TakeBack(); StopResident();
             // New files may replace weights the engine refused: it is asked again.
             if (packChanges) ResidentRefused.Clear();
         }
@@ -629,7 +648,7 @@ internal sealed class RelaisLocalModel
     }
 
     [SupportedOSPlatform("windows")]
-    internal static NamedPipeServerStream CreateLocalInputPipe(string name)
+    internal static NamedPipeServerStream CreateLocalInputPipe(string name, bool duplex = false)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new IOException("Identité Windows indisponible pour le moteur local.");
@@ -639,19 +658,19 @@ internal sealed class RelaisLocalModel
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
         // A local process launched by Windows OpenSSH can carry the NETWORK logon SID.
         // Reject remote pipe transports in the kernel while granting this account local access.
-        const uint outbound = 0x2, firstInstance = 0x80000, overlapped = 0x40000000, rejectRemoteClients = 0x8;
+        const uint inbound = 0x1, outbound = 0x2, firstInstance = 0x80000, overlapped = 0x40000000, rejectRemoteClients = 0x8;
         var descriptor = GCHandle.Alloc(security.GetSecurityDescriptorBinaryForm(), GCHandleType.Pinned);
         try
         {
             var attributes = new PipeSecurityAttributes { Length = Marshal.SizeOf<PipeSecurityAttributes>(), Descriptor = descriptor.AddrOfPinnedObject() };
-            var handle = CreateNamedPipeW(@"\\.\pipe\" + name, outbound | firstInstance | overlapped, rejectRemoteClients, 1, 65536, 0, 0, ref attributes);
+            var handle = CreateNamedPipeW(@"\\.\pipe\" + name, outbound | (duplex ? inbound : 0) | firstInstance | overlapped, rejectRemoteClients, 1, 65536, duplex ? 65536u : 0, 0, ref attributes);
             if (handle.IsInvalid)
             {
                 var error = new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
                 handle.Dispose();
                 throw new IOException("Le canal privé du moteur local n’a pas pu être créé.", error);
             }
-            try { return new NamedPipeServerStream(PipeDirection.Out, isAsync: true, isConnected: false, handle); }
+            try { return new NamedPipeServerStream(duplex ? PipeDirection.InOut : PipeDirection.Out, isAsync: true, isConnected: false, handle); }
             catch { handle.Dispose(); throw; }
         }
         finally { descriptor.Free(); }
@@ -665,7 +684,7 @@ internal sealed class RelaisLocalModel
         uint outBuffer, uint inBuffer, uint timeout, ref PipeSecurityAttributes securityAttributes);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);
+    internal static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);
 
     internal static string JsonOutput(string raw)
     {
