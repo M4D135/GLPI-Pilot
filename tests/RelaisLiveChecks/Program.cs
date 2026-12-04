@@ -4,6 +4,7 @@ using System.Net;
 
 if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) { Environment.ExitCode = workerCode; return; }
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
+if (RelaisHarnessFakes.TryRun(args, out var fakeCode)) { Environment.ExitCode = fakeCode; return; }
 using var playwright = await Playwright.CreateAsync();
 await using var browser = await playwright.Chromium.LaunchAsync(new() { ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"),
     Headless = true, Args = ["--no-sandbox"] });
@@ -11,6 +12,7 @@ if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(b
 if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
 if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
 if (args.Contains("--only-written")) { await WrittenJourney.RunAsync(browser); return; }
+if (args.Contains("--only-harness")) { await HarnessJourney.RunAsync(browser); return; }
 if (args.Contains("--only-select2"))
 {
     await Select2ClaimsChecks.Run(browser, Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") ?? throw new Exception("Set GLPI_TEST_SELECT2_DIR"));
@@ -23,6 +25,7 @@ if (!args.Contains("--only-agent"))
     await TicketCreateChecks.RunAsync(browser);
     await SupportFallbackChecks.RunAsync(browser);
     await WrittenJourney.RunAsync(browser);
+    await HarnessJourney.RunAsync(browser);
 }
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";

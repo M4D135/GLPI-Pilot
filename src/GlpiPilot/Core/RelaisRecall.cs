@@ -20,9 +20,10 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
 
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
     private readonly List<RelaisMemoryNote> _notes = [];
-    private readonly List<string> _steps = [], _used = [], _worked = [], _widened = [], _lines = [];
+    private readonly List<string> _steps = [], _worked = [], _widened = [], _lines = [];
+    private readonly List<RelaisMemoryItem> _served = [];
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
-    private IReadOnlyList<RelaisMemoryItem> _served = [];
+    private IReadOnlyList<RelaisMemoryItem> _kept = [];
     private readonly List<(string From, string To)> _swaps = [];
     private string _asked = "", _meant = "";
     private bool _found, _settled;
@@ -58,6 +59,22 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (!recall._found) await VectorAsync(talk, installation, publicOnly, question, question, ct).ConfigureAwait(false);
         recall._settled = true;
     }
+
+    /// <summary>The question goes to another path, which finds what concerns it in its own words.</summary>
+    internal void Reopen() => (_settled, _found) = (false, false);
+
+    /// <summary>What an agent asks of the memory about a subject of its own, under the same rules. The instructions it finds are shown above the
+    /// answer like those of the question; nothing it asks changes the searches.</summary>
+    internal RelaisRecalling Recalling(string installation, bool publicOnly) => async (subject, ct) =>
+    {
+        var apart = new RelaisRecall(store) { Sees = Sees, Vectors = Vectors, Owner = Owner };
+        await VectorAsync(new() { Vectors = Vectors, Recall = apart }, installation, publicOnly, subject, subject, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        _served.AddRange(apart._served.Where(item => _served.All(known => known.Id != item.Id)));
+        _steps.AddRange(apart._steps.Except(_steps, StringComparer.Ordinal));
+        _notes.AddRange(apart._notes.Where(note => note.Text != LeftOut && _notes.All(known => known.Id != note.Id)));
+        return apart._served.Select(item => new RelaisRecalled(item.Id, RelaisMemoryRules.Label(item).ToLowerInvariant(), item.Text, item.CreatedAt, item.TicketId)).ToList();
+    };
 
     /// <summary>A text said with what its words of the house mean, in their place: once for each of them.</summary>
     internal IReadOnlyList<string> Rewordings(string text)
@@ -97,12 +114,12 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal async Task OpenAsync(string installation, bool publicOnly, string asked, CancellationToken ct)
     {
         if (_settled) return;
-        (_served, _asked, _meant, _found) = ([], asked, asked, false);
-        _swaps.Clear(); _notes.Clear(); _steps.Clear(); _used.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear();
-        try { _served = await store.ServedAsync(installation, publicOnly, ct, publicOnly ? Owner : "").ConfigureAwait(false); }
+        (_kept, _asked, _meant, _found) = ([], asked, asked, false);
+        _swaps.Clear(); _notes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear();
+        try { _kept = await store.ServedAsync(installation, publicOnly, ct, publicOnly ? Owner : "").ConfigureAwait(false); }
         catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); _steps.Add("Mémoire : illisible pour le moment, la réponse se fait sans elle."); return; }
         var said = RelaisMemoryRules.Said(asked);
-        foreach (var item in _served.Where(item => item.Kind == RelaisMemoryItem.Vocabulary).OrderByDescending(item => item.Term.Length))
+        foreach (var item in _kept.Where(item => item.Kind == RelaisMemoryItem.Vocabulary).OrderByDescending(item => item.Term.Length))
         {
             if (_widened.Count == RelaisMemoryThresholds.Expansions) break;
             // A word of the house reads its meaning, and the meaning reads the word: tickets say one or the other.
@@ -120,7 +137,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     {
         if (_settled) return;
         _found = true;
-        var ranked = _served.Where(item => item.Kind != RelaisMemoryItem.Vocabulary).ToList();
+        var ranked = _kept.Where(item => item.Kind != RelaisMemoryItem.Vocabulary).ToList();
         if (ranked.Count == 0) return;
         if (vector is not null) ranked = await WithVectorsAsync(ranked, ct).ConfigureAwait(false);
         var asked = TicketLibraryResolutionService.RelaisContentWords(_asked).ToHashSet(StringComparer.Ordinal);
@@ -162,13 +179,13 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// <summary>Counts what was served, once the answer is given.</summary>
     internal async Task CountAsync(CancellationToken ct)
     {
-        try { await store.UsedAsync(_used, ct).ConfigureAwait(false); }
+        try { await store.UsedAsync(_served.Select(item => item.Id).Distinct(StringComparer.Ordinal).ToList(), ct).ConfigureAwait(false); }
         catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); }
     }
 
     internal static bool Unreadable(Exception error) => error is IOException or InvalidDataException or InvalidOperationException or SqliteException or Win32Exception or CryptographicException or UnauthorizedAccessException or PlatformNotSupportedException;
 
-    private void Tell(RelaisMemoryItem item, string step) { _used.Add(item.Id); _steps.Add(step); }
+    private void Tell(RelaisMemoryItem item, string step) { _served.Add(item); _steps.Add(step); }
     private async Task<bool> SeesAsync(RelaisMemoryItem item, CancellationToken ct) => item.Ticket.Length == 0 || Sees is not null && await Sees(item, ct).ConfigureAwait(false);
 
     // Sentences kept before the search by meaning was installed, or with other weights, get their vectors a few at a time.

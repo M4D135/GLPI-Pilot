@@ -551,6 +551,48 @@ internal static class RelaisMemoryChecks
             Require(recalled.Failed.SetEquals([Key("5101")]) && answered.Sources.All(s => s.Ticket.Id is not ("5101" or "5102")) && RelaisRecall.Leaves(recalled, Key("5101")), "Recherche d’agent « " + terms + " » : " + string.Join(",", answered.Sources.Select(s => s.Ticket.Id)));
         }
         Require(recalled.Notes.Single().Text == RelaisRecall.LeftOut, "Un retour écarté se dit une fois.");
+        // The component of the deep mode searches under the same rules.
+        async Task<IReadOnlyList<string>> DeepAsync(RelaisRecall? memory)
+        {
+            var talk = new RelaisTalk { Vectors = RelaisVectorChecks.Vectors, Recall = memory };
+            await RelaisRecall.SettleAsync(talk, installation, false, "problème de vpn", default);
+            var tools = new RelaisLibraryTools(library, installation, talk);
+            await tools.RunAsync(RelaisTools.Search, JsonSerializer.SerializeToElement(new { question = "problème de vpn" }), _ => { }, default);
+            return tools.Tickets.Select(t => t.Id).ToList();
+        }
+        var shownDeep = await DeepAsync(null);
+        var keptDeep = await DeepAsync(Recall(lived));
+        Require(shownDeep.Any(id => id is "5101" or "5102") && keptDeep.Count > 0 && keptDeep.All(id => id is not ("5101" or "5102")), "Solution écartée des recherches du composant : " + string.Join(",", shownDeep) + " puis " + string.Join(",", keptDeep));
+        // What it asks of the memory comes dated, is shown above the answer, changes no search, and never says what the session does not see.
+        var told = Store(Path.Combine(root, "composant"));
+        await told.AddAsync(Note("Pour le vpn, vérifier le certificat avant tout"), null, default);
+        await told.AddAsync(Word("mobi", "messagerie mobile"), null, default);
+        await told.AddAsync(Note("vpn : consigne d’un autre espace", published: true), null, default);
+        await told.AddAsync(Note("vpn : consigne liée à un ticket") with { Ticket = Key("5103") }, null, default);
+        async Task<(RelaisRecall Memory, RelaisToolOutput Said, RelaisLibraryTools Tools)> AskedAsync(string subject, bool sees)
+        {
+            var memory = Recall(told, (_, _) => Task.FromResult(sees));
+            var talk = new RelaisTalk { Vectors = None, Recall = memory };
+            await RelaisRecall.SettleAsync(talk, installation, false, "bourrage papier imprimante", default);
+            Require(memory.Notes.Count == 0 && memory.Lines.Count == 0, "Rien ne concerne la question.");
+            var tools = new RelaisLibraryTools(library, installation, talk);
+            return (memory, await tools.RunAsync(RelaisTools.Recall, JsonSerializer.SerializeToElement(new { question = subject }), _ => { }, default), tools);
+        }
+        var seen = await AskedAsync("vpn certificat", sees: true);
+        Require(seen.Said.Text.Contains("(consigne) : Pour le vpn, vérifier le certificat avant tout", StringComparison.Ordinal) && seen.Said.Text.Contains("ticket [5103] : vpn : consigne liée à un ticket", StringComparison.Ordinal)
+            && !seen.Said.Text.Contains("autre espace", StringComparison.Ordinal) && seen.Memory.Notes.Count == 2 && seen.Memory.Failed.Count == 0 && seen.Memory.Widened.Count == 0 && seen.Tools.Knows("5103"), "Souvenirs cités : " + seen.Said.Text);
+        var unseen = await AskedAsync("vpn certificat", sees: false);
+        Require(!unseen.Said.Text.Contains("5103", StringComparison.Ordinal) && !unseen.Tools.Knows("5103") && unseen.Memory.Notes.Count == 1, "Ticket non visible : " + unseen.Said.Text);
+        var wordOf = await AskedAsync("mobi", sees: true);
+        Require(wordOf.Said.Text.Contains("(vocabulaire) : ", StringComparison.Ordinal) && wordOf.Memory.Widened.Count == 0 && wordOf.Memory.Steps.Count == 1, "Vocabulaire cité sans changer les recherches : " + wordOf.Said.Text);
+        await told.ForgetAsync((await told.ForgetPreviewAsync((await told.ReadAsync(default)).Items.Where(i => i.IsNote && !i.Public).Select(i => i.Id).ToList(), default)).Token, default);
+        Require((await AskedAsync("vpn certificat", sees: true)).Said.Text == "Rien n’a été retenu à ce sujet.", "Un souvenir oublié n’est plus rappelé.");
+        // Left to the usual path, the question is found again in its own words.
+        var reopened = Recall(lived);
+        await RelaisRecall.SettleAsync(new() { Vectors = None, Recall = reopened }, installation, false, "problème de vpn", default);
+        reopened.Reopen();
+        await reopened.OpenAsync(installation, false, "imprimante", default); await reopened.FindAsync(null, default);
+        Require(reopened.Failed.Count == 0 && reopened.Notes.Count == 0, "Parcours habituel : la mémoire repart de la question.");
         // Told that it worked after all: the later word is kept, and the earlier one no longer served.
         await lived.CorrectAsync(bad.Id, item => item with { Works = true }, null, default);
         recalled = Recall(lived);

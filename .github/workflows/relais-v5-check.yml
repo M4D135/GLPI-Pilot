@@ -96,6 +96,8 @@ jobs:
           $driver = Join-Path $PWD 'tests/RelaisLiveChecks/bin/Release/net10.0/.playwright'
           & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs
           if ($LASTEXITCODE) { throw 'Le test de Relais dans Chromium a échoué.' }
+          & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-harness-ui.cjs
+          if ($LASTEXITCODE) { throw 'Le test des écrans de l''assistant approfondi a échoué.' }
 
       - name: Comparer le classifieur CPU au graphe OpenVINO et tester le repli NPU
         if: env.RELAIS_MODEL == 'qwen3.5-2b'

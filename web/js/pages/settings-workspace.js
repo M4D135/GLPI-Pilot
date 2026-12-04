@@ -82,6 +82,7 @@ const INDEX = [
   ['Fiches intégrées de l’assistant', 'fiches integrees generales windows microsoft 365 reseau impression assistant', 'assistant', 'assistant-sheets'],
   ['Raisonnement et calcul de l’assistant', 'raisonnement rapide equilibre approfondi routeur intentions npu processeur cpu materiel', 'assistant', 'assistant-reasoning'],
   ['Mémoire de l’assistant', 'memoire souvenirs retenir oublier consigne vocabulaire corriger exporter effacer assistant', 'assistant', 'assistant-memory'],
+  ['Assistant approfondi', 'assistant approfondi composant opencode outils facultatif essai telecharger activer desactiver', 'assistant', 'assistant-harness'],
   ['Banc d’essai de l’assistant', 'banc essai questions mesure rapport qualite assistant', 'assistant', 'assistant-bench'],
   ['Exporter ou importer une configuration d’équipe', 'equipe exporter importer fusionner conflits versions locales', 'equipe', 'team'],
   ['Partage entre postes', 'partage dossier reseau postgresql postes planning donnees communes', 'equipe', 'connection'],

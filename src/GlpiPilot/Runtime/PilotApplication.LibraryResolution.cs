@@ -42,12 +42,24 @@ public sealed partial class PilotApplication
         Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
         var useModel = Flag(args, "useModel") && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
+        var talk = RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null);
+        var notice = "";
+        var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
+        var deepMode = useModel && Text(args, "reasoning", 16) == "deep";
+        using var again = deepMode ? RelaisDeepAgain(componentModel) : null;
+        if (deepMode && RelaisHarnessReady(componentModel))
+        {
+            (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, talk, progress, ct).ConfigureAwait(false);
+            if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
+            if (deep is not null) return deep;
+        }
+        else if (deepMode && RelaisHarnessServes(componentModel) && RelaisMessage.Alone(Text(args, "question", 600)) is null) notice = RelaisHarnessAnswer.Suspended;
         // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
         var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
             Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,
-            talk: RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null)).ConfigureAwait(false);
+            talk: talk).ConfigureAwait(false);
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-        return answer;
+        return notice.Length > 0 ? answer with { Notice = notice } : answer;
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 

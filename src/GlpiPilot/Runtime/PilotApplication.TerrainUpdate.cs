@@ -78,7 +78,8 @@ public sealed partial class PilotApplication
         if (_terrainTourDirty || _terrainCityDraft is not null && TerrainDigest(_terrainCityDraft) != _terrainCityBaseline)
             throw new InvalidOperationException("Enregistrer ou abandonner les brouillons de référentiel et de tournée avant de fermer l’application pour sa mise à jour.");
         ct.ThrowIfCancellationRequested(); SaveSettings();
-        // The updater replaces this executable and the pack, both held by the resident engine of the local model.
+        // The updater replaces this executable and the pack, both held by the resident engine of the local model and by the component.
+        await StopRelaisHarnessAsync(ct);
         await RelaisLocalModel.UnloadAsync(ct);
         UpdateService.LaunchUpdater(prepared); _terrainPreparedUpdate = null;
         Log("MISE À JOUR · pack " + prepared.Package.Version + " vérifié ; fermeture pour installation avec sauvegarde.");

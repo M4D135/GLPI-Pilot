@@ -158,14 +158,14 @@ async function run(request, reply) {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), ...plain, conversationId: chat.id, requestId }, { signal });
+        memory: remembers(), ...plain, conversationId: chat.id, requestId, ...deep() }, { signal });
       // What speaks to the memory is neither a question nor a part of the exchange.
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
-      reply.bubble.replaceChildren(...localReply(result, request, reply));
+      reply.bubble.replaceChildren(...failedNote(result.notice), ...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
@@ -179,7 +179,7 @@ async function run(request, reply) {
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
-      reply.bubble.replaceChildren(...liveReply(answer, action, request, reply));
+      reply.bubble.replaceChildren(...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...liveReply(answer, action, request, reply));
     }
   } catch (error) {
     reply.node.classList.add('is-error');
@@ -194,6 +194,9 @@ async function run(request, reply) {
     env.page?.paint(); env.page?.settle(reply.node);
   }
 }
+// The deep mode, where the host has its component. Said before the answer when it left the question to the usual path.
+function deep() { return !env.user && readPreference('reasoning') === 'deep' ? { reasoning: 'deep' } : {}; }
+function failedNote(text) { return text ? [el('p', { class: 'assistant-note', role: 'note', text })] : []; }
 function audience() {
   return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
 }
@@ -759,7 +762,7 @@ export async function renderRelais(ctx) {
   if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
-  void Promise.resolve(api.call('relais.warm', { useModel: user || readPreference('model') === 'on' }, { signal })).catch(() => {});
+  void Promise.resolve(api.call('relais.warm', { useModel: user || readPreference('model') === 'on', ...deep() }, { signal })).catch(() => {});
   return leave;
 }
 

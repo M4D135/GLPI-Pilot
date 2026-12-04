@@ -1,0 +1,169 @@
+'use strict';
+// The deep mode on screen: its card of Réglages and what the page says of an answer it left to the usual path.
+// Every reply is synthetic: no GLPI data, no host, no component.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { chromium } = require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE || 'playwright');
+const web = path.resolve(__dirname, '../../web');
+const types = { '.js': 'text/javascript', '.css': 'text/css' };
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(8000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const index = await fs.readFile(path.join(web, 'index.html'), 'utf8');
+    const styles = [...index.matchAll(/href="(css\/[\w-]+\.css)"/g)].map(match => `<link rel="stylesheet" href="/${match[1]}">`).join('');
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== 'https://relais.test') return route.abort();
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="fr" data-theme="light" data-motion="reduce"><head><meta charset="utf-8">'
+        + styles + '</head><body><main class="workspace"><div class="page-content"></div></main></body></html>' });
+      if (!/^\/(js|css|vendor)\/[\w/-]+\.(js|css)$/.test(url.pathname)) return route.abort();
+      return route.fulfill({ contentType: types[path.extname(url.pathname)], body: await fs.readFile(path.join(web, url.pathname)) });
+    });
+    await page.goto('https://relais.test/');
+    await page.evaluate(async () => {
+      const H = window.H = { ops: [], listeners: new Map(), reasoning: 'balanced' };
+      H.calls = op => H.ops.filter(item => item.op === op).map(item => item.args);
+      H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
+      H.api = backend => ({
+        on(name, fn) { if (!H.listeners.has(name)) H.listeners.set(name, new Set()); H.listeners.get(name).add(fn); return () => H.listeners.get(name).delete(fn); },
+        async call(op, args = {}) { H.ops.push({ op, args }); return backend(op, args); }
+      });
+      H.root = () => { const root = document.createElement('div'); root.className = 'page-content'; document.querySelector('.page-content').replaceWith(root); return root; };
+
+      // ----- The card of Réglages -----
+      H.status = { available: true, name: 'OpenCode fictif', downloadBytes: 132591756, installed: false, enabled: false, running: false, suspended: false, engineInstalled: true, modelReady: true, install: null };
+      H.progress = install => { H.status.install = install; H.emit('relais.harness.progress', install); };
+      const { relaisHarnessCard } = await import('/js/pages/relais-harness-settings.js');
+      H.controller = new AbortController();
+      H.card = relaisHarnessCard({ signal: H.controller.signal, reasoning: () => H.reasoning, api: H.api((op, args) => {
+        if (H.broken) throw new Error(H.broken);
+        if (op === 'relais.harness.enable') H.status = { ...H.status, enabled: args.on, suspended: false };
+        if (op === 'relais.harness.remove') H.status = { ...H.status, installed: false, enabled: false };
+        if (op === 'relais.harness.import') { H.status.installed = !H.refuseImport; return { cancelled: !!H.refuseImport }; }
+        if (op === 'relais.harness.install') return { started: true };
+        if (op === 'relais.harness.install.cancel') return { cancelled: true };
+        return structuredClone(H.status);
+      }) });
+      H.root().append(H.card.node);
+      await H.card.load();
+    });
+    const card = page.locator('section.card'), actions = () => card.locator('.toolbar button').allTextContents(), badges = () => card.locator('.badge').allTextContents();
+    const said = card.locator('[role=status]');
+    const ops = op => page.evaluate(name => H.calls(name), op);
+    const reload = change => page.evaluate(async given => { Object.assign(H.status, given); await H.card.load(); }, change);
+    await card.getByRole('heading', { name: 'Assistant approfondi (à l’essai)' }).waitFor();
+    assert.deepEqual(await badges(), ['Non installé']);
+    assert.deepEqual(await actions(), ['Télécharger (133 Mo)', 'Importer l’archive…']);
+    await card.getByText('Archive publiée par son éditeur (133 Mo, licence MIT).', { exact: false }).waitFor();
+    // Downloaded only once confirmed, in the background, and never turned on by it.
+    await card.getByRole('button', { name: 'Télécharger' }).click();
+    await page.getByRole('button', { name: 'Annuler' }).click();
+    assert.equal((await ops('relais.harness.install')).length, 0);
+    await card.getByRole('button', { name: 'Télécharger' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Télécharger' }).click();
+    await card.getByText('Connexion au dépôt du composant…', { exact: true }).waitFor();
+    assert.deepEqual(await actions(), []);
+    await page.evaluate(() => H.progress({ state: 'downloading', received: 66e6, total: 132591756, message: '' }));
+    await card.getByText('66 Mo sur 133 Mo', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Interrompre le téléchargement de OpenCode fictif' }).click();
+    assert.equal((await ops('relais.harness.install.cancel')).length, 1);
+    await page.evaluate(() => H.progress({ state: 'cancelled', received: 66e6, total: 132591756, message: 'Téléchargement interrompu. Il reprendra où il s’est arrêté.' }));
+    await page.waitForFunction(() => document.querySelector('section.card [role=status]').textContent.startsWith('Téléchargement interrompu'));
+    assert.deepEqual(await actions(), ['Télécharger (133 Mo)', 'Importer l’archive…']);
+    await page.evaluate(() => { H.status.installed = true; H.progress({ state: 'installed', received: 132591756, total: 132591756, message: '' }); });
+    await page.waitForFunction(() => document.querySelector('section.card [role=status]').textContent === 'Le composant est installé. Il reste à l’activer.');
+    assert.deepEqual([await badges(), await actions(), await ops('relais.harness.enable')], [['Installé, désactivé'], ['Activer', 'Retirer'], []]);
+    // Turned on by the person; what it still lacks is said.
+    await card.getByRole('button', { name: 'Activer' }).click();
+    await card.getByText('Pour qu’il serve, choisissez « Approfondi » dans Raisonnement et calcul.', { exact: true }).waitFor();
+    assert.deepEqual([await ops('relais.harness.enable'), await badges(), await actions()], [[{ on: true }], ['Activé'], ['Désactiver', 'Retirer']]);
+    await page.evaluate(() => { H.reasoning = 'deep'; });
+    await reload({ engineInstalled: false, modelReady: false, running: true });
+    assert.deepEqual(await badges(), ['Activé', 'En marche']);
+    await card.getByText('réparez-la ou réinstallez-la. Le modèle utilisé n’est pas installé', { exact: false }).waitFor();
+    // Suspended after its failures: the person starts it again.
+    await reload({ engineInstalled: true, modelReady: true, running: false, suspended: true });
+    assert.deepEqual([await badges(), await actions()], [['Suspendu'], ['Relancer', 'Désactiver', 'Retirer']]);
+    await card.getByRole('button', { name: 'Relancer' }).click();
+    await card.getByText('Activé', { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Désactiver' }).click();
+    await card.getByText('Installé, désactivé', { exact: true }).waitFor();
+    assert.deepEqual(await ops('relais.harness.enable'), [{ on: true }, { on: true }, { on: false }]);
+    // Removed once confirmed; an archive refused or not chosen changes nothing.
+    await card.getByRole('button', { name: 'Retirer' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();
+    await card.getByText('Non installé', { exact: true }).waitFor();
+    await page.evaluate(() => { H.refuseImport = true; });
+    await card.getByRole('button', { name: 'Importer l’archive…' }).click();
+    await page.waitForFunction(() => H.calls('relais.harness.import').length === 1);
+    assert.deepEqual(await badges(), ['Non installé']);
+    await page.evaluate(() => { H.refuseImport = false; });
+    await card.getByRole('button', { name: 'Importer l’archive…' }).click();
+    await card.getByText('Installé, désactivé', { exact: true }).waitFor();
+    // A failed download of another visit, an unavailable workstation, an unreadable state.
+    await reload({ installed: false, install: { state: 'failed', received: 0, total: 132591756, message: 'Le dépôt du composant est injoignable.' } });
+    assert.equal(await said.textContent(), 'Le dépôt du composant est injoignable.');
+    await reload({ available: false, install: null });
+    assert.deepEqual([await badges(), await actions()], [['Indisponible'], []]);
+    await page.evaluate(async () => { H.broken = 'La session est verrouillée.'; await H.card.load(); });
+    assert.equal(await said.textContent(), 'La session est verrouillée.');
+    assert.equal(await page.evaluate(() => { H.card.dispose(); return H.listeners.get('relais.harness.progress').size; }), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+
+    // ----- The page of the assistant -----
+    const FAILED = 'L’assistant approfondi n’a pas abouti (trop long). Le parcours habituel a répondu.';
+    await page.evaluate(async failed => {
+      const { savePreference } = await import('/js/assistant-preferences.js');
+      for (const [name, value] of [['reasoning', 'deep'], ['source', 'live'], ['model', 'on']]) savePreference(name, value);
+      const source = { key: 'S1', label: 'Ticket #42 · VPN coupé', text: 'Relancer le client.', ticketId: '42', url: 'https://glpi.exemple.test/front/ticket.form.php?id=42', verifiedSolution: true };
+      const steps = { before: [{ tool: 'harness-failed', label: failed }], none: [{ tool: 'harness', label: 'Je cherche « vpn »' }, { tool: 'harness', label: 'Je lis le ticket 42' }] };
+      const { renderRelais } = await import('/js/pages/relais.js');
+      const api = H.api((op, args) => {
+        if (op === 'relais.agent.status') return { available: true, canConnect: true, installation: 'https://glpi.exemple.test/', engineInstalled: true, installed: true, modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }], profile: { active: 'tech', choices: ['tech'] } };
+        if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/'], installed: true, model: 'Qwen fictif', tickets: 4 };
+        if (op === 'library.relais.action.prepare') return { state: 'search' };
+        if (op === 'relais.agent.ask') return { conversationId: 'c1', mode: 'written', answer: 'Relancez le client [1].', points: [{ sourceKey: 'S1', quote: '', also: [] }], sources: [source], unverified: [], mark: '', similar: [],
+          steps: args.question.includes('panne') ? steps.before : steps.none, stopReason: '', hasMore: false, observedAt: '2026-01-05T09:00:00Z', action: args.question.includes('ferme') ? { state: 'empty', message: 'Action fictive.' } : null };
+        if (op === 'library.relais.ask') return { mode: 'advice', message: 'Vérifiez le câble.', sources: [], points: [], similar: [], steps: [], unverified: [], mark: 'À vérifier.', notice: args.question.includes('panne') ? failed : '' };
+        return null;
+      });
+      const state = { session: { revision: 1, connected: true } };
+      H.leave = await renderRelais({ root: H.root(), api, state, signal: new AbortController().signal, navigate() {} });
+    }, FAILED);
+    const replies = page.locator('.assistant-msg.is-assistant');
+    async function ask(text) {
+      const before = await replies.count(), input = page.getByLabel('Question à l’assistant', { exact: true });
+      await input.fill(text); await input.press('Enter');
+      await replies.nth(before).waitFor();
+      await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+      return replies.nth(before);
+    }
+    assert.deepEqual((await ops('relais.warm')).at(-1), { useModel: true, reasoning: 'deep' });
+    let reply = await ask('mon VPN coupe');
+    assert.equal((await ops('relais.agent.ask')).at(-1).reasoning, 'deep');
+    assert.equal(await reply.locator('.assistant-note').count(), 0);
+    assert.equal(await reply.locator('.assistant-source').count(), 1);
+    assert.equal(await reply.getByText('Je lis le ticket 42', { exact: true }).count(), 1);
+    reply = await ask('mon VPN en panne');
+    assert.equal(await reply.locator('.assistant-note[role=note]').first().textContent(), FAILED);
+    assert.equal(await reply.evaluate(node => !!(node.querySelector('.assistant-note').compareDocumentPosition(node.querySelector('.assistant-written')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+    // The kept tickets: the same choice, the same note.
+    await page.getByRole('button', { name: 'Hors connexion', exact: true }).click();
+    reply = await ask('imprimante en panne');
+    assert.equal((await ops('library.relais.ask')).at(-1).reasoning, 'deep');
+    assert.equal(await reply.locator('.assistant-note[role=note]').first().textContent(), FAILED);
+    reply = await ask('imprimante');
+    assert.equal(await reply.locator('.assistant-note').count(), 0);
+    // Another mode says nothing of it to the host.
+    await page.evaluate(async () => { const { savePreference } = await import('/js/assistant-preferences.js'); savePreference('reasoning', 'balanced'); });
+    await ask('imprimante');
+    assert.equal('reasoning' in (await ops('library.relais.ask')).at(-1), false);
+    assert.deepEqual(errors, []);
+    console.log('PASS Interface Assistant approfondi · carte des réglages, téléchargement, activation, suspension, retrait, repli dit avant la réponse, en direct et hors connexion.');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

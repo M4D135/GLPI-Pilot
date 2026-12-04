@@ -151,6 +151,7 @@ public sealed partial class PilotApplication
         });
         Register("relais.agent.ask", (args, ct) => AskWithMemoryAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
+        RegisterRelaisHarnessOperations();
         Register("relais.agent.open", async (a,ct) =>
         {
             var chat = FindRelaisConversation(Text(a,"conversationId",64)) ?? throw new InvalidOperationException("La conversation a expiré. Relancez la recherche.");
@@ -223,6 +224,8 @@ public sealed partial class PilotApplication
         }
         var modelReady = RelaisTestModel is not null || model.Installed;
         using var quiet = QuietRelais();
+        var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
+        using var again = reasoning == "deep" && audience != "user" && modelReady ? RelaisDeepAgain(componentModel) : null;
         try
         {
             if (NewTicketRequest.IsMatch(original))
@@ -262,6 +265,17 @@ public sealed partial class PilotApplication
             var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
+            // The deep mode asks the component, where there is one. What it leaves goes the usual way.
+            if (reasoning == "deep" && audience != "user" && modelReady && requestedAction.Length == 0
+                && shortcut is null or { Tool: "solutions" or "read" } && (!listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
+            {
+                if (RelaisHarnessReady(componentModel))
+                {
+                    if (await AnswerRelaisDeepAsync(new(chat,RelaisTalkOf(args,"live",null),typed,request,listing,steps,Trace,Stage),componentModel,ct) is { } deep) return deep;
+                    ForgetSources();
+                }
+                else if (RelaisHarnessServes(componentModel) && RelaisMessage.Alone(question) is null) Trace("harness-failed",RelaisHarnessAnswer.Suspended);
+            }
             RelaisTurn? turn = null; var silent = false;
             if (modelReady && requestedAction.Length == 0 && !listed
                 && (shortcut is null or { Tool: "solutions" } || shortcut.Tool == "next" && chat.Query is null && chat.Module.Length == 0))

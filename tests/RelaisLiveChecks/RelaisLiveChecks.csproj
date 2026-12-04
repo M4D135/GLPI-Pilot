@@ -9,6 +9,7 @@
     <PackageReference Include="Npgsql" Version="10.0.3" />
     <Compile Include="../../src/GlpiPilot/Core/*.cs" Exclude="../../src/GlpiPilot/Core/ThemeService.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="../../src/GlpiPilot/Runtime/*.cs" Link="Runtime/%(Filename)%(Extension)" />
+    <Compile Include="../TicketResolutionChecks/RelaisHarnessFakes.cs" Link="RelaisHarnessFakes.cs" />
     <EmbeddedResource Include="../../src/GlpiPilot/Resources/fiches-generales.json" Link="Resources/fiches-generales.json" />
     <EmbeddedResource Include="../../src/GlpiPilot/BrowserScripts/native-export.js" Link="BrowserScripts/native-export.js" />
     <Content Include="../fixtures/glpi95/*.html" Link="fixtures/glpi95/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

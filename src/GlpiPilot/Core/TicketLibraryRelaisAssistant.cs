@@ -38,6 +38,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public int Examined { get; init; }
     /// <summary>For a reply without tickets: salutation, suite, or describe when the problem must be described.</summary>
     public string Talk { get; init; } = "";
+    /// <summary>What the application says before the answer.</summary>
+    public string Notice { get; init; } = "";
     /// <summary>The mark shown with a reply the local model wrote on its own, without any ticket to back it.</summary>
     public string Mark { get; init; } = "";
     /// <summary>What a written answer names and no ticket read for it holds: exact slices of its message.</summary>

@@ -1,0 +1,77 @@
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Core;
+
+/// <summary>What the application says around an answer of the component, and its answer as the page shows those of the kept tickets.</summary>
+internal static class RelaisHarnessAnswer
+{
+    internal const string Unsourced = "Réponse de l’assistant approfondi, sans ticket cité : à vérifier avant de l’appliquer.";
+    internal const string Remembered = "Réponse de l’assistant approfondi, sans ticket cité : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
+    internal const string CountOnly = "Seul le nombre de tickets vient d’un compte. Le reste de la réponse de l’assistant approfondi est sans ticket cité : à vérifier avant de l’appliquer.";
+    internal const string Claimed = "Une phrase qui annonçait une action a été retirée : l’assistant approfondi n’envoie, ne modifie et n’enregistre rien lui-même.";
+    internal const string Suspended = "L’assistant approfondi est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
+    private const int OthersShown = 3;
+
+    internal static string Failed(string stop) => "L’assistant approfondi n’a pas abouti (" + RelaisHarnessStop.Told(stop) + "). Le parcours habituel a répondu.";
+
+    /// <summary>What the person must know before relying on an answer: nothing when tickets it cites back it, or when it says no more than a
+    /// count.</summary>
+    internal static string Mark(RelaisToolbox tools, int cited, RelaisHarnessResult result)
+    {
+        var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Count > 0 ? Remembered : tools.Counted ? CountOnly : Unsourced;
+        return string.Join(' ', new[] { rests, result.Claimed ? Claimed : "" }.Where(part => part.Length > 0));
+    }
+
+    // Every sentence tells a number of tickets that was given, and no other number.
+    private static bool OnlyCounts(string text, IReadOnlyList<string> counts)
+    {
+        var given = counts.SelectMany(count => Regex.Matches(count, @"\d+", RegexOptions.CultureInvariant)).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+        for (int at = 0, end; at < text.Length; at = end)
+        {
+            end = RelaisHarnessClaims.SentenceEnd(text, at);
+            var sentence = text[at..end];
+            if (!Regex.IsMatch(sentence, @"\p{L}", RegexOptions.CultureInvariant)) continue;
+            var numbers = Regex.Matches(sentence, @"\d+", RegexOptions.CultureInvariant).Select(m => m.Value).ToList();
+            bool none = given.Contains("0") && Regex.IsMatch(sentence, @"\b(?:aucune?|pas\s+de)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            if (numbers.Count == 0 && !none || numbers.Any(n => !given.Contains(n)) || sentence.Length > 300 || !Regex.IsMatch(sentence, @"\b(?:tickets?|fiches?|demandes?|incidents?|total)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The tickets of this installation that the previous answer rests on.</summary>
+    internal static List<string> Cited(RelaisThread? thread, string installation)
+    {
+        var prefix = ObjectIdentity.InstallationKey(installation) + ":ticket:";
+        return (thread?.Cited ?? []).Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Select(key => key[prefix.Length..]).Where(id => id.Length is > 0 and <= 20 && id.All(char.IsAsciiDigit)).Distinct().ToList();
+    }
+
+    /// <summary>The previous answer as the model reads it again: the numbers of its sources mean nothing without their cards.</summary>
+    internal static string Previous(string answer, IEnumerable<string> tickets)
+    {
+        var text = Regex.Replace(answer, @"\s*\[\d{1,2}\]", "", RegexOptions.CultureInvariant).Trim();
+        var cited = string.Join(", ", tickets.Where(id => id.Length > 0).Distinct().Take(6));
+        return cited.Length > 0 ? text + " (tickets cités : " + cited + ")" : text;
+    }
+
+    /// <summary>The tickets shown that the answer cites, in the order of its text, then the others.</summary>
+    internal static (string Text, List<RelaisToolTicket> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
+    {
+        var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.Tickets.Select(t => t.Id).ToList());
+        return (text, ids.Select(id => tools.Tickets.Single(t => t.Id == id)).ToList(), tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
+    }
+
+    internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
+    {
+        static TicketReference Of(RelaisToolTicket ticket) => new(ticket.Id, ticket.Url);
+        var (text, cited, others) = Sourced(result, tools);
+        // The passage of the library, whose content was checked again just before. A ticket without a solution shows its problem.
+        var sources = cited.Select((t, group) => t.Source is { } held ? held with { Group = group } : new RelaisSolutionSource(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, "Description", t.Date, "", t.Hash,
+            RelaisTools.Short(t.Problem.Length > 0 ? t.Problem : "Aucun texte écrit.", 800)) { SolvedAt = t.Date, Group = group }).ToList();
+        return new(cited.Count > 0 ? "written" : "advice", text, sources)
+        {
+            Points = sources.Select(source => new RelaisLocalPoint(source.Key, "", [])).ToList(), Unverified = result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
+            Similar = others.Select(t => new RelaisTicketMention(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, t.Date)).ToList(), SimilarCount = others.Count,
+            Thread = RelaisThread.After(thread, question, question, text, sources.Select(s => s.Key))
+        };
+    }
+}

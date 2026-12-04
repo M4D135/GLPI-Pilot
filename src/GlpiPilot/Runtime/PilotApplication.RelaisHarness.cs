@@ -1,0 +1,340 @@
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+// The optional component of the assistant: installed and turned on from the settings, asked in the deep mode only. Every failure leaves the
+// question to the usual path, which says so.
+public sealed partial class PilotApplication
+{
+    private readonly object _relaisHarnessGate = new();
+    private RelaisHarness? _relaisHarness;
+    private string _relaisHarnessExecutable = "", _relaisHarnessWeights = "";
+    private RelaisHarnessInstall? _relaisHarnessInstall;
+    // The runtime checks replace the component and its engine.
+    private Func<RelaisHarnessLaunch>? RelaisTestHarness { get; set; }
+
+    private sealed class RelaisHarnessInstall(CancellationTokenSource cancellation)
+    {
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public long Received;
+        // "downloading", then "installed", "cancelled" or "failed".
+        public string State = "downloading", Message = "";
+        public Task Completion = Task.CompletedTask;
+    }
+
+    private void RegisterRelaisHarnessOperations()
+    {
+        // An application that was ended during a question left the folder of the component, its journal with it.
+        if (!IsSimulationInstance) RelaisHarnessFolder.Sweep(RelaisHarnessComponent.RunFolder);
+        Register("relais.harness.status", (_, _) => Task.FromResult<object?>(RelaisHarnessState()));
+        Register("relais.harness.install", (_, _) =>
+        {
+            RequireRelaisPreferences();
+            if (!RelaisHarnessComponent.Available || IsSimulationInstance) throw new InvalidOperationException("Ce composant n’est pas disponible sur ce poste.");
+            lock (_relaisHarnessGate)
+            {
+                if (_relaisHarnessInstall is { State: "downloading" }) throw new InvalidOperationException("Le composant est déjà en cours de téléchargement.");
+                var job = _relaisHarnessInstall = new(CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
+                job.Completion = Task.Run(() => RunRelaisHarnessInstallAsync(job));
+            }
+            return Task.FromResult<object?>(new { started = true });
+        });
+        Register("relais.harness.install.cancel", (_, _) =>
+        {
+            lock (_relaisHarnessGate) { if (_relaisHarnessInstall is { State: "downloading" } job) job.Cancellation.Cancel(); }
+            return Task.FromResult<object?>(new { cancelled = true });
+        });
+        Register("relais.harness.import", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (IsSimulationInstance) throw new InvalidOperationException("Ce composant n’est pas disponible sur ce poste.");
+            var path = await Host.OpenFileAsync("Importer le composant de l’assistant approfondi", "Archive publiée (*.zip)|*.zip");
+            if (path is null) return new { cancelled = true };
+            await StopRelaisHarnessAsync(ct);
+            await RelaisHarnessComponent.ImportAsync(path, ct);
+            return new { cancelled = false };
+        });
+        Register("relais.harness.enable", async (a, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (IsSimulationInstance) throw new InvalidOperationException("Ce composant n’est pas disponible sur ce poste.");
+            var on = Flag(a, "on");
+            if (!on) await StopRelaisHarnessAsync(ct);
+            RelaisHarnessComponent.Enable(on);
+            lock (_relaisHarnessGate) _relaisHarness?.Retry();
+            return RelaisHarnessState();
+        });
+        Register("relais.harness.remove", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (IsSimulationInstance) throw new InvalidOperationException("Ce composant n’est pas disponible sur ce poste.");
+            lock (_relaisHarnessGate) if (_relaisHarnessInstall is { State: "downloading" }) throw new InvalidOperationException("Attendez la fin du téléchargement, ou interrompez-le.");
+            await StopRelaisHarnessAsync(ct);
+            RelaisHarnessComponent.Remove();
+            return RelaisHarnessState();
+        });
+    }
+
+    private object RelaisHarnessState()
+    {
+        RelaisHarnessInstall? job; RelaisHarness? harness;
+        lock (_relaisHarnessGate) (job, harness) = (_relaisHarnessInstall, _relaisHarness);
+        var modelId = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
+        return new
+        {
+            available = RelaisHarnessComponent.Available && !IsSimulationInstance, name = RelaisHarnessComponent.Published.Name, downloadBytes = RelaisHarnessComponent.Published.Bytes, sourceUrl = RelaisHarnessComponent.SourceUrl,
+            installed = RelaisHarnessComponent.IsInstalled, enabled = RelaisHarnessComponent.Enabled, running = harness?.Running ?? false, suspended = harness?.Suspended ?? false,
+            engineInstalled = File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)), modelReady = RelaisHarnessWeights(modelId) is not null,
+            install = job is null ? null : RelaisHarnessInstallView(job)
+        };
+    }
+    private static object RelaisHarnessInstallView(RelaisHarnessInstall job) =>
+        new { received = Interlocked.Read(ref job.Received), total = RelaisHarnessComponent.Published.Bytes, state = job.State, message = job.Message };
+
+    private async Task RunRelaisHarnessInstallAsync(RelaisHarnessInstall job)
+    {
+        void Tell() => Publish("relais.harness.progress", RelaisHarnessInstallView(job));
+        string state = "installed", message = "";
+        try
+        {
+            Tell();
+            await StopRelaisHarnessAsync(job.Cancellation.Token).ConfigureAwait(false);
+            await RelaisHarnessComponent.InstallAsync(job.Cancellation.Token, new RelaisInstallProgress(received => { Interlocked.Exchange(ref job.Received, received); Tell(); })).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { state = "cancelled"; message = "Téléchargement interrompu. Il reprendra où il s’est arrêté."; }
+        catch (HttpRequestException) { state = "failed"; message = "Le dépôt du composant est injoignable. Vérifiez la connexion, puis relancez le téléchargement : il reprendra où il s’est arrêté."; }
+        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException) { state = "failed"; message = error.Message; }
+        // Nothing awaits this task: every other failure must still end in a state the panel can show.
+        catch (Exception) { state = "failed"; message = "Le téléchargement a échoué. Relancez-le pour reprendre où il s’est arrêté."; }
+        lock (_relaisHarnessGate) { job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell(); }
+    }
+
+    // ---- Asking it ---------------------------------------------------------------------------------------------------------------------
+
+    // Its engine reads the same weights as the usual one. A model that takes minutes per answer is not for a conversation with tools.
+    private static string? RelaisHarnessWeights(string modelId)
+    {
+        var model = RelaisModelCatalog.Language(modelId);
+        return model.Slow ? null : RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model);
+    }
+
+    private bool RelaisHarnessServes(string modelId)
+    {
+        if (_disposed || SessionLocked || _relaisProbe is not null) return false;
+        if (RelaisTestHarness is not null) return true;
+        return !IsSimulationInstance && RelaisTestModel is null && RelaisHarnessComponent.Available && RelaisHarnessComponent.Enabled && RelaisHarnessComponent.IsInstalled
+            && File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)) && RelaisHarnessWeights(modelId) is not null;
+    }
+    private bool RelaisHarnessSuspended { get { lock (_relaisHarnessGate) return _relaisHarness is { Suspended: true }; } }
+    private bool RelaisHarnessReady(string modelId) => !RelaisHarnessSuspended && RelaisHarnessServes(modelId);
+
+    private RelaisHarness RelaisHarnessHost()
+    {
+        lock (_relaisHarnessGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _relaisHarness ??= new(RelaisTestHarness ?? (() =>
+            {
+                lock (_relaisHarnessGate)
+                    return new(_relaisHarnessExecutable, ["acp"], RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory), [], _relaisHarnessWeights, RelaisHarnessComponent.RunFolder);
+            }));
+        }
+    }
+
+    // What it starts is verified before each question, and again when a file changed.
+    private async Task VerifyRelaisHarnessAsync(string modelId, CancellationToken ct)
+    {
+        if (RelaisTestHarness is not null) return;
+        var executable = await RelaisHarnessComponent.VerifiedAsync(ct).ConfigureAwait(false);
+        var weights = RelaisHarnessWeights(modelId) ?? throw new InvalidDataException("Le modèle choisi n’est pas installé.");
+        lock (_relaisHarnessGate) (_relaisHarnessExecutable, _relaisHarnessWeights) = (executable, weights);
+    }
+
+    private async Task<RelaisHarnessResult> AskRelaisHarnessAsync(string modelId, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct)
+    {
+        var harness = RelaisHarnessHost();
+        try { await VerifyRelaisHarnessAsync(modelId, ct).ConfigureAwait(false); }
+        // It counts as a failure too: a component that changed is not read again at every question.
+        catch (Exception) when (!ct.IsCancellationRequested) { return await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
+        return await harness.AskAsync(prompt, known, tools, stage, written, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts it ahead of the first question of the deep mode. No error: the question itself says what fails.</summary>
+    private void WarmRelaisHarness(string modelId)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
+                await RelaisHarnessHost().WarmAsync(RelaisToolbox.Names, _lifetime.Token).ConfigureAwait(false);
+            }
+            catch (Exception) { }
+        });
+    }
+
+    /// <summary>Around a question of the deep mode. When the usual path answered, its generation took the engine of the component back, with
+    /// all that it had read: it is started and read again once the answer is there, ahead of the next question.</summary>
+    private RelaisAfter? RelaisDeepAgain(string modelId) => !RelaisHarnessReady(modelId) ? null : new(() =>
+    {
+        bool warm;
+        lock (_relaisHarnessGate) warm = _relaisHarness is { Warm: true };
+        if (!warm && RelaisHarnessReady(modelId)) WarmRelaisHarness(modelId);
+    });
+    private sealed class RelaisAfter(Action then) : IDisposable { public void Dispose() => then(); }
+
+    private Task StopRelaisHarnessAsync(CancellationToken ct = default)
+    {
+        return RelaisHarnessHost().StopAsync(ct);
+    }
+
+    // The application stops: everything the component started ends, and a download keeps what it received.
+    private async Task CloseRelaisHarnessAsync()
+    {
+        RelaisHarness? harness; Task? install;
+        lock (_relaisHarnessGate) (harness, install) = (_relaisHarness, _relaisHarnessInstall?.Completion);
+        harness?.Dispose();
+        if (install is not null) await install.ConfigureAwait(false);
+    }
+
+    // ---- Over GLPI ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The answer of the component to a live question. Null leaves the question to the usual path.</summary>
+    private async Task<object?> AnswerRelaisDeepAsync(RelaisTurn turn, string modelId, CancellationToken ct)
+    {
+        var chat = turn.Chat;
+        if (RelaisMessage.Alone(turn.Question) is { } courtesy) return TalkRelais(chat, RelaisMessage.Greeting, courtesy, turn.Steps, turn.Trace);
+        if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        var cited = chat.Cited.Select(piece => piece.Source.TicketId).Append(chat.SelectedTicket).Where(id => id.Length > 0).Distinct().ToList();
+        var previous = chat.PreviousAnswer.Length > 0 ? RelaisHarnessAnswer.Previous(chat.PreviousAnswer, cited) : "";
+        // What was kept that concerns the question acts on every search of the component, and is read with the question.
+        await RelaisRecall.SettleAsync(turn.Talk, chat.Installation, publicOnly: false, turn.Question, ct);
+        var kept = turn.Talk.Recall?.Lines ?? [];
+        var named = string.Join('\n', kept.Prepend(chat.PreviousQuestion).Prepend(turn.Question));
+        var tools = new RelaisLiveTools(this, turn, new(named, cited));
+        var result = await AskRelaisHarnessAsync(modelId, RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept), named + "\n" + previous, tools, label =>
+        {
+            turn.Stage(label);
+            if (label.StartsWith("Je ", StringComparison.Ordinal) && label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) turn.Trace("harness", label);
+        }, turn.Talk.Written, ct);
+        turn.Stage("");
+        if (!result.Answered) { turn.Talk.Recall?.Reopen(); turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop)); return null; }
+        // Rights that changed while the model wrote end the turn.
+        if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
+        var pieces = used.Select(ticket => tools.Pieces[ticket.Id]).ToList();
+        if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
+        KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
+        return new
+        {
+            conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", [])).ToList(),
+            sources = pieces.Select(piece => piece.Source).ToList(), unverified = result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
+            similar = others.Select(ticket => new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
+            steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
+        };
+    }
+
+    /// <summary>The tools over the session of the operator, by the readings of the usual path. A ticket is read when it was shown, or when
+    /// the conversation names it; an action is previewed when the person asked for that one.</summary>
+    private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named)
+    {
+        internal Dictionary<string, RelaisPiece> Pieces { get; } = new(StringComparer.Ordinal);
+
+        protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
+        {
+            var asked = turn with { Question = question, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
+            var found = (await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct), ct)).Where(piece => piece.Source.TicketId.Length > 0).ToList();
+            foreach (var piece in found) Pieces[piece.Source.TicketId] = piece;
+            return found.Select(piece => new RelaisToolTicket(piece.Source.TicketId, piece.Source.Url, piece.Title, Solution: piece.Source.Text)).ToList();
+        }
+
+        protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
+        {
+            var chat = turn.Chat;
+            var detail = await HeldAsync(() => app.Browser.ReadRelaisLiveTicketAsync(app.Settings.Copy(), ticket, chat.Scope, ct), ct);
+            BindRelaisScope(chat, detail.Scope);
+            string Of(bool solution) => string.Join(" / ", detail.Evidence.Where(e => e.IsSolution == solution).Select(e => e.Text.Trim()).Where(text => text.Length > 0));
+            var title = Tickets.FirstOrDefault(t => t.Id == ticket)?.Title ?? "";
+            string written = Of(true), others = Of(false);
+            var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;
+            if (!Pieces.ContainsKey(ticket))
+                Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
+                    written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url), Unranked: true) { Title = RelaisVectors.Flat(title) };
+            return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Solution: written, Problem: problem);
+        }
+
+        protected override async Task<string> CountAsync(RelaisToolCall call, CancellationToken ct)
+        {
+            var person = "";
+            if (call.Mine)
+            {
+                if (await app.IdentityCurrentAsync(ct) is not { Label.Length: > 0 } identity) return "L’application ne sait pas qui est la personne : elle peut le dire dans son profil. Aucun compte n’est possible pour « mes tickets ».";
+                person = identity.Label;
+            }
+            static string Iso(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+            var query = new RelaisLiveQuery(Category: call.Category, DateFrom: Iso(call.From), DateTo: Iso(call.Until), Technician: person);
+            turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
+            var page = await HeldAsync(() => app.Browser.SearchRelaisLiveAsync(app.Settings.Copy(), query, null, ct), ct);
+            BindRelaisScope(turn.Chat, page.Scope);
+            return "Total : " + page.Total.ToString(CultureInfo.InvariantCulture) + (page.Total > 1 ? " tickets dans GLPI" : " ticket dans GLPI") + (call.Category.Length > 0 ? ", catégorie « " + call.Category + " »" : "")
+                + (call.From is { } from ? ", ouverts du " + RelaisTools.Day(from) + " au " + RelaisTools.Day(call.Until!.Value) : "") + (person.Length > 0 ? ", suivis par la personne" : "") + "."
+                + (call.By.Length > 0 ? " Le détail par " + (call.By == "categorie" ? "catégorie" : call.By) + " n’est pas disponible en direct." : "");
+        }
+
+        // A refusal of GLPI is told to the model while the session and its scope provably hold. Elsewhere it ends the question.
+        private Task<T> HeldAsync<T>(Func<Task<T>> read, CancellationToken ct) => HeldAsync(app, turn, read, ct);
+        private static RelaisRecalling? Recalls(PilotApplication app, RelaisTurn turn)
+        {
+            if (turn.Talk.Recall?.Recalling(turn.Chat.Installation, publicOnly: false) is not { } recalling) return null;
+            return (subject, ct) => HeldAsync(app, turn, () => recalling(subject, ct), ct);
+        }
+        private static async Task<T> HeldAsync<T>(PilotApplication app, RelaisTurn turn, Func<Task<T>> read, CancellationToken ct)
+        {
+            try { return await read(); }
+            catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
+            {
+                if (await app.RelaisTurnHoldsAsync(turn.Chat, ct)) throw;
+                throw new RelaisScopeChangedException(error.Message);
+            }
+        }
+
+        protected override async Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct)
+        {
+            var command = ParseRelaisCommand(request);
+            if (command.Kind is "search" or "clarify") return (null, command.Message.Length > 0 ? command.Message : "Écrivez l’action avec son ticket, par exemple : Ferme le ticket #42.");
+            if (!RelaisActionRequest.Asks(turn.Question, command, turn.Chat.SelectedTicket)) return (null, "La personne n’a pas demandé cette action dans son message. Rien n’est préparé.");
+            var prepared = await HeldAsync(() => app.RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = request, installation = turn.Chat.Installation, conversationId = turn.Chat.Id }), ct), ct);
+            var state = JsonSerializer.SerializeToElement(prepared, RelaisJson);
+            return state.GetProperty("state").GetString() is "preview" or "form" ? (prepared, "") : (null, state.TryGetProperty("message", out var message) ? message.GetString() ?? "" : "");
+        }
+    }
+
+    // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>The answer of the component from the kept tickets, or why there is none.</summary>
+    private async Task<(RelaisLocalAnswer? Answer, string Notice)> AnswerRelaisLibraryDeepAsync(string installation, string question, string modelId, RelaisTalk talk, Action<string>? progress, CancellationToken ct)
+    {
+        // Courtesy alone needs no model, and the usual path knows its words.
+        if (RelaisMessage.Alone(question) is not null) return (null, "");
+        var steps = new List<RelaisLocalStep>();
+        var cited = RelaisHarnessAnswer.Cited(talk.Thread, installation);
+        var previous = talk.Thread is { } thread ? RelaisHarnessAnswer.Previous(thread.Answer, cited) : "";
+        await RelaisRecall.SettleAsync(talk, installation, publicOnly: false, question, ct).ConfigureAwait(false);
+        var kept = talk.Recall?.Lines ?? [];
+        var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
+        var tools = new RelaisLibraryTools(TicketLibrary, installation, talk, new(named, cited));
+        var result = await AskRelaisHarnessAsync(modelId, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
+        {
+            progress?.Invoke(label);
+            if (label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) steps.Add(new(label));
+        }, talk.Written, ct).ConfigureAwait(false);
+        if (result.Answered) return (RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps), "");
+        talk.Recall?.Reopen();
+        return (null, RelaisHarnessAnswer.Failed(result.Stop));
+    }
+}

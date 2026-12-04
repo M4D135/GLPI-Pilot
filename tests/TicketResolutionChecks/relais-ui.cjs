@@ -591,7 +591,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await sheetsField.isChecked(), true);
     await sheetsField.uncheck();
     const reasoningCard = pane.locator('[data-setting=assistant-reasoning]');
-    await reasoningCard.getByLabel('Raisonnement en direct').selectOption('deep');
+    await reasoningCard.getByLabel('Raisonnement', { exact: true }).selectOption('deep');
     await reasoningCard.getByLabel('Calcul du routeur d’intentions').selectOption('npu');
     await reasoningCard.getByText('Moteur utilisé : CPU · .NET', { exact: true }).waitFor();
     await reasoningCard.getByText('Machine synthétique', { exact: true }).waitFor();
