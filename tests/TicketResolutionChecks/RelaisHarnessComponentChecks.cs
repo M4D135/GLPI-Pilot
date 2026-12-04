@@ -34,6 +34,16 @@ internal static class RelaisHarnessComponentChecks
         Require(!RelaisHarnessComponent.Pinned(RelaisHarnessComponent.Published with { Sha256 = "" }) && !RelaisHarnessComponent.Pinned(RelaisHarnessComponent.Published with { Bytes = 0 }), "sans empreinte ou sans taille, pas de composant");
         Require(RelaisModelCatalog.Get(RelaisModelCatalog.FastId).DownloadUrl.StartsWith("https://huggingface.co/", StringComparison.Ordinal), "adresse des modèles inchangée");
         if (!OperatingSystem.IsWindows()) Require(!RelaisHarnessComponent.Available, "Windows seulement");
+        Require(RelaisHarnessComponent.ExecutableSha256.Length == 64, "l’exécutable publié est connu");
+        // These checks install a program of their own: the published executable is set aside, then known again.
+        var published = RelaisHarnessComponent.ExecutableSha256;
+        RelaisHarnessComponent.ExecutableSha256 = "";
+        try { await InstallOwnAsync(root); }
+        finally { RelaisHarnessComponent.ExecutableSha256 = published; }
+    }
+
+    private static async Task InstallOwnAsync(string root)
+    {
         using var sandbox = AppPaths.EnterSimulation(Path.Combine(root, "GLPI-Pilot-Simulation-composant"));
         Require(RelaisHarnessComponent.Available && !RelaisHarnessComponent.IsInstalled && !RelaisHarnessComponent.Enabled, "absent et éteint au départ");
         RelaisHarnessComponent.Enable(false);

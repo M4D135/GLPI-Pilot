@@ -18,9 +18,9 @@ internal static class RelaisHarnessComponent
     { Release = "https://github.com/anomalyco/opencode/releases/download/v" + Version + "/opencode-windows-x64-baseline.zip" };
     internal const string SourceUrl = "https://github.com/anomalyco/opencode/releases/tag/v" + Version;
     private const string Executable = "opencode.exe";
-    /// <summary>The executable of that archive. Empty until a diagnostic has read it on Windows: the receipt of the installation then says
-    /// alone what the executable was, which detects a damaged file and not one replaced with its receipt. The checks set it.</summary>
-    internal static string ExecutableSha256 { get; set; } = "";
+    /// <summary>The executable of that archive, 278 504 840 bytes, as the Windows diagnostic read it from the published archive (run
+    /// 47330095809): a receipt written with another executable is none. The checks with a program of their own set it aside.</summary>
+    internal static string ExecutableSha256 { get; set; } = "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6";
     private const long MaximumExecutable = 400L * 1024 * 1024;
 
     /// <summary>What the archive held when it was verified: the published figures are those of the archive only.</summary>
