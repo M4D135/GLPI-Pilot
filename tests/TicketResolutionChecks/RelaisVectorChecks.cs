@@ -201,8 +201,9 @@ internal static class RelaisVectorChecks
             }
             return texts.Select(Embed).ToArray();
         }) { Sheets = () => [] };
+        // Whoever shows the progress may fail: the reading goes on.
         var told = 0;
-        index.Changed += () => told++;
+        index.Changed += () => { if (++told == 1) throw new InvalidOperationException("fenêtre fermée"); };
         index.Wake();
         await held.Task.WaitAsync(TimeSpan.FromSeconds(60));
         // Nothing starts while a question is being answered, whoever asks.

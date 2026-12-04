@@ -76,7 +76,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         {
             bool again;
             lock (_gate) { _work = null; again = _wanted && !_closed && _pauses == 0; }
-            Changed?.Invoke();
+            Tell();
             if (again) Wake();
         }
     }
@@ -116,6 +116,13 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     private void Report(int ready, int total)
     {
         (Ready, Total) = (ready, total);
-        Changed?.Invoke();
+        Tell();
+    }
+
+    // Whoever shows the progress never stops the reading.
+    private void Tell()
+    {
+        try { Changed?.Invoke(); }
+        catch (Exception) { }
     }
 }
