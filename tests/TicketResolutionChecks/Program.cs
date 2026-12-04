@@ -36,6 +36,14 @@ try
         Console.WriteLine("Téléchargement vérifié " + RelaisModelCatalog.Get(installId).Name);
         return;
     }
+    // The component as the application installs it, from its published archive.
+    if (args is ["--harnais-installer"])
+    {
+        if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
+        await RelaisHarnessComponent.InstallAsync(default);
+        Console.WriteLine("Composant vérifié " + await RelaisHarnessComponent.VerifiedAsync(default));
+        return;
+    }
     // An optional last argument names the application published as the pack publishes it, to host the resident engine.
     if (args is ["--relais-model-agent", var agentPack, var agentId, var reasoning, .. var published] && published.Length <= 1)
     {

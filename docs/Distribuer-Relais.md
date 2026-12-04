@@ -18,4 +18,10 @@ Hors connexion, passer `--llama` et `--wheel` à `runtime`, et `--model` à `mod
 
 `build.ps1 -AllowOnlineRestore` récupère les deux dépendances natives épinglées. `-RelaisInputsDirectory` permet de fournir un cache hors connexion contenant `llama-b12921-bin-win-cpu-x64.zip` et `openvino-windows.whl`. Le test de reconstruction DEV réutilise le runtime qualifié de son archive. Les empreintes de l’inventaire natif se trouvent dans `build-tools/relais/runtime.sha256`.
 
+## Assistant approfondi (composant facultatif)
+
+Le pack moteur contient `llama-server.exe` et `llama-server-impl.dll` de llama.cpp b12921, épinglés dans le même inventaire. Le composant lui-même, OpenCode (MIT), n’est pas distribué avec l’application. Depuis **Réglages › Assistant**, il se télécharge à la demande ou s’importe depuis l’archive `opencode-windows-x64-baseline.zip` de la version épinglée dans `RelaisHarnessComponent.cs` (taille et SHA‑256 vérifiés, un seul exécutable extrait, revérifié à chaque session). Il reste désactivé jusqu’à son activation, écrit dans `%LOCALAPPDATA%` sous le dossier de l’application, n’écoute que `127.0.0.1` et s’arrête avec elle. Un poste dont la stratégie (AppLocker, WDAC) interdit les exécutables du profil utilisateur ne pourra pas le lancer : le parcours habituel répond.
+
+Le workflow manuel `assistant-approfondi-diagnostic.yml` éprouve le composant et le moteur réels sous Windows. Il ne fait pas partie de la qualification.
+
 Le workflow de publication s’exécute explicitement sur `main` avec l’identifiant du run Windows complet, son numéro de tentative et le SHA‑256 inspecté du ZIP PROD-LIGHT. Il publie les octets qualifiés de l’application sous leurs noms versionné et stable, puis le ZIP optionnel et `SHA256SUMS.txt`. Il contrôle les octets des deux distributions après téléchargement depuis GitHub. Le SHA‑256 du ZIP Qwen3.5‑2B actuel est **74d00162e237ae0cdd353001d8a555941d74e1d1800ecf652b28ec55c7da74e1**.

@@ -1,0 +1,125 @@
+name: Diagnostic Windows — assistant approfondi (sans publication)
+
+# On demand only: the real pinned component and the real pinned engine on Windows. Not part of the qualification.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Modèle du catalogue pour l’essai avec de vrais poids (vide pour ne pas les télécharger)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assistant-approfondi-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Composant et moteur réels sous Windows x64 · aucune publication
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      RELAIS_OUTPUT: tests/TicketResolutionChecks/bin/Release/net10.0/wad/relais
+      HARNESS_MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+
+      - name: Compiler les contrôles et préparer le moteur épinglé
+        run: |
+          dotnet build tests/TicketResolutionChecks/TicketResolutionChecks.csproj -c Release -p:PlaywrightPlatform=win
+          if ($LASTEXITCODE) { throw 'Échec de compilation des contrôles.' }
+          python build-tools/relais_pack.py runtime --download --cache (Join-Path $env:RUNNER_TEMP 'harnais-entrees') --output "$env:RELAIS_OUTPUT"
+          if ($LASTEXITCODE) { throw 'Le runtime diffère du manifeste de production.' }
+
+      - name: Contrôler le client, l’arrêt et le Job Object avec les factices
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --harnais
+          if ($LASTEXITCODE) { throw 'Les contrôles de l’assistant approfondi ont échoué sous Windows.' }
+
+      - name: Installer le composant comme l’application
+        run: |
+          # The catalogue of the application downloads it, verifies its size and its SHA-256, and writes its receipt.
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Harnais'
+          $env:TMP = $env:RUNNER_TEMP
+          $env:TEMP = $env:RUNNER_TEMP
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --harnais-installer
+          if ($LASTEXITCODE) { throw 'Le composant publié diffère de ses empreintes.' }
+          $component = Get-ChildItem -LiteralPath $env:GLPI_PILOT_TEST_ROOT -Filter 'opencode.exe' -File -Recurse | Select-Object -First 1
+          if (-not $component) { throw 'Le composant installé est introuvable.' }
+          "Composant : $($component.Length) octets, SHA-256 $((Get-FileHash -LiteralPath $component.FullName -Algorithm SHA256).Hash.ToLowerInvariant()), signature $((Get-AuthenticodeSignature -LiteralPath $component.FullName).Status)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "HARNESS_COMPONENT=$($component.FullName)" >> $env:GITHUB_ENV
+
+      - name: Interdire et relever ses connexions vers l’extérieur
+        run: |
+          # The loopback is not filtered: what this blocks is what the component tries to reach outside.
+          $log = Join-Path $env:RUNNER_TEMP 'harnais-parefeu.log'
+          Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow -LogBlocked True -LogFileName $log
+          foreach ($program in $env:HARNESS_COMPONENT, (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-server.exe')).Path) {
+            New-NetFirewallRule -DisplayName "Assistant approfondi $([IO.Path]::GetFileName($program))" -Direction Outbound -Program $program -Action Block | Out-Null
+          }
+          "HARNESS_FIREWALL=$log" >> $env:GITHUB_ENV
+
+      - name: Toutes les pannes avec le vrai composant et un moteur factice
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'harnais-factice'
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --harnais-reel "$folder" tube factice - "$env:HARNESS_COMPONENT" acp
+          if ($LASTEXITCODE) { throw 'Une panne n’a pas l’arrêt attendu avec le vrai composant.' }
+
+      - name: Télécharger les poids vérifiés
+        if: inputs.model != ''
+        run: |
+          if ($env:HARNESS_MODEL -cnotmatch '^[a-z0-9][a-z0-9.-]{0,63}$') { throw 'Identifiant de modèle invalide.' }
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Harnais'
+          $env:TMP = $env:RUNNER_TEMP
+          $env:TEMP = $env:RUNNER_TEMP
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-install-check "$env:RELAIS_OUTPUT" "$env:HARNESS_MODEL"
+          if ($LASTEXITCODE) { throw 'Le téléchargement et le contrôle SHA-256 du GGUF ont échoué.' }
+
+      - name: Mesurer le vrai moteur et le vrai composant
+        if: inputs.model != ''
+        run: |
+          # Figures only: what a processor of this runner answers in time is read by a person.
+          $weights = Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Harnais') -Filter '*.gguf' -File -Recurse | Select-Object -First 1
+          if (-not $weights) { throw 'Poids introuvables.' }
+          $server = (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-server.exe')).Path
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --harnais-reel (Join-Path $env:RUNNER_TEMP 'harnais-reel') tube "$server" "$($weights.FullName)" "$env:HARNESS_COMPONENT" acp | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($LASTEXITCODE) { throw 'L’essai du vrai moteur n’a pas abouti.' }
+
+      - name: Rien ne reste, rien n’est sorti
+        if: always()
+        run: |
+          $left = @(Get-Process -Name 'opencode','llama-server' -ErrorAction SilentlyContinue)
+          if ($left.Count) { $left | Format-Table Name, Id, StartTime; throw 'Des processus de l’assistant approfondi sont restés.' }
+          if ($env:HARNESS_FIREWALL -and (Test-Path -LiteralPath $env:HARNESS_FIREWALL)) {
+            $out = @(Select-String -LiteralPath $env:HARNESS_FIREWALL -Pattern '\bDROP\b.*\bSEND\b' | ForEach-Object Line)
+            "Connexions sortantes refusées : $($out.Count)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            if ($out.Count) { $out | Select-Object -First 20; throw 'Une connexion vers l’extérieur a été tentée.' }
+          }
+
+      - name: Retirer les règles, le composant et les poids
+        if: always()
+        run: |
+          Get-NetFirewallRule -DisplayName 'Assistant approfondi *' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          foreach ($name in 'GLPI-Pilot-Checks-Harnais', 'harnais-entrees', 'harnais-factice', 'harnais-reel', 'harnais-parefeu.log') {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
+          }
