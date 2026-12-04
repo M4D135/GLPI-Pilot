@@ -31,7 +31,7 @@ module.exports = async function checkMemory(browser) {
     const source = (key, id, title) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at, chunkKey: key + '-1', contentHash: 'h', excerpt: 'Galet remplacé.', group: 0 });
     const written = { mode: 'written', mark: '', message: 'Remplacez le galet [1].', sources: [source('k7', '7', 'Imprimante bloquée'), source('k9', '9', 'Bourrage papier')],
       points: [{ sourceKey: 'k7', quote: 'Galet remplacé.', also: [] }, { sourceKey: 'k9', quote: 'Galet remplacé.', also: [] }], similar: [], suggestions: [], steps: [{ label: 'Lecture de 2 tickets.' }], stopReason: '', unverified: [],
-      thread: { subject: 'imprimante', question: 'Imprimante bloquée', answer: 'Remplacez le galet.', cited: ['k7', 'k9'], said: ['k7', 'k9'] }, memory: [] };
+      thread: { subject: 'imprimante', question: 'Imprimante bloquée', answer: 'Remplacez le galet.', cited: ['k7', 'k9'], said: ['k7', 'k9'], root: 'Imprimante bloquée' }, memory: [] };
     const memory = (message, memoryCard) => ({ mode: 'memory', conversationId: '', message, answer: message, memoryCard, sources: [], steps: [], hasMore: false });
     const answers = {
       'Imprimante bloquée': () => ({ ...written, memory: [{ id: 'm1', kind: 'consigne', text: 'Purger <b>depuis</b> Vega.', date: at }, { id: 'm9', kind: 'solution', text: 'Une solution notée « n’a pas marché » pour cette question est écartée.', date: at }] }),

@@ -15,13 +15,16 @@ internal delegate Task<string> RelaisWriter(RelaisWriting writing, string text, 
 public sealed record RelaisThread(string Subject, string Question, string Answer, IReadOnlyList<string> Cited, IReadOnlyList<string> Said)
 {
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
+    /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
+    public string Root { get; init; } = "";
 
     /// <summary>The exchange after an answer. A new subject forgets what the one before was answered with.</summary>
     internal static RelaisThread After(RelaisThread? continued, string subject, string question, string answer, IEnumerable<string> cited)
     {
         var keys = cited.ToList();
         return new(RelaisVectors.Cut(subject, SubjectCharacters), RelaisVectors.Cut(question, QuestionCharacters), Kept(answer), keys,
-            (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList());
+            (continued?.Said ?? []).Concat(keys).Distinct().TakeLast(Keys).ToList())
+        { Root = continued is { IsOpen: false, Root.Length: > 0 } ? continued.Root : RelaisVectors.Cut(question, QuestionCharacters) };
     }
     private static string Kept(string answer) => RelaisVectors.Cut(RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer)), AnswerCharacters);
 

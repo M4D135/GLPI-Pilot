@@ -17,7 +17,7 @@ const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors 
 // shows it unchanged; a profile change reloads the interface and so starts a new one.
 const chat = {
   // The last exchange over the kept tickets, as the host gave it: it goes back with the next question, and nothing else keeps it.
-  thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null, subject: '',
+  thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null,
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
@@ -78,7 +78,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext() {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID(); chat.subject = '';
+  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
   chat.scope.abort(); chat.scope = new AbortController();
 }
 function stopPending(reason) {
@@ -163,8 +163,6 @@ async function run(request, reply) {
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
-      // What worked is worth the question its subject started with, not « toujours pareil ».
-      if (!chat.subject || !result.thread || result.thread.said?.length === result.thread.cited?.length) chat.subject = request.text;
       reply.bubble.replaceChildren(...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
@@ -344,7 +342,7 @@ function memoryRow(result, answer, request, points = null) {
     return { key: point.sourceKey, chunkKey: source?.chunkKey,
       label: point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
-  return memory.row({ sources: shown, question: request.source === 'cache' ? chat.subject || request.text : request.text, answer, place: place(request.source) });
+  return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {

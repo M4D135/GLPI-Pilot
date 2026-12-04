@@ -499,6 +499,8 @@ internal static class RelaisMemoryChecks
             recalled = Recall(shared);
             await recalled.OpenAsync(Site, published, "mon vpn est refusé au tunnel", default); await recalled.FindAsync(null, default);
             Require(recalled.Notes.Single().Text == expected && recalled.Widened.Count == (published ? 0 : 1), "Espace " + (published ? "public" : "interne"));
+            Require(recalled.Lines.Count == (published ? 1 : 2) && recalled.Lines[^1] == "Consigne retenue le " + RelaisMemoryRules.Day(DateTimeOffset.Now) + " : " + expected
+                && recalled.Lines.All(line => !line.Contains('\n')), "Rappel daté, une ligne par souvenir : " + string.Join(" | ", recalled.Lines));
         }
         recalled = Recall(shared);
         await Ask("mon vpn est refusé au tunnel", recalled, meaning: false, publicOnly: true);
@@ -525,6 +527,10 @@ internal static class RelaisMemoryChecks
             Require(zip.Entries.Select(e => e.FullName).ToHashSet().SetEquals(["settings.json", "manifest.json"]), "Aucune sauvegarde de la mémoire : " + string.Join(",", zip.Entries.Select(e => e.FullName)));
         var bytes = File.ReadAllBytes(library.DatabasePath);
         Require(bytes.AsSpan().IndexOf("memory_items"u8) < 0 && bytes.AsSpan().IndexOf("témoin"u8) < 0 && installation == Site, "La bibliothèque n’en sait rien.");
+        var export = Path.Combine(root, "export.relais");
+        await library.ExportRelaisAsync(export, installation);
+        var exported = File.ReadAllBytes(export);
+        Require(exported.Length > 0 && exported.AsSpan().IndexOf("memory_items"u8) < 0 && exported.AsSpan().IndexOf("témoin"u8) < 0, "Un fichier .relais n’en sait rien.");
         Require(Path.GetFileName(store.DatabasePath) == "memoire.sqlite" && store.DatabasePath != library.DatabasePath, "Un fichier à part.");
     }
 

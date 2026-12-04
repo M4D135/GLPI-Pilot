@@ -23,7 +23,7 @@ internal static class WrittenJourney
             new("73", "Écran noir au démarrage", "Rien ne s’affiche.", "Le câble vidéo a été changé."),
             new("74", "Kyocera bac 2 : bourrage répété", "Encore un bourrage.", "Bourrage répété.")
         ];
-        var titles = new List<string>(); var read = new List<string>(); string denied = "", entity = "Nord";
+        var titles = new List<string>(); var read = new List<string>(); string denied = "", hidden = "", entity = "Nord";
         static string H(string s) => WebUtility.HtmlEncode(s);
         static string N(string s) => new string(s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
         static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
@@ -50,7 +50,7 @@ internal static class WrittenJourney
             }
             if (!uri.AbsolutePath.EndsWith("ticket.php")) { await r.AbortAsync(); return; }
             var count = Math.Max(1, query.Keys.Count(p => p.EndsWith("[field]")));
-            var controls = ""; var rows = tickets.AsEnumerable();
+            var controls = ""; var rows = tickets.Where(t => t.Id != hidden);
             for (var i = 0; i < count; i++)
             {
                 var prefix = "criteria[" + i + "]"; var field = Q(i, "field"); var value = Q(i, "value");
@@ -98,11 +98,11 @@ internal static class WrittenJourney
             void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
             static string Read(string kind, string subject, string search, string failed = "") => JsonSerializer.Serialize(failed.Length == 0
                 ? new { objet = subject, genre = kind, recherche = search } : (object)new { objet = subject, genre = kind, echec = failed, recherche = search });
-            async Task<JsonElement> Ask(string question, string reading, string answer, string conversationId = "", bool sheets = false)
+            async Task<JsonElement> Ask(string question, string reading, string answer, string conversationId = "", bool sheets = false, bool memory = false)
             {
                 titles.Clear(); read.Clear(); labels.Clear(); shown.Clear(); asked.Clear(); (understood, wrote) = (reading, answer);
                 return JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
-                    { question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "written", conversationId, sheets })), PilotApplication.Json);
+                    { question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "written", conversationId, sheets, memory })), PilotApplication.Json);
             }
             static string Mode(JsonElement reply) => reply.TryGetProperty("mode", out var mode) ? mode.GetString()! : "";
             string Kinds() => string.Join(",", asked.Select(a => a.Kind));
@@ -239,6 +239,42 @@ internal static class WrittenJourney
             Ensure(!asked.Any(a => a.Text.Contains("carte graphique de l’écran", StringComparison.Ordinal)) && Piece(1).Contains("Le câble vidéo a été changé.", StringComparison.Ordinal)
                 && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("label").GetString() == "Ticket #73 · Écran noir au démarrage"), "a kept solution GLPI no longer shows", Trace(reply));
             Pass("solution conservée : lue dans GLPI avant d’être utilisée, sinon écartée");
+
+            // The memory: a sentence kept under a ticket shows only while this session still finds that ticket, and what did not work is left out.
+            app.SealRelaisMemoryFixture();
+            async Task<JsonElement> Memory(string operation, object args) => JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.memory." + operation, JsonSerializer.SerializeToElement(args)), PilotApplication.Json);
+            string[] Notes(JsonElement answer) => answer.TryGetProperty("memory", out var notes) ? notes.EnumerateArray().Select(n => n.GetProperty("text").GetString()!).ToArray() : [];
+            Task<JsonElement> Jam(string conversation = "") => Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].", conversation, memory: true);
+            reply = await Jam();
+            var without = asked.ToArray(); var first = reply.GetProperty("sources").EnumerateArray().Single(); chat = reply.GetProperty("conversationId").GetString()!;
+            Ensure(first.GetProperty("ticketId").GetString() == "71" && !reply.TryGetProperty("memory", out _), "nothing kept", Trace(reply));
+            reply = await Ask("Retiens que les Kyocera du hall se purgent la nuit", "", "", chat, memory: true);
+            Ensure(asked.Count == 0 && titles.Count == 0 && read.Count == 0 && Mode(reply) == "memory" && reply.GetProperty("conversationId").GetString() == chat && reply.GetProperty("memoryCard").GetProperty("action").GetString() == "keep", "a card reads nothing", Trace(reply));
+            var key = first.GetProperty("key").GetString();
+            try { await Memory("save", new { confirmed = true, source = "live", conversationId = chat, key, kind = "consigne", text = tickets[0].Solution }); throw new InvalidDataException("A text of a ticket was kept."); }
+            catch (RelaisMemoryRefusedException) { }
+            const string kept = "Garder un galet Kyocera d’avance pour le bac 2";
+            var item = (await Memory("save", new { confirmed = true, source = "live", conversationId = chat, key, kind = "consigne", text = kept })).GetProperty("item");
+            Ensure(item.GetProperty("ticket").GetString() == "71", "kept under its ticket", item.GetRawText());
+            reply = await Jam();
+            Ensure(Notes(reply).SequenceEqual([kept]) && asked.SequenceEqual(without) && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "71"
+                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "memory"), "shown, with the same words for the model", Trace(reply));
+            hidden = "71"; app.SessionLocked = true; app.SessionLocked = false;
+            reply = await Jam();
+            Ensure(Notes(reply).Length == 0, "a ticket no longer found", Trace(reply));
+            hidden = ""; app.SessionLocked = true; app.SessionLocked = false;
+            reply = await Jam(); chat = reply.GetProperty("conversationId").GetString()!;
+            Ensure(Notes(reply).SequenceEqual([kept]), "found again", Trace(reply));
+            // The feedback of a follow-up is worth the question its subject started with.
+            reply = await Ask("c’est où ?", Read("suite", "rien", "Kyocera, bourrage bac 2, emplacement du galet", "non"), "Utiles : 1\nDans le bac 2 [1].", chat, memory: true);
+            key = reply.GetProperty("sources").EnumerateArray().Single(s => s.GetProperty("ticketId").GetString() == "71").GetProperty("key").GetString();
+            item = (await Memory("feedback", new { confirmed = true, source = "live", conversationId = chat, key, works = false, question = "c’est où ?" })).GetProperty("item");
+            Ensure(item.GetProperty("text").GetString() == jam, "the question of the subject", item.GetRawText());
+            reply = await Jam();
+            Ensure(!read.Contains("71") && !asked.Any(a => a.Kind == "write" && a.Text.Contains("FS-2100", StringComparison.Ordinal)) && Notes(reply).Any(n => n.Contains("écartée", StringComparison.Ordinal)), "what did not work is left out", Trace(reply));
+            reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
+            Ensure(read.Contains("71") && !reply.TryGetProperty("memory", out _) && asked.SequenceEqual(without), "without the memory, the same answer as before", Trace(reply));
+            Pass("mémoire : carte sans lecture, souvenir montré tant que son ticket reste visible, solution écartée, parcours inchangé sans elle");
 
             static TicketLibrarySeed Seed(Ticket ticket)
             {

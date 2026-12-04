@@ -26,8 +26,6 @@ public sealed partial class PilotApplication
     // Windows locks the session on its own thread.
     private readonly ConcurrentDictionary<string, RelaisProposal> _relaisProposals = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (bool Seen, DateTimeOffset At, string Session)> _relaisSeen = new(StringComparer.Ordinal);
-    // The question each live conversation started its subject with: « toujours pareil » is worth that one.
-    private readonly ConcurrentDictionary<string, (string Root, string Last)> _relaisRoots = new(StringComparer.Ordinal);
 
     private void RegisterRelaisMemoryOperations()
     {
@@ -53,7 +51,7 @@ public sealed partial class PilotApplication
     private void CloseRelaisMemory()
     {
         _relaisMemory?.Close();
-        _relaisProposals.Clear(); _relaisSeen.Clear(); _relaisRoots.Clear();
+        _relaisProposals.Clear(); _relaisSeen.Clear();
     }
 
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)
@@ -73,14 +71,13 @@ public sealed partial class PilotApplication
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept.</summary>
     private async Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
-        if (SessionLocked || !Flag(args, "memory", true) || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
+        if (SessionLocked || !Flag(args, "memory") || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
         if (await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, ct)).ConfigureAwait(false) is { } card) return card;
         var recall = RelaisRecallOf(live);
         object? result;
         _relaisRecall.Value = recall;
         try { result = await ask(args, ct).ConfigureAwait(false); }
         finally { _relaisRecall.Value = null; }
-        if (live) KeepRelaisRoot(Text(args, "question", 2000).Trim());
         if (recall.Notes.Count == 0 && recall.Steps.Count == 0) return result;
         await recall.CountAsync(ct).ConfigureAwait(false);
         if (result is RelaisLocalAnswer local)
@@ -116,14 +113,6 @@ public sealed partial class PilotApplication
         if (_relaisSeen.Count >= 64) _relaisSeen.Clear();
         _relaisSeen[item.Ticket] = (seen, DateTimeOffset.UtcNow, session);
         return seen;
-    }
-
-    private void KeepRelaisRoot(string question)
-    {
-        if (_relaisChats.Values.MaxBy(chat => chat.LastUse) is not { Thread: { } thread } chat) return;
-        if (_relaisRoots.Count >= 24) _relaisRoots.Clear();
-        var root = thread.Said.Count > thread.Cited.Count && _relaisRoots.TryGetValue(chat.Id, out var known) ? known.Root : question;
-        _relaisRoots[chat.Id] = (root, question);
     }
 
     private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, CancellationToken ct)
@@ -261,7 +250,8 @@ public sealed partial class PilotApplication
         if (origin.Target.Length == 0) throw new InvalidOperationException("Cette source n’est plus dans la conversation. Posez de nouveau la question.");
         var asked = Text(args, "question", 2000);
         var conversation = Text(args, "conversationId", 64);
-        if (_relaisRoots.TryGetValue(conversation, out var root) && root.Last == asked.Trim()) asked = root.Root;
+        // The live exchange is the host's: the page sends the question its kept tickets were asked with.
+        if (FindRelaisConversation(conversation)?.Thread is { Root.Length: > 0 } thread && thread.Question == RelaisVectors.Cut(asked.Trim(), RelaisThread.QuestionCharacters)) asked = thread.Root;
         var item = RelaisMemoryRules.Checked(new()
         {
             Kind = RelaisMemoryItem.Solution, Text = RelaisVectors.Cut(RelaisVectors.Flat(asked), RelaisMemoryThresholds.Text), Target = origin.Target, Works = Flag(args, "works"), Ticket = origin.Ticket, Passage = origin.Passage,

@@ -134,6 +134,8 @@ internal static class RelaisAnswerChecks
             && RelaisThread.After(null, "", "q", "r", ["k2"]).Said.SequenceEqual(["k2"])
             && RelaisThread.After(next, "", "q", "r", Enumerable.Range(0, 60).Select(i => "n" + i)).Said.Count == RelaisThread.Keys, "L’échange gardé reste court : " + thread + " / " + next);
         // What the application says itself is nothing offered: the model never reads it, and the next answer is not compared with it.
+        Require(thread.Root == "traits noirs" && RelaisThread.After(thread, thread.Subject, "toujours pareil", "Vérifiez le câble.", ["k3"]).Root == "traits noirs"
+            && RelaisThread.After(RelaisThread.After(null, RelaisPrompts.VagueSubject, "ça marche pas", RelaisPrompts.Vague, []), "", "l’imprimante", "Essayez.", []).Root == "l’imprimante", "La question de départ du sujet.");
         Require(RelaisThread.After(null, "", "q", RelaisPrompts.Unknown, []).Answer.Length == 0 && RelaisThread.After(thread, "", "q", RelaisPrompts.UnknownAgain, []).Answer.Length == 0
             && RelaisThread.After(thread, "", "q", RelaisPrompts.SameAs("Changez le galet [1]."), ["k1"]).Answer == "changez le galet.", "Les phrases de l’application restent hors du fil.");
         Require(thread.Repeats("Changez le galet [2].") && thread.Repeats(RelaisPrompts.SameAs("Le galet, changez le galet.")) && !thread.Repeats("Changez le galet, puis nettoyez le rouleau d’entraînement.")
