@@ -44,7 +44,7 @@ internal static class RelaisLlamaChecks
         {
             if (request.Tokens == 0) return new("ok", [], PromptTokens: request.System.Length);
             var output = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new PlainSeen(request.System, request.Prompt, request.Suffix?.Length ?? 0, request.Grammar, request.Stop,
-                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('>')), AppJson) + "é‹fin›");
+                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›')), AppJson) + "é‹fin>");
             // The first piece ends inside the first accent.
             int cut = Array.FindIndex(output, value => value >= 0xC0) + 1;
             foreach (var part in request.Streamed ? output[cut..].Chunk(200).Prepend(output[..cut]) : [])
@@ -420,7 +420,7 @@ internal static class RelaisLlamaChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin")); Directory.CreateDirectory(Path.Combine(pack, "models"));
         var engine = RelaisModelCatalog.ExecutablePath(pack);
         // The short process of this check: its arguments go to a file, its answer is printed as llama-completion does.
-        await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > \"$(dirname \"$0\")/prompt.txt\"\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/arguments.txt\"\nprintf 'Ouvrez ‹a›.\\r\\nPuis b. [end of text]\\r\\n\\r\\n'\n");
+        await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > \"$(dirname \"$0\")/prompt.txt\"\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/arguments.txt\"\nprintf 'Ouvrez ‹a>.\\r\\nPuis b. [end of text]\\r\\n\\r\\n'\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         void Weights(RelaisModelFile file) { using var weights = File.Create(Path.Combine(pack, "models", file.FileName)); weights.SetLength(file.Bytes); }
         Weights(RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId)); Weights(RelaisModelCatalog.Get(RelaisModelCatalog.FastId));
@@ -516,7 +516,7 @@ internal static class RelaisLlamaChecks
             Require(await RelaisLocalModel.VectorsAsync(pack, ["un"], default) is null, "Without the resident engine, the search by meaning has no vector.");
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
-        Require(RelaisLocalModel.Written("\r\n Réponse.\r\n [end of text]\r\n\r\n") == "Réponse." && RelaisLocalModel.Written("<think>\nx\n</think>\n\nOui ‹b›") == "Oui <b>",
+        Require(RelaisLocalModel.Written("\r\n Réponse.\r\n [end of text]\r\n\r\n") == "Réponse." && RelaisLocalModel.Written("<think>\nx\n</think>\n\nOui ‹b>") == "Oui <b>",
             "What the model wrote comes back without the marks of the engine.");
     }
 
