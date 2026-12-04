@@ -210,6 +210,7 @@ internal static class RelaisAnswerChecks
         Uniform("Ouvrez l’outil [1]. Laquelle est-ce ? [1][2]", "Ouvrez l’outil [1]. Laquelle est-ce ?");
         Uniform("Attendez (10 min), recommencez 3 fois, puis (8), le cas 9 et le code 12.", "Attendez (10 min), recommencez 3 fois, puis (8), le cas 9 et le code 12.");
         Uniform("1. Ouvrez le capot [1].\n2. Changez le galet [1].", "1. Ouvrez le capot [1].\n2. Changez le galet [1].");
+        Uniform("Remettez l’ancienne valeur, [1]. Videz le cache, [1][2], puis testez.\nRedémarrez, [3]", "Remettez l’ancienne valeur [1]. Videz le cache, [1][2], puis testez.\nRedémarrez [3]");
         // A sentence said again with nearly the same words is said once, with the citations of both.
         Uniform("Redémarrez le service d’impression du poste [1]. Vérifiez le câble. Redémarrez le service d’impression du poste [2].", "Redémarrez le service d’impression du poste [1][2]. Vérifiez le câble.");
         Uniform("Redémarrez le service d’impression du poste [1].\nRedémarrez le service d’impression du poste.\nVérifiez le câble réseau du poste [2].", "Redémarrez le service d’impression du poste [1].\nVérifiez le câble réseau du poste [2].");
@@ -524,6 +525,14 @@ internal static class RelaisAnswerChecks
         Require(Titled("le papier bourre dans l’imprimante", "", .5) && Titled("ça coince", "Imprimante, bourrage papier (galet)", .5) && Titled("ça imprime de travers", "Bourrages (galet)", .55) && Titled("imprimer du papier", "", .61)
             && !Titled("le papier bourre dans l’imprimante", "", .49) && !Titled("le papier bourre dans l’imprimante", "", null) && !Titled("mon imprimante fait du bruit", "Imprimante bruyante (papier, bourrage)", .61)
             && !Titled("mon pc et le vpn", "", .61, "VPN : PC bloqué") && !Titled("le papier bourre dans l’imprimante", "", .61, ""), "Deux mots du titre d’un ticket.");
+        // An acronym is one of them with three letters, where its capitals tell it from the other words.
+        Require(Titled("le vpn coupe tout le temps", "", .5, "VPN coupe après dix minutes") && Titled("ça se déconnecte", "VPN coupé", .5, "Le VPN coupe") && Titled("mon vpn et l’erp", "", .5, "VPN : ERP bloqué")
+            && !Titled("le vpn coupe", "", .61, "Le vpn coupe") && !Titled("le vpn coupe", "", .61, "LE VPN COUPE") && !Titled("le vpn coupe", "", .49, "VPN coupe après dix minutes")
+            && !Titled("erp12345 bloqué", "", .61, "Code ERP12345"), "Un sigle du titre d’un ticket.");
+        // The steps count what was read, and only that.
+        static string Counted(int tickets, int sheets) => RelaisAnswer.Counted("Lecture de ", "Rien", (tickets, "ticket résolu", "tickets résolus"), (sheets, "fiche intégrée", "fiches intégrées"));
+        Require(Counted(3, 1) == "Lecture de 3 tickets résolus et de 1 fiche intégrée" && Counted(1, 2) == "Lecture de 1 ticket résolu et de 2 fiches intégrées" && Counted(2, 0) == "Lecture de 2 tickets résolus"
+            && Counted(0, 1) == "Lecture de 1 fiche intégrée" && Counted(0, 0) == "Rien", "Ce qui a été lu.");
         // One sheet close enough beside the tickets, two when no ticket tells the problem and the second is closer still.
         // The sheet comes first when it is clearly closer than every ticket read, unless a ticket holds what the message names exactly.
         string Beside(double?[] tickets, bool precise, params double?[] closeness)

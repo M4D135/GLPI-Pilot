@@ -168,23 +168,26 @@ internal static class RelaisQualityChecks
         using var measuring = RelaisLocalModel.Observe(measures.Add);
         var answered = new Dictionary<string, RelaisThread?>(StringComparer.Ordinal);
         var tickets = library.Tickets.ToDictionary(t => TicketLibraryRules.Key(new(t.Id, Site + "/front/ticket.form.php?id=" + t.Id)), t => t.Id, StringComparer.Ordinal);
-        var read = "";
+        string read = "", pieces = "";
+        var talk = new RelaisTalk(null);
         var shown = 0L;
         var clock = new Stopwatch();
         Task<RelaisLocalAnswer> Ask(string text, RelaisThread? thread)
         {
-            clock.Restart(); shown = 0; read = "";
-            return TicketLibraryRelaisAssistant.AskAsync(store, installation, text, "", default, talk: new RelaisTalk(thread)
+            clock.Restart(); shown = 0; read = pieces = "";
+            talk = new RelaisTalk(thread)
             {
                 Sheets = RelaisSheets.All, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
                 Vectors = vectors.OfAsync,
                 Write = async (writing, asked, ct, written) =>
                 {
+                    if (writing.Instructions == RelaisPrompts.Answer(1, true).Instructions) pieces = asked;
                     var result = await model.WriteAsync(writing, asked, ct, written);
                     if (writing.Instructions == RelaisPrompts.Understand.Instructions) read = result;
                     return result;
                 }
-            });
+            };
+            return TicketLibraryRelaisAssistant.AskAsync(store, installation, text, "", default, talk: talk);
         }
         RelaisLocalModel.UseResident((folder, ct) => RelaisWritingChecks.ResidentAsync(folder, Console.OpenStandardError(), ct));
         try
@@ -216,7 +219,7 @@ internal static class RelaisQualityChecks
                     await lines.WriteLineAsync(JsonSerializer.Serialize(new
                     {
                         id = question.Id, sujet = question.Sujet, genre = question.Genre, question = question.Texte, attendus = question.Attendus, attendu = question.Attendu, fil = thread?.Text ?? "",
-                        comprendre = read, mode = answer.Mode, reponse = answer.Message, cite = sources, aussi = answer.Sources.Select(s => s.Ticket.Id).ToArray(),
+                        comprendre = read, dossier = pieces, parcours = talk.Figures, mode = answer.Mode, reponse = answer.Message, cite = sources, aussi = answer.Sources.Select(s => s.Ticket.Id).ToArray(),
                         marque = answer.Mark, verifier = answer.Unverified, etapes = answer.Steps.Select(s => s.Label).ToArray(), ms, premier = shown,
                         generations = taken.Select(m => new { m.PromptTokens, m.PromptMs, m.GeneratedTokens, m.ReusedTokens, m.TotalMs }).ToArray()
                     }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));

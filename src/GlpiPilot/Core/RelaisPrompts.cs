@@ -31,9 +31,9 @@ internal static class RelaisThresholds
     internal const double Sheet = .55, SecondSheet = .58, TicketEnough = .62, SheetAhead = .05;
 
     // One piece speaks of the problem of the message: it is close; a long word of the message is in the title of a sheet and hardly any
-    // other; or words of the message begin as words of the title of a ticket close enough.
+    // other; or words of the message begin as words of the title of a ticket close enough, where an acronym may be shorter.
     internal const double TicketTells = .62, SheetTells = .63, TitleTells = .50;
-    internal const int RareCharacters = 5, RareTitles = 2, TitleWords = 2, TitleCharacters = 4, TitleLetters = 6;
+    internal const int RareCharacters = 5, RareTitles = 2, TitleWords = 2, TitleCharacters = 4, TitleLetters = 6, AcronymCharacters = 3;
     // The tickets shown, not kept, below what no ticket answers.
     internal const double TicketNear = .50;
 

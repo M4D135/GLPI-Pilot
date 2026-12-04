@@ -239,6 +239,7 @@ internal static class RelaisAnswerText
     private static readonly Regex Lonely = new(@"^[ \t]*" + Digits + @"\.?[ \t]*$", Loose);
     private static readonly Regex OnlyCited = new(@"^\s*(?:[1-9][.)]?\s*)?((?:\[[\d,;\s]+\]\s*)+)$", Options);
     private static readonly Regex AfterQuestion = new(@"\?\s*(?:(?:ou|et|,)?\s*\[[\d,;\s]+\]\s*)+$", Loose);
+    private static readonly Regex CommaBefore = new(@"\s*,\s*(?=(?:\[[\d,;\s]+\]\s*)+(?:[.!?…]|$))", Loose);
 
     /// <summary>An answer whose every citation is written « [1] », in the line it supports. A question has none.</summary>
     internal static string Uniform(string text, int pieces)
@@ -258,7 +259,7 @@ internal static class RelaisAnswerText
             var before = lines.FindLastIndex(l => l.Length > 0);
             if (before >= 0 && !lines[before].EndsWith(']')) lines[before] += " " + alone.Groups[1].Value.Trim();
         }
-        return Regex.Replace(Once(AfterQuestion.Replace(string.Join('\n', lines), "?")), @"\n{3,}", "\n\n").Trim();
+        return Regex.Replace(Once(CommaBefore.Replace(AfterQuestion.Replace(string.Join('\n', lines), "?"), " ")), @"\n{3,}", "\n\n").Trim();
     }
 
     // A sentence starts with a capital after the stop, or the citation, of the one before.
@@ -489,10 +490,11 @@ internal static class RelaisAnswer
     {
         var tickets = found.Select(f => f.Closeness).ToList();
         var ticket = tickets.Max() ?? 0;
-        static HashSet<string> Begun(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Where(word => word.Length >= RelaisThresholds.TitleCharacters)
-            .Select(word => word[..Math.Min(word.Length, RelaisThresholds.TitleLetters)]).ToHashSet(StringComparer.Ordinal);
-        var said = Begun(asked.Message + " " + search.Split('(')[0]);
-        var titled = found.Any(f => f.Closeness >= RelaisThresholds.TitleTells && Begun(f.Title).Count(said.Contains) >= RelaisThresholds.TitleWords);
+        static string Begun(string word) => word[..Math.Min(word.Length, RelaisThresholds.TitleLetters)];
+        var said = TicketLibraryResolutionService.RelaisContentWords(asked.Message + " " + search.Split('(')[0]).Select(Begun).ToHashSet(StringComparer.Ordinal);
+        bool Titled(string title) => TicketLibraryResolutionService.RelaisForms(title).Where(word => word.Key.Length >= RelaisThresholds.TitleCharacters || Acronym(word.Value, title))
+            .Select(word => Begun(word.Key)).Distinct(StringComparer.Ordinal).Count(said.Contains) >= RelaisThresholds.TitleWords;
+        var titled = found.Any(f => f.Closeness >= RelaisThresholds.TitleTells && Titled(f.Title));
         var left = ranked.Where(s => !asked.Told.Contains(s.Sheet.Key)).ToList();
         var sheets = left.Take(ticket < RelaisThresholds.TicketEnough ? RelaisThresholds.Sheets : 1)
             .Where((s, i) => i == 0 ? !(s.Closeness < RelaisThresholds.Sheet) : s.Closeness >= RelaisThresholds.SecondSheet).ToList();
@@ -501,6 +503,14 @@ internal static class RelaisAnswer
             precise || titled || ticket >= RelaisThresholds.TicketTells || sheet >= RelaisThresholds.SheetTells || sheets.Count > 0 && RelaisSheets.NamedBy(sheets[0].Sheet, asked.Message, all),
             precise, tickets.Max(), left.Count > 0 ? left[0].Closeness : null);
     }
+
+    // An acronym has its capitals in a title that is not written in capitals throughout.
+    private static bool Acronym(string word, string title) => word.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(word[0])
+        && word.All(c => char.IsUpper(c) || char.IsDigit(c)) && title.Any(char.IsLower);
+
+    /// <summary>What was read, as a step of the answer counts it: « Lecture de 3 tickets résolus et de 1 fiche intégrée ».</summary>
+    internal static string Counted(string start, string nothing, params (int Count, string One, string Many)[] parts) => parts.All(p => p.Count == 0) ? nothing
+        : start + string.Join(" et de ", parts.Where(p => p.Count > 0).Select(p => Count(p.Count, p.One, p.Many)));
 
     /// <summary>The words a citation supports, to show the passage of its source that says it.</summary>
     internal static HashSet<string> Supported(string text, int number, string asked)
@@ -555,7 +565,7 @@ internal static class RelaisAnswer
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
         var pieces = (beside.First ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
-        steps.Add(new($"Lecture de {Count(cases.Count, "ticket résolu", "tickets résolus")} et de {Count(beside.Sheets.Count, "fiche intégrée", "fiches intégrées")}."));
+        steps.Add(new(Counted("Lecture de ", "Rien d’assez proche à lire", (cases.Count, "ticket résolu", "tickets résolus"), (beside.Sheets.Count, "fiche intégrée", "fiches intégrées")) + "."));
         figures.Found(vector is not null, ranking, cases.Count, beside);
         figures.ReadMs = part.ElapsedMilliseconds;
         part.Restart();

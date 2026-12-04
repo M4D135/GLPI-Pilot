@@ -231,7 +231,7 @@ public sealed partial class PilotApplication
         turn.Stage("J’écris");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
-        turn.Trace("answer", "Rédaction à partir de " + found.Count + (found.Count > 1 ? " solutions et de " : " solution et de ") + sheets.Count + (sheets.Count > 1 ? " fiches intégrées" : " fiche intégrée"));
+        turn.Trace("answer", RelaisAnswer.Counted("Rédaction à partir de ", "Rédaction sans solution ni fiche assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées")));
         var written = await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
         talk.Figures.WriteMs = clock.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
