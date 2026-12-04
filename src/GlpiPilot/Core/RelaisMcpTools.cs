@@ -128,24 +128,47 @@ internal static class RelaisTools
 }
 
 /// <summary>A ticket a tool showed, for the sources of the answer.</summary>
-internal sealed record RelaisToolTicket(string Id, string Url, string Title, string Category = "", string Status = "", DateTimeOffset? Date = null, string Solution = "", string Problem = "");
+internal sealed record RelaisToolTicket(string Id, string Url, string Title, string Category = "", string Status = "", DateTimeOffset? Date = null, string Solution = "", string Problem = "")
+{
+    /// <summary>For a kept ticket: the passage shown, as the library holds it, and the content it was read from.</summary>
+    public RelaisSolutionSource? Source { get; init; }
+    public string Hash { get; init; } = "";
+}
+
+/// <summary>The tickets a question may speak of before a tool shows any: the numbers the person wrote, and those the previous answer cited.
+/// A number that only the text of a ticket or of an answer holds is none.</summary>
+internal sealed record RelaisNamed(string Written, IReadOnlyCollection<string> Cited)
+{
+    internal static readonly RelaisNamed None = new("", []);
+    internal bool Holds(string ticket) => Cited.Contains(ticket) || Regex.IsMatch(Written, @"(?<!\d)0*" + ticket + @"(?!\d)", RegexOptions.CultureInvariant);
+}
 
 /// <summary>The tools of one question. The reading itself is that of the application; what they return is written here, short, with the
 /// numbers and dates of the tickets. Everything they show the model is kept to check its answer against.</summary>
-internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
+internal abstract class RelaisToolbox(IRelaisToolMemory? memory, RelaisNamed? named = null)
 {
     protected const string Nothing = "Aucun ticket proche de cette recherche.";
     private readonly Dictionary<string, RelaisToolOutput> done = new(StringComparer.Ordinal);
     private readonly System.Text.StringBuilder told = new();
 
-    internal IReadOnlyList<string> Names { get; } = NamesOf(memory is not null, actions);
-    internal static IReadOnlyList<string> NamesOf(bool memory, bool actions) =>
-        [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, .. memory ? [RelaisTools.Recall, RelaisTools.Remember] : Array.Empty<string>(), .. actions ? [RelaisTools.Prepare] : Array.Empty<string>()];
+    internal IReadOnlyList<string> Names { get; } = NamesOf(memory is not null);
+    /// <summary>The same over GLPI and over the kept tickets, where no action can be prepared and the tool says so: another list would be
+    /// another start of the component, and another reading of what every question starts with.</summary>
+    internal static IReadOnlyList<string> NamesOf(bool memory) => [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, .. memory ? [RelaisTools.Recall, RelaisTools.Remember] : Array.Empty<string>(), RelaisTools.Prepare];
+    internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];
     internal List<RelaisRecalled> Recalled { get; } = [];
-    /// <summary>A number of tickets was given.</summary>
-    internal bool Counted { get; private set; }
+    /// <summary>A ticket the answer may name: shown by a tool, or by a souvenir, or named before the question was asked.</summary>
+    internal bool Knows(string ticket) => Tickets.Any(t => t.Id == ticket) || Recalled.Any(r => r.Ticket == ticket) || Named.Holds(ticket);
+    /// <summary>The counts given, as they were told.</summary>
+    internal List<string> Counts { get; } = [];
+    internal bool Counted => Counts.Count > 0;
+    /// <summary>Readings that did not succeed, for another reason than what was asked.</summary>
+    internal int FailedReadings { get; private set; }
+    internal void ReadingFailed() => FailedReadings++;
+    /// <summary>Nothing that was read failed, or something else was read that the answer can rest on.</summary>
+    internal bool Rests(int cited) => FailedReadings == 0 || cited > 0 || Counted || Recalled.Count > 0;
     internal RelaisRememberPreview? Remembering { get; private set; }
     /// <summary>The preview of an action, in the form the application shows it.</summary>
     internal object? Action { get; private set; }
@@ -157,6 +180,8 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
     protected abstract Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct);
     protected abstract Task<string> CountAsync(RelaisToolCall call, CancellationToken ct);
     protected virtual Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>((null, "Aucun aperçu n’est possible ici."));
+    /// <summary>What was shown to the model is still what its source holds.</summary>
+    internal virtual Task<bool> CurrentAsync(CancellationToken ct) => Task.FromResult(true);
 
     /// <summary>Runs one call. A call that is not valid, or fails, says so to the model; a change of the GLPI session and a stop of the
     /// person end the question.</summary>
@@ -176,9 +201,16 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
         step(call);
         RelaisToolOutput output;
         try { output = await AnswerAsync(call, ct).ConfigureAwait(false); }
+        catch (RelaisToolException refused) { output = new(refused.Message, Failed: true); }
         catch (Exception error) when (error is not OperationCanceledException && error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException or IOException)
-        { output = new("Lecture impossible. " + (error is InvalidDataException ? RelaisTools.Line(error.Message, 200) : "Essayez autrement ou dites-le."), Failed: true); }
-        return done[key] = Tell(output);
+        {
+            if (call.Tool is RelaisTools.Search or RelaisTools.Read or RelaisTools.Count or RelaisTools.Recall) FailedReadings++;
+            output = new("Lecture impossible. " + (error is InvalidDataException ? RelaisTools.Line(error.Message, 200) : "Essayez autrement ou dites-le."), Failed: true);
+        }
+        output = Tell(output);
+        // What was refused may be allowed once something else was found.
+        if (!output.Failed) done[key] = output;
+        return output;
     }
 
     private RelaisToolOutput Tell(RelaisToolOutput output)
@@ -197,13 +229,14 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
                 foreach (var ticket in found) Show(ticket);
                 return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
             case RelaisTools.Read:
+                if (!Knows(call.Ticket)) return new("Ce ticket n’a pas été trouvé par une recherche et la personne ne l’a pas nommé.", Failed: true);
                 if (await ReadAsync(call.Ticket, ct).ConfigureAwait(false) is not { } read) return new("Ticket " + call.Ticket + " introuvable ou non lisible.", Failed: true);
                 Show(read);
                 return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 420) : "")
                     + (read.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(read.Solution, 700) : "\nAucune solution écrite."));
             case RelaisTools.Count:
                 var count = await CountAsync(call, ct).ConfigureAwait(false);
-                Counted |= count.StartsWith("Total : ", StringComparison.Ordinal);
+                if (count.StartsWith("Total : ", StringComparison.Ordinal)) Counts.Add(count);
                 return new(count);
             case RelaisTools.Recall:
                 var recalled = await memory!.RecallAsync(call.Text, 4, ct).ConfigureAwait(false);
@@ -228,38 +261,58 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
     {
         int known = Tickets.FindIndex(t => t.Id == ticket.Id);
         if (known < 0) Tickets.Add(ticket);
-        else if (ticket.Solution.Length + ticket.Problem.Length >= Tickets[known].Solution.Length + Tickets[known].Problem.Length) Tickets[known] = ticket;
+        else if (ticket.Solution.Length + ticket.Problem.Length >= Tickets[known].Solution.Length + Tickets[known].Problem.Length) Tickets[known] = ticket with { Source = ticket.Source ?? Tickets[known].Source };
     }
 }
 
-/// <summary>The tools over the kept tickets of one installation, with the search and the thresholds of the written answers.</summary>
-internal sealed class RelaisLibraryTools(TicketLibraryStore store, string installation, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? vectors, IRelaisToolMemory? memory)
-    : RelaisToolbox(memory, actions: false)
+/// <summary>The tools over the kept tickets of one installation, with the search and the thresholds of the written answers. A ticket that the
+/// search leaves out, because it was opened again or is no longer confirmed, is not read either.</summary>
+internal sealed class RelaisLibraryTools(TicketLibraryStore store, string installation, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? vectors, IRelaisToolMemory? memory, RelaisNamed? named = null)
+    : RelaisToolbox(memory, named)
 {
     protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
     {
         var vector = vectors is null ? null : (await vectors([question], ct).ConfigureAwait(false))?[0];
         var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question).ConfigureAwait(false);
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct).ConfigureAwait(false);
-        return cases.Select(found => Ticket(found.Ticket.Document, found.Ticket.Excerpt)).ToList();
+        return cases.Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
     }
 
     protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
     {
-        var document = await store.GetAsync(TicketLibraryRules.Key(new TicketReference(ticket, installation + "/front/ticket.form.php?id=" + ticket)), ct).ConfigureAwait(false);
-        if (document is null || document.Installation != installation || document.Conflicts > 0) return null;
+        var key = TicketLibraryRules.Key(new TicketReference(ticket, installation + "/front/ticket.form.php?id=" + ticket));
+        if (await store.RelaisTicketsAsync(installation, [key], ct).ConfigureAwait(false) is not [var (document, solutions)])
+            return await store.GetAsync(key, ct).ConfigureAwait(false) is { } kept && kept.Installation == installation ? throw new RelaisToolException("La fiche conservée du ticket " + ticket + " n’est plus à jour ou n’est pas résolue : elle n’est pas lue.") : null;
+        var view = RelaisTicketView.Read(document, solutions, await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false), publicOnly: false);
+        view.Best = view.Solutions.OrderByDescending(s => s.Documented).ThenByDescending(s => s.Actions).FirstOrDefault();
         // The written solutions, then the follow-ups where there is none.
         var rows = (document.Detail?.Sections ?? []).Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows).Where(r => r.Length > 3).ToList();
         string Of(Func<string, bool> kind) => string.Join(" / ", rows.Where(r => kind(r[0])).Select(r => r[3].Trim()).Where(text => text.Length > 0));
         var solution = Of(kind => kind.Equals("Solution", StringComparison.OrdinalIgnoreCase));
-        return Ticket(document, solution) with
+        return Ticket(view, solution) with
         {
             Problem = RelaisTicketView.Description(document) + (Of(kind => !kind.Equals("Solution", StringComparison.OrdinalIgnoreCase) && !kind.StartsWith("Description", StringComparison.OrdinalIgnoreCase)) is { Length: > 0 } follow ? " Suivis : " + follow : "")
         };
     }
 
-    private static RelaisToolTicket Ticket(TicketLibraryDocument document, string solution) =>
-        new(document.Seed.Ticket.Id, document.Seed.Ticket.Url, document.Seed.Title, document.Seed.Category, document.Seed.Status, document.Seed.LastModifiedAt ?? document.ReadAt, solution);
+    private static RelaisToolTicket Ticket(RelaisTicketView view, string solution)
+    {
+        var seed = view.Document.Seed;
+        return new(seed.Ticket.Id, seed.Ticket.Url, seed.Title, seed.Category, seed.Status, view.Date, solution)
+        { Source = view.Best is null ? null : TicketLibraryRelaisAssistant.Source(view, 0, publicOnly: false), Hash = view.Document.ContentHash };
+    }
+
+    // Cited or not: whatever the model read shaped its answer.
+    internal override async Task<bool> CurrentAsync(CancellationToken ct)
+    {
+        if (!await store.RelaisSourcesCurrentAsync(installation, Tickets.Select(t => t.Source).OfType<RelaisSolutionSource>().ToList(), ct).ConfigureAwait(false)) return false;
+        var now = await store.RelaisTicketsAsync(installation, Tickets.Select(KeyOf).ToList(), ct).ConfigureAwait(false);
+        return Tickets.All(t => now.Any(n => n.Document.Key == KeyOf(t) && n.Document.ContentHash == t.Hash));
+    }
+    private static string KeyOf(RelaisToolTicket ticket) => TicketLibraryRules.Key(new TicketReference(ticket.Id, ticket.Url));
+
+    protected override Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) =>
+        Task.FromResult<(object?, string)>((null, "Aucune action n’est possible sur les fiches conservées : la personne la demande avec la source GLPI en direct."));
 
     protected override async Task<string> CountAsync(RelaisToolCall call, CancellationToken ct)
     {

@@ -44,12 +44,15 @@ public sealed partial class PilotApplication
         var talk = RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null);
         var notice = "";
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
-        if (useModel && Text(args, "reasoning", 16) == "deep" && RelaisHarnessReady(componentModel))
+        var deepMode = useModel && Text(args, "reasoning", 16) == "deep";
+        using var again = deepMode ? RelaisDeepAgain(componentModel) : null;
+        if (deepMode && RelaisHarnessReady(componentModel))
         {
             (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, talk, progress, ct).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             if (deep is not null) return deep;
         }
+        else if (deepMode && RelaisHarnessServes(componentModel) && RelaisMessage.Alone(Text(args, "question", 600)) is null) notice = RelaisHarnessAnswer.Suspended;
         // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
         var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
             Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,

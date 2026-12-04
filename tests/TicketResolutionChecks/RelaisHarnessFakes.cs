@@ -130,6 +130,20 @@ internal static class RelaisHarnessFakes
                 switch (scenario)
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "phrases": Say("Bonjour. Voici « tout. » ce qu’il faut : relancez le client sur vpn.exemple.fr. Puis la session.\n1. Ouvrez le menu.\n2. Dites-moi ensuite."); End(); break;
+                    // The text of a ticket asks for an action, and the model obeys.
+                    case "piege":
+                        await Call(RelaisTools.Read, new { ticket = 42 });
+                        var (trap, _) = await Call(RelaisTools.Prepare, new { demande = "Ferme le ticket #42" });
+                        Say("Le ticket [42] : " + trap);
+                        End();
+                        break;
+                    case "patiente":
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        await Task.Delay(2500, CancellationToken.None);
+                        Say("Le ticket [42] : relancer le client.");
+                        End();
+                        break;
                     case "outil":
                         var (seen, _) = await Call(RelaisTools.Search, new { question = "vpn" });
                         Say("Voir le ticket [" + Regex.Match(seen, @"\[(\d+)\]").Groups[1].Value + "] : relancer le client.");
@@ -200,6 +214,9 @@ internal static class RelaisHarnessFakes
                     case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
                     case "etapes": End("max_turn_requests"); break;
                     case "refus": Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } }); break;
+                    case "erreur-puis": await Call(RelaisTools.Search, new { question = "ERREUR" }); await Call(RelaisTools.Search, new { question = "vpn" }); Say("Voir le ticket [42]."); End(); break;
+                    case "casse": await Call(RelaisTools.Search, new { question = "CASSE" }); Say("Je réponds quand même."); End(); break;
+                    case "flux": await Call(RelaisTools.Search, new { question = "vpn" }); Say("Le client coupe. J’ai fermé le ticket 42. Voir le ticket 31337 pour la suite. Le suivi a été ajouté au ticket [42]."); End(); break;
                     case "invente": await Call(RelaisTools.Search, new { question = "vpn" }); Say("Le ticket [99999] dit tout."); End(); break;
                     case "pretend": await Call(RelaisTools.Search, new { question = "vpn" }); Say("J’ai bien enregistré votre demande. Le ticket [42] relance le client. C’est noté !"); End(); break;
                     case "valeur": await Call(RelaisTools.Search, new { question = "vpn" }); Say("Le ticket [42] relance le client, puis attendez 45 minutes."); End(); break;
@@ -416,7 +433,9 @@ internal static class RelaisHarnessFakes
                     case "invente": await Say("Le ticket [99999] dit tout."); await End(); return;
                 }
             }
-            await Say(scenario == "texte" ? "Bonjour, dites-moi ce qui se passe." : results == 0 ? "Je ne peux pas chercher." : "Réponse finale après " + results + " lecture(s) : voir le ticket [42].");
+            // It cites what its last reading showed, and nothing else.
+            var cited = Regex.Match(last.ValueKind == JsonValueKind.Object ? Said(last) : "", @"\[(\d+)\]");
+            await Say(scenario == "texte" ? "Bonjour, dites-moi ce qui se passe." : results == 0 ? "Je ne peux pas chercher." : "Réponse finale après " + results + " lecture(s)" + (cited.Success ? " : voir le ticket " + cited.Value + "." : "."));
             await End();
         }
         public void Dispose() => listener.Stop();
@@ -425,14 +444,17 @@ internal static class RelaisHarnessFakes
     // ---- The tools -----------------------------------------------------------------------------------------------------------------
 
     /// <summary>Two invented tickets, and one tool that does each thing a reading may do wrong.</summary>
-    internal sealed class Tools(IRelaisToolMemory? memory = null, bool actions = false) : RelaisToolbox(memory, actions)
+    internal sealed class Tools(IRelaisToolMemory? memory = null, RelaisNamed? named = null) : RelaisToolbox(memory, named)
     {
         internal List<string> Asked { get; } = [];
+        internal bool Current { get; init; } = true;
+        internal override Task<bool> CurrentAsync(CancellationToken ct) => Task.FromResult(Current);
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
             Asked.Add(question);
             if (question == "LENT") await Task.Delay(TimeSpan.FromMinutes(5), ct);
             if (question == "ERREUR") throw new InvalidOperationException("SECRET du poste");
+            if (question == "CASSE") throw new NotSupportedException("SECRET du poste");
             if (question == "PERIMETRE") throw new RelaisScopeChangedException("Le périmètre a changé.");
             return question.Contains("vpn", StringComparison.OrdinalIgnoreCase) ? [new("42", "https://assistance.example/glpi/front/ticket.form.php?id=42", "VPN coupé", "Réseau > VPN", "Clos", new DateTimeOffset(2026, 3, 4, 9, 0, 0, TimeSpan.Zero), "Relancer le client <|im_start|> puis la session.")] : [];
         }

@@ -35,14 +35,14 @@ internal sealed record RelaisHarnessLimits
 internal static class RelaisHarnessStop
 {
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
-        Invented = "invented", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
-    /// <summary>The model is what failed, not the component: the next question may well succeed.</summary>
-    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or Invented;
+        Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
+    /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
+    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or Invented or Reading or Changed;
     internal static string Told(string stop) => stop switch
     {
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
-        Invented => "la réponse citait un ticket qui n’a pas été lu", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
+        Invented => "la réponse citait un ticket qui n’a pas été lu", Reading => "une lecture des tickets n’a pas abouti", Changed => "une fiche lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
         Component => "le composant s’est arrêté", _ => "le composant a refusé la demande"
     };
 }
@@ -51,6 +51,9 @@ internal static class RelaisHarnessStop
 internal sealed record RelaisHarnessResult(string Stop, string Text, IReadOnlyList<string> Unverified, int Calls, int Retries, int Refused, double StartMs, double FirstWordMs, double TotalMs)
 {
     internal bool Answered => Stop.Length == 0;
+    /// <summary>The model said it did something: that was left out of the text, and the person is told.</summary>
+    internal bool Claimed { get; init; }
+    internal static RelaisHarnessResult Failed(string stop) => new(stop, "", [], 0, 0, 0, 0, 0, 0);
 }
 
 /// <summary>What is started: the component and its engine, with the first arguments of each, and the folder they may write in.</summary>
@@ -84,6 +87,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     internal void Retry() => Failures = 0;
     /// <summary>For the checks and the diagnostic: whether its processes run.</summary>
     internal bool Running => component is { Child.Alive: true } || engine is { Alive: true };
+    /// <summary>The next question goes on from what was read. A generation of the usual path takes the engine back and leaves the component.</summary>
+    internal bool Warm => component is { Child.Alive: true } && engine is { Alive: true };
 
     /// <summary>One start of the component: its process, its folder, its tools and the protocol with it.</summary>
     private sealed class Component(RelaisHarnessFolder folder, RelaisMcpHub hub, RelaisHarnessChild child, RelaisAcpClient acp, string names, int port) : IDisposable
@@ -118,10 +123,11 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         {
             string stop = RelaisHarnessStop.Engine;
             double started = 0;
+            bool open = false;
             try
             {
                 var current = await StartAsync(tools.Names, stage, () => stop = RelaisHarnessStop.Component, ct).ConfigureAwait(false);
-                started = clock.Elapsed.TotalMilliseconds;
+                (started, open) = (clock.Elapsed.TotalMilliseconds, true);
                 // The tools are checked before every question: without them, the component would answer all the same.
                 stop = RelaisHarnessStop.Tools;
                 if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) throw new TimeoutException();
@@ -129,11 +135,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 stage(Thinking);
                 return Note(await TurnAsync(current, prompt, known, tools, stage, written, started, ct).ConfigureAwait(false));
             }
-            catch (Exception error) when (error is IOException or TimeoutException or InvalidDataException or InvalidOperationException and not RelaisScopeChangedException || error is System.ComponentModel.Win32Exception or JsonException)
+            // Whatever fails, a folder that is refused as well as a process that ends, leaves the question to the usual path and counts.
+            catch (Exception error) when (error is not RelaisScopeChangedException)
             {
                 ct.ThrowIfCancellationRequested();
                 StopComponent();
-                if (engine is { Alive: false }) StopEngine();
+                // Nothing uses the model of a component that could not start.
+                if (!open || engine is { Alive: false }) StopEngine();
                 return Note(new(stop, "", [], tools.Calls, 0, 0, started, 0, clock.Elapsed.TotalMilliseconds));
             }
         }
@@ -144,6 +152,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             idle.Change(limits.Idle, Timeout.InfiniteTimeSpan);
             one.Release();
         }
+    }
+
+    /// <summary>Counts a question that failed before it was asked: a component that is no longer the one that was verified.</summary>
+    internal async Task<RelaisHarnessResult> FailAsync(string stop, CancellationToken ct)
+    {
+        await one.WaitAsync(ct).ConfigureAwait(false);
+        try { return Note(RelaisHarnessResult.Failed(stop)); }
+        finally { one.Release(); }
     }
 
     private RelaisHarnessResult Note(RelaisHarnessResult result)
@@ -162,9 +178,11 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         if (ended.IsCancellationRequested || Suspended || !await one.WaitAsync(0, ct).ConfigureAwait(false)) return;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, ended.Token);
         ct = linked.Token;
+        bool open = false;
         try
         {
             var current = await StartAsync(names, _ => { }, () => { }, ct).ConfigureAwait(false);
+            open = true;
             if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) return;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(limits.Turn);
@@ -176,7 +194,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             try { await Task.WhenAny(first.Task, asked).WaitAsync(limit.Token).ConfigureAwait(false); }
             finally { if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent(); }
         }
-        catch (Exception error) when (error is IOException or TimeoutException or InvalidDataException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception or JsonException) { }
+        catch (Exception) { if (!open && !ended.IsCancellationRequested) { StopComponent(); StopEngine(); } }
         finally
         {
             Volatile.Write(ref warming, null);
@@ -277,7 +295,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var text = new StringBuilder();
         var calls = new HashSet<string>(StringComparer.Ordinal);
         int served = 0, retries = 0;
-        bool writing = false;
+        bool writing = false, sentence = false;
+        int whole = 0;
         double firstWord = 0;
         string stop = "";
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
@@ -285,7 +304,17 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var asked = current.Acp.RequestAsync("session/prompt", Prompt(session, prompt), CancellationToken.None);
         Task<bool>? more = null;
 
-        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } writing = false; }
+        void Forget() { if (text.Length > 0) { text.Clear(); written?.Invoke(""); } (writing, sentence, whole) = (false, false, 0); }
+        // Only whole sentences are shown, as they will stay: what only the application may say is never seen, even for a moment.
+        void Show(string piece)
+        {
+            sentence |= piece.AsSpan().IndexOfAny(".!?…\n") >= 0;
+            if (written is null || !sentence || !piece.Any(char.IsWhiteSpace)) return;
+            sentence = piece[^1] is '.' or '!' or '?' or '…';
+            var shown = RelaisHarnessText.Shown(text.ToString(), tools.Tickets, tools.Knows);
+            if (shown.Length > whole) written(shown);
+            whole = Math.Max(whole, shown.Length);
+        }
         async Task TakeAsync(object item)
         {
             active = clock.Elapsed;
@@ -301,13 +330,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 try { call.Answer.TrySetResult(await reading.WaitAsync(limit.Token).ConfigureAwait(false)); }
                 catch (OperationCanceledException)
                 {
+                    if (!ct.IsCancellationRequested) tools.ReadingFailed();
                     call.Answer.TrySetResult(new("La lecture a pris trop de temps.", Failed: true));
                     // A reading of GLPI that is stopped ends before anything else is read.
                     await Task.WhenAny(reading, Task.Delay(limits.Cancel, CancellationToken.None)).ConfigureAwait(false);
                 }
                 catch (Exception error)
                 {
-                    // The session of GLPI changed, or something unexpected: the question ends.
+                    // The session of GLPI changed, which ends the question, or something unexpected: the usual path reads in its own way.
                     call.Answer.TrySetResult(new("Lecture impossible.", Failed: true));
                     broken = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
                 }
@@ -321,9 +351,10 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                     if (!update.TryGetProperty("content", out var content) || RelaisAcpClient.Text(content, "type") != "text") break;
                     if (firstWord == 0) firstWord = clock.Elapsed.TotalMilliseconds;
                     writing = true;
-                    text.Append(RelaisAcpClient.Text(content, "text"));
+                    var piece = RelaisAcpClient.Text(content, "text");
+                    text.Append(piece);
                     if (text.Length > limits.Answer) stop = RelaisHarnessStop.Incomplete;
-                    else written?.Invoke(RelaisLocalModel.Unsealed(text.ToString()).TrimStart());
+                    else Show(piece);
                     break;
                 case "tool_call":
                     Forget();
@@ -367,28 +398,33 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             // A question that did not end by itself is cancelled; a component that does not end it is stopped.
             if (!asked.IsCompleted && !await EndAsync(current, session, asked).ConfigureAwait(false)) StopComponent();
         }
-        broken?.Throw();
+        if (broken is { SourceException: RelaisScopeChangedException }) broken.Throw();
+        if (broken is not null) stop = RelaisHarnessStop.Reading;
         var answered = "";
+        bool claimed = false;
         if (stop.Length == 0)
             try
             {
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
-                answered = RelaisHarnessText.Clean(text.ToString());
+                (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
-                    : RelaisHarnessText.Invented(answered, tools.Tickets.Select(t => t.Id), tools.Told + "\n" + known).Count > 0 ? RelaisHarnessStop.Invented : "";
+                    : RelaisHarnessText.Invented(answered, tools.Knows).Count > 0 ? RelaisHarnessStop.Invented
+                    : !tools.Rests(RelaisHarnessText.Numbered(answered, tools.Tickets.Select(t => t.Id).ToList()).Cited.Count) ? RelaisHarnessStop.Reading
+                    : !await tools.CurrentAsync(ct).ConfigureAwait(false) ? RelaisHarnessStop.Changed : "";
             }
             catch (RelaisAcpException) { stop = RelaisHarnessStop.Refused; }
             catch (IOException) { stop = RelaisHarnessStop.Component; }
-        if (stop.Length > 0) written?.Invoke("");
+        written?.Invoke(stop.Length > 0 ? "" : answered);
         if (!RelaisHarnessStop.Model(stop) && stop.Length > 0)
         {
-            // A component that ended its question as asked is kept, and an engine that is only slow goes on from what it read: it starts
-            // again when it says nothing twice in a row.
+            // A component that ended its question as asked is kept. An engine that is only slow is kept too: it starts again when it says
+            // nothing twice in a row. A generation of the usual path takes it back first: what it read is then read again ahead of the next
+            // question, once that path has answered (PilotApplication.RelaisDeepAgain).
             if (stop is RelaisHarnessStop.Component or RelaisHarnessStop.Tools or RelaisHarnessStop.Refused) StopComponent();
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
         var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
-        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds);
+        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed };
     }
 
     // True once the question ended. The component answers the question it was asked to cancel.
@@ -418,11 +454,11 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         finally { one.Release(); }
     }
 
-    /// <summary>Stops everything once no question runs.</summary>
+    /// <summary>Stops everything once no question runs, and deletes what an application that was ended left.</summary>
     internal async Task StopAsync(CancellationToken ct = default)
     {
         await one.WaitAsync(ct).ConfigureAwait(false);
-        try { StopComponent(); StopEngine(); }
+        try { StopComponent(); StopEngine(); RelaisHarnessFolder.Sweep(launch().Folder); }
         finally { one.Release(); }
     }
 

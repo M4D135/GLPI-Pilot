@@ -91,7 +91,7 @@ internal static class RelaisLlamaChecks
     internal static Task<string> AskAsync(RelaisLocalModel model, (string Label, bool Plan, string Input) request, string reasoning) => request.Plan
         ? model.GeneratePlanAsync(request.Input, RelaisAgentProtocol.PlanSchema, default, reasoning, "", RelaisLocalModel.StableHead(RelaisAgentProtocol.Tools))
         : model.GenerateSynthesisAsync(request.Input, RelaisAgentProtocol.AnswerSchema, default, reasoning, "", RelaisLocalModel.StableHead(RelaisAgentProtocol.SynthesisRules));
-    private static async Task<RelaisLlamaWorker?> Fake(string mode, CancellationToken ct) =>
+    internal static async Task<RelaisLlamaWorker?> Fake(string mode, CancellationToken ct) =>
         await RelaisLlamaWorker.StartAsync([FakeSwitch, mode], AppContext.BaseDirectory, ct);
 
     // Grammars, template suffixes and structure sizes: no process, every platform.

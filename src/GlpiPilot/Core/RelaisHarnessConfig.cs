@@ -18,8 +18,7 @@ internal sealed class RelaisHarnessFolder : IDisposable
     internal RelaisHarnessFolder(string parent)
     {
         Directory.CreateDirectory(parent);
-        // What an earlier start could not delete, because the application was ended meanwhile.
-        foreach (var old in Directory.EnumerateDirectories(parent, Prefix + "*")) Delete(old);
+        Sweep(parent);
         Root = Path.Combine(parent, Prefix + Guid.NewGuid().ToString("N"));
         Work = Path.Combine(parent, "travail");
         Delete(Work);
@@ -51,11 +50,24 @@ internal sealed class RelaisHarnessFolder : IDisposable
         foreach (var (name, value) in more) environment[name] = value;
         return environment;
     }
-    private static readonly string[] Off = ["DISABLE_MODELS_FETCH", "DISABLE_AUTOUPDATE", "DISABLE_PROJECT_CONFIG", "DISABLE_CLAUDE_CODE", "DISABLE_CLAUDE_CODE_PROMPT",
-        "DISABLE_CLAUDE_CODE_SKILLS", "DISABLE_EXTERNAL_SKILLS", "DISABLE_FILEWATCHER", "DISABLE_DEFAULT_PLUGINS", "DISABLE_LSP", "DISABLE_LSP_DOWNLOAD", "DISABLE_FREE_MODELS",
-        "DISABLE_AUTOCOMPACT", "DISABLE_EMBEDDED_WEB_UI", "DISABLE_SHARE", "PURE"];
+    // Those that this version of the component reads, and no other: the configuration says the rest (plugins, sharing, compaction, update).
+    // Its web page has no switch: it answers on its own port of this workstation, and what it calls asks for a password.
+    internal static readonly string[] Off = ["DISABLE_MODELS_FETCH", "DISABLE_AUTOUPDATE", "DISABLE_PROJECT_CONFIG", "DISABLE_CLAUDE_CODE", "DISABLE_CLAUDE_CODE_PROMPT", "DISABLE_CLAUDE_CODE_SKILLS",
+        "DISABLE_FILEWATCHER", "DISABLE_FREE_MODELS"];
 
     public void Dispose() { Delete(Root); Delete(Work); }
+
+    /// <summary>Deletes what an earlier start could not, because the application was ended meanwhile: the journal of the component may quote
+    /// a question. Only while no component of this application runs.</summary>
+    internal static void Sweep(string parent)
+    {
+        try
+        {
+            if (new DirectoryInfo(parent) is not { Exists: true } found || (found.Attributes & FileAttributes.ReparsePoint) != 0) return;
+            foreach (var old in Directory.EnumerateDirectories(parent, Prefix + "*")) Delete(old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     private static void Delete(string folder)
     {

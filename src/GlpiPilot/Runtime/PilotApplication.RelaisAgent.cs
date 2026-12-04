@@ -224,6 +224,8 @@ public sealed partial class PilotApplication
         }
         var modelReady = RelaisTestModel is not null || model.Installed;
         using var quiet = QuietRelais();
+        var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
+        using var again = reasoning == "deep" && audience != "user" && modelReady ? RelaisDeepAgain(componentModel) : null;
         try
         {
             if (NewTicketRequest.IsMatch(original))
@@ -264,13 +266,15 @@ public sealed partial class PilotApplication
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
             // The deep mode asks the component, where there is one. What it leaves goes the usual way.
-            var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
-            var component = audience != "user" && modelReady && requestedAction.Length == 0 && reasoning != "fast" && RelaisHarnessReady(componentModel);
-            if (component && reasoning == "deep" && shortcut is null or { Tool: "solutions" or "read" } && (!listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
+            if (reasoning == "deep" && audience != "user" && modelReady && requestedAction.Length == 0
+                && shortcut is null or { Tool: "solutions" or "read" } && (!listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
             {
-                component = false;
-                if (await AnswerRelaisDeepAsync(new(chat,RelaisTalkOf(args,"live",null),typed,request,listing,steps,Trace,Stage),componentModel,ct) is { } deep) return deep;
-                ForgetSources();
+                if (RelaisHarnessReady(componentModel))
+                {
+                    if (await AnswerRelaisDeepAsync(new(chat,RelaisTalkOf(args,"live",null),typed,request,listing,steps,Trace,Stage),componentModel,ct) is { } deep) return deep;
+                    ForgetSources();
+                }
+                else if (RelaisHarnessServes(componentModel) && RelaisMessage.Alone(question) is null) Trace("harness-failed",RelaisHarnessAnswer.Suspended);
             }
             RelaisTurn? turn = null; var silent = false;
             if (modelReady && requestedAction.Length == 0 && !listed
@@ -286,11 +290,6 @@ public sealed partial class PilotApplication
             }
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             if (hint.Intent.Length > 0) Trace("decision", "Orientation de la demande · " + hint.Backend);
-            if (component && turn is { Listing: false })
-            {
-                if (await AnswerRelaisDeepAsync(turn,componentModel,ct) is { } found) return found;
-                ForgetSources();
-            }
             RelaisWorkspace? workspace = null; string? answer = null;
             // Each request opens with its instructions, an application constant: that head is declared stable, never what follows it.
             Task<string> Generate(bool plan,string input,string instructions,CancellationToken token) => RelaisTestModel is { } scripted ? scripted(plan ? "plan" : "answer",input,token)

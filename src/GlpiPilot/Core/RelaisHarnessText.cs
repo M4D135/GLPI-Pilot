@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
@@ -9,26 +11,89 @@ internal static class RelaisHarnessText
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
     // What the component adds at its last step, and the reflection of a model that thinks.
     private static readonly Regex Thought = new(@"<think>.*?(?:</think>|\z)", Options | RegexOptions.Singleline);
-    private static readonly Regex Claimed = new(@"\b(?:j['’]ai|je\s+viens\s+(?:de|d['’]))\s+(?:(?:bien|déjà|donc)\s+)?(?:envoy|enregistr|cré[ée]|modifi|ferm|cl[oô]tur|ajout|supprim|not[ée]|retenu|retenir|mis\s+à\s+jour|mettre\s+à\s+jour|transf[ée]r|affect|assign|comment|planifi|mémoris)\w*|\bc['’]est\s+(?:bien\s+)?(?:not|enregistr|envoy|fait|mémoris)\w*", Options);
-    private static readonly Regex Sentence = new(@"[^.!?\n]+(?:[.!?]+(?=\s|\z)|\n|\z)\s*", Options);
-    private static readonly Regex Bracket = new(@"\[\s*(?:n[°o]\s*|#\s*|ticket\s*#?\s*)?([1-9]\d{0,19})\s*\]", Options);
-    private static readonly Regex Named = new(@"(?:\btickets?\s*(?:n[°o]\s*|numéro\s*)?#?\s*|#)([1-9]\d{2,19})\b", Options);
 
-    /// <summary>States are written by the application: a sentence that says something was sent or recorded is left out.</summary>
-    internal static string Clean(string text)
+    private static string Plain(string text) => Thought.Replace(RelaisLocalModel.Unsealed(text), "").Trim();
+
+    /// <summary>States are written by the application: what says something was sent, recorded or changed is left out.</summary>
+    internal static (string Text, bool Claimed) Clean(string text, IReadOnlyCollection<RelaisToolTicket>? tickets = null) => RelaisHarnessClaims.Without(Plain(text), tickets ?? []);
+
+    /// <summary>What may be shown while it is written: its whole sentences, as they will stay, up to one that cites a ticket nobody read.</summary>
+    internal static string Shown(string text, IReadOnlyCollection<RelaisToolTicket> tickets, Func<string, bool> known)
     {
-        var shown = Thought.Replace(RelaisLocalModel.Unsealed(text), "").Trim();
-        if (!Claimed.IsMatch(shown)) return shown;
-        return Sentence.Replace(shown, sentence => Claimed.IsMatch(sentence.Value) ? "" : sentence.Value).Trim();
+        var plain = Plain(text);
+        int whole = 0;
+        for (int at = 0; at < plain.Length;)
+        {
+            int end = RelaisHarnessClaims.SentenceEnd(plain, at);
+            // The last one is whole once something follows it.
+            if (end == plain.Length && text[^1] != '\n') break;
+            at = whole = end;
+        }
+        var shown = RelaisHarnessClaims.Without(plain[..whole], tickets).Text;
+        if (Mentions(shown).FirstOrDefault(m => m.Sure && !known(m.Id)) is { } invented)
+        {
+            int at = 0;
+            for (int end; at < invented.At && (end = RelaisHarnessClaims.SentenceEnd(shown, at)) <= invented.At; at = end) { }
+            shown = shown[..at];
+        }
+        return Regex.Replace(shown, @"(?:^|\n)\s*(?:\d{1,2}[.)]|[-*•])?\s*$", "", Options).TrimEnd();
     }
 
-    /// <summary>The numbers of tickets it cites that no tool showed and the person did not write.</summary>
-    internal static List<string> Invented(string text, IEnumerable<string> shown, string known)
+    /// <summary>A number the text gives for a ticket. A small number alone in brackets is more often that of a step: it is not sure.</summary>
+    internal sealed record Mention(int At, int Length, string Id, bool Sure, int BracketAt = -1, int BracketLength = 0);
+
+    private const string Words = @"(?:tickets?|fiches?|incidents?|dossiers?|demandes?)(?:\s+glpi)?";
+    // A number of things, an hour, a date or a version is no ticket.
+    private const string NoUnit = @"(?![\p{L}\d]|[.,:/]\d|\s*(?:%|€)|\s+(?:fois|minutes?|min|heures?|h|secondes?|jours?|semaines?|mois|ans?|années?|postes?|pages?|personnes?|utilisateurs?|tickets?|fiches?|demandes?|incidents?|dossiers?|autres?|étapes?|mo|go|ko|résolus?|clos|ouverts?)\b)";
+    private static readonly Regex Named = new(@"\b(?:" + Words + @"\s*(?:n[°ºo]\.?\s*|num[ée]ros?\s*)?|(?:ticket|fiche|incident|dossier)(?:\s+glpi)?\s*:\s*(?:n[°ºo]\.?\s*)?)#?\s?(?<id>\d{1,20})" + NoUnit, Options);
+    private static readonly Regex More = new(@"\G\s*(?:[,;/&]|\bet\b|\bou\b|\bpuis\b)\s*(?:(?:le|la|les|du)\s+)?(?:" + Words + @"\s+)?(?:n[°º]\s*)?#?(?<id>\d{1,20})" + NoUnit, Options);
+    private static readonly Regex Loose = new(@"(?:#|\bn[°º]\s*|\bnum[ée]ros?\s+)(?<id>\d{1,20})" + NoUnit, Options);
+    private static readonly Regex Bracket = new(@"\[(?<in>[^\[\]\n]{1,160})\]", Options);
+    private static readonly Regex Item = new(@"\G\s*(?:(?:[,;/&]|\bet\b)\s*)?(?<intro>(?:" + Words + @"\s*)?(?:n[°ºo]\s*|#\s*)?)(?<id>\d{1,20})(?![\p{L}\d])\s*", Options);
+    private static readonly Regex Before = new(@"\b" + Words + @"\s*(?:n[°º]\s*)?$", Options);
+    // « l'erreur #1068 », « le poste n° 12 », « appelez le numéro 5512 ».
+    private static readonly Regex Technical = new(@"\b(?:erreurs?|codes?|étapes?|ports?|postes?|prises?|versions?|kb|bugs?|articles?|pièces?|lignes?|pages?|modèles?|séries?|salles?|bureaux?|bureau|bâtiments?|étages?|vlan|canal|événements?|id|factures?|commandes?|licences?|option|touche|écran|agence|site|lot)\s*(?:est\s+|le\s+|la\s+)?$|\b(?:appel\w*|compos\w*|joign\w*|téléphon\w*|contact\w*)\b[^.!?\n]*$", Options);
+
+    /// <summary>Every ticket the text names, in its order.</summary>
+    internal static List<Mention> Mentions(string text)
     {
-        var seen = shown.ToHashSet(StringComparer.Ordinal);
-        return Bracket.Matches(text).Concat(Named.Matches(text)).Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal)
-            .Where(id => !seen.Contains(id) && !Regex.IsMatch(known, @"(?<!\d)" + id + @"(?!\d)", RegexOptions.CultureInvariant)).ToList();
+        var found = new List<Mention>();
+        var taken = new HashSet<int>();
+        void Add(Group id)
+        {
+            var number = id.Value.TrimStart('0');
+            if (number.Length > 0 && taken.Add(id.Index)) found.Add(new(id.Index, id.Length, number, Sure: true));
+        }
+        foreach (Match bracket in Bracket.Matches(text))
+        {
+            var inner = bracket.Groups["in"];
+            var items = new List<Match>();
+            int at = 0;
+            while (at < inner.Length && Item.Match(inner.Value, at) is { Success: true } item) { items.Add(item); at = item.Index + item.Length; }
+            if (items.Count == 0 || at < inner.Length) continue;
+            bool named = Before.IsMatch(text[Math.Max(0, bracket.Index - 40)..bracket.Index]) || items.Any(i => i.Groups["intro"].Value.Trim().Length > 0);
+            foreach (var item in items)
+            {
+                var id = item.Groups["id"];
+                var number = id.Value.TrimStart('0');
+                if (number.Length > 0 && taken.Add(inner.Index + id.Index)) found.Add(new(inner.Index + id.Index, id.Length, number, named || number.Length > 2 || int.Parse(number, CultureInfo.InvariantCulture) > 20, bracket.Index, bracket.Length));
+            }
+        }
+        foreach (Match first in Named.Matches(text))
+        {
+            Add(first.Groups["id"]);
+            // « ticket 42, 7 écrans » : after one ticket, a small number counts something else.
+            bool several = Regex.IsMatch(first.Value, @"^\p{L}+s\b", Options);
+            for (var next = More.Match(text, first.Index + first.Length); next.Success && (several || next.Groups["id"].Length > 2 || next.Value.Contains('#')); next = More.Match(text, next.Index + next.Length)) Add(next.Groups["id"]);
+        }
+        foreach (Match loose in Loose.Matches(text))
+            if (!Technical.IsMatch(text[Math.Max(0, loose.Index - 60)..loose.Index])) Add(loose.Groups["id"]);
+        return found.OrderBy(m => m.At).ToList();
     }
+
+    /// <summary>The numbers of tickets it cites that are not known: no tool showed them, and the person did not write them. A number that
+    /// only a text holds was not read.</summary>
+    internal static List<string> Invented(string text, Func<string, bool> known) => Mentions(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>The answer as the page shows it: the tickets it cites become the numbers of its sources, in the order of the text. A number
     /// in brackets that is no ticket would lead to a source that does not say it: it is left out.</summary>
@@ -38,22 +103,36 @@ internal static class RelaisHarnessText
         string Source(string id)
         {
             if (!cited.Contains(id)) cited.Add(id);
-            return "[" + (cited.IndexOf(id) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "]";
+            return "[" + (cited.IndexOf(id) + 1).ToString(CultureInfo.InvariantCulture) + "]";
         }
-        var numbered = Citation.Replace(text, match =>
+        var numbered = new StringBuilder(text.Length);
+        int from = 0;
+        foreach (var group in Mentions(text).GroupBy(m => m.BracketAt < 0 ? m.At : m.BracketAt).OrderBy(g => g.Key))
         {
-            if (match.Groups["many"].Success)
+            var first = group.First();
+            if (first.BracketAt < 0)
             {
-                var sources = Regex.Matches(match.Groups["many"].Value, @"\d+", RegexOptions.CultureInvariant).Select(m => m.Value).Where(shown.Contains).Select(Source).ToList();
-                return sources.Count > 0 ? match.Groups["space"].Value + string.Concat(sources) : "";
+                int end = first.At + first.Length;
+                numbered.Append(text, from, end - from);
+                from = end;
+                if (shown.Contains(first.Id) && !Regex.IsMatch(text[end..Math.Min(text.Length, end + 4)], @"^\s*\[", Options)) numbered.Append(' ').Append(Source(first.Id));
+                continue;
             }
-            return shown.Contains(match.Groups["one"].Value) ? match.Value + " " + Source(match.Groups["one"].Value) : match.Value;
-        });
-        return (numbered.Trim(), cited);
+            numbered.Append(text, from, first.BracketAt - from);
+            from = first.BracketAt + first.BracketLength;
+            var sources = string.Concat(group.Select(m => m.Id).Where(shown.Contains).Select(Source));
+            if (sources.Length > 0) numbered.Append(sources);
+            else while (numbered.Length > 0 && numbered[^1] is ' ' or ' ') numbered.Length--;
+        }
+        numbered.Append(text, from, text.Length - from);
+        return (numbered.ToString().Trim(), cited);
     }
-    // [42], [n° 42, 77], or « ticket 42 » and « #42 » without brackets.
-    private static readonly Regex Citation = new(@"(?<space>\s*)\[\s*(?<many>(?>(?:n[°o]\s*|#\s*|tickets?\s*#?)?\d{1,20}\s*(?:[,;]|et|\b)\s*)+)\]|(?:\btickets?\s*(?:n[°o]\s*|numéro\s*)?#?\s*|#)(?<one>[1-9]\d{0,19})\b(?!\s*\[)", Options);
 
     /// <summary>The other values it names that nothing it was given holds: they are pointed out to the person.</summary>
-    internal static List<string> Unverified(string text, string known) => RelaisAnswerText.Unverified(Named.Replace(Bracket.Replace(text, ""), ""), known);
+    internal static List<string> Unverified(string text, string known)
+    {
+        var left = text.ToCharArray();
+        foreach (var mention in Mentions(text)) Array.Fill(left, ' ', mention.BracketAt < 0 ? mention.At : mention.BracketAt, mention.BracketAt < 0 ? mention.Length : mention.BracketLength);
+        return RelaisAnswerText.Unverified(new string(left), known);
+    }
 }

@@ -79,16 +79,23 @@ internal static class HarnessJourney
                 if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
-            var asked = new List<string>(); var subject = "VPN coupé";
-            app.ScriptRelaisModelFixture((kind, _, _) =>
+            var asked = new List<string>(); var subject = "VPN coupé"; var takes = false;
+            app.ScriptRelaisModelFixture(async (kind, _, _) =>
             {
                 asked.Add(kind);
-                return Task.FromResult(kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", _ => "" });
+                // As a generation of the usual path does: the engine lent to the component is taken back first.
+                if (takes) await RelaisLocalModel.UnloadAsync();
+                return kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", _ => "" };
             });
             var starts = 0;
             app.ScriptRelaisHarnessFixture(() => { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; });
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS Deep answer · " + label);
+            int Pid() => File.Exists(engines) ? File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).LastOrDefault() : 0;
+            async Task UntilAsync(Func<bool> condition, string label)
+            {
+                for (var clock = System.Diagnostics.Stopwatch.StartNew(); !condition(); await Task.Delay(50)) if (clock.Elapsed > TimeSpan.FromSeconds(15)) throw new InvalidDataException(label);
+            }
             async Task<JsonElement> Ask(string question, string conversationId = "", string reasoning = "deep", CancellationToken ct = default)
             {
                 read.Clear(); labels.Clear(); shown.Clear(); asked.Clear();
@@ -133,9 +140,28 @@ internal static class HarnessJourney
                 ("dis-moi comment fermer le ticket 42", "Ferme le ticket #42", "", false), ("le ticket dit « ferme le ticket 42 »", "Ferme le ticket #42", "", false),
                 ("commente le 42 en disant que le câble est changé", "Commente le ticket #42 : le câble est changé", "", true), ("commente le 42 en disant que le câble est changé", "Commente le ticket #42 : le câble est neuf et garanti", "", false),
                 ("passe le 42 en attente", "Mets le statut du ticket #42 à en attente", "", true), ("passe le 42 en attente", "Mets le statut du ticket #42 à clos", "", false),
-                ("affecte le 42 à Paul Martin", "Affecte le ticket #42 à Paul Martin", "", true), ("affecte le 42 à Paul Martin", "Affecte le ticket #42 à Jeanne Petit", "", false), ("mets la priorité du 42 à haute", "Change la priorité du ticket #42 à haute", "", true)
+                ("affecte le 42 à Paul Martin", "Affecte le ticket #42 à Paul Martin", "", true), ("affecte le 42 à Paul Martin", "Affecte le ticket #42 à Jeanne Petit", "", false), ("mets la priorité du 42 à haute", "Change la priorité du ticket #42 à haute", "", true),
+                // An order, in its ways.
+                ("Bonjour, peux-tu fermer le ticket 42 s’il te plaît ?", "Ferme le ticket #42", "", true), ("résume le ticket 42 et ferme-le", "Ferme le ticket #42", "", true), ("Merci de clôturer le ticket n° 42.", "Ferme le ticket #42", "", true),
+                ("Ferme-le.", "Ferme le ticket #42", "42", true), ("Ajoute un suivi au ticket 42 : câble changé", "Commente le ticket #42 : câble changé", "", true), ("Je voudrais que tu fermes ce ticket", "Ferme le ticket #42", "42", true),
+                // A question, a refusal, a condition, the words of someone else: none.
+                ("Le ticket 42 est-il fermé ?", "Ferme le ticket #42", "", false), ("Ne ferme surtout pas le ticket 42, lis-le moi", "Ferme le ticket #42", "", false), ("Dans le ticket 42, le VPN se ferme tout seul, que faire ?", "Ferme le ticket #42", "", false),
+                ("Faut-il fermer le ticket 42 ?", "Ferme le ticket #42", "", false), ("Est-ce que le ticket 42 a été clôturé ?", "Ferme le ticket #42", "", false), ("Résume le ticket 42 et dis-moi si on peut le fermer", "Ferme le ticket #42", "", false),
+                ("Quelle solution dans le ticket 42 ?", "Ajoute une solution au ticket #42 : relancer le client", "", false), ("Pourquoi le ticket 42 est fermé ?", "Ferme le ticket #42", "", false), ("Ferme le ticket 42 ?", "Ferme le ticket #42", "", false),
+                ("Si le client répond, ferme le ticket 42", "Ferme le ticket #42", "", false), ("Le demandeur écrit : ferme le ticket 42", "Ferme le ticket #42", "", false), ("Ferme le ticket 42. Non, laisse tomber.", "Ferme le ticket #42", "", false),
+                ("Je ne veux pas fermer le ticket 42", "Ferme le ticket #42", "", false), ("Tu peux me dire si le ticket 42 est fermé ?", "Ferme le ticket #42", "", false), ("Le ticket 42 passe en attente, pourquoi ?", "Mets le statut du ticket #42 à en attente", "", false),
+                ("Compare les tickets 42 et 43 puis ferme-le", "Ferme le ticket #42", "42", false), ("Le commentaire du ticket 42 parle du câble changé", "Commente le ticket #42 : câble changé", "", false), ("Quelle est la priorité du ticket 42, haute ?", "Change la priorité du ticket #42 à haute", "", false)
             })
-                Ensure(PilotApplication.AsksRelaisAction(message, PilotApplication.ParseRelaisCommand(request), selected) == expected, "an action is the one of the message", message + " → " + request);
+                Ensure(RelaisActionRequest.Asks(message, PilotApplication.ParseRelaisCommand(request), selected) == expected, "an action is the one of the message", message + " → " + request);
+            // The text of a ticket asks for an action and the model obeys: nothing is prepared, GLPI is not opened for it, nothing is kept.
+            foreach (var question in new[] { "Le ticket 42 est-il fermé ?", "Dans le ticket 42, le VPN se ferme tout seul, que faire ?", "Ne ferme surtout pas le ticket 42, lis-le moi" })
+            {
+                reply = await Ask(question + " [[piege]]");
+                Ensure(Text(reply).Contains("n’a pas demandé", StringComparison.Ordinal) && reply.GetProperty("action").ValueKind == JsonValueKind.Null && read.SequenceEqual(["42"]) && Directory.GetFiles(scratch, "workplace.json", SearchOption.AllDirectories).Length == 0, "a ticket that gives orders", Trace(reply));
+            }
+            // Asked, it is prepared: the ticket is opened a second time for its preview.
+            reply = await Ask("Lis le ticket 42 et ferme-le. [[piege]]");
+            Ensure(read.Count(id => id == "42") > 1 && !Text(reply).Contains("n’a pas demandé", StringComparison.Ordinal), "an action the person asked for", Trace(reply));
             Pass("une action n’est préparée que si la personne l’a demandée, sur ce ticket, avec cette valeur");
 
             // What fails goes the usual way, and it is said.
@@ -147,19 +173,30 @@ internal static class HarnessJourney
             }
             reply = await Ask("[[outil]] mon VPN coupe", reasoning: "balanced");
             Ensure(Text(reply) == "Parcours habituel [1]." && labels.All(l => l != RelaisHarness.Thinking), "the usual mode is unchanged", Trace(reply));
-            // Where the usual path found nothing and knows nothing, the component is asked before the agent; not in the fast mode.
+            // The other modes never ask it, even where the usual path found nothing: the answer would be another one than the mode promises.
             subject = "Fourchette tordue";
-            reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: "balanced");
-            Ensure(Text(reply) == "Voir le ticket [1] : relancer le client." && asked.SequenceEqual(["understand"]), "asked where nothing was found", Trace(reply));
-            reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: "fast");
-            Ensure(!Text(reply).Contains("relancer le client", StringComparison.Ordinal) && labels.All(l => l != RelaisHarness.Thinking), "never in the fast mode", Trace(reply));
+            foreach (var mode in new[] { "balanced", "fast" })
+            {
+                reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: mode);
+                Ensure(!Text(reply).Contains("relancer le client", StringComparison.Ordinal) && labels.All(l => l != RelaisHarness.Thinking), "never in the mode " + mode, Trace(reply));
+            }
             subject = "VPN coupé";
-            // A refusal of GLPI is told; a changed scope ends the conversation.
+            // The usual path takes the engine back. It is started and read again once its answer is there, without waiting for the next question.
             reply = await Ask("[[outil]] mon VPN coupe");
+            int lent = Pid(); takes = true;
+            reply = await Ask("[[vide]] mon VPN coupe");
+            takes = false;
+            Ensure(Text(reply) == "Parcours habituel [1].", "the usual path", Trace(reply));
+            await UntilAsync(() => Pid() != lent && RelaisLocalModel.HandedOver, "read again ahead of the next question");
+            int again = Pid();
+            await UntilAsync(() => JsonSerializer.SerializeToElement(app.ExecuteAsync("relais.harness.status", JsonSerializer.SerializeToElement(new { })).GetAwaiter().GetResult(), PilotApplication.Json).GetProperty("running").GetBoolean(), "running again");
+            reply = await Ask("[[outil]] mon VPN coupe");
+            Ensure(Text(reply) == "Voir le ticket [1] : relancer le client." && Pid() == again, "the next question goes on from there", Trace(reply));
+            // A refusal of GLPI leaves nothing to answer from; a changed scope ends the conversation.
             chat = reply.GetProperty("conversationId").GetString()!;
             denied = "42";
             reply = await Ask("[[appel]] que dit le ticket 42 ? ((lire_ticket {\"ticket\":\"42\"}))", chat);
-            Ensure(Text(reply).Contains("Lecture impossible", StringComparison.Ordinal), "a refused ticket", Trace(reply));
+            Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des tickets n’a pas abouti", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
             denied = ""; entity = "Sud";
             try { await Ask("[[outil]] et maintenant ?", chat); throw new InvalidDataException("A changed scope must refuse the answer."); }
             catch (InvalidOperationException) { }
@@ -168,7 +205,7 @@ internal static class HarnessJourney
             try { await Ask("[[outil]] mon VPN coupe"); throw new InvalidDataException("A scope that changes during the question must refuse the answer."); }
             catch (InvalidOperationException) { }
             entity = "Nord"; moving = "";
-            Pass("échecs dits, parcours habituel, refus de GLPI, périmètre changé");
+            Pass("échecs dits, parcours habituel, moteur préparé de nouveau, refus de GLPI, périmètre changé");
 
             // The kept tickets, without GLPI.
             foreach (var ticket in tickets) await app.KeepHarnessTicketFixture(ticket.Id, ticket.Title, ticket.Problem, ticket.Solution);
@@ -186,12 +223,35 @@ internal static class HarnessJourney
             reply = await Kept("[[appel]] combien ? ((compter_tickets {}))");
             Ensure(reply.GetProperty("message").GetString()!.Contains("Total : 2 tickets conservés sur ce poste.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "counted", Trace(reply));
             reply = await Kept("[[appel]] ferme le ticket 42 ((preparer_action {\"demande\":\"Ferme le ticket #42\"}))");
-            Ensure(reply.GetProperty("message").GetString()!.Contains("Outil inconnu", StringComparison.Ordinal), "no action over kept tickets", Trace(reply));
+            Ensure(reply.GetProperty("message").GetString()!.Contains("Aucune action n’est possible sur les fiches conservées", StringComparison.Ordinal) && (!reply.TryGetProperty("action", out var none) || none.ValueKind == JsonValueKind.Null), "no action over kept tickets", Trace(reply));
+            reply = await Kept("[[appel]] mon imprimante ((lire_ticket {\"ticket\":\"\\u00377\"}))");
+            Ensure(reply.GetProperty("message").GetString()!.Contains("pas été trouvé par une recherche", StringComparison.Ordinal), "a kept ticket nobody named", Trace(reply));
             reply = await Kept("[[meurt]] mon VPN coupe");
             Ensure(reply.GetProperty("notice").GetString()!.StartsWith("L’assistant approfondi n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString() == "Parcours habituel [1]." && asked.Contains("write"), "the usual path over kept tickets", Trace(reply));
             reply = await Kept("[[outil]] mon VPN coupe", reasoning: "balanced");
             Ensure(reply.GetProperty("notice").GetString() == "" && reply.GetProperty("message").GetString() == "Parcours habituel [1].", "the usual mode over kept tickets", Trace(reply));
-            Pass("fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel");
+            // A ticket opened again while the answer is written: the answer that rests on it is not shown, and it is not read any more.
+            reply = await Kept("[[outil]] mon VPN coupe");
+            var thread = reply.GetProperty("thread");
+            var writing = Kept("[[patiente]] mon VPN coupe");
+            await Task.Delay(1200);
+            await app.ReopenHarnessTicketFixture("42");
+            reply = await writing;
+            Ensure(reply.GetProperty("notice").GetString()!.Contains("une fiche lue a changé entre-temps", StringComparison.Ordinal) && !reply.GetRawText().Contains("relancer le client", StringComparison.Ordinal) && (shown.Count == 0 || shown[^1].Length == 0 || !shown[^1].Contains("relancer", StringComparison.Ordinal)), "a ticket that changed", Trace(reply));
+            reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"42\"}))", thread);
+            Ensure(!reply.GetRawText().Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal), "a ticket opened again is not read", Trace(reply));
+            Pass("fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel, fiche rouverte");
+
+            // Three failures in a row suspend it: the usual path answers, and it is said each time.
+            for (int failed = 0; failed < 3; failed++) reply = await Ask("[[meurt]] mon VPN coupe");
+            reply = await Ask("[[outil]] mon VPN coupe");
+            Ensure(Text(reply) == "Parcours habituel [1]." && Steps(reply).Contains(RelaisHarnessAnswer.Suspended) && labels.All(l => l != RelaisHarness.Thinking), "suspended, and said", Trace(reply));
+            reply = await Kept("[[outil]] mon imprimante est bloquée");
+            Ensure(reply.GetProperty("notice").GetString() == RelaisHarnessAnswer.Suspended, "suspended, and said over the kept tickets", Trace(reply));
+            reply = await Ask("bonjour");
+            Ensure(reply.TryGetProperty("talk", out _) && Steps(reply).All(s => s != RelaisHarnessAnswer.Suspended), "courtesy says nothing of it", Trace(reply));
+            app.RetryHarnessFixture();
+            Pass("suspendu après trois échecs, et dit");
 
             // Stopped by the person, then asked again.
             using (var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
@@ -218,6 +278,13 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch> launch) => RelaisTestHarness = launch;
+        internal void RetryHarnessFixture() => RelaisHarnessHost().Retry();
+        internal async Task ReopenHarnessTicketFixture(string id)
+        {
+            var seed = (await TicketLibrary.GetAsync(new TicketReference(id, "https://glpi-harness.invalid/glpi/front/ticket.form.php?id=" + id)))!.Seed;
+            seed.StatusCode = 2; seed.Status = "En cours"; seed.LastModifiedRaw = "2026-11-20 10:00:00"; seed.LastModifiedAt = new DateTimeOffset(2026, 11, 20, 9, 0, 0, TimeSpan.Zero); seed.ObservedAt = seed.LastModifiedAt.Value.AddMinutes(5);
+            await TicketLibrary.ObserveSeedAsync(seed);
+        }
         internal Task KeepHarnessTicketFixture(string id, string title, string problem, string solution)
         {
             var date = new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero);
