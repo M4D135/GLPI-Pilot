@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.6.0 · Mémoire de l’assistant et assistant approfondi
+
+L’assistant retient, sur confirmation explicite, des consignes, corrections, mots de vocabulaire et retours sur les solutions dans un magasin SQLite séparé chiffré par le compte Windows, avec filtre de secrets, espaces isolés par profil et installation, écran **Réglages › Assistant › Mémoire** et oubli vérifié. Un composant facultatif épinglé (OpenCode 2.4.2, installé à la demande et désactivé par défaut) ajoute un **assistant approfondi** en mode Approfondi : il s’appuie sur le serveur `llama-server` de llama.cpp b12921 et cinq outils prêtés par l’application via un tube privé, sous gardes sur les numéros de tickets et les états inventés, avec arrêt complet et repli sur le parcours habituel. [Notes 5.6.0](RELEASE-5.6.0.md).
+
 ## 5.5.0 · Un assistant qui répond
 
 Une question écrite comme elle vient reçoit une réponse rédigée à partir des tickets résolus : le modèle local la comprend, l’application cherche par les mots et par le sens, le modèle écrit et chaque renvoi montre le passage de sa source. Une suite reste sur le même problème, « ça n’a pas suffi » écarte ce qui a déjà été proposé, 213 fiches générales complètent les tickets et l’assistant dit quand aucun ticket n’en parle. Qwen3.5-4B devient le modèle conseillé en dessous de 24 Go de mémoire. Le banc d’essai sait interroger la bibliothèque locale, sans appeler GLPI. [Notes 5.5.0](RELEASE-5.5.0.md).
