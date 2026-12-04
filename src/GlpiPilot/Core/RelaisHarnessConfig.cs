@@ -9,6 +9,7 @@ namespace GlpiPilot.Core;
 internal sealed class RelaisHarnessFolder : IDisposable
 {
     private const string Prefix = "marche-";
+    private const string WorkName = "travail";
     internal string Root { get; }
     internal string Work { get; }
     internal string Config => Path.Combine(Root, "config");
@@ -18,10 +19,10 @@ internal sealed class RelaisHarnessFolder : IDisposable
     internal RelaisHarnessFolder(string parent)
     {
         Directory.CreateDirectory(parent);
+        // Also the folder it works in, left by an earlier start.
         Sweep(parent);
         Root = Path.Combine(parent, Prefix + Guid.NewGuid().ToString("N"));
-        Work = Path.Combine(parent, "travail");
-        Delete(Work);
+        Work = Path.Combine(parent, WorkName);
         foreach (var folder in new[] { Work, Path.GetDirectoryName(ConfigFile)!, Of("accueil"), Of("donnees"), Of("cache"), Of("etat"), Of("temp"), Of("machine") }) Directory.CreateDirectory(folder);
     }
 
@@ -65,18 +66,38 @@ internal sealed class RelaisHarnessFolder : IDisposable
         {
             if (new DirectoryInfo(parent) is not { Exists: true } found || (found.Attributes & FileAttributes.ReparsePoint) != 0) return;
             foreach (var old in Directory.EnumerateDirectories(parent, Prefix + "*")) Delete(old);
+            Delete(Path.Combine(parent, WorkName));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>Windows may still hold a file of a process that has just ended, or an antivirus may be reading what it wrote: a few short
+    /// tries, about a second in all, and a file the component made read-only is made writable again. Never through a link.</summary>
     private static void Delete(string folder)
     {
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            if (new DirectoryInfo(folder) is { Exists: true } found && (found.Attributes & FileAttributes.ReparsePoint) == 0) found.Delete(recursive: true);
+            try
+            {
+                if (new DirectoryInfo(folder) is not { Exists: true } found || (found.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                if (attempt > 0) Writable(found);
+                found.Delete(recursive: true);
+                return;
+            }
+            // Still held: the next start deletes it.
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 8) return;
+                Thread.Sleep(30 * (attempt + 1));
+            }
         }
-        // Still held for a moment: the next start deletes it.
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void Writable(DirectoryInfo folder)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };
+        foreach (var item in folder.EnumerateFileSystemInfos("*", options))
+            if ((item.Attributes & FileAttributes.ReadOnly) != 0) item.Attributes &= ~FileAttributes.ReadOnly;
     }
 }
 

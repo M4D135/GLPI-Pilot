@@ -90,7 +90,7 @@ internal sealed class RelaisHarnessChild : IDisposable
         if (Interlocked.Exchange(ref ended, 1) != 0) return;
         Kill(process);
         // What the child started and left behind ends with the job.
-        if (job is not null && OperatingSystem.IsWindows()) TerminateJobObject(job, 1);
+        if (job is not null && OperatingSystem.IsWindows()) { TerminateJobObject(job, 1); Emptied(job, TimeSpan.FromSeconds(2)); }
         job?.Dispose();
         try { process.WaitForExit(2000); } catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
         process.Dispose();
@@ -100,6 +100,15 @@ internal sealed class RelaisHarnessChild : IDisposable
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (Exception e) when (e is InvalidOperationException or Win32Exception or AggregateException) { }
+    }
+
+    /// <summary>Ending a job does not wait for its processes, and the files they hold stay held until they are gone: the folder of the
+    /// component could not be deleted.</summary>
+    [SupportedOSPlatform("windows")]
+    private static void Emptied(SafeFileHandle job, TimeSpan limit)
+    {
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < limit; Thread.Sleep(20))
+            if (!QueryInformationJobObject(job, 1, out var counted, Marshal.SizeOf<Accounting>(), IntPtr.Zero) || counted.ActiveProcesses == 0) return;
     }
 
     [SupportedOSPlatform("windows")]
@@ -133,8 +142,18 @@ internal sealed class RelaisHarnessChild : IDisposable
     private static extern bool SetInformationJobObject(SafeFileHandle job, int kind, ref ExtendedLimits limits, int length);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+    // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Accounting
+    {
+        public long TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime;
+        public uint TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses;
+    }
+
     [DllImport("kernel32.dll")]
     private static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(SafeFileHandle job, int kind, out Accounting information, int length, IntPtr returned);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool member);
     [DllImport("kernel32.dll", SetLastError = true)]
