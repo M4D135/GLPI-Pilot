@@ -8,6 +8,7 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
     return;
 }
+if (RelaisHarnessFakes.TryRun(args, out var harnessCode)) { Environment.ExitCode = harnessCode; return; }
 if (args is ["--relais-llama-abi", var abiPack]) { RelaisLlamaChecks.Abi(abiPack); return; }
 var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-ResolutionChecks-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -56,6 +57,21 @@ try
         await RelaisQualityChecks.AnswersAsync(Path.Combine(root, "quality"), Given(qualityFile), qualityOutput, qualityPack, qualityId, Given(qualityMore.ElementAtOrDefault(0)), Given(qualityMore.ElementAtOrDefault(1)));
         return;
     }
+    await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.Configuration(Path.Combine(root, "harnais-configuration")));
+    await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
+    await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);
+    await Check("Assistant approfondi · outils : protocole, bornes, appel interrompu", RelaisMcpChecks.ProtocolAsync);
+    await Check("Assistant approfondi · outils : tube privé, jeton, session, relais perdu", RelaisMcpChecks.PipeAsync);
+    await Check("Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application", RelaisMcpChecks.Arguments);
+    await Check("Assistant approfondi · outils : aperçus sans enregistrement, sorties bornées, étapes visibles", RelaisMcpChecks.ToolboxAsync);
+    await Check("Assistant approfondi · outils sur la bibliothèque inventée : chercher, lire, compter, autre installation", () => RelaisMcpChecks.LibraryAsync(Path.Combine(root, "harnais-bibliotheque")));
+    await Check("Assistant approfondi · réponses, outils, reprise et arrêt complet", () => RelaisHarnessChecks.AnswersAsync(Path.Combine(root, "harnais-reponses")));
+    await Check("Assistant approfondi · tout ce que le composant demande de plus est refusé", () => RelaisHarnessChecks.RefusesAsync(Path.Combine(root, "harnais-refus")));
+    await Check("Assistant approfondi · chaque panne mesurée arrête la question et la suivante répond", () => RelaisHarnessChecks.StopsAsync(Path.Combine(root, "harnais-pannes")));
+    await Check("Assistant approfondi · démarrages manqués du composant et du moteur", () => RelaisHarnessChecks.StartsAsync(Path.Combine(root, "harnais-demarrages")));
+    await Check("Assistant approfondi · une seule copie du modèle : moteur prêté, repris, refusé pendant une installation", () => RelaisHarnessChecks.ExclusiveAsync(Path.Combine(root, "harnais-exclusif")));
+    await Check("Assistant approfondi · bouton Arrêter, repos, préchauffage, fin de l’application", () => RelaisHarnessChecks.CancelsAsync(Path.Combine(root, "harnais-arrets")));
+    if (args is ["--harnais"]) { Console.WriteLine($"{passed}/{total} harness checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return; }
     await Check("Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON", () => RelaisModelChecks.StorageAsync(root));
     await Check("Relais local · modèle conseillé selon la mémoire du poste, génération Qwen, délai des modèles lents et Bonsaï épinglé", () => RelaisModelChecks.Advice(root));
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));

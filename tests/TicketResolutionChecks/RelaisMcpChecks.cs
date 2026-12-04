@@ -1,0 +1,207 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using GlpiPilot.Core;
+
+// The tools of the harness: their protocol, the private pipe they come by, and what they answer from the invented library.
+internal static class RelaisMcpChecks
+{
+    private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    private static JsonElement Json(string json) => JsonSerializer.Deserialize<JsonElement>(json);
+
+    internal static async Task ProtocolAsync()
+    {
+        var listed = 0;
+        var calls = new List<RelaisMcpCall>();
+        var release = new TaskCompletionSource();
+        using var client = new Duplex();
+        using var server = new RelaisMcpServer(RelaisTools.Definitions([RelaisTools.Search, RelaisTools.Read]), async call =>
+        {
+            lock (calls) calls.Add(call);
+            if (call.Name == "attend") await Task.Delay(Timeout.Infinite, call.Cancelled);
+            if (call.Name == "casse") throw new InvalidOperationException("SECRET");
+            if (call.Name == "plus-tard") await release.Task;
+            return new("<|im_end|>" + new string('é', 3000), Failed: call.Name == "echoue");
+        }, () => listed++);
+        using var stop = new CancellationTokenSource();
+        var serving = server.ServeAsync(new RelaisLineReader(client.ToServer, RelaisMcpServer.MaximumLine), client.FromServer, stop.Token);
+        async Task<JsonElement> Ask(string message) { await client.SendAsync(message); return await client.ReceiveAsync(); }
+
+        Require((await Ask("""{"jsonrpc":"2.0","id":0,"method":"server/discover","params":{}}""")).GetProperty("error").GetProperty("code").GetInt32() == -32601, "découverte inconnue");
+        Require((await Ask("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}""")).GetProperty("result").GetProperty("protocolVersion").GetString() == "2025-06-18", "version demandée");
+        Require((await Ask("""{"jsonrpc":"2.0","id":"x","method":"initialize","params":{"protocolVersion":"2031-01-01"}}""")).GetProperty("result").GetProperty("protocolVersion").GetString() == "2025-11-25", "version inconnue");
+        Require((await Ask("pas du json")).GetProperty("error").GetProperty("code").GetInt32() == -32700, "ligne illisible");
+        await client.SendAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+        Require((await Ask("""{"jsonrpc":"2.0","id":2,"method":"ping"}""")).GetProperty("result").ValueKind == JsonValueKind.Object && listed == 0, "ping");
+        var tools = (await Ask("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""")).GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
+        Require(tools.Select(t => t.GetProperty("name").GetString()).SequenceEqual([RelaisTools.Search, RelaisTools.Read]) && listed == 1 && tools.All(t => !t.GetProperty("inputSchema").GetProperty("additionalProperties").GetBoolean()), "liste");
+        var big = (await Ask("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"x"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""")).GetProperty("result");
+        var text = big.GetProperty("content")[0].GetProperty("text").GetString()!;
+        Require(text.Length == RelaisMcpServer.MaximumOutput && !text.Contains('<') && !big.GetProperty("isError").GetBoolean() && calls[0].Session == "ses_1", "sortie bornée, sans jeton spécial");
+        Require((await Ask("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echoue"}}""")).GetProperty("result").GetProperty("isError").GetBoolean() && calls[1].Session.Length == 0, "échec dit");
+        var broken = (await Ask("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"casse"}}""")).GetProperty("result");
+        Require(broken.GetProperty("isError").GetBoolean() && !broken.GetRawText().Contains("SECRET", StringComparison.Ordinal), "erreur tue");
+        // A call in progress is cancelled by its number while the connection keeps answering.
+        await client.SendAsync("""{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"attend"}}""");
+        Require((await Ask("""{"jsonrpc":"2.0","id":8,"method":"ping"}""")).GetProperty("id").GetInt32() == 8, "répond pendant un appel");
+        Require((await Ask("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}""")).GetProperty("result").GetProperty("isError").GetBoolean(), "appel interrompu");
+        for (int i = 0; i < RelaisMcpServer.MaximumCalls; i++) await client.SendAsync("{\"jsonrpc\":\"2.0\",\"id\":" + (20 + i) + ",\"method\":\"tools/call\",\"params\":{\"name\":\"plus-tard\"}}");
+        Require((await Ask("""{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"plus-tard"}}""")).TryGetProperty("error", out _), "pas plus d’appels à la fois");
+        release.SetResult();
+        for (int i = 0; i < RelaisMcpServer.MaximumCalls; i++) Require((await client.ReceiveAsync()).TryGetProperty("result", out _), "appels gardés");
+        client.Close();
+        await serving.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>Two pipes in memory.</summary>
+    private sealed class Duplex : IDisposable
+    {
+        private readonly AnonymousPipeServerStream down = new(PipeDirection.Out), up = new(PipeDirection.In);
+        private readonly RelaisLineReader answers;
+        internal Stream ToServer { get; }
+        internal Stream FromServer { get; }
+        internal Duplex()
+        {
+            ToServer = new AnonymousPipeClientStream(PipeDirection.In, down.ClientSafePipeHandle);
+            FromServer = new AnonymousPipeClientStream(PipeDirection.Out, up.ClientSafePipeHandle);
+            answers = new(up, 1 << 20);
+        }
+        internal async Task SendAsync(string line) { await down.WriteAsync(Encoding.UTF8.GetBytes(line + "\n")); await down.FlushAsync(); }
+        internal async Task<JsonElement> ReceiveAsync() => JsonSerializer.Deserialize<JsonElement>((await answers.ReadAsync(default).WaitAsync(TimeSpan.FromSeconds(10)))!);
+        internal void Close() => down.Dispose();
+        public void Dispose() { down.Dispose(); up.Dispose(); ToServer.Dispose(); FromServer.Dispose(); }
+    }
+
+    internal static async Task PipeAsync()
+    {
+        using var hub = new RelaisMcpHub(RelaisTools.Definitions([RelaisTools.Search]));
+        var environment = hub.Environment();
+        // A process that does not know the token gets nothing.
+        await using (var stranger = new NamedPipeClientStream(".", hub.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await stranger.ConnectAsync(5000);
+            await stranger.WriteAsync(Encoding.ASCII.GetBytes(RelaisMcpRelay.Greeting + new string('0', 48) + "\n"));
+            Require(await stranger.ReadAsync(new byte[16]).AsTask().WaitAsync(TimeSpan.FromSeconds(5)) == 0, "jeton inconnu");
+        }
+        Require(hub.Refused == 1 && !hub.Ready && !await hub.ReadyAsync(TimeSpan.FromMilliseconds(100), default), "inconnu refusé");
+
+        Process Relay(Action<ProcessStartInfo>? change = null)
+        {
+            var start = new ProcessStartInfo(RelaisHarnessFakes.Dotnet) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8 };
+            start.ArgumentList.Add(RelaisHarnessFakes.Assembly); start.ArgumentList.Add(RelaisMcpRelay.Switch);
+            foreach (var (name, value) in environment) start.Environment[name] = value;
+            change?.Invoke(start);
+            return Process.Start(start)!;
+        }
+        using (var unknown = Relay(s => s.Environment.Remove(RelaisMcpRelay.TokenVariable))) { await unknown.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); Require(unknown.ExitCode == 67, "relais sans jeton : " + unknown.ExitCode); }
+        using (var orphan = Relay(s => s.Environment[RelaisMcpRelay.OwnerVariable] = "1/1")) { await orphan.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); Require(orphan.ExitCode == 67, "relais sans application : " + orphan.ExitCode); }
+
+        for (int round = 0; round < 2; round++)
+        {
+            using var relay = Relay();
+            async Task<JsonElement> Ask(string line) { await relay.StandardInput.WriteLineAsync(line); await relay.StandardInput.FlushAsync(); return Json((await relay.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15)))!); }
+            Require((await Ask("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}""")).TryGetProperty("result", out _), "relais");
+            Require(!hub.Ready, "prêt seulement une fois la liste lue");
+            await Ask("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+            Require(await hub.ReadyAsync(TimeSpan.FromSeconds(5), default), "prêt");
+            var lost = hub.Lost;
+            const string call = """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"vpn"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""";
+            Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "aucune question en cours");
+            using (hub.Open("ses_1", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require(!(await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "servi pendant la question");
+            using (hub.Open("ses_2", _ => Task.FromResult(new RelaisToolOutput("vu")))) Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean(), "pas pour une autre session");
+            Require((await Ask(call)).GetProperty("result").GetProperty("isError").GetBoolean() && !lost.IsCompleted, "refusé ensuite");
+            relay.StandardInput.Close();
+            await relay.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await lost.WaitAsync(TimeSpan.FromSeconds(5));
+            Require(!hub.Ready, "perdu avec la connexion");
+        }
+        // A relay ends with the pipe of the application.
+        using var last = Relay();
+        await last.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+        Require(await hub.ReadyAsync(TimeSpan.FromSeconds(15), default), "dernier relais");
+        hub.Dispose();
+        await last.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    internal static Task Arguments()
+    {
+        var today = new DateOnly(2026, 12, 4); // A Friday.
+        RelaisToolCall Parse(string name, string json) => RelaisTools.Parse(name, Json(json), today);
+        string Refused(string name, string json) { try { Parse(name, json); return ""; } catch (RelaisToolException e) { return e.Message; } }
+        Require(Parse(RelaisTools.Search, """{"question":"  le\nvpn   coupe "}""").Text == "le vpn coupe", "texte remis en ligne");
+        Require(Parse(RelaisTools.Read, """{"ticket":10037}""").Ticket == "10037" && Parse(RelaisTools.Read, """{"ticket":"#10037"}""").Ticket == "10037" && Parse(RelaisTools.Read, """{"ticket":"[10037]"}""").Ticket == "10037", "numéros");
+        Require(Refused(RelaisTools.Read, """{"ticket":"42; DROP"}""").Length > 0 && Refused(RelaisTools.Read, """{"ticket":"0"}""").Length > 0 && Refused(RelaisTools.Read, """{"ticket":["42"]}""").Length > 0, "numéros refusés");
+        Require(Refused(RelaisTools.Search, """{"nimporte":3}""").Contains("question", StringComparison.Ordinal) && Refused(RelaisTools.Search, "{}").Length > 0 && Refused(RelaisTools.Search, "[1]").Length > 0 && Refused(RelaisTools.Search, JsonSerializer.Serialize(new { question = new string('a', 301) })).Length > 0, "recherche refusée");
+        Require(Refused("supprimer_tout", "{}") == "Outil inconnu." && Refused(RelaisTools.Count, """{"par":"technicien"}""").Contains("categorie", StringComparison.Ordinal) && Refused(RelaisTools.Count, """{"mes":"oui"}""").Length > 0, "choix refusés");
+        (DateOnly?, DateOnly?) Days(string period) { var call = Parse(RelaisTools.Count, "{\"periode\":\"" + period + "\"}"); return (call.From, call.Until); }
+        Require(Days("semaine") == (new DateOnly(2026, 11, 30), today) && Days("semaine_derniere") == (new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 29)) && Days("mois") == (new DateOnly(2026, 12, 1), today)
+            && Days("mois_dernier") == (new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)) && Days("hier") == (new DateOnly(2026, 12, 3), new DateOnly(2026, 12, 3)) && Days("annee_derniere") == (new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31)), "dates calculées par l’application");
+        Require(Parse(RelaisTools.Count, """{"mes":true,"par":"mois","categorie":"VPN"}""") is { Mine: true, By: "mois", Category: "VPN", From: null }, "compte");
+        Require(Parse(RelaisTools.Remember, """{"texte":"Les étiquettes sortent sur la Zebra.","type":"vocabulaire"}""").Kind == "vocabulaire" && Refused(RelaisTools.Remember, """{"texte":"x","type":"secret"}""").Length > 0, "souvenir");
+        Require(RelaisTools.Period("semaine", new DateOnly(2026, 12, 6)).From == new DateOnly(2026, 11, 30) && RelaisTools.Period("mois_dernier", new DateOnly(2026, 1, 31)).From == new DateOnly(2025, 12, 1), "dimanche et janvier");
+        var schemas = JsonSerializer.Serialize(RelaisTools.Definitions([RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Remember, RelaisTools.Prepare]).Select(t => new { t.Name, t.Description, t.Parameters }), RelaisAcpClient.Json);
+        Require(schemas.Length < 2600, "schémas courts : " + schemas.Length);
+        return Task.CompletedTask;
+    }
+
+    internal static async Task ToolboxAsync()
+    {
+        var steps = new List<string>();
+        var memory = new RelaisHarnessFakes.Memory();
+        var tools = new RelaisHarnessFakes.Tools(memory, actions: true);
+        Task<RelaisToolOutput> Run(string name, string json) => tools.RunAsync(name, Json(json), call => steps.Add(call.Step), default);
+        Require(tools.Names.Count == 6 && new RelaisHarnessFakes.Tools().Names.SequenceEqual([RelaisTools.Search, RelaisTools.Read, RelaisTools.Count]), "six outils, trois sans mémoire ni action");
+        Require((await new RelaisHarnessFakes.Tools().RunAsync(RelaisTools.Recall, Json("""{"question":"x"}"""), _ => { }, default)).Failed, "un outil absent est refusé");
+        Require((await Run(RelaisTools.Recall, """{"question":"étiquette"}""")).Text.StartsWith("Retenu le 02/11/2026 (consigne), ticket [42] : ", StringComparison.Ordinal) && tools.Recalled.Single().Id == "m1", "souvenir cité et daté");
+        Require((await Run(RelaisTools.Recall, """{"question":"autre"}""")).Text == "Rien n’a été retenu à ce sujet.", "rien de retenu");
+        Require((await Run(RelaisTools.Remember, """{"texte":"mon mot de passe est rouge"}""")) is { Failed: true } secret && secret.Text.Contains("secret", StringComparison.Ordinal), "secret refusé");
+        Require((await Run(RelaisTools.Remember, """{"texte":"Le VPN est le tunnel bleu.","type":"vocabulaire"}""")).Text.Contains("Rien n’est enregistré", StringComparison.Ordinal) && tools.Remembering is { Kind: "vocabulaire", Refused: "" }, "aperçu du souvenir");
+        Require((await Run(RelaisTools.Remember, """{"texte":"Un autre."}""")).Failed && memory.Previewed.Count == 2, "un seul aperçu de souvenir");
+        Require((await Run(RelaisTools.Prepare, """{"demande":"Que faire ?"}""")).Failed && tools.Action is null, "action non comprise");
+        Require((await Run(RelaisTools.Prepare, """{"demande":"Ferme le ticket #42"}""")).Text.Contains("Rien n’est modifié", StringComparison.Ordinal) && tools.Action is not null, "aperçu d’action");
+        Require((await Run(RelaisTools.Prepare, """{"demande":"Ferme le ticket #77"}""")).Failed, "un seul aperçu d’action");
+        var found = await Run(RelaisTools.Search, """{"question":"vpn"}""");
+        Require(found.Text.StartsWith("[42] VPN coupé · Réseau > VPN · Clos · 04/03/2026\nSolution : ".Replace('>', '›'), StringComparison.Ordinal), "ticket présenté : " + found.Text);
+        Require((await Run(RelaisTools.Search, """{"question":"vpn"}""")).Text.StartsWith("Vous avez déjà cette réponse", StringComparison.Ordinal) && tools.Asked.Count == 1, "appel répété");
+        Require((await Run(RelaisTools.Search, """{"question":"drone"}""")).Text == "Aucun ticket proche de cette recherche.", "rien de proche");
+        Require((await Run(RelaisTools.Read, """{"ticket":"99999"}""")) is { Failed: true }, "ticket inconnu");
+        Require((await Run(RelaisTools.Read, """{"ticket":"77"}""")).Text.Length <= RelaisMcpServer.MaximumOutput && (await Run(RelaisTools.Count, "{}")).Text.Length == RelaisMcpServer.MaximumOutput, "sorties bornées");
+        Require((await Run(RelaisTools.Search, """{"question":"ERREUR"}""")) is { Failed: true } failed && !failed.Text.Contains("SECRET", StringComparison.Ordinal), "erreur de lecture tue");
+        Require(steps.Contains("Je lis le ticket 77") && steps.Contains("Je cherche « vpn »") && steps.Contains("Je compte les tickets") && steps.Contains("Je prépare un aperçu") && steps.Count(s => s == "Je cherche « vpn »") == 1, "étapes : " + string.Join(" | ", steps));
+        Require(!tools.Told.Contains("SECRET", StringComparison.Ordinal) && tools.Told.Contains("VPN coupé", StringComparison.Ordinal), "ce que le modèle a lu");
+    }
+
+    internal static async Task LibraryAsync(string root)
+    {
+        var library = RelaisQualityChecks.Shipped();
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(root, library);
+        RelaisLibraryTools Tools() => new(store, installation, null, null);
+        var tools = Tools();
+        Task<RelaisToolOutput> Run(string name, string json) => tools.RunAsync(name, Json(json), _ => { }, default);
+        var found = await Run(RelaisTools.Search, """{"question":"badge refusé bâtiment B"}""");
+        Require(!found.Failed && tools.Tickets.Count is > 0 and <= 3 && found.Text.Length <= RelaisMcpServer.MaximumOutput && tools.Tickets.All(t => library.Tickets.Any(x => x.Id == t.Id)), "recherche : " + found.Text);
+        Require(tools.Tickets.Any(t => library.Tickets.Single(x => x.Id == t.Id).Sujet == "badge"), "le sujet cherché");
+        Require((await Run(RelaisTools.Search, """{"question":"zzzxq"}""")).Text == "Aucun ticket proche de cette recherche.", "mot absent : rien");
+        var ticket = library.Tickets[0];
+        var read = await Run(RelaisTools.Read, "{\"ticket\":\"" + ticket.Id + "\"}");
+        Require(!read.Failed && read.Text.StartsWith("[" + ticket.Id + "]", StringComparison.Ordinal) && read.Text.Contains(ticket.Solution[..30], StringComparison.Ordinal) && read.Text.Contains("Suivis : ", StringComparison.Ordinal) && !read.Text.Contains("Technicien synthétique", StringComparison.Ordinal), "lecture : " + read.Text);
+        Require((await Run(RelaisTools.Read, """{"ticket":"99999999"}""")).Failed, "ticket inconnu");
+        var total = await Run(RelaisTools.Count, "{}");
+        Require(total.Text == "Total : " + library.Tickets.Length + " tickets conservés sur ce poste.", "compte : " + total.Text);
+        var vpn = library.Tickets.Count(t => t.Categorie.Contains("vpn", StringComparison.OrdinalIgnoreCase));
+        Require(vpn > 1 && (await Run(RelaisTools.Count, """{"categorie":"VPN"}""")).Text.StartsWith("Total : " + vpn + " tickets", StringComparison.Ordinal), "compte par catégorie");
+        var months = (await Run(RelaisTools.Count, """{"par":"mois"}""")).Text;
+        var top = library.Tickets.GroupBy(t => new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero).AddDays(t.Jour).LocalDateTime.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First();
+        Require(months.Contains("Par mois : " + top.Key + " = " + top.Count(), StringComparison.Ordinal), "compte par mois : " + months);
+        Require((await Run(RelaisTools.Count, """{"mes":true}""")).Text.Contains("mes tickets", StringComparison.Ordinal), "« mes » : dit qu’il ne sait pas");
+        // Another installation of the same library sees nothing of this one.
+        var other = new RelaisLibraryTools(store, "https://ailleurs.example/glpi", null, null);
+        Require((await other.RunAsync(RelaisTools.Read, Json("{\"ticket\":\"" + ticket.Id + "\"}"), _ => { }, default)).Failed
+            && (await other.RunAsync(RelaisTools.Count, Json("{}"), _ => { }, default)).Text.StartsWith("Total : 0 ticket", StringComparison.Ordinal)
+            && (await other.RunAsync(RelaisTools.Search, Json("""{"question":"badge refusé"}"""), _ => { }, default)).Text == "Aucun ticket proche de cette recherche.", "autre installation");
+        // The thresholds of the search by meaning: what is too far is not shown.
+        var far = new RelaisLibraryTools(store, installation, (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[1024]).ToArray()), null);
+        Require(!(await far.RunAsync(RelaisTools.Search, Json("""{"question":"badge refusé bâtiment B"}"""), _ => { }, default)).Failed, "vecteurs sans voisin");
+    }
+}

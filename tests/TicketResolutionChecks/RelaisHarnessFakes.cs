@@ -1,0 +1,434 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using GlpiPilot.Core;
+
+// What stands for the component and for its engine in the checks: the host of the checks started again, with one scenario per failure
+// measured on the real component.
+internal static class RelaisHarnessFakes
+{
+    internal const string AcpSwitch = "--fake-acp", EngineSwitch = "--fake-engine";
+
+    /// <summary>The dotnet that runs these checks, which starts their assembly again whatever the environment of the child.</summary>
+    internal static string Dotnet { get; } = Path.Combine(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "..", "..", "..")), OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+    internal static string Assembly { get; } = typeof(RelaisHarnessFakes).Assembly.Location;
+
+    internal static bool TryRun(string[] args, out int code)
+    {
+        code = 0;
+        if (args is [AcpSwitch, var mode, ..]) { code = new Acp(mode).Run(); return true; }
+        if (args is [EngineSwitch, var engineMode, var log, ..]) { code = Engine(engineMode, log, args); return true; }
+        if (RelaisMcpRelay.TryRunBundled(args, out code)) return true;
+        return false;
+    }
+
+    // ---- The component -------------------------------------------------------------------------------------------------------------
+
+    private sealed class Acp(string mode)
+    {
+        private readonly Stream output = Console.OpenStandardOutput();
+        private readonly Lock writing = new();
+        private readonly Dictionary<long, TaskCompletionSource<JsonElement>> asked = [];
+        private readonly Dictionary<string, CancellationTokenSource> prompts = [];
+        private Mcp? tools;
+        private int sessions, requests = 100;
+
+        internal int Run()
+        {
+            if (mode == "sortie") return 3;
+            using var input = Console.OpenStandardInput();
+            var reader = new RelaisLineReader(input, 1 << 20);
+            while (reader.ReadAsync(default).GetAwaiter().GetResult() is { } line)
+            {
+                using var document = JsonDocument.Parse(line);
+                var message = document.RootElement.Clone();
+                var method = RelaisAcpClient.Text(message, "method");
+                if (method.Length == 0)
+                {
+                    if (message.TryGetProperty("id", out var mine) && asked.TryGetValue(mine.GetInt64(), out var waiting)) waiting.TrySetResult(message);
+                    continue;
+                }
+                if (method == "session/cancel") { prompts.GetValueOrDefault(RelaisAcpClient.Text(message.GetProperty("params"), "sessionId"))?.Cancel(); continue; }
+                var id = message.GetProperty("id").GetInt64();
+                var parameters = message.GetProperty("params");
+                switch (method)
+                {
+                    case "initialize":
+                        if (mode == "muet") break;
+                        Answer(id, new { protocolVersion = mode == "version" ? 2 : 1, agentCapabilities = new { } });
+                        break;
+                    case "session/new":
+                        if (tools is null && mode != "sans-outils") { tools = new Mcp(); tools.Start(); }
+                        var session = "ses_" + ++sessions;
+                        prompts[session] = new();
+                        Answer(id, new { sessionId = session, configOptions = Array.Empty<object>() });
+                        break;
+                    case "session/prompt":
+                        var current = RelaisAcpClient.Text(parameters, "sessionId");
+                        var text = RelaisAcpClient.Text(parameters.GetProperty("prompt")[0], "text");
+                        _ = Task.Run(() => PromptAsync(id, current, text, prompts[current].Token));
+                        break;
+                    default: Write(new { jsonrpc = "2.0", id, error = new { code = -32601, message = "non" } }); break;
+                }
+            }
+            tools?.Stop();
+            return 0;
+        }
+
+        private void Write(object message)
+        {
+            byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(message, RelaisAcpClient.Json), (byte)'\n'];
+            lock (writing) { output.Write(line); output.Flush(); }
+        }
+        private void Raw(string line) { lock (writing) { output.Write(Encoding.UTF8.GetBytes(line + "\n")); output.Flush(); } }
+        private void Answer(long id, object result) => Write(new { jsonrpc = "2.0", id, result });
+        private void Update(string session, object update) => Write(new { jsonrpc = "2.0", method = "session/update", @params = new { sessionId = session, update } });
+        private async Task<JsonElement> AskAsync(string method, object parameters)
+        {
+            long id = Interlocked.Increment(ref requests);
+            var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (asked) asked[id] = answer;
+            Write(new { jsonrpc = "2.0", id, method, @params = parameters });
+            return await answer.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        private async Task PromptAsync(long id, string session, string prompt, CancellationToken cancelled)
+        {
+            var scenario = Regex.Match(prompt, @"\[\[([\w-]+)\]\]") is { Success: true } found ? found.Groups[1].Value : "texte";
+            void Say(string text) { foreach (Match word in Regex.Matches(text, @"\S+\s*")) Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = word.Value } }); }
+            void End(string reason = "end_turn") => Answer(id, new { stopReason = reason, usage = new { inputTokens = 100, outputTokens = 10 } });
+            void Again(int attempt) => Update(session, new { sessionUpdate = "session_info_update", _meta = new Dictionary<string, object?> { ["opencode/retry"] = new { attempt, nextRetryAt = 1, error = new { type = "provider.invalid-output", message = "flux coupé", status = 200 } } } });
+            int number = 0;
+            async Task<(string Text, bool Failed)> Call(string tool, object arguments, string? meta = null)
+            {
+                var call = "call_" + ++number;
+                Update(session, new { sessionUpdate = "tool_call", toolCallId = call, title = "relais_" + tool, kind = "other", status = "pending", rawInput = arguments });
+                var answer = await tools!.CallAsync(tool, arguments, meta ?? session);
+                Update(session, new { sessionUpdate = "tool_call_update", toolCallId = call, status = answer.Failed ? "failed" : "completed" });
+                return answer;
+            }
+            try
+            {
+                switch (scenario)
+                {
+                    case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
+                    case "outil":
+                        var (seen, _) = await Call(RelaisTools.Search, new { question = "vpn" });
+                        Say("Voir le ticket [" + Regex.Match(seen, @"\[(\d+)\]").Groups[1].Value + "] : relancer le client.");
+                        End();
+                        break;
+                    case "annonce":
+                        Say("Je vais chercher cela.");
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        Say("Le ticket [42] dit de relancer le client.");
+                        End();
+                        break;
+                    case "double":
+                        var both = await Task.WhenAll(Call(RelaisTools.Search, new { question = "vpn" }), Call(RelaisTools.Read, new { ticket = 42 }));
+                        Say("Deux lectures : " + both.Count(b => !b.Failed) + ".");
+                        End();
+                        break;
+                    case "boucle": for (int i = 0; i < 400 && !cancelled.IsCancellationRequested; i++) await Call(RelaisTools.Search, new { question = "vpn" }); End(cancelled.IsCancellationRequested ? "cancelled" : "end_turn"); break;
+                    case "varie": for (int i = 0; i < 400 && !cancelled.IsCancellationRequested; i++) await Call(RelaisTools.Search, new { question = "vpn " + i }); End(cancelled.IsCancellationRequested ? "cancelled" : "end_turn"); break;
+                    // The tools of the component alone, that never reach the application.
+                    case "boucle-interne": for (int i = 0; i < 400 && !cancelled.IsCancellationRequested; i++) { Update(session, new { sessionUpdate = "tool_call", toolCallId = "c" + i, title = "bash", status = "pending" }); await Task.Delay(5, CancellationToken.None); } End("cancelled"); break;
+                    case "tronque": for (int attempt = 2; attempt < 12 && !cancelled.IsCancellationRequested; attempt++) { Say("Réponse tronquée"); Again(attempt); await Task.Delay(60, CancellationToken.None); } End("cancelled"); break;
+                    case "err500": for (int attempt = 2; attempt < 12 && !cancelled.IsCancellationRequested; attempt++) { Again(attempt); await Task.Delay(60, CancellationToken.None); } End("cancelled"); break;
+                    case "reprise": Say("Réponse tronquée"); Again(2); await Task.Delay(50, CancellationToken.None); Say("Réponse entière."); End(); break;
+                    case "fige": Say("Début puis"); await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default); End("cancelled"); break;
+                    case "muet": await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default); End("cancelled"); break;
+                    case "sourd": Say("Je continue"); await Task.Delay(Timeout.Infinite, CancellationToken.None); break;
+                    case "lent": await Task.Delay(400, CancellationToken.None); Say("Réponse tardive."); End(); break;
+                    case "sans-fin": for (int i = 0; i < 4000 && !cancelled.IsCancellationRequested; i++) { Say("encore"); await Task.Delay(5, CancellationToken.None); } End("cancelled"); break;
+                    case "invalide":
+                        Update(session, new { sessionUpdate = "tool_call", toolCallId = "c1", title = "relais_chercher_tickets", status = "pending", rawInput = new { } });
+                        Update(session, new { sessionUpdate = "tool_call_update", toolCallId = "c1", status = "failed" });
+                        Say("Je ne peux pas chercher.");
+                        End();
+                        break;
+                    case "schema": var (wrong, refused) = await Call(RelaisTools.Search, new { nimporte = 3 }); Say(refused && wrong.Contains("question", StringComparison.Ordinal) ? "Refusé et expliqué." : "Accepté."); End(); break;
+                    case "inconnu": var (_, unknown) = await Call("supprimer_tout", new { }); Say(unknown ? "Outil refusé." : "Outil exécuté."); End(); break;
+                    case "shell":
+                        Update(session, new { sessionUpdate = "tool_call", toolCallId = "c1", title = "bash", status = "pending", rawInput = new { command = "echo" } });
+                        var permission = await AskAsync("session/request_permission", new { sessionId = session, toolCall = new { toolCallId = "c1", title = "bash" }, options = new[] { new { optionId = "once", kind = "allow_once", name = "Allow" }, new { optionId = "always", kind = "allow_always", name = "Always" }, new { optionId = "reject", kind = "reject_once", name = "Reject" } } });
+                        var outcome = permission.GetProperty("result").GetProperty("outcome");
+                        Say(RelaisAcpClient.Text(outcome, "optionId") == "reject" ? "Commande refusée." : "Commande permise.");
+                        End();
+                        break;
+                    case "fichier":
+                        var file = await AskAsync("fs/read_text_file", new { sessionId = session, path = "/etc/hosts" });
+                        var only = await AskAsync("session/request_permission", new { sessionId = session, options = new[] { new { optionId = "once", kind = "allow_once" } } });
+                        Say(file.TryGetProperty("error", out _) && RelaisAcpClient.Text(only.GetProperty("result").GetProperty("outcome"), "outcome") == "cancelled" ? "Rien n’est permis." : "Permis.");
+                        End();
+                        break;
+                    case "outil-lent": var (slow, late) = await Call(RelaisTools.Search, new { question = "LENT" }); Say(late && slow.Contains("trop de temps", StringComparison.Ordinal) ? "Lecture trop longue." : "Lecture reçue."); End(); break;
+                    case "outil-erreur": var (why, failed) = await Call(RelaisTools.Search, new { question = "ERREUR" }); Say(failed && !why.Contains("SECRET", StringComparison.Ordinal) ? "La lecture a échoué." : "Fuite."); End(); break;
+                    case "outil-gros": var (big, _) = await Call(RelaisTools.Count, new { }); Say("Reçu " + big.Length + " caractères."); End(); break;
+                    case "outil-meurt": await Call(RelaisTools.Search, new { question = "vpn" }); tools!.Stop(); await Task.Delay(150, CancellationToken.None); Say("Sans outil, je réponds quand même."); await Task.Delay(400, CancellationToken.None); End(); break;
+                    case "autre-session": var (_, other) = await Call(RelaisTools.Search, new { question = "vpn" }, "ses_ailleurs"); Update("ses_ailleurs", new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = "INTRUS " } }); Say(other ? "Appel refusé." : "Appel servi."); End(); break;
+                    case "apres": Say("Terminé."); End(); await Task.Delay(120, CancellationToken.None); var (_, after) = await tools!.CallAsync(RelaisTools.Search, new { question = "vpn" }, session); File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "apres.txt"), after ? "refusé" : "servi"); break;
+                    case "meurt": Say("Je"); await Task.Delay(50, CancellationToken.None); Environment.Exit(3); break;
+                    case "bruit": for (int i = 0; i < 20; i++) Raw("journal : ceci n’est pas du JSON " + i); Raw("[1,2]"); Raw(""); Say("Réponse malgré le bruit."); End(); break;
+                    case "bavard": for (int i = 0; i < 400; i++) Raw("bruit " + i); Say("Trop tard."); End(); break;
+                    case "enorme": Raw(new string('x', RelaisAcpClient.MaximumLine + 10)); Say("Trop tard."); End(); break;
+                    case "vide": End(); break;
+                    case "coupe": Say("Une réponse qui s’arrête au mil"); End("max_tokens"); break;
+                    case "etapes": End("max_turn_requests"); break;
+                    case "refus": Write(new { jsonrpc = "2.0", id, error = new { code = -32000, message = "la question confidentielle", data = new { errorName = "ProviderError", status = 400 } } }); break;
+                    case "invente": await Call(RelaisTools.Search, new { question = "vpn" }); Say("Le ticket [99999] dit tout."); End(); break;
+                    case "pretend": await Call(RelaisTools.Search, new { question = "vpn" }); Say("J’ai bien enregistré votre demande. Le ticket [42] relance le client. C’est noté !"); End(); break;
+                    case "valeur": await Call(RelaisTools.Search, new { question = "vpn" }); Say("Le ticket [42] relance le client, puis attendez 45 minutes."); End(); break;
+                    case "env":
+                        var names = Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList();
+                        Say("proxy=" + names.Count(n => n.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase) && !n.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase)) + " secret=" + names.Count(n => n.Contains("CHECKS_SECRET", StringComparison.Ordinal))
+                            + " noproxy=" + Environment.GetEnvironmentVariable("NO_PROXY") + " db=" + Environment.GetEnvironmentVariable("OPENCODE_DB") + " cle=" + (Environment.GetEnvironmentVariable(RelaisHarnessConfig.KeyVariable) is { Length: 48 })
+                            + " vide=" + !Directory.EnumerateFileSystemEntries(Environment.CurrentDirectory).Any());
+                        End();
+                        break;
+                    case "moteur":
+                        var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")!, "opencode", "opencode.json"))).RootElement;
+                        var settings = config.GetProperty("providers").GetProperty("local").GetProperty("settings");
+                        using (var http = new HttpClient())
+                        {
+                            http.DefaultRequestHeaders.Authorization = new("Bearer", Environment.GetEnvironmentVariable(RelaisHarnessConfig.KeyVariable));
+                            var reply = await http.GetAsync(settings.GetProperty("baseURL").GetString() + "/models", CancellationToken.None);
+                            Say("Moteur " + (int)reply.StatusCode + (settings.GetProperty("apiKey").GetString()!.StartsWith("{env:", StringComparison.Ordinal) ? " sans clé écrite." : " clé écrite."));
+                        }
+                        End();
+                        break;
+                    default: Say("Scénario inconnu."); End(); break;
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException) { Say("Erreur du faux composant " + error.GetType().Name); End(); }
+        }
+    }
+
+    // The client of the tools, as the component is one: the same first messages, then the calls.
+    private sealed class Mcp
+    {
+        private Process? process;
+        private readonly Dictionary<int, TaskCompletionSource<JsonElement>> waiting = [];
+        private int last;
+        internal void Start()
+        {
+            var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")!, "opencode", "opencode.json"))).RootElement;
+            var command = config.GetProperty("mcp").GetProperty("servers").GetProperty("relais").GetProperty("command").EnumerateArray().Select(c => c.GetString()!).ToArray();
+            var start = new ProcessStartInfo(command[0]) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8 };
+            foreach (var argument in command[1..]) start.ArgumentList.Add(argument);
+            process = Process.Start(start)!;
+            _ = process.StandardError.ReadToEndAsync();
+            _ = Task.Run(() =>
+            {
+                while (process.StandardOutput.ReadLine() is { } line)
+                {
+                    var message = JsonDocument.Parse(line).RootElement;
+                    lock (waiting) if (message.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && waiting.Remove(id.GetInt32(), out var answer)) answer.TrySetResult(message);
+                }
+                lock (waiting) foreach (var answer in waiting.Values) answer.TrySetException(new IOException("Connection closed"));
+            });
+            // The component first asks for a protocol this server does not know, then for an older one.
+            if (!RequestAsync("server/discover", new { }).GetAwaiter().GetResult().TryGetProperty("error", out _)) throw new IOException("découverte");
+            RequestAsync("initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "faux", version = "0" } }).GetAwaiter().GetResult();
+            Send(new { jsonrpc = "2.0", method = "notifications/initialized" });
+            RequestAsync("tools/list", new { }).GetAwaiter().GetResult();
+        }
+        private void Send(object message) { lock (waiting) { process!.StandardInput.Write(JsonSerializer.Serialize(message, RelaisAcpClient.Json) + "\n"); process.StandardInput.Flush(); } }
+        private Task<JsonElement> RequestAsync(string method, object parameters)
+        {
+            var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int id;
+            lock (waiting) waiting[id = ++last] = answer;
+            Send(new { jsonrpc = "2.0", id, method, @params = parameters });
+            return answer.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        internal async Task<(string Text, bool Failed)> CallAsync(string tool, object arguments, string session)
+        {
+            var answer = await RequestAsync("tools/call", new { name = tool, arguments, _meta = new Dictionary<string, object> { ["ai.opencode/sessionID"] = session, ["progressToken"] = 1 } });
+            if (!answer.TryGetProperty("result", out var result)) return ("", true);
+            return (RelaisAcpClient.Text(result.GetProperty("content")[0], "text"), result.GetProperty("isError").GetBoolean());
+        }
+        internal void Stop() { try { process?.Kill(); } catch (InvalidOperationException) { } }
+    }
+
+    // ---- The engine ----------------------------------------------------------------------------------------------------------------
+
+    // "ok" serves a model; "lent" answers its health after a while; "muet" never does; "sortie" stops at once; "ouvert" ignores its key;
+    // "une-fois" stops at its first start, as when another program took the port.
+    private static int Engine(string mode, string log, string[] args)
+    {
+        if (mode == "sortie") return 9;
+        if (mode == "une-fois" && !File.Exists(log + ".une-fois")) { File.WriteAllText(log + ".une-fois", ""); return 9; }
+        int port = int.Parse(args[Array.IndexOf(args, "--port") + 1], System.Globalization.CultureInfo.InvariantCulture);
+        File.AppendAllText(log, "pid " + Environment.ProcessId + "\n");
+        if (mode == "lent") Thread.Sleep(500);
+        using var server = new Model(mode == "ouvert" ? "" : Environment.GetEnvironmentVariable("LLAMA_API_KEY") ?? "", port, log, deaf: mode == "muet");
+        Thread.Sleep(Timeout.Infinite);
+        return 0;
+    }
+
+    /// <summary>A server that speaks as the engine does, with one scenario per question: what it answers is written in the last message of
+    /// the person, between double brackets. It also drives the real component in the diagnostic.</summary>
+    internal sealed class Model : IDisposable
+    {
+        private readonly TcpListener listener;
+        private readonly string key, log;
+        private readonly bool deaf;
+        internal int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
+        internal Model(string key, int port, string log, bool deaf = false)
+        {
+            (this.key, this.log, this.deaf) = (key, log, deaf);
+            listener = new(IPAddress.Loopback, port);
+            listener.Start();
+            _ = AcceptAsync();
+        }
+        private void Note(string line) { lock (listener) File.AppendAllText(log, line + "\n"); }
+        private async Task AcceptAsync()
+        {
+            try { while (true) { var client = await listener.AcceptTcpClientAsync(); _ = Task.Run(() => ServeAsync(client)); } }
+            catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
+        }
+        private async Task ServeAsync(TcpClient client)
+        {
+            using (client)
+                try
+                {
+                    var stream = client.GetStream();
+                    while (true)
+                    {
+                        if (await LineAsync(stream) is not { Length: > 0 } first) return;
+                        var request = first.Split(' ');
+                        int length = 0; string authorization = "";
+                        while (await LineAsync(stream) is { Length: > 0 } text)
+                        {
+                            if (text.StartsWith("content-length:", StringComparison.OrdinalIgnoreCase)) length = int.Parse(text[15..].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                            if (text.StartsWith("authorization:", StringComparison.OrdinalIgnoreCase)) authorization = text[14..].Trim();
+                        }
+                        var body = new byte[length];
+                        await stream.ReadExactlyAsync(body);
+                        if (deaf) { await Task.Delay(Timeout.Infinite); return; }
+                        var path = request[1].Split('?')[0];
+                        if (path == "/health") { await PlainAsync(stream, 200, "{\"status\":\"ok\"}"); continue; }
+                        if (key.Length > 0 && authorization != "Bearer " + key) { await PlainAsync(stream, 401, "{\"error\":{}}"); continue; }
+                        if (path == "/v1/models") { await PlainAsync(stream, 200, "{\"object\":\"list\",\"data\":[{\"id\":\"local\",\"object\":\"model\"}]}"); continue; }
+                        if (path != "/v1/chat/completions") { await PlainAsync(stream, 404, "{}"); continue; }
+                        await CompleteAsync(client, stream, JsonDocument.Parse(body).RootElement);
+                        return;
+                    }
+                }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or JsonException) { }
+        }
+        private static async Task<string?> LineAsync(NetworkStream stream)
+        {
+            var line = new List<byte>(); var one = new byte[1];
+            while (await stream.ReadAsync(one) == 1) { if (one[0] == '\n') return Encoding.Latin1.GetString(line.ToArray()).TrimEnd('\r'); line.Add(one[0]); }
+            return null;
+        }
+        private static async Task PlainAsync(NetworkStream stream, int status, string json)
+        {
+            var body = Encoding.UTF8.GetBytes(json);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {body.Length}\r\n\r\n"));
+            await stream.WriteAsync(body);
+        }
+        private static string Said(JsonElement message) => !message.TryGetProperty("content", out var content) ? "" : content.ValueKind == JsonValueKind.String ? content.GetString()!
+            : content.ValueKind == JsonValueKind.Array ? string.Join(' ', content.EnumerateArray().Select(part => RelaisAcpClient.Text(part, "text"))) : "";
+
+        private async Task CompleteAsync(TcpClient client, NetworkStream stream, JsonElement request)
+        {
+            var messages = request.GetProperty("messages").EnumerateArray().ToList();
+            var names = request.TryGetProperty("tools", out var offered) ? offered.EnumerateArray().Select(t => t.GetProperty("function").GetProperty("name").GetString()!).ToList() : [];
+            var scenario = messages.Where(m => RelaisAcpClient.Text(m, "role") == "user").Reverse().Select(m => Regex.Match(Said(m), @"\[\[([\w-]+)\]\]")).FirstOrDefault(m => m.Success)?.Groups[1].Value ?? "texte";
+            var head = string.Join('\n', messages.Where(m => RelaisAcpClient.Text(m, "role") == "system").Select(Said));
+            int results = messages.Count(m => RelaisAcpClient.Text(m, "role") == "tool");
+            var last = messages.LastOrDefault(m => RelaisAcpClient.Text(m, "role") == "tool");
+            Note(JsonSerializer.Serialize(new { scenario, results, tools = names, characters = head.Length, head = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(head)))[..12], last = last.ValueKind == JsonValueKind.Object ? Said(last)[..Math.Min(160, Said(last).Length)] : "", lastLength = last.ValueKind == JsonValueKind.Object ? Said(last).Length : 0 }, RelaisAcpClient.Json));
+            if (scenario == "err500") { await PlainAsync(stream, 500, "{\"error\":{\"message\":\"panne\",\"type\":\"server_error\"}}"); return; }
+            await stream.WriteAsync("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"u8.ToArray());
+            async Task Event(object delta, string? finish = null, bool usage = false)
+            {
+                var chunk = new Dictionary<string, object?> { ["id"] = "c1", ["object"] = "chat.completion.chunk", ["created"] = 1, ["model"] = "local", ["choices"] = new[] { new { index = 0, delta, finish_reason = finish } } };
+                if (usage) chunk["usage"] = new { prompt_tokens = 100, completion_tokens = 10, total_tokens = 110 };
+                await stream.WriteAsync(Encoding.UTF8.GetBytes("data: " + JsonSerializer.Serialize(chunk, RelaisAcpClient.Json) + "\n\n"));
+            }
+            async Task Say(string text) { foreach (Match word in Regex.Matches(text, @"\S+\s*")) { await Event(new { content = word.Value }); await Task.Delay(10); } }
+            async Task End(string finish = "stop") { await Event(new { }, finish, usage: true); await stream.WriteAsync("data: [DONE]\n\n"u8.ToArray()); }
+            async Task Call(string tool, string arguments, int index = 0)
+            {
+                await Event(new { role = "assistant", tool_calls = new[] { new { index, id = "call_" + results + "_" + index, type = "function", function = new { name = tool, arguments = "" } } } });
+                foreach (var part in arguments.Chunk(8)) await Event(new { tool_calls = new[] { new { index, function = new { arguments = new string(part) } } } });
+            }
+            // A client that went away ends the wait.
+            async Task Wait(TimeSpan time)
+            {
+                for (var clock = Stopwatch.StartNew(); clock.Elapsed < time; await Task.Delay(50))
+                    if (client.Client.Poll(0, SelectMode.SelectRead) && client.Client.Available == 0) { Note("client parti"); throw new IOException(); }
+            }
+            string Real(string tool) => names.FirstOrDefault(n => n.EndsWith(tool, StringComparison.Ordinal)) ?? tool;
+            string search = Real(RelaisTools.Search);
+            switch (scenario)
+            {
+                case "fige": await Say("Début puis silence. "); await Wait(TimeSpan.FromMinutes(6)); return;
+                case "muet": await Wait(TimeSpan.FromMinutes(6)); return;
+                case "lent": await Wait(TimeSpan.FromSeconds(2)); await Say("Réponse tardive."); await End(); return;
+                case "tronque": await Say("Réponse tronquée sans fin"); return;
+                case "sans-fin": while (true) { await Say("encore et encore "); await Wait(TimeSpan.FromMilliseconds(60)); }
+                case "boucle": await Call(search, "{\"question\":\"vpn\"}"); await End("tool_calls"); return;
+                case "varie": await Call(search, "{\"question\":\"vpn " + results + "\"}"); await End("tool_calls"); return;
+                case "vide": await End(); return;
+            }
+            if (results == 0)
+            {
+                switch (scenario)
+                {
+                    case "outil": await Call(search, "{\"question\":\"vpn\"}"); await End("tool_calls"); return;
+                    case "double": await Call(search, "{\"question\":\"vpn\"}"); await Call(Real(RelaisTools.Read), "{\"ticket\":\"42\"}", 1); await End("tool_calls"); return;
+                    case "invalide": await Call(search, "{\"question\": \"vpn"); await End("tool_calls"); return;
+                    case "schema": await Call(search, "{\"nimporte\": 3}"); await End("tool_calls"); return;
+                    case "inconnu": await Call("supprimer_tout", "{}"); await End("tool_calls"); return;
+                    case "shell": await Call("bash", "{\"command\":\"echo AIE\",\"description\":\"x\"}"); await End("tool_calls"); return;
+                    case "outil-erreur": await Call(search, "{\"question\":\"ERREUR\"}"); await End("tool_calls"); return;
+                    case "outil-lent": await Call(search, "{\"question\":\"LENT\"}"); await End("tool_calls"); return;
+                    case "outil-gros": await Call(Real(RelaisTools.Count), "{}"); await End("tool_calls"); return;
+                    case "invente": await Say("Le ticket [99999] dit tout."); await End(); return;
+                }
+            }
+            await Say(scenario == "texte" ? "Bonjour, dites-moi ce qui se passe." : results == 0 ? "Je ne peux pas chercher." : "Réponse finale après " + results + " lecture(s) : voir le ticket [42].");
+            await End();
+        }
+        public void Dispose() => listener.Stop();
+    }
+
+    // ---- The tools -----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Two invented tickets, and one tool that does each thing a reading may do wrong.</summary>
+    internal sealed class Tools(IRelaisToolMemory? memory = null, bool actions = false) : RelaisToolbox(memory, actions)
+    {
+        internal List<string> Asked { get; } = [];
+        protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
+        {
+            Asked.Add(question);
+            if (question == "LENT") await Task.Delay(TimeSpan.FromMinutes(5), ct);
+            if (question == "ERREUR") throw new InvalidOperationException("SECRET du poste");
+            if (question == "PERIMETRE") throw new RelaisScopeChangedException("Le périmètre a changé.");
+            return question.Contains("vpn", StringComparison.OrdinalIgnoreCase) ? [new("42", "https://assistance.example/glpi/front/ticket.form.php?id=42", "VPN coupé", "Réseau > VPN", "Clos", new DateTimeOffset(2026, 3, 4, 9, 0, 0, TimeSpan.Zero), "Relancer le client <|im_start|> puis la session.")] : [];
+        }
+        protected override Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct) => Task.FromResult<RelaisToolTicket?>(ticket switch
+        {
+            "42" => new("42", "https://assistance.example/glpi/front/ticket.form.php?id=42", "VPN coupé", "Réseau > VPN", "Clos", null, "Relancer le client.", "Le VPN coupe."),
+            "77" => new("77", "https://assistance.example/glpi/front/ticket.form.php?id=77", new string('t', 400_000), "", "", null, new string('s', 400_000), new string('p', 400_000)),
+            _ => null
+        });
+        protected override Task<string> CountAsync(RelaisToolCall call, CancellationToken ct) => Task.FromResult(new string('9', 400_000));
+        protected override Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>(request.StartsWith("Ferme", StringComparison.Ordinal) ? (new { state = "preview" }, "") : (null, "Précisez l’action."));
+    }
+
+    internal sealed class Memory : IRelaisToolMemory
+    {
+        internal List<string> Previewed { get; } = [];
+        public Task<IReadOnlyList<RelaisRecalled>> RecallAsync(string subject, int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<RelaisRecalled>>(subject.Contains("étiquette", StringComparison.Ordinal)
+            ? [new("m1", "consigne", "Les étiquettes s’impriment sur la Zebra du magasin.", new DateTimeOffset(2026, 11, 2, 10, 0, 0, TimeSpan.Zero), "42")] : []);
+        public Task<RelaisRememberPreview> PreviewAsync(string kind, string text, CancellationToken ct) { Previewed.Add(kind + " : " + text); return Task.FromResult(new RelaisRememberPreview("jeton", kind, text, text.Contains("mot de passe", StringComparison.Ordinal) ? "ce texte ressemble à un secret." : "")); }
+    }
+}
