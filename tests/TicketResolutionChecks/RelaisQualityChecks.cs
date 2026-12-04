@@ -177,7 +177,7 @@ internal static class RelaisQualityChecks
             clock.Restart(); shown = 0; read = pieces = "";
             talk = new RelaisTalk(thread)
             {
-                Sheets = RelaisSheets.All, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
+                Sheets = RelaisSheets.All, Quotes = model.Quotes, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
                 Vectors = vectors.OfAsync,
                 Write = async (writing, asked, ct, written) =>
                 {

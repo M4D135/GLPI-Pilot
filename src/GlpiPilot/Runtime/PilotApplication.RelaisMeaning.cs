@@ -64,7 +64,7 @@ public sealed partial class PilotApplication
         {
             try
             {
-                foreach (var head in RelaisPrompts.Heads)
+                foreach (var head in model.Quotes ? RelaisPrompts.Heads.Take(2) : RelaisPrompts.Heads)
                 {
                     if (SessionLocked) break;
                     await model.WarmAsync(head, head == RelaisPrompts.Heads[0] ? _lifetime.Token : warming.Token).ConfigureAwait(false);
@@ -91,12 +91,13 @@ public sealed partial class PilotApplication
             : (texts, ct) => RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct));
 
     // What every question brings from the page: the last exchange of its conversation, and where to show the text.
-    private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisWriter? write)
+    private RelaisTalk RelaisTalkOf(JsonElement args, string where, RelaisLocalModel model, RelaisWriter? write)
     {
         var requestId = Text(args, "requestId", 80);
         var talk = new RelaisTalk(RelaisThreadOf(args))
         {
-            Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
+            // A scripted model is not one of the catalog.
+            Quotes = RelaisTestModel is null && model.Quotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Vectors = RelaisMeaningVectors,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };

@@ -231,8 +231,10 @@ public sealed partial class PilotApplication
         turn.Stage("J’écris");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
-        turn.Trace("answer", RelaisAnswer.Counted("Rédaction à partir de ", "Rédaction sans solution ni fiche assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées")));
-        var written = await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
+        turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans solution ni fiche assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées")));
+        if (talk.Quotes) turn.Trace("answer", RelaisAnswer.Quoted);
+        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (p.Told, (IReadOnlyList<string>)(p.Told.Length > 0 ? RelaisAnswerText.Steps(p.Source.Text) : []))), beside.Certain, turn.Vector is not null, asked)
+            : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
         talk.Figures.WriteMs = clock.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
         talk.Figures.Wrote(written.Cited.Count - fromSheets, fromSheets, written.Text.Length > 0);
@@ -243,15 +245,15 @@ public sealed partial class PilotApplication
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;
 
         var cited = written.Cited.Select(number => pieces[number - 1]).ToList();
-        var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici ce qui a réglé des problèmes proches." : asked.Unknown;
+        // The model may be wrong about what it left out: the person decides.
+        var near = cited.Count > 0 || turn.User ? [] : found.Where(p => p.Source.TicketId.Length > 0 && p.Closeness >= RelaisThresholds.TicketNear)
+            .Select(p => new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null)).ToList();
+        var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici ce qui a réglé des problèmes proches." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
         return AnsweredRelais(turn, cited, answer, reading.Search,
             (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search)),
             cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : cited.All(piece => piece.IsSheet) ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
-            cited.Count > 0 ? RelaisAnswerText.Unverified(answer, known) : [],
-            // The model may be wrong about what it left out: the person decides.
-            cited.Count > 0 || turn.User ? [] : found.Where(p => p.Source.TicketId.Length > 0 && p.Closeness >= RelaisThresholds.TicketNear)
-                .Select(p => new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null)).ToList());
+            cited.Count > 0 && !talk.Quotes ? RelaisAnswerText.Unverified(answer, known) : [], near);
     }
 
     /// <summary>What the previous answer was drawn from, told step by step as it was read: a model that rewords it adds to it.</summary>

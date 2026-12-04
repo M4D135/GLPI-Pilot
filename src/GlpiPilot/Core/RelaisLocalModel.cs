@@ -191,6 +191,8 @@ internal sealed class RelaisLocalModel
     }
     internal bool Installed => File.Exists(_executable) && RelaisModelCatalog.WeightsPath(_packRoot, _model) is not null;
     internal string Name => _model.Name;
+    /// <summary>It reads the message and does not write the answer: the sources are quoted.</summary>
+    internal bool Quotes => _model.Quotes;
 
     internal Task<string> GenerateAsync(string input, CancellationToken ct) => GenerateAsync(input, Instructions, Schema, 384, ct, "fast", null);
     // Schemas are application protocol constants. GLPI fields only travel through the process pipe. The system instructions and
