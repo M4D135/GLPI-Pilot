@@ -291,7 +291,7 @@ public sealed partial class PilotApplication
                 {
                     Trace("plan", "Choix de la prochaine opération");
                     var input = JsonSerializer.SerializeToNode(new { instructions = RelaisAgentProtocol.Tools, question,
-                        today = DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture), reasoning, strategy,
+                        today = DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture), dates = RelaisAgentProtocol.Periods(DateTime.Now), reasoning, strategy,
                         previous = new { question = chat.PreviousQuestion,answer = ClipRelais(chat.PreviousAnswer,500), filters = chat.Query, ticketId = chat.SelectedTicket },
                         current = chat.Citations.Where(s => NumberRelaisSource(s) > firstNew).TakeLast(12).Select(s => new { s.Key,s.Label,text = ClipRelais(s.Text,120) }),
                         steps = steps.Where(s => s.Tool != "plan").TakeLast(8),
