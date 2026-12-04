@@ -158,7 +158,7 @@ async function run(request, reply) {
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
         memory: remembers(), conversationId: chat.id, requestId }, { signal });
       // What speaks to the memory is neither a question nor a part of the exchange.
-      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, place('cache'))); return; }
+      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' })); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }

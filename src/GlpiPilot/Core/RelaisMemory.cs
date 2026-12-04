@@ -79,9 +79,9 @@ internal static class RelaisMemoryThresholds
 /// <summary>The rules of the memory, without any storage.</summary>
 internal static class RelaisMemoryRules
 {
-    internal const string Forgotten = "Vous avez demandé d’oublier ce souvenir : il ne revient pas. Pour le retenir de nouveau, écrivez-le avec d’autres mots.";
-    internal const string ForgottenSolution = "Vous avez demandé d’oublier ce retour : il ne revient pas pour la même question et la même source.";
-    internal const string CopiedText = "Cette phrase reprend un texte de ticket ou de réponse. Écrivez-la avec vos mots : la mémoire ne garde que ce que vous tapez.";
+    internal const string Forgotten = "Ce souvenir a été oublié, sur demande : il ne revient pas. Pour le retenir de nouveau, l’écrire avec d’autres mots.";
+    internal const string ForgottenSolution = "Ce retour a été oublié, sur demande : il ne revient pas pour la même question et la même source.";
+    internal const string CopiedText = "Cette phrase reprend un texte de ticket ou de réponse. À écrire autrement : la mémoire ne garde que ce qui est tapé ici.";
     internal const string Full = "La mémoire est pleine. Oubliez des souvenirs dans Réglages › Assistant › Mémoire.";
     internal const string Gone = "Ce souvenir n’existe plus.";
 

@@ -20,7 +20,7 @@ test('Promotional headings are absent and functional headings stay accessible',(
  assert.ok(!read('web/js/pages/settings-workspace.js').includes('section.lead'));
 });
 test('Native and runtime messages are neutral; analysis vocabulary and portal recognition are not rewritten',()=>{
- const exempt=new Set(['Core/BrowserNavigation.cs','Core/TicketLibraryResolutionService.cs','Core/LanguageAssistantService.cs']);
+ const exempt=new Set(['Core/BrowserNavigation.cs','Core/TicketLibraryResolutionService.cs','Core/LanguageAssistantService.cs','Core/RelaisMemoryCommand.cs']);
  const base=path.join(root,'src/GlpiPilot');
  const matches=files(base,'.cs').filter(file=>!exempt.has(path.relative(base,file).split(path.sep).join('/'))).flatMap(file=>fs.readFileSync(file,'utf8').split('\n').flatMap((line,index)=>address.test(line)?[`${path.relative(base,file)}:${index+1}`]:[]));
  assert.deepEqual(matches,[]);

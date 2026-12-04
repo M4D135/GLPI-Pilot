@@ -21,7 +21,7 @@ export function relaisMemory({ env, control }) {
   function keepCard(card, place) {
     const fields = memoryFields(card), note = status();
     const box = el('section', { class: 'assistant-action', 'aria-label': 'À retenir' }, el('h4', { text: 'À retenir' }), fields.element,
-      el('p', { class: 'assistant-meta', text: 'Gardé sur ce poste seulement, chiffré par votre compte Windows.' }));
+      el('p', { class: 'assistant-meta', text: 'Gardé sur ce poste seulement, chiffré par le compte Windows de la session.' }));
     const row = el('div', { class: 'assistant-row' },
       control('Retenir', async () => {
         const saved = await env.api.call('relais.memory.save', { ...place, token: card.token, ...fields.value(), confirmed: true });

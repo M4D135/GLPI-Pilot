@@ -29,7 +29,7 @@ export function assistantMemoryPanel({ api, signal }) {
   }, { danger: true });
   for (const control of [search, kind]) control.addEventListener('input', () => { shown = SHOWN; draw(); });
   const element = el('div', { class: 'assistant-memory-settings' },
-    el('p', { class: 'help', text: 'Ce que l’assistant a retenu à votre demande : écrivez « retiens que … », « chez nous, X veut dire Y » ou « oublie … » dans la conversation, ou utilisez les boutons sous une réponse. Rien n’est retenu sans votre clic. Tout reste sur ce poste, chiffré par votre compte Windows, hors des exports et des sauvegardes.' }),
+    el('p', { class: 'help', text: 'Ce que l’assistant a retenu, sur demande : écrire « retiens que … », « chez nous, X veut dire Y » ou « oublie … » dans la conversation, ou utiliser les boutons sous une réponse. Rien n’est retenu sans un clic. Tout reste sur ce poste, chiffré par le compte Windows de la session, hors des exports et des sauvegardes.' }),
     field('Utiliser la mémoire dans la conversation', enabled, 'Sans elle, les questions sont posées comme si rien n’était retenu ; ce qui est retenu reste ici.'),
     pending, filter, summary, list, toolbar(more, save, erase), status);
 

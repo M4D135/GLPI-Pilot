@@ -13,7 +13,7 @@ internal static class RelaisMemorySecrets
     private const string Password = @"(?:mots?\s+de\s+passe|mdp|password|passwd|pwd)";
     private const string Word = "(?:" + Password + @"|passphrase|phrase\s+(?:secr[èe]te|de\s+passe)"
         + @"|codes?\s+(?:pin|puk|wi-?fi|secrets?|confidentiels?|d['’]acc[èe]s|de\s+d[ée]verrouillage|de\s+(?:la\s+)?porte|(?:de\s+l['’])?alarme)|digicode"
-        + @"|cl[ée]s?\s+(?:wi-?fi|wpa\d?|api|secr[èe]tes?|priv[ée]es?|de\s+s[ée]curit[ée]|de\s+chiffrement|de\s+r[ée]cup[ée]ration|de\s+licence|produit)"
+        + @"|cl[ée]s?\s+(?:wi-?fi|wpa\d?|api|secr(?:ète|ete)s?|priv[ée]es?|de\s+s[ée]curit[ée]|de\s+chiffrement|de\s+r[ée]cup[ée]ration|de\s+licence|produit)"
         + @"|api[\s_-]?keys?|client[\s_-]?secret|(?:access|refresh)[\s_-]?token|token|jeton|secret|pin)";
 
     private static readonly (Regex Form, string Name)[] Forms =

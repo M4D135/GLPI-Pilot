@@ -57,7 +57,7 @@ public sealed partial class PilotApplication
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)
     {
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-        if (confirmed && !Flag(args, "confirmed")) throw new InvalidOperationException("Confirmez d’abord : la mémoire n’enregistre et n’oublie rien sans votre clic.");
+        if (confirmed && !Flag(args, "confirmed")) throw new InvalidOperationException("Confirmez d’abord : la mémoire n’enregistre et n’oublie rien sans un clic.");
     }
     private bool RelaisPublic => ConversationOnly;
     private static async Task<object?> ReadableAsync(Func<Task<object?>> run)

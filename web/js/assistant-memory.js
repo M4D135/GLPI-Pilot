@@ -4,7 +4,7 @@ import { el, badge, dialog, field, input, select, formatNumber } from './ui.js';
 export const KINDS = [
   { value: 'consigne', label: 'Consigne', help: 'Une phrase montrée au-dessus des réponses du même sujet.' },
   { value: 'correction', label: 'Correction', help: 'Ce qu’une réponse disait mal, montré au-dessus des réponses du même sujet.' },
-  { value: 'vocabulaire', label: 'Vocabulaire', help: 'Un mot employé chez vous et ce qu’il veut dire : la recherche emploie les deux.' }
+  { value: 'vocabulaire', label: 'Vocabulaire', help: 'Un mot employé sur place et ce qu’il veut dire : la recherche emploie les deux.' }
 ];
 export const LIMITS = { text: 600, term: 80 };
 export const plural = (count, one, many) => formatNumber(count) + ' ' + (count > 1 ? many : one);
@@ -19,7 +19,7 @@ export function memoryFields({ kind = 'consigne', text = '', term = '', meaning 
   const sentence = el('textarea', { rows: 3, maxLength: LIMITS.text, value: text, spellcheck: true });
   const word = input(term, { maxLength: LIMITS.term }), sense = input(meaning, { maxLength: LIMITS.term });
   const help = el('p', { class: 'help' });
-  const sentenceField = field('Phrase à retenir, avec vos mots', sentence), wordFields = el('div', { class: 'assistant-memory-words' }, field('Le mot', word), field('Ce qu’il veut dire', sense));
+  const sentenceField = field('Phrase à retenir', sentence), wordFields = el('div', { class: 'assistant-memory-words' }, field('Le mot', word), field('Ce qu’il veut dire', sense));
   const paint = () => {
     const vocabulary = choice.value === 'vocabulaire';
     sentenceField.hidden = vocabulary; wordFields.hidden = !vocabulary;

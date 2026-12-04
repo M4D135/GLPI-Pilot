@@ -124,13 +124,13 @@ module.exports = async function checkMemory(browser) {
   assert.equal((await ops('relais.memory.forget')).length, 0);
   // « Retenir » writes one's own words, tied to a source unless refused. A refusal stays beside the button and keeps what was typed.
   await reply.getByRole('button', { name: 'Retenir…' }).click();
-  const words = reply.getByLabel('Phrase à retenir, avec vos mots');
+  const words = reply.getByLabel('Phrase à retenir');
   assert.equal(await words.evaluate(node => node === document.activeElement), true);
   assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', '#9 · Bourrage papier']);
   await words.fill('Garder deux galets.');
-  await page.evaluate(() => { H.failSave = 'Écrivez-la avec vos mots.'; });
+  await page.evaluate(() => { H.failSave = 'À écrire autrement.'; });
   await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
-  await reply.getByRole('alert').getByText('Écrivez-la avec vos mots.').waitFor();
+  await reply.getByRole('alert').getByText('À écrire autrement.').waitFor();
   assert.equal(await words.inputValue(), 'Garder deux galets.');
   await page.evaluate(() => { H.failSave = ''; });
   await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
@@ -157,17 +157,17 @@ module.exports = async function checkMemory(browser) {
   let card = reply.getByRole('region', { name: 'À retenir' });
   assert.deepEqual(await card.getByRole('button').allTextContents(), ['Retenir', 'Ne pas retenir']);
   await card.getByLabel('Type').selectOption('correction');
-  await card.getByLabel('Phrase à retenir, avec vos mots').fill('Vega purge la nuit');
+  await card.getByLabel('Phrase à retenir').fill('Vega purge la nuit');
   const before = (await ops('relais.memory.save')).length;
   await card.getByRole('button', { name: 'Retenir', exact: true }).click();
   await card.getByText(/^Retenu\./).waitFor();
   assert.equal((await ops('relais.memory.save')).length, before + 1);
   const confirmed = await last('relais.memory.save');
-  assert.deepEqual([confirmed.token, confirmed.kind, confirmed.text, confirmed.confirmed], ['jeton-1', 'correction', 'Vega purge la nuit', true]);
+  assert.deepEqual([confirmed.token, confirmed.kind, confirmed.text, confirmed.confirmed, confirmed.answer], ['jeton-1', 'correction', 'Vega purge la nuit', true, 'Remplacez le galet.'], 'The last answer goes with it: a sentence copied from it is refused');
   assert.deepEqual(await card.getByRole('button').allTextContents(), ['Voir la mémoire'], 'A card answers once');
   reply = await ask('Chez nous bidule veut dire imprimante');
   card = reply.getByRole('region', { name: 'À retenir' });
-  assert.deepEqual([await card.getByLabel('Le mot').inputValue(), await card.getByLabel('Ce qu’il veut dire').inputValue(), await card.getByLabel('Phrase à retenir, avec vos mots').isVisible()], ['bidule', 'imprimante', false]);
+  assert.deepEqual([await card.getByLabel('Le mot').inputValue(), await card.getByLabel('Ce qu’il veut dire').inputValue(), await card.getByLabel('Phrase à retenir').isVisible()], ['bidule', 'imprimante', false]);
   await card.getByRole('button', { name: 'Ne pas retenir' }).click();
   await card.getByText('Non retenu.').waitFor();
   assert.deepEqual(await last('relais.memory.dismiss'), { token: 'jeton-2' });
@@ -257,7 +257,7 @@ module.exports = async function checkMemory(browser) {
   await panel.getByRole('button', { name: 'Corriger : Purger <b>depuis</b> Vega.' }).click();
   dialog = page.getByRole('dialog', { name: 'Corriger ce souvenir' });
   assert.equal(await dialog.getByLabel('Type').count(), 0, 'A correction keeps its kind');
-  await dialog.getByLabel('Phrase à retenir, avec vos mots').fill('Purger le soir.');
+  await dialog.getByLabel('Phrase à retenir').fill('Purger le soir.');
   await dialog.getByRole('button', { name: 'Enregistrer' }).click();
   await panel.getByText('Souvenir corrigé.', { exact: true }).waitFor();
   assert.deepEqual(await last('relais.memory.correct'), { id: 'm1', text: 'Purger le soir.', confirmed: true });

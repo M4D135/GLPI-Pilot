@@ -55,8 +55,8 @@ internal static class RelaisMemoryRuntimeChecks
             await Refuse(() => Save(f, token, "Le mot de passe est Zephyr-2041!"), "aucun secret");
             var key = await KeyAsync(f, "73101");
             // A text of the ticket under which it is kept is not a sentence of the person.
-            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Texte privé de la solution 73101.", key }), "vos mots");
-            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Remplacez le galet puis refermez le bac.", answer = "Remplacez le galet puis refermez le bac. Testez ensuite." }), "vos mots");
+            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Texte privé de la solution 73101.", key }), "reprend un texte");
+            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Remplacez le galet puis refermez le bac.", answer = "Remplacez le galet puis refermez le bac. Testez ensuite." }), "reprend un texte");
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = "https://ailleurs.test/glpi", kind = RelaisMemoryItem.Instruction, text = "Une phrase" }), "bibliothèque");
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Solution, text = "Une phrase" }), "boutons");
             await Refuse(() => f.Call("relais.memory.feedback", new { confirmed = true, source = "cache", installation = Site, key = "inconnue:999", works = true, question = Jam }), "plus dans la conversation");
@@ -126,8 +126,8 @@ internal static class RelaisMemoryRuntimeChecks
             await Refuse(() => f.Call("relais.memory.forget", new { token }), "Confirmez");
             Require((await f.Call("relais.memory.forget", new { token, confirmed = true })).GetProperty("forgotten").GetInt32() == 2, "Every version must be forgotten.");
             await Refuse(() => f.Call("relais.memory.forget", new { token, confirmed = true }), "");
-            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "la salle CASSINI ferme à dix-neuf heures !"), "oublier");
-            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini ferme à dix-huit heures"), "oublier");
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "la salle CASSINI ferme à dix-neuf heures !"), "a été oublié");
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini ferme à dix-huit heures"), "a été oublié");
             await Refuse(() => f.Call("relais.memory.forget.preview", new { ids = new[] { "inconnu" } }), "n’existe plus");
             await Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini rouvre le lundi");
             preview = await f.Call("relais.memory.clear.preview");

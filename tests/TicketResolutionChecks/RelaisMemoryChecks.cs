@@ -532,6 +532,22 @@ internal static class RelaisMemoryChecks
         var exported = File.ReadAllBytes(export);
         Require(exported.Length > 0 && exported.AsSpan().IndexOf("memory_items"u8) < 0 && exported.AsSpan().IndexOf("témoin"u8) < 0, "Un fichier .relais n’en sait rien.");
         Require(Path.GetFileName(store.DatabasePath) == "memoire.sqlite" && store.DatabasePath != library.DatabasePath, "Un fichier à part.");
+        await AccountAsync(Path.Combine(root, "compte"));
+    }
+    /// <summary>The application itself is sealed by the Windows account: read again by another store of the account, in clear nowhere. Elsewhere nothing is kept.</summary>
+    private static async Task AccountAsync(string root)
+    {
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, RelaisMemoryStore.FileName);
+        var store = new RelaisMemoryStore(path);
+        Require(store.Available == OperatingSystem.IsWindows(), "Rien n’est gardé sans compte Windows.");
+        if (!store.Available) return;
+        await store.AddAsync(Note("Souvenir témoin du compte"), RelaisVectorChecks.Embed("compte"), default);
+        var (items, unreadable) = await new RelaisMemoryStore(path).ReadAsync(default);
+        Require(items.Single().Text == "Souvenir témoin du compte" && unreadable == 0, "Relu par le même compte.");
+        Require(Directory.GetFiles(root).All(file => File.ReadAllBytes(file).AsSpan().IndexOf("Souvenir témoin"u8) < 0), "Chiffré par le compte Windows.");
+        (items, unreadable) = await Store(root).ReadAsync(default);
+        Require(items.Count == 0 && unreadable == 1, "Illisible sans lui, et compté.");
     }
 
     private static TOut Let<TIn, TOut>(this TIn value, Func<TIn, TOut> use) => use(value);
