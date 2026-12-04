@@ -449,7 +449,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (ended.IsCancellationRequested) return;
             var since = TimeSpan.FromMilliseconds(Environment.TickCount64 - lastUse);
             if (since < limits.Idle) { idle?.Change(limits.Idle - since, Timeout.InfiniteTimeSpan); return; }
-            StopComponent(); StopEngine();
+            // As a stop asked for: what could not be deleted at once is tried again once the engine is gone too.
+            StopComponent(); StopEngine(); RelaisHarnessFolder.Sweep(launch().Folder);
         }
         finally { one.Release(); }
     }

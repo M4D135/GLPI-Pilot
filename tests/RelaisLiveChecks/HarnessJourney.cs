@@ -89,6 +89,8 @@ internal static class HarnessJourney
             });
             var starts = 0;
             app.ScriptRelaisHarnessFixture(() => { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; });
+            // What the decision model reads is said here, the same everywhere: only the Windows pack carries it.
+            app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS Deep answer · " + label);
             Ensure(!PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) && PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.PortableId)),
@@ -122,11 +124,20 @@ internal static class HarnessJourney
             Ensure(reply.TryGetProperty("talk", out _) && labels.All(l => l != RelaisHarness.Thinking), "courtesy alone", Trace(reply));
             Pass("cherché et lu dans GLPI, cité, étapes visibles, source ouverte");
 
-            // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named.
-            reply = await Ask("[[appel]] combien de tickets ? ((compter_tickets {}))");
+            // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named. A count goes to the
+            // component when it starts with « combien », even where the decision model of the pack reads it as a list.
+            reply = await Ask("combien de tickets ? [[appel]] ((compter_tickets {}))");
             Ensure(Text(reply).StartsWith("Reçu : Total : 2 tickets dans GLPI.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "a count", Trace(reply));
-            reply = await Ask("[[appel]] les miens ((compter_tickets {\"mes\":true}))");
+            reply = await Ask("combien sont les miens ? [[appel]] ((compter_tickets {\"mes\":true}))");
             Ensure(Text(reply).Contains("ne sait pas qui est la personne", StringComparison.Ordinal), "« mes » without a person", Trace(reply));
+            // Where the decision model reads a list, as the Windows pack does for a count: the count still goes to the component, a list
+            // the usual way.
+            app.DecideRelaisFixture(_ => new("search", .99, "CPU · .NET"));
+            reply = await Ask("combien de tickets ? [[appel]] ((compter_tickets {}))");
+            Ensure(Text(reply).StartsWith("Reçu : Total : 2 tickets dans GLPI.", StringComparison.Ordinal) && labels.Contains(RelaisHarness.Thinking), "a count read as a list", Trace(reply));
+            reply = await Ask("[[outil]] liste les tickets du VPN");
+            Ensure(labels.All(l => l != RelaisHarness.Thinking) && Steps(reply).Contains("Orientation de la demande · CPU · .NET"), "a list the usual way", Trace(reply));
+            app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             reply = await Ask("[[appel]] mon imprimante est bloquée ((lire_ticket {\"ticket\":\"\\u00377\"}))");
             Ensure(read.Count == 0 && Text(reply).Contains("pas été trouvé par une recherche", StringComparison.Ordinal), "a ticket nobody named", Trace(reply));
             reply = await Ask("[[appel]] que dit le ticket 77 ? ((lire_ticket {\"ticket\":\"77\"}))");
@@ -285,6 +296,7 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch> launch) => RelaisTestHarness = launch;
+        internal void DecideRelaisFixture(Func<string, RelaisDecisionResult> decide) => RelaisTestDecision = decide;
         internal void RetryHarnessFixture() => RelaisHarnessHost().Retry();
         internal async Task ReopenHarnessTicketFixture(string id)
         {

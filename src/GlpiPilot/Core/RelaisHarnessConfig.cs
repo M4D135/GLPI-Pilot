@@ -82,14 +82,14 @@ internal sealed class RelaisHarnessFolder : IDisposable
                 if (new DirectoryInfo(folder) is not { Exists: true } found || (found.Attributes & FileAttributes.ReparsePoint) != 0) return;
                 if (attempt > 0) Writable(found);
                 found.Delete(recursive: true);
-                return;
+                // A deletion still pending under an older Windows leaves the folder without an error.
+                found.Refresh();
+                if (!found.Exists) return;
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             // Still held: the next start deletes it.
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                if (attempt >= 8) return;
-                Thread.Sleep(30 * (attempt + 1));
-            }
+            if (attempt >= 8) return;
+            Thread.Sleep(30 * (attempt + 1));
         }
     }
 

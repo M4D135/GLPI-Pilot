@@ -61,6 +61,8 @@ public sealed partial class PilotApplication
     private Func<string,string,CancellationToken,Task<string>>? RelaisTestModel { get; set; }
     // A scripted model writes unless the checks say that it stands for one whose answers are quoted.
     private bool RelaisTestQuotes { get; set; }
+    // The checks say what the decision model reads: only the Windows pack carries it, and what it reads decides where a question goes.
+    private Func<string,RelaisDecisionResult>? RelaisTestDecision { get; set; }
     private RelaisDecisionEngine? _relaisDecision;
     private RelaisDecisionEngine RelaisDecision => _relaisDecision ??= new(RelaisModelCatalog.PackDirectory);
     private static readonly JsonSerializerOptions RelaisJson = new(Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -260,7 +262,7 @@ public sealed partial class PilotApplication
             if (audience == "user" && (ParseRelaisCommand(original).Kind is not ("search" or "clarify") || ParseRelaisCommand(question).Kind is not ("search" or "clarify")))
                 return new { conversationId=chat.Id, answer="Pour modifier un ticket existant, adressez-vous au service informatique. Je peux rechercher une solution ou préparer une nouvelle demande.",steps,sources=Array.Empty<RelaisAgentCitation>(),hasMore=false };
             var mode = audience == "user" ? "auto" : Text(args,"decisionMode",12,"auto");
-            var hint = await RelaisDecision.ClassifyAsync(question, mode, ct);
+            var hint = RelaisTestDecision is { } decided ? decided(question) : await RelaisDecision.ClassifyAsync(question, mode, ct);
             var strategy = new { intent = hint.Intent, confidence = hint.Confidence, backend = hint.Backend };
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
