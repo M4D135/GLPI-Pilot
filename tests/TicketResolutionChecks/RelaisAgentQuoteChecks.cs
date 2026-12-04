@@ -28,13 +28,37 @@ internal static class RelaisAgentQuoteChecks
             var fields = JsonDocument.Parse(example.Groups["move"].Value).RootElement.EnumerateObject().Select(p => order.IndexOf(p.Name)).ToArray();
             Require(fields.SequenceEqual(fields.Order()), "The grammar does not let a decision name its fields in this order: " + example.Value);
             Require(move == RelaisAgentProtocol.RespectExplicitCriteria(move, example.Groups["asked"].Value), "An example contradicts the status its request names: " + example.Value);
+            Require(move == RelaisAgentProtocol.NamedFilters(move, example.Groups["asked"].Value, new(2026, 4, 2)), "An example filters on something its request does not name: " + example.Value);
         }
         // A Friday, a Monday, a Sunday and a first of January.
-        static string Period(string day, string name) => RelaisAgentProtocol.Periods(DateTime.Parse(day, System.Globalization.CultureInfo.InvariantCulture))[name];
-        Require(Period("2026-12-04T09:30:00", "cette semaine") == "2026-11-30 au 2026-12-06" && Period("2026-12-04", "la semaine dernière") == "2026-11-23 au 2026-11-29"
+        static string Period(string day, string name) => RelaisAgentProtocol.Periods(DateTime.Parse(day, System.Globalization.CultureInfo.InvariantCulture), "les tickets de " + name)[name];
+        Require(Period("2026-12-04T09:30:00", "cette semaine") == "2026-11-30 au 2026-12-06" && Period("2026-12-04", "semaine dernière") == "2026-11-23 au 2026-11-29"
             && Period("2026-11-30", "cette semaine") == "2026-11-30 au 2026-12-06" && Period("2026-12-06", "cette semaine") == "2026-11-30 au 2026-12-06"
-            && Period("2026-12-04", "ce mois-ci") == "2026-12-01 au 2026-12-31" && Period("2027-01-01", "le mois dernier") == "2026-12-01 au 2026-12-31"
+            && Period("2026-12-04", "ce mois-ci") == "2026-12-01 au 2026-12-31" && Period("2027-01-01", "mois dernier") == "2026-12-01 au 2026-12-31"
             && Period("2027-01-01", "hier") == "2026-12-31 au 2026-12-31", "A current period has the wrong dates.");
+        Require(RelaisAgentProtocol.Periods(new(2026, 12, 4), "Les tickets clos dont le titre contient Imprimante").Count == 0
+            && RelaisAgentProtocol.Periods(new(2026, 12, 4), "combien de tickets le Mois passé ?").Keys.SequenceEqual(["ce mois-ci", "mois dernier"])
+            && RelaisAgentProtocol.Periods(new(2026, 12, 4), "ceux d’aujourd’hui et de l’année dernière")["année dernière"] == "2025-01-01 au 2025-12-31", "Only the periods the request names go with it.");
+        // What a small model adds to a decision: the labels of its examples, the names of the filters, the date of the day, the status as a title.
+        var invented = new RelaisAgentMove("search", Text: "Imprimante", DateFrom: "2026-12-04", DateTo: "2026-12-04", Technician: "Technicien", Group: "Support", Category: "Support", Entity: "Siège");
+        RelaisAgentMove Filters(RelaisAgentMove move, string question, string before = "", RelaisLiveQuery? continued = null) => RelaisAgentProtocol.NamedFilters(move, question, new(2026, 12, 4), before, continued);
+        Require(Filters(invented, "Recherche les tickets clos dont le titre contient Imprimante.") == new RelaisAgentMove("search", Text: "Imprimante"),
+            "A filter the request does not name must not narrow the search.");
+        var asked = new RelaisAgentMove("search", DateFrom: "2026-11-30", Technician: "Martin", Group: "Équipe Réseaux", Category: "Imprimante", Entity: "N2");
+        foreach (var dated in new[] { "depuis lundi", "depuis le 30/11", "depuis Novembre", "cette semaine", "ce matin", "aujourd’hui" })
+            Require(Filters(asked, "les tickets d’imprimantes de martin, groupe reseau, n2, " + dated) == asked, "A filter the request names must stay: " + dated);
+        Require(Filters(asked, "et les clos ?", "les imprimantes du mois", new("", DateFrom: "2026-11-30", Technician: "Martin", Group: "Équipe Réseaux", Entity: "N2", Category: "Imprimante")) == asked
+            && Filters(asked with { Tool = "read" }, "lis") == asked with { Tool = "read" }, "A filter of the search the request continues must stay.");
+        // A period named in full, one label in two filters, a title that only repeats them.
+        var week = new RelaisAgentMove("search", StatusGroup: "active", DateFrom: "2026-11-30", DateTo: "2026-12-06", Group: "Réseau");
+        Require(Filters(new("search", Text: "Réseau", StatusGroup: "active", Technician: "Réseau", Group: "Réseau", Category: "réseau"), "les tickets ouverts cette semaine pour le groupe Réseau") == week
+            && Filters(new("search", Text: "hier"), "les tickets créés hier") == new RelaisAgentMove("search", DateFrom: "2026-12-03", DateTo: "2026-12-03")
+            && Filters(new("search", DateFrom: "2026-11-23"), "depuis la semaine dernière") == new RelaisAgentMove("search", DateFrom: "2026-11-23")
+            && Filters(new("search"), "depuis la semaine dernière") == new RelaisAgentMove("search") && Filters(new("search"), "les tickets d’avant-hier") == new RelaisAgentMove("search")
+            && Filters(new("search", Text: "Réseau", Group: "Réseau"), "groupe Réseau, dont le titre contient réseau").Text == "Réseau", "What the request names must filter, once.");
+        RelaisAgentMove Title(string text, string question) => RelaisAgentProtocol.RespectExplicitCriteria(new("search", Text: text), question);
+        Require(Title("attente", "Combien de tickets en attente ?") == new RelaisAgentMove("search", StatusCode: 4) && Title("résolu", "les tickets résolus du mois") == new RelaisAgentMove("search", StatusCode: 5)
+            && Title("clos", "les tickets clos dont le titre contient clos").Text == "clos" && Title("écran", "les tickets clos sur un écran").Text == "écran", "The status the request names is not a title.");
         return Task.CompletedTask;
     }
 

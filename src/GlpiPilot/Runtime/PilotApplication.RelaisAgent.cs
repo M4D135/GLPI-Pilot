@@ -291,13 +291,17 @@ public sealed partial class PilotApplication
                 {
                     Trace("plan", "Choix de la prochaine opération");
                     var input = JsonSerializer.SerializeToNode(new { instructions = RelaisAgentProtocol.Tools, question,
-                        today = DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture), dates = RelaisAgentProtocol.Periods(DateTime.Now), reasoning, strategy,
+                        today = DateTime.Now.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture), dates = RelaisAgentProtocol.Periods(DateTime.Now,question), reasoning, strategy,
                         previous = new { question = chat.PreviousQuestion,answer = ClipRelais(chat.PreviousAnswer,500), filters = chat.Query, ticketId = chat.SelectedTicket },
                         current = chat.Citations.Where(s => NumberRelaisSource(s) > firstNew).TakeLast(12).Select(s => new { s.Key,s.Label,text = ClipRelais(s.Text,120) }),
                         steps = steps.Where(s => s.Tool != "plan").TakeLast(8),
                         observations = context.Observations.TakeLast(6).Select(o => o.Prompt()), toolsLeft = context.ToolsLeft }, RelaisJson)!.AsObject();
                     if (context.Rejection.Length > 0) input["rejected"] = context.Rejection;
-                    try { plan = RelaisAgentProtocol.ParseMove(await Generate(true,input.ToJsonString(RelaisJson),RelaisAgentProtocol.Tools,token)); }
+                    try
+                    {
+                        plan = RelaisAgentProtocol.NamedFilters(RelaisAgentProtocol.ParseMove(await Generate(true,input.ToJsonString(RelaisJson),RelaisAgentProtocol.Tools,token)),
+                            question,DateTime.Now,chat.PreviousQuestion,chat.Query);
+                    }
                     catch (JsonException e) { throw new RelaisPlanRejection("La décision n’est pas un objet JSON conforme au schéma : champ inconnu ou valeur mal typée.",true,e); }
                     catch (InvalidDataException e) { throw new RelaisPlanRejection(e.Message,true,e); }
                     catch (RelaisMalformedOutputException e) { throw new RelaisPlanRejection(e.Message,true,e); }

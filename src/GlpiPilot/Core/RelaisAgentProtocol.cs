@@ -38,20 +38,52 @@ internal static class RelaisAgentProtocol
             if (filter is null || filter.Length > 300 || filter.Any(char.IsControl)) throw new InvalidDataException("Un filtre de recherche est invalide.");
         return plan;
     }
-    /// <summary>The periods people name: a small model copies dates well and computes them badly.</summary>
-    internal static Dictionary<string, string> Periods(DateTime today)
+    /// <summary>The periods the request names: a small model copies dates well, computes them badly, and copies them unasked.</summary>
+    internal static Dictionary<string, string> Periods(DateTime today, string question)
     {
         today = today.Date; var week = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)); var month = today.AddDays(1 - today.Day);
-        static string Span(DateTime from, DateTime to) => string.Create(CultureInfo.InvariantCulture, $"{from:yyyy-MM-dd} au {to:yyyy-MM-dd}");
-        return new()
+        var year = new DateTime(today.Year, 1, 1);
+        var named = Words(question);
+        return new (string Word, string Name, DateTime From, DateTime To)[]
         {
-            ["hier"] = Span(today.AddDays(-1), today.AddDays(-1)), ["cette semaine"] = Span(week, week.AddDays(6)), ["la semaine dernière"] = Span(week.AddDays(-7), week.AddDays(-1)),
-            ["ce mois-ci"] = Span(month, month.AddMonths(1).AddDays(-1)), ["le mois dernier"] = Span(month.AddMonths(-1), month.AddDays(-1))
-        };
+            ("aujourd", "aujourd’hui", today, today), ("matin", "ce matin", today, today), ("hier", "hier", today.AddDays(-1), today.AddDays(-1)),
+            ("semaine", "cette semaine", week, week.AddDays(6)), ("semaine", "semaine dernière", week.AddDays(-7), week.AddDays(-1)),
+            ("mois", "ce mois-ci", month, month.AddMonths(1).AddDays(-1)), ("mois", "mois dernier", month.AddMonths(-1), month.AddDays(-1)),
+            ("annee", "cette année", year, year.AddYears(1).AddDays(-1)), ("annee", "année dernière", year.AddYears(-1), year.AddDays(-1))
+        }.Where(period => named.Any(word => word.StartsWith(period.Word, StringComparison.Ordinal))).ToDictionary(period => period.Name,
+            period => string.Create(CultureInfo.InvariantCulture, $"{period.From:yyyy-MM-dd} au {period.To:yyyy-MM-dd}"));
+    }
+
+    private static string[] Words(string text) => DashboardService.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    private static bool Among(string word, IEnumerable<string> known) => known.Any(other => other.StartsWith(word[..Math.Min(5, word.Length)], StringComparison.Ordinal));
+    private static readonly string[] CalendarNames = [.. CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.DayNames.Concat(CultureInfo.GetCultureInfo("fr-FR").DateTimeFormat.MonthNames).SelectMany(Words)];
+    /// <summary>What the request names, or the search it continues, filters; nothing else does: a small model copies the labels and the
+    /// dates it reads elsewhere, writes one label in two filters, and leaves out a period named in full.</summary>
+    internal static RelaisAgentMove NamedFilters(RelaisAgentMove move, string question, DateTime today, string before = "", RelaisLiveQuery? continued = null)
+    {
+        if (move.Tool != "search") return move;
+        continued ??= new();
+        var asked = Words(question);
+        var known = new[] { before, continued.Technician, continued.Group, continued.Entity, continued.Category }.SelectMany(Words).Concat(asked).ToArray();
+        var labels = new (string Filter, string Label)[] { ("technicien", move.Technician), ("groupe", move.Group), ("categorie", move.Category), ("entite", move.Entity) }
+            .Where(named => Words(named.Label).Any(word => Among(word, known))).OrderByDescending(named => asked.Any(word => word.StartsWith(named.Filter, StringComparison.Ordinal)))
+            .DistinctBy(named => DashboardService.Normalize(named.Label)).ToDictionary(named => named.Filter, named => named.Label);
+        string Label(string filter) => labels.GetValueOrDefault(filter, "");
+        var periods = Periods(today, question);
+        var full = periods.Where(period => (" " + string.Join(' ', asked) + " ").Contains(" " + DashboardService.Normalize(period.Key) + " ", StringComparison.Ordinal)).ToArray();
+        string from = move.DateFrom, to = move.DateTo;
+        if (periods.Count == 0 && continued.DateFrom.Length + continued.DateTo.Length == 0 && !asked.Any(word => word.Any(char.IsDigit) || CalendarNames.Contains(word))) from = to = "";
+        else if (from.Length + to.Length == 0 && full.Length == 1 && !asked.Any(word => word is "depuis" or "avant" or "apres" or "jusqu"))
+        { from = full[0].Value[..10]; to = full[0].Value[^10..]; }
+        var taken = labels.Values.SelectMany(Words).Concat(full.SelectMany(period => Words(period.Key))).ToArray();
+        return move with { Technician = Label("technicien"), Group = Label("groupe"), Category = Label("categorie"), Entity = Label("entite"), DateFrom = from, DateTo = to,
+            Text = Titled(question) || !Words(move.Text).All(word => Among(word, taken)) ? move.Text : "" };
     }
 
     private static string Requested(string question) => DashboardService.Normalize(
         Regex.Split(question, @"\b(?:dont le titre|dont le sujet|intitul[ée]s?|avec le titre)\b", RegexOptions.IgnoreCase)[0]);
+    // A request that says what the title holds: elsewhere, a status, a label or a period is not one.
+    private static bool Titled(string question) => Requested(question) != DashboardService.Normalize(question);
     private static Match Status(string question) => Regex.Match(Requested(question),
         @"\btickets? (?:sont |encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|non clos|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)\b");
     /// <summary>A request that names the status of tickets asks GLPI for them.</summary>
@@ -67,6 +99,7 @@ internal static class RelaisAgentProtocol
         if (!status.Success) return move;
         if (Regex.IsMatch(Requested(question),@"\b(sauf|hormis|exclure|ni)\b"))
             throw new InvalidDataException("Précisez le statut à inclure dans la recherche.");
+        if (!Titled(question) && Words(move.Text).All(word => Among(word, Words(status.Value)))) move = move with { Text = "" };
         return status.Groups["state"].Value switch
         {
             "resolus ou clos" or "resolus et clos" or "clos ou resolus" or "clos et resolus" => move with { StatusCode = null, StatusGroup = "closed" },
