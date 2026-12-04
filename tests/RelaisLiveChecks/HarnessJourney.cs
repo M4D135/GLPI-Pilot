@@ -218,7 +218,11 @@ internal static class HarnessJourney
             reply = await Kept("[[outil]] mon VPN coupe");
             Ensure(reply.GetProperty("mode").GetString() == "written" && reply.GetProperty("message").GetString() == "Voir le ticket [1] : relancer le client." && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "42"
                 && reply.GetProperty("notice").GetString() == "" && labels.Contains("Je cherche « vpn »") && shown[^1].Contains("relancer", StringComparison.Ordinal) && asked.Count == 0 && read.Count == 0, "a kept ticket", Trace(reply));
-            reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"42\"}))", reply.GetProperty("thread"));
+            // The next question knows the tickets of the previous answer, as it does over GLPI. The number is not in its own words.
+            var first = reply.GetProperty("thread");
+            reply = await Kept("[[suite]] et ensuite ?", first);
+            Ensure(reply.GetProperty("message").GetString() == "La suite porte sur le ticket 42.", "the tickets of the previous answer", Trace(reply));
+            reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"\\u0034\\u0032\"}))", first);
             Ensure(reply.GetProperty("message").GetString()!.Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal) && reply.GetProperty("sources").GetArrayLength() == 1, "read again", Trace(reply));
             reply = await Kept("[[appel]] combien ? ((compter_tickets {}))");
             Ensure(reply.GetProperty("message").GetString()!.Contains("Total : 2 tickets conservés sur ce poste.", StringComparison.Ordinal) && reply.GetProperty("mark").GetString() == "", "counted", Trace(reply));

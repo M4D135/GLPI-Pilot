@@ -138,6 +138,8 @@ internal static class RelaisHarnessFakes
                         Say("Le ticket [42] : " + trap);
                         End();
                         break;
+                    // What the model is given of the previous answer.
+                    case "suite": Say(prompt.Contains("(tickets cités : 42)", StringComparison.Ordinal) ? "La suite porte sur le ticket 42." : "Rien ne dit de quoi il s’agit."); End(); break;
                     case "patiente":
                         await Call(RelaisTools.Search, new { question = "vpn" });
                         await Task.Delay(2500, CancellationToken.None);
