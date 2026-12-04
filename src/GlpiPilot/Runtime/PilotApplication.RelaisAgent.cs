@@ -149,7 +149,7 @@ public sealed partial class PilotApplication
             WakeRelaisIndex();
             return new { cancelled = false, modelId };
         });
-        Register("relais.agent.ask", AskRelaisAgentAsync);
+        Register("relais.agent.ask", (args, ct) => AskWithMemoryAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
         Register("relais.agent.open", async (a,ct) =>
         {

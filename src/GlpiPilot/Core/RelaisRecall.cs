@@ -15,13 +15,14 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// <summary>The vectors of texts, as the question has its own.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
 
+    internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
     private readonly List<RelaisMemoryNote> _notes = [];
     private readonly List<string> _steps = [], _used = [], _worked = [], _widened = [];
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
     private IReadOnlyList<RelaisMemoryItem> _served = [];
     private string _asked = "";
 
-    /// <summary>The instructions to show above the answer, the closest first.</summary>
+    /// <summary>The instructions to show above the answer, the closest first, then that a solution was left out.</summary>
     internal IReadOnlyList<RelaisMemoryNote> Notes => _notes;
     /// <summary>What the memory did, for the detail of the answer.</summary>
     internal IReadOnlyList<string> Steps => _steps;
@@ -102,7 +103,9 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             var same = words.Length > 0 && asked.SetEquals(words);
             var concerns = same || closeness is { } c && c >= (item.Works ? RelaisMemoryThresholds.Worked : RelaisMemoryThresholds.Failed);
             if (!concerns || _worked.Contains(item.Target) || _failed.Contains(item.Target) || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
-            if (item.Works) _worked.Add(item.Target); else _failed.Add(item.Target);
+            if (item.Works) _worked.Add(item.Target);
+            // Said above the answer too: who reads « aucun ticket » must know that one was left out.
+            else if (_failed.Add(item.Target) && _failed.Count == 1) _notes.Add(new(item.Id, item.Kind, LeftOut, item.CreatedAt));
             Tell(item, item.Works ? $"Mémoire : une solution qui a marché (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) compte davantage dans la recherche."
                 : $"Mémoire : une solution qui n’a pas marché pour cette question (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}) est écartée.");
         }
