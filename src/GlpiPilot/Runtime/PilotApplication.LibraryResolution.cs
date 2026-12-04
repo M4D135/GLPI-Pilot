@@ -42,7 +42,7 @@ public sealed partial class PilotApplication
         Action<string>? progress = requestId.Length == 0 ? null : label => Publish("relais.agent.progress", new { requestId, tool = "library", label });
         var useModel = Flag(args, "useModel") && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
-        var talk = RelaisTalkOf(args, "cache", useModel ? RelaisWriterOf(model) : null);
+        var talk = RelaisTalkOf(args, "cache", model, useModel ? RelaisWriterOf(model) : null);
         var notice = "";
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
         var deepMode = useModel && Text(args, "reasoning", 16) == "deep";

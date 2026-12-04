@@ -162,6 +162,7 @@ internal static class RelaisAnswerChecks
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("\"aucun\" | n", StringComparison.Ordinal) && RelaisPrompts.Answer(4, true).Grammar!.Contains("n ::= [1-4]\n", StringComparison.Ordinal)
             && !RelaisPrompts.Answer(3, false).Grammar!.Contains("aucun", StringComparison.Ordinal) && RelaisPrompts.Answer(3, false).Grammar!.Contains("n ::= [1-3]\n", StringComparison.Ordinal)
             && RelaisPrompts.Answer(3, false).Instructions == RelaisPrompts.Answer(4, true).Instructions, "La grammaire de la réponse suit les pièces du dossier.");
+        Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("n (\", \" n){0,3} \"\\n\" txt )", StringComparison.Ordinal) && RelaisPrompts.Answer(1, true).Grammar!.Contains("| n \"\\n\" txt )", StringComparison.Ordinal), "Pas plus de numéros que de pièces : " + RelaisPrompts.Answer(4, true).Grammar);
         Require(RelaisPrompts.General.Grammar == "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", "Un conseil dit d’abord s’il connaît le sujet : " + RelaisPrompts.General.Grammar);
         Require(RelaisPrompts.Heads.Select(h => h.Instructions).Distinct().Count() == 4, "Quatre têtes constantes.");
         return Task.CompletedTask;
@@ -203,6 +204,10 @@ internal static class RelaisAnswerChecks
             var result = RelaisAnswerText.Uniform(text, 4);
             Require(result == expected, $"Mise en forme : « {result} »");
         }
+        // What a small model may write instead of an answer: « aucun » under its choice, the instructions themselves.
+        Uniform("Aucun\n\nVidez le cache [1].", "Videz le cache [1].");
+        Uniform("Aucun redémarrage n’est nécessaire [1].", "Aucun redémarrage n’est nécessaire [1].");
+        Uniform("Explique ce qui a réglé le problème le plus proche et comment le refaire, en deux à cinq phrases, ou en étapes 1. 2. 3. si l'ordre compte. Une fiche complète les cas, ou répond seule si aucun cas ne convient.\n- Ouvrez le dossier d’Outlook et corrigez les droits [1].\n1. N'ajoute rien qui n'y soit pas écrit : ni menu, ni réglage, ni commande, ni chemin, ni valeur, ni pièce, ni explication.", "- Ouvrez le dossier d’Outlook et corrigez les droits [1].");
         Uniform("Videz le cache (cas 1). Redémarrez (1 et 3), puis testez (fiche générale 2).", "Videz le cache [1]. Redémarrez [1][3], puis testez [2].");
         Uniform("Ouvrez le capot (cas 1 et 9), puis (voir tickets 2 et 3).", "Ouvrez le capot [1], puis [2][3].");
         Uniform("Le cas 2 concerne un poste, les tickets 1 et 3 un serveur.", "Le cas [2] concerne un poste, les tickets [1][3] un serveur.");
@@ -286,11 +291,11 @@ internal static class RelaisAnswerChecks
         var asked = new List<string>();
         var progress = new List<string>();
         var shown = new List<string>();
-        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null)
+        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false)
         {
             asked.Clear(); progress.Clear(); shown.Clear();
             return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, progress: progress.Add,
-                talk: new(thread) { Write = model.WriteAsync, Written = shown.Add, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
+                talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Written = shown.Add, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
@@ -328,6 +333,22 @@ internal static class RelaisAnswerChecks
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\n" };
         answer = await Ask(model, "mon vpn est refusé");
         Require(answer.Mode == "sources" && answer.Points.Count == 1 && answer.Sources.Count > 0 && answer.Message.Length > 0, "Sans texte, la solution : " + Show(answer));
+
+        // A model that does not write only reads the message: the steps of the sources, as they are written.
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé (certificat, client)"), Answer = "Utiles : 1\nInventé [1].", General = "Connu : oui\nInventé." };
+        answer = await Ask(model, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true);
+        Require(answer.Mode == "written" && answer.Message.StartsWith("La fiche générale « Se reconnecter au VPN » dit [1] :\n1. Cliquez sur Reconnecter dans le client VPN.", StringComparison.Ordinal) && answer.Message.Contains(" dit [2] :\n1. ", StringComparison.Ordinal)
+            && answer.Points.Count == 2 && answer.Unverified.Count == 0 && answer.Steps.Any(s => s.Label == RelaisAnswer.Quoted) && !Show(answer).Contains("Inventé", StringComparison.Ordinal) && shown.Count == 0, "Étapes citées : " + Show(answer));
+        var quotedOnce = answer.Thread;
+        answer = await Ask(model = new() { Reading = model.Reading.Replace("recherche\",\"recherche", "suite\",\"echec\":\"non\",\"recherche", StringComparison.Ordinal), Answer = model.Answer, General = model.General }, "et mon certificat ?", quotedOnce, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true);
+        Require(!Show(answer).Contains("Inventé", StringComparison.Ordinal) && answer.Points.Count > 0, "Suite citée : " + Show(answer));
+        // Nothing sure: the closest tickets, or that nothing is known. Without a meaning to compare, the cards.
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nInventé [1].", General = "Connu : oui\nInventé." };
+        answer = await Ask(model, "mon vpn est refusé", embed: Words, withSheets: false, quotes: true);
+        Require(answer.Mode == "sources" && answer.Points.Count is 1 or 2 && !Show(answer).Contains("Inventé", StringComparison.Ordinal), "Sans le sens, les cartes : " + Show(answer));
+        answer = await Ask(new() { Reading = Read("recherche", "cafetière", "Cafetière en panne"), General = "Connu : oui\nInventé." }, "la cafetière est en panne", quotes: true);
+        Require(answer.Mode == "advice" && answer.Message is RelaisPrompts.Unknown or RelaisPrompts.Near && answer.Mark.Length == 0 && answer.Points.Count == 0, "Rien de sûr : " + Show(answer));
+        Require(RelaisModelCatalog.Language(RelaisModelCatalog.FastId).Quotes && !RelaisModelCatalog.Language(RelaisModelCatalog.PortableId).Quotes, "Le 2B cite, le 4B rédige.");
 
         // A sheet alone, then a sheet beside a ticket.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 4\nCliquez sur Reconnecter (fiche 4)." };

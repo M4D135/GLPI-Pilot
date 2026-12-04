@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.5.0 · Un assistant qui répond
+
+Une question écrite comme elle vient reçoit une réponse rédigée à partir des tickets résolus : le modèle local la comprend, l’application cherche par les mots et par le sens, le modèle écrit et chaque renvoi montre le passage de sa source. Une suite reste sur le même problème, « ça n’a pas suffi » écarte ce qui a déjà été proposé, 213 fiches générales complètent les tickets et l’assistant dit quand aucun ticket n’en parle. Qwen3.5-4B devient le modèle conseillé en dessous de 24 Go de mémoire. Le banc d’essai sait interroger la bibliothèque locale, sans appeler GLPI. [Notes 5.5.0](RELEASE-5.5.0.md).
+
 ## 5.4.1 · Un assistant qui converse
 
 L’assistant répond à la politesse sans chercher, explique sa réponse précédente à partir de la conversation et ne montre plus de ticket sans rapport avec la question. Un conseil général du modèle local se demande d’un clic et reste signalé comme tel. **Réglages › Assistant** indique la génération Qwen de chaque modèle et ajoute Ternary-Bonsai-2.5-27B, un Qwen 3.8 pour un poste de 16 Go, à titre d’essai et trop lent pour converser. [Notes 5.4.1](RELEASE-5.4.1.md).

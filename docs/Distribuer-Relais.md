@@ -2,7 +2,7 @@
 
 Le ZIP applicatif PROD-LIGHT contient les lanceurs Standard et Admin, llama.cpp pour processeurs x64 et le classifieur d’intentions français. Le classifieur utilise OpenVINO sur un NPU Intel pris en charge ou le calcul CPU de l’application. Les poids GGUF de génération se choisissent et s’installent dans Relais.
 
-Pour installer Qwen3.5‑2B sur un poste hors ligne, importer **GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip** depuis les modèles de Relais. L’import place les poids dans le profil utilisateur. La mise à jour applicative peut ainsi remplacer le dossier `wad`. Le ZIP contient 1 280 835 840 octets de poids, leur licence Apache‑2.0 et leur provenance.
+Pour installer Qwen3.5‑2B sur un poste hors ligne, importer **GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip** depuis les modèles de Relais. L’import place les poids dans le profil utilisateur. La mise à jour applicative peut ainsi remplacer le dossier `wad`. Le ZIP contient 1 280 835 840 octets de poids, leur licence Apache‑2.0 et leur provenance. Les autres poids du catalogue et ceux de la recherche par le sens s’importent de la même façon : voir [Poser une question à Relais](Collecte-des-tickets.md#poser-une-question-à-relais).
 
 ## Reconstruction et vérification
 

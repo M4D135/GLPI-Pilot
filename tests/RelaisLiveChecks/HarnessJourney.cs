@@ -91,6 +91,9 @@ internal static class HarnessJourney
             app.ScriptRelaisHarnessFixture(() => { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; });
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS Deep answer · " + label);
+            Ensure(!PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) && PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.PortableId)),
+                "Le composant ne sert pas le 2B", "l’application cite ses sources, il n’écrit pas de réponse");
+            Pass("le composant ne sert pas le 2B, dont l’application cite les sources");
             int Pid() => File.Exists(engines) ? File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).LastOrDefault() : 0;
             async Task UntilAsync(Func<bool> condition, string label)
             {

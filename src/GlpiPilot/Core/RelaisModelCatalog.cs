@@ -18,7 +18,8 @@ internal sealed record RelaisModelOption(string Id, string Name, long DownloadBy
 internal enum RelaisPromptStyle { Gguf, Thinking, Direct }
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
-    string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false)
+    string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,
+    bool Quotes = false)
 {
     /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
     internal string? Release { get; init; }
@@ -43,7 +44,7 @@ internal static partial class RelaisModelCatalog
     [
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             "Qwen3.5-2B-Q4_K_M.gguf", "qwen3.5-2b-q4_k_m.gguf", 1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
-            "Rapide. Planification et synthèse courtes sur le processeur du portable.", "Qwen 3.5", RelaisPromptStyle.Thinking),
+            "Rapide, pour les petits postes. Il comprend la question et l’application cherche ; les étapes des tickets sont citées telles quelles, car il invente trop quand il rédige.", "Qwen 3.5", RelaisPromptStyle.Thinking, Quotes: true),
         new(DefaultId, "Qwen3-4B-Instruct-2507 · Q4_K_M", "Qwen/Qwen3-4B-Instruct-2507", "bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF", "ae44f08e1392f39c0e474af10c3ff8355c8b6688",
             "Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "qwen3-4b-instruct-2507-q4_k_m.gguf", 2497280736, "2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e",
             "Portable. Réutilise les poids du pack Relais 4B déjà installé.", "Qwen 3", RelaisPromptStyle.Gguf),

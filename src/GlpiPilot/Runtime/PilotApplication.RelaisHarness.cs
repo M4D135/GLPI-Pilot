@@ -116,11 +116,14 @@ public sealed partial class PilotApplication
 
     // ---- Asking it ---------------------------------------------------------------------------------------------------------------------
 
-    // Its engine reads the same weights as the usual one. A model that takes minutes per answer is not for a conversation with tools.
+    // Its engine reads the same weights as the usual one. A model that takes minutes per answer is not for a conversation with tools,
+    // nor one whose answers the application quotes because it invents when it writes.
+    internal static bool RelaisHarnessFits(RelaisModelFile model) => !model.Slow && !model.Quotes;
+
     private static string? RelaisHarnessWeights(string modelId)
     {
         var model = RelaisModelCatalog.Language(modelId);
-        return model.Slow ? null : RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model);
+        return RelaisHarnessFits(model) ? RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model) : null;
     }
 
     private bool RelaisHarnessServes(string modelId)

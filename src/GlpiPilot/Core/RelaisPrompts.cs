@@ -114,9 +114,13 @@ internal static class RelaisPrompts
         - Si quelque chose a déjà été proposé, ne le répète pas : réponds à la nouvelle question ou propose autre chose.
         - 90 mots au plus. Ni titre, ni gras. Toujours « vous », jamais « tu ».
         """;
-    /// <summary>Chooses the useful pieces among those found, or none when it may, then answers from them with their numbers.</summary>
+    /// <summary>The sentences of these instructions, which a small model may copy into its answer.</summary>
+    internal static IReadOnlyList<string> AnswerLines { get; } = AnswerInstructions.Split('\n').Select(line => line.TrimStart('-', ' ').Trim()).Where(line => line.Length > 0).ToList();
+
+    /// <summary>Chooses the useful pieces among those found, or none when it may, then answers from them with their numbers. The list holds
+    /// as many numbers as there are pieces: without a bound, a small model counts to the end of its answer.</summary>
     internal static RelaisWriting Answer(int pieces, bool mayBeNone) => new(AnswerInstructions,
-        "root ::= \"Utiles : \" ( " + (mayBeNone ? "\"aucun\" | " : "") + "n (\", \" n)* \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
+        "root ::= \"Utiles : \" ( " + (mayBeNone ? "\"aucun\" | " : "") + "n" + (pieces > 1 ? " (\", \" n){0," + (pieces - 1).ToString(CultureInfo.InvariantCulture) + "}" : "") + " \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
 
     private const string GeneralInstructions = """
         Tu es Relais, l'assistant du support informatique d'une entreprise (postes Windows, Microsoft 365, réseau, imprimantes, téléphones). Aucun cas résolu ni aucune fiche ne traite du message.
@@ -135,12 +139,14 @@ internal static class RelaisPrompts
     /// <summary>What it says itself where nothing answers and the model does not know either: first, then once something was offered.</summary>
     internal const string Unknown = "Je n’ai trouvé ni ticket résolu ni fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";
     internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
+    /// <summary>Said above the closest tickets when none is close enough to be quoted.</summary>
+    internal const string Near = "Aucun ticket ne répond assez sûrement à ce message. Les plus proches sont ci-dessous, à vérifier ; le nom du produit ou le message affiché aide à chercher de nouveau.";
     private const string Same = "Avec cette précision, la piste reste la même :";
     /// <summary>An answer made of the words of the one before, said to be so.</summary>
     internal static string SameAs(string answer) => Same + (!char.IsLetter(answer[0]) ? "\n" + answer
         : " " + (answer.Length > 1 && char.IsUpper(answer[1]) ? answer : char.ToLower(answer[0], CultureInfo.InvariantCulture) + answer[1..]));
     /// <summary>What an answer offers, without what the application says in it itself.</summary>
-    internal static string Offered(string answer) => answer is Unknown or UnknownAgain ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
+    internal static string Offered(string answer) => answer is Unknown or UnknownAgain or Near ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
     /// <summary>What the application says before an advice no ticket supports, then before an answer drawn from its sheets alone. Once
     /// something was offered, it says that the tickets hold nothing else.</summary>
     internal static string GeneralMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus. Piste générale du modèle, à vérifier :"

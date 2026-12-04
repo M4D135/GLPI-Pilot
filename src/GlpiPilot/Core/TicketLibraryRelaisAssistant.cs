@@ -58,6 +58,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     /// <summary>The local model that reads the message and writes the answer, and the text given as it grows.</summary>
     internal RelaisWriter? Write { get; init; }
     internal Action<string>? Written { get; init; }
+    /// <summary>The model reads the message and does not write: the steps of the sources are shown as they are.</summary>
+    internal bool Quotes { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The sheets of the application, unless they are not wanted.</summary>

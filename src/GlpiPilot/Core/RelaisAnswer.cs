@@ -231,6 +231,8 @@ internal static class RelaisAnswerText
 
     /// <summary>A text without what a model adds to it: a label of its pieces, bold marks.</summary>
     internal static string Tidy(string text) => Label.Replace(text, "", 1).Replace("**", "", StringComparison.Ordinal).Trim();
+    // « Aucun » said again alone, under a choice that says otherwise.
+    private static readonly Regex NoneAgain = new(@"\A\s*aucun\s*[.:]?\s*\n+", Options | RegexOptions.IgnoreCase);
 
     // What a model writes for a citation instead of « [1] »: « (cas 1 et 2) », « (1, 3) », « le ticket 2 », « Fiche [4] : … », « … droits. 3 ».
     private const string Kind = @"(?:cas|tickets?|fiches?(?:[ ]générales?)?|sources?|n°)", Digits = @"([1-9](?:\s*(?:,|;|/|et)\s*(?:(?:cas|tickets?|fiches?)\s*)?[1-9])*)";
@@ -253,6 +255,7 @@ internal static class RelaisAnswerText
             return numbers.Count > 0 ? " " + string.Concat(numbers.Select(n => "[" + n.ToString(CultureInfo.InvariantCulture) + "]")) : match.Value;
         }
         string AllListed(Match match) => Numbers(match.Groups[1].Value).All(n => n <= pieces) ? Listed(match) : match.Value;
+        text = NoneAgain.Replace(text, "");
         text = Lonely.Replace(AfterStop.Replace(Named.Replace(InParentheses.Replace(text, Listed), AllListed), Listed), match => Listed(match).Trim());
         text = Heading.Replace(text, match => match.Groups[1].Value + (References.IsMatch(match.Groups[3].Value) ? match.Groups[3].Value : match.Groups[3].Value.TrimEnd() + " " + match.Groups[2].Value));
         var lines = new List<string>();
@@ -282,7 +285,11 @@ internal static class RelaisAnswerText
         return common > 0 && common >= share * (one.Count + other.Count - common);
     }
 
-    // A sentence said again with nearly the same words is said once, with the citations of both.
+    private static Sentence Said(string part) => new(Word.Matches(References.Replace(part, " ").ToLowerInvariant()).Select(m => m.Value).ToHashSet(StringComparer.Ordinal),
+        References.Matches(part).SelectMany(run => Numbers(run.Value)).Distinct().ToList(), part);
+    private static readonly Lazy<IReadOnlyList<HashSet<string>>> Instructed = new(() => RelaisPrompts.AnswerLines.SelectMany(line => Between.Split(line)).Select(part => Said(part).Words).Where(words => words.Count >= RelaisThresholds.SentenceWords).ToList());
+
+    // A sentence said again with nearly the same words is said once, with the citations of both. One of the instructions is not an answer.
     private static string Once(string text)
     {
         var said = new List<Sentence>();
@@ -293,8 +300,8 @@ internal static class RelaisAnswerText
             var parts = Between.Split(line);
             foreach (var part in parts)
             {
-                var sentence = new Sentence(Word.Matches(References.Replace(part, " ").ToLowerInvariant()).Select(m => m.Value).ToHashSet(StringComparer.Ordinal),
-                    References.Matches(part).SelectMany(run => Numbers(run.Value)).Distinct().ToList(), part);
+                var sentence = Said(part);
+                if (sentence.Words.Count >= RelaisThresholds.SentenceWords && Instructed.Value.Any(words => Alike(words, sentence.Words, RelaisThresholds.SameSentence))) continue;
                 if (sentence.Words.Count >= RelaisThresholds.SentenceWords && said.Find(s => Alike(s.Words, sentence.Words, RelaisThresholds.SameSentence)) is { } twin)
                 {
                     var more = sentence.Cited.Except(twin.Cited).ToList();
@@ -459,6 +466,17 @@ internal static class RelaisAnswer
         string Said(string text) => asked.Thread is { } before && before.Repeats(text) ? RelaisPrompts.SameAs(text) : text;
     }
 
+    /// <summary>The answer of a model that does not write: the steps of the first pieces, as they are written. None when no piece surely
+    /// speaks of the message; without a meaning to compare, only the cards of the first ones.</summary>
+    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool meaning, RelaisAsked asked)
+    {
+        var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(RelaisThresholds.Continued).ToList();
+        if (told.Count == 0) return new("", []);
+        if (!certain && (asked.Failed || asked.Thread is not { Cited.Count: > 0 })) return new("", meaning ? [] : told.Select(p => p.Number).ToList());
+        var text = RelaisPrompts.StepByStep(told.Select(p => p.Piece));
+        return new(asked.Thread is { } before && before.Repeats(text) ? RelaisPrompts.SameAs(text) : text, told.Select(p => p.Number).ToList());
+    }
+
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
     internal static async Task<string> TalkAsync(RelaisTalk talk, RelaisThread? thread, string message, CancellationToken ct)
     {
@@ -575,17 +593,18 @@ internal static class RelaisAnswer
         part.Restart();
 
         progress?.Invoke("J’écris");
-        var written = await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, beside.Certain, !publicOnly, asked, talk.Written, ct).ConfigureAwait(false);
-        steps.Add(new($"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
+        var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), beside.Certain, vector is not null, asked)
+            : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, beside.Certain, !publicOnly, asked, talk.Written, ct).ConfigureAwait(false);
+        steps.Add(new(talk.Quotes ? Quoted : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         figures.Wrote(written.Cited.Count - fromSheets, fromSheets, written.Text.Length > 0);
         RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, message, answer, cited);
         if (written.Cited.Count == 0)
         {
-            var none = written.Text.Length > 0 ? written.Text : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.Unknown;
             // The model may be wrong about what it left out: the person decides.
             var near = publicOnly ? [] : cases.Where(c => Closeness(c) >= RelaisThresholds.TicketNear).Select(c => TicketLibraryRelaisAssistant.Mention(c.Ticket)).ToList();
+            var none = written.Text.Length > 0 ? written.Text : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
             return new("advice", none, [])
             {
                 Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Steps = steps, Examined = cases.Count, Thread = After(none, [])
@@ -603,12 +622,17 @@ internal static class RelaisAnswer
         var answer = written.Text.Length > 0 ? written.Text : "Voici ce qui a réglé des problèmes proches.";
         return new(written.Text.Length > 0 ? "written" : "sources", answer, sources)
         {
-            Points = points, Unverified = RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
+            Points = points, Unverified = talk.Quotes ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
             Mark = sources.Count == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "", Steps = steps, Examined = cases.Count
         };
     }
 
+    /// <summary>The step that says why an answer is made of quotations.</summary>
+    internal const string Quoted = "Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas.";
     private sealed record Piece(string Text, RelaisCase? Case = null, RelaisSheet? Sheet = null);
+
+    private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly) => piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), RelaisAnswerText.Steps(sheet.Answer))
+        : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), RelaisAnswerText.Steps(piece.Case!.Ticket.Excerpt));
 
     /// <summary>One card per piece cited, in the order of the text: a ticket and those that record the same solution, or a sheet.</summary>
     private static (List<RelaisSolutionSource> Sources, List<RelaisLocalPoint> Points) Cards(IEnumerable<Piece> cited, Func<string, int, string> quote, bool publicOnly)
@@ -642,8 +666,7 @@ internal static class RelaisAnswer
         if (pieces.Count == 0) return null;
         var (sources, points) = Cards(pieces, (_, _) => "", publicOnly);
         if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return TicketLibraryRelaisAssistant.Changed();
-        var answer = RelaisPrompts.StepByStep(pieces.Select(p => (p.Sheet is { } sheet ? RelaisPrompts.SheetTold(sheet.Title)
-            : RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(p.Case!.Ticket.Document.Seed.Title)), (IReadOnlyList<string>)RelaisAnswerText.Steps(p.Text))));
+        var answer = RelaisPrompts.StepByStep(pieces.Select(p => Told(p, publicOnly) with { Steps = RelaisAnswerText.Steps(p.Text) }));
         var tickets = pieces.Count(p => p.Case is not null);
         talk.Figures.Retold(tickets, pieces.Count - tickets);
         return new("written", answer, sources)
