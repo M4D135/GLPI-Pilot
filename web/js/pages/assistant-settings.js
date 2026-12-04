@@ -1,5 +1,6 @@
 import { el, button, card, field, select, toolbar, badge, confirm, formatNumber } from '../ui.js';
 import { relaisBenchPanel } from './relais-bench.js';
+import { relaisHarnessCard } from './relais-harness-settings.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
@@ -66,6 +67,10 @@ export function createAssistantSettings({ api, signal, navigate }) {
   const reasoningCard = mark(card('Raisonnement et calcul',
     field('Raisonnement en direct', reasoning, 'Opérations GLPI au plus, et temps accordé, quand une demande se mène étape par étape : une liste, un objet, une vue. Un problème à résoudre suit toujours la même recherche courte. Le profil Utilisateur répond toujours en mode rapide.'),
     field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
+
+  // ----- The optional component of the deep mode -----
+  const harness = relaisHarnessCard({ api, signal });
+  mark(harness.node, 'assistant-harness');
 
   // ----- Test bench -----
   const benchHost = el('div', {}, el('p', { class: 'help', text: 'Chargement…' }));
@@ -177,7 +182,8 @@ export function createAssistantSettings({ api, signal, navigate }) {
   // Loaded once, when the section is first shown. A failure stays readable in the model card.
   function load() {
     loading ??= (async () => {
-      offs.push(api.on('relais.vectors.progress', event => {
+      void harness.load();
+      offs.push(harness.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
         status.vectors = event; drawIndex();
       }), api.on('relais.agent.install.progress', async event => {
@@ -215,5 +221,5 @@ export function createAssistantSettings({ api, signal, navigate }) {
     })();
     return loading;
   }
-  return { cards: [modelCard, sourceCard, reasoningCard, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
+  return { cards: [modelCard, sourceCard, reasoningCard, harness.node, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
 }
