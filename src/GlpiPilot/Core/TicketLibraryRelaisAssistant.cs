@@ -44,6 +44,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<string> Unverified { get; init; } = [];
     /// <summary>The exchange the next message may continue; null leaves the previous one as it was.</summary>
     public RelaisThread? Thread { get; init; }
+    /// <summary>What the memory keeps about the question, shown above the answer.</summary>
+    public IReadOnlyList<RelaisMemoryNote> Memory { get; init; } = [];
     /// <summary>Without the local model: the sheet of the application closest to the question, shown below the tickets.</summary>
     public RelaisSheetSource? Sheet { get; init; }
 }
@@ -58,6 +60,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
+    /// <summary>What the memory does to this question; null without it.</summary>
+    internal RelaisRecall? Recall { get; init; }
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
     internal string Where { get; init; } = "cache";
     /// <summary>How this message is answered, in figures.</summary>
@@ -287,7 +291,8 @@ public static class TicketLibraryRelaisAssistant
         if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
         if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
-        var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
+        if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
+        var primary = RelaisMessage.SearchTerms(RelaisRecall.Words(talk.Recall, reading.Query), vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();
         // A follow-up asking for more repeats the previous search.
         var meaning = reading.Query;
@@ -301,11 +306,11 @@ public static class TicketLibraryRelaisAssistant
         if (named.Length == 0) named = primary;
         var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
         progress?.Invoke("Je cherche");
-        var vector = await RelaisAnswer.VectorAsync(talk, meaning, ct).ConfigureAwait(false);
-        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct).ConfigureAwait(false))
+        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
+        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall).ConfigureAwait(false))
             .Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.
-        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
             .Where(s => named.Count(t => s.IsAbout(t.Key)) > named.Length / 2).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
         steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(vector is null ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
         if (keys.Count == 0) return Nothing(asked, steps, 0) with { Sheet = sheet };

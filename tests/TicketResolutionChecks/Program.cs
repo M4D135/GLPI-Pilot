@@ -65,6 +65,13 @@ try
     await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);
     await Check("Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés", () => RelaisAnswerChecks.RunAsync(root));
     await Check("Assistant · solutions publiées seules, et sans modèle de langage", () => RelaisAnswerChecks.OtherwiseAsync(root));
+    await Check("Mémoire · secrets refusés, phrases qui en parlent acceptées", RelaisMemoryChecks.Secrets);
+    await Check("Mémoire · « retiens que », « chez nous, X veut dire Y », « oublie » reconnus sans modèle", RelaisMemoryChecks.Commands);
+    await Check("Mémoire · les mots de la personne, jamais ceux d’un ticket ni d’une réponse", RelaisMemoryChecks.Words);
+    await Check("Mémoire · source, date, version courante seule, espaces séparés, fichier chiffré sans index", () => RelaisMemoryChecks.ContractAsync(Path.Combine(root, "memoire-contrat")));
+    await Check("Mémoire · oubli en deux temps, aucun octet restant, aucun retour, remise à zéro", () => RelaisMemoryChecks.ForgetAsync(Path.Combine(root, "memoire-oubli")));
+    await Check("Mémoire · effets sur la recherche, consignes affichées, portée, injection, parcours identique sans souvenir", () => RelaisMemoryChecks.RecallAsync(Path.Combine(root, "memoire-rappel")));
+    await Check("Mémoire · hors des sauvegardes et de la bibliothèque", () => RelaisMemoryChecks.ApartAsync(Path.Combine(root, "memoire-part")));
     await Check("Relais local · sélection FTS de solutions confirmées par installation et repli documentaire", async () =>
     {
         var store = Store("relais-local"); var solved = Seed("300", "Imprimante Delta E42", 6);

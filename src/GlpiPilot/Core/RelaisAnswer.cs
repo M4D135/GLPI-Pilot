@@ -539,18 +539,18 @@ internal static class RelaisAnswer
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
         if (reading.Retold && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
-        var vector = await VectorAsync(talk, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         var words = reading.Words(message);
+        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message).ConfigureAwait(false);
+        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall).ConfigureAwait(false);
         steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(vector is null ? "par les mots" : "par les mots et par le sens")}."));
         figures.SearchMs = part.ElapsedMilliseconds;
         part.Restart();
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var beside = Beside(asked, reading.Search, cases.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), cases.Any(c => c.Precise),
-            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct).ConfigureAwait(false), talk.Sheets);
+            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall).ConfigureAwait(false), talk.Sheets);
         var tickets = cases.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));

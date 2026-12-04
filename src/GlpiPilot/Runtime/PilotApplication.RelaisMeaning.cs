@@ -96,7 +96,7 @@ public sealed partial class PilotApplication
         var talk = new RelaisTalk(RelaisThreadOf(args))
         {
             Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
-            Vectors = RelaisMeaningVectors,
+            Vectors = RelaisMeaningVectors, Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
