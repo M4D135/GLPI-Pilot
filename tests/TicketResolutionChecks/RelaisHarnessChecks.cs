@@ -375,15 +375,17 @@ internal static class RelaisHarnessChecks
         using var harness = new RelaisHarness(() => new(component, arguments, fake ? RelaisHarnessFakes.Dotnet : engine, fake ? [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", log] : [], weights, Path.Combine(folder, "marche"))
         { Relay = pipe ? [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] : [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisHarnessFakes.ToolsSwitch, journal], OwnTools = pipe }, limits);
         bool good = true;
-        async Task Ask(string prompt, params string[] expected)
+        async Task Ask(string question, params string[] expected)
         {
             var clock = Stopwatch.StartNew();
-            // Apart, the application does not see what the tools gave: what the person names stands for it.
-            var box = new RelaisHarnessFakes.Tools(named: pipe ? null : new("42", []));
+            var prompt = Of(question);
+            // As the application asks: the numbers the person wrote may be read and named before any tool shows them, and the question is
+            // what the answer is checked against. Apart, the application does not see what the tools gave: what the person names stands for it.
+            var box = new RelaisHarnessFakes.Tools(named: pipe ? new(question, []) : new("42", []));
             string told = "";
             try
             {
-                var result = await harness.AskAsync(prompt, "", box, _ => { }, null, default);
+                var result = await harness.AskAsync(prompt, question, box, _ => { }, null, default);
                 bool kept = expected.Length == 0 || expected.Contains(result.Stop);
                 good &= kept;
                 told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";
@@ -401,17 +403,18 @@ internal static class RelaisHarnessChecks
                 ("boucle", RelaisHarnessStop.Calls), ("varie", RelaisHarnessStop.Calls), ("tronque", RelaisHarnessStop.Retries), ("err500", RelaisHarnessStop.Retries), ("fige", RelaisHarnessStop.Frozen), ("muet", RelaisHarnessStop.Silent),
                 ("sans-fin", RelaisHarnessStop.Incomplete), ("vide", RelaisHarnessStop.Empty), ("invente", RelaisHarnessStop.Invented), ("texte", "") })
             {
-                await Ask(Of("[[" + scenario + "]]"), stop, stop is RelaisHarnessStop.Calls or RelaisHarnessStop.Incomplete or RelaisHarnessStop.Invented ? RelaisHarnessStop.Empty : stop);
+                await Ask("[[" + scenario + "]]", stop, stop is RelaisHarnessStop.Calls or RelaisHarnessStop.Incomplete or RelaisHarnessStop.Invented ? RelaisHarnessStop.Empty : stop);
                 harness.Retry();
             }
             using var person = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             var stopped = Stopwatch.StartNew();
             try { await harness.AskAsync(Of("[[sans-fin]]"), "", new RelaisHarnessFakes.Tools(), _ => { }, null, person.Token); good = false; Console.WriteLine("NON  l’arrêt de la personne"); }
             catch (OperationCanceledException) { Console.WriteLine($"OK   arrêt de la personne en {stopped.ElapsedMilliseconds - 1000} ms"); }
-            await Ask(Of("[[texte]]"), "");
+            await Ask("[[texte]]", "");
         }
         else
-            foreach (var question in new[] { "bonjour", "le vpn coupe sans arrêt, que faire ?", "que dit le ticket 42 ?", "quel temps fera-t-il demain ?" }) await Ask(Of(question));
+            // The real model must answer each of them: a stop, even a well-founded one, is a question the person did not get answered.
+            foreach (var question in new[] { "bonjour", "le vpn coupe sans arrêt, que faire ?", "que dit le ticket 42 ?", "quel temps fera-t-il demain ?" }) await Ask(question, "");
         await harness.StopAsync();
         // While this host still runs: the end of its Job Object would hide what it left. Elsewhere than on a runner, others run the same programs.
         var left = Left(OperatingSystem.IsWindows() ? [component, fake ? RelaisHarnessFakes.Dotnet : engine, RelaisHarnessFakes.Dotnet] : [component]);
