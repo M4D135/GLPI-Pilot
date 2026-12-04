@@ -386,6 +386,16 @@ internal static class RelaisHarnessChecks
             Require(RelaisHarnessText.Clean(fact) == fact, "fait gardé : " + fact);
         Require(RelaisHarnessText.Invented("Voir [42], [n° 43] et le ticket #4455, puis #77000.", ["42"], "ticket 43").SequenceEqual(["4455", "77000"]), "numéros inventés");
         Require(RelaisHarnessText.Invented("Attendez 10 minutes puis 3 fois [2].", [], "étape 2").Count == 0, "un nombre n’est pas un ticket");
+        (string, string) Numbered(string text) { var (shown, cited) = RelaisHarnessText.Numbered(text, ["42", "77", "10037"]); return (shown, string.Join(",", cited)); }
+        Require(Numbered("Relancez le client [42], puis la session [10037] [42].") == ("Relancez le client [1], puis la session [2] [1].", "42,10037"), "sources numérotées : " + Numbered("Relancez le client [42], puis la session [10037] [42]."));
+        Require(Numbered("Voir [42, 77] et [ticket 10037].") == ("Voir [1][2] et [3].", "42,77,10037"), "plusieurs tickets : " + Numbered("Voir [42, 77] et [ticket 10037]."));
+        Require(Numbered("Le ticket 42 le dit, et #77 aussi.") == ("Le ticket 42 [1] le dit, et #77 [2] aussi.", "42,77"), "sans crochets : " + Numbered("Le ticket 42 le dit, et #77 aussi."));
+        Require(Numbered("Étape 1 [1], puis [2] et le ticket 5.") == ("Étape 1, puis et le ticket 5.", ""), "un nombre entre crochets n’est pas une source : " + Numbered("Étape 1 [1], puis [2] et le ticket 5."));
+        var clock = Stopwatch.StartNew();
+        Numbered("[" + string.Join(' ', Enumerable.Repeat("1", 2000))); Numbered(string.Concat(Enumerable.Repeat("[1 ", 2000)));
+        RelaisHarnessText.Clean(string.Concat(Enumerable.Repeat("a.", 3000)) + " j’ai créé"); RelaisHarnessText.Invented(string.Concat(Enumerable.Repeat("[n° ", 1500)), [], "");
+        Require(clock.Elapsed < TimeSpan.FromSeconds(3), "un texte sans fin se lit vite : " + clock.Elapsed);
+        Require(Numbered("Rien [à dire].") == ("Rien [à dire].", ""), "autres crochets gardés");
         Require(RelaisHarnessText.Unverified("Le ticket [42] dit d’attendre 45 minutes.", "Relancer.").SequenceEqual(["45 minutes"]), "valeurs");
         Require(new[] { RelaisHarnessStop.Calls, RelaisHarnessStop.Time, RelaisHarnessStop.Frozen, RelaisHarnessStop.Silent, RelaisHarnessStop.Retries, RelaisHarnessStop.Empty, RelaisHarnessStop.Incomplete, RelaisHarnessStop.Invented, RelaisHarnessStop.Tools, RelaisHarnessStop.Engine, RelaisHarnessStop.Component, RelaisHarnessStop.Refused }
             .Select(RelaisHarnessStop.Told).Distinct().Count() == 12, "une raison par arrêt");

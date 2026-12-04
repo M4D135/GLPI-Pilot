@@ -30,6 +30,30 @@ internal static class RelaisHarnessText
             .Where(id => !seen.Contains(id) && !Regex.IsMatch(known, @"(?<!\d)" + id + @"(?!\d)", RegexOptions.CultureInvariant)).ToList();
     }
 
+    /// <summary>The answer as the page shows it: the tickets it cites become the numbers of its sources, in the order of the text. A number
+    /// in brackets that is no ticket would lead to a source that does not say it: it is left out.</summary>
+    internal static (string Text, List<string> Cited) Numbered(string text, IReadOnlyCollection<string> shown)
+    {
+        var cited = new List<string>();
+        string Source(string id)
+        {
+            if (!cited.Contains(id)) cited.Add(id);
+            return "[" + (cited.IndexOf(id) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "]";
+        }
+        var numbered = Citation.Replace(text, match =>
+        {
+            if (match.Groups["many"].Success)
+            {
+                var sources = Regex.Matches(match.Groups["many"].Value, @"\d+", RegexOptions.CultureInvariant).Select(m => m.Value).Where(shown.Contains).Select(Source).ToList();
+                return sources.Count > 0 ? match.Groups["space"].Value + string.Concat(sources) : "";
+            }
+            return shown.Contains(match.Groups["one"].Value) ? match.Value + " " + Source(match.Groups["one"].Value) : match.Value;
+        });
+        return (numbered.Trim(), cited);
+    }
+    // [42], [n° 42, 77], or « ticket 42 » and « #42 » without brackets.
+    private static readonly Regex Citation = new(@"(?<space>\s*)\[\s*(?<many>(?>(?:n[°o]\s*|#\s*|tickets?\s*#?)?\d{1,20}\s*(?:[,;]|et|\b)\s*)+)\]|(?:\btickets?\s*(?:n[°o]\s*|numéro\s*)?#?\s*|#)(?<one>[1-9]\d{0,19})\b(?!\s*\[)", Options);
+
     /// <summary>The other values it names that nothing it was given holds: they are pointed out to the person.</summary>
     internal static List<string> Unverified(string text, string known) => RelaisAnswerText.Unverified(Named.Replace(Bracket.Replace(text, ""), ""), known);
 }

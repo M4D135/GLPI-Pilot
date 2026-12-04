@@ -67,6 +67,7 @@ internal sealed record RelaisHarnessLaunch(string Component, IReadOnlyList<strin
 /// the tools of the application and nothing else, and those read or prepare.</summary>
 internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarnessLimits? given = null) : IDisposable
 {
+    internal const string Preparing = "Je prépare l’assistant approfondi", Thinking = "Je réfléchis";
     private readonly RelaisHarnessLimits limits = given ?? RelaisHarnessLimits.Default;
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly CancellationTokenSource ended = new();
@@ -125,7 +126,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 stop = RelaisHarnessStop.Tools;
                 if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) throw new TimeoutException();
                 stop = RelaisHarnessStop.Component;
-                stage("Je réfléchis");
+                stage(Thinking);
                 return Note(await TurnAsync(current, prompt, known, tools, stage, written, started, ct).ConfigureAwait(false));
             }
             catch (Exception error) when (error is IOException or TimeoutException or InvalidDataException or InvalidOperationException and not RelaisScopeChangedException || error is System.ComponentModel.Win32Exception or JsonException)
@@ -192,7 +193,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var asked = launch();
         if (engine is null || engine.Weights != asked.Weights || !await engine.HealthyAsync(ct).ConfigureAwait(false))
         {
-            stage("Je prépare l’assistant approfondi");
+            stage(Preparing);
             StopComponent();
             StopEngine();
             engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, limits.Engine, ct).ConfigureAwait(false);
@@ -200,7 +201,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         engineReady();
         var tools = string.Join(',', names);
         if (component is not null && component.Serves(tools, engine.Port) && (!asked.OwnTools || component.Hub.Ready)) return component;
-        stage("Je prépare l’assistant approfondi");
+        stage(Preparing);
         StopComponent();
         return component = await OpenAsync(asked, engine, names, tools, ct).ConfigureAwait(false);
     }
@@ -296,8 +297,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, call.Call.Cancelled);
                 var left = limits.Turn - clock.Elapsed;
                 limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
-                try { call.Answer.TrySetResult(await tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token).WaitAsync(limit.Token).ConfigureAwait(false)); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { call.Answer.TrySetResult(new("La lecture a pris trop de temps.", Failed: true)); }
+                var reading = tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token);
+                try { call.Answer.TrySetResult(await reading.WaitAsync(limit.Token).ConfigureAwait(false)); }
+                catch (OperationCanceledException)
+                {
+                    call.Answer.TrySetResult(new("La lecture a pris trop de temps.", Failed: true));
+                    // A reading of GLPI that is stopped ends before anything else is read.
+                    await Task.WhenAny(reading, Task.Delay(limits.Cancel, CancellationToken.None)).ConfigureAwait(false);
+                }
                 catch (Exception error)
                 {
                     // The session of GLPI changed, or something unexpected: the question ends.

@@ -195,6 +195,24 @@ internal static class RelaisMcpChecks
         var top = library.Tickets.GroupBy(t => new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero).AddDays(t.Jour).LocalDateTime.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).First();
         Require(months.Contains("Par mois : " + top.Key + " = " + top.Count(), StringComparison.Ordinal), "compte par mois : " + months);
         Require((await Run(RelaisTools.Count, """{"mes":true}""")).Text.Contains("mes tickets", StringComparison.Ordinal), "« mes » : dit qu’il ne sait pas");
+        // The answer as the page shows it: the tickets it cites numbered as in its text, the others beside, the thread for the next question.
+        var shown = Tools();
+        await shown.RunAsync(RelaisTools.Search, Json("""{"question":"badge refusé bâtiment B"}"""), _ => { }, default);
+        await shown.RunAsync(RelaisTools.Read, Json("{\"ticket\":\"" + ticket.Id + "\"}"), _ => { }, default);
+        var first = shown.Tickets.First(t => t.Id != ticket.Id);
+        RelaisHarnessResult Said(string text) => new("", text, ["12 Mo"], 0, 0, 0, 0, 0, 0);
+        var local = RelaisHarnessAnswer.Local(Said("Faites ceci [" + ticket.Id + "], puis cela [" + first.Id + "], et encore [" + ticket.Id + "]."), shown, "badge", null, [new("Je cherche")]);
+        Require(local.Mode == "written" && local.Message == "Faites ceci [1], puis cela [2], et encore [1]." && local.Sources.Select(s => s.Ticket.Id).SequenceEqual([ticket.Id, first.Id]) && local.Sources.Select(s => s.Group).SequenceEqual([0, 1])
+            && local.Points.Select(p => p.SourceKey).SequenceEqual(local.Sources.Select(s => s.Key)) && local.Unverified.Single() == "12 Mo" && local.Mark == "" && local.Steps.Count == 1 && local.Notice == "", "réponse citée : " + local.Message);
+        Require(local.Similar.Count == local.SimilarCount && local.Similar.All(s => s.Ticket.Id != ticket.Id && s.Ticket.Id != first.Id) && local.Thread!.Answer == "Faites ceci, puis cela, et encore." && local.Thread.Question == "badge", "autres tickets et fil");
+        var unsourced = RelaisHarnessAnswer.Local(Said("Relancez le poste."), Tools(), "badge", local.Thread, []);
+        Require(unsourced.Mode == "advice" && unsourced.Sources.Count == 0 && unsourced.Mark == RelaisHarnessAnswer.Unsourced, "réponse sans source : dite");
+        var counted = Tools();
+        await counted.RunAsync(RelaisTools.Count, Json("""{"mes":true}"""), _ => { }, default);
+        Require(!counted.Counted && RelaisHarnessAnswer.Mark(counted, 0).Length > 0, "un compte refusé ne vaut pas source");
+        await counted.RunAsync(RelaisTools.Count, Json("{}"), _ => { }, default);
+        Require(counted.Counted && RelaisHarnessAnswer.Mark(counted, 0) == "", "un compte vaut source");
+        Require(RelaisHarnessAnswer.Previous("Relancez [1]. Puis [2].", ["42", "", "42", "77"]) == "Relancez. Puis. (tickets cités : 42, 77)" && RelaisHarnessAnswer.Previous("Rien.", []) == "Rien.", "réponse précédente relue");
         // Another installation of the same library sees nothing of this one.
         var other = new RelaisLibraryTools(store, "https://ailleurs.example/glpi", null, null);
         Require((await other.RunAsync(RelaisTools.Read, Json("{\"ticket\":\"" + ticket.Id + "\"}"), _ => { }, default)).Failed

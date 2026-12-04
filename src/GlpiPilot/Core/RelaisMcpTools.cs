@@ -138,10 +138,14 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
     private readonly Dictionary<string, RelaisToolOutput> done = new(StringComparer.Ordinal);
     private readonly System.Text.StringBuilder told = new();
 
-    internal IReadOnlyList<string> Names { get; } = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, .. memory is null ? Array.Empty<string>() : [RelaisTools.Recall, RelaisTools.Remember], .. actions ? [RelaisTools.Prepare] : Array.Empty<string>()];
+    internal IReadOnlyList<string> Names { get; } = NamesOf(memory is not null, actions);
+    internal static IReadOnlyList<string> NamesOf(bool memory, bool actions) =>
+        [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, .. memory ? [RelaisTools.Recall, RelaisTools.Remember] : Array.Empty<string>(), .. actions ? [RelaisTools.Prepare] : Array.Empty<string>()];
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];
     internal List<RelaisRecalled> Recalled { get; } = [];
+    /// <summary>A number of tickets was given.</summary>
+    internal bool Counted { get; private set; }
     internal RelaisRememberPreview? Remembering { get; private set; }
     /// <summary>The preview of an action, in the form the application shows it.</summary>
     internal object? Action { get; private set; }
@@ -197,7 +201,10 @@ internal abstract class RelaisToolbox(IRelaisToolMemory? memory, bool actions)
                 Show(read);
                 return new(Head(read) + (read.Problem.Length > 0 ? "\nProblème : " + RelaisTools.Line(read.Problem, 420) : "")
                     + (read.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(read.Solution, 700) : "\nAucune solution écrite."));
-            case RelaisTools.Count: return new(await CountAsync(call, ct).ConfigureAwait(false));
+            case RelaisTools.Count:
+                var count = await CountAsync(call, ct).ConfigureAwait(false);
+                Counted |= count.StartsWith("Total : ", StringComparison.Ordinal);
+                return new(count);
             case RelaisTools.Recall:
                 var recalled = await memory!.RecallAsync(call.Text, 4, ct).ConfigureAwait(false);
                 foreach (var souvenir in recalled.Where(r => Recalled.All(k => k.Id != r.Id))) Recalled.Add(souvenir);
