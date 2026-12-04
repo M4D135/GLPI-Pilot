@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using GlpiPilot.Core;
 
 // The live agent accepts a quote that only reflows whitespace, but always displays the exact source slice.
@@ -16,6 +17,14 @@ internal static class RelaisAgentQuoteChecks
         Require(RelaisAgentProtocol.VerifiedAnswer(Answer("S3", "Vider le\\ncache."), ambiguous) is null, "A reflowed quote matching two places was accepted.");
         Require(RelaisAgentProtocol.VerifiedAnswer(Answer("S3", "Supprimer le port"), sources) is null, "An invented quote was accepted.");
         Require(RelaisAgentProtocol.VerifiedAnswer(Answer("S9", "Remplacer le galet."), sources) is null, "An unknown source was accepted.");
+        // What the instructions show the model is a decision the application accepts, and every request of the examples is taken as it is.
+        var shown = Regex.Matches(RelaisAgentProtocol.Tools, "« (?<asked>[^»]+) » → (?<move>\\{[^}]+\\})");
+        Require(shown.Count >= 6, "The examples of decisions are missing from the instructions.");
+        foreach (Match example in shown)
+        {
+            var move = RelaisAgentProtocol.ParseMove(example.Groups["move"].Value);
+            Require(move == RelaisAgentProtocol.RespectExplicitCriteria(move, example.Groups["asked"].Value), "An example contradicts the status its request names: " + example.Value);
+        }
         return Task.CompletedTask;
     }
 
