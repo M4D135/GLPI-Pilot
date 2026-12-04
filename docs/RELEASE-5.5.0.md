@@ -47,6 +47,8 @@ Le modèle bge-m3 (0,4 Go) représente chaque ticket résolu par un vecteur : «
 
 Qwen3.5-4B devient le modèle conseillé en dessous de 24 Go de mémoire, Qwen3.5-9B à partir de 24 Go, Qwen3.5-2B quand le 4B ne tient pas. Un modèle déjà choisi le reste ; Qwen3-4B-Instruct-2507 demeure au catalogue.
 
+Qwen3.5-2B lit le message et l’application cherche, mais il ne rédige pas : quand il écrivait, il inventait un détail dans quatre réponses sur dix. L’application cite les étapes des sources telles qu’elles sont écrites, et l’étape affichée le dit : « Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas. » Quand aucune source n’est assez sûre, l’assistant le dit et liste les tickets les plus proches, à vérifier ; il ne donne pas de conseil général.
+
 | Ajouté au catalogue | Téléchargement | Révision | SHA-256 |
 | --- | ---: | --- | --- |
 | Qwen3.5-4B · Q4_K_M, `unsloth/Qwen3.5-4B-GGUF`, Apache 2.0 | 2 740 937 888 octets | `e87f176479d0855a907a41277aca2f8ee7a09523` | `00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4` |
@@ -104,6 +106,8 @@ Aucune réponse jugée dangereuse. La lecture du message et la réponse demanden
 | Douze messages : leur réponse complète | 28 à 59 s | non mesuré |
 | Mémoire de pointe du moteur, recherche par le sens comprise | 4,9 Gio | 2,5 Gio |
 
+Le 2B ne rédige pas dans l’application : ses durées d’écriture et de conseil général ne servent qu’au contrôle du moteur.
+
 « salut » seul est immédiat. La consigne de lecture est lue d’avance à l’ouverture de la page Assistant (28 à 35 s avec le 4B, 9 à 14 s avec le 2B) : une question posée avant attend la fin. **Arrêter** rend la main en quelques millisecondes. La recherche par le sens lit un texte long en 0,6 à 0,9 s, 1,0 à 1,5 s en arrière-plan : 288 tickets en 2 min 30 à 3 min. Sur le processeur d’un Mac peu chargé, les messages essayés avec le 4B ont demandé 5 à 18 s. Un portable de travail n’a pas été mesuré.
 
 ## Contrôles
@@ -123,7 +127,7 @@ Tous rejoués avec des données inventées ; les générations y sont écrites d
 
 - **Les seuils viennent d’une bibliothèque inventée.** Le rapport du banc d’essai, sur de vrais tickets, dira s’il faut les déplacer.
 - **Un modèle de 4 milliards de paramètres se trompe encore** : il écarte parfois le bon ticket, oublie une étape, répond à côté d’une question reformulée ou écrit une phrase maladroite. Les sources sont sous la réponse pour cela.
-- **Qwen3.5-2B, repli des petits postes, répond mal.** Sur 40 messages essayés sur un Mac, il en laisse 12 sans texte : il énumère les numéros des pièces jusqu’à sa limite, et seules les sources sont montrées. Il recopie parfois une consigne. Le 4B est à préférer dès que la mémoire le permet.
+- **Qwen3.5-2B, repli des petits postes, cite au lieu de répondre.** Sur les 94 messages de la bibliothèque inventée, sur un Mac, jugés par un autre modèle : quand il rédigeait, 36 réponses justes, 38 avec un détail inventé, 14 dangereuses ; en citant, 48 justes, 1 dangereuse (deux tickets hors sujet cités comme sûrs), en 1,2 s au lieu de 5,3 s. Huit autres citations ont été comptées comme inventées parce que le juge ne connaissait pas les tickets et fiches cités. Une question reformulée ou une suite de conversation trouve moins souvent la bonne source qu’avec le 4B, qui en a 79 justes sur 94 dans le même essai. Le 4B est à préférer dès que la mémoire le permet.
 - **Huit questions par genre** pour juger les réponses : l’écart d’une question vaut 12 points. Le prototype calculait sur un processeur graphique et ses consignes ont été réglées sur ces mêmes questions ; l’application calcule sur le processeur, ses phrases diffèrent.
 - Une solution longue n’est lue que par sa fenêtre de 520 caractères la plus proche de la question.
 - GLPI en direct n’a été éprouvé que sur un portail synthétique ; le profil Utilisateur n’y a été rejoué avec un vrai modèle que sur une question.

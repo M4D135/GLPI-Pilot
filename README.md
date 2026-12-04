@@ -102,7 +102,7 @@ Dans **Réglages › Assistant**, profils Technicien et Administrateur, la carte
 
 | Modèle | Génération | Téléchargement | Mémoire vive approximative | Usage |
 | --- | --- | --- | --- | --- |
-| Qwen3.5-2B · Q4_K_M | Qwen 3.5 | 1,3 Go | 1,9 Gio | Rapide : planification et synthèse courtes |
+| Qwen3.5-2B · Q4_K_M | Qwen 3.5 | 1,3 Go | 1,9 Gio | Rapide : comprend la question, cite les étapes des sources sans rédiger |
 | Qwen3-4B-Instruct-2507 · Q4_K_M | Qwen 3 | 2,5 Go | 3,7 Gio (estimation) | Réutilise les poids de l’ancien pack |
 | Qwen3.5-4B · Q4_K_M | Qwen 3.5 | 2,7 Go | 4,1 Gio (estimation) | Portable : le mieux noté des 4B pour suivre une conversation |
 | Qwen3.8-4B distillé · Q4_K_M | Distillé de Qwen 3.8 | 2,8 Go | 4,1 Gio (estimation) | Français plus fluide, invente plus souvent un détail |
