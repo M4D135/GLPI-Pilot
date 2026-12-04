@@ -137,7 +137,7 @@ jobs:
         id: writing
         run: |
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-writing "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
-          if ($LASTEXITCODE) { throw 'Le moteur Windows doit comprendre un message, écrire une réponse au fil de l’eau et calculer les vecteurs.' }
+          if ($LASTEXITCODE) { throw 'Le moteur Windows doit comprendre un message, écrire une réponse mot après mot et calculer les vecteurs.' }
 
       - name: Répondre à douze messages de la bibliothèque inventée
         if: env.RELAIS_MODEL != 'qwen3.5-2b'
