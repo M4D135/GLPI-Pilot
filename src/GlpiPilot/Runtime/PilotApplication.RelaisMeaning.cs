@@ -21,7 +21,13 @@ public sealed partial class PilotApplication
         // The Assistant page opens: its first answer should not wait for what never changes.
         Register("relais.warm", (args, _) =>
         {
-            if (Flag(args, "useModel", true)) WarmRelais();
+            if (Flag(args, "useModel", true))
+            {
+                // The engine that will answer is the one that starts.
+                var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
+                if (Text(args, "reasoning", 16) == "deep" && OperatorView().Active != "user" && RelaisHarnessReady(id)) WarmRelaisHarness(id);
+                else WarmRelais();
+            }
             WakeRelaisIndex();
             return Task.FromResult<object?>(null);
         });

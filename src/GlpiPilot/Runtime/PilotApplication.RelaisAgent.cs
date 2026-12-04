@@ -151,6 +151,7 @@ public sealed partial class PilotApplication
         });
         Register("relais.agent.ask", AskRelaisAgentAsync);
         RegisterRelaisBenchOperations();
+        RegisterRelaisHarnessOperations();
         Register("relais.agent.open", async (a,ct) =>
         {
             var chat = FindRelaisConversation(Text(a,"conversationId",64)) ?? throw new InvalidOperationException("La conversation a expiré. Relancez la recherche.");
@@ -262,6 +263,15 @@ public sealed partial class PilotApplication
             var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
+            // The deep mode asks the component, where there is one. What it leaves goes the usual way.
+            var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
+            var component = audience != "user" && modelReady && requestedAction.Length == 0 && reasoning != "fast" && RelaisHarnessReady(componentModel);
+            if (component && reasoning == "deep" && shortcut is null or { Tool: "solutions" or "read" } && (!listed || DashboardService.Normalize(question).StartsWith("combien",StringComparison.Ordinal)))
+            {
+                component = false;
+                if (await AnswerRelaisDeepAsync(new(chat,RelaisTalkOf(args,"live",null),typed,request,listing,steps,Trace,Stage),componentModel,ct) is { } deep) return deep;
+                ForgetSources();
+            }
             RelaisTurn? turn = null; var silent = false;
             if (modelReady && requestedAction.Length == 0 && !listed
                 && (shortcut is null or { Tool: "solutions" } || shortcut.Tool == "next" && chat.Query is null && chat.Module.Length == 0))
@@ -276,6 +286,11 @@ public sealed partial class PilotApplication
             }
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             if (hint.Intent.Length > 0) Trace("decision", "Orientation de la demande · " + hint.Backend);
+            if (component && turn is { Listing: false })
+            {
+                if (await AnswerRelaisDeepAsync(turn,componentModel,ct) is { } found) return found;
+                ForgetSources();
+            }
             RelaisWorkspace? workspace = null; string? answer = null;
             // Each request opens with its instructions, an application constant: that head is declared stable, never what follows it.
             Task<string> Generate(bool plan,string input,string instructions,CancellationToken token) => RelaisTestModel is { } scripted ? scripted(plan ? "plan" : "answer",input,token)

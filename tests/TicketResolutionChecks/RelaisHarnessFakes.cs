@@ -112,7 +112,7 @@ internal static class RelaisHarnessFakes
 
         private async Task PromptAsync(long id, string session, string prompt, CancellationToken cancelled)
         {
-            var scenario = Regex.Match(prompt, @"\[\[([\w-]+)\]\]") is { Success: true } found ? found.Groups[1].Value : "texte";
+            var scenario = Regex.Match(prompt, @"\[\[([\w-]+)\]\]", RegexOptions.RightToLeft) is { Success: true } found ? found.Groups[1].Value : "texte";
             void Say(string text) { foreach (Match word in Regex.Matches(text, @"\S+\s*")) Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = word.Value } }); }
             void End(string reason = "end_turn") => Answer(id, new { stopReason = reason, usage = new { inputTokens = 100, outputTokens = 10 } });
             void Again(int attempt) => Update(session, new { sessionUpdate = "session_info_update", _meta = new Dictionary<string, object?> { ["opencode/retry"] = new { attempt, nextRetryAt = 1, error = new { type = "provider.invalid-output", message = "flux coupé", status = 200 } } } });
@@ -133,6 +133,13 @@ internal static class RelaisHarnessFakes
                     case "outil":
                         var (seen, _) = await Call(RelaisTools.Search, new { question = "vpn" });
                         Say("Voir le ticket [" + Regex.Match(seen, @"\[(\d+)\]").Groups[1].Value + "] : relancer le client.");
+                        End();
+                        break;
+                    // The call written in the question itself.
+                    case "appel":
+                        var written = Regex.Match(prompt, @"\(\((\w+) (\{.*?\})\)\)", RegexOptions.Singleline | RegexOptions.RightToLeft);
+                        var (given, _) = await Call(written.Groups[1].Value, JsonSerializer.Deserialize<JsonElement>(written.Groups[2].Value));
+                        Say("Reçu : " + given);
                         End();
                         break;
                     case "annonce":

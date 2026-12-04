@@ -12,6 +12,7 @@ internal static class Program
         var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
         if (RelaisDecisionWorker.TryRunBundled(args, out var workerCode)) return workerCode;
         if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) return engineCode;
+        if (RelaisMcpRelay.TryRunBundled(args, out var relayCode)) return relayCode;
         if (UpdateService.TryRunMaintenance(args, out var maintenanceCode)) return maintenanceCode;
         StartupDiagnostics.Start(AppPaths.ApplicationVersion);
         try
