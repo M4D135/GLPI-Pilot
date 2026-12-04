@@ -467,12 +467,13 @@ internal static class RelaisAnswer
     }
 
     /// <summary>The answer of a model that does not write: the steps of the first pieces, as they are written. None when no piece surely
-    /// speaks of the message; without a meaning to compare, only the cards of the first ones.</summary>
-    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool meaning, RelaisAsked asked)
+    /// speaks of the message; then, where cards are wanted (no meaning to compare, a technician), only the cards of the first ones, as
+    /// the application shows without a model.</summary>
+    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool cards, RelaisAsked asked)
     {
         var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(RelaisThresholds.Continued).ToList();
         if (told.Count == 0) return new("", []);
-        if (!certain && (asked.Failed || asked.Thread is not { Cited.Count: > 0 })) return new("", meaning ? [] : told.Select(p => p.Number).ToList());
+        if (!certain && (asked.Failed || asked.Thread is not { Cited.Count: > 0 })) return new("", cards ? told.Select(p => p.Number).ToList() : []);
         var text = RelaisPrompts.StepByStep(told.Select(p => p.Piece));
         return new(asked.Thread is { } before && before.Repeats(text) ? RelaisPrompts.SameAs(text) : text, told.Select(p => p.Number).ToList());
     }
@@ -480,6 +481,9 @@ internal static class RelaisAnswer
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
     internal static async Task<string> TalkAsync(RelaisTalk talk, RelaisThread? thread, string message, CancellationToken ct)
     {
+        // A model whose answers are quoted does not write a conversation either: the application replies, as without a model.
+        if (talk.Quotes)
+            return RelaisMessage.Fixed(RelaisMessage.Read(message) is { Kind: RelaisMessage.Social, Courtesy: { Length: > 0 } courtesy } ? courtesy : "capabilities", talk.Where);
         static string Said(string text) => RelaisAnswerText.Tidy(text) is { Length: > 0 } said ? char.ToUpper(said[0], CultureInfo.InvariantCulture) + said[1..] : "";
         var reply = Said(await talk.Write!(RelaisPrompts.Talk, RelaisPrompts.TalkText(thread, message), ct,
             talk.Written is null ? null : soFar => talk.Written(Said(soFar))).ConfigureAwait(false));
@@ -593,7 +597,7 @@ internal static class RelaisAnswer
         part.Restart();
 
         progress?.Invoke("J’écris");
-        var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), beside.Certain, vector is not null, asked)
+        var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), beside.Certain, vector is null && !publicOnly, asked)
             : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, beside.Certain, !publicOnly, asked, talk.Written, ct).ConfigureAwait(false);
         steps.Add(new(talk.Quotes ? Quoted : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;

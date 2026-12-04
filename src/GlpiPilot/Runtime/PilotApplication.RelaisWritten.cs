@@ -234,7 +234,9 @@ public sealed partial class PilotApplication
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
         turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans solution ni fiche assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées")));
         if (talk.Quotes) turn.Trace("answer", RelaisAnswer.Quoted);
-        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (p.Told, (IReadOnlyList<string>)(p.Told.Length > 0 ? RelaisAnswerText.Steps(p.Source.Text) : []))), beside.Certain, turn.Vector is not null, asked)
+        // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less.
+        var quoted = beside.Certain || turn.User && found.Count > 0 && found.All(p => p.Unranked && p.Source.VerifiedSolution);
+        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (p.Told, (IReadOnlyList<string>)(p.Told.Length > 0 ? RelaisAnswerText.Steps(p.Source.Text) : []))), quoted, turn.Vector is null && !turn.User, asked)
             : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, beside.Certain, advise, asked, talk.Written, ct);
         talk.Figures.WriteMs = clock.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
