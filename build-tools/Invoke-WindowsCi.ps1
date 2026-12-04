@@ -557,14 +557,16 @@ try {
             foreach ($suite in @('WebViewChecks', 'RuntimeSessionChecks', 'AnalyticsBridgeChecks', 'WorkplaceBridgeChecks', 'TerrainBridgeChecks')) {
                 $arguments = @('run', '--project', "tests/$suite/$suite.csproj", '-c', 'Release', '-p:PlaywrightPlatform=win')
                 $pattern = '\d+/\d+ '
+                # The memory of the assistant added its checks to the runtime session suite: 180 to 200 seconds on a hosted runner, which a slow one exceeds.
+                $timeout = 240
                 switch ($suite) {
                     'WebViewChecks' { $arguments += @('--', '--screenshots', (Join-Path $logs 'web-preview')); $pattern += 'WebView integration checks passed\.' }
-                    'RuntimeSessionChecks' { $pattern = '(?m)^([1-9]\d*)/\1 Runtime session isolation and shutdown checks passed\.\r?$' }
+                    'RuntimeSessionChecks' { $pattern = '(?m)^([1-9]\d*)/\1 Runtime session isolation and shutdown checks passed\.\r?$'; $timeout = 360 }
                     'AnalyticsBridgeChecks' { $arguments += @('--', '--web'); $pattern += 'analytics bridge and scoped-history checks passed\.' }
                     'WorkplaceBridgeChecks' { $pattern += 'Workplace bridge and WebView checks passed\.' }
                     'TerrainBridgeChecks' { $pattern += 'terrain bridge checks passed\.' }
                 }
-                Invoke-CheckedProcess -Executable 'dotnet' -Arguments $arguments -LogName ($suite.ToLowerInvariant() + '.log') -TimeoutSeconds 240 -ExpectedPattern $pattern
+                Invoke-CheckedProcess -Executable 'dotnet' -Arguments $arguments -LogName ($suite.ToLowerInvariant() + '.log') -TimeoutSeconds $timeout -ExpectedPattern $pattern
             }
             Invoke-CheckedProcess -Executable 'dotnet' -Arguments @('run', '--project', 'tests/WebViewChecks/WebViewChecks.csproj', '-c', 'Release', '-p:PlaywrightPlatform=win', '--', '--library-only', '--screenshots', (Join-Path $logs 'library-preview')) `
                 -LogName 'ticket-library-webview-checks.log' -TimeoutSeconds 240 -ExpectedPattern '(?m)^22/22 ticket library WebView checks passed\.\r?$'
