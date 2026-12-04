@@ -228,6 +228,8 @@ internal static class RelaisAnswerText
 
     /// <summary>A text without what a model adds to it: a label of its pieces, bold marks.</summary>
     internal static string Tidy(string text) => Label.Replace(text, "", 1).Replace("**", "", StringComparison.Ordinal).Trim();
+    // « Aucun » said again alone, under a choice that says otherwise.
+    private static readonly Regex NoneAgain = new(@"\A\s*aucun\s*[.:]?\s*\n+", Options | RegexOptions.IgnoreCase);
 
     // What a model writes for a citation instead of « [1] »: « (cas 1 et 2) », « (1, 3) », « le ticket 2 », « Fiche [4] : … », « … droits. 3 ».
     private const string Kind = @"(?:cas|tickets?|fiches?(?:[ ]générales?)?|sources?|n°)", Digits = @"([1-9](?:\s*(?:,|;|/|et)\s*(?:(?:cas|tickets?|fiches?)\s*)?[1-9])*)";
@@ -250,6 +252,7 @@ internal static class RelaisAnswerText
             return numbers.Count > 0 ? " " + string.Concat(numbers.Select(n => "[" + n.ToString(CultureInfo.InvariantCulture) + "]")) : match.Value;
         }
         string AllListed(Match match) => Numbers(match.Groups[1].Value).All(n => n <= pieces) ? Listed(match) : match.Value;
+        text = NoneAgain.Replace(text, "");
         text = Lonely.Replace(AfterStop.Replace(Named.Replace(InParentheses.Replace(text, Listed), AllListed), Listed), match => Listed(match).Trim());
         text = Heading.Replace(text, match => match.Groups[1].Value + (References.IsMatch(match.Groups[3].Value) ? match.Groups[3].Value : match.Groups[3].Value.TrimEnd() + " " + match.Groups[2].Value));
         var lines = new List<string>();
@@ -279,7 +282,11 @@ internal static class RelaisAnswerText
         return common > 0 && common >= share * (one.Count + other.Count - common);
     }
 
-    // A sentence said again with nearly the same words is said once, with the citations of both.
+    private static Sentence Said(string part) => new(Word.Matches(References.Replace(part, " ").ToLowerInvariant()).Select(m => m.Value).ToHashSet(StringComparer.Ordinal),
+        References.Matches(part).SelectMany(run => Numbers(run.Value)).Distinct().ToList(), part);
+    private static readonly Lazy<IReadOnlyList<HashSet<string>>> Instructed = new(() => RelaisPrompts.AnswerLines.SelectMany(line => Between.Split(line)).Select(part => Said(part).Words).Where(words => words.Count >= RelaisThresholds.SentenceWords).ToList());
+
+    // A sentence said again with nearly the same words is said once, with the citations of both. One of the instructions is not an answer.
     private static string Once(string text)
     {
         var said = new List<Sentence>();
@@ -290,8 +297,8 @@ internal static class RelaisAnswerText
             var parts = Between.Split(line);
             foreach (var part in parts)
             {
-                var sentence = new Sentence(Word.Matches(References.Replace(part, " ").ToLowerInvariant()).Select(m => m.Value).ToHashSet(StringComparer.Ordinal),
-                    References.Matches(part).SelectMany(run => Numbers(run.Value)).Distinct().ToList(), part);
+                var sentence = Said(part);
+                if (sentence.Words.Count >= RelaisThresholds.SentenceWords && Instructed.Value.Any(words => Alike(words, sentence.Words, RelaisThresholds.SameSentence))) continue;
                 if (sentence.Words.Count >= RelaisThresholds.SentenceWords && said.Find(s => Alike(s.Words, sentence.Words, RelaisThresholds.SameSentence)) is { } twin)
                 {
                     var more = sentence.Cited.Except(twin.Cited).ToList();

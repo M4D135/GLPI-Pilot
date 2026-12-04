@@ -160,6 +160,7 @@ internal static class RelaisAnswerChecks
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("\"aucun\" | n", StringComparison.Ordinal) && RelaisPrompts.Answer(4, true).Grammar!.Contains("n ::= [1-4]\n", StringComparison.Ordinal)
             && !RelaisPrompts.Answer(3, false).Grammar!.Contains("aucun", StringComparison.Ordinal) && RelaisPrompts.Answer(3, false).Grammar!.Contains("n ::= [1-3]\n", StringComparison.Ordinal)
             && RelaisPrompts.Answer(3, false).Instructions == RelaisPrompts.Answer(4, true).Instructions, "La grammaire de la réponse suit les pièces du dossier.");
+        Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("n (\", \" n){0,3} \"\\n\" txt )", StringComparison.Ordinal) && RelaisPrompts.Answer(1, true).Grammar!.Contains("| n \"\\n\" txt )", StringComparison.Ordinal), "Pas plus de numéros que de pièces : " + RelaisPrompts.Answer(4, true).Grammar);
         Require(RelaisPrompts.General.Grammar == "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", "Un conseil dit d’abord s’il connaît le sujet : " + RelaisPrompts.General.Grammar);
         Require(RelaisPrompts.Heads.Select(h => h.Instructions).Distinct().Count() == 4, "Quatre têtes constantes.");
         return Task.CompletedTask;
@@ -201,6 +202,10 @@ internal static class RelaisAnswerChecks
             var result = RelaisAnswerText.Uniform(text, 4);
             Require(result == expected, $"Mise en forme : « {result} »");
         }
+        // What a small model may write instead of an answer: « aucun » under its choice, the instructions themselves.
+        Uniform("Aucun\n\nVidez le cache [1].", "Videz le cache [1].");
+        Uniform("Aucun redémarrage n’est nécessaire [1].", "Aucun redémarrage n’est nécessaire [1].");
+        Uniform("Explique ce qui a réglé le problème le plus proche et comment le refaire, en deux à cinq phrases, ou en étapes 1. 2. 3. si l'ordre compte. Une fiche complète les cas, ou répond seule si aucun cas ne convient.\n- Ouvrez le dossier d’Outlook et corrigez les droits [1].\n1. N'ajoute rien qui n'y soit pas écrit : ni menu, ni réglage, ni commande, ni chemin, ni valeur, ni pièce, ni explication.", "- Ouvrez le dossier d’Outlook et corrigez les droits [1].");
         Uniform("Videz le cache (cas 1). Redémarrez (1 et 3), puis testez (fiche générale 2).", "Videz le cache [1]. Redémarrez [1][3], puis testez [2].");
         Uniform("Ouvrez le capot (cas 1 et 9), puis (voir tickets 2 et 3).", "Ouvrez le capot [1], puis [2][3].");
         Uniform("Le cas 2 concerne un poste, les tickets 1 et 3 un serveur.", "Le cas [2] concerne un poste, les tickets [1][3] un serveur.");

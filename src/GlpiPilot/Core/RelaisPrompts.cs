@@ -114,9 +114,13 @@ internal static class RelaisPrompts
         - Si quelque chose a déjà été proposé, ne le répète pas : réponds à la nouvelle question ou propose autre chose.
         - 90 mots au plus. Ni titre, ni gras. Toujours « vous », jamais « tu ».
         """;
-    /// <summary>Chooses the useful pieces among those found, or none when it may, then answers from them with their numbers.</summary>
+    /// <summary>The sentences of these instructions, which a small model may copy into its answer.</summary>
+    internal static IReadOnlyList<string> AnswerLines { get; } = AnswerInstructions.Split('\n').Select(line => line.TrimStart('-', ' ').Trim()).Where(line => line.Length > 0).ToList();
+
+    /// <summary>Chooses the useful pieces among those found, or none when it may, then answers from them with their numbers. The list holds
+    /// as many numbers as there are pieces: without a bound, a small model counts to the end of its answer.</summary>
     internal static RelaisWriting Answer(int pieces, bool mayBeNone) => new(AnswerInstructions,
-        "root ::= \"Utiles : \" ( " + (mayBeNone ? "\"aucun\" | " : "") + "n (\", \" n)* \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
+        "root ::= \"Utiles : \" ( " + (mayBeNone ? "\"aucun\" | " : "") + "n" + (pieces > 1 ? " (\", \" n){0," + (pieces - 1).ToString(CultureInfo.InvariantCulture) + "}" : "") + " \"\\n\" txt )\nn ::= [1-" + pieces.ToString(CultureInfo.InvariantCulture) + "]\ntxt ::= [^\\x00]+\n", 320);
 
     private const string GeneralInstructions = """
         Tu es Relais, l'assistant du support informatique d'une entreprise (postes Windows, Microsoft 365, réseau, imprimantes, téléphones). Aucun cas résolu ni aucune fiche ne traite du message.
