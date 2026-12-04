@@ -3,10 +3,10 @@
 const keys = {
   reasoning: 'glpi-pilot:relais:reasoning', decision: 'glpi-pilot:relais:decision-mode',
   source: 'glpi-pilot:relais:source', installation: 'glpi-pilot:relais:installation', model: 'glpi-pilot:relais:use-model',
-  sheets: 'glpi-pilot:relais:sheets'
+  sheets: 'glpi-pilot:relais:sheets', memory: 'glpi-pilot:relais:memory'
 };
 // The first choice is the default.
-const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'] };
+const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'], memory: ['on', 'off'] };
 const session = new Map();
 
 export function readPreference(name) {

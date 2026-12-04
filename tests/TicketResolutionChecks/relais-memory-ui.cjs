@@ -1,0 +1,312 @@
+'use strict';
+// The memory of the assistant on the page: cards, sentences above an answer, buttons under it, and Réglages › Assistant › Mémoire.
+// The host is synthetic; what it must refuse is checked with the runtime.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const web = path.resolve(__dirname, '../../web');
+const types = { '.js': 'text/javascript', '.css': 'text/css' };
+
+module.exports = async function checkMemory(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const index = await fs.readFile(path.join(web, 'index.html'), 'utf8');
+  const styles = [...index.matchAll(/href="(css\/[\w-]+\.css)"/g)].map(match => `<link rel="stylesheet" href="/${match[1]}">`).join('');
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== 'https://memoire.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="fr" data-theme="light" data-motion="reduce"><head><meta charset="utf-8">'
+      + styles + '</head><body><main class="workspace"><div class="page-content"></div></main></body></html>' });
+    if (!/^\/(js|css|vendor)\/[\w/-]+\.(js|css)$/.test(url.pathname)) return route.abort();
+    return route.fulfill({ contentType: types[path.extname(url.pathname)], body: await fs.readFile(path.join(web, url.pathname)) });
+  });
+  await page.goto('https://memoire.test/');
+  await page.evaluate(async () => {
+    const at = '2026-03-02T09:30:00Z', H = window.H = { ops: [], navigations: [], items: [], pending: [], failSave: '', live: false };
+    const item = (id, kind, text, more = {}) => ({ id, kind, label: { consigne: 'Consigne', correction: 'Correction', vocabulaire: 'Vocabulaire' }[kind] || (more.works ? 'Solution qui a marché' : 'Solution qui n’a pas marché'),
+      text, term: '', meaning: '', works: false, date: at, uses: 0, usedAt: null, source: '', author: 'camille', site: 'https://portail.exemple.test', published: false, ticket: '', versions: [], ...more });
+    H.item = item;
+    const source = (key, id, title) => ({ key, ticket: { id, url: '' }, title, section: 'Solution', readAt: at, solvedAt: at, chunkKey: key + '-1', contentHash: 'h', excerpt: 'Galet remplacé.', group: 0 });
+    const written = { mode: 'written', mark: '', message: 'Remplacez le galet [1].', sources: [source('k7', '7', 'Imprimante bloquée'), source('k9', '9', 'Bourrage papier')],
+      points: [{ sourceKey: 'k7', quote: 'Galet remplacé.', also: [] }, { sourceKey: 'k9', quote: 'Galet remplacé.', also: [] }], similar: [], suggestions: [], steps: [{ label: 'Lecture de 2 tickets.' }], stopReason: '', unverified: [],
+      thread: { subject: 'imprimante', question: 'Imprimante bloquée', answer: 'Remplacez le galet.', cited: ['k7', 'k9'], said: ['k7', 'k9'] }, memory: [] };
+    const memory = (message, memoryCard) => ({ mode: 'memory', conversationId: '', message, answer: message, memoryCard, sources: [], steps: [], hasMore: false });
+    const answers = {
+      'Imprimante bloquée': () => ({ ...written, memory: [{ id: 'm1', kind: 'consigne', text: 'Purger <b>depuis</b> Vega.', date: at }, { id: 'm9', kind: 'solution', text: 'Une solution notée « n’a pas marché » pour cette question est écartée.', date: at }] }),
+      'toujours pareil': () => ({ ...written, points: [written.points[1]], sources: [written.sources[1]], thread: { ...written.thread, question: 'toujours pareil', cited: ['k9'], said: ['k7', 'k9'] } }),
+      'salut': () => ({ mode: 'chat', message: 'Bonjour !', sources: [], suggestions: [], steps: [], stopReason: '', memory: [] }),
+      'Conseil': () => ({ ...written, mode: 'advice', mark: 'Conseil général', message: 'Redémarrez.', sources: [], points: [], thread: { ...written.thread, cited: [], said: [] } }),
+      'Retiens que Vega purge': () => memory('À confirmer avant d’être retenu.', { action: 'keep', token: 'jeton-1', kind: 'consigne', text: 'Vega purge', term: '', meaning: '', expiresAt: at }),
+      'Chez nous bidule veut dire imprimante': () => memory('À confirmer avant d’être retenu.', { action: 'keep', token: 'jeton-2', kind: 'vocabulaire', text: '', term: 'bidule', meaning: 'imprimante', expiresAt: at }),
+      'Retiens le mot de passe': () => memory('La mémoire ne garde aucun secret.', { action: 'refused' }),
+      'Qu’as-tu retenu ?': () => memory('Un souvenir est retenu.', { action: 'list', total: 1, items: [item('m1', 'consigne', 'Purger <b>depuis</b> Vega.')] }),
+      'Oublie Vega': () => memory('Ce souvenir correspond.', { action: 'forget', items: [item('m1', 'consigne', 'Purger <b>depuis</b> Vega.')] }),
+      'Oublie tout': () => memory('Tout effacer retire tous les souvenirs, définitivement.', { action: 'clear' })
+    };
+    H.backend = (op, args) => {
+      if (op === 'relais.agent.status') return { available: H.live, canConnect: false, installation: 'https://portail.exemple.test/', profile: { active: 'tech' }, models: [], modelId: '' };
+      if (op === 'library.relais.status') return { installations: ['https://portail.exemple.test/'], installed: true, model: 'Modèle fictif' };
+      if (op === 'relais.warm') return null;
+      if (op === 'library.relais.ask') { const answer = answers[args.question]; if (!answer) throw new Error('Question inattendue.'); return structuredClone(answer()); }
+      if (op === 'library.relais.action.prepare') return { state: 'search', message: '' };
+      if (op === 'relais.agent.ask') {
+        if (answers[args.question]?.().mode === 'memory') return { ...answers[args.question](), conversationId: args.conversationId };
+        return { mode: 'written', conversationId: 'conv', answer: 'Essayez le câble [1].', observedAt: at, sources: [{ key: 'S1', label: 'Ticket #42', text: 'Câble changé.', ticketId: '42', url: '', verifiedSolution: true }],
+          points: [{ sourceKey: 'S1', quote: 'Câble changé.', also: [] }], similar: [], unverified: [], steps: [], hasMore: false, memory: [{ id: 'm1', kind: 'correction', text: 'Le câble est rouge.', date: at }] };
+      }
+      if (op === 'relais.memory.save') { if (H.failSave) throw new Error(H.failSave); H.pending = H.pending.filter(p => p.token !== args.token); return { saved: true, known: false, item: item('m2', args.kind, args.text) }; }
+      if (op === 'relais.memory.feedback') return { saved: true, known: false, item: item('m3', 'solution', args.question, { works: args.works }) };
+      if (op === 'relais.memory.dismiss') { H.pending = H.pending.filter(p => p.token !== args.token); return { dismissed: true }; }
+      if (op === 'relais.memory.list') return structuredClone(H.state || { available: true, reason: '', damaged: false, items: H.items, pending: H.pending, total: H.items.length, unreadable: 0, limit: 500 });
+      if (op === 'relais.memory.correct') { const old = H.items.find(i => i.id === args.id); H.items = H.items.map(i => i.id === args.id ? { ...i, text: args.text, versions: [{ id: 'v', text: old.text, date: old.date }] } : i); return { saved: true, item: H.items[0] }; }
+      if (op === 'relais.memory.forget.preview') return { token: 'oubli', total: 2, all: false, expiresAt: at, items: [{ id: args.ids[0], label: 'Consigne', text: 'Purger <b>depuis</b> Vega.', date: at, current: true }, { id: 'v', label: 'Consigne', text: 'Ancien texte.', date: at, current: false }] };
+      if (op === 'relais.memory.clear.preview') return { token: 'vide', total: 40, all: true, expiresAt: at, items: Array.from({ length: 30 }, (_, i) => ({ id: 'x' + i, label: 'Consigne', text: 'Souvenir ' + i, date: at, current: true })) };
+      if (op === 'relais.memory.forget') { if (H.failForget) throw new Error(H.failForget); H.items = args.token === 'vide' ? [] : H.items.filter(i => i.id !== 'm1'); return { forgotten: args.token === 'vide' ? 40 : 2 }; }
+      if (op === 'relais.memory.export') return { saved: true, name: 'memoire.txt' };
+      throw new Error('Opération inattendue : ' + op);
+    };
+    H.calls = op => H.ops.filter(entry => entry.op === op).map(entry => entry.args);
+    H.api = { on: () => () => {}, async call(op, args = {}) { H.ops.push({ op, args: structuredClone(args) }); return H.backend(op, args); } };
+    H.root = () => { const root = document.createElement('div'); root.className = 'page-content'; document.querySelector('.page-content').replaceWith(root); return root; };
+    H.mount = async () => {
+      H.unmount?.();
+      const { renderRelais } = await import('/js/pages/relais.js'), controller = new AbortController();
+      const state = { session: { revision: 7, profile: { active: 'tech' } } };
+      await renderRelais({ root: H.root(), api: H.api, state, signal: controller.signal, navigate: (name, params = {}) => H.navigations.push({ name, params }) });
+      H.unmount = () => { controller.abort(); H.unmount = null; };
+    };
+    await H.mount();
+  });
+  const input = page.locator('#assistant-input'), replies = page.locator('.assistant-msg.is-assistant');
+  const ops = op => page.evaluate(name => H.calls(name), op), last = async op => (await ops(op)).at(-1);
+  const focusedText = () => page.evaluate(() => document.activeElement?.textContent || '');
+  async function ask(text) {
+    const before = await replies.count();
+    await input.fill(text); await input.press('Enter');
+    await replies.nth(before).waitFor(); await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
+    return replies.nth(before);
+  }
+
+  // ----- Above and under an answer -----
+  let reply = await ask('Imprimante bloquée');
+  let asked = await last('library.relais.ask');
+  assert.equal(asked.memory, true);
+  assert.match(asked.conversationId, /^[\w-]{36}$/);
+  const notes = reply.getByRole('complementary', { name: 'Mémoire' });
+  assert.deepEqual((await notes.locator('p').allInnerTexts()).map(text => text.replace(/\s+/g, ' ')), ['Consigne retenue le 2 mars 2026 : Purger <b>depuis</b> Vega. Voir la mémoire',
+    'Retour noté le 2 mars 2026 : Une solution notée « n’a pas marché » pour cette question est écartée. Voir la mémoire']);
+  assert.equal(await reply.locator('.assistant-bubble > :first-child').getAttribute('aria-label'), 'Mémoire', 'What was kept comes before the answer');
+  await notes.getByRole('button', { name: 'Voir la mémoire' }).first().click();
+  assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { name: 'settings', params: { section: 'assistant', setting: 'assistant-memory' } });
+  const row = reply.getByRole('group', { name: 'Mémoire', exact: true });
+  assert.deepEqual(await row.getByRole('button').allTextContents(), ['Ça a marché', 'Ça n’a pas marché', 'Retenir…']);
+  // Two sources: the one concerned is asked for, and nothing is noted before.
+  await row.getByRole('button', { name: 'Ça a marché' }).click();
+  const which = reply.getByLabel('Quelle source a marché ?');
+  assert.deepEqual(await which.locator('option').allTextContents(), ['#7 · Imprimante bloquée', '#9 · Bourrage papier']);
+  assert.equal((await ops('relais.memory.feedback')).length, 0);
+  await which.selectOption({ index: 1 });
+  await reply.getByRole('button', { name: 'Noter' }).click();
+  await reply.getByText('Noté : #9 · Bourrage papier a marché pour cette question.').waitFor();
+  assert.deepEqual(await last('relais.memory.feedback'), { source: 'cache', conversationId: asked.conversationId, installation: 'https://portail.exemple.test/', cited: ['k7', 'k9'], key: 'k9', chunkKey: 'k9-1', works: true,
+    question: 'Imprimante bloquée', confirmed: true });
+  assert.match(await focusedText(), /^Noté : /);
+  // One source: noted at once, for the question its subject started with.
+  reply = await ask('toujours pareil');
+  await reply.getByRole('button', { name: 'Ça n’a pas marché' }).click();
+  await reply.getByText('Noté : #9 · Bourrage papier n’a pas marché pour cette question.').waitFor();
+  assert.deepEqual([(await last('relais.memory.feedback')).question, (await last('relais.memory.feedback')).works], ['Imprimante bloquée', false]);
+  await reply.getByRole('button', { name: 'Retirer…' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Oublier ?' });
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+  assert.equal((await ops('relais.memory.forget')).length, 0);
+  // « Retenir » writes one's own words, tied to a source unless refused. A refusal stays beside the button and keeps what was typed.
+  await reply.getByRole('button', { name: 'Retenir…' }).click();
+  const words = reply.getByLabel('Phrase à retenir, avec vos mots');
+  assert.equal(await words.evaluate(node => node === document.activeElement), true);
+  assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', '#9 · Bourrage papier']);
+  await words.fill('Garder deux galets.');
+  await page.evaluate(() => { H.failSave = 'Écrivez-la avec vos mots.'; });
+  await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
+  await reply.getByRole('alert').getByText('Écrivez-la avec vos mots.').waitFor();
+  assert.equal(await words.inputValue(), 'Garder deux galets.');
+  await page.evaluate(() => { H.failSave = ''; });
+  await reply.getByRole('button', { name: 'Retenir', exact: true }).click();
+  await reply.getByText(/^Retenu\./).waitFor();
+  const { conversationId, installation, ...kept } = await last('relais.memory.save');
+  assert.deepEqual(kept, { source: 'cache', kind: 'consigne', text: 'Garder deux galets.', term: '', meaning: '', key: 'k9', chunkKey: 'k9-1', answer: 'Remplacez le galet [1].', cited: ['k9'], confirmed: true });
+  assert.equal(await reply.getByRole('alert').count(), 0);
+  // Courtesy shows nothing of it; general advice has no source to tell of.
+  reply = await ask('salut');
+  assert.equal(await reply.getByRole('group', { name: 'Mémoire' }).count(), 0);
+  reply = await ask('Conseil');
+  assert.deepEqual(await reply.getByRole('group', { name: 'Mémoire', exact: true }).getByRole('button').allTextContents(), ['Retenir…']);
+  // Off: asked without it, and nothing is offered.
+  await page.evaluate(async () => (await import('/js/assistant-preferences.js')).savePreference('memory', 'off'));
+  reply = await ask('toujours pareil');
+  assert.equal((await last('library.relais.ask')).memory, false);
+  assert.equal(await reply.getByRole('group', { name: 'Mémoire', exact: true }).count(), 0);
+  await page.evaluate(async () => (await import('/js/assistant-preferences.js')).savePreference('memory', 'on'));
+
+  // ----- Cards -----
+  await ask('Imprimante bloquée');
+  const thread = (await last('library.relais.ask')).thread;
+  reply = await ask('Retiens que Vega purge');
+  let card = reply.getByRole('region', { name: 'À retenir' });
+  assert.deepEqual(await card.getByRole('button').allTextContents(), ['Retenir', 'Ne pas retenir']);
+  await card.getByLabel('Type').selectOption('correction');
+  await card.getByLabel('Phrase à retenir, avec vos mots').fill('Vega purge la nuit');
+  const before = (await ops('relais.memory.save')).length;
+  await card.getByRole('button', { name: 'Retenir', exact: true }).click();
+  await card.getByText(/^Retenu\./).waitFor();
+  assert.equal((await ops('relais.memory.save')).length, before + 1);
+  const confirmed = await last('relais.memory.save');
+  assert.deepEqual([confirmed.token, confirmed.kind, confirmed.text, confirmed.confirmed], ['jeton-1', 'correction', 'Vega purge la nuit', true]);
+  assert.deepEqual(await card.getByRole('button').allTextContents(), ['Voir la mémoire'], 'A card answers once');
+  reply = await ask('Chez nous bidule veut dire imprimante');
+  card = reply.getByRole('region', { name: 'À retenir' });
+  assert.deepEqual([await card.getByLabel('Le mot').inputValue(), await card.getByLabel('Ce qu’il veut dire').inputValue(), await card.getByLabel('Phrase à retenir, avec vos mots').isVisible()], ['bidule', 'imprimante', false]);
+  await card.getByRole('button', { name: 'Ne pas retenir' }).click();
+  await card.getByText('Non retenu.').waitFor();
+  assert.deepEqual(await last('relais.memory.dismiss'), { token: 'jeton-2' });
+  reply = await ask('Retiens le mot de passe');
+  assert.equal(await reply.locator('.assistant-answer').innerText(), 'La mémoire ne garde aucun secret.');
+  assert.equal(await reply.getByRole('button').count(), 0);
+  // What speaks to the memory is no part of the exchange.
+  await ask('salut');
+  asked = await last('library.relais.ask');
+  assert.equal(asked.previous.includes('Retiens'), false);
+  assert.notEqual(asked.thread, null); assert.equal(thread.question, 'toujours pareil');
+  reply = await ask('Qu’as-tu retenu ?');
+  card = reply.getByRole('region', { name: 'Souvenirs' });
+  assert.equal(await card.getByRole('listitem').locator('.assistant-memory-line').innerText().then(text => text.replace(/\s+/g, ' ')), 'Consigne Purger <b>depuis</b> Vega.');
+  // Forgotten in two steps: what leaves is shown, older versions included, and an error stays in the dialog.
+  reply = await ask('Oublie Vega');
+  card = reply.getByRole('region', { name: 'À oublier' });
+  await card.getByRole('button', { name: 'Oublier : Purger <b>depuis</b> Vega.' }).click();
+  dialog = page.getByRole('dialog', { name: 'Oublier ?' });
+  assert.equal(await dialog.getByRole('listitem').count(), 2);
+  await dialog.getByText('Retenu le 2 mars 2026 · ancienne version').waitFor();
+  assert.equal((await ops('relais.memory.forget')).length, 0);
+  await page.evaluate(() => { H.failForget = 'La mémoire a changé depuis cet aperçu.'; });
+  await dialog.getByRole('button', { name: 'Oublier définitivement' }).click();
+  await dialog.getByText('La mémoire a changé depuis cet aperçu.').waitFor();
+  await page.evaluate(() => { H.failForget = ''; });
+  await dialog.getByRole('button', { name: 'Oublier définitivement' }).click();
+  await card.getByText('2 éléments oubliés.').waitFor();
+  assert.deepEqual(await last('relais.memory.forget'), { token: 'oubli', confirmed: true });
+  assert.equal(await card.getByRole('listitem').count(), 0);
+  assert.equal(await focusedText(), '2 éléments oubliés.');
+  reply = await ask('Oublie tout');
+  await reply.getByRole('button', { name: 'Tout effacer…' }).click();
+  dialog = page.getByRole('dialog', { name: 'Tout effacer ?' });
+  await dialog.getByText('Et 10 autres éléments.').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await reply.getByRole('button', { name: 'Tout effacer…' }).count(), 1);
+
+  // ----- Live -----
+  await page.evaluate(async () => { H.live = true; await H.mount(); });
+  await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
+  reply = await ask('Le câble');
+  assert.equal((await last('relais.agent.ask')).memory, true);
+  assert.equal((await last('library.relais.action.prepare')).memory, true);
+  await reply.getByRole('complementary', { name: 'Mémoire' }).getByText('Correction retenue le 2 mars 2026 :').waitFor();
+  await reply.getByRole('button', { name: 'Ça a marché' }).click();
+  await reply.getByText('Noté : Ticket #42 a marché pour cette question.').waitFor();
+  assert.deepEqual(await last('relais.memory.feedback'), { source: 'live', conversationId: 'conv', key: 'S1', chunkKey: '', works: true, question: 'Le câble', confirmed: true });
+  reply = await ask('Retiens que Vega purge');
+  await reply.getByRole('region', { name: 'À retenir' }).getByRole('button', { name: 'Retenir', exact: true }).click();
+  await reply.getByText(/^Retenu\./).waitFor();
+  assert.deepEqual([(await last('relais.memory.save')).source, (await last('relais.memory.save')).conversationId], ['live', 'conv']);
+  await ask('Le câble');
+  assert.equal((await last('relais.agent.ask')).conversationId, 'conv', 'The conversation goes on after a card');
+
+  // ----- Réglages › Assistant › Mémoire -----
+  await page.evaluate(async () => {
+    H.unmount();
+    const { assistantMemoryPanel } = await import('/js/pages/assistant-memory.js');
+    H.items = [H.item('m1', 'consigne', 'Purger <b>depuis</b> Vega.', { uses: 3, usedAt: '2026-03-04T08:00:00Z', source: 'Retenu sous le ticket #7', versions: [{ id: 'v', text: 'Ancien texte.', date: '2026-02-01T08:00:00Z' }] }),
+      H.item('m4', 'vocabulaire', '« bidule » veut dire « imprimante »', { term: 'bidule', meaning: 'imprimante', published: true, author: '', site: '' }),
+      H.item('m5', 'solution', 'Scanner éteint', { works: true, source: 'Ticket #12' }), ...Array.from({ length: 40 }, (_, i) => H.item('n' + i, 'consigne', 'Note numéro ' + i))];
+    H.pending = [{ token: 'attente', kind: 'consigne', text: 'Phrase en attente', term: '', meaning: '' }];
+    H.controller = new AbortController();
+    const panel = assistantMemoryPanel({ api: H.api, signal: H.controller.signal });
+    H.root().append(panel.element); await panel.load();
+  });
+  const panel = page.locator('.assistant-memory-settings'), list = panel.getByRole('list', { name: 'Souvenirs', exact: true }), items = list.locator(':scope > li');
+  await panel.getByText('43 souvenirs.', { exact: true }).waitFor();
+  assert.equal(await items.count(), 30);
+  await panel.getByRole('button', { name: 'Afficher plus' }).click();
+  assert.equal(await items.count(), 43);
+  assert.equal((await items.first().locator('.assistant-meta').innerText()).trim(), 'Retenu le 2 mars 2026 par camille · Retenu sous le ticket #7 · https://portail.exemple.test · servi 3 fois, le 4 mars 2026 la dernière');
+  assert.equal(await items.nth(1).getByText('Profil Utilisateur').count(), 1);
+  await panel.getByLabel('Chercher').fill('imprimante BIDULE');
+  assert.equal(await items.count(), 1);
+  await panel.getByText('1 souvenir sur 43.', { exact: true }).waitFor();
+  await panel.getByLabel('Chercher').fill('');
+  await panel.getByLabel('Type').selectOption('solution');
+  assert.deepEqual(await items.locator('.badge').allTextContents(), ['Solution qui a marché']);
+  await panel.getByLabel('Type').selectOption('');
+  await panel.getByRole('button', { name: 'Retenir : Phrase en attente', exact: true }).click();
+  await panel.getByText('Retenu.', { exact: true }).waitFor();
+  assert.deepEqual(await last('relais.memory.save'), { token: 'attente', kind: 'consigne', text: 'Phrase en attente', term: '', meaning: '', confirmed: true });
+  assert.equal(await panel.getByRole('list', { name: 'Souvenirs à confirmer' }).count(), 0);
+  // Corrected in a dialog: the new text, and the old one kept in its history.
+  await panel.getByRole('button', { name: 'Corriger : Purger <b>depuis</b> Vega.' }).click();
+  dialog = page.getByRole('dialog', { name: 'Corriger ce souvenir' });
+  assert.equal(await dialog.getByLabel('Type').count(), 0, 'A correction keeps its kind');
+  await dialog.getByLabel('Phrase à retenir, avec vos mots').fill('Purger le soir.');
+  await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+  await panel.getByText('Souvenir corrigé.', { exact: true }).waitFor();
+  assert.deepEqual(await last('relais.memory.correct'), { id: 'm1', text: 'Purger le soir.', confirmed: true });
+  await items.first().getByText('1 version remplacée').click();
+  await items.first().getByText('2 mars 2026 : Purger <b>depuis</b> Vega.').waitFor();
+  await panel.getByRole('button', { name: 'Exporter…' }).click();
+  await panel.getByText('Mémoire exportée dans memoire.txt. Ce fichier n’est pas chiffré.').waitFor();
+  await panel.getByRole('button', { name: 'Oublier : Purger le soir.' }).click();
+  await page.getByRole('dialog', { name: 'Oublier ?' }).getByRole('button', { name: 'Oublier définitivement' }).click();
+  await panel.getByText('2 éléments oubliés.', { exact: true }).waitFor();
+  assert.equal(await focusedText(), '2 éléments oubliés.');
+  // No text runs out of a narrow window, in either theme, and every control has a name.
+  for (const theme of ['light', 'dark', 'contrast']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await page.setViewportSize({ width: 420, height: 800 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, theme);
+    const contrast = await page.evaluate(() => {
+      const of = color => { const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); context.fillStyle = color; context.fillRect(0, 0, 1, 1); return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const light = rgb => rgb.map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+      const line = document.querySelector('.assistant-memory-list .assistant-meta span:last-child'), back = line.closest('li');
+      const [a, b] = [light(of(getComputedStyle(line).color)), light(of(getComputedStyle(back).backgroundColor))].sort((x, y) => y - x);
+      return (a + .05) / (b + .05);
+    });
+    assert.ok(contrast >= 4.5, theme + ' : contraste ' + contrast.toFixed(2));
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.assistant-memory-settings button, .assistant-memory-settings input, .assistant-memory-settings select')]
+    .filter(node => !(node.getAttribute('aria-label') || node.textContent.trim() || node.labels?.length)).length), 0);
+  await panel.getByRole('button', { name: 'Tout effacer…' }).click();
+  await page.getByRole('dialog', { name: 'Tout effacer ?' }).getByRole('button', { name: 'Tout effacer', exact: true }).click();
+  await panel.getByText('La mémoire est vide.', { exact: true }).waitFor();
+  await panel.getByText('Aucun souvenir.', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Exporter…' }).isDisabled() && await panel.getByRole('button', { name: 'Tout effacer…' }).isDisabled(), true);
+  // A file that cannot be read says so, and can still be taken away.
+  await page.evaluate(async () => {
+    H.state = { available: false, damaged: true, reason: 'Le fichier de la mémoire ne peut pas être lu.', items: [], pending: [], total: 0, unreadable: 0, limit: 500 };
+    const { assistantMemoryPanel } = await import('/js/pages/assistant-memory.js');
+    const panel = assistantMemoryPanel({ api: H.api, signal: H.controller.signal });
+    H.root().append(panel.element); await panel.load();
+  });
+  await panel.getByText('Le fichier de la mémoire ne peut pas être lu.', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Tout effacer…' }).isEnabled(), true);
+  assert.equal(await page.locator('b').count(), 0, 'What was typed is text');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('PASS Mémoire de l’assistant · rappel au-dessus de la réponse, retours, retenir, cartes, oubli en deux temps, direct, écran des réglages, thèmes et clavier.');
+};
+if (require.main === module) (async () => {
+  const { chromium } = require(process.env.GLPI_TEST_PLAYWRIGHT_MODULE || 'playwright');
+  const browser = await chromium.launch({ executablePath: process.env.GLPI_TEST_CHROMIUM, headless: true });
+  try { await module.exports(browser); } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

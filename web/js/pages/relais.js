@@ -2,6 +2,7 @@ import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from 
 import { ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { readPreference } from '../assistant-preferences.js';
+import { relaisMemory } from './relais-memory.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -16,11 +17,18 @@ const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors 
 // shows it unchanged; a profile change reloads the interface and so starts a new one.
 const chat = {
   // The last exchange over the kept tickets, as the host gave it: it goes back with the next question, and nothing else keeps it.
-  thread: null, source: '', installation: '', liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null,
+  thread: null, source: '', installation: '', id: crypto.randomUUID(), liveId: '', liveRevision: null, liveUsed: 0, asked: [], exchange: null, subject: '',
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
 const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, installations: [], page: null };
+const memory = relaisMemory({ env, control });
+const remembers = () => readPreference('memory') === 'on';
+// Where the memory was spoken to: the host knows the sources of a live conversation, and reads again those of the kept tickets.
+function place(source) {
+  return source === 'live' ? { source, conversationId: chat.liveId }
+    : { source, conversationId: chat.id, installation: chat.installation, cited: (chat.exchange?.said || []).slice(-8) };
+}
 
 const plural = (count, one, many) => formatNumber(count) + ' ' + (count > 1 ? many : one);
 const reduced = () => document.documentElement.dataset.motion === 'reduce';
@@ -70,7 +78,7 @@ function invalidatePreview() {
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
 function resetContext() {
   invalidatePreview(); retireDraft();
-  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null;
+  chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID(); chat.subject = '';
   chat.scope.abort(); chat.scope = new AbortController();
 }
 function stopPending(reason) {
@@ -147,21 +155,27 @@ async function run(request, reply) {
   try {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
-        thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad, requestId }, { signal });
+        thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
+        memory: remembers(), conversationId: chat.id, requestId }, { signal });
+      // What speaks to the memory is neither a question nor a part of the exchange.
+      if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, place('cache'))); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
+      // What worked is worth the question its subject started with, not « toujours pareil ».
+      if (!chat.subject || !result.thread || result.thread.said?.length === result.thread.cited?.length) chat.subject = request.text;
       reply.bubble.replaceChildren(...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
-        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '' }, { signal });
+        conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers() }, { signal });
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', memory: remembers(), requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
+        if (answer.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(answer, place('live'))); return; }
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
@@ -316,10 +330,21 @@ function isWritten(result) { return result?.mode === 'written' || result?.mode =
 function writtenReply(result, text, request, cardOf, open) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
-  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, result.unverified)),
+  return [memory.notes(result.memory), result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(text, cards, result.unverified)),
     doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock('Tickets proches, non retenus', result.similar, open) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
-    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request))].filter(Boolean);
+    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, result.points || [])].filter(Boolean);
+}
+// What an answer shows may be told to have worked or not, or kept: the sources it cites, as their cards name them.
+function memoryRow(result, answer, request, points = null) {
+  if (!remembers()) return null;
+  const sources = new Map((result.sources || []).map(source => [source.key, source]));
+  const shown = (points || [...sources.keys()].map(sourceKey => ({ sourceKey }))).map(point => {
+    const source = sources.get(point.sourceKey);
+    return { key: point.sourceKey, chunkKey: source?.chunkKey,
+      label: point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
+  });
+  return memory.row({ sources: shown, question: request.source === 'cache' ? chat.subject || request.text : request.text, answer, place: place(request.source) });
 }
 // The outcome of an answer: another one for a technician, a request to the helpdesk for an end user.
 function unsolved() {
@@ -359,7 +384,7 @@ function localReply(result, request, reply) {
   }
   const points = result.points || [], sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = points.map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
-  const parts = [el('p', { class: 'assistant-lead', text: result.message })];
+  const parts = [memory.notes(result.memory), el('p', { class: 'assistant-lead', text: result.message })];
   if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
     if (point.sheet) return el('li', {}, 'Fiche intégrée · ' + point.sheet.title, ' ', refChip(index + 1, cards[index]));
@@ -376,6 +401,7 @@ function localReply(result, request, reply) {
   // The sub-topics of a question to clarify are its answer: they come before the trace.
   const done = trace(result.steps, result.stopReason);
   parts.push(...(result.mode === 'clarify' ? [suggestions(next), done] : [done, suggestions(next)]));
+  if (points.length) parts.push(memoryRow(result, result.message, request, points));
   return parts.filter(Boolean);
 }
 function localCard(point, number, sources) {
@@ -413,6 +439,7 @@ function liveReply(answer, action, request, reply) {
     const cited = answer.talk ? null : /\n\n« ([\s\S]+) » \[(S\d+)\]$/.exec(answer.answer || '');
     const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
     const refs = new Map(sources.map((source, index) => [source.key, { number: index + 1, card: cards[index] }]));
+    parts.push(memory.notes(answer.memory));
     if (answer.talk) parts.push(talkReply(answer.answer || ''));
     else parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
     if (cited) {
@@ -445,6 +472,7 @@ function liveReply(answer, action, request, reply) {
       switchSource('cache'); send(request.text, { display: request.display });
     } });
     parts.push(suggestions(next));
+    if (!answer.ticketDraft && (env.user ? cards.length : sources.some(source => source.verifiedSolution))) parts.push(memoryRow(answer, answer.answer || '', request));
   }
   if (action) parts.push(actionCard(action, request));
   return parts.filter(Boolean);

@@ -109,12 +109,13 @@ internal sealed class RelaisMemoryStore
         }
         if (gone.Count == 0) throw new RelaisMemoryRefusedException("Choisissez ce qu’il faut oublier.");
         return Preview(Revision(c, null), gone, items.Where(item => gone.Contains(item.Id)).OrderByDescending(item => item.CreatedAt).ToList(), all: false);
-    }, ct);
+    }, ct, () => throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone));
 
     /// <summary>What emptying the memory takes away, unreadable memories and the marks of forgotten ones included.</summary>
     internal async Task<RelaisMemoryPreview> ClearPreviewAsync(CancellationToken ct)
     {
-        try { return await Run(c => Preview(Revision(c, null), [], Open(c).Items.OrderByDescending(item => item.CreatedAt).ToList(), all: true), ct).ConfigureAwait(false); }
+        try { return await Run(c => Preview(Revision(c, null), [], Open(c).Items.OrderByDescending(item => item.CreatedAt).ToList(), all: true), ct,
+            () => new("", [], DateTimeOffset.UtcNow)).ConfigureAwait(false); }
         // A file that is no memory any more can still be taken away.
         catch (Exception error) when (error is SqliteException { SqliteErrorCode: SQLitePCL.raw.SQLITE_NOTADB or SQLitePCL.raw.SQLITE_CORRUPT }) { return Preview(Damaged, [], [], all: true); }
     }

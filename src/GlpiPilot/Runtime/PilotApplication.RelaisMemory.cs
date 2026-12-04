@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GlpiPilot.Core;
+using Microsoft.Data.Sqlite;
 
 namespace GlpiPilot.Runtime;
 
@@ -21,7 +22,7 @@ public sealed partial class PilotApplication
     private RelaisMemoryCipher? RelaisTestCipher { get; set; }
 
     /// <summary>What waits for a confirmation. It is never written anywhere.</summary>
-    private sealed record RelaisProposal(string Token, RelaisMemoryItem Item, DateTimeOffset ExpiresAt);
+    private sealed record RelaisProposal(string Token, RelaisMemoryItem Item, bool Live, DateTimeOffset ExpiresAt);
     // Windows locks the session on its own thread.
     private readonly ConcurrentDictionary<string, RelaisProposal> _relaisProposals = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (bool Seen, DateTimeOffset At, string Session)> _relaisSeen = new(StringComparer.Ordinal);
@@ -30,20 +31,22 @@ public sealed partial class PilotApplication
 
     private void RegisterRelaisMemoryOperations()
     {
-        Register("relais.memory.list", RelaisMemoryListAsync);
-        Register("relais.memory.save", RelaisMemorySaveAsync);
-        Register("relais.memory.dismiss", (args, _) => Task.FromResult<object?>(new { dismissed = _relaisProposals.TryRemove(Text(args, "token", 64), out RelaisProposal? _) }));
-        Register("relais.memory.feedback", RelaisMemoryFeedbackAsync);
-        Register("relais.memory.correct", RelaisMemoryCorrectAsync);
-        Register("relais.memory.forget.preview", RelaisMemoryForgetPreviewAsync);
-        Register("relais.memory.clear.preview", RelaisMemoryClearPreviewAsync);
+        // A file that is no memory any more says so in words.
+        void Memory(string name, Func<JsonElement, CancellationToken, Task<object?>> run) => Register(name, (args, ct) => ReadableAsync(() => run(args, ct)));
+        Memory("relais.memory.list", RelaisMemoryListAsync);
+        Memory("relais.memory.save", RelaisMemorySaveAsync);
+        Memory("relais.memory.dismiss", (args, _) => Task.FromResult<object?>(new { dismissed = _relaisProposals.TryRemove(Text(args, "token", 64), out RelaisProposal? _) }));
+        Memory("relais.memory.feedback", RelaisMemoryFeedbackAsync);
+        Memory("relais.memory.correct", RelaisMemoryCorrectAsync);
+        Memory("relais.memory.forget.preview", RelaisMemoryForgetPreviewAsync);
+        Memory("relais.memory.clear.preview", RelaisMemoryClearPreviewAsync);
         // Forgetting is always the click that follows a preview.
-        Register("relais.memory.forget", async (args, ct) =>
+        Memory("relais.memory.forget", async (args, ct) =>
         {
             RequireRelaisMemory(args, confirmed: true);
             return new { forgotten = await RelaisMemory.ForgetAsync(Text(args, "token", 64), ct) };
         });
-        Register("relais.memory.export", RelaisMemoryExportAsync);
+        Memory("relais.memory.export", RelaisMemoryExportAsync);
     }
 
     /// <summary>Nothing of the memory stays open while the session is locked.</summary>
@@ -59,13 +62,19 @@ public sealed partial class PilotApplication
         if (confirmed && !Flag(args, "confirmed")) throw new InvalidOperationException("Confirmez d’abord : la mémoire n’enregistre et n’oublie rien sans votre clic.");
     }
     private bool RelaisPublic => ConversationOnly;
+    private static async Task<object?> ReadableAsync(Func<Task<object?>> run)
+    {
+        try { return await run().ConfigureAwait(false); }
+        catch (SqliteException) { throw new InvalidDataException(UnreadableMemory); }
+    }
+    private const string UnreadableMemory = "Le fichier de la mémoire ne peut pas être lu.";
 
     // ----- A question of the page -----
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept.</summary>
     private async Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
         if (SessionLocked || !Flag(args, "memory", true) || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
-        if (await RelaisMemoryReplyAsync(args, live, ct).ConfigureAwait(false) is { } card) return card;
+        if (await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, ct)).ConfigureAwait(false) is { } card) return card;
         var recall = RelaisRecallOf(live);
         object? result;
         _relaisRecall.Value = recall;
@@ -138,7 +147,7 @@ public sealed partial class PilotApplication
                 });
             }
             catch (RelaisMemoryRefusedException refused) { return Reply(refused.Message, new { action = "refused" }); }
-            var proposal = Propose(item);
+            var proposal = Propose(item, live);
             return Reply("À confirmer avant d’être retenu.", ProposalView(proposal));
         }
         if (command.Verb == RelaisMemoryCommand.ForgetAll) return Reply("Tout effacer retire tous les souvenirs, définitivement.", new { action = "clear" });
@@ -162,11 +171,11 @@ public sealed partial class PilotApplication
             .Where(x => x.Shared * 2 >= words.Length && x.Shared > 0).OrderByDescending(x => x.Shared).ThenByDescending(x => x.Item.CreatedAt).Take(5).Select(x => x.Item).ToList();
     }
 
-    private RelaisProposal Propose(RelaisMemoryItem item)
+    private RelaisProposal Propose(RelaisMemoryItem item, bool live)
     {
         foreach (var same in Proposals().Where(p => RelaisMemoryRules.Identity(p.Item) == RelaisMemoryRules.Identity(item))) _relaisProposals.TryRemove(same.Token, out RelaisProposal? _);
         foreach (var old in Proposals().OrderByDescending(p => p.ExpiresAt).Skip(RelaisMemoryThresholds.Pending - 1)) _relaisProposals.TryRemove(old.Token, out RelaisProposal? _);
-        var proposal = new RelaisProposal(Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), item, DateTimeOffset.UtcNow + RelaisProposalLife);
+        var proposal = new RelaisProposal(Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), item, live, DateTimeOffset.UtcNow + RelaisProposalLife);
         return _relaisProposals[proposal.Token] = proposal;
     }
     private List<RelaisProposal> Proposals()
@@ -196,10 +205,10 @@ public sealed partial class PilotApplication
                 pending = Proposals().Where(p => p.Item.Public == RelaisPublic).Select(ProposalView).ToList(), total = mine.Count, unreadable = RelaisPublic ? 0 : unreadable, limit = RelaisMemoryThresholds.Items
             };
         }
-        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or InvalidDataException)
+        catch (Exception error) when (error is SqliteException or InvalidDataException)
         {
             ct.ThrowIfCancellationRequested();
-            return new { available = false, reason = error is InvalidDataException ? error.Message : "Le fichier de la mémoire ne peut pas être lu.", damaged = error is not InvalidDataException, items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
+            return new { available = false, reason = error is InvalidDataException ? error.Message : UnreadableMemory, damaged = error is not InvalidDataException, items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
         }
     }
 
@@ -230,8 +239,10 @@ public sealed partial class PilotApplication
             Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
         };
         if (item.Kind == RelaisMemoryItem.Solution) throw new InvalidOperationException("Utilisez les boutons placés sous la réponse.");
-        var origin = await RelaisMemoryOriginAsync(args, ct).ConfigureAwait(false);
-        item = item with { Installation = proposal?.Item.Installation ?? origin.Installation };
+        // A card carries where it was asked: it may be confirmed from Réglages, long after its conversation.
+        var origin = proposal is null ? await RelaisMemoryOriginAsync(args, ct).ConfigureAwait(false)
+            : await RelaisOriginAsync(args, proposal.Live, proposal.Item.Installation, proposal.Item.Conversation, ct).ConfigureAwait(false);
+        item = item with { Installation = origin.Installation };
         if (proposal is null) item = item with { Ticket = origin.Ticket, Passage = origin.Passage };
         if (item.Kind != RelaisMemoryItem.Vocabulary && RelaisMemoryRules.Copies(item.Text, origin.Shown)) throw new RelaisMemoryRefusedException(RelaisMemoryRules.CopiedText);
         // The message a card came from is not kept when the card was made to say something else.
@@ -339,14 +350,18 @@ public sealed partial class PilotApplication
     private async Task<RelaisOrigin> RelaisMemoryOriginAsync(JsonElement args, CancellationToken ct)
     {
         var live = RelaisPublic || Text(args, "source", 10) == "live";
+        return await RelaisOriginAsync(args, live, await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), Text(args, "conversationId", 64), ct).ConfigureAwait(false);
+    }
+    private async Task<RelaisOrigin> RelaisOriginAsync(JsonElement args, bool live, string installation, string conversation, CancellationToken ct)
+    {
         var key = Text(args, "key", 3000);
         var sheet = key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) ? RelaisSheets.All.FirstOrDefault(s => s.Key == key) : null;
-        var origin = new RelaisOrigin(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false));
+        var origin = new RelaisOrigin(installation);
         if (Text(args, "answer", 8000) is { Length: > 0 } answer) origin.Shown.Add(answer);
         if (sheet is not null) { origin = origin with { Target = sheet.Key, Passage = RelaisMemoryRules.Fingerprint(sheet.Answer) }; origin.Shown.Add(sheet.Answer); }
         if (live)
         {
-            if (FindRelaisConversation(Text(args, "conversationId", 64)) is not { } chat) return origin;
+            if (FindRelaisConversation(conversation) is not { } chat) return origin;
             origin.Shown.AddRange(chat.Citations.Select(citation => citation.Text).Append(chat.PreviousAnswer));
             if (sheet is not null || chat.Citations.FirstOrDefault(citation => citation.Key == key) is not { } cited) return origin;
             var target = cited.TicketId.Length > 0 ? RelaisTicketKey(cited.TicketId, cited.Url) : cited.Url;
