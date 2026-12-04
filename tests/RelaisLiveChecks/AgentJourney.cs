@@ -135,14 +135,22 @@ internal static class AgentJourney
             await Refused("profile.select",new {audience="admin"});
             await Refused("relais.agent.ask",new {audience="tech",question="Lis le ticket 42"});
             var miss = await Call("relais.agent.ask",new {audience="user",question="Mon imprimante ne fonctionne plus",reasoning="fast",modelId});
-            Ensure(miss.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus" &&
-                miss.GetProperty("sources").GetArrayLength()==0 && !miss.GetProperty("hasMore").GetBoolean(),"An unverified or internal answer was offered to the end user.");
+            // Without a model, a draft. The real model may draw its answer from the sheets of the application or ask what fails, never from a ticket.
+            var offered = miss.TryGetProperty("ticketDraft",out var missed) && missed.ValueKind==JsonValueKind.Object && missed.GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus";
+            var asksBack = miss.TryGetProperty("talk",out var said) && said.GetString()=="describe";
+            var sheets = miss.TryGetProperty("points",out var points) && points.GetArrayLength()>0 && points.EnumerateArray().All(p=>p.TryGetProperty("sheet",out var sheet) && sheet.ValueKind==JsonValueKind.Object);
+            Ensure((offered || useModel && (asksBack || sheets)) && miss.GetProperty("sources").GetArrayLength()==0
+                && !(miss.TryGetProperty("hasMore",out var more) && more.GetBoolean()),"An unverified or internal answer was offered to the end user: " + miss.GetRawText());
+            if (useModel) Console.WriteLine("Profil Utilisateur avec le modèle réel : " + (offered ? "brouillon" : asksBack ? "demande de précision" : "réponse tirée des fiches intégrées") + " · « " + miss.GetProperty("answer").GetString() + " »");
             var n = calls.Count;
             var draft = await Call("relais.agent.ask",new {audience="user",question="Crée un ticket",conversationId=miss.GetProperty("conversationId").GetString(),reasoning="fast",modelId});
             Ensure(draft.GetProperty("ticketDraft").GetProperty("description").GetString()=="Mon imprimante ne fonctionne plus" && calls.Count==n,"Draft caused GLPI traffic or lost the original problem.");
-            var retry = await Call("relais.agent.ask",new {audience="user",question="Le problème persiste",conversationId=miss.GetProperty("conversationId").GetString()});
-            var details = retry.GetProperty("ticketDraft").GetProperty("description").GetString()!;
-            Ensure(details.Contains("Mon imprimante ne fonctionne plus") && details.Contains("Le problème persiste") && calls.Count==n,"Follow-up lost the original problem or opened a new ticket.");
+            if (!asksBack)
+            {
+                var retry = await Call("relais.agent.ask",new {audience="user",question="Le problème persiste",conversationId=miss.GetProperty("conversationId").GetString()});
+                var details = retry.GetProperty("ticketDraft").GetProperty("description").GetString()!;
+                Ensure(details.Contains("Mon imprimante ne fonctionne plus") && details.Contains("Le problème persiste") && calls.Count==n,"Follow-up lost the original problem or opened a new ticket.");
+            }
             Console.WriteLine("PASS Restricted user session, explicit draft, grounded escalation and no automatic submission");
             // Courtesy gets a reply without GLPI. Without a model, so does a question about the answer.
             var quiet = calls.Count;
