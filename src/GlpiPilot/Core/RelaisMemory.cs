@@ -34,6 +34,8 @@ internal sealed record RelaisMemoryItem
     public string Installation { get; init; } = "";
     /// <summary>Kept by an end user: never served with what a technician kept, nor the other way round.</summary>
     public bool Public { get; init; }
+    /// <summary>Whose it is in the space of end users: the proven GLPI account, as a hash. A workstation may be shared.</summary>
+    public string Owner { get; init; } = "";
 
     [JsonIgnore] public string Id { get; init; } = "";
     [JsonIgnore] public string State { get; init; } = Active;
@@ -54,13 +56,17 @@ internal sealed record RelaisMemoryItem
 public sealed record RelaisMemoryNote(string Id, string Kind, string Text, DateTimeOffset Date);
 
 /// <summary>What the memory does not keep, and why, in words for the person who asked.</summary>
-internal sealed class RelaisMemoryRefusedException(string message) : InvalidOperationException(message);
+internal class RelaisMemoryRefusedException(string message) : InvalidOperationException(message);
+/// <summary>What was forgotten, and comes back only where the person asks for it again.</summary>
+internal sealed class RelaisMemoryForgottenException(string message) : RelaisMemoryRefusedException(message);
 
 /// <summary>How much the memory holds, and from when it speaks. Measured with the weights of the search by meaning on invented sentences: an
 /// instruction and a question it concerns are at .53 to .79, those that have nothing in common below .58.</summary>
 internal static class RelaisMemoryThresholds
 {
     internal const int Text = 600, Term = 80, Items = 500;
+    /// <summary>How many of the versions a memory replaced are kept.</summary>
+    internal const int Versions = 10;
     /// <summary>An instruction is close enough alone, or a little less when it shares a word with the question. Without vectors, it shares two.</summary>
     internal const double Note = .60, NoteShared = .52;
     internal const int Notes = 3, NoteWords = 2, WordCharacters = 3;
@@ -68,9 +74,15 @@ internal static class RelaisMemoryThresholds
     /// left out only where the question is nearly the same.</summary>
     internal const double Worked = .72, Failed = .86, WorkedWeight = .7;
     internal const int Solutions = 3, Expansions = 3, VectorsAtOnce = 8;
-    /// <summary>Words in a row that make a copy of a text, and how much of a sentence may be one.</summary>
-    internal const int CopiedWords = 5;
+    /// <summary>How many tickets one question asks GLPI for, to know whether the session still sees what is tied to them.</summary>
+    internal const int Checks = 4;
+    /// <summary>Words in a row that make a copy of a text, how much of a sentence may be one, and the row that is one alone.</summary>
+    internal const int CopiedWords = 5, CopiedRow = 8;
     internal const double Copied = .6;
+    /// <summary>A meaning of a word of the house is short: from there it may be a sentence of a ticket.</summary>
+    internal const int MeaningWords = 6;
+    /// <summary>Texts shown since the start, against which a sentence is read.</summary>
+    internal const int Shown = 120;
     /// <summary>What waits for a confirmation at once, and how long a preview holds.</summary>
     internal const int Pending = 20;
     internal static readonly TimeSpan PreviewLife = TimeSpan.FromMinutes(10);
@@ -79,8 +91,10 @@ internal static class RelaisMemoryThresholds
 /// <summary>The rules of the memory, without any storage.</summary>
 internal static class RelaisMemoryRules
 {
-    internal const string Forgotten = "Ce souvenir a été oublié, sur demande : il ne revient pas. Pour le retenir de nouveau, l’écrire avec d’autres mots.";
-    internal const string ForgottenSolution = "Ce retour a été oublié, sur demande : il ne revient pas pour la même question et la même source.";
+    internal const string Forgotten = "Ce souvenir a été oublié, sur demande : il ne revient pas tout seul.";
+    internal const string ForgottenSolution = "Ce retour a été oublié, sur demande : il ne revient pas tout seul.";
+    internal const string Sealed = "La mémoire de ce poste a été chiffrée par un autre compte Windows : rien ne peut y être ajouté. « Tout effacer », dans Réglages › Assistant › Mémoire, permet d’en ouvrir une neuve.";
+    internal const string Changed = "La mémoire a changé depuis cet aperçu. Relancez la demande.";
     internal const string CopiedText = "Cette phrase reprend un texte de ticket ou de réponse. À écrire autrement : la mémoire ne garde que ce qui est tapé ici.";
     internal const string Full = "La mémoire est pleine. Oubliez des souvenirs dans Réglages › Assistant › Mémoire.";
     internal const string Gone = "Ce souvenir n’existe plus.";
@@ -101,7 +115,7 @@ internal static class RelaisMemoryRules
 
     /// <summary>What identifies a memory in its space, whatever its case, accents or punctuation. An instruction and a correction that say
     /// the same are the same.</summary>
-    internal static string Identity(RelaisMemoryItem item) => string.Join('\n', item.Public ? "public" : "interne", item.Installation, item.Kind switch
+    internal static string Identity(RelaisMemoryItem item) => string.Join('\n', item.Public ? "public " + item.Owner : "interne", item.Installation, item.Kind switch
     {
         RelaisMemoryItem.Vocabulary => "mot\n" + Fold(item.Term) + "\n" + Fold(item.Meaning),
         RelaisMemoryItem.Solution => "solution\n" + item.Target + "\n" + (item.Works ? "oui" : "non") + "\n" + Fold(item.Text),
@@ -118,6 +132,8 @@ internal static class RelaisMemoryRules
         static string Bare(string text) => Tidy(text).Trim('«', '»', '"', '“', '”', '.', ' ', ' ');
         var kept = item with { Text = Tidy(item.Text), Term = Bare(item.Term), Meaning = Bare(item.Meaning), Message = RelaisVectors.Cut(Tidy(item.Message), RelaisMemoryThresholds.Text) };
         if (kept.Installation.Length == 0) throw new RelaisMemoryRefusedException("Choisissez une installation GLPI.");
+        if (kept.Public && kept.Owner.Length == 0) throw new RelaisMemoryRefusedException("Session GLPI à rouvrir : ce profil ne retient que pour un compte reconnu.");
+        if (!kept.Public) kept = kept with { Owner = "" };
         if (kept.Kind == RelaisMemoryItem.Vocabulary)
         {
             if (Words(kept.Term).Length == 0 || Words(kept.Meaning).Length == 0) throw new RelaisMemoryRefusedException("Indiquez le mot et ce qu’il veut dire.");
@@ -134,13 +150,20 @@ internal static class RelaisMemoryRules
             if (kept.Kind == RelaisMemoryItem.Solution && kept.Target.Length is 0 or > 400) throw new RelaisMemoryRefusedException("La solution concernée n’est pas identifiée.");
             kept = kept.Kind == RelaisMemoryItem.Solution ? kept with { Term = "", Meaning = "" } : kept with { Term = "", Meaning = "", Target = "", Works = false };
         }
-        foreach (var text in new[] { kept.Text, kept.Term, kept.Meaning, kept.Message })
+        // A secret may be told as a word and its meaning, either way.
+        string[] pair = kept.Kind == RelaisMemoryItem.Vocabulary ? [kept.Term + " est le " + kept.Meaning] : [];
+        foreach (var text in new[] { kept.Text, kept.Term, kept.Meaning, kept.Message }.Concat(pair))
             if (RelaisMemorySecrets.Found(text) is { } secret)
                 throw new RelaisMemoryRefusedException($"La mémoire ne garde aucun secret, et ce texte ressemble à {secret}. Retirez-le, puis recommencez.");
         return kept with { Conversation = RelaisVectors.Cut(kept.Conversation, 64), Author = RelaisVectors.Cut(kept.Author, 80) };
     }
 
-    /// <summary>Whether a sentence is mostly a copy of texts that were shown: rows of its words found in one of them.</summary>
+    /// <summary>What a memory says in sentences, where a text of a ticket or of an answer could be.</summary>
+    internal static IEnumerable<string> Sentences(RelaisMemoryItem item) => item.IsNote ? [item.Text]
+        : item.Kind == RelaisMemoryItem.Vocabulary ? new[] { item.Term, item.Meaning }.Where(text => Words(text).Length >= RelaisMemoryThresholds.MeaningWords) : [];
+    internal static bool Copies(RelaisMemoryItem item, IReadOnlyCollection<string> shown) => Sentences(item).Any(text => Copies(text, shown));
+
+    /// <summary>Whether a sentence is mostly a copy of texts that were shown, or holds a long row of their words.</summary>
     internal static bool Copies(string text, IEnumerable<string> shown)
     {
         var words = Words(text);
@@ -156,9 +179,15 @@ internal static class RelaisMemoryRules
             int rows = words.Length - RelaisMemoryThresholds.CopiedWords + 1, found = 0;
             for (var i = 0; i < rows; i++)
                 if (held.Contains(" " + string.Join(' ', words.Skip(i).Take(RelaisMemoryThresholds.CopiedWords)) + " ", StringComparison.Ordinal)) found++;
-            if (found >= rows * RelaisMemoryThresholds.Copied) return true;
+            if (found >= rows * RelaisMemoryThresholds.Copied || Rows(words).Any(row => held.Contains(" " + row + " ", StringComparison.Ordinal))) return true;
         }
         return false;
+    }
+
+    /// <summary>Every row of words of a sentence that is a copy alone.</summary>
+    internal static IEnumerable<string> Rows(string[] words)
+    {
+        for (var i = 0; i + RelaisMemoryThresholds.CopiedRow <= words.Length; i++) yield return string.Join(' ', words.Skip(i).Take(RelaisMemoryThresholds.CopiedRow));
     }
 
     /// <summary>Where a word of the house is said in a text: its words in a row, whatever their case, accents or plural.</summary>

@@ -44,6 +44,28 @@ internal static class RelaisMemoryRuntimeChecks
             Require((await Ask(f, "Oublie tout ce que tu as retenu")).GetProperty("memoryCard").GetProperty("action").GetString() == "clear", "Everything is cleared from its own card.");
             // « Note que … » is not an action on a ticket.
             Require((await f.Call("library.relais.action.prepare", new { question = "Note que le ticket 42 se ferme le lundi", installation = Site, memory = true })).GetProperty("state").GetString() == "search", "A sentence to keep must reach the memory.");
+            // What may speak of something else only reaches it when something kept speaks of it, and nothing does when it is asked as it is.
+            async Task<string> Prepared(string question, bool memory, bool plain = false) => (await f.Call("library.relais.action.prepare", new { question, installation = Site, memory, plain })).GetProperty("state").GetString()!;
+            Require(await Prepared("Supprime la note sur les imprimantes Orion", true) == "search" && await Prepared("Supprime la note sur les scanners Altaïr", true) == await Prepared("Supprime la note sur les scanners Altaïr", false), "A doubtful request must only reach a memory that speaks of it.");
+            Require((await Ask(f, "Supprime la note sur les scanners Altaïr")).GetProperty("mode").GetString() != "memory", "Nothing kept speaks of it: the message is asked.");
+            foreach (var question in new[] { "Retiens que les imprimantes Orion se purgent depuis Vega", "Oublie que les imprimantes Orion se purgent depuis Vega", "Qu’as-tu retenu ?" })
+                Require((await Ask(f, question, plain: true)).GetProperty("mode").GetString() != "memory", "A question asked as it is must not reach the memory: " + question);
+            Require((await f.Call("relais.memory.list")).GetProperty("pending").GetArrayLength() == 0, "Asked as it is, nothing waits.");
+        }),
+        ("Relais memory: a card shows one installation, and no ticket that is not seen", async () =>
+        {
+            await using var f = await FixtureAsync();
+            await Keep(f, RelaisMemoryItem.Instruction, "Les scanners Altaïr se rangent le soir");
+            await f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Les scanners Altaïr chauffent en été", key = await KeyAsync(f, "73101") });
+            await f.App.KeepRelaisMemoryFixture(new() { Kind = RelaisMemoryItem.Instruction, Text = "Les scanners Altaïr d’ailleurs sont bleus", Installation = "https://ailleurs.test/glpi" });
+            await f.App.KeepRelaisMemoryFixture(new() { Kind = RelaisMemoryItem.Instruction, Text = "Les scanners Altaïr du ticket disparu", Installation = Site, Ticket = ObjectIdentity.Key(Site, "Ticket", "99999") });
+            var listed = (await Ask(f, "Qu’as-tu retenu ?")).GetProperty("memoryCard");
+            Require(listed.GetProperty("total").GetInt32() == 2 && !listed.GetRawText().Contains("disparu", StringComparison.Ordinal) && !listed.GetRawText().Contains("ailleurs", StringComparison.Ordinal)
+                && listed.GetProperty("elsewhere").GetString()!.StartsWith("Un souvenir lié à un ticket", StringComparison.Ordinal), listed.GetRawText());
+            var forget = (await Ask(f, "Oublie la consigne sur les scanners Altaïr")).GetProperty("memoryCard");
+            Require(forget.GetProperty("items").GetArrayLength() == 2 && !forget.GetRawText().Contains("bleus", StringComparison.Ordinal) && !forget.GetRawText().Contains("disparu", StringComparison.Ordinal), forget.GetRawText());
+            // The settings of the workstation review all of them.
+            Require((await f.Call("relais.memory.list")).GetProperty("total").GetInt32() == 4, "Réglages must review everything.");
         }),
         ("Relais memory: secrets, copied texts and unknown origins are refused with their reason", async () =>
         {
@@ -60,9 +82,28 @@ internal static class RelaisMemoryRuntimeChecks
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = "https://ailleurs.test/glpi", kind = RelaisMemoryItem.Instruction, text = "Une phrase" }), "bibliothèque");
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Solution, text = "Une phrase" }), "boutons");
             await Refuse(() => f.Call("relais.memory.feedback", new { confirmed = true, source = "cache", installation = Site, key = "inconnue:999", works = true, question = Jam }), "plus dans la conversation");
+            // The same text is refused from everywhere it may come: a card, a meaning, a correction, with or without the ticket it is read from.
+            reply = await Ask(f, "Retiens que texte privé de la solution 73101");
+            Require(reply.GetProperty("memoryCard").GetProperty("action").GetString() == "refused" && reply.GetProperty("message").GetString()!.Contains("reprend un texte", StringComparison.Ordinal), reply.GetRawText());
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "Texte privé de la solution 73105."), "reprend un texte");
+            await Refuse(() => Keep(f, RelaisMemoryItem.Vocabulary, "", "galet", "texte privé de la solution 73105"), "reprend un texte");
+            await Refuse(() => Keep(f, RelaisMemoryItem.Vocabulary, "", "mdp admin", "Soleil2024"), "aucun secret");
+            await Refuse(() => Save(f, token, "Texte privé de la solution 73105."), "reprend un texte");
+            await Keep(f, RelaisMemoryItem.Instruction, "Le galet se commande au magasin");
+            var galet = (await f.Call("relais.memory.list")).GetProperty("items")[0].GetProperty("id").GetString()!;
+            await Refuse(() => f.Call("relais.memory.correct", new { confirmed = true, id = galet, text = "Texte privé de la solution 73105." }), "reprend un texte");
+            // What was answered a while ago counts too, though nothing of it is sent.
+            Script(f, []);
+            var shown = (await Ask(f, Jam)).GetProperty("sources")[0].GetProperty("excerpt").GetString()!;
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, shown), "reprend un texte");
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "Remplacez le galet 1"), "reprend un texte");
+            // A chosen source that is not known any more is said: without its link the sentence would be shown for everything.
+            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire.", key = "inconnue:ticket:999" }), "plus dans la conversation");
+            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "live", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire.", key = "S1", conversationId = "perdue" }), "plus dans la conversation");
+            await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "live", installation = "https://ailleurs.test/glpi", kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire." }), "autre installation");
             var kept = await f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire.", key });
             Require(kept.GetProperty("item").GetProperty("ticket").GetString() == "73101" && kept.GetProperty("item").GetProperty("source").GetString()!.Contains("#73101", StringComparison.Ordinal), kept.GetRawText());
-            Require(!File.Exists(Path.Combine(f.Root, RelaisMemoryStore.FileName)) is false, "The memory must exist once something is kept.");
+            Require((await f.Call("relais.memory.save", new { confirmed = true, source = "live", installation = ObjectIdentity.InstallationKey(SessionFixture.SourceA), kind = RelaisMemoryItem.Instruction, text = "Les galets Orion sont gris" })).GetProperty("item").GetProperty("ticket").GetString() == "", "Without a source it is kept alone.");
         }),
         ("Relais memory: what is kept shows above the answer, widens, moves up or leaves out, with the same words given to the model", async () =>
         {
@@ -126,8 +167,22 @@ internal static class RelaisMemoryRuntimeChecks
             await Refuse(() => f.Call("relais.memory.forget", new { token }), "Confirmez");
             Require((await f.Call("relais.memory.forget", new { token, confirmed = true })).GetProperty("forgotten").GetInt32() == 2, "Every version must be forgotten.");
             await Refuse(() => f.Call("relais.memory.forget", new { token, confirmed = true }), "");
-            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "la salle CASSINI ferme à dix-neuf heures !"), "a été oublié");
-            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini ferme à dix-huit heures"), "a été oublié");
+            foreach (var text in new[] { "la salle CASSINI ferme à dix-neuf heures !", "La salle Cassini ferme à dix-huit heures" })
+            {
+                var told = await Keep(f, RelaisMemoryItem.Instruction, text);
+                Require(!told.GetProperty("saved").GetBoolean() && told.GetProperty("forgotten").GetBoolean() && told.GetProperty("message").GetString()!.Contains("a été oublié", StringComparison.Ordinal) && (await f.Call("relais.memory.list")).GetProperty("total").GetInt32() == 0, told.GetRawText());
+            }
+            // Asked for again by its own click, it is kept, and may be forgotten again.
+            var again = await f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "La salle Cassini ferme à dix-huit heures", again = true });
+            Require(again.GetProperty("saved").GetBoolean(), again.GetRawText());
+            Require(await Forget(f, again.GetProperty("item").GetProperty("id").GetString()!) == 1 && !(await Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini ferme à dix-huit heures")).GetProperty("saved").GetBoolean(), "Forgotten again.");
+            // A return that was taken back may be given anew: each click asks for it.
+            var key = await KeyAsync(f, "73101");
+            for (var turn = 0; turn < 2; turn++)
+            {
+                var noted = await f.Call("relais.memory.feedback", new { confirmed = true, source = "cache", installation = Site, key, works = true, question = Jam });
+                Require(noted.GetProperty("saved").GetBoolean() && await Forget(f, noted.GetProperty("item").GetProperty("id").GetString()!) == 1, "A return must be given and taken back, turn " + turn + ".");
+            }
             await Refuse(() => f.Call("relais.memory.forget.preview", new { ids = new[] { "inconnu" } }), "n’existe plus");
             await Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini rouvre le lundi");
             preview = await f.Call("relais.memory.clear.preview");
@@ -135,11 +190,63 @@ internal static class RelaisMemoryRuntimeChecks
             await f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true });
             Require(!File.Exists(file) && (await f.Call("relais.memory.list")).GetProperty("total").GetInt32() == 0, "Nothing must be left.");
         }),
+        ("Relais memory: what waits for a confirmation is shown and leaves with the rest, and stays sealed while the session is locked", async () =>
+        {
+            await using var f = await FixtureAsync();
+            async Task<int> Pending() => (await f.Call("relais.memory.list")).GetProperty("pending").GetArrayLength();
+            // Nothing is in the file yet: what waits can be taken away all the same.
+            await Ask(f, "Retiens que la salle Cassini rouvre lundi");
+            var preview = await f.Call("relais.memory.clear.preview");
+            Require(preview.GetProperty("total").GetInt32() == 1 && preview.GetProperty("items")[0].GetProperty("pending").GetBoolean() && await Pending() == 1, preview.GetRawText());
+            Require((await f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true })).GetProperty("forgotten").GetInt32() == 1 && await Pending() == 0, "What waited must leave.");
+            // Forgetting a sentence takes away the card that would bring it back, and no other one.
+            await Ask(f, "Retiens que la salle Cassini rouvre lundi"); await Ask(f, "Retiens que le VPN Borée se relance depuis Atlas");
+            await Keep(f, RelaisMemoryItem.Instruction, "La salle Cassini rouvre lundi");
+            var id = (await f.Call("relais.memory.list")).GetProperty("items")[0].GetProperty("id").GetString()!;
+            preview = await f.Call("relais.memory.forget.preview", new { ids = new[] { id } });
+            Require(preview.GetProperty("total").GetInt32() == 2, "The card that says the same is shown with it: " + preview.GetRawText());
+            await f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true });
+            var waiting = (await f.Call("relais.memory.list")).GetProperty("pending").EnumerateArray().Single();
+            Require(waiting.GetProperty("text").GetString()!.Contains("Borée", StringComparison.Ordinal), waiting.GetRawText());
+            await Refuse(() => f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true }), "aperçu");
+            // A lock loses nothing of what waits, and holds nothing of it in clear.
+            preview = await f.Call("relais.memory.clear.preview");
+            f.App.SessionLocked = true;
+            Require(f.App.SealedRelaisProposalsFixture() is [var closed] && closed.AsSpan().IndexOf("Atlas"u8) < 0 && closed.Length > 40, "What waits must be sealed.");
+            f.App.SessionLocked = false;
+            await Refuse(() => f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true }), "aperçu");
+            Require((await Save(f, waiting.GetProperty("token").GetString()!, waiting.GetProperty("text").GetString()!)).GetProperty("saved").GetBoolean() && await Pending() == 0, "What waited before the lock is confirmed after it.");
+        }),
+        ("Relais memory: another account and a damaged file are said in words, and never stop a question", async () =>
+        {
+            await using var f = await FixtureAsync();
+            Script(f, []);
+            await Keep(f, RelaisMemoryItem.Instruction, "Les imprimantes Orion se purgent depuis Vega");
+            Require((await f.Call("relais.memory.list")).GetProperty("locked").GetString() == "", "It is written by its own account.");
+            f.App.SealRelaisMemoryFixture();
+            var list = await f.Call("relais.memory.list");
+            Require(list.GetProperty("available").GetBoolean() && list.GetProperty("locked").GetString()!.Contains("autre compte Windows", StringComparison.Ordinal) && list.GetProperty("unreadable").GetInt32() == 1, list.GetRawText());
+            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "Les scanners Altaïr se rangent le soir"), "Tout effacer");
+            Require((await Ask(f, Jam)).GetProperty("mode").GetString() is not "memory", "A question is asked without it.");
+            var preview = await f.Call("relais.memory.clear.preview");
+            Require(preview.GetProperty("total").GetInt32() == 1 && preview.GetProperty("unreadable").GetInt32() == 1, "What cannot be read is counted: " + preview.GetRawText());
+            await f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true });
+            Require((await Keep(f, RelaisMemoryItem.Instruction, "Les scanners Altaïr se rangent le soir")).GetProperty("saved").GetBoolean(), "Emptied, it is begun anew.");
+            // A message that may only be a search is one where nothing can be read; one that is sure says why it cannot be done.
+            await File.WriteAllTextAsync(Path.Combine(f.Root, RelaisMemoryStore.FileName), string.Concat(Enumerable.Repeat("ce n’est pas une base ", 400)));
+            Require((await Ask(f, "Oublie les imprimantes Orion bloquées")).GetProperty("mode").GetString() != "memory", "A doubtful request must be asked.");
+            await Refuse(() => Ask(f, "Oublie la consigne sur les imprimantes Orion"), "ne peut pas être lu");
+        }),
         ("Relais memory: an end user has a space of their own, without ticket, account nor export", async () =>
         {
             await using var f = await FixtureAsync();
             await Keep(f, RelaisMemoryItem.Instruction, "Les imprimantes Orion se purgent depuis Vega");
             f.App.UseOperatorFixture("user");
+            // Without a GLPI account that is known, this space does not exist: a question is asked, and refused, as without a memory.
+            foreach (var (operation, args) in new (string, object)[] { ("relais.memory.list", new { }), ("relais.memory.save", new { confirmed = true, source = "live", kind = RelaisMemoryItem.Instruction, text = "Une phrase" }), ("relais.memory.clear.preview", new { }) })
+                await Refuse(() => f.Call(operation, args), "Reconnectez-vous");
+            await Refuse(() => f.Call("relais.agent.ask", new { question = "Retiens que mon badge est au bureau douze", memory = true }), "source GLPI en ligne");
+            f.App.UseRelaisIdentityFixture("compte-un");
             Require((await f.Call("relais.memory.list")).GetProperty("total").GetInt32() == 0, "What a technician kept must not be shown to an end user.");
             foreach (var operation in new[] { "relais.memory.export", "library.relais.ask" }) await Refuse(() => f.Call(operation), "profil");
             var reply = await f.Call("relais.agent.ask", new { question = "Retiens que mon badge est au bureau douze", memory = true });
@@ -148,10 +255,26 @@ internal static class RelaisMemoryRuntimeChecks
             await Save(f, card.GetProperty("token").GetString()!, card.GetProperty("text").GetString()!, "live");
             var item = (await f.Call("relais.memory.list")).GetProperty("items").EnumerateArray().Single();
             Require(item.GetProperty("published").GetBoolean() && item.GetProperty("author").GetString() == "" && item.GetProperty("site").GetString() == "" && item.GetProperty("ticket").GetString() == "", item.GetRawText());
+            // The workstation is shared: another account sees nothing of it, forgets nothing of it, and keeps its own.
+            var theirs = item.GetProperty("id").GetString()!;
+            var preview0 = await f.Call("relais.memory.forget.preview", new { ids = new[] { theirs } });
+            await f.Call("relais.agent.ask", new { question = "Retiens que mon casier est le douzième", memory = true });
+            f.App.UseRelaisIdentityFixture("compte-deux");
+            var list2 = await f.Call("relais.memory.list");
+            Require(list2.GetProperty("total").GetInt32() == 0 && list2.GetProperty("pending").GetArrayLength() == 0 && (await f.Call("relais.memory.clear.preview")).GetProperty("total").GetInt32() == 0, "Another account must see nothing: " + list2.GetRawText());
+            await Refuse(() => f.Call("relais.memory.forget.preview", new { ids = new[] { theirs } }), "n’existe plus");
+            await Refuse(() => f.Call("relais.memory.correct", new { confirmed = true, id = theirs, text = "Autre" }), "n’existe plus");
+            await Refuse(() => f.Call("relais.memory.forget", new { token = preview0.GetProperty("token").GetString(), confirmed = true }), "aperçu");
+            Require((await f.Call("relais.agent.ask", new { question = "Qu’as-tu retenu ?", memory = true })).GetProperty("memoryCard").GetProperty("total").GetInt32() == 0, "Another account must be shown nothing.");
+            f.App.UseRelaisIdentityFixture("compte-un");
+            Require((await f.Call("relais.agent.ask", new { question = "Qu’as-tu retenu ?", memory = true })).GetProperty("memoryCard").GetProperty("total").GetInt32() == 1 && (await f.Call("relais.memory.list")).GetProperty("pending").GetArrayLength() == 1, "The first account keeps its own.");
+            await f.Call("relais.memory.dismiss", new { token = (await f.Call("relais.memory.list")).GetProperty("pending")[0].GetProperty("token").GetString() });
             // The technician reviews both spaces; each one is served only to its own.
             f.App.UseOperatorFixture("tech");
             var both = (await f.Call("relais.memory.list")).GetProperty("items").EnumerateArray().ToArray();
             Require(both.Length == 2 && both.Count(i => i.GetProperty("published").GetBoolean()) == 1, "Both spaces must be reviewed by a technician.");
+            // The words of an end user are theirs: a technician forgets them, and does not put others in their place.
+            await Refuse(() => f.Call("relais.memory.correct", new { confirmed = true, id = theirs, text = "Autre" }), "profil Utilisateur");
             Script(f, [], "badge bureau douze");
             Require((await Ask(f, "Où est le badge du bureau douze ?")).GetProperty("memory").GetArrayLength() == 0, "What an end user kept must not be served to a technician.");
             var mine = both.Single(i => !i.GetProperty("published").GetBoolean()).GetProperty("id").GetString()!;
@@ -190,8 +313,8 @@ internal static class RelaisMemoryRuntimeChecks
                 await Refuse(() => f.Call(operation, args), "verrouillée");
             f.App.SessionLocked = false;
             var list = await f.Call("relais.memory.list");
-            Require(list.GetProperty("pending").GetArrayLength() == 0 && list.GetProperty("total").GetInt32() == 2, "What waited must be gone, what was kept must stay.");
-            Require(!Directory.EnumerateFiles(f.Root, "*", SearchOption.AllDirectories).Any(path => Path.GetFileName(path).StartsWith("memoire", StringComparison.Ordinal) && Path.GetFileName(path) != RelaisMemoryStore.FileName), "The memory must leave no other file.");
+            Require(list.GetProperty("pending").GetArrayLength() == 1 && list.GetProperty("total").GetInt32() == 2, "What waited and what was kept must stay.");
+            Require(!Directory.EnumerateFiles(f.Root, "*", SearchOption.AllDirectories).Any(path => Path.GetFileName(path).StartsWith("memoire", StringComparison.Ordinal) && Path.GetFileName(path) is not (RelaisMemoryStore.FileName or RelaisMemoryStore.FileName + "-journal")), "The memory must leave no other file.");
         }),
         ("Relais memory: without a cipher it does not exist, and a question is asked exactly as before", async () =>
         {
@@ -227,7 +350,8 @@ internal static class RelaisMemoryRuntimeChecks
             "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
         });
     });
-    private static Task<JsonElement> Ask(SessionFixture f, string question, bool memory = true) => f.Call("library.relais.ask", new { question, installation = Site, useModel = true, sheets = false, memory, conversationId = "c1" });
+    private static Task<JsonElement> Ask(SessionFixture f, string question, bool memory = true, bool plain = false) => f.Call("library.relais.ask", new { question, installation = Site, useModel = true, sheets = false, memory, plain, conversationId = "c1" });
+    private static async Task<int> Forget(SessionFixture f, string id) => (await f.Call("relais.memory.forget", new { token = (await f.Call("relais.memory.forget.preview", new { ids = new[] { id } })).GetProperty("token").GetString(), confirmed = true })).GetProperty("forgotten").GetInt32();
     private static Task<JsonElement> Save(SessionFixture f, string token, string text, string source = "cache", bool confirmed = true) =>
         f.Call("relais.memory.save", new { token, confirmed, source, installation = Site, kind = RelaisMemoryItem.Instruction, text, conversationId = "c1" });
     private static Task<JsonElement> Keep(SessionFixture f, string kind, string text, string term = "", string meaning = "") =>
@@ -248,6 +372,7 @@ namespace GlpiPilot.Runtime
         public void SealRelaisMemoryFixture()
         {
             var key = RandomNumberGenerator.GetBytes(32);
+            _relaisMemory = null;
             RelaisTestCipher = new(plain =>
             {
                 var closed = new byte[28 + plain.Length];
@@ -264,5 +389,8 @@ namespace GlpiPilot.Runtime
             });
         }
         public void UseOperatorFixture(string audience) => _preferredAudience = audience;
+        public void UseRelaisIdentityFixture(string identity) => RelaisTestIdentity = identity;
+        internal Task KeepRelaisMemoryFixture(RelaisMemoryItem item) => RelaisMemory.AddAsync(item, null, default);
+        public byte[][] SealedRelaisProposalsFixture() => _relaisProposals.Values.Select(proposal => proposal.Closed).ToArray();
     }
 }

@@ -16,7 +16,12 @@ internal sealed record RelaisMemoryCipher(Func<byte[], byte[]> Protect, Func<byt
 }
 
 /// <summary>What will go for good, as the person is shown it before: each memory with the versions it replaced.</summary>
-internal sealed record RelaisMemoryPreview(string Token, IReadOnlyList<RelaisMemoryItem> Items, DateTimeOffset ExpiresAt);
+internal sealed record RelaisMemoryPreview(string Token, IReadOnlyList<RelaisMemoryItem> Items, DateTimeOffset ExpiresAt)
+{
+    /// <summary>What goes too, and that this account cannot read.</summary>
+    public int Unreadable { get; init; }
+    public int Total => Items.Count + Unreadable;
+}
 
 /// <summary>The memory of the assistant on this workstation: a file of its own, nothing in clear, and no index on disk. Its few hundred
 /// sentences are opened in memory and searched there. Short transactions only; a forgotten memory leaves no byte in the file.</summary>
@@ -34,8 +39,8 @@ internal sealed class RelaisMemoryStore
 
     private readonly RelaisMemoryCipher? _cipher;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<string, (HashSet<string> Ids, long Revision, bool All, DateTimeOffset Expires)> _previews = new(StringComparer.Ordinal);
-    private (long Revision, List<RelaisMemoryItem> Items, int Unreadable)? _open;
+    private readonly Dictionary<string, (HashSet<string> Ids, string Stamp, bool All, DateTimeOffset Expires)> _previews = new(StringComparer.Ordinal);
+    private (string Stamp, List<RelaisMemoryItem> Items, int Unreadable)? _open;
     private int _generation;
     private bool _ready;
 
@@ -62,71 +67,86 @@ internal sealed class RelaisMemoryStore
         return (items.Select(item => uses.TryGetValue(item.Id, out var use) ? item with { Uses = use.Uses, UsedAt = use.At } : item).ToList(), unreadable);
     }, ct, () => ([], 0));
 
-    /// <summary>The memories served in one space of one installation, each in its current version.</summary>
-    internal Task<IReadOnlyList<RelaisMemoryItem>> ServedAsync(string installation, bool published, CancellationToken ct) => Run<IReadOnlyList<RelaisMemoryItem>>(c =>
-        Open(c).Items.Where(item => item.IsActive && item.Public == published && item.Installation == installation).ToList(), ct, () => []);
+    /// <summary>Whether something more may be kept: a memory sealed by another account is read by none but that account.</summary>
+    internal Task<bool> WritableAsync(CancellationToken ct) => Run(c => Meta(c, null, "salt") is not byte[] known || Salted(known) is not null, ct, () => true);
 
-    /// <summary>Keeps a memory. One that says the same is returned instead; one that was forgotten is refused.</summary>
-    internal Task<(RelaisMemoryItem Item, bool Known)> AddAsync(RelaisMemoryItem item, byte[]? vector, CancellationToken ct) => Run(c =>
+    /// <summary>The memories served in one space of one installation, each in its current version. The space of end users has an owner.</summary>
+    internal Task<IReadOnlyList<RelaisMemoryItem>> ServedAsync(string installation, bool published, CancellationToken ct, string owner = "") => Run<IReadOnlyList<RelaisMemoryItem>>(c =>
+        Open(c).Items.Where(item => item.IsActive && item.Public == published && item.Owner == owner && item.Installation == installation).ToList(), ct, () => []);
+
+    /// <summary>Keeps a memory. One that says the same is returned instead; one that was forgotten comes back only when it is asked for again.</summary>
+    internal Task<(RelaisMemoryItem Item, bool Known)> AddAsync(RelaisMemoryItem item, byte[]? vector, CancellationToken ct, bool again = false) => Run(c =>
     {
         var kept = RelaisMemoryRules.Checked(item);
         using var tx = c.BeginTransaction();
         var items = Open(c, tx).Items;
         if (Same(items, kept) is { } known) return (known, true);
-        Refuse(c, tx, kept);
-        if (items.Count >= RelaisMemoryThresholds.Items) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Full);
+        Refuse(c, tx, kept, again);
+        // What was replaced takes no place: only what is served does.
+        if (TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM memory_items WHERE state='actif'") >= RelaisMemoryThresholds.Items) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Full);
         return (Insert(c, tx, kept, "", vector), false);
     }, ct);
 
     /// <summary>Keeps the current version of a memory in place of another, which is no longer served.</summary>
-    internal Task<RelaisMemoryItem> CorrectAsync(string id, Func<RelaisMemoryItem, RelaisMemoryItem> correct, byte[]? vector, CancellationToken ct) => Run(c =>
+    internal Task<RelaisMemoryItem> CorrectAsync(string id, Func<RelaisMemoryItem, RelaisMemoryItem> correct, byte[]? vector, CancellationToken ct, bool again = false) => Run(c =>
     {
         using var tx = c.BeginTransaction();
         var items = Open(c, tx).Items;
         var current = items.FirstOrDefault(item => item.Id == id) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
         if (!current.IsActive) throw new RelaisMemoryRefusedException("Ce souvenir a déjà été corrigé : corrigez sa version courante.");
-        var kept = RelaisMemoryRules.Checked(correct(current));
         // The space of a memory never changes with its text.
-        kept = kept with { Installation = current.Installation, Public = current.Public };
+        var kept = RelaisMemoryRules.Checked(correct(current) with { Installation = current.Installation, Public = current.Public, Owner = current.Owner });
         if (kept.Kind == current.Kind && RelaisMemoryRules.Identity(kept) == RelaisMemoryRules.Identity(current) && kept.Text == current.Text) throw new RelaisMemoryRefusedException("Rien n’a changé.");
         if (Same(items, kept) is { } known && known.Id != id) throw new RelaisMemoryRefusedException("Un autre souvenir dit déjà la même chose.");
-        Refuse(c, tx, kept);
-        if (items.Count >= RelaisMemoryThresholds.Items) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Full);
+        Refuse(c, tx, kept, again);
+        // Only so many versions are kept: the oldest ones give way.
+        var rows = Rows(c, tx);
+        foreach (var old in Chain(rows, id).Skip(RelaisMemoryThresholds.Versions - 1)) Delete(c, tx, old);
         TicketLibraryStore.Execute(c, tx, "UPDATE memory_items SET state=$state WHERE id=$id", ("$state", RelaisMemoryItem.Replaced), ("$id", id));
         return Insert(c, tx, kept, id, vector);
     }, ct);
 
-    /// <summary>What forgetting some memories takes away: a current one goes with every version it replaced, an older one alone.</summary>
+    /// <summary>What forgetting some memories takes away: a current one goes with every version it replaced, an older one alone. The versions
+    /// are followed by their rows: one that cannot be read goes with the others, and is counted.</summary>
     internal Task<RelaisMemoryPreview> ForgetPreviewAsync(IReadOnlyCollection<string> ids, CancellationToken ct) => Run(c =>
     {
         var items = Open(c).Items;
+        var rows = Rows(c, null);
         var gone = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids)
         {
-            var item = items.FirstOrDefault(i => i.Id == id) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
-            gone.Add(item.Id);
-            if (item.IsActive) gone.UnionWith(Versions(items, item).Select(version => version.Id));
+            if (!rows.TryGetValue(id, out var row)) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
+            gone.Add(id);
+            if (row.State == RelaisMemoryItem.Active) gone.UnionWith(Chain(rows, id));
         }
         if (gone.Count == 0) throw new RelaisMemoryRefusedException("Choisissez ce qu’il faut oublier.");
-        return Preview(Revision(c, null), gone, items.Where(item => gone.Contains(item.Id)).OrderByDescending(item => item.CreatedAt).ToList(), all: false);
+        var read = items.Where(item => gone.Contains(item.Id)).OrderByDescending(item => item.CreatedAt).ToList();
+        return Preview(Stamp(c, null), gone, read, all: false, gone.Count - read.Count);
     }, ct, () => throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone));
 
     /// <summary>What emptying the memory takes away, unreadable memories and the marks of forgotten ones included.</summary>
     internal async Task<RelaisMemoryPreview> ClearPreviewAsync(CancellationToken ct)
     {
-        try { return await Run(c => Preview(Revision(c, null), [], Open(c).Items.OrderByDescending(item => item.CreatedAt).ToList(), all: true), ct,
-            () => new("", [], DateTimeOffset.UtcNow)).ConfigureAwait(false); }
+        try
+        {
+            return await Run(c =>
+            {
+                var (items, unreadable) = Open(c);
+                return Preview(Stamp(c, null), [], items.OrderByDescending(item => item.CreatedAt).ToList(), all: true, unreadable);
+            }, ct, () => new("", [], DateTimeOffset.UtcNow)).ConfigureAwait(false);
+        }
         // A file that is no memory any more can still be taken away.
-        catch (Exception error) when (error is SqliteException { SqliteErrorCode: SQLitePCL.raw.SQLITE_NOTADB or SQLitePCL.raw.SQLITE_CORRUPT }) { return Preview(Damaged, [], [], all: true); }
+        catch (SqliteException error) when (Broken(error)) { return Preview(Damaged, [], [], all: true, 0); }
     }
-    private const long Damaged = -1;
+    private const string Damaged = "abîmé";
+    private static bool Broken(SqliteException error) => error.SqliteErrorCode is SQLitePCL.raw.SQLITE_NOTADB or SQLitePCL.raw.SQLITE_CORRUPT;
 
     /// <summary>Forgets what a preview showed: rows, vectors and every byte of them in the file. Only a mark that says nothing is left, so
     /// that what was forgotten does not come back.</summary>
     internal async Task<int> ForgetAsync(string token, CancellationToken ct)
     {
-        var (ids, revision, all, expires) = Take(token);
-        if (revision == Damaged) { await EraseAsync(ct).ConfigureAwait(false); return 0; }
+        var (ids, stamp, all, expires) = Take(token);
+        if (stamp == Damaged) { await EraseAsync(ct, () => expires >= DateTimeOffset.UtcNow && IsDamaged()).ConfigureAwait(false); return 0; }
         var forgotten = await Run(c =>
         {
             List<byte[]> bytes;
@@ -134,22 +154,23 @@ internal sealed class RelaisMemoryStore
             using (var tx = c.BeginTransaction())
             {
                 var items = Open(c, tx).Items;
-                if (expires < DateTimeOffset.UtcNow || revision != Revision(c, tx)) throw new RelaisMemoryRefusedException("La mémoire a changé depuis cet aperçu. Relancez la demande.");
+                if (expires < DateTimeOffset.UtcNow || stamp != Stamp(c, tx)) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Changed);
                 bytes = Sealed(c, tx, all ? null : ids);
                 if (all)
                 {
                     count = (int)TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM memory_items");
                     foreach (var table in new[] { "memory_items", "memory_forgotten", "memory_meta" }) TicketLibraryStore.Execute(c, tx, "DELETE FROM " + table);
+                    Begin(c, tx);
                 }
                 else
                 {
-                    var salt = Salt(c, tx);
-                    foreach (var item in items.Where(item => ids.Contains(item.Id)))
+                    // Where no mark can be made, forgetting is still done.
+                    var salt = Meta(c, tx, "salt") is byte[] known ? Salted(known) : Salt(c, tx);
+                    foreach (var id in ids)
                     {
-                        TicketLibraryStore.Execute(c, tx, "INSERT OR IGNORE INTO memory_forgotten VALUES($mark,$date)", ("$mark", RelaisMemoryRules.Mark(salt, item)), ("$date", Date(DateTimeOffset.UtcNow)));
-                        // An older version that goes alone hands over the place it had taken.
-                        TicketLibraryStore.Execute(c, tx, "UPDATE memory_items SET replaces=(SELECT replaces FROM memory_items WHERE id=$id) WHERE replaces=$id", ("$id", item.Id));
-                        TicketLibraryStore.Execute(c, tx, "DELETE FROM memory_items WHERE id=$id", ("$id", item.Id));
+                        if (salt is not null && items.FirstOrDefault(item => item.Id == id) is { } item)
+                            TicketLibraryStore.Execute(c, tx, "INSERT OR IGNORE INTO memory_forgotten VALUES($mark,$date)", ("$mark", RelaisMemoryRules.Mark(salt, item)), ("$date", Date(DateTimeOffset.UtcNow)));
+                        Delete(c, tx, id);
                     }
                     count = ids.Count;
                     Touch(c, tx);
@@ -160,9 +181,9 @@ internal sealed class RelaisMemoryStore
             // The pages freed are dropped with whatever they still held, then the file itself is read to prove it.
             foreach (var attempt in new[] { 1, 2 })
             {
-                TicketLibraryStore.Execute(c, null, "VACUUM;");
+                TicketLibraryStore.Execute(c, null, "PRAGMA journal_mode=PERSIST; VACUUM;");
                 TicketLibraryStore.Execute(c, null, "PRAGMA wal_checkpoint(TRUNCATE);");
-                if (!Holds(bytes)) return count;
+                if (DropJournal(c) && !Holds(bytes)) return count;
             }
             throw new IOException("L’effacement n’a pas pu être vérifié dans le fichier de la mémoire. Fermez les autres fenêtres de GLPI-AIPilot, puis utilisez « Tout effacer ».");
         }, ct).ConfigureAwait(false);
@@ -203,6 +224,10 @@ internal sealed class RelaisMemoryStore
         return versions;
     }
 
+    /// <summary>Seals and opens what waits in memory for a confirmation, as the file seals what is kept.</summary>
+    internal byte[] Seal(RelaisMemoryItem item) => _cipher!.Protect(JsonSerializer.SerializeToUtf8Bytes(item));
+    internal RelaisMemoryItem Unseal(byte[] closed) => JsonSerializer.Deserialize<RelaisMemoryItem>(_cipher!.Open(closed)) ?? throw new InvalidDataException();
+
     // ----- Storage -----
     private async Task<T> Run<T>(Func<SqliteConnection, T> operation, CancellationToken ct, Func<T>? absent = null)
     {
@@ -219,14 +244,13 @@ internal sealed class RelaisMemoryStore
                 var existed = File.Exists(DatabasePath);
                 if (absent is not null && !existed) return absent();
                 Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
-                var settings = new SqliteConnectionStringBuilder { DataSource = DatabasePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false, DefaultTimeout = 10 };
-                using var c = new SqliteConnection(settings.ToString());
-                c.Open();
-                TicketLibraryStore.Execute(c, null, "PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;");
+                using var c = Connect(SqliteOpenMode.ReadWriteCreate);
+                // A journal that is removed after each write leaves its bytes on the disk: it stays, and is wiped when something is forgotten.
+                TicketLibraryStore.Execute(c, null, "PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA journal_mode=PERSIST; PRAGMA synchronous=FULL;");
                 if (!_ready || !existed) using (var tx = c.BeginTransaction())
                 {
                     TicketLibraryStore.Execute(c, tx, Schema);
-                    TicketLibraryStore.Execute(c, tx, "INSERT OR IGNORE INTO memory_meta VALUES('version',$version),('revision','0')", ("$version", Version));
+                    Begin(c, tx);
                     if (Meta(c, tx, "version") is string version && version != Version) throw new InvalidDataException("Version de la mémoire non prise en charge. Le fichier est conservé.");
                     tx.Commit();
                     _ready = true;
@@ -239,20 +263,52 @@ internal sealed class RelaisMemoryStore
         finally { _gate.Release(); }
     }
 
+    private SqliteConnection Connect(SqliteOpenMode mode)
+    {
+        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DatabasePath, Mode = mode, Pooling = false, DefaultTimeout = 10 }.ToString());
+        c.Open();
+        return c;
+    }
+    private static void Begin(SqliteConnection c, SqliteTransaction tx) =>
+        TicketLibraryStore.Execute(c, tx, "INSERT OR IGNORE INTO memory_meta VALUES('version',$version),('revision','0'),('file',lower(hex(randomblob(16))))", ("$version", Version));
+
     private static object? Meta(SqliteConnection c, SqliteTransaction? tx, string key)
     {
         using var command = TicketLibraryStore.Command(c, tx, "SELECT value FROM memory_meta WHERE key=$key", ("$key", key));
         return command.ExecuteScalar();
     }
-    private static long Revision(SqliteConnection c, SqliteTransaction? tx) => Convert.ToInt64(Meta(c, tx, "revision"), CultureInfo.InvariantCulture);
+    // Which file, and which state of it: a memory emptied and begun again by another window is another file.
+    private static string Stamp(SqliteConnection c, SqliteTransaction? tx) => Convert.ToString(Meta(c, tx, "file"), CultureInfo.InvariantCulture) + "|" + Convert.ToString(Meta(c, tx, "revision"), CultureInfo.InvariantCulture);
     private static void Touch(SqliteConnection c, SqliteTransaction tx) =>
         TicketLibraryStore.Execute(c, tx, "UPDATE memory_meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'");
+
+    // The versions by their rows alone, readable or not.
+    private static Dictionary<string, (string State, string Replaces)> Rows(SqliteConnection c, SqliteTransaction? tx)
+    {
+        using var command = TicketLibraryStore.Command(c, tx, "SELECT id,state,replaces FROM memory_items");
+        using var reader = command.ExecuteReader();
+        var rows = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        while (reader.Read()) rows[reader.GetString(0)] = (reader.GetString(1), reader.GetString(2));
+        return rows;
+    }
+    private static List<string> Chain(IReadOnlyDictionary<string, (string State, string Replaces)> rows, string id)
+    {
+        var chain = new List<string>();
+        for (var at = rows[id].Replaces; at.Length > 0 && rows.TryGetValue(at, out var row) && !chain.Contains(at); at = row.Replaces) chain.Add(at);
+        return chain;
+    }
+    // A version that goes alone hands over the place it had taken.
+    private static void Delete(SqliteConnection c, SqliteTransaction tx, string id)
+    {
+        TicketLibraryStore.Execute(c, tx, "UPDATE memory_items SET replaces=(SELECT replaces FROM memory_items WHERE id=$id) WHERE replaces=$id", ("$id", id));
+        TicketLibraryStore.Execute(c, tx, "DELETE FROM memory_items WHERE id=$id", ("$id", id));
+    }
 
     // The memories in clear, kept in memory until one changes. One that this account cannot open is counted, never lost.
     private (List<RelaisMemoryItem> Items, int Unreadable) Open(SqliteConnection c, SqliteTransaction? tx = null)
     {
-        var revision = Revision(c, tx);
-        if (_open is { } open && open.Revision == revision) return (open.Items, open.Unreadable);
+        var stamp = Stamp(c, tx);
+        if (_open is { } open && open.Stamp == stamp) return (open.Items, open.Unreadable);
         var items = new List<RelaisMemoryItem>();
         var unreadable = 0;
         using var command = TicketLibraryStore.Command(c, tx, "SELECT id,state,created_at,replaces,payload,vector,uses,used_at FROM memory_items ORDER BY created_at,id");
@@ -268,9 +324,9 @@ internal sealed class RelaisMemoryStore
                     Vector = reader.IsDBNull(5) ? null : Vector(_cipher.Open((byte[])reader.GetValue(5))), Uses = reader.GetInt64(6), UsedAt = reader.IsDBNull(7) ? null : Date(reader.GetString(7))
                 });
             }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or CryptographicException or InvalidDataException or JsonException or FormatException) { unreadable++; }
+            catch (Exception error) when (Closed(error) || error is InvalidDataException or JsonException or FormatException) { unreadable++; }
         }
-        _open = (revision, items, unreadable);
+        _open = (stamp, items, unreadable);
         return (items, unreadable);
     }
 
@@ -290,16 +346,25 @@ internal sealed class RelaisMemoryStore
         var identity = RelaisMemoryRules.Identity(item);
         return items.FirstOrDefault(other => other.IsActive && RelaisMemoryRules.Identity(other) == identity);
     }
-    private void Refuse(SqliteConnection c, SqliteTransaction tx, RelaisMemoryItem item)
+    // What was forgotten comes back only where its return is asked for: the mark then goes.
+    private void Refuse(SqliteConnection c, SqliteTransaction tx, RelaisMemoryItem item, bool again)
     {
-        if (TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM memory_forgotten WHERE mark=$mark", ("$mark", RelaisMemoryRules.Mark(Salt(c, tx), item))) > 0)
-            throw new RelaisMemoryRefusedException(item.Kind == RelaisMemoryItem.Solution ? RelaisMemoryRules.ForgottenSolution : RelaisMemoryRules.Forgotten);
+        var mark = RelaisMemoryRules.Mark(Salt(c, tx), item);
+        if (again) TicketLibraryStore.Execute(c, tx, "DELETE FROM memory_forgotten WHERE mark=$mark", ("$mark", mark));
+        else if (TicketLibraryStore.ScalarLong(c, tx, "SELECT COUNT(*) FROM memory_forgotten WHERE mark=$mark", ("$mark", mark)) > 0)
+            throw new RelaisMemoryForgottenException(item.Kind == RelaisMemoryItem.Solution ? RelaisMemoryRules.ForgottenSolution : RelaisMemoryRules.Forgotten);
     }
 
+    private static bool Closed(Exception error) => error is System.ComponentModel.Win32Exception or CryptographicException;
+    private byte[]? Salted(byte[] known)
+    {
+        try { return _cipher!.Open(known); }
+        catch (Exception error) when (Closed(error)) { return null; }
+    }
     // The marks of one workstation tell nothing without its salt, which its account alone opens.
     private byte[] Salt(SqliteConnection c, SqliteTransaction tx)
     {
-        if (Meta(c, tx, "salt") is byte[] known) return _cipher!.Open(known);
+        if (Meta(c, tx, "salt") is byte[] known) return Salted(known) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Sealed);
         var salt = RandomNumberGenerator.GetBytes(32);
         TicketLibraryStore.Execute(c, tx, "INSERT INTO memory_meta VALUES('salt',$salt)", ("$salt", _cipher!.Protect(salt)));
         return salt;
@@ -313,7 +378,7 @@ internal sealed class RelaisMemoryStore
         return kept.AsSpan().StartsWith(head) ? kept[head.Length..] : null;
     }
 
-    private RelaisMemoryPreview Preview(long revision, HashSet<string> ids, IReadOnlyList<RelaisMemoryItem> items, bool all)
+    private RelaisMemoryPreview Preview(string stamp, HashSet<string> ids, IReadOnlyList<RelaisMemoryItem> items, bool all, int unreadable)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
         var expires = DateTimeOffset.UtcNow + RelaisMemoryThresholds.PreviewLife;
@@ -321,11 +386,11 @@ internal sealed class RelaisMemoryStore
         {
             foreach (var old in _previews.Where(p => p.Value.Expires < DateTimeOffset.UtcNow).Select(p => p.Key).ToList()) _previews.Remove(old);
             if (_previews.Count >= RelaisMemoryThresholds.Pending) _previews.Clear();
-            _previews[token] = (ids, revision, all, expires);
+            _previews[token] = (ids, stamp, all, expires);
         }
-        return new(token, items, expires);
+        return new(token, items, expires) { Unreadable = unreadable };
     }
-    private (HashSet<string> Ids, long Revision, bool All, DateTimeOffset Expires) Take(string token)
+    private (HashSet<string> Ids, string Stamp, bool All, DateTimeOffset Expires) Take(string token)
     {
         lock (_previews)
             return _previews.Remove(token, out var preview) ? preview : throw new RelaisMemoryRefusedException("L’aperçu n’est plus valable. Relancez la demande.");
@@ -367,15 +432,57 @@ internal sealed class RelaisMemoryStore
         return false;
     }
 
-    // An emptied memory leaves no file.
-    private async Task EraseAsync(CancellationToken ct)
+    // The journal of the last writes holds pages as they were: it is written over, then removed. No other window is in a write meanwhile.
+    private bool DropJournal(SqliteConnection c)
+    {
+        TicketLibraryStore.Execute(c, null, "BEGIN EXCLUSIVE;");
+        try { Wipe(DatabasePath + "-journal", FileShare.ReadWrite | FileShare.Delete); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        finally { TicketLibraryStore.Execute(c, null, "COMMIT;"); }
+        TicketLibraryStore.Execute(c, null, "PRAGMA journal_mode=DELETE;");
+        return true;
+    }
+    private static void Wipe(string path, FileShare share)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, share);
+            var zeros = new byte[64 * 1024];
+            for (long left = stream.Length; left > 0; left -= zeros.Length) stream.Write(zeros, 0, (int)Math.Min(left, zeros.Length));
+            stream.Flush(flushToDisk: true);
+        }
+        catch (FileNotFoundException) { }
+    }
+
+    // What cannot be read as a memory, and nothing else: another window may have begun a new one.
+    private bool IsDamaged()
+    {
+        if (!File.Exists(DatabasePath)) return false;
+        try
+        {
+            using var c = Connect(SqliteOpenMode.ReadOnly);
+            _open = null;
+            Open(c);
+            return false;
+        }
+        catch (SqliteException error) when (Broken(error)) { return true; }
+        finally { _open = null; }
+    }
+
+    // An emptied memory leaves no file, and no byte of it where the file was.
+    private async Task EraseAsync(CancellationToken ct, Func<bool>? still = null)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (still is not null && !still()) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Changed);
             (_open, _ready) = (null, false);
             lock (_previews) _previews.Clear();
-            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" }) File.Delete(DatabasePath + suffix);
+            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
+            {
+                Wipe(DatabasePath + suffix, FileShare.None);
+                File.Delete(DatabasePath + suffix);
+            }
         }
         finally { _gate.Release(); }
     }

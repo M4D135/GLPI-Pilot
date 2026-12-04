@@ -25,6 +25,9 @@ public sealed partial class PilotApplication
     private async Task<RelaisAgentObservation> ExecuteRelaisMoveAsync(RelaisConversation chat,RelaisAgentMove plan,string question,Action<string,string> trace,CancellationToken ct)
     {
         var settings = Settings.Copy();
+        // What was kept concerns the question as it was typed, whatever the words of each search: it is found once, before the first one.
+        var recall = await RelaisSettledAsync(chat,question,ct);
+        bool Left(string ticket,string url) => RelaisRecall.Leaves(recall,RelaisTicketKey(ticket,url));
         var read = new List<string>(); var sections = 0;
         async Task Read(string ticket) { sections += await ReadAgentTicketAsync(chat,ticket,settings,trace,ct); read.Add(ticket); }
         RelaisAgentObservation Seen(int results,int total = 0) => new(plan.Tool,results,total,string.Join(",",read.Take(6)),sections);
@@ -48,9 +51,9 @@ public sealed partial class PilotApplication
                 var summary = CiteRelais(chat,"Recherche GLPI · " + criteria,
                     $"{page.Total} tickets correspondent. {page.Rows.Count} tickets lus à partir de la position {page.Start + 1}.",url:page.SourceUrl);
                 chat.Searches[summary.Key] = query;
-                foreach (var hit in page.Rows)
+                foreach (var hit in page.Rows.Where(row => !Left(row.Id,row.Url)))
                     CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url);
-                foreach (var hit in page.Rows.Take(plan.ReadTop)) await Read(hit.Id);
+                foreach (var hit in page.Rows.Where(row => !Left(row.Id,row.Url)).Take(plan.ReadTop)) await Read(hit.Id);
                 if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
                 return Seen(page.Rows.Count,page.Total);
             case "read":
@@ -58,6 +61,8 @@ public sealed partial class PilotApplication
                 if (!Regex.IsMatch(id,@"\A[1-9][0-9]{0,19}\z") || !(chat.SelectedTicket == id || chat.Page?.Rows.Any(row => row.Id == id) == true
                     || Regex.IsMatch(question,@"(?<![0-9])" + Regex.Escape(id) + @"(?![0-9])")))
                     throw new InvalidOperationException("Précisez le numéro du ticket à lire ou sélectionnez une fiche trouvée.");
+                // A ticket the question names is read, whatever was said of it.
+                if (chat.Page?.Rows.FirstOrDefault(row => row.Id == id) is { } listed && Left(id,listed.Url) && !Regex.IsMatch(question,@"(?<![0-9])" + Regex.Escape(id) + @"(?![0-9])")) return Seen(0);
                 await Read(id);
                 chat.SelectedTicket = id;
                 if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
@@ -69,6 +74,9 @@ public sealed partial class PilotApplication
                 {
                     trace("solutions","Recherche dans la FAQ publiée de votre portail GLPI");
                     var articles = await Browser.SearchPublicFaqAsync(settings,nativeTerms,ct);
+                    if (articles.Count == 0 && recall?.Rewordings(searchTerms) is { Count: > 0 } others)
+                        articles = await Browser.SearchPublicFaqAsync(settings,SupportSearchText(TicketLibraryResolutionService.RelaisTerms(others[0])),ct);
+                    articles = articles.Where(article => !RelaisRecall.Leaves(recall,article.Url)).ToList();
                     foreach (var article in articles)
                         CiteRelais(chat,"FAQ GLPI · " + article.Title,article.Text,url:article.Url,verifiedSolution:true);
                     if (articles.Count > 0) return Seen(articles.Count);
@@ -80,12 +88,12 @@ public sealed partial class PilotApplication
                     // A first installation can have an empty library. The joined terms would
                     // be one contiguous title substring: run at most two single-word title
                     // searches, then read the two titles sharing the most question words.
-                    var words = DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(searchTerms));
+                    var words = DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(RelaisRecall.Words(recall,searchTerms)));
                     foreach (var word in words.Take(2))
                     {
                         await ExecuteRelaisMoveAsync(chat,new("search",Text:word,StatusGroup:"closed"),question,trace,ct);
                         if (chat.Page is not { Rows.Count: > 0 } found) continue;
-                        foreach (var hit in found.Rows.OrderByDescending(row => words.Count(w => DashboardService.Normalize(row.Title).Contains(w,StringComparison.Ordinal))).Take(2))
+                        foreach (var hit in found.Rows.Where(row => !Left(row.Id,row.Url)).OrderByDescending(row => words.Count(w => DashboardService.Normalize(row.Title).Contains(w,StringComparison.Ordinal))).Take(2))
                             await Read(hit.Id);
                         break;
                     }
@@ -103,6 +111,13 @@ public sealed partial class PilotApplication
                 return Seen(matches,objects);
             default: throw new InvalidDataException("Action de lecture inconnue.");
         }
+    }
+
+    private RelaisTalk RelaisAgentTalk() => new() { Vectors = RelaisMeaningVectors, Recall = _relaisRecall.Value };
+    private async Task<RelaisRecall?> RelaisSettledAsync(RelaisConversation chat,string question,CancellationToken ct)
+    {
+        if (_relaisRecall.Value is { } recall) await RelaisRecall.SettleAsync(RelaisAgentTalk(),chat.Installation,chat.Audience == "user",question,ct);
+        return _relaisRecall.Value;
     }
 
     // Returns the number of cited sections.
@@ -123,9 +138,9 @@ public sealed partial class PilotApplication
         trace("solutions","Recherche de solutions confirmées dans la bibliothèque");
         // The agent cannot answer a clarification card: ask for every solution.
         var local = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary,chat.Installation,ClipRelais(terms,600),"",ct,publicOnly:chat.Audience == "user",broad:true,
-            talk:new() { Vectors = RelaisMeaningVectors });
+            talk:RelaisAgentTalk());
         // One ticket per documented solution, three at most: each attempt costs two live reads.
-        var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources,async source =>
+        var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources.Where(source => !RelaisRecall.Leaves(_relaisRecall.Value,source.Key)).ToList(),async source =>
         {
             if (await CorroborateRelaisAsync(chat,source,ct) is not { } seen) return false;
             CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true);

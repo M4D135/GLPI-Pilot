@@ -18,14 +18,30 @@ public sealed partial class PilotApplication
     private readonly AsyncLocal<RelaisRecall?> _relaisRecall = new();
     private RelaisMemoryStore? _relaisMemory;
     private RelaisMemoryStore RelaisMemory => _relaisMemory ??= new(DataPath(RelaisMemoryStore.FileName), RelaisTestCipher);
-    // The runtime checks seal the memory where the account of Windows cannot.
+    // The runtime checks seal the memory where the account of Windows cannot, and say who uses the profile of end users.
     private RelaisMemoryCipher? RelaisTestCipher { get; set; }
+    private string? RelaisTestIdentity { get; set; }
 
-    /// <summary>What waits for a confirmation. It is never written anywhere.</summary>
-    private sealed record RelaisProposal(string Token, RelaisMemoryItem Item, bool Live, DateTimeOffset ExpiresAt);
+    /// <summary>What waits for a confirmation: sealed in memory as the file seals what is kept, so that a locked session holds nothing in
+    /// clear and loses nothing either. It is never written anywhere.</summary>
+    private sealed record RelaisProposal(string Token, byte[] Closed, bool Live, bool Public, string Owner, DateTimeOffset ExpiresAt);
+    /// <summary>What one preview showed to one person: the memories of the file, and what was waiting with them.</summary>
+    private sealed record RelaisErasure(string StoreToken, bool All, HashSet<string> Identities, string Space, DateTimeOffset ExpiresAt);
+    /// <summary>What one question asks GLPI about the tickets memories are tied to, and the rights it was told under.</summary>
+    private sealed class RelaisSight(string conversation, string requestId)
+    {
+        public string Conversation { get; } = conversation;
+        public string RequestId { get; } = requestId;
+        public string Scope { get; set; } = "";
+        public int Checks { get; set; }
+        public int Skipped { get; set; }
+    }
     // Windows locks the session on its own thread.
     private readonly ConcurrentDictionary<string, RelaisProposal> _relaisProposals = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (bool Seen, DateTimeOffset At, string Session)> _relaisSeen = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RelaisErasure> _relaisErasures = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (bool Seen, DateTimeOffset At)> _relaisSeen = new(StringComparer.Ordinal);
+    // The texts shown lately, by audience: a sentence to keep is read against them.
+    private readonly ConcurrentQueue<(bool Public, string Text)> _relaisShown = new();
 
     private void RegisterRelaisMemoryOperations()
     {
@@ -39,11 +55,7 @@ public sealed partial class PilotApplication
         Memory("relais.memory.forget.preview", RelaisMemoryForgetPreviewAsync);
         Memory("relais.memory.clear.preview", RelaisMemoryClearPreviewAsync);
         // Forgetting is always the click that follows a preview.
-        Memory("relais.memory.forget", async (args, ct) =>
-        {
-            RequireRelaisMemory(args, confirmed: true);
-            return new { forgotten = await RelaisMemory.ForgetAsync(Text(args, "token", 64), ct) };
-        });
+        Memory("relais.memory.forget", RelaisMemoryForgetAsync);
         Memory("relais.memory.export", RelaisMemoryExportAsync);
     }
 
@@ -51,7 +63,7 @@ public sealed partial class PilotApplication
     private void CloseRelaisMemory()
     {
         _relaisMemory?.Close();
-        _relaisProposals.Clear(); _relaisSeen.Clear();
+        _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
     }
 
     private void RequireRelaisMemory(JsonElement args, bool confirmed = false)
@@ -60,6 +72,14 @@ public sealed partial class PilotApplication
         if (confirmed && !Flag(args, "confirmed")) throw new InvalidOperationException("Confirmez d’abord : la mémoire n’enregistre et n’oublie rien sans un clic.");
     }
     private bool RelaisPublic => ConversationOnly;
+    /// <summary>Whose memory it is. The space of end users belongs to the GLPI account that was proven: without it there is none.</summary>
+    private string RelaisMemoryOwner()
+    {
+        if (!RelaisPublic) return "";
+        return RelaisMemoryRules.Fingerprint(RelaisTestIdentity ?? Browser.RequireRelaisSupportIdentity(Settings));
+    }
+    private string RelaisMemorySpace() => RelaisPublic + "|" + RelaisMemoryOwner();
+    private bool IsMine(RelaisMemoryItem item, string owner) => item.Public == RelaisPublic && item.Owner == owner;
     private static async Task<object?> ReadableAsync(Func<Task<object?>> run)
     {
         try { return await run().ConfigureAwait(false); }
@@ -68,54 +88,79 @@ public sealed partial class PilotApplication
     private const string UnreadableMemory = "Le fichier de la mémoire ne peut pas être lu.";
 
     // ----- A question of the page -----
-    /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept.</summary>
+    /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
+    /// be asked as it is, whatever it looks like.</summary>
     private async Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
         if (SessionLocked || !Flag(args, "memory") || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
-        if (await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, ct)).ConfigureAwait(false) is { } card) return card;
-        var recall = RelaisRecallOf(live);
+        string owner;
+        // Who is not known has no memory: the question is asked, and refused, as it would be without one.
+        try { owner = RelaisMemoryOwner(); }
+        catch (InvalidOperationException) { return await ask(args, ct).ConfigureAwait(false); }
+        if (!Flag(args, "plain") && await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, owner, ct)).ConfigureAwait(false) is { } card) return card;
+        var sight = new RelaisSight(Text(args, "conversationId", 64), Text(args, "requestId", 80));
+        var recall = RelaisRecallOf(live, owner, sight);
         object? result;
         _relaisRecall.Value = recall;
         try { result = await ask(args, ct).ConfigureAwait(false); }
         finally { _relaisRecall.Value = null; }
-        if (recall.Notes.Count == 0 && recall.Steps.Count == 0) return result;
+        ShownRelais(result, live);
+        var steps = sight.Skipped == 0 ? recall.Steps : [.. recall.Steps, $"Mémoire : {(sight.Skipped == 1 ? "un souvenir lié à un ticket n’a pas été vérifié" : sight.Skipped + " souvenirs liés à un ticket n’ont pas été vérifiés")} dans GLPI, et n’a pas servi."];
+        if (recall.Notes.Count == 0 && steps.Count == 0) return result;
         await recall.CountAsync(ct).ConfigureAwait(false);
         if (result is RelaisLocalAnswer local)
-            return local with { Memory = recall.Notes, Steps = [.. local.Steps, .. recall.Steps.Select(step => new RelaisLocalStep(step))] };
+            return local with { Memory = recall.Notes, Steps = [.. local.Steps, .. steps.Select(step => new RelaisLocalStep(step))] };
         var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
         if (answer is null) return result;
         answer["memory"] = JsonSerializer.SerializeToNode(recall.Notes, RelaisJson);
-        if (answer["steps"] is JsonArray steps)
-            foreach (var step in recall.Steps) steps.Add(JsonSerializer.SerializeToNode(new RelaisAgentStep("memory", step), RelaisJson));
+        if (answer["steps"] is JsonArray shown)
+            foreach (var step in steps) shown.Add(JsonSerializer.SerializeToNode(new RelaisAgentStep("memory", step), RelaisJson));
         return answer;
+    }
+
+    private void ShownRelais(object? result, bool live)
+    {
+        IEnumerable<string> texts = result is RelaisLocalAnswer local
+            ? local.Sources.Select(source => source.Excerpt).Concat(local.Points.Select(point => point.Quote)).Append(local.Message).Append(local.Sheet?.Text ?? "")
+            : live && _relaisChats.Values.MaxBy(chat => chat.LastUse) is { } chat ? chat.Citations.TakeLast(24).Select(citation => citation.Text).Append(chat.PreviousAnswer) : [];
+        foreach (var text in texts.Where(text => text.Length > 0)) _relaisShown.Enqueue((RelaisPublic, text));
+        while (_relaisShown.Count > RelaisMemoryThresholds.Shown) _relaisShown.TryDequeue(out _);
     }
 
     /// <summary>The memory around one question. What is tied to a ticket is served only while it is seen: in the kept tickets, or in GLPI by
     /// this session. An end user sees no ticket of anyone, and nothing kept in that space names one.</summary>
-    private RelaisRecall RelaisRecallOf(bool live) => new(RelaisMemory)
+    private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight) => new(RelaisMemory)
     {
-        Vectors = RelaisMeaningVectors,
-        Sees = live ? SeesRelaisTicketAsync : async (item, ct) => await TicketLibrary.GetAsync(item.Ticket, ct).ConfigureAwait(false) is { } kept && kept.Installation == item.Installation
+        Vectors = RelaisMeaningVectors, Owner = owner,
+        Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync
     };
+    private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>
+        item.Ticket.Length == 0 || await TicketLibrary.GetAsync(item.Ticket, ct).ConfigureAwait(false) is { } kept && kept.Installation == item.Installation;
 
-    private async Task<bool> SeesRelaisTicketAsync(RelaisMemoryItem item, CancellationToken ct)
+    // The first answer of GLPI to a question tells under which rights it is asked: what was seen before counts only under the same ones.
+    private async Task<bool> SeesRelaisTicketAsync(RelaisMemoryItem item, RelaisSight sight, CancellationToken ct)
     {
-        var session = Settings.ActiveSourceId + "|" + Revision;
-        if (_relaisSeen.TryGetValue(item.Ticket, out var known) && known.Session == session && known.At > DateTimeOffset.UtcNow - RelaisSeenLife) return known.Seen;
-        bool seen;
+        string Session(string scope) => Settings.ActiveSourceId + "|" + Revision + "|" + scope + "|" + item.Ticket;
+        if (sight.Scope.Length > 0 && _relaisSeen.TryGetValue(Session(sight.Scope), out var known) && known.At > DateTimeOffset.UtcNow - RelaisSeenLife) return known.Seen;
+        if (sight.Checks == RelaisMemoryThresholds.Checks) { sight.Skipped++; return false; }
+        if (sight.Checks++ == 0 && sight.RequestId.Length > 0) Publish("relais.agent.progress", new { requestId = sight.RequestId, tool = "stage", label = "Vérification de ce qui est retenu" });
         try
         {
             var page = await Browser.SearchRelaisLiveAsync(Settings.Copy(), new(TicketId: item.TicketId), null, ct);
-            seen = page.Rows.Count == 1 && RelaisTicketKey(page.Rows[0].Id, page.Rows[0].Url) == item.Ticket;
+            var expected = sight.Scope.Length > 0 ? sight.Scope : FindRelaisConversation(sight.Conversation)?.Scope ?? "";
+            // Rights that changed since prove nothing.
+            if (page.Scope.Length == 0 || expected.Length > 0 && page.Scope != expected) return false;
+            sight.Scope = page.Scope;
+            var seen = page.Rows.Count == 1 && RelaisTicketKey(page.Rows[0].Id, page.Rows[0].Url) == item.Ticket;
+            if (_relaisSeen.Count >= 64) _relaisSeen.Clear();
+            _relaisSeen[Session(page.Scope)] = (seen, DateTimeOffset.UtcNow);
+            return seen;
         }
         // Not proven is not seen.
-        catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException) { ct.ThrowIfCancellationRequested(); seen = false; }
-        if (_relaisSeen.Count >= 64) _relaisSeen.Clear();
-        _relaisSeen[item.Ticket] = (seen, DateTimeOffset.UtcNow, session);
-        return seen;
+        catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException) { ct.ThrowIfCancellationRequested(); return false; }
     }
 
-    private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, CancellationToken ct)
+    private async Task<object?> RelaisMemoryReplyAsync(JsonElement args, bool live, string owner, CancellationToken ct)
     {
         var question = Text(args, "question", 2000).Trim();
         if (RelaisMemoryCommand.Read(question) is not { } command) return null;
@@ -132,23 +177,52 @@ public sealed partial class PilotApplication
                 item = RelaisMemoryRules.Checked(new()
                 {
                     Kind = command.Kind, Text = command.Text, Term = command.Term, Meaning = command.Meaning, Message = RelaisVectors.Cut(question, RelaisMemoryThresholds.Text), Conversation = conversation,
-                    Installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), Public = RelaisPublic, Author = Environment.UserName
+                    Installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), Public = RelaisPublic, Owner = owner, Author = Environment.UserName
                 });
+                var thread = RelaisThreadOf(args);
+                await RefuseCopyAsync(item, [thread?.Answer ?? ""], ct).ConfigureAwait(false);
             }
             catch (RelaisMemoryRefusedException refused) { return Reply(refused.Message, new { action = "refused" }); }
-            var proposal = Propose(item, live);
-            return Reply("À confirmer avant d’être retenu.", ProposalView(proposal));
+            return Reply("À confirmer avant d’être retenu.", ProposalView(Propose(item, live)));
         }
         if (command.Verb == RelaisMemoryCommand.ForgetAll) return Reply("Tout effacer retire tous les souvenirs, définitivement.", new { action = "clear" });
-        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
-        var mine = items.Where(item => item.IsActive && item.Public == RelaisPublic).ToList();
+        IReadOnlyList<RelaisMemoryItem> items;
+        List<RelaisMemoryItem> mine;
+        int tied;
+        try { (items, mine, tied) = await RelaisMemoryHereAsync(args, live, owner, ct).ConfigureAwait(false); }
+        // A message that may only be a search is one where nothing can be read.
+        catch (Exception error) when (!command.Certain && RelaisRecall.Unreadable(error)) { ct.ThrowIfCancellationRequested(); return null; }
+        var elsewhere = tied == 0 || RelaisPublic ? "" : (tied == 1 ? "Un souvenir lié à un ticket se revoit" : tied + " souvenirs liés à un ticket se revoient") + " dans Réglages › Assistant › Mémoire.";
         if (command.Verb == RelaisMemoryCommand.List)
-            return Reply(mine.Count == 0 ? "Aucun souvenir pour le moment. Écrivez par exemple « retiens que … » ou « chez nous, X veut dire Y »."
-                : mine.Count == 1 ? "Un souvenir est retenu." : mine.Count + " souvenirs sont retenus.", new { action = "list", items = mine.OrderByDescending(i => i.CreatedAt).Take(RelaisMemoryThresholds.Pending).Select(item => MemoryView(item, items)).ToList(), total = mine.Count });
+            return Reply(mine.Count == 0 ? (tied == 0 ? "Aucun souvenir pour le moment. Écrivez par exemple « retiens que … » ou « chez nous, X veut dire Y »." : "Aucun souvenir à montrer ici.")
+                : mine.Count == 1 ? "Un souvenir est retenu." : mine.Count + " souvenirs sont retenus.", new { action = "list", items = mine.OrderByDescending(i => i.CreatedAt).Take(RelaisMemoryThresholds.Pending).Select(item => MemoryView(item, items)).ToList(), total = mine.Count, elsewhere });
         var found = Matching(mine, command.Text);
         if (found.Count == 0 && !command.Certain) return null;
         return Reply(found.Count == 0 ? $"Aucun souvenir ne parle de « {command.Text} »." : found.Count == 1 ? "Ce souvenir correspond." : found.Count + " souvenirs correspondent.",
-            found.Count == 0 ? new { action = "none" } : new { action = "forget", items = found.Select(item => MemoryView(item, items)).ToList() });
+            found.Count == 0 ? new { action = "none", elsewhere } : new { action = "forget", items = found.Select(item => MemoryView(item, items)).ToList() });
+    }
+
+    /// <summary>What the conversation may show of the memory: one space, one installation, and no ticket that is not seen. A card asks GLPI
+    /// for nothing: live, what is tied to a ticket is only counted.</summary>
+    private async Task<(IReadOnlyList<RelaisMemoryItem> All, List<RelaisMemoryItem> Mine, int Tied)> RelaisMemoryHereAsync(JsonElement args, bool live, string owner, CancellationToken ct)
+    {
+        var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);
+        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
+        var mine = new List<RelaisMemoryItem>();
+        var tied = 0;
+        foreach (var item in items.Where(item => item.IsActive && item.Installation == installation && IsMine(item, owner)))
+            if (item.Ticket.Length == 0 || !live && await SeesKeptTicketAsync(item, ct).ConfigureAwait(false)) mine.Add(item); else tied++;
+        return (items, mine, tied);
+    }
+
+    /// <summary>Whether a message before an action on a ticket speaks to the memory: « note que … », and « oublie … » of something kept.</summary>
+    private async Task<bool> SpeaksToMemoryAsync(JsonElement args, CancellationToken ct)
+    {
+        if (!Flag(args, "memory") || Flag(args, "plain") || RelaisMemoryCommand.Read(Text(args, "question", 2000)) is not { } command) return false;
+        if (command.Certain) return true;
+        if (!RelaisMemory.Available) return false;
+        try { return Matching((await RelaisMemoryHereAsync(args, true, RelaisMemoryOwner(), ct).ConfigureAwait(false)).Mine, command.Text).Count > 0; }
+        catch (Exception error) when (RelaisRecall.Unreadable(error)) { ct.ThrowIfCancellationRequested(); return false; }
     }
 
     // The memories that say at least half of the words given, the closest first.
@@ -162,9 +236,9 @@ public sealed partial class PilotApplication
 
     private RelaisProposal Propose(RelaisMemoryItem item, bool live)
     {
-        foreach (var same in Proposals().Where(p => RelaisMemoryRules.Identity(p.Item) == RelaisMemoryRules.Identity(item))) _relaisProposals.TryRemove(same.Token, out RelaisProposal? _);
+        Withdraw(other => RelaisMemoryRules.Identity(other) == RelaisMemoryRules.Identity(item));
         foreach (var old in Proposals().OrderByDescending(p => p.ExpiresAt).Skip(RelaisMemoryThresholds.Pending - 1)) _relaisProposals.TryRemove(old.Token, out RelaisProposal? _);
-        var proposal = new RelaisProposal(Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), item, live, DateTimeOffset.UtcNow + RelaisProposalLife);
+        var proposal = new RelaisProposal(Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), RelaisMemory.Seal(item), live, item.Public, item.Owner, DateTimeOffset.UtcNow + RelaisProposalLife);
         return _relaisProposals[proposal.Token] = proposal;
     }
     private List<RelaisProposal> Proposals()
@@ -172,32 +246,41 @@ public sealed partial class PilotApplication
         foreach (var old in _relaisProposals.Values.Where(p => p.ExpiresAt < DateTimeOffset.UtcNow)) _relaisProposals.TryRemove(old.Token, out RelaisProposal? _);
         return _relaisProposals.Values.OrderBy(p => p.ExpiresAt).ToList();
     }
-    private static object ProposalView(RelaisProposal proposal) => new
+    private List<RelaisProposal> MyProposals(string owner) => Proposals().Where(p => p.Public == RelaisPublic && p.Owner == owner).ToList();
+    private RelaisMemoryItem ItemOf(RelaisProposal proposal) => RelaisMemory.Unseal(proposal.Closed);
+    private int Withdraw(Func<RelaisMemoryItem, bool> which)
     {
-        action = "keep", token = proposal.Token, kind = proposal.Item.Kind, text = proposal.Item.Text, term = proposal.Item.Term, meaning = proposal.Item.Meaning, expiresAt = proposal.ExpiresAt
-    };
+        var withdrawn = Proposals().Where(p => which(ItemOf(p))).ToList();
+        return withdrawn.Count(p => _relaisProposals.TryRemove(p.Token, out RelaisProposal? _));
+    }
+    private object ProposalView(RelaisProposal proposal)
+    {
+        var item = ItemOf(proposal);
+        return new { action = "keep", token = proposal.Token, kind = item.Kind, text = item.Text, term = item.Term, meaning = item.Meaning, expiresAt = proposal.ExpiresAt };
+    }
 
     // ----- Cards and settings -----
     private async Task<object?> RelaisMemoryListAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args);
         if (!RelaisMemory.Available)
-            return new { available = false, reason = "La mémoire est chiffrée par le compte Windows : elle n’existe pas sur ce système.", damaged = false, items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
+            return new { available = false, reason = "La mémoire est chiffrée par le compte Windows : elle n’existe pas sur ce système.", damaged = false, locked = "", items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
+        var owner = RelaisMemoryOwner();
         try
         {
             var (items, unreadable) = await RelaisMemory.ReadAsync(ct).ConfigureAwait(false);
             // A technician reviews both spaces, an end user their own.
-            var mine = items.Where(item => item.IsActive && (!RelaisPublic || item.Public)).OrderByDescending(item => item.CreatedAt).ToList();
+            var mine = items.Where(item => item.IsActive && (!RelaisPublic || IsMine(item, owner))).OrderByDescending(item => item.CreatedAt).ToList();
             return new
             {
-                available = true, reason = "", damaged = false, items = mine.Select(item => MemoryView(item, items)).ToList(),
-                pending = Proposals().Where(p => p.Item.Public == RelaisPublic).Select(ProposalView).ToList(), total = mine.Count, unreadable = RelaisPublic ? 0 : unreadable, limit = RelaisMemoryThresholds.Items
+                available = true, reason = "", damaged = false, locked = await RelaisMemory.WritableAsync(ct).ConfigureAwait(false) ? "" : RelaisMemoryRules.Sealed, items = mine.Select(item => MemoryView(item, items)).ToList(),
+                pending = MyProposals(owner).Select(ProposalView).ToList(), total = mine.Count, unreadable = RelaisPublic ? 0 : unreadable, limit = RelaisMemoryThresholds.Items
             };
         }
         catch (Exception error) when (error is SqliteException or InvalidDataException)
         {
             ct.ThrowIfCancellationRequested();
-            return new { available = false, reason = error is InvalidDataException ? error.Message : UnreadableMemory, damaged = error is not InvalidDataException, items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
+            return new { available = false, reason = error is InvalidDataException ? error.Message : UnreadableMemory, damaged = error is not InvalidDataException, locked = "", items = Array.Empty<object>(), pending = Array.Empty<object>(), total = 0, unreadable = 0, limit = RelaisMemoryThresholds.Items };
         }
     }
 
@@ -219,35 +302,59 @@ public sealed partial class PilotApplication
     private async Task<object?> RelaisMemorySaveAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args, confirmed: true);
+        var owner = RelaisMemoryOwner();
         var token = Text(args, "token", 64);
-        var proposal = token.Length == 0 ? null : Proposals().FirstOrDefault(p => p.Token == token && p.Item.Public == RelaisPublic)
+        var proposal = token.Length == 0 ? null : MyProposals(owner).FirstOrDefault(p => p.Token == token)
             ?? throw new InvalidOperationException("Cette proposition n’est plus valable. Écrivez-la de nouveau.");
+        var proposed = proposal is null ? null : ItemOf(proposal);
         // What is kept is what the person read and may have changed in the card.
-        var item = (proposal?.Item ?? new RelaisMemoryItem { Public = RelaisPublic, Author = Environment.UserName, Conversation = Text(args, "conversationId", 64) }) with
+        var item = (proposed ?? new RelaisMemoryItem { Public = RelaisPublic, Owner = owner, Author = Environment.UserName, Conversation = Text(args, "conversationId", 64) }) with
         {
             Kind = Text(args, "kind", 20), Text = Text(args, "text", 2000), Term = Text(args, "term", 400), Meaning = Text(args, "meaning", 400)
         };
         if (item.Kind == RelaisMemoryItem.Solution) throw new InvalidOperationException("Utilisez les boutons placés sous la réponse.");
         // A card carries where it was asked: it may be confirmed from Réglages, long after its conversation.
-        var origin = proposal is null ? await RelaisMemoryOriginAsync(args, ct).ConfigureAwait(false)
-            : await RelaisOriginAsync(args, proposal.Live, proposal.Item.Installation, proposal.Item.Conversation, ct).ConfigureAwait(false);
+        var origin = proposed is null ? await RelaisMemoryOriginAsync(args, ct).ConfigureAwait(false)
+            : await RelaisOriginAsync(args, proposal!.Live, proposed.Installation, proposed.Conversation, ct).ConfigureAwait(false);
         item = item with { Installation = origin.Installation };
-        if (proposal is null) item = item with { Ticket = origin.Ticket, Passage = origin.Passage };
-        if (item.Kind != RelaisMemoryItem.Vocabulary && RelaisMemoryRules.Copies(item.Text, origin.Shown)) throw new RelaisMemoryRefusedException(RelaisMemoryRules.CopiedText);
+        if (proposed is null)
+        {
+            // A source that was chosen and is not known any more is said, never dropped: the sentence would be shown for everything.
+            if (Text(args, "key", 3000).Length > 0 && !origin.Found) throw new InvalidOperationException(GoneSource + " « Aucune source » retient la phrase sans lien.");
+            item = item with { Ticket = origin.Ticket, Passage = origin.Passage };
+        }
         // The message a card came from is not kept when the card was made to say something else.
-        if (proposal is not null && RelaisMemoryRules.Identity(item) != RelaisMemoryRules.Identity(proposal.Item)) item = item with { Message = "" };
+        if (proposed is not null && RelaisMemoryRules.Identity(item) != RelaisMemoryRules.Identity(proposed)) item = item with { Message = "" };
         item = RelaisMemoryRules.Checked(item);
-        var (kept, known) = await RelaisMemory.AddAsync(item, await MemoryVectorAsync(item, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        await RefuseCopyAsync(item, origin.Shown, ct).ConfigureAwait(false);
+        RelaisMemoryItem kept;
+        bool known;
+        try { (kept, known) = await RelaisMemory.AddAsync(item, await MemoryVectorAsync(item, ct).ConfigureAwait(false), ct, Flag(args, "again")).ConfigureAwait(false); }
+        catch (RelaisMemoryForgottenException forgotten) { return new { saved = false, forgotten = true, message = forgotten.Message }; }
         if (proposal is not null) _relaisProposals.TryRemove(token, out RelaisProposal? _);
         return new { saved = true, known, item = MemoryView(kept, [kept]) };
+    }
+    private const string GoneSource = "Cette source n’est plus dans la conversation. Posez de nouveau la question.";
+
+    // A sentence is read against what was shown, sent with it or open now, and against every kept ticket of its installation.
+    private async Task RefuseCopyAsync(RelaisMemoryItem item, IEnumerable<string> shown, CancellationToken ct)
+    {
+        var sentences = RelaisMemoryRules.Sentences(item).ToList();
+        if (sentences.Count == 0) return;
+        var texts = shown.Concat(_relaisShown.Where(text => text.Public == item.Public).Select(text => text.Text))
+            .Concat(_relaisChats.Values.Where(chat => chat.Audience == "user" == item.Public).SelectMany(chat => chat.Citations.Select(citation => citation.Text).Append(chat.PreviousAnswer)))
+            .Where(text => text.Length > 0).ToHashSet(StringComparer.Ordinal);
+        if (RelaisMemoryRules.Copies(item, texts) || await TicketLibrary.RelaisSaysAsync(item.Installation, sentences, item.Public, ct).ConfigureAwait(false))
+            throw new RelaisMemoryRefusedException(RelaisMemoryRules.CopiedText);
     }
 
     // « Ça a marché » and « Ça n’a pas marché »: the question typed and the source it was answered from.
     private async Task<object?> RelaisMemoryFeedbackAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args, confirmed: true);
+        var owner = RelaisMemoryOwner();
         var origin = await RelaisMemoryOriginAsync(args, ct).ConfigureAwait(false);
-        if (origin.Target.Length == 0) throw new InvalidOperationException("Cette source n’est plus dans la conversation. Posez de nouveau la question.");
+        if (origin.Target.Length == 0) throw new InvalidOperationException(origin.Found ? "Cette source n’est pas une solution : ce retour ne la concerne pas." : GoneSource);
         var asked = Text(args, "question", 2000);
         var conversation = Text(args, "conversationId", 64);
         // The live exchange is the host's: the page sends the question its kept tickets were asked with.
@@ -255,18 +362,19 @@ public sealed partial class PilotApplication
         var item = RelaisMemoryRules.Checked(new()
         {
             Kind = RelaisMemoryItem.Solution, Text = RelaisVectors.Cut(RelaisVectors.Flat(asked), RelaisMemoryThresholds.Text), Target = origin.Target, Works = Flag(args, "works"), Ticket = origin.Ticket, Passage = origin.Passage,
-            Conversation = conversation, Installation = origin.Installation, Public = RelaisPublic, Author = Environment.UserName
+            Conversation = conversation, Installation = origin.Installation, Public = RelaisPublic, Owner = owner, Author = Environment.UserName
         });
         var vector = await MemoryVectorAsync(item, ct).ConfigureAwait(false);
         // Who changes their mind about the same source and the same question corrects what they said.
-        var before = (await RelaisMemory.ServedAsync(item.Installation, item.Public, ct).ConfigureAwait(false))
+        var before = (await RelaisMemory.ServedAsync(item.Installation, item.Public, ct, owner).ConfigureAwait(false))
             .FirstOrDefault(other => other.Kind == item.Kind && other.Target == item.Target && other.Works != item.Works && RelaisMemoryRules.Fold(other.Text) == RelaisMemoryRules.Fold(item.Text));
         if (before is not null)
         {
-            var corrected = await RelaisMemory.CorrectAsync(before.Id, _ => item, vector, ct).ConfigureAwait(false);
+            var corrected = await RelaisMemory.CorrectAsync(before.Id, _ => item, vector, ct, again: true).ConfigureAwait(false);
             return new { saved = true, known = false, item = MemoryView(corrected, [corrected]) };
         }
-        var (kept, known) = await RelaisMemory.AddAsync(item, vector, ct).ConfigureAwait(false);
+        // A click on the button is asked for again: a return that was taken back may be given anew.
+        var (kept, known) = await RelaisMemory.AddAsync(item, vector, ct, again: true).ConfigureAwait(false);
         return new { saved = true, known, item = MemoryView(kept, [kept]) };
     }
 
@@ -274,16 +382,25 @@ public sealed partial class PilotApplication
     {
         RequireRelaisMemory(args, confirmed: true);
         var id = Text(args, "id", 64);
+        var owner = RelaisMemoryOwner();
         var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
-        var current = items.FirstOrDefault(item => item.Id == id && (!RelaisPublic || item.Public)) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
+        var current = items.FirstOrDefault(item => item.Id == id && (!RelaisPublic || IsMine(item, owner))) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
+        // The words of an end user stay theirs: a technician may only forget them.
+        if (!IsMine(current, owner)) throw new RelaisMemoryRefusedException("Ce souvenir vient du profil Utilisateur : il s’oublie ici, et ne se corrige que dans ce profil.");
         RelaisMemoryItem Corrected(RelaisMemoryItem item) => item with
         {
             Text = Text(args, "text", 2000, item.Text), Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
             Message = "", Author = Environment.UserName
         };
-        var vector = await MemoryVectorAsync(RelaisMemoryRules.Checked(Corrected(current)), ct).ConfigureAwait(false);
-        var kept = await RelaisMemory.CorrectAsync(id, Corrected, vector, ct).ConfigureAwait(false);
-        return new { saved = true, item = MemoryView(kept, [.. items, kept]) };
+        var corrected = RelaisMemoryRules.Checked(Corrected(current));
+        await RefuseCopyAsync(corrected, [Text(args, "answer", 8000)], ct).ConfigureAwait(false);
+        var vector = await MemoryVectorAsync(corrected, ct).ConfigureAwait(false);
+        try
+        {
+            var kept = await RelaisMemory.CorrectAsync(id, Corrected, vector, ct, Flag(args, "again")).ConfigureAwait(false);
+            return new { saved = true, item = MemoryView(kept, [.. items, kept]) };
+        }
+        catch (RelaisMemoryForgottenException forgotten) { return new { saved = false, forgotten = true, message = forgotten.Message }; }
     }
 
     private async Task<object?> RelaisMemoryForgetPreviewAsync(JsonElement args, CancellationToken ct)
@@ -291,30 +408,50 @@ public sealed partial class PilotApplication
         RequireRelaisMemory(args);
         var ids = args.TryGetProperty("ids", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Take(RelaisMemoryThresholds.Items).Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).ToList() : [];
+        var owner = RelaisMemoryOwner();
         var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
-        if (ids.Any(id => !items.Any(item => item.Id == id && (!RelaisPublic || item.Public)))) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
-        return PreviewView(await RelaisMemory.ForgetPreviewAsync(ids, ct).ConfigureAwait(false), all: false);
+        if (ids.Any(id => !items.Any(item => item.Id == id && (!RelaisPublic || IsMine(item, owner))))) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
+        var preview = await RelaisMemory.ForgetPreviewAsync(ids, ct).ConfigureAwait(false);
+        var identities = preview.Items.Select(RelaisMemoryRules.Identity).ToHashSet(StringComparer.Ordinal);
+        return PreviewView(preview, all: false, identities, Proposals().Where(p => identities.Contains(RelaisMemoryRules.Identity(ItemOf(p)))).ToList());
     }
 
-    // An end user empties their own space; a technician empties the file.
+    // An end user empties their own space; a technician empties the file. What waits for a confirmation goes with it.
     private async Task<object?> RelaisMemoryClearPreviewAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args);
-        if (!RelaisPublic) return PreviewView(await RelaisMemory.ClearPreviewAsync(ct).ConfigureAwait(false), all: true);
-        var mine = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => item.Public).Select(item => item.Id).ToList();
-        return mine.Count == 0 ? new { token = "", total = 0, items = Array.Empty<object>(), all = true, expiresAt = DateTimeOffset.UtcNow }
-            : PreviewView(await RelaisMemory.ForgetPreviewAsync(mine, ct).ConfigureAwait(false), all: true);
+        var owner = RelaisMemoryOwner();
+        if (!RelaisPublic) return PreviewView(await RelaisMemory.ClearPreviewAsync(ct).ConfigureAwait(false), all: true, [], Proposals());
+        var mine = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => IsMine(item, owner)).Select(item => item.Id).ToList();
+        return PreviewView(mine.Count == 0 ? new("", [], DateTimeOffset.UtcNow) : await RelaisMemory.ForgetPreviewAsync(mine, ct).ConfigureAwait(false), all: true, [], MyProposals(owner));
     }
-    private static object PreviewView(RelaisMemoryPreview preview, bool all) => new
+    private object PreviewView(RelaisMemoryPreview preview, bool all, HashSet<string> identities, List<RelaisProposal> waiting)
     {
-        token = preview.Token, total = preview.Items.Count, all, expiresAt = preview.ExpiresAt,
-        items = preview.Items.Take(30).Select(item => new { id = item.Id, label = RelaisMemoryRules.Label(item), text = item.Text, date = item.CreatedAt, current = item.IsActive }).ToList()
-    };
+        var token = preview.Token.Length > 0 ? preview.Token : waiting.Count > 0 ? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant() : "";
+        var expires = preview.Token.Length > 0 ? preview.ExpiresAt : DateTimeOffset.UtcNow + RelaisMemoryThresholds.PreviewLife;
+        foreach (var old in _relaisErasures.Where(erasure => erasure.Value.ExpiresAt < DateTimeOffset.UtcNow)) _relaisErasures.TryRemove(old.Key, out RelaisErasure? _);
+        if (token.Length > 0) _relaisErasures[token] = new(preview.Token, all, identities, RelaisMemorySpace(), expires);
+        var items = preview.Items.Select(item => new { id = item.Id, label = RelaisMemoryRules.Label(item), text = item.Text, date = item.CreatedAt, current = item.IsActive, pending = false })
+            .Concat(waiting.Select(ItemOf).Select(item => new { id = "", label = RelaisMemoryRules.Label(item), text = item.Text, date = DateTimeOffset.UtcNow, current = true, pending = true }));
+        return new { token, total = preview.Total + waiting.Count, unreadable = preview.Unreadable, all, expiresAt = expires, items = items.Take(30).ToList() };
+    }
+    private async Task<object?> RelaisMemoryForgetAsync(JsonElement args, CancellationToken ct)
+    {
+        RequireRelaisMemory(args, confirmed: true);
+        var owner = RelaisMemoryOwner();
+        // A preview is used once, by who was shown it.
+        if (!_relaisErasures.TryRemove(Text(args, "token", 64), out var erasure) || erasure.ExpiresAt < DateTimeOffset.UtcNow || erasure.Space != RelaisMemorySpace())
+            throw new RelaisMemoryRefusedException("L’aperçu n’est plus valable. Relancez la demande.");
+        var forgotten = erasure.StoreToken.Length == 0 ? 0 : await RelaisMemory.ForgetAsync(erasure.StoreToken, ct).ConfigureAwait(false);
+        forgotten += erasure.All ? Withdraw(item => !RelaisPublic || IsMine(item, owner)) : Withdraw(item => erasure.Identities.Contains(RelaisMemoryRules.Identity(item)));
+        return new { forgotten };
+    }
 
     private async Task<object?> RelaisMemoryExportAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args);
-        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
+        var owner = RelaisMemoryOwner();
+        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => !RelaisPublic || IsMine(item, owner)).ToList();
         if (items.Count == 0) throw new InvalidOperationException("Aucun souvenir à exporter.");
         var path = await Host.SaveFileAsync("Exporter la mémoire de l’assistant", "Texte (*.txt)|*.txt", "GLPI-AIPilot-memoire-" + DateTime.Now.ToString("yyyyMMdd") + ".txt");
         if (path is null) return new { saved = false, name = "" };
@@ -333,14 +470,18 @@ public sealed partial class PilotApplication
 
     // ----- Where a memory comes from -----
     /// <summary>The installation, the source shown and the texts shown with it, as the host knows them: the page only names a key.</summary>
-    private sealed record RelaisOrigin(string Installation, string Target = "", string Ticket = "", string Passage = "")
+    private sealed record RelaisOrigin(string Installation, string Target = "", string Ticket = "", string Passage = "", bool Found = false)
     {
         public List<string> Shown { get; } = [];
     }
     private async Task<RelaisOrigin> RelaisMemoryOriginAsync(JsonElement args, CancellationToken ct)
     {
         var live = RelaisPublic || Text(args, "source", 10) == "live";
-        return await RelaisOriginAsync(args, live, await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), Text(args, "conversationId", 64), ct).ConfigureAwait(false);
+        var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);
+        // Another portal may be open by now: what was said of one is not kept for the other.
+        if (live && Text(args, "installation", 3000) is { Length: > 0 } told && told != installation && told != ObjectIdentity.InstallationKey(Settings.PortalUrl))
+            throw new InvalidOperationException("Cette réponse vient d’une autre installation GLPI que celle qui est ouverte. Posez de nouveau la question.");
+        return await RelaisOriginAsync(args, live, installation, Text(args, "conversationId", 64), ct).ConfigureAwait(false);
     }
     private async Task<RelaisOrigin> RelaisOriginAsync(JsonElement args, bool live, string installation, string conversation, CancellationToken ct)
     {
@@ -348,14 +489,15 @@ public sealed partial class PilotApplication
         var sheet = key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) ? RelaisSheets.All.FirstOrDefault(s => s.Key == key) : null;
         var origin = new RelaisOrigin(installation);
         if (Text(args, "answer", 8000) is { Length: > 0 } answer) origin.Shown.Add(answer);
-        if (sheet is not null) { origin = origin with { Target = sheet.Key, Passage = RelaisMemoryRules.Fingerprint(sheet.Answer) }; origin.Shown.Add(sheet.Answer); }
+        if (sheet is not null) { origin = origin with { Target = sheet.Key, Passage = RelaisMemoryRules.Fingerprint(sheet.Answer), Found = true }; origin.Shown.Add(sheet.Answer); }
         if (live)
         {
             if (FindRelaisConversation(conversation) is not { } chat) return origin;
             origin.Shown.AddRange(chat.Citations.Select(citation => citation.Text).Append(chat.PreviousAnswer));
             if (sheet is not null || chat.Citations.FirstOrDefault(citation => citation.Key == key) is not { } cited) return origin;
-            var target = cited.TicketId.Length > 0 ? RelaisTicketKey(cited.TicketId, cited.Url) : cited.Url;
-            return Kept(origin, target, cited.TicketId.Length > 0 && !RelaisPublic ? target : "", cited.Text);
+            // A list, a page or a ticket read for something else is a source, and no solution.
+            var ticket = cited.TicketId.Length > 0 ? RelaisTicketKey(cited.TicketId, cited.Url) : "";
+            return Kept(origin, !cited.VerifiedSolution ? "" : ticket.Length > 0 ? ticket : cited.Url, RelaisPublic ? "" : ticket, cited.Text);
         }
         var keys = new[] { key }.Concat(args.TryGetProperty("cited", out var list) && list.ValueKind == JsonValueKind.Array
             ? list.EnumerateArray().Take(RelaisThread.Keys).Where(k => k.ValueKind == JsonValueKind.String).Select(k => k.GetString()!) : []).Where(k => k.Length is > 0 and <= 200 && RelaisAnswer.IsTicket(k)).Distinct().Take(8).ToList();
@@ -370,7 +512,7 @@ public sealed partial class PilotApplication
 
         static RelaisOrigin Kept(RelaisOrigin origin, string target, string ticket, string passage)
         {
-            var kept = new RelaisOrigin(origin.Installation, target, ticket, RelaisMemoryRules.Fingerprint(passage));
+            var kept = new RelaisOrigin(origin.Installation, target, ticket, RelaisMemoryRules.Fingerprint(passage), true);
             kept.Shown.AddRange(origin.Shown);
             return kept;
         }

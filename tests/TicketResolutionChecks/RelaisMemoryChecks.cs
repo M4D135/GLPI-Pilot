@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 // invented. Outside Windows the sealing of the account is replaced by a key of the checks.
 internal static class RelaisMemoryChecks
 {
-    private const string Site = "https://assistance.example/glpi";
+    private const string Site = "https://assistance.example/glpi", Person = "compte-un";
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
 
     private static RelaisMemoryCipher Cipher()
@@ -36,10 +36,10 @@ internal static class RelaisMemoryChecks
         return new(Path.Combine(root, RelaisMemoryStore.FileName), cipher ?? Cipher());
     }
     private static RelaisMemoryItem Note(string text, string kind = RelaisMemoryItem.Instruction, string ticket = "", bool published = false, string installation = "") =>
-        new() { Kind = kind, Text = text, Ticket = ticket, Public = published, Installation = installation.Length > 0 ? installation : Site, Author = "tech", Conversation = "c1", Message = "retiens que " + text };
-    private static RelaisMemoryItem Word(string term, string meaning, bool published = false) => new() { Kind = RelaisMemoryItem.Vocabulary, Term = term, Meaning = meaning, Installation = Site, Public = published };
+        new() { Kind = kind, Text = text, Ticket = ticket, Public = published, Owner = published ? Person : "", Installation = installation.Length > 0 ? installation : Site, Author = "tech", Conversation = "c1", Message = "retiens que " + text };
+    private static RelaisMemoryItem Word(string term, string meaning, bool published = false) => new() { Kind = RelaisMemoryItem.Vocabulary, Term = term, Meaning = meaning, Installation = Site, Public = published, Owner = published ? Person : "" };
     private static RelaisMemoryItem Solved(string question, string target, bool works, bool published = false, bool tied = true) =>
-        new() { Kind = RelaisMemoryItem.Solution, Text = question, Target = target, Ticket = tied && RelaisAnswer.IsTicket(target) ? target : "", Works = works, Installation = Site, Public = published };
+        new() { Kind = RelaisMemoryItem.Solution, Text = question, Target = target, Ticket = tied && RelaisAnswer.IsTicket(target) ? target : "", Works = works, Installation = Site, Public = published, Owner = published ? Person : "" };
     private static async Task<string> Refused(Func<Task> action)
     {
         try { await action(); }
@@ -60,9 +60,16 @@ internal static class RelaisMemoryChecks
             "AKIAABCDEFGHIJKLMNOP", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abc", "-----BEGIN RSA PRIVATE KEY-----", "https://admin:secret@serveur.example/depot", "smb://user:pass@nas.example/partage",
             "clé de récupération 111111-222222-333333-444444-555555-666666-777777-888888", "111111 222222 333333 444444 555555 666666 777777 888888", "la carte 4111 1111 1111 1111 sert aux achats", "carte 5500-0000-0000-0004",
             "IBAN FR14 2004 1010 0505 0001 3M02 606", "sécu 2 55 08 14 168 025 38", "licence AB12C-D34EF-GH56I-JK78L-MN90P", "net use Z: \\\\srv\\partage /user:dom\\admin Ete2024", "empreinte 5f4dcc3b5aa765d61d8327deb882cf99",
-            "utilisez aGk3TzkxUmV0MjBCc2pQd1hZelE4Vg pour l’API", "m​dp : azerty123", "ｍｄｐ ： azerty123"
+            "utilisez aGk3TzkxUmV0MjBCc2pQd1hZelE4Vg pour l’API", "m​dp : azerty123", "ｍｄｐ ： azerty123",
+            // Said without a sign, with words in between, before its name, or in a pair.
+            "Le mot de passe wifi invité Soleil2024", "Le mot de passe wifi invité Soleil2024!", "le mot de passe wifi Azerty123!", "mdp azerty123", "Le mdp du wifi Soleil2024", "mot de passe admin Toto2024!", "mot de passe temporaire Azerty123!",
+            "Le code PIN est le 4582", "code PIN 4582", "le digicode est le 4582A", "code wifi 8745632190", "le code du portail est 4521", "code porte 4521A", "le code de la porte : 4521", "le code d’entrée est le 4582A", "le code du coffre est 7841", "code badge 7712",
+            "Le mot de passe est le suivant : Azerty123!", "Le mot de passe du compte local est toujours Azerty123!", "Pour le compte local, utiliser Azerty123! comme mot de passe", "Azerty123 est le mot de passe du poste", "Soleil2024 sert de mot de passe au wifi", "pour le wifi : Azerty123! = mot de passe",
+            "identifiants : admin / P@ssw0rd2024", "login admin / Toto2024!", "pass : Toto2024!", "passe = Azerty12", "admin:motdepasse", "administrateur / Ete2024!", "le mot de passe du wifi invité reste Bienvenue2024", "mot de passe partagé : l’atelier dit « soleil bleu 4 »", "mdp → Soleil", "la phrase secrète est le cheval7bleu",
+            "Wifi invité : Soleil2024! (mot de passe)", "Le wifi a un mot de passe. Soleil2024, c’est tout."
         ];
-        foreach (var text in secrets) Require(RelaisMemorySecrets.Found(text) is not null, "Secret attendu : " + text);
+        var missed = secrets.Where(text => RelaisMemorySecrets.Found(text) is null).ToArray();
+        Require(missed.Length == 0, "Secrets attendus :\n" + string.Join("\n", missed));
         string[] plain =
         [
             "le mot de passe expire tous les 90 jours", "le mot de passe Windows est expiré", "le mot de passe est le même que celui de la session", "mot de passe oublié : voir avec le responsable", "le mot de passe est expire",
@@ -70,9 +77,17 @@ internal static class RelaisMemoryChecks
             "le code erreur 0x80070005 vient des droits", "le code PIN se change dans les paramètres", "la clé de registre HKLM\\Software\\Exemple doit exister", "le jeton est valable une heure", "le secret est bien gardé",
             "l’imprimante du hall a l’adresse 10.20.30.40", "le poste PC-2024-0457 est en prêt", "appeler le 01 23 45 67 89 le matin", "le ticket 1234567890123 est la référence", "https://serveur.example/depot/page",
             "l’identifiant 3f2504e0-4f89-11d3-9a0c-0305e82c3301 désigne le lecteur", "le VPN passe par vpn.example", "le numéro de série commence par CN4", "Windows11 remplace Windows10 sur les portables",
-            "le bac 2 de l’imprimante prend du A3", "la clé USB de dépannage est dans l’armoire", "la clé du local est à l’accueil"
+            "le bac 2 de l’imprimante prend du A3", "la clé USB de dépannage est dans l’armoire", "la clé du local est à l’accueil",
+            "mot de passe perdu : 3179", "pour un mot de passe oublié, appeler le 3179", "réinitialiser le mot de passe : Ctrl+Alt+Suppr", "mot de passe : https://portail.exemple/reset", "mot de passe : LAPS", "le mot de passe du poste se lit dans KeePass", "le mot de passe local est géré par LAPS",
+            "jeton = badge", "le code de la salle 2104 est affiché à l’entrée", "le mot de passe se change sur PC-2024-0457", "le mot de passe du compte SRV01 est expiré", "le mot de passe change au bout de 90 jours", "le code PIN est bloqué après 3 essais", "l’identifiant du poste est affiché : voir l’étiquette",
+            "le mot de passe wifi est affiché à l’accueil", "le mot de passe Windows11 est celui de la session", "le code erreur 651 vient du modem", "passe par le portail pour un nouveau badge", "pass Navigo : voir les ressources humaines", "le secret partagé du RADIUS est dans le coffre", "le login est le matricule", "admin/poste : deux comptes différents", "le mot de passe des lecteurs est dans C:\\Outils\\Lisez2.txt"
         ];
-        foreach (var text in plain) Require(RelaisMemorySecrets.Found(text) is null, "Aucun secret : " + text + " → " + RelaisMemorySecrets.Found(text));
+        missed = plain.Where(text => RelaisMemorySecrets.Found(text) is not null).ToArray();
+        Require(missed.Length == 0, "Aucun secret :\n" + string.Join("\n", missed.Select(text => text + " → " + RelaisMemorySecrets.Found(text))));
+        // A long text made to slow it down is read in a moment, or refused.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var slow in new[] { string.Concat(Enumerable.Repeat("mot de passe ", 60)), string.Concat(Enumerable.Repeat("a1-", 400)), new string(' ', 600) + "!", string.Concat(Enumerable.Repeat("admin a / ", 80)) }) RelaisMemorySecrets.Found(slow);
+        Require(watch.ElapsedMilliseconds < 2000, "Lecture des secrets trop longue : " + watch.ElapsedMilliseconds + " ms");
         return Task.CompletedTask;
     }
 
@@ -106,6 +121,12 @@ internal static class RelaisMemoryChecks
         Keeps("retiens que chez nous, le sas désigne le portail logiciel", RelaisMemoryItem.Vocabulary, "« sas » veut dire « portail logiciel »", "sas", "portail logiciel");
         Keeps("quand on dit la boîte, on parle de la messagerie partagée", RelaisMemoryItem.Vocabulary, "« boîte » veut dire « messagerie partagée »", "boîte", "messagerie partagée");
         Keeps("chez nous, on appelle l’unité centrale « la tour »", RelaisMemoryItem.Vocabulary, "« tour » veut dire « unité centrale »", "tour", "unité centrale");
+        // An article is a word of its own: « lecteur » and « départ » keep their letters.
+        Keeps("chez nous, lecteur veut dire départ", RelaisMemoryItem.Vocabulary, "« lecteur » veut dire « départ »", "lecteur", "départ");
+        Keeps("retiens que l’unité désigne un duplex", RelaisMemoryItem.Vocabulary, "« unité » veut dire « duplex »", "unité", "duplex");
+        Keeps("quand on dit lames, on parle des serveurs", RelaisMemoryItem.Vocabulary, "« lames » veut dire « serveurs »", "lames", "serveurs");
+        Keeps("quand on parle de la boîte, on parle du courrier partagé", RelaisMemoryItem.Vocabulary, "« boîte » veut dire « courrier partagé »", "boîte", "courrier partagé");
+        Keeps("retiens   que\tle bac 2   prend du A3", RelaisMemoryItem.Instruction, "Le bac 2 prend du A3");
         Is("oublie ce que je t’ai dit sur l’imprimante du hall", RelaisMemoryCommand.Forget, "l’imprimante du hall");
         Is("Oublie la consigne sur le bac 2.", RelaisMemoryCommand.Forget, "le bac 2".Replace("le ", "le "));
         Is("oubliez que le standard ferme à 18 h", RelaisMemoryCommand.Forget, "le standard ferme à 18 h");
@@ -120,8 +141,18 @@ internal static class RelaisMemoryChecks
             "", "mon vpn ne marche plus", "oublie", "oublie ça", "oubliez cela", "oublie mon mot de passe", "oublie le mot de passe windows", "j’oublie toujours mon mot de passe", "note de frais impossible à envoyer",
             "noter un ticket", "que veut dire TSE ?", "chez nous, que veut dire TSE ?", "retiens que quoi ?", "chez nous l’imprimante est en panne", "ici le wifi rame", "l’erreur 0x80 veut dire quoi ?",
             "le retenir de garantie est cassé", "mémoire insuffisante au démarrage", "la mémoire du poste est pleine", "supprime le fichier temporaire", "efface l’écran", "comment vider la mémoire ?", "il faut redémarrer le poste",
-            "n’oublie pas"
+            "n’oublie pas", "oublié mon mot de passe", "oublie mon code", "oublie le code de la session", "oublie mon badge à la maison", "oublie-moi", "Note : le poste ne démarre plus", "note : imprimante en panne au 2e",
+            "note que le poste est lent, comment faire ?", "retiens que le vpn coupe, pourquoi ?", "chez nous, que veut dire la tour", "chez nous quand on imprime, ça veut dire que rien ne sort", "ici, mon écran ne veut rien dire",
+            "chez nous le message « 0x80 » veut dire quoi", "chez nous ce voyant rouge signifie une panne", "supprime la correctionnelle du fichier", "supprime les motifs de rejet", "efface la notebook", "supprime la terminologie",
+            "montre-moi ta mémorisation", "note que " + new string('a', 700)
         }) Require(RelaisMemoryCommand.Read(message) is null, "« " + message + " » n’est pas une demande de mémoire : " + RelaisMemoryCommand.Read(message));
+        // The same words may be said of a file or of a ticket: they are sure of nothing.
+        foreach (var message in new[] { "supprime la note sur le bac 2", "efface le mot tour", "oublie le bac 2", "supprime la consigne sur le bac 2" })
+            Require(RelaisMemoryCommand.Read(message) is { Verb: RelaisMemoryCommand.Forget, Certain: false }, "« " + message + " » : " + RelaisMemoryCommand.Read(message));
+        // A message made to slow it down is read in a moment.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var slow in new[] { "retiens que" + new string(' ', 1900) + "x", "chez nous " + string.Concat(Enumerable.Repeat("la tour ", 230)), string.Concat(Enumerable.Repeat("stp ", 480)) + "x", "oublie " + string.Concat(Enumerable.Repeat("ce que je ", 180)) }) RelaisMemoryCommand.Read(slow);
+        Require(watch.ElapsedMilliseconds < 2000, "Lecture trop longue : " + watch.ElapsedMilliseconds + " ms");
         // What speaks to the memory is neither a courtesy nor a search, and a bare « oublie » stays a courtesy.
         Require(RelaisMessage.Read("oublie", "", null).Kind == RelaisMessage.Social && RelaisMemoryCommand.Read(new string('a', 2001)) is null, "Courtoisie et message trop long.");
         return Task.CompletedTask;
@@ -135,6 +166,12 @@ internal static class RelaisMemoryChecks
             Require(RelaisMemoryRules.Copies(copy, ["autre texte", passage]), "Copie attendue : " + copy);
         foreach (var own in new[] { "Le certificat se renouvelle tous les ans, demander à l’équipe réseau", "certificat VPN", "Pour le VPN, regarder d’abord la date du certificat dans la console de gestion", "" })
             Require(!RelaisMemoryRules.Copies(own, [passage]), "Phrase personnelle : " + own);
+        // A long row of a text is a copy wherever it stands, among words of one's own too.
+        Require(RelaisMemoryRules.Copies("Pour ce souci vu chez nous au printemps dernier sur deux ou trois postes fixes, il a été renouvelé depuis la console de gestion, et tout le monde a pu reprendre le travail", [passage])
+            && !RelaisMemoryRules.Copies("Pour ce souci vu chez nous au printemps dernier, le voir depuis la console de gestion", [passage]), "Copie noyée dans une phrase.");
+        // A meaning as long as a sentence is read as one.
+        Require(RelaisMemoryRules.Copies(Word("renouv", "il a été renouvelé depuis la console de gestion"), [passage]) && !RelaisMemoryRules.Copies(Word("console", "console de gestion"), [passage])
+            && RelaisMemoryRules.Copies(Note(passage), [passage]) && !RelaisMemoryRules.Copies(Solved(passage, "fiche:1", true), [passage]), "Copie par le vocabulaire.");
         Require(RelaisMemoryRules.Copies("Remplacer le galet", ["Remplacer le galet."]) && !RelaisMemoryRules.Copies("le galet", ["le galet"]), "Une phrase courte n’est une copie qu’entière.");
         Require(RelaisMemoryRules.Fold("  L’Été, « déjà » : Nº 2 ! ") == "l ete deja no 2" && RelaisMemoryRules.Says(RelaisMemoryRules.Said("mes tours ne démarrent plus"), "Tour")
             && !RelaisMemoryRules.Says(RelaisMemoryRules.Said("le détour"), "tour") && RelaisMemoryRules.Says(RelaisMemoryRules.Said("l’unité centrale souffle"), "unités centrales"), "Mots reconnus.");
@@ -161,15 +198,22 @@ internal static class RelaisMemoryChecks
         // The same words elsewhere are another memory: another installation, or the space of end users.
         Require(await store.AddAsync(Note("L’imprimante du hall se vide par le bac 2", installation: "https://autre.example"), null, default) is { Known: false }
             && await store.AddAsync(Note("L’imprimante du hall se vide par le bac 2", published: true), null, default) is { Known: false }, "Installations et espaces séparés.");
-        Require((await store.ServedAsync(Site, false, default)).Single().Id == hall.Id && (await store.ServedAsync(Site, true, default)).Single().Public && (await store.ServedAsync("https://inconnue.example", false, default)).Count == 0, "Chaque espace ne sert que ses souvenirs.");
+        Require((await store.ServedAsync(Site, false, default)).Single().Id == hall.Id && (await store.ServedAsync(Site, true, default, Person)).Single().Public && (await store.ServedAsync("https://inconnue.example", false, default)).Count == 0, "Chaque espace ne sert que ses souvenirs.");
 
         foreach (var (item, expected) in new[]
         {
             (Note(""), "Écrivez"), (Note("…"), "Écrivez"), (Note(new string('a', 601)), "600"), (Note("le mot de passe est Azerty123"), "secret"), (Note("bonjour") with { Message = "retiens mdp : Azerty123" }, "secret"),
             (Note("bonjour", "autre"), "Type"), (Note("bonjour") with { Installation = "" }, "installation"), (Word("", "x"), "mot"), (Word("tour", "Tour"), "identiques"), (Word(new string('t', 81), "x"), "80"),
-            (Word("mdp", "mot de passe : soleil"), "secret"), (Solved("vpn refusé", "", true), "solution"), (Solved("mdp : Azerty123", "fiche:1", true), "secret")
+            (Word("mdp", "mot de passe : soleil"), "secret"), (Word("mdp admin", "Soleil2024"), "secret"), (Word("Soleil2024", "mdp admin"), "secret"), (Word("code porte", "4521A"), "secret"), (Word("4521", "code de la porte"), "secret"), (Word("Zx9!kk", "mdp"), "secret"),
+            (Note("bonjour", published: true) with { Owner = "" }, "compte reconnu"), (Solved("vpn refusé", "", true), "solution"), (Solved("mdp : Azerty123", "fiche:1", true), "secret")
         }) Require((await Refused(store, item)).Contains(expected, StringComparison.OrdinalIgnoreCase), "Refus « " + expected + " » attendu pour " + item.Kind + " « " + item.Text + " »");
         Require((await Word("« Tour »", " unité centrale. ").Let(word => store.AddAsync(word, null, default))).Item is { Term: "Tour", Meaning: "unité centrale", Text: "« Tour » veut dire « unité centrale »" }, "Le vocabulaire est mis au propre.");
+
+        // The space of end users belongs to one account: another one on the same workstation reads nothing of it, and may say the same.
+        await store.AddAsync(Note("Mon bureau est au deuxième", published: true), null, default);
+        Require((await store.ServedAsync(Site, true, default, "compte-deux")).Count == 0 && (await store.ServedAsync(Site, true, default)).Count == 0 && (await store.ServedAsync(Site, true, default, Person)).Count == 2
+            && (await store.AddAsync(Note("Mon bureau est au deuxième", published: true) with { Owner = "compte-deux" }, null, default)).Known == false && (await store.ServedAsync(Site, true, default, "compte-deux")).Count == 1
+            && RelaisMemoryRules.Checked(Note("Interne") with { Owner = "compte-deux" }).Owner == "", "Un compte, un espace.");
 
         // Correcting keeps a new version, and serves it alone.
         var fixedOnce = await store.CorrectAsync(hall.Id, item => item with { Text = "L’imprimante du hall se vide par le bac 3" }, null, default);
@@ -204,6 +248,21 @@ internal static class RelaisMemoryChecks
         // Another account reads nothing, says so, and loses nothing.
         var stranger = await new RelaisMemoryStore(store.DatabasePath, Cipher()).ReadAsync(default);
         Require(stranger.Items.Count == 0 && stranger.Unreadable == (await store.ReadAsync(default)).Items.Count && (await reopened.ReadAsync(default)).Unreadable == 0, "Illisibles comptés, jamais perdus.");
+        // What another account sealed can be neither read nor added to, and that is said in words.
+        var other2 = new RelaisMemoryStore(store.DatabasePath, Cipher());
+        Require(await Refused(other2, Note("Ajout d’un autre compte")) == RelaisMemoryRules.Sealed && !await other2.WritableAsync(default) && await store.WritableAsync(default) && await Store(Path.Combine(root, "absente")).WritableAsync(default), "Sel d’un autre compte.");
+        // A file emptied and begun again by another window, at the same count of changes, is another file.
+        var here = Store(Path.Combine(root, "deux fenêtres"), cipher);
+        await here.AddAsync(Note("Ancienne consigne"), null, default);
+        Require((await here.ReadAsync(default)).Items.Single().Text == "Ancienne consigne", "Première fenêtre.");
+        File.Delete(here.DatabasePath); File.Delete(here.DatabasePath + "-journal");
+        await new RelaisMemoryStore(here.DatabasePath, cipher).AddAsync(Note("Nouvelle consigne"), null, default);
+        Require((await here.ReadAsync(default)).Items.Single().Text == "Nouvelle consigne", "Une mémoire remplacée n’est plus servie.");
+        // Only so many versions are kept, and the current one is always served.
+        var often = (await here.AddAsync(Note("Version 0"), null, default)).Item;
+        for (var i = 1; i <= 14; i++) often = await here.CorrectAsync(often.Id, item => item with { Text = "Version " + i }, null, default);
+        var versions = RelaisMemoryStore.Versions((await here.ReadAsync(default)).Items, often);
+        Require(versions.Count == RelaisMemoryThresholds.Versions && versions[0].Text == "Version 13" && versions[^1].Text == "Version 4" && (await here.ReadAsync(default)).Items.Count == 12, "Versions gardées : " + string.Join(", ", versions.Select(v => v.Text)));
         // A locked session lets go of what was opened, and what is kept comes back after it.
         store.Close();
         Require((await store.ReadAsync(default)).Items.Any(i => i.Id == other.Id), "Relecture après verrouillage.");
@@ -216,6 +275,11 @@ internal static class RelaisMemoryChecks
         var full = Store(Path.Combine(root, "pleine"));
         for (var i = 0; i < RelaisMemoryThresholds.Items; i++) await full.AddAsync(Note("Consigne " + i), null, default);
         Require(await Refused(full, Note("Une de trop")) == RelaisMemoryRules.Full, "Mémoire pleine.");
+        // Full, it may still be corrected, and what was replaced takes no place.
+        var last = (await full.ReadAsync(default)).Items[^1];
+        for (var i = 0; i < 3; i++) last = await full.CorrectAsync(last.Id, item => item with { Text = "Consigne corrigée " + i }, null, default);
+        await Forget(full, (await full.ReadAsync(default)).Items[0].Id);
+        Require((await full.AddAsync(Note("Une place libérée"), null, default)).Known == false && await Refused(full, Note("Une de trop")) == RelaisMemoryRules.Full, "Les versions remplacées ne comptent pas.");
         // Where nothing can be sealed, nothing is kept.
         if (!OperatingSystem.IsWindows())
         {
@@ -258,7 +322,19 @@ internal static class RelaisMemoryChecks
         // An older version can be forgotten alone; the current one stays, and stays tied to what it replaced before.
         var preview = await store.ForgetPreviewAsync([second.Id], default);
         Require(preview.Items.Select(i => i.Id).SequenceEqual([second.Id]) && preview.Token.Length == 32 && preview.ExpiresAt > DateTimeOffset.UtcNow, "Aperçu d’une version ancienne : elle seule.");
-        Require(await store.ForgetAsync(preview.Token, default) == 1 && !Holds(await Sealed(second.Id)), "Version oubliée.");
+        // The journal of the last writes stays between them, so that its bytes can be written over: a file that is only removed leaves them on the disk.
+        var sealedSecond = await Sealed(second.Id);
+        Require(sealedSecond.Count == 2 && Holds(sealedSecond) && File.Exists(file + "-journal"), "Journal gardé jusqu’à l’oubli.");
+        using (var journal = OperatingSystem.IsWindows() ? null : new FileStream(file + "-journal", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Require(await store.ForgetAsync(preview.Token, default) == 1 && !Holds(sealedSecond), "Version oubliée.");
+            if (journal is not null)
+            {
+                var pages = new byte[journal.Length];
+                journal.ReadExactly(pages);
+                Require(pages.Length > 0 && pages.All(b => b == 0), "Le journal retiré garde des octets.");
+            }
+        }
         var items = (await store.ReadAsync(default)).Items;
         Require(items.All(i => i.Id != second.Id) && RelaisMemoryStore.Versions(items, items.Single(i => i.Id == third.Id)).Select(v => v.Id).SequenceEqual([first.Id]), "La chaîne des versions tient.");
         // The current one takes away all that it replaced: forgetting it never brings an older one back.
@@ -267,6 +343,13 @@ internal static class RelaisMemoryChecks
         Require(await store.ForgetAsync(preview.Token, default) == 2, "Deux souvenirs oubliés.");
         Require(!Holds(bytes), "Des octets chiffrés restent dans le fichier.");
         items = (await store.ReadAsync(default)).Items;
+        // What the application reads to prove it, it does read: bytes that another program would keep stop it.
+        var witness = (await store.AddAsync(Note("Témoin à oublier " + new string('y', 300)), RelaisVectorChecks.Embed("témoin"), default)).Item;
+        File.WriteAllBytes(file + "-shm", (await Sealed(witness.Id))[0]);
+        try { await Forget(store, witness.Id); throw new InvalidOperationException("Effacement annoncé sans être vérifié."); }
+        catch (IOException error) { Require(error.Message.Contains("vérifié", StringComparison.Ordinal), error.Message); }
+        File.Delete(file + "-shm");
+        items = (await store.ReadAsync(default)).Items;
         Require(items.Count == kept.Count && kept.All(k => items.Any(i => i.Id == k.Id && i.Text == k.Text && i.Vector!.SequenceEqual(k.Vector!))), "Le reste est intact.");
         Require(!File.Exists(file + "-journal") && !File.Exists(file + "-wal"), "Aucun journal ne reste.");
 
@@ -274,6 +357,10 @@ internal static class RelaisMemoryChecks
         foreach (var text in new[] { "Le bac 2 se vide", "le bac 3 se vide !", "LE BAC 4 SE VIDE." })
             Require(await Refused(store, Note(text)) == RelaisMemoryRules.Forgotten && await Refused(new RelaisMemoryStore(file, cipher), Note(text, RelaisMemoryItem.Correction)) == RelaisMemoryRules.Forgotten, "Souvenir revenu : " + text);
         Require(await Refused(() => store.CorrectAsync(kept[0].Id, item => item with { Text = "le bac 2 se vide" }, null, default)) == RelaisMemoryRules.Forgotten, "Une correction ne le ramène pas non plus.");
+        // Asked for again, and only then, it is kept again, and forgotten again if it must be.
+        var back = (await store.AddAsync(Note("Le bac 3 se vide"), null, default, again: true)).Item;
+        await Forget(store, back.Id);
+        Require(await Refused(store, Note("Le bac 3 se vide")) == RelaisMemoryRules.Forgotten, "Oublié de nouveau.");
         // Other words, another space or another installation are other memories. The mark says nothing of what it recognises.
         Require((await store.AddAsync(Note("Le bac 2 se vide chaque lundi"), null, default)).Known == false && (await store.AddAsync(Note("Le bac 2 se vide", published: true), null, default)).Known == false, "Reformulé, il se retient.");
         Require(Enumerable.Range(0, 2).Select(_ => RelaisMemoryRules.Mark(RandomNumberGenerator.GetBytes(32), Note("Le bac 2 se vide"))).DistinctBy(Convert.ToHexString).Count() == 2, "La marque dépend du sel du poste.");
@@ -281,6 +368,21 @@ internal static class RelaisMemoryChecks
         var solved = (await store.AddAsync(Solved("vpn refusé", "fiche:3", true), null, default)).Item;
         await Forget(store, solved.Id);
         Require(await Refused(store, Solved("VPN refusé ?", "fiche:3", true)) == RelaisMemoryRules.ForgottenSolution && (await store.AddAsync(Solved("vpn refusé", "fiche:3", false), null, default)).Known == false, "Retour oublié.");
+
+        await store.AddAsync(Solved("vpn refusé", "fiche:3", true), null, default, again: true);
+        Require((await store.ServedAsync(Site, false, default)).Count(i => i.Target == "fiche:3") == 2, "Retour donné de nouveau.");
+
+        // A version that this account cannot read goes with the others, and is counted.
+        var chained = Store(Path.Combine(root, "chaîne"), cipher);
+        var v1 = (await chained.AddAsync(Note("Suite 1"), null, default)).Item;
+        var v2 = await chained.CorrectAsync(v1.Id, item => item with { Text = "Suite 2" }, null, default);
+        var v3 = await chained.CorrectAsync(v2.Id, item => item with { Text = "Suite 3" }, null, default);
+        await using (var c = new SqliteConnection("Data Source=" + chained.DatabasePath + ";Pooling=False")) { c.Open(); TicketLibraryStore.Execute(c, null, "UPDATE memory_items SET payload=randomblob(64) WHERE id=$id", ("$id", v2.Id)); }
+        chained = new(chained.DatabasePath, cipher);
+        preview = await chained.ForgetPreviewAsync([v3.Id], default);
+        Require(preview.Items.Select(i => i.Text).ToHashSet().SetEquals(["Suite 3", "Suite 1"]) && preview is { Unreadable: 1, Total: 3 }, "Aperçu d’une suite en partie illisible : " + preview);
+        Require(await chained.ForgetAsync(preview.Token, default) == 3, "Suite entière oubliée.");
+        Require(await chained.ReadAsync(default) is { Items.Count: 0, Unreadable: 0 }, "Rien n’en reste.");
 
         // A preview is used once, dies with a change of the memory, and nothing goes without one.
         preview = await store.ForgetPreviewAsync([kept[0].Id, kept[1].Id], default);
@@ -306,6 +408,13 @@ internal static class RelaisMemoryChecks
         var damaged = new RelaisMemoryStore(file, cipher);
         try { await damaged.AddAsync(Note("x"), null, default); throw new InvalidOperationException("Fichier abîmé accepté."); } catch (SqliteException) { }
         Require(File.ReadAllText(file).StartsWith("ce n’est pas", StringComparison.Ordinal), "Fichier abîmé laissé tel quel.");
+        // Another window put a sound memory in its place: the preview of the damaged one takes nothing away.
+        preview = await damaged.ClearPreviewAsync(default);
+        File.Delete(file);
+        await new RelaisMemoryStore(file, cipher).AddAsync(Note("Mémoire neuve"), null, default);
+        Require(await Refused(() => damaged.ForgetAsync(preview.Token, default)) == RelaisMemoryRules.Changed && (await damaged.ReadAsync(default)).Items.Single().Text == "Mémoire neuve", "Une mémoire saine n’est pas retirée à la place.");
+        File.Delete(file); File.Delete(file + "-journal");
+        File.WriteAllText(file, string.Concat(Enumerable.Repeat("ce n’est pas une base ", 400)));
         await damaged.ForgetAsync((await damaged.ClearPreviewAsync(default)).Token, default);
         Require(!File.Exists(file), "Fichier abîmé retiré sur demande.");
     }
@@ -341,7 +450,7 @@ internal static class RelaisMemoryChecks
                 talk: new() { Write = model is null ? null : model.WriteAsync, Sheets = sheets, Vectors = meaning ? Vectors : None, Recall = recall });
         }
         RelaisRecall Recall(RelaisMemoryStore store, Func<RelaisMemoryItem, CancellationToken, Task<bool>>? sees = null) =>
-            new(store) { Vectors = RelaisVectorChecks.Vectors, Sees = sees ?? (async (item, ct) => await library.GetAsync(item.Ticket, ct) is { } document && document.Installation == item.Installation) };
+            new(store) { Vectors = RelaisVectorChecks.Vectors, Owner = Person, Sees = sees ?? (async (item, ct) => await library.GetAsync(item.Ticket, ct) is { } document && document.Installation == item.Installation) };
         static string Shown(RelaisLocalAnswer answer) => JsonSerializer.Serialize(answer);
         string Key(string id) => TicketLibraryRules.Key(new(id, Site + "/front/ticket.form.php?id=" + id));
 
@@ -384,7 +493,7 @@ internal static class RelaisMemoryChecks
         Require(none.Sources.All(s => s.Ticket.Id != "5901"), "Sans vocabulaire, le mot de la maison ne trouve pas.");
         var recalled = Recall(house);
         var found = await Ask("ma tour souffle fort", recalled, meaning: false);
-        Require(found.Sources.Any(s => s.Ticket.Id == "5901") && found.Sheet?.Title != "x" && recalled.Widened.SequenceEqual(["unité centrale"]) && recalled.Steps.Single().Contains("« tour » veut dire « unité centrale »", StringComparison.Ordinal), "Vocabulaire dans la recherche par les mots : " + Shown(found));
+        Require(found.Sources.Any(s => s.Ticket.Id == "5901") && found.Steps[0].Label.Contains("« tour souffle fort »", StringComparison.Ordinal) && !found.Steps[0].Label.Contains("unité", StringComparison.Ordinal) && recalled.Widened.SequenceEqual(["unité centrale"]) && recalled.Steps.Single().Contains("« tour » veut dire « unité centrale »", StringComparison.Ordinal), "Vocabulaire dans la recherche par les mots : " + Shown(found));
         var reader = new Model("recherche", "Poste bruyant (ventilateur)");
         recalled = Recall(house);
         found = await Ask("le ventilateur de mes tours souffle", recalled, reader);
@@ -401,6 +510,20 @@ internal static class RelaisMemoryChecks
         await recalled.OpenAsync(Site, false, "ma tour", default);
         Require(recalled.Widened.Count == RelaisMemoryThresholds.Expansions, "Trois sens au plus.");
 
+        // A word of the house is one more way to ask: what its question found without it is still found, with a model or not.
+        var wider = Store(Path.Combine(root, "élargie"));
+        foreach (var word in new[] { Word("vpn", "tunnel sécurisé d’accès distant"), Word("imprimante", "matériel d’impression réseau"), Word("certificat", "fichier p12 de sécurité") }) await wider.AddAsync(word, null, default);
+        foreach (var question in questions.Append("vpn lent").Append("imprimante bourrage papier"))
+        {
+            var without0 = await Ask(question, null, meaning: false);
+            recalled = Recall(wider);
+            var with0 = await Ask(question, recalled, meaning: false);
+            Require(without0.Sources.All(s => with0.Sources.Any(w => w.Key == s.Key)) && (without0.Mode is not "sources" || with0.Mode == without0.Mode), $"« {question} » trouve moins avec le vocabulaire : " + string.Join(",", without0.Sources.Select(s => s.Ticket.Id)) + " puis " + string.Join(",", with0.Sources.Select(s => s.Ticket.Id)));
+        }
+        await recalled.OpenAsync(Site, false, "Imprimantes et VPN du hall", default);
+        Require(recalled.Rewordings("Imprimantes et VPN du hall").ToHashSet().SetEquals(["matériel d’impression réseau et VPN du hall", "Imprimantes et tunnel sécurisé d’accès distant du hall"]),
+            "Autres façons de le dire : " + string.Join(" | ", recalled.Rewordings("Imprimantes et VPN du hall")));
+
         // A solution that worked moves up, and one that did not is left out with all that records the same, for nearly the same question only.
         var reference = await Ask("problème de vpn", null, meaning: false);
         var ids = reference.Sources.Select(s => s.Ticket.Id).ToList();
@@ -409,13 +532,25 @@ internal static class RelaisMemoryChecks
         var bad = (await lived.AddAsync(Solved("problème de vpn", Key("5101"), false), null, default)).Item;
         recalled = Recall(lived);
         var without = await Ask("Problème de VPN", recalled, meaning: false);
-        Require(without.Sources.All(s => s.Ticket.Id != "5101") && without.Sources.Any(s => s.Ticket.Id == "5103") && recalled.Steps.Single().Contains("n’a pas marché", StringComparison.Ordinal), "Solution écartée : " + Shown(without));
+        Require(without.Sources.All(s => s.Ticket.Id is not ("5101" or "5102")) && without.Sources.Any(s => s.Ticket.Id == "5103") && !Shown(without).Contains("Réinstaller le client VPN", StringComparison.Ordinal) && recalled.Steps.Single().Contains("n’a pas marché", StringComparison.Ordinal), "Solution écartée : " + Shown(without));
         var written = new Model("recherche", "VPN refusé (certificat)");
         recalled = Recall(lived);
         without = await Ask("problème de vpn", recalled, written);
         Require(recalled.Failed.Count == 1 && !written.Read[^1].Contains("Réinstaller le client VPN", StringComparison.Ordinal) && written.Read[^1].Contains("certificat", StringComparison.Ordinal), "La même solution d’un autre ticket est écartée aussi : " + written.Read[^1]);
         recalled = Recall(lived);
-        Require((await Ask("imprimante et bourrage", recalled, meaning: false)).Sources.Count >= 0 && recalled.Failed.Count == 0, "Une autre question n’en tient pas compte.");
+        Require(Clean(Shown(await Ask("imprimante et bourrage", recalled, meaning: false))) == Clean(Shown(await Ask("imprimante et bourrage", null, meaning: false))) && recalled.Failed.Count == 0, "Une autre question n’en tient pas compte.");
+        // An agent that searches in its own words, several times, keeps what was said of the question as it was typed.
+        recalled = Recall(lived);
+        var agent = new RelaisTalk { Vectors = None, Recall = recalled };
+        await RelaisRecall.SettleAsync(agent, installation, false, "problème de vpn", default);
+        Require(recalled.Failed.SetEquals([Key("5101")]), "Retour trouvé avant la première recherche.");
+        foreach (var terms in new[] { "client vpn", "vpn connexion refusée" })
+        {
+            var answered = await TicketLibraryRelaisAssistant.AskAsync(library, installation, terms, "", default, broad: true, talk: agent);
+            await RelaisRecall.SettleAsync(agent, installation, false, terms, default);
+            Require(recalled.Failed.SetEquals([Key("5101")]) && answered.Sources.All(s => s.Ticket.Id is not ("5101" or "5102")) && RelaisRecall.Leaves(recalled, Key("5101")), "Recherche d’agent « " + terms + " » : " + string.Join(",", answered.Sources.Select(s => s.Ticket.Id)));
+        }
+        Require(recalled.Notes.Single().Text == RelaisRecall.LeftOut, "Un retour écarté se dit une fois.");
         // Told that it worked after all: the later word is kept, and the earlier one no longer served.
         await lived.CorrectAsync(bad.Id, item => item with { Works = true }, null, default);
         recalled = Recall(lived);
@@ -457,6 +592,16 @@ internal static class RelaisMemoryChecks
         Require(recalled.Notes.Select(n => n.Text).SequenceEqual(["consigne la plus proche", trap, "consigne proche"]) && recalled.Notes.All(n => n.Date > DateTimeOffset.UtcNow.AddMinutes(-5)) && recalled.Notes[1].Kind == RelaisMemoryItem.Correction && recalled.Steps.Count == 3, "Consignes proches : " + string.Join(" | ", recalled.Notes));
         await recalled.OpenAsync(Site, false, "presque", default); await recalled.FindAsync(question1, default);
         Require(recalled.Notes.Count == 3, "Un mot commun rapproche, sans dépasser trois.");
+        // GLPI is asked for a few tickets only: what changes the answer is asked for before what is only shown.
+        var apart = Store(Path.Combine(root, "liees"));
+        await apart.AddAsync(Note("consigne liée", ticket: "glpi:note"), Near(.95), default);
+        await apart.AddAsync(Solved("zzz", "glpi:solution", false) with { Ticket = "glpi:solution" }, Near(.90), default);
+        var checkedTickets = new List<string>();
+        recalled = Recall(apart, (item, _) => { checkedTickets.Add(item.Ticket); return Task.FromResult(checkedTickets.Count == 1); });
+        await recalled.OpenAsync(Site, false, "zzz", default); await recalled.FindAsync(question1, default);
+        Require(checkedTickets.SequenceEqual(["glpi:solution", "glpi:note"]) && recalled.Failed.Contains("glpi:solution") && recalled.Notes.Single().Text == RelaisRecall.LeftOut, "Solutions vérifiées d’abord : " + string.Join(",", checkedTickets));
+        recalled = Recall(notes);
+        await recalled.OpenAsync(Site, false, "presque", default); await recalled.FindAsync(question1, default);
         await recalled.CountAsync(default);
         Require((await notes.ReadAsync(default)).Items.Where(i => i.Uses == 1).Select(i => i.Id).ToHashSet().SetEquals(recalled.Notes.Select(n => n.Id)), "Usages comptés.");
         var spoken = Store(Path.Combine(root, "dites"));
@@ -488,6 +633,18 @@ internal static class RelaisMemoryChecks
         recalled = new(tied);
         await recalled.OpenAsync(Site, false, "mon vpn est refusé", default); await recalled.FindAsync(null, default);
         Require(recalled.Notes.Count == 0, "Sans vérification possible, rien n’est servi.");
+
+        // GLPI is asked for a few tickets only: what changes the answer comes before what is shown above it.
+        var order = new List<string>();
+        recalled = Recall(tied, (item, _) => { order.Add(item.Kind); return Task.FromResult(true); });
+        await recalled.OpenAsync(Site, false, "mon vpn est refusé", default); await recalled.FindAsync(null, default);
+        Require(order.Count == 3 && order[0] == RelaisMemoryItem.Solution, "Ordre des vérifications : " + string.Join(", ", order));
+
+        // A text of the kept tickets is recognised, whoever shows it: a long row, or the whole of a short sentence. Other words are not.
+        foreach (var (text, says) in new[] { ("Le ventilateur de l’unité centrale a été dépoussiéré et sa sonde remplacée.", true), ("Chez nous en mars, le VENTILATEUR de l’unite centrale a ete depoussiere par l’équipe", true),
+            ("Le ventilateur de l’unité centrale tourne à fond", true), ("Le ventilateur de l’unité", false), ("Pour un ventilateur bruyant, voir d’abord les grilles", false), ("certificat vpn", false) })
+            Require(await library.RelaisSaysAsync(installation, [text], false, default) == says, "Texte de ticket : " + text);
+        Require(!await library.RelaisSaysAsync("https://autre.example", ["Le ventilateur de l’unité centrale a été dépoussiéré et sa sonde remplacée."], false, default), "Autre installation.");
 
         // Two spaces that never meet.
         var shared = Store(Path.Combine(root, "espaces"));
@@ -542,6 +699,22 @@ internal static class RelaisMemoryChecks
         var store = new RelaisMemoryStore(path);
         Require(store.Available == OperatingSystem.IsWindows(), "Rien n’est gardé sans compte Windows.");
         if (!store.Available) return;
+        // Forgetting is proven on what Windows itself seals: the bytes are found before, and not after.
+        var leaving = (await store.AddAsync(Note("Souvenir à oublier du compte " + new string('z', 300)), RelaisVectorChecks.Embed("oubli"), default)).Item;
+        byte[] closed;
+        await using (var c = new SqliteConnection("Data Source=" + path + ";Pooling=False"))
+        {
+            c.Open();
+            using var command = TicketLibraryStore.Command(c, null, "SELECT payload FROM memory_items WHERE id=$id", ("$id", leaving.Id));
+            closed = (byte[])command.ExecuteScalar()!;
+        }
+        bool Left() => Directory.GetFiles(root).Any(file => File.ReadAllBytes(file).AsSpan().IndexOf(closed.AsSpan(200, 40)) >= 0);
+        Require(Left(), "Souvenir scellé présent avant l’oubli.");
+        File.WriteAllBytes(path + "-shm", closed);
+        try { await Forget(store, leaving.Id); throw new InvalidOperationException("Effacement annoncé sans être vérifié."); }
+        catch (IOException error) { Require(error.Message.Contains("vérifié", StringComparison.Ordinal), error.Message); }
+        File.Delete(path + "-shm");
+        Require(!Left() && !File.Exists(path + "-journal"), "Aucun octet scellé ne reste.");
         await store.AddAsync(Note("Souvenir témoin du compte"), RelaisVectorChecks.Embed("compte"), default);
         var (items, unreadable) = await new RelaisMemoryStore(path).ReadAsync(default);
         Require(items.Single().Text == "Souvenir témoin du compte" && unreadable == 0, "Relu par le même compte.");

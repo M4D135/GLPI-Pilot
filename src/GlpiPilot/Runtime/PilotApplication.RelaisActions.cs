@@ -64,7 +64,7 @@ public sealed partial class PilotApplication
     private async Task<object?> RelaisPrepareActionAsync(JsonElement args, CancellationToken ct)
     {
         // « Note que … » speaks to the memory, not to a ticket.
-        if (Flag(args, "memory") && RelaisMemoryCommand.Read(Text(args, "question", 2000)) is { Certain: true }) return new { state = "search", message = "" };
+        if (await SpeaksToMemoryAsync(args, ct)) return new { state = "search", message = "" };
         var command = ParseRelaisCommand(Text(args, "question", 2000));
         if (command.Kind is "search" or "clarify") return new { state = command.Kind, message = command.Message };
         var id = command.Id; var scope = "";
