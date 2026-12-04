@@ -87,12 +87,12 @@ internal static class WrittenJourney
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
             // What the model says: how it reads the message, then what it writes. The agent, when it is called, finds nothing.
-            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", advised = "Connu : oui\nVérifiez le câble, puis redémarrez."; Action? writing = null;
+            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", planned = """{"tool":"finish"}""", advised = "Connu : oui\nVérifiez le câble, puis redémarrez."; Action? writing = null;
             app.ScriptRelaisModelFixture((kind, text, _) =>
             {
                 asked.Add((kind, text));
                 if (kind == "write") writing?.Invoke();
-                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => """{"tool":"finish"}""", _ => "" });
+                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => planned, _ => "" });
             });
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
@@ -274,6 +274,40 @@ internal static class WrittenJourney
             Ensure(!read.Contains("71") && !asked.Any(a => a.Kind == "write" && a.Text.Contains("FS-2100", StringComparison.Ordinal)) && Notes(reply).Any(n => n.Contains("écartée", StringComparison.Ordinal)), "what did not work is left out", Trace(reply));
             reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
             Ensure(read.Contains("71") && !reply.TryGetProperty("memory", out _) && asked.SequenceEqual(without), "without the memory, the same answer as before", Trace(reply));
+            // The agent, which answers such a question by its own searches, leaves it out of them too.
+            const string list = "Quels tickets résolus et clos parlent de la Kyocera ?";
+            async Task<JsonElement> Agent(bool memory)
+            {
+                planned = """{"tool":"search","text":"Kyocera","statusGroup":"closed","readTop":3}""";
+                try { return await Ask(list, "", "", memory: memory); }
+                finally { planned = """{"tool":"finish"}"""; }
+            }
+            string[] Cited(JsonElement answer) => answer.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()!).Where(id => id.Length > 0).Distinct().ToArray();
+            reply = await Agent(true); chat = reply.GetProperty("conversationId").GetString()!;
+            Ensure(Kinds().StartsWith("plan", StringComparison.Ordinal) && read.Contains("71") && Cited(reply).Contains("71"), "the agent before", Trace(reply));
+            // A page that was only listed is a source and no solution.
+            var listed = reply.GetProperty("sources").EnumerateArray().First(s => !s.GetProperty("verifiedSolution").GetBoolean()).GetProperty("key").GetString();
+            try { await Memory("feedback", new { confirmed = true, source = "live", conversationId = chat, key = listed, works = true, question = list }); throw new InvalidDataException("A list was told to have worked."); }
+            catch (InvalidOperationException error) when (error.Message.Contains("pas une solution", StringComparison.Ordinal)) { }
+            key = reply.GetProperty("sources").EnumerateArray().First(s => s.GetProperty("ticketId").GetString() == "71" && s.GetProperty("verifiedSolution").GetBoolean()).GetProperty("key").GetString();
+            await Memory("feedback", new { confirmed = true, source = "live", conversationId = chat, key, works = false, question = list });
+            reply = await Agent(true);
+            Ensure(!read.Contains("71") && !Cited(reply).Contains("71") && Cited(reply).Contains("72") && Notes(reply).Any(n => n.Contains("écartée", StringComparison.Ordinal)), "the agent leaves it out", Trace(reply));
+            reply = await Agent(false);
+            Ensure(read.Contains("71") && Cited(reply).Contains("71") && !reply.TryGetProperty("memory", out _), "the agent without the memory", Trace(reply));
+            // Each question asks GLPI again before anything tied to a ticket is shown, under the rights of now; the first step says so.
+            reply = await Jam();
+            Ensure(Notes(reply).Contains(kept) && labels.Contains("Vérification de ce qui est retenu"), "verified", string.Join(" | ", labels));
+            hidden = "71";
+            reply = await Jam();
+            Ensure(Notes(reply).Length == 0, "what was seen a moment ago is not proof", Trace(reply));
+            hidden = "";
+            reply = await Jam(); chat = reply.GetProperty("conversationId").GetString()!;
+            // Rights that change end the conversation, the memory with it.
+            entity = "Sud";
+            try { await Ask("c’est où ?", Read("suite", "rien", "Kyocera, bourrage bac 2, emplacement du galet", "non"), "Utiles : 1\nDans le bac 2 [1].", chat, memory: true); throw new InvalidDataException("Other rights went on with the conversation."); }
+            catch (InvalidOperationException error) { Ensure(error.Message.Contains("GLPI", StringComparison.Ordinal), "rights that changed", error.Message); }
+            entity = "Nord";
             Pass("mémoire : carte sans lecture, souvenir montré tant que son ticket reste visible, solution écartée, parcours inchangé sans elle");
 
             static TicketLibrarySeed Seed(Ticket ticket)
