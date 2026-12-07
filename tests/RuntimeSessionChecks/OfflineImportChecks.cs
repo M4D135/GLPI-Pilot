@@ -241,7 +241,13 @@ public static class OfflineImportChecks
         await f.Call("records.test.import", new { token, cancelled = true });
         await Refuse(() => f.Call("records.test.import", new { token, sheetName = "Incidents", headerRow = 4 }), "expiré");
         choice = await f.Call("records.test.import"); token = choice.GetProperty("token").GetString();
-        await f.Call("app.demo"); await Refuse(() => f.Call("records.test.import", new { token, sheetName = "Incidents", headerRow = 4 }), "expiré");
+        // A real source change expires the same draft by revision. The complete
+        // demonstration and its persisted contents are covered by SimulationChecks.
+        var revision = f.App.Revision; await f.SelectB(); Check(f.App.Revision > revision);
+        revision = f.App.Revision;
+        await Refuse(() => f.Call("records.test.import", new { token, sheetName = "Incidents", headerRow = 4 }), "expiré");
+        Check(f.App.Revision == revision && f.App.Settings.ActiveSourceId == SessionFixture.ProfileB
+            && f.App.Settings.PortalUrl == SessionFixture.SourceB && f.App.Result is null && !f.App.IsTestMode);
     }
     private static Task WorksheetValues(SessionFixture f)
     {

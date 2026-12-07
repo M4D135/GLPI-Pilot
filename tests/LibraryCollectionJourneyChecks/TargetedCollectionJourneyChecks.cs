@@ -112,6 +112,38 @@ internal static class TargetedCollectionJourneyChecks
                 "A global query or a ticket outside the frozen selection was requested.");
             Require(reads.Keys.All(id => id is "42" or "43"), "An excluded ticket body was collected.");
         }
+        async Task RequireCheckpointAsync(bool condition, string message, PilotApplication app, JsonElement result,
+            string expectedRun, IReadOnlyDictionary<string, int> before, int queryOffset)
+        {
+            if (condition) return;
+            // These fixtures contain only synthetic tickets. Keep the failed receipt and its durable causes before cleanup.
+            // Diagnostics must never replace the original assertion if storage or output also fails.
+            void WriteDiagnostic(string value)
+            {
+                try { Console.Error.WriteLine(value); }
+                catch (Exception) { }
+            }
+            try
+            {
+                WriteDiagnostic("TARGETED CHECKPOINT FAILURE " + message);
+                WriteDiagnostic(JsonSerializer.Serialize(new
+                {
+                    expectedRun, result, readsBefore = before, readsAfter = new Dictionary<string, int>(reads),
+                    queriesSinceCheckpoint = queries.Skip(queryOffset).ToArray(), globalQueries
+                }, PilotApplication.Json));
+                foreach (var operation in new[] { "library.capture.entries", "library.collection.events" })
+                {
+                    try
+                    {
+                        var diagnostic = await Call(app, operation, new { runId = expectedRun, limit = 100 });
+                        WriteDiagnostic(operation + " " + diagnostic.GetRawText());
+                    }
+                    catch (Exception error) { WriteDiagnostic(operation + " diagnostic unavailable: " + error); }
+                }
+            }
+            catch (Exception error) { WriteDiagnostic("Checkpoint diagnostic unavailable: " + error); }
+            Require(condition, message);
+        }
 
         try
         {
@@ -185,12 +217,12 @@ internal static class TargetedCollectionJourneyChecks
             await check("Targeted pause survives restart without an inventory and resumes the frozen plan without rereading its saved body", async () =>
             {
                 preferences.LocalFolder = Path.Combine(root, "targeted-paused-library"); preferencesStore.Save(preferences);
-                var before = new Dictionary<string, int>(reads); string run;
+                var before = new Dictionary<string, int>(reads); var beforeQueries = queries.Count; string run;
                 await using (var app = await Open(pause: true))
                 {
                     var result = await Start(app); run = result.GetProperty("runId").GetString()!;
-                    Require(result.GetProperty("collectionState").GetString() == "paused" && reads.Values.Sum() == before.Values.Sum() + 1,
-                        "Pause did not preserve one saved body of the selected pair.");
+                    await RequireCheckpointAsync(result.GetProperty("collectionState").GetString() == "paused" && reads.Values.Sum() == before.Values.Sum() + 1,
+                        "Pause did not preserve one saved body of the selected pair.", app, result, run, before, beforeQueries);
                 }
                 extraTicket = true;
                 await using (var app = await Open(withInventory: false))
@@ -198,10 +230,11 @@ internal static class TargetedCollectionJourneyChecks
                     var saved = await Call(app, "library.collection.get", new { });
                     Require(!saved.GetProperty("available").GetBoolean() && saved.GetProperty("coverage").GetProperty("selected").GetInt32() == 2,
                         "Reopening required a new inventory or lost its frozen denominator.");
+                    var resumeQueries = queries.Count;
                     var result = await Call(app, "library.capture", new { mode = "resume", runId = run });
-                    Require(result.GetProperty("runId").GetString() == run && result.GetProperty("collectionState").GetString() == "completed"
+                    await RequireCheckpointAsync(result.GetProperty("runId").GetString() == run && result.GetProperty("collectionState").GetString() == "completed"
                         && result.GetProperty("read").GetInt32() == 2 && result.GetProperty("retryCount").GetInt32() == 0,
-                        "Resuming the targeted journal changed its identity, reread a saved body or left a stale confirmation.");
+                        "Resuming the targeted journal changed its identity, reread a saved body or left a stale confirmation.", app, result, run, before, resumeQueries);
                 }
                 Require(new[] { "42", "43" }.All(id => reads.GetValueOrDefault(id) == before.GetValueOrDefault(id) + 1),
                     "Resume re-downloaded its already saved content.");
