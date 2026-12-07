@@ -4,6 +4,8 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using Microsoft.Playwright;
 
+if (args is ["--page-limit-policy-only"]) return NativePageLimitPolicyChecks.Run();
+
 var browserPath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
 if (string.IsNullOrWhiteSpace(browserPath)) { Console.Error.WriteLine("Définir GLPI_TEST_CHROMIUM vers un Chromium de test installé."); return 2; }
 using var playwright = await Playwright.CreateAsync();
@@ -66,6 +68,7 @@ var checks = new List<(string Name, Func<Task> Run)>
     ("Diagnostic : aucune valeur de ticket, adresse détaillée ou référence documentaire", PrivateLogs)
 };
 checks.AddRange(NativePageLimitChecks.Create(browser));
+if (args is ["--native-page-limit-only"]) checks = NativePageLimitChecks.Create(browser).ToList();
 var filter = Environment.GetEnvironmentVariable("GLPI_TEST_FILTER");
 if (!string.IsNullOrWhiteSpace(filter)) checks = checks.Where(item => item.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
 var failed = 0;

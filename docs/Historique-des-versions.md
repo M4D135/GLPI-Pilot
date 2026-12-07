@@ -2,9 +2,9 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
-## 5.6.1 · Téléchargement et réparation des modèles
+## 5.6.1 · Modèles locaux et actualisation GLPI
 
-Les réglages ne rétablissent plus un ancien téléchargement après sa fin ou son échec. Chaque modèle installé conserve un bouton **Vérifier / réparer**, y compris le modèle utilisé. La présence d’un fichier de la bonne taille ne suffit plus : son en-tête GGUF est contrôlé, les fichiers incorrects sont signalés, et une réparation remplace les poids seulement après vérification SHA-256 complète en conservant l’ancienne copie. Les refus HTTP, le proxy, le DNS et les certificats sont distingués dans le message et le journal. [Notes 5.6.1](RELEASE-5.6.1.md).
+Les réglages ne rétablissent plus un ancien téléchargement après sa fin ou son échec. Chaque modèle installé conserve un bouton **Vérifier / réparer**, y compris le modèle utilisé. La présence d’un fichier de la bonne taille ne suffit plus : son en-tête GGUF est contrôlé, les fichiers incorrects sont signalés, et une réparation remplace les poids seulement après vérification SHA-256 complète en conservant l’ancienne copie. Les refus HTTP, le proxy, le DNS et les certificats sont distingués dans le message et le journal. **Actualiser** attend que la liste GLPI soit stabilisée avant de contrôler la pagination ; un réordonnancement des mêmes tickets est accepté, tandis qu’un vrai changement de périmètre ou des tickets manquants restent refusés. [Notes 5.6.1](RELEASE-5.6.1.md).
 
 ## 5.6.0 · Mémoire de l’assistant et assistant approfondi
 

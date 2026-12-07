@@ -1,0 +1,37 @@
+namespace GlpiPilot.Core;
+
+/// <summary>Evidence read from a complete, unambiguous native Ticket list before or after changing its page size.</summary>
+internal sealed record NativeTicketPageLimitEvidence(string Scope, int Count, int Start, int Limit,
+    IReadOnlyList<string> Headers, IReadOnlyList<string> Ids);
+
+internal static class NativeTicketPageLimitPolicy
+{
+    // readyState can be "interactive" while a deferred script still prepares GLPI's profile/entity widgets.
+    // The activity's pending flag also covers the real DOMContentLoaded barrier of the native navigation.
+    internal static bool MayCompare(bool ready, bool documentReady, bool pending, bool responseObserved) =>
+        ready && documentReady && !pending && responseObserved;
+
+    internal static bool SameObservation(NativeTicketPageLimitEvidence left, NativeTicketPageLimitEvidence right) =>
+        left.Scope == right.Scope && left.Count == right.Count && left.Start == right.Start && left.Limit == right.Limit
+        && left.Headers.SequenceEqual(right.Headers) && left.Ids.SequenceEqual(right.Ids);
+
+    // Keep diagnostics free of ticket IDs, column labels, search values and portal addresses.
+    internal static string? Refusal(NativeTicketPageLimitEvidence before, NativeTicketPageLimitEvidence after)
+    {
+        if (after.Scope != before.Scope)
+            return "Le filtre ou le périmètre GLPI a changé pendant le réglage de la pagination.";
+        if (after.Count != before.Count)
+            return "Le total de tickets annoncé par GLPI a changé pendant le réglage de la pagination.";
+        if (after.Start != 0)
+            return "La liste GLPI ne commence plus à la première page après le réglage de la pagination.";
+        if (!after.Headers.SequenceEqual(before.Headers))
+            return "Les colonnes de la liste GLPI ont changé pendant le réglage de la pagination.";
+        // A non-unique native sort can reorder equal rows when LIMIT changes. Every previously seen identity
+        // must still be present, exactly once, but it does not have to remain at the same ordinal position.
+        var afterIds = after.Ids.ToHashSet(StringComparer.Ordinal);
+        if (afterIds.Count != after.Ids.Count || before.Ids.Distinct(StringComparer.Ordinal).Count() != before.Ids.Count
+            || before.Ids.Any(id => !afterIds.Contains(id)))
+            return "Des tickets présents avant le changement de pagination ne figurent plus dans la page reçue.";
+        return null;
+    }
+}

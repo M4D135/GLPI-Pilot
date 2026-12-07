@@ -129,6 +129,7 @@ public sealed partial class BrowserService
         [JsonPropertyName("limit")] public int Limit { get; set; }
         [JsonPropertyName("ids")] public List<string> Ids { get; set; } = [];
         [JsonPropertyName("headers")] public List<string> Headers { get; set; } = [];
+        internal NativeTicketPageLimitEvidence Evidence() => new(Scope, Count, Start, Limit, Headers, Ids);
     }
 
     private sealed record NativeTicketPageLimitOutcome(int? AppliedLimit, bool Changed, string Message, bool Attempted);
@@ -180,6 +181,8 @@ public sealed partial class BrowserService
         catch (PlaywrightException) when (activity.RequestRejected && !activity.HasPendingRequest && !page.IsClosed)
         { /* Only a fresh, unchanged native list below can permit a safe fallback. */ }
         var settled = Stopwatch.StartNew();
+        NativeTicketPageLimitEvidence? settledObservation = null;
+        var observationVersion = 0;
         NativeTicketPageLimitDom? last = null;
         while (true)
         {
@@ -187,30 +190,38 @@ public sealed partial class BrowserService
             try
             {
                 last = await activity.AwaitAsync(Read(), ct);
-                if (last.Reason == "session") throw new GlpiLibraryIndexException("page-limit", "index-session", "La session GLPI a changé pendant le réglage de la pagination. Aucune lecture n’a été poursuivie.");
-                if (last.Ready)
+                if (last.Reason == "session" && last.DocumentReady && !activity.HasPendingRequest)
+                    throw new GlpiLibraryIndexException("page-limit", "index-session", "La session GLPI a changé pendant le réglage de la pagination. Aucune lecture n’a été poursuivie.");
+                // The table can already be readable while the native document or its deferred scripts still
+                // initialize the profile/entity header. Judge only the settled list, never this transient scope.
+                if (NativeTicketPageLimitPolicy.MayCompare(last.Ready, last.DocumentReady, activity.HasPendingRequest, activity.ResponseObserved))
                 {
-                    if (last.Scope != before.Scope || last.Count != before.Count || last.Start != 0 || !last.Headers.SequenceEqual(before.Headers)
-                        || !before.Ids.SequenceEqual(last.Ids.Take(before.Ids.Count)))
-                        throw new GlpiLibraryIndexException("page-limit", "index-scope", "Le filtre, le périmètre ou les identités ont changé pendant le réglage de la pagination. La collecte a été arrêtée avant la lecture des fiches.");
-                    activity.Observe($"{last.Limit}|{last.Count}|{last.Ids.Count}|{last.DocumentReady}");
-                    if (!activity.HasPendingRequest && last.DocumentReady && activity.ResponseObserved && settled.ElapsedMilliseconds >= 350)
+                    var observed = last.Evidence();
+                    if (settledObservation is null || !NativeTicketPageLimitPolicy.SameObservation(settledObservation, observed))
                     {
+                        settledObservation = observed;
+                        settled.Restart();
+                        activity.Observe((++observationVersion).ToString(CultureInfo.InvariantCulture));
+                    }
+                    if (settled.ElapsedMilliseconds >= 350)
+                    {
+                        if (NativeTicketPageLimitPolicy.Refusal(before.Evidence(), last.Evidence()) is { } refusal)
+                            throw new GlpiLibraryIndexException("page-limit", "index-scope", refusal + " La collecte a été arrêtée avant la lecture des fiches.");
                         if (last.Limit == int.Parse(fresh.Value, CultureInfo.InvariantCulture))
                             return Finish(last.Limit, last.Limit != before.Limit, $"Pagination native vérifiée : {last.Limit:N0} tickets par page. Le réglage est conservé dans la session GLPI ; les fiches restent lues une par une.");
                         return Finish(last.Limit, last.Limit != before.Limit, $"GLPI a conservé {last.Limit:N0} tickets par page ; poursuite avec la limite réellement vérifiée, sans renvoyer le réglage.");
                     }
                 }
-                else settled.Restart();
+                else { settledObservation = null; settled.Restart(); }
             }
             catch (PlaywrightException error) when (!page.IsClosed && (activity.HasPendingRequest || activity.NavigationObserved
                 && (error.Message.Contains("Execution context was destroyed", StringComparison.OrdinalIgnoreCase)
                     || error.Message.Contains("Cannot find context with specified id", StringComparison.OrdinalIgnoreCase))))
-            { settled.Restart(); } // Re-read only: the issued native command is never replayed.
+            { settledObservation = null; settled.Restart(); } // Re-read only: the issued native command is never replayed.
             if (!activity.CanWait)
             {
-                if (last is { Ready: true, DocumentReady: true } && last.Limit == before.Limit && last.Scope == before.Scope
-                    && last.Count == before.Count && last.Start == 0 && last.Ids.SequenceEqual(before.Ids))
+                if (last is { Ready: true, DocumentReady: true } && last.Limit == before.Limit && !activity.HasPendingRequest
+                    && NativeTicketPageLimitPolicy.Refusal(before.Evidence(), last.Evidence()) is null)
                     return Finish(last.Limit, false, $"Le changement de pagination n’a pas été appliqué ; poursuite à {last.Limit:N0} tickets par page, sans nouvelle tentative.");
                 throw new GlpiLibraryIndexException("page-limit", "index-stalled", "La réponse au réglage de la pagination ne permet pas de confirmer la liste. Le réglage n’a pas été renvoyé.");
             }

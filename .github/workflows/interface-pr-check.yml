@@ -8,7 +8,7 @@ on:
   # external changes can be copied onto a repository branch; the check follows that branch SHA.
   push:
     branches-ignore: [main]
-    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', '.github/workflows/interface-pr-check.yml', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
+    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', 'tests/TicketLibraryAcquisitionChecks/**', '.github/workflows/interface-pr-check.yml', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
 permissions:
   contents: read
 concurrency:
@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   model-downloads:
-    name: Modèles · téléchargement, réparation et réglages
+    name: Modèles et actualisation GLPI
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
@@ -50,6 +50,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Échec des états de téléchargement des modèles.' }
           & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-ui.cjs 2>&1 | Tee-Object 'artifacts/model-downloads/assistant-ui.log'
           if ($LASTEXITCODE -ne 0) { throw 'Échec des écrans de téléchargement des modèles.' }
+      - name: Vérifier la pagination GLPI et les refus de changement de périmètre
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project tests/TicketLibraryAcquisitionChecks -c Release -p:PlaywrightPlatform=win -- --page-limit-policy-only 2>&1 | Tee-Object 'artifacts/model-downloads/page-limit-policy.log'
+          if ($LASTEXITCODE -ne 0) { throw 'Échec des contrôles de périmètre de pagination.' }
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium browser on the runner.' }
+          $env:GLPI_TEST_CHROMIUM = $browser
+          dotnet run --no-build --project tests/TicketLibraryAcquisitionChecks -c Release -- --native-page-limit-only 2>&1 | Tee-Object 'artifacts/model-downloads/native-page-limit.log'
+          if ($LASTEXITCODE -ne 0) { throw 'Échec du rafraîchissement GLPI pendant la pagination native.' }
       - name: Conserver les preuves
         if: always()
         uses: ./.github/actions/retain-evidence

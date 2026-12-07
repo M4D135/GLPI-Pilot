@@ -9,6 +9,10 @@ internal static class NativePageLimitChecks
     {
         yield return ("Pagination 1000 : POST GLPI 9.5, Select2 masqué, deux pagers et 1105 identités exactes", () => Applied(browser, new() { Mode = "legacy", Hidden = true }, 1000, 2));
         yield return ("Pagination 1000 : GLPI 10 fluide, réponse AJAX et 1105 identités exactes", () => Applied(browser, new() { Mode = "fluid" }, 1000, 2));
+        yield return ("Pagination 1000 : POST conserve toutes les identités malgré leur nouvel ordre", () => Applied(browser, new() { Mode = "legacy", Reordered = true }, 1000, 2));
+        yield return ("Pagination 1000 : AJAX conserve toutes les identités malgré leur nouvel ordre", () => Applied(browser, new() { Mode = "fluid", Reordered = true }, 1000, 2));
+        yield return ("Pagination 1000 : en-tête de profil transitoire attendu jusqu’à DOMContentLoaded", () => Applied(browser, new() { Mode = "legacy", DeferredHeader = true, Count = 105 }, 1000, 1));
+        yield return ("Pagination 1000 : en-tête rafraîchi après chargement attendu jusqu’à stabilisation", () => Applied(browser, new() { Mode = "legacy", LateHeaderRefresh = true, Count = 105 }, 1000, 1));
         yield return ("Pagination 1000 : GLPI 10 navigation native, option 2000 sans inventer 1000", () => Applied(browser, new() { Mode = "location", Sizes = [25, 50, 2000] }, 2000, 1));
         yield return ("Pagination 1000 : option 9999999 écartée, limite 50 et parcours complet", () => Applied(browser, new() { Mode = "legacy", InitialLimit = 20, Sizes = [20, 50, 9999999], Count = 105 }, 50, 3));
         yield return ("Pagination 1000 : limites existantes 2000 et 9999999 conservées sans commande", () => PreservedHigherLimit(browser));
@@ -20,6 +24,7 @@ internal static class NativePageLimitChecks
         yield return ("Pagination 1000 : réponse native étrangère au réglage ne prouve jamais son application", () => UnrelatedResponse(browser));
         yield return ("Pagination 1000 : réponse native lente attendue sans renvoyer la commande", () => Applied(browser, new() { Mode = "fluid", DelayMilliseconds = 6000 }, 1000, 2));
         yield return ("Pagination 1000 : filtre ou entité modifiés refusés avant toute fiche", () => ScopeDrift(browser));
+        yield return ("Pagination 1000 : entité réellement modifiée refusée après les scripts différés", () => DeferredScopeDrift(browser));
         yield return ("Pagination 1000 : annulation ferme la requête dédiée sans répétition", () => Cancel(browser));
     }
 
@@ -37,7 +42,9 @@ internal static class NativePageLimitChecks
         Require(result.Complete && result.AllStatuses && result.ExpectedTotal == options.Count && result.Tickets.Count == options.Count
             && result.PagesRead == pages && result.SearchRestored && result.Limitations.Count == 0,
             "La pagination native ne conserve pas une couverture complète : " + string.Join(" | ", result.Limitations));
-        Require(result.Tickets.Select(t => t.Ticket.Id).SequenceEqual(Enumerable.Range(1, options.Count).Select(i => i.ToString())),
+        var ids = result.Tickets.Select(t => t.Ticket.Id);
+        if (options.Reordered) ids = ids.OrderBy(int.Parse);
+        Require(ids.SequenceEqual(Enumerable.Range(1, options.Count).Select(i => i.ToString())),
             "Identité perdue, ajoutée ou relue après le changement de limite.");
         Require(fixture.Limit == expectedLimit && fixture.Commands == commands,
             $"Limite ou nombre de commandes incorrect : {fixture.Limit}, {fixture.Commands}.");
@@ -46,14 +53,16 @@ internal static class NativePageLimitChecks
         Require(fixture.Logs.Any(m => m.Contains(expectedLimit.ToString("N0"), StringComparison.Ordinal)), "La limite réelle n’est pas journalisée.");
         if (expectedLimit != options.InitialLimit)
             Require(fixture.Logs.Any(m => m.Contains("conservé dans la session", StringComparison.Ordinal)), "La persistance du réglage de session n’est pas explicitée.");
-        Require(fixture.Requests.Last().Contains("notold", StringComparison.Ordinal), "Le filtre de session précédent n’a pas été restauré.");
+        Require(fixture.Requests.Last(url => new Uri(url).AbsolutePath == "/glpi/front/ticket.php").Contains("notold", StringComparison.Ordinal), "Le filtre de session précédent n’a pas été restauré.");
+        if (options.DeferredHeader)
+            Require(fixture.HeaderDeferrals > 0, "Le scénario n’a pas retenu le script d’initialisation de l’en-tête.");
     }
 
     private static async Task ScopeDrift(IBrowser browser)
     {
-        foreach (var drift in new[] { "entity", "criteria", "identities", "nonzero-native-flag" })
+        foreach (var drift in new[] { "entity", "criteria", "identities", "reordered-identities", "nonzero-native-flag" })
         {
-            await using var fixture = await Fixture.Start(browser, new() { Mode = "legacy", Drift = drift });
+            await using var fixture = await Fixture.Start(browser, new() { Mode = "legacy", Drift = drift, Reordered = drift == "reordered-identities" });
             try
             {
                 await fixture.Service.ReadTicketLibraryIndexAsync(fixture.Settings, null, CancellationToken.None);
@@ -64,6 +73,23 @@ internal static class NativePageLimitChecks
             Require(fixture.Commands == 1 && fixture.DetailReads == 0 && fixture.Context.Pages.Count == 1,
                 "Une commande a été répétée ou une fiche ouverte après la dérive.");
         }
+    }
+
+    private static async Task DeferredScopeDrift(IBrowser browser)
+    {
+        await using var fixture = await Fixture.Start(browser, new() { Mode = "legacy", DeferredHeader = true, Drift = "entity" });
+        try
+        {
+            await fixture.Service.ReadTicketLibraryIndexAsync(fixture.Settings, null, CancellationToken.None);
+            throw new InvalidOperationException("L’entité réellement modifiée après chargement a été acceptée.");
+        }
+        catch (GlpiLibraryIndexException error)
+        {
+            Require(error.Category == "index-scope" && error.Message.StartsWith("Le filtre ou le périmètre", StringComparison.Ordinal),
+                "Le changement d’entité n’est pas identifié après stabilisation.");
+        }
+        Require(fixture.HeaderDeferrals > 0 && fixture.Commands == 1 && fixture.DetailReads == 0 && fixture.Context.Pages.Count == 1,
+            "Le script différé n’a pas terminé, la commande a été répétée ou une fiche a été ouverte.");
     }
 
     private static async Task Cancel(IBrowser browser)
@@ -112,6 +138,9 @@ internal static class NativePageLimitChecks
         public bool ReloadOnRefusal { get; init; }
         public bool HiddenSearchLimit { get; init; }
         public bool UnrelatedOnly { get; init; }
+        public bool Reordered { get; init; }
+        public bool DeferredHeader { get; init; }
+        public bool LateHeaderRefresh { get; init; }
         public int DelayMilliseconds { get; init; }
         public string Drift { get; init; } = "";
     }
@@ -133,6 +162,7 @@ internal static class NativePageLimitChecks
         public int Limit { get; private set; }
         public int Commands { get; private set; }
         public int DetailReads { get; private set; }
+        public int HeaderDeferrals { get; private set; }
         public Action? OnCommand { get; set; }
 
         private Fixture(IBrowserContext context, Options options)
@@ -159,6 +189,14 @@ internal static class NativePageLimitChecks
             try
             {
                 if (uri.Host != "glpi-page-limit.test") { await route.AbortAsync(); return; }
+                if (uri.AbsolutePath == "/glpi/assets/pager-ready.js")
+                {
+                    // interactive is already true while this external defer script holds DOMContentLoaded.
+                    await Task.Delay(800);
+                    await route.FulfillAsync(new() { ContentType = "text/javascript", Body = "document.querySelector('header.navbar').textContent='Entité " + _entity + "';" });
+                    HeaderDeferrals++;
+                    return;
+                }
                 if (uri.AbsolutePath.EndsWith("/front/ticket.form.php", StringComparison.Ordinal))
                 { DetailReads++; await route.AbortAsync(); return; }
                 var ajax = uri.AbsolutePath.EndsWith("/ajax/search.php", StringComparison.Ordinal);
@@ -218,7 +256,8 @@ internal static class NativePageLimitChecks
             var count = all ? _options.Count : 3;
             var start = int.TryParse(Query(uri, "start"), out var offset) ? offset : 0;
             var ids = Enumerable.Range(start + 1, Math.Min(Limit, Math.Max(0, count - start))).ToArray();
-            if (_changed && _options.Drift == "identities" && ids.Length > 0) ids[0] = 999999;
+            if (_changed && _options.Reordered) Array.Reverse(ids);
+            if (_changed && _options.Drift is "identities" or "reordered-identities" && ids.Length > 0) ids[Array.IndexOf(ids, start + 1)] = 999999;
             var rows = string.Join("", ids.Select(id => "<tr><td><a href='/glpi/front/ticket.form.php?id=" + id + "'>Ticket " + id + "</a></td><td>Nouveau</td><td>22/10/2026 14:30</td></tr>"));
             var headers = _options.Mode == "legacy"
                 ? "<th><a href='" + Escape(NativeUrl(uri, start) + "&sort=1") + "'>Titre</a></th><th><a href='" + Escape(NativeUrl(uri, start) + "&sort=12") + "'>Statut</a></th><th><a href='" + Escape(NativeUrl(uri, start) + "&sort=19") + "'>Dernière modification</a></th>"
@@ -241,11 +280,15 @@ internal static class NativePageLimitChecks
             var value = Query(uri, "criteria[0][value]") == "all" ? "all" : "notold";
             if (_changed && _options.Drift == "criteria") value = "notold";
             var ajax = _options.Mode == "fluid" ? "document.addEventListener('change',async e=>{if(!e.target.matches('.search-limit-dropdown'))return;const result=document.querySelector('form[data-search-itemtype]');result.setAttribute('aria-busy','true');const query=new URLSearchParams({action:'display_results',itemtype:'Ticket'," + (_options.UnrelatedOnly ? "" : "glpilist_limit:e.target.value,") + "list_url:location.href});const response=await fetch('/glpi/ajax/search.php?'+query);if(response.ok){result.outerHTML=await response.text()}else{" + (_options.ReloadOnRefusal ? "location.reload();" : "e.target.value=result.getAttribute('data-limit');result.removeAttribute('aria-busy');") + "}});" : "";
-            return "<!doctype html><html><meta charset='utf-8'><body><div class='page'><header class='navbar'>Entité " + _entity + "</header></div><a href='/glpi/front/logout.php'>Déconnexion</a>"
+            var deferred = _changed && _options.DeferredHeader;
+            var lateHeader = _changed && _options.LateHeaderRefresh
+                ? "document.addEventListener('DOMContentLoaded',()=>{const header=document.querySelector('header.navbar');setTimeout(()=>header.textContent='Préparation du profil…',180);setTimeout(()=>header.textContent='Entité " + _entity + "',480)});"
+                : "";
+            return "<!doctype html><html><meta charset='utf-8'><body><div class='page'><header class='navbar'>" + (deferred ? "Préparation du profil…" : "Entité " + _entity) + "</header></div><a href='/glpi/front/logout.php'>Déconnexion</a>"
                 + "<form name='searchformticket' method='get' action='/glpi/front/ticket.php'><select name='criteria[0][field]'><option value='12'>Statut</option></select>"
                 + "<select name='criteria[0][searchtype]'><option value='equals'>est</option></select><select name='criteria[0][value]'><option value='1'>Nouveau</option><option value='notold'" + (value == "notold" ? " selected" : "") + ">Non résolu</option><option value='all'" + (value == "all" ? " selected" : "") + ">Tous</option></select>"
                 + "<input type='hidden' name='is_deleted' value='0'><input type='hidden' name='as_map' value='0'><input type='hidden' name='browse' value='" + (_changed && _options.Drift == "nonzero-native-flag" ? "1" : "0") + "'>" + (_options.HiddenSearchLimit ? "<input type='hidden' name='list_limit' value='" + Limit + "'>" : "") + "<a class='search-reset' href='/glpi/front/ticket.php?reset=reset'>Vider</a></form>"
-                + Results(uri) + "<script>" + ajax + "</script></body></html>";
+                + Results(uri) + "<script>" + ajax + lateHeader + "</script>" + (deferred ? "<script src='/glpi/assets/pager-ready.js' defer></script>" : "") + "</body></html>";
         }
         public ValueTask DisposeAsync() => Service.DisposeAsync();
     }
