@@ -181,6 +181,8 @@ internal static class RelaisMemoryChecks
     /// <summary>One version served, sources, dates, what is refused, and what a file holds.</summary>
     internal static async Task ContractAsync(string root)
     {
+        const string ticketCanary = "550123456789012345", authorCanary = "technicien.temoin.memoire";
+        const string meaningCanary = "unité centrale témoin de chiffrement";
         var cipher = Cipher();
         var store = Store(root, cipher);
         // Asking makes no file.
@@ -189,9 +191,9 @@ internal static class RelaisMemoryChecks
         Require(!File.Exists(store.DatabasePath), "Un usage non plus.");
 
         var before = DateTimeOffset.UtcNow.AddSeconds(-1);
-        var ticket = ObjectIdentity.Key(Site, "Ticket", "5501");
-        var (hall, known) = await store.AddAsync(Note("L’imprimante  du hall se vide\npar le bac 2", ticket: ticket) with { Passage = RelaisMemoryRules.Fingerprint("passage") }, RelaisVectorChecks.Embed("imprimante"), default);
-        Require(!known && hall.Id.Length == 32 && hall.Text == "L’imprimante du hall se vide par le bac 2" && hall.CreatedAt > before && hall.TicketId == "5501" && hall.Passage.Length == 64 && hall.Author == "tech" && hall.Conversation == "c1", "Souvenir, source et date : " + hall);
+        var ticket = ObjectIdentity.Key(Site, "Ticket", ticketCanary);
+        var (hall, known) = await store.AddAsync(Note("L’imprimante  du hall se vide\npar le bac 2", ticket: ticket) with { Author = authorCanary, Passage = RelaisMemoryRules.Fingerprint("passage") }, RelaisVectorChecks.Embed("imprimante"), default);
+        Require(!known && hall.Id.Length == 32 && hall.Text == "L’imprimante du hall se vide par le bac 2" && hall.CreatedAt > before && hall.TicketId == ticketCanary && hall.Passage.Length == 64 && hall.Author == authorCanary && hall.Conversation == "c1", "Souvenir, source et date : " + hall);
         // Who says the same again is told so.
         Require(await store.AddAsync(Note("l'imprimante du hall se vide par le bac 2 !"), null, default) is { Known: true } again && again.Item.Id == hall.Id, "Le même souvenir n’est gardé qu’une fois.");
         Require(await store.AddAsync(Note("l'imprimante du hall se vide par le bac 2", RelaisMemoryItem.Correction), null, default) is { Known: true }, "Même dit autrement que par une consigne.");
@@ -207,7 +209,8 @@ internal static class RelaisMemoryChecks
             (Word("mdp", "mot de passe : soleil"), "secret"), (Word("mdp admin", "Soleil2024"), "secret"), (Word("Soleil2024", "mdp admin"), "secret"), (Word("code porte", "4521A"), "secret"), (Word("4521", "code de la porte"), "secret"), (Word("Zx9!kk", "mdp"), "secret"),
             (Note("bonjour", published: true) with { Owner = "" }, "compte reconnu"), (Solved("vpn refusé", "", true), "solution"), (Solved("mdp : Azerty123", "fiche:1", true), "secret")
         }) Require((await Refused(store, item)).Contains(expected, StringComparison.OrdinalIgnoreCase), "Refus « " + expected + " » attendu pour " + item.Kind + " « " + item.Text + " »");
-        Require((await Word("« Tour »", " unité centrale. ").Let(word => store.AddAsync(word, null, default))).Item is { Term: "Tour", Meaning: "unité centrale", Text: "« Tour » veut dire « unité centrale »" }, "Le vocabulaire est mis au propre.");
+        var vocabulary = (await Word("« Tour »", " " + meaningCanary + ". ").Let(word => store.AddAsync(word, null, default))).Item;
+        Require(vocabulary.Term == "Tour" && vocabulary.Meaning == meaningCanary && vocabulary.Text == "« Tour » veut dire « " + meaningCanary + " »", "Le vocabulaire est mis au propre.");
 
         // The space of end users belongs to one account: another one on the same workstation reads nothing of it, and may say the same.
         await store.AddAsync(Note("Mon bureau est au deuxième", published: true), null, default);
@@ -229,6 +232,16 @@ internal static class RelaisMemoryChecks
         var other = (await store.AddAsync(Note("Le standard ferme à 18 h"), null, default)).Item;
         Require((await Refused(() => store.CorrectAsync(other.Id, item => item with { Text = "L’imprimante du hall se vide par le bac 4" }, null, default))).Contains("déjà", StringComparison.Ordinal), "Deux souvenirs ne disent pas la même chose.");
 
+        // Row identifiers are deliberately public metadata. A valid UUID can contain
+        // a short ticket number by chance; this must not be mistaken for a plaintext payload.
+        const string metadataId = "8f8a5501c099458aa9ba38c6c18e1c62";
+        await using (var c = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
+        {
+            c.Open();
+            TicketLibraryStore.Execute(c, null, "UPDATE memory_items SET id=$next WHERE id=$id", ("$next", metadataId), ("$id", other.Id));
+        }
+        other = other with { Id = metadataId }; store.Close();
+
         await store.UsedAsync([other.Id], default); await store.UsedAsync([other.Id, "inconnu"], default);
         await store.VectorsAsync(new Dictionary<string, byte[]> { [other.Id] = RelaisVectorChecks.Embed("standard") }, default);
         Require((await store.ReadAsync(default)).Items.Single(i => i.Id == other.Id) is { Uses: 2, UsedAt: not null, Vector: not null }, "Usages et vecteur gardés.");
@@ -237,9 +250,26 @@ internal static class RelaisMemoryChecks
         var reopened = new RelaisMemoryStore(store.DatabasePath, cipher);
         Require((await reopened.ReadAsync(default)).Items.Single(i => i.Id == other.Id) is { Text: "Le standard ferme à 18 h", Uses: 2, Vector: { } vector } && vector.SequenceEqual(RelaisVectorChecks.Embed("standard")), "Reprise après fermeture.");
         var file = File.ReadAllBytes(store.DatabasePath);
-        foreach (var clear in new[] { "standard", "imprimante", "bac 4", Site, "tech", "5501", "unité" })
-            foreach (var bytes in new[] { Encoding.UTF8.GetBytes(clear), Encoding.Unicode.GetBytes(clear) })
-                Require(file.AsSpan().IndexOf(bytes) < 0, "Texte en clair dans le fichier : " + clear);
+        var canaries = new[] { "Le standard ferme à 18 h", "L’imprimante du hall se vide par le bac 4", Site, authorCanary, ticketCanary, meaningCanary };
+        // JSON escapes non-ASCII characters before encryption. Look for those bytes too,
+        // as well as plain UTF-8/UTF-16, using complete content rather than short substrings.
+        var patterns = canaries.SelectMany(clear => new[] { clear, JsonSerializer.Serialize(clear)[1..^1] }
+            .SelectMany(text => new[] { Encoding.UTF8.GetBytes(text), Encoding.Unicode.GetBytes(text) })
+            .Select(bytes => (Clear: clear, Bytes: bytes))).ToArray();
+        string? Exposed(byte[] bytes)
+        {
+            foreach (var pattern in patterns)
+                if (bytes.AsSpan().IndexOf(pattern.Bytes) >= 0) return pattern.Clear;
+            return null;
+        }
+        Require(Guid.TryParseExact(metadataId, "N", out _) && file.AsSpan().IndexOf(Encoding.UTF8.GetBytes(metadataId)) >= 0
+            && file.AsSpan().IndexOf("5501"u8) >= 0, "Le témoin de métadonnée publique est présent.");
+        var exposed = Exposed(file);
+        Require(exposed is null, "Texte en clair dans le fichier : " + exposed);
+        // Positive controls: every candidate encoding would still fail the same disk scan
+        // if a regression wrote this sensitive value alongside the encrypted data.
+        foreach (var pattern in patterns)
+            Require(Exposed([.. file, .. pattern.Bytes]) == pattern.Clear, "Fuite témoin non détectée : " + pattern.Clear);
         await using (var c = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
         {
             c.Open();
