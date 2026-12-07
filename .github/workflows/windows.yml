@@ -217,7 +217,7 @@ jobs:
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage BrowserChecks
 
       - name: Vérifier la lecture des fiches pour la bibliothèque sur des pages synthétiques
-        # Compilation (120 s), exécution des 65 contrôles (600 s) et conservation des journaux.
+        # Compilation (120 s), exécution des 71 contrôles (600 s) et conservation des journaux.
         timeout-minutes: 15
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage LibraryAcquisitionChecks
 
