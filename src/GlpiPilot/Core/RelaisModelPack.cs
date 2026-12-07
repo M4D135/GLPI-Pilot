@@ -53,7 +53,7 @@ internal static partial class RelaisModelCatalog
                 if (output is not null) { await output.FlushAsync(ct).ConfigureAwait(false); output.Flush(flushToDisk: true); }
             }
             ct.ThrowIfCancellationRequested();
-            if (!installed) File.Move(temporary, target);
+            if (!installed) PublishWeights(temporary, target);
             return model.Id;
         }
         finally { File.Delete(temporary); }

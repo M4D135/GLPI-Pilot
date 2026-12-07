@@ -1,0 +1,116 @@
+'use strict';
+// Execute the production settings module with an in-memory DOM and controlled host replies. This checks races in state,
+// not layout, focus, or native WebView clicks: relais-ui.cjs covers those with Chromium. No browser or socket is needed.
+// node --experimental-vm-modules tests/TicketResolutionChecks/relais-download-state.cjs [older-assistant-settings.js]
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const vm = require('node:vm');
+
+class Element {
+  constructor(tag, attrs = {}, ...children) { this.tag = tag; this.dataset = {}; this.children = []; this.listeners = new Map(); Object.assign(this, attrs); this.append(...children); }
+  append(...children) { this.children.push(...children.flat(Infinity).filter(node => node !== null && node !== undefined && node !== false)); }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+  get childElementCount() { return this.children.filter(node => node instanceof Element).length; }
+  get textContent() { return this.children.map(node => node instanceof Element ? node.textContent : String(node)).join(''); }
+  set textContent(value) { this.children = [String(value ?? '')]; }
+  addEventListener(name, fn) { this.listeners.set(name, fn); }
+  setAttribute(name, value) { this[name] = value; }
+}
+const el = (tag, attrs, ...children) => { const node = new Element(tag, attrs, ...children); if (attrs?.text !== undefined) node.textContent = attrs.text; return node; };
+const nodes = root => [root, ...root.children.flatMap(node => node instanceof Element ? nodes(node) : [])];
+const button = (label, action, options = {}) => Object.assign(el('button', { disabled: !!options.disabled, ...options.attributes }, label), { action });
+const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+
+(async () => {
+  const context = vm.createContext({ URL, Intl, AbortController });
+  const ui = { el, button, card: (title, ...children) => el('section', {}, el('h2', { text: title }), ...children),
+    field: (label, control) => el('label', {}, label, control), select: () => el('select', {}), toolbar: (...children) => el('div', {}, ...children),
+    badge: text => el('span', { class: 'badge', text }), confirm: async () => true,
+    formatNumber: (value, options = {}) => new Intl.NumberFormat('fr-FR', options).format(value) };
+  const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
+    './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
+    './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
+    '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {} } };
+  const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
+  const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
+  await module.link(async name => {
+    const exports = imports[name]; assert.ok(exports, 'Unexpected import: ' + name);
+    return new vm.SyntheticModule(Object.keys(exports), function () { for (const [key, value] of Object.entries(exports)) this.setExport(key, value); }, { context });
+  });
+  await module.evaluate();
+  const state = { engineInstalled: true, modelId: '2b', models: [
+    { id: '2b', name: '2B', installed: false, downloadBytes: 1.3e9, issue: 'Fichier incomplet.' },
+    { id: '4b', name: '4B', installed: false, downloadBytes: 2.7e9 }
+  ], meaning: { id: 'sens', name: 'Recherche par le sens', installed: false, engineInstalled: true, downloadBytes: .44e9 },
+    install: { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 } };
+  const listeners = new Map(), pending = [], calls = [];
+  let releaseLibrary, hold = false;
+  const library = new Promise(resolve => { releaseLibrary = () => resolve({ installations: [] }); });
+  const api = {
+    on(name, fn) { listeners.set(name, fn); return () => listeners.delete(name); },
+    async call(op, args = {}) {
+      calls.push({ op, args });
+      if (op === 'library.relais.status') return library;
+      if (op === 'relais.agent.status') { const snapshot = structuredClone(state); return hold ? new Promise(resolve => pending.push(() => resolve(snapshot))) : snapshot; }
+      return op === 'relais.agent.install' ? { started: true, modelId: args.modelId } : {};
+    }
+  };
+  const controller = new AbortController();
+  const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {} });
+  const card = panel.cards[0], all = () => nodes(card);
+  const findButton = label => all().find(node => node.tag === 'button' && node['aria-label'] === label);
+  const inUse = () => all().filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length;
+  const report = (stage, id, message = '') => {
+    const model = id === 'sens' ? state.meaning : state.models.find(item => item.id === id);
+    state.install = { state: stage, modelId: id, received: stage === 'installed' ? model.downloadBytes : 0, total: model.downloadBytes, message };
+    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens') state.modelId = id; }
+    void listeners.get('relais.agent.install.progress')(structuredClone(state.install));
+  };
+  const loaded = panel.load(); await settle();
+  report('failed', '2b', 'Connexion refusée.'); releaseLibrary(); await loaded; await settle();
+  assert.equal(findButton('Télécharger 4B (2,7 Go)')?.disabled, false, 'A terminal event during library loading must not restore a ghost download.');
+  assert.equal(inUse(), 0, 'An uninstalled selected ID must not be presented as installed.');
+  assert.ok(card.textContent.includes('Connexion refusée.'));
+  await findButton('Réparer 2B (1,3 Go)').action();
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify({ op: 'relais.agent.install', args: { modelId: '2b', withMeaning: true } }));
+  report('installed', '2b'); await settle();
+  await findButton('Vérifier ou réparer 2B').action();
+  assert.equal(JSON.stringify(calls.at(-1).args), JSON.stringify({ modelId: '2b' }), 'Verification must not start an unrelated semantic-model download.');
+  state.models[0].installed = false; state.models[0].issue = 'Empreinte invalide.';
+  report('failed', '2b', 'Le remplacement est indisponible.'); await settle();
+  assert.ok(findButton('Réparer 2B (1,3 Go)')); assert.equal(inUse(), 0);
+  assert.ok(card.textContent.includes('Le remplacement est indisponible.'));
+  hold = true;
+  report('installed', '2b'); report('downloading', 'sens'); report('failed', 'sens', 'Recherche par le sens interrompue.');
+  pending.pop()(); await settle(); pending.shift()(); await settle();
+  assert.equal(findButton('Télécharger Recherche par le sens (0,4 Go)')?.disabled, false);
+  assert.ok(card.textContent.includes('Recherche par le sens interrompue.'), 'The older success must not erase the next download’s failure.');
+  report('installed', '2b'); report('installed', 'sens');
+  pending.pop()(); await settle(); pending.shift()(); await settle();
+  assert.ok(findButton('Vérifier ou réparer Recherche par le sens'), 'An older read must not undo the newer installed state.');
+  assert.equal(findButton('Télécharger Recherche par le sens (0,4 Go)'), undefined);
+  assert.equal(inUse(), 1);
+  // A new click is newer than an old status snapshot, even before its first host progress event arrives.
+  report('installed', '2b');
+  await findButton('Télécharger 4B (2,7 Go)').action();
+  pending.shift()(); await settle();
+  assert.ok(all().some(node => node.tag === 'progress' && node['aria-label'] === 'Téléchargement de 4B'),
+    'An older reread must not erase a newly accepted click before its first host event.');
+  assert.equal(findButton('Vérifier ou réparer 2B')?.disabled, true);
+  controller.abort(); panel.dispose();
+  // A background event can even arrive before the first status response. Rendering must tolerate the still-empty catalogue.
+  state.models[0].installed = false; state.models[0].issue = 'Fichier incomplet.';
+  state.install = { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 };
+  const nextController = new AbortController();
+  const nextPanel = module.namespace.createAssistantSettings({ api, signal: nextController.signal, navigate() {} });
+  const nextLoaded = nextPanel.load(); await settle();
+  report('failed', '2b', 'Échec avant la première réponse.');
+  pending.pop()(); await settle(); pending.shift()(); await nextLoaded; await settle();
+  const later = nodes(nextPanel.cards[0]);
+  assert.ok(nextPanel.cards[0].textContent.includes('Échec avant la première réponse.'));
+  assert.equal(later.find(node => node['aria-label'] === 'Réparer 2B (1,3 Go)')?.disabled, false);
+  assert.equal(later.filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length, 0);
+  nextController.abort(); nextPanel.dispose();
+  console.log('PASS Download state: slow library, events before status, damaged-file repair, installed-model verification and out-of-order status reads.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

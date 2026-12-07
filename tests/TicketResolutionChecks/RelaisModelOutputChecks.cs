@@ -18,7 +18,7 @@ internal static class RelaisModelOutputChecks
         File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
         // A sparse file of the catalogued size stands in for the weights; the fake engine never reads it.
-        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", model.FileName), model);
         var local = new RelaisLocalModel(pack, model.Id);
         Require(local.Installed, "The fake engine and weights were not recognised.");
         try { await local.GenerateAsync("{}", default); }

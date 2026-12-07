@@ -10,7 +10,7 @@ namespace GlpiPilot.Core;
 // weights. MemoryEstimated: that need was not measured yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
-    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false);
+    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "");
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
@@ -91,10 +91,9 @@ internal static partial class RelaisModelCatalog
 
     internal static string? WeightsPath(string root, RelaisModelFile model)
     {
-        foreach (var path in new[] { Path.Combine(root, "models", model.FileName), Path.Combine(ManagedDirectory, model.FileName) })
+        foreach (var path in WeightsCandidates(root, model))
         {
-            var file = new FileInfo(path);
-            if (file.Exists && file.Length == model.Bytes) return file.FullName;
+            if (LooksLikeWeights(path, model)) return Path.GetFullPath(path);
         }
         return null;
     }
@@ -166,13 +165,14 @@ internal static partial class RelaisModelCatalog
             MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
             // The free memory of the moment does not cover the model, whatever the installed memory allows.
             memory.Total > 0 && memory.Available < MemoryNeeds[model.Id] + Gibibyte, model.Generation, model.Slow,
-            !MeasuredNeeds.Contains(model.Id))).ToArray();
+            !MeasuredNeeds.Contains(model.Id), WeightsIssue(packRoot, model))).ToArray();
     }
 
     /// <summary>The search by meaning, as the list shows the models.</summary>
     internal static RelaisModelOption MeaningOption(string packRoot) => new(Meaning.Id, Meaning.Name, Meaning.Bytes, WeightsPath(packRoot, Meaning) is not null,
         File.Exists(ExecutablePath(packRoot)), false, "https://huggingface.co/" + Meaning.Source,
-        $"https://huggingface.co/{Meaning.Repository}/blob/{Meaning.Revision}/{Meaning.RemoteFile}", Meaning.Description);
+        $"https://huggingface.co/{Meaning.Repository}/blob/{Meaning.Revision}/{Meaning.RemoteFile}", Meaning.Description,
+        Issue: WeightsIssue(packRoot, Meaning));
 
     internal static string SelectedId(string? packRoot = null)
     {
@@ -232,7 +232,7 @@ internal static partial class RelaisModelCatalog
             throw new InvalidDataException("La taille ou l’empreinte SHA-256 du téléchargement est incorrecte.");
         }
         ct.ThrowIfCancellationRequested();
-        File.Move(partial, target);
+        PublishWeights(partial, target);
     }
 
     private static FileStream LockDirectory(string directory, string target)
@@ -247,11 +247,11 @@ internal static partial class RelaisModelCatalog
 
     private static async Task<bool> ExistingModelAsync(string packRoot, string target, RelaisModelFile model, CancellationToken ct)
     {
-        foreach (var existing in new[] { Path.Combine(packRoot, "models", model.FileName), target })
+        // A bad file in an old application folder must not hide a valid user model or prevent its repair.
+        foreach (var existing in new[] { target, Path.Combine(packRoot, "models", model.FileName) }.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!File.Exists(existing)) continue;
             if (await MatchesAsync(existing, model, ct).ConfigureAwait(false)) return true;
-            throw new InvalidDataException("Un fichier existant porte ce nom et diffère de la version publiée. Il a été conservé.");
         }
         return false;
     }
@@ -259,9 +259,14 @@ internal static partial class RelaisModelCatalog
     private static async Task<bool> MatchesAsync(string path, RelaisModelFile model, CancellationToken ct)
     {
         await using var file = File.OpenRead(path);
-        if (file.Length != model.Bytes) return false;
-        var hash = await SHA256.HashDataAsync(file, ct).ConfigureAwait(false);
-        return Convert.ToHexString(hash).Equals(model.Sha256, StringComparison.OrdinalIgnoreCase);
+        var matches = false;
+        if (file.Length == model.Bytes)
+        {
+            var hash = await SHA256.HashDataAsync(file, ct).ConfigureAwait(false);
+            matches = Convert.ToHexString(hash).Equals(model.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        RememberWeightsCheck(path, matches);
+        return matches;
     }
 
     private static async Task DownloadAsync(FileStream file, RelaisModelFile model, HttpClient http, CancellationToken ct, IProgress<long>? received)

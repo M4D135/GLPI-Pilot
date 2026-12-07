@@ -14,6 +14,25 @@ using System.Text.Json;
 
 internal static class RelaisModelChecks
 {
+    // The fake engines do not parse tensor data. Their sparse fixtures still carry a plausible GGUF header, so a
+    // real zero-filled placeholder is no longer indistinguishable from these deliberately synthetic weights.
+    internal static void WriteWeights(string path, RelaisModelFile model)
+    {
+        using var weights = File.Create(path);
+        weights.SetLength(model.Bytes);
+        weights.Write(Header());
+    }
+
+    private static byte[] Header()
+    {
+        var header = new byte[24];
+        "GGUF"u8.CopyTo(header);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4), 3);
+        BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(8), 1);
+        BinaryPrimitives.WriteUInt64LittleEndian(header.AsSpan(16), 1);
+        return header;
+    }
+
     internal static async Task StorageAsync(string root)
     {
         if (OperatingSystem.IsWindows()) await WindowsInputPipeAsync();
@@ -27,13 +46,41 @@ internal static class RelaisModelChecks
         var options = RelaisModelCatalog.List(pack);
         if (options.Count != 7 || options.Any(row => row.Installed || !row.EngineInstalled)
             || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId) throw new Exception("État du catalogue vide incorrect.");
+        var fast = RelaisModelCatalog.Get(RelaisModelCatalog.FastId);
+        var phantom = Path.Combine(directory, fast.FileName);
+        using (var weights = File.Create(phantom)) weights.SetLength(fast.Bytes);
+        try
+        {
+            var row = RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id);
+            if (row.Installed || row.Issue.Length == 0 || RelaisModelCatalog.SelectedId(pack) == fast.Id)
+                throw new Exception("Un fichier rempli de zéros à la bonne taille ne doit pas être annoncé installé.");
+            WriteWeights(phantom, fast);
+            if (RelaisModelCatalog.WeightsPath(pack, fast) != phantom) throw new Exception("Un en-tête GGUF plausible doit être lisible sans parcourir tous les poids.");
+            foreach (var corrupt in new[] { 0, 4, 8, 16 })
+            {
+                var header = Header(); header[corrupt] = 0;
+                using (var weights = File.OpenWrite(phantom)) weights.Write(header);
+                if (RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id).Installed)
+                    throw new Exception("En-tête GGUF invalide accepté : " + corrupt + ".");
+            }
+            var excessive = Header(); excessive.AsSpan(8, 8).Fill(0xff);
+            using (var weights = File.OpenWrite(phantom)) weights.Write(excessive);
+            if (RelaisModelCatalog.WeightsPath(pack, fast) is not null) throw new Exception("Nombre de tenseurs incohérent accepté.");
+            WriteWeights(phantom, fast);
+            using (var weights = File.OpenWrite(phantom)) weights.SetLength(fast.Bytes - 1);
+            if (RelaisModelCatalog.WeightsPath(pack, fast) is not null) throw new Exception("Poids tronqués acceptés.");
+            File.Move(phantom, phantom + ".partial");
+            if (RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id) is not { Installed: false, Issue.Length: 0 })
+                throw new Exception("Un téléchargement partiel ne doit pas être annoncé installé.");
+        }
+        finally { File.Delete(phantom); File.Delete(phantom + ".partial"); }
         // The search by meaning is downloaded like a model and never becomes the one that writes: not in the list of the language
         // models, refused as a choice, and not chosen when it is the only one installed.
         var meaning = RelaisModelCatalog.MeaningOption(pack);
         if (meaning is not { Id: RelaisModelCatalog.MeaningId, Installed: false, EngineInstalled: true, Recommended: false } || options.Any(row => row.Id == meaning.Id)
             || RelaisModelCatalog.Get(meaning.Id) != RelaisModelCatalog.Meaning) throw new Exception("La recherche par le sens est mal présentée.");
         var vectors = Path.Combine(directory, RelaisModelCatalog.Meaning.FileName);
-        using (var weights = File.Create(vectors)) weights.SetLength(RelaisModelCatalog.Meaning.Bytes);
+        WriteWeights(vectors, RelaisModelCatalog.Meaning);
         try
         {
             if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId)
@@ -46,11 +93,11 @@ internal static class RelaisModelChecks
         foreach (var only in new[] { RelaisModelCatalog.PortableId, RelaisModelCatalog.DistilledId })
         {
             var path = Path.Combine(directory, RelaisModelCatalog.Get(only).FileName);
-            using (var weights = File.Create(path)) weights.SetLength(RelaisModelCatalog.Get(only).Bytes);
+            WriteWeights(path, RelaisModelCatalog.Get(only));
             try { if (RelaisModelCatalog.SelectedId(pack) != only) throw new Exception("Seul modèle installé ignoré : " + only + "."); }
             finally { File.Delete(path); }
         }
-        byte[] bytes = Encoding.UTF8.GetBytes("poids de démonstration");
+        byte[] bytes = new byte[128]; Header().CopyTo(bytes, 0); Encoding.UTF8.GetBytes("poids de démonstration").CopyTo(bytes, 64);
         var file = RelaisModelCatalog.Get(RelaisModelCatalog.FastId) with
         {
             FileName = "weights.gguf", Bytes = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes))
@@ -71,9 +118,42 @@ internal static class RelaisModelChecks
         await RelaisModelCatalog.InstallFileAsync(pack, file, directory, client, default);
         if (calls != 1 || File.Exists(target + ".partial") || !(await File.ReadAllBytesAsync(target)).SequenceEqual(bytes))
             throw new Exception("La publication atomique ou la reprise a échoué.");
-        await File.WriteAllBytesAsync(target, [1]);
-        try { await RelaisModelCatalog.InstallFileAsync(pack, file, directory, client, default); throw new Exception("Fichier préexistant remplacé."); }
-        catch (InvalidDataException) { if ((await File.ReadAllBytesAsync(target)).Length != 1) throw; }
+        // A plausible header is not a full integrity check. Verify/repair hashes every byte; a failed connection keeps
+        // the suspect file in place, and the next verified replacement preserves it atomically under another name.
+        var corruptWeights = (byte[])bytes.Clone(); corruptWeights[^1] = 1;
+        await File.WriteAllBytesAsync(target, corruptWeights);
+        if (RelaisModelCatalog.WeightsPath(pack, file) != target) throw new Exception("L’état rapide doit lire seulement l’en-tête.");
+        using var corruptedReplacement = new HttpClient(new Reply(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(corruptWeights) }));
+        try { await RelaisModelCatalog.InstallFileAsync(pack, file, directory, corruptedReplacement, default); throw new Exception("Réparation à l’empreinte incorrecte acceptée."); }
+        catch (InvalidDataException) { }
+        if (!(await File.ReadAllBytesAsync(target)).SequenceEqual(corruptWeights)
+            || File.Exists(target + ".partial") || Directory.GetFiles(directory, file.FileName + ".invalid.*").Length != 0)
+            throw new Exception("Une réparation à l’empreinte incorrecte doit laisser l’ancien fichier en place.");
+        using var unavailable = new HttpClient(new Reply(_ => throw new HttpRequestException("Indisponible")));
+        try { await RelaisModelCatalog.InstallFileAsync(pack, file, directory, unavailable, default); throw new Exception("Connexion indisponible ignorée."); }
+        catch (HttpRequestException) { }
+        if (!(await File.ReadAllBytesAsync(target)).SequenceEqual(corruptWeights)
+            || Directory.GetFiles(directory, file.FileName + ".invalid.*").Length != 0 || RelaisModelCatalog.WeightsPath(pack, file) is not null)
+            throw new Exception("Les poids invalides doivent rester intacts mais indisponibles après l’échec de la réparation.");
+        using var replacement = new HttpClient(new Reply(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }));
+        await RelaisModelCatalog.InstallFileAsync(pack, file, directory, replacement, default);
+        var preserved = Directory.GetFiles(directory, file.FileName + ".invalid.*");
+        if (!(await File.ReadAllBytesAsync(target)).SequenceEqual(bytes) || preserved.Length != 1
+            || !(await File.ReadAllBytesAsync(preserved[0])).SequenceEqual(corruptWeights) || RelaisModelCatalog.WeightsPath(pack, file) != target)
+            throw new Exception("La réparation doit publier les poids vérifiés et conserver les anciens octets.");
+        Directory.CreateDirectory(Path.Combine(pack, "models"));
+        var badBundled = Path.Combine(pack, "models", file.FileName);
+        await File.WriteAllBytesAsync(badBundled, new byte[bytes.Length]);
+        await RelaisModelCatalog.InstallFileAsync(pack, file, directory, unavailable, default);
+        if (RelaisModelCatalog.WeightsPath(pack, file) != target || (await File.ReadAllBytesAsync(badBundled)).Any(value => value != 0))
+            throw new Exception("Les poids utilisateurs valides doivent passer avant un ancien fichier du pack, qui reste intact.");
+        var rescue = file with { FileName = "rescue.gguf" };
+        var brokenPack = Path.Combine(pack, "models", rescue.FileName);
+        await File.WriteAllBytesAsync(brokenPack, new byte[bytes.Length]);
+        await RelaisModelCatalog.InstallFileAsync(pack, rescue, directory, replacement, default);
+        if (RelaisModelCatalog.WeightsPath(pack, rescue) != Path.Combine(directory, rescue.FileName)
+            || (await File.ReadAllBytesAsync(brokenPack)).Any(value => value != 0))
+            throw new Exception("Un fichier invalide du pack doit permettre une installation utilisateur sans modifier le pack.");
         using var bad = new HttpClient(new Reply(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }));
         var wrongHash = file with { FileName = "incorrect.gguf", Sha256 = new string('0', 64) };
         try { await RelaisModelCatalog.InstallFileAsync(pack, wrongHash, directory, bad, default); throw new Exception("Mauvaise empreinte acceptée."); }
@@ -85,10 +165,21 @@ internal static class RelaisModelChecks
             using var stream = File.Create(zip); using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
             foreach (var item in entries) { using var blob = archive.CreateEntry(item.Name).Open(); blob.Write(item.Data); }
         }
+        var importTarget = Path.Combine(directory, imported.FileName);
+        await File.WriteAllBytesAsync(importTarget, corruptWeights);
+        WriteZip(("wad/relais/models/import.gguf", corruptWeights));
+        try { await RelaisModelCatalog.ImportArchiveAsync(pack, zip, directory, [imported], default); throw new Exception("Import de réparation corrompu accepté."); }
+        catch (InvalidDataException) { }
+        if (!(await File.ReadAllBytesAsync(importTarget)).SequenceEqual(corruptWeights)
+            || Directory.GetFiles(directory, imported.FileName + ".invalid.*").Length != 0)
+            throw new Exception("Un import invalide doit garder les anciens poids à leur emplacement.");
         WriteZip(("wad/relais/models/import.gguf", bytes), ("wad/relais/bin/extra.exe", new byte[] { 1 }));
         var id = await RelaisModelCatalog.ImportArchiveAsync(pack, zip, directory, [imported], default);
         if (id != file.Id || !File.Exists(zip) || !(await File.ReadAllBytesAsync(Path.Combine(directory, "import.gguf"))).SequenceEqual(bytes)
             || File.Exists(Path.Combine(directory, "extra.exe"))) throw new Exception("Le pack n’a pas été importé correctement.");
+        var beforeImport = Directory.GetFiles(directory, imported.FileName + ".invalid.*");
+        if (beforeImport.Length != 1 || !(await File.ReadAllBytesAsync(beforeImport[0])).SequenceEqual(corruptWeights))
+            throw new Exception("L’import doit conserver les anciens poids lorsqu’il les répare.");
         // A 9B or 27B release can store its directory offset in ZIP64 records.
         var normal = await File.ReadAllBytesAsync(zip);
         int eocd = normal.Length - 22;

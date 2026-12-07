@@ -70,6 +70,13 @@ try
         await RelaisQualityChecks.AnswersAsync(Path.Combine(root, "quality"), Given(qualityFile), qualityOutput, qualityPack, qualityId, Given(qualityMore.ElementAtOrDefault(0)), Given(qualityMore.ElementAtOrDefault(1)));
         return;
     }
+    if (args is ["--relais-downloads-only"])
+    {
+        await Check("Relais local · inventaire GGUF, reprise, empreinte, réparation et fichiers conservés", () => RelaisModelChecks.StorageAsync(root));
+        await Check("Relais local · catalogue et conseil selon la mémoire", () => RelaisModelChecks.Advice(root));
+        await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
+        Console.WriteLine($"{passed}/{total} model download checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
+    }
     await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.ConfigurationAsync(Path.Combine(root, "harnais-configuration")));
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);

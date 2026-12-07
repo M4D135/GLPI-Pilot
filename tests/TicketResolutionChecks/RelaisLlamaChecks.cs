@@ -277,7 +277,7 @@ internal static class RelaisLlamaChecks
         await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > /dev/null\nprintf '" + shortAnswer + "'\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
-        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", model.FileName), model);
         var local = new RelaisLocalModel(pack, model.Id);
         Require(local.Installed, "The fake engine and weights were not recognised.");
         int starts = 0; string mode = "works";
@@ -422,7 +422,7 @@ internal static class RelaisLlamaChecks
         // The short process of this check: its arguments go to a file, its answer is printed as llama-completion does.
         await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > \"$(dirname \"$0\")/prompt.txt\"\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/arguments.txt\"\nprintf 'Ouvrez ‹a>.\\r\\nPuis b. [end of text]\\r\\n\\r\\n'\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        void Weights(RelaisModelFile file) { using var weights = File.Create(Path.Combine(pack, "models", file.FileName)); weights.SetLength(file.Bytes); }
+        void Weights(RelaisModelFile file) => RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", file.FileName), file);
         Weights(RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId)); Weights(RelaisModelCatalog.Get(RelaisModelCatalog.FastId));
         var local = new RelaisLocalModel(pack, RelaisModelCatalog.DefaultId);
         int starts = 0;

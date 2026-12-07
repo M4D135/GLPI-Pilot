@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -493,7 +494,7 @@ public sealed partial class PilotApplication
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public long Received;
         // "downloading", then "installed", "cancelled" or "failed".
-        public string State = "downloading", Message = "";
+        public string State = "downloading", Message = "Préparation du modèle…";
         public Task Completion = Task.CompletedTask;
     }
     private readonly object _relaisInstallGate = new();
@@ -530,16 +531,19 @@ public sealed partial class PilotApplication
         {
             Tell();
             using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
+            job.Message = "Vérification des fichiers et préparation du téléchargement…";
+            Tell();
             await _relaisInstaller(root, job.ModelId, job.Cancellation.Token,
-                new RelaisInstallProgress(received => { Interlocked.Exchange(ref job.Received, received); Tell(); })).ConfigureAwait(false);
+                new RelaisInstallProgress(received => { job.Message = ""; Interlocked.Exchange(ref job.Received, received); Tell(); })).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { state = "cancelled"; message = "Téléchargement interrompu. Il reprendra où il s’est arrêté."; }
-        catch (HttpRequestException)
-        { state = "failed"; message = "Le dépôt du modèle est injoignable. Vérifiez la connexion, puis relancez le téléchargement : il reprendra où il s’est arrêté."; }
+        catch (HttpRequestException error)
+        { state = "failed"; message = RelaisInstallNetworkMessage(error); }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
-        { state = "failed"; message = error.Message; }
+        { state = "failed"; message = AppPaths.SafeError(error); }
         // Nothing awaits this task: every other failure must still end in a state the panel can show.
         catch (Exception) { state = "failed"; message = "Le téléchargement a échoué. Relancez-le pour reprendre où il s’est arrêté."; }
+        if (state == "failed") AppPaths.AppendLog("Installation du modèle " + job.ModelId + " · " + message);
         // The last report leaves under the gate: the next download cannot start, and report, before it.
         lock (_relaisInstallGate)
         {
@@ -547,6 +551,27 @@ public sealed partial class PilotApplication
             if (state == "installed" && job.Next is { } next && !_lifetime.IsCancellationRequested) StartRelaisInstall(next, null);
         }
         if (state == "installed") WakeRelaisIndex();
+    }
+
+    // Keep the useful transport cause without echoing a redirect URL, proxy credentials or a response body.
+    private static string RelaisInstallNetworkMessage(HttpRequestException error)
+    {
+        var cause = error.StatusCode switch
+        {
+            HttpStatusCode.ProxyAuthenticationRequired => "Le proxy demande une authentification (HTTP 407). Vérifiez l’accès au dépôt du modèle depuis ce poste.",
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"L’accès au fichier du modèle est refusé (HTTP {(int)error.StatusCode.Value}). Vérifiez les restrictions du réseau et du dépôt.",
+            HttpStatusCode.NotFound => "Le fichier du modèle est introuvable sur le dépôt (HTTP 404). Vérifiez si une mise à jour du catalogue est disponible.",
+            HttpStatusCode.TooManyRequests => "Le dépôt limite les téléchargements (HTTP 429). Patientez avant de réessayer.",
+            { } status => $"Le dépôt du modèle a renvoyé une erreur HTTP {(int)status}.",
+            _ => error.HttpRequestError switch
+            {
+                HttpRequestError.NameResolutionError => "L’adresse du dépôt du modèle ne peut pas être résolue. Vérifiez la connexion et le DNS du poste.",
+                HttpRequestError.SecureConnectionError => "La connexion sécurisée au dépôt du modèle a échoué. Vérifiez les certificats et l’éventuel proxy du poste.",
+                HttpRequestError.ProxyTunnelError => "Le proxy n’a pas établi la connexion au dépôt du modèle. Vérifiez son accès depuis ce poste.",
+                _ => "Le dépôt du modèle est injoignable. Vérifiez la connexion."
+            }
+        };
+        return cause + " Le téléchargement reste reprenable.";
     }
 
     private sealed record RelaisWorkspace(string Page,string Label,string? Panel = null);

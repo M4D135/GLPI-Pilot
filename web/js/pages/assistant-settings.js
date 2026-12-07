@@ -13,6 +13,7 @@ const MEANING_READY = 'La recherche par le sens est installée. Les tickets rés
 export function createAssistantSettings({ api, signal, navigate }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
   let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [];
+  let statusRead = 0, installRevision = 0;
   const mark = (node, setting) => { node.dataset.setting = setting; return node; };
 
   // ----- Local model -----
@@ -29,7 +30,8 @@ export function createAssistantSettings({ api, signal, navigate }) {
   const importPack = button('Importer le pack LLM…', async () => {
     const imported = await call('relais.agent.import');
     if (signal.aborted || imported?.cancelled) return;
-    await reread();
+    const revision = installRevision;
+    if (!await reread() || revision !== installRevision) return;
     modelNotice.textContent = isMeaning(imported.modelId) ? MEANING_READY
       : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.';
   }, { icon: 'folder' });
@@ -135,7 +137,8 @@ export function createAssistantSettings({ api, signal, navigate }) {
         model.recommended ? badge('Conseillé pour ce poste', 'accent') : null,
         model.fit === 'tight' ? badge('Mémoire juste', 'warning') : model.fit === 'too-large' ? badge('Trop lourd pour ce poste', 'danger') : null),
       el('p', { class: 'help', text: [model.description, size + memory].filter(Boolean).join(' ') + '.' }),
-      model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null);
+      model.fitNote && (model.fit !== 'ok' || model.memoryShort) ? el('p', { class: 'help', text: model.fitNote }) : null,
+      model.issue ? el('p', { class: 'notice warning', text: model.issue }) : null);
     if (downloading) {
       const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + model.name });
       const label = el('span', { class: 'help', role: 'status' });
@@ -144,25 +147,40 @@ export function createAssistantSettings({ api, signal, navigate }) {
         bar.max = total || 1; bar.value = Math.min(received, total || received);
         label.textContent = total && received >= total ? 'Vérification de l’empreinte SHA-256…'
           : received ? gigabytes(received) + ' sur ' + gigabytes(total) + ' · ' + formatNumber(received / total, { style: 'percent', maximumFractionDigits: 0 })
-            : 'Connexion au dépôt du modèle…';
+            : install?.message || 'Préparation et vérification des fichiers…';
       };
       showInstall();
       row.append(el('div', { class: 'row relais-model-progress' }, bar, label,
         button('Interrompre', () => call('relais.agent.install.cancel'), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
-    } else if (meaning && model.installed) row.append(index);
-    else if (model.installed && !current)
-      row.append(el('div', { class: 'row' }, button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } })));
-    else if (!model.installed && (status.engineInstalled || model.engineInstalled))
-      row.append(el('div', { class: 'row' }, button('Télécharger (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
-        { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install, attributes: { 'aria-label': 'Télécharger ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } })));
+    } else {
+      const actions = [];
+      if (meaning && model.installed) row.append(index);
+      if (model.installed && !meaning && !current)
+        actions.push(button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } }));
+      if (model.installed)
+        actions.push(button('Vérifier / réparer', () => downloadModel(model), { icon: 'refresh', disabled: !!install,
+          attributes: { 'aria-label': 'Vérifier ou réparer ' + model.name } }));
+      else if (status.engineInstalled || model.engineInstalled) {
+        const label = model.issue ? 'Réparer' : 'Télécharger';
+        actions.push(button(label + ' (' + gigabytes(model.downloadBytes || 0) + ')', () => downloadModel(model),
+          { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
+            attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
+      }
+      if (actions.length) row.append(el('div', { class: 'row' }, ...actions));
+    }
     return row;
   }
   async function downloadModel(model) {
     const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
-    const both = !isMeaning(model.id) && offersMeaning() && withMeaning.checked;
-    if (!await confirm(isMeaning(model.id) ? 'Télécharger la recherche par le sens ?' : 'Télécharger ' + model.name + ' ?', (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
-      + (both ? ', puis celui de la recherche par le sens (' + gigabytes(status.meaning.downloadBytes || 0) + '), se poursuivent' : ' se poursuit') + ' en arrière-plan. Interrompu, il reprend où il s’est arrêté.', 'Télécharger')) return;
+    const both = !model.installed && !isMeaning(model.id) && offersMeaning() && withMeaning.checked;
+    const action = model.installed ? 'Vérifier' : model.issue ? 'Réparer' : 'Télécharger';
+    const explanation = model.installed
+      ? 'Le fichier présent est vérifié par son empreinte SHA-256. S’il est incomplet ou endommagé, les poids (' + gigabytes(model.downloadBytes || 0) + ') sont téléchargés de nouveau. L’opération se poursuit en arrière-plan.'
+      : (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
+        + (both ? ', puis celui de la recherche par le sens (' + gigabytes(status.meaning.downloadBytes || 0) + '), se poursuivent' : ' se poursuit') + ' en arrière-plan. Interrompu, il reprend où il s’est arrêté.';
+    if (!await confirm(action + ' ' + (isMeaning(model.id) ? 'la recherche par le sens' : model.name) + ' ?', explanation, model.installed ? 'Vérifier / réparer' : action)) return;
     // Shown before the call: the host can report the end of a short download before it answers.
+    ++installRevision;
     install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' };
     modelNotice.textContent = ''; drawModels();
     try { await call('relais.agent.install', both ? { modelId: model.id, withMeaning: true } : { modelId: model.id }); }
@@ -175,12 +193,25 @@ export function createAssistantSettings({ api, signal, navigate }) {
   }
   async function useModel(model) {
     await call('relais.agent.select', { modelId: model.id });
-    await reread();
-    if (!signal.aborted) modelNotice.textContent = model.name + ' sert aux prochaines questions.';
+    const revision = installRevision;
+    if (await reread() && revision === installRevision) modelNotice.textContent = model.name + ' sert aux prochaines questions.';
   }
   async function reread() {
-    status = await call('relais.agent.status');
-    if (!signal.aborted) { modelNotice.textContent = ''; drawModels(); }
+    const read = ++statusRead, before = installRevision;
+    let next;
+    try { next = await call('relais.agent.status'); }
+    catch (error) { if (signal.aborted || read !== statusRead) return false; throw error; }
+    // A previous read can arrive after the next model has finished. It must not restore old weights or an old download.
+    if (signal.aborted || read !== statusRead) return false;
+    status = next;
+    // The host may have taken its snapshot before a progress/terminal event that has already reached the page.
+    if (before === installRevision) {
+      install = status.install?.state === 'downloading' ? status.install : null;
+      if (status.install?.state === 'failed' || status.install?.state === 'cancelled')
+        modelNotice.textContent = status.install.message || 'Le téléchargement s’est arrêté.';
+    }
+    drawModels();
+    return true;
   }
 
   // Loaded once, when the section is first shown. A failure stays readable in the model card.
@@ -192,35 +223,42 @@ export function createAssistantSettings({ api, signal, navigate }) {
         status.vectors = event; drawIndex();
       }), api.on('relais.agent.install.progress', async event => {
         if (!event || signal.aborted) return;
+        // The last report of an earlier download must not erase the one that is running now.
+        if (event.state !== 'downloading' && install && install.modelId !== event.modelId) return;
+        const revision = ++installRevision;
         if (event.state === 'downloading') {
           const started = install?.modelId !== event.modelId;
           install = event;
+          if (started) modelNotice.textContent = '';
           if (started || !showInstall) drawModels(); else showInstall();
           return;
         }
-        // The last report of an earlier download must not erase the one that is running now.
-        if (install && install.modelId !== event.modelId) return;
         install = null; showInstall = null;
-        if (event.state !== 'installed') { modelNotice.textContent = event.message || 'Le téléchargement s’est arrêté.'; drawModels(); return; }
+        const stopped = event.message || 'Le téléchargement s’est arrêté.';
+        if (event.state !== 'installed') { modelNotice.textContent = stopped; drawModels(); }
         try {
-          await reread();
+          if (!await reread() || revision !== installRevision) return;
+          // A chained download may already have started or failed in the snapshot, before its event arrives here.
+          if (status.install && (status.install.modelId !== event.modelId || status.install.state !== event.state)) return;
+          if (event.state !== 'installed') { modelNotice.textContent = stopped; return; }
           modelNotice.textContent = isMeaning(event.modelId) ? MEANING_READY
             : (status.models?.find(model => model.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines questions.';
-        } catch (error) { if (!signal.aborted) modelNotice.textContent = error?.message || 'L’état des modèles n’a pas pu être relu.'; }
+        } catch (error) {
+          if (!signal.aborted && revision === installRevision)
+            modelNotice.textContent = event.state === 'installed' ? error?.message || 'L’état des modèles n’a pas pu être relu.' : stopped;
+        }
       }));
-      const [agent, library] = await Promise.all([call('relais.agent.status').catch(error => ({ failed: error })),
+      // Reading the ticket library can be slow. The model controls become available as soon as their own status arrives.
+      const [, library] = await Promise.all([reread().catch(error => {
+        modelSummary.replaceChildren(); modelNotice.textContent = error.message || 'L’état des modèles n’a pas pu être lu.';
+      }),
         call('library.relais.status').catch(() => ({ installations: [] }))]);
       if (signal.aborted) return;
       installations = library.installations || []; drawSources();
       void memory.load();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         sheets: () => readPreference('sheets') === 'on' }));
-      if (agent.failed) { modelSummary.replaceChildren(); modelNotice.textContent = agent.failed.message || 'L’état des modèles n’a pas pu être lu.'; return; }
-      status = agent;
-      // A download that failed while another screen was open is still explained here.
-      if (status.install?.state === 'downloading') install = status.install;
-      else if (status.install?.state === 'failed') modelNotice.textContent = status.install.message || '';
-      drawModels();
+      if (!status) return;
       // The tickets still to read are counted, and read, from now on.
       call('relais.warm', { useModel: false }).catch(() => {});
     })();

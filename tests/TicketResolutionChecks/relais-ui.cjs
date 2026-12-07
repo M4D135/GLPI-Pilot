@@ -527,7 +527,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.waitForFunction(() => H.calls('relais.agent.install').some(args => args.modelId === '9b'));
     assert.deepEqual(await last('relais.agent.install'), { modelId: '9b', withMeaning: true });
     assert.equal((await ops('relais.agent.select')).length, 0);
-    await model.getByText('Connexion au dépôt du modèle…').waitFor();
+    await model.getByText('Préparation et vérification des fichiers…').waitFor();
     await page.evaluate(() => H.reportInstall('downloading', 2.5e9));
     await model.getByText(/^2,5 Go sur 5 Go · 50\s%$/).waitFor();
     assert.equal(await page.getByRole('progressbar', { name: 'Téléchargement de 9B' }).evaluate(bar => bar.value / bar.max), .5);
@@ -561,7 +561,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.reportInstall('installed', 0.44e9, '', 'sens'));
     await model.getByText('La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.', { exact: true }).waitFor();
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
-    assert.equal(await sense.getByRole('button').count(), 0);
+    assert.equal(await sense.getByRole('button', { name: 'Vérifier ou réparer Recherche par le sens' }).count(), 1);
     await sense.getByText('312 / 878 tickets, lecture en cours.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar', { name: 'Lecture des tickets pour la recherche par le sens' }).evaluate(bar => Math.round(bar.value / bar.max * 100)), 36);
     await page.evaluate(() => H.reportVectors({ ready: 640, total: 878, working: false }));
@@ -627,6 +627,86 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await page.locator('#cfg-search-list [role=option]', { hasText: label }).first().waitFor();
     }
     assert.deepEqual(await page.evaluate(() => H.notices), []);
+
+    // A settings page can reopen while the download ends and the ticket library is still being read. Its older
+    // status snapshot must never bring back a ghost download that disables every model button.
+    await page.evaluate(async () => {
+      H.unmount?.();
+      H.downloadState = { engineInstalled: true, modelId: '2b', models: [
+        { id: '2b', name: '2B', installed: false, downloadBytes: 1.3e9, issue: 'Fichier incomplet : réparez-le pour l’utiliser.' },
+        { id: '4b', name: '4B', installed: false, downloadBytes: 2.7e9 }
+      ], meaning: { id: 'sens', name: 'Recherche par le sens', installed: false, downloadBytes: 0.44e9, engineInstalled: true },
+        install: { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 } };
+      H.holdModelStatus = false; H.modelStatusReplies = [];
+      H.downloadReport = (state, id, message = '') => {
+        const model = id === 'sens' ? H.downloadState.meaning : H.downloadState.models.find(item => item.id === id);
+        const event = { modelId: id, state, received: state === 'installed' ? model.downloadBytes : 0, total: model.downloadBytes, message };
+        H.downloadState.install = event;
+        if (state === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens') H.downloadState.modelId = id; }
+        H.emit('relais.agent.install.progress', event);
+      };
+      const library = new Promise(resolve => { H.releaseDownloadLibrary = () => resolve({ installations: [] }); });
+      const backend = (op, args) => {
+        if (op === 'relais.agent.status') {
+          const snapshot = structuredClone(H.downloadState);
+          return H.holdModelStatus ? new Promise(resolve => H.modelStatusReplies.push(() => resolve(snapshot))) : snapshot;
+        }
+        if (op === 'library.relais.status') return library;
+        if (op === 'relais.agent.install') return { started: true, modelId: args.modelId };
+        return {};
+      };
+      const { createAssistantSettings } = await import('/js/pages/assistant-settings.js');
+      const controller = new AbortController(), root = H.root();
+      const settings = createAssistantSettings({ api: H.api(backend), signal: controller.signal, navigate() {} });
+      root.append(...settings.cards); H.downloadSettingsLoaded = settings.load();
+      H.unmount = () => { controller.abort(); settings.dispose(); H.unmount = null; };
+    });
+    const downloads = page.locator('[data-setting=assistant-model]');
+    await downloads.getByText('Préparation et vérification des fichiers…').waitFor();
+    await page.evaluate(async () => {
+      H.downloadReport('failed', '2b', 'Le dépôt a refusé la connexion.');
+      H.releaseDownloadLibrary(); await H.downloadSettingsLoaded;
+    });
+    await downloads.getByText('Le dépôt a refusé la connexion.', { exact: true }).waitFor();
+    assert.equal(await downloads.getByRole('progressbar').count(), 0);
+    assert.equal(await downloads.getByText('Utilisé', { exact: true }).count(), 0);
+    assert.equal(await downloads.getByRole('button', { name: 'Télécharger 4B (2,7 Go)' }).isEnabled(), true);
+    // A damaged file is repairable, and even the currently used model has a real verification action.
+    await downloads.getByRole('button', { name: 'Réparer 2B (1,3 Go)' }).click();
+    await page.getByRole('dialog', { name: 'Réparer 2B ?' }).getByRole('button', { name: 'Réparer', exact: true }).click();
+    assert.deepEqual(await last('relais.agent.install'), { modelId: '2b', withMeaning: true });
+    await page.evaluate(() => H.downloadReport('installed', '2b'));
+    await downloads.getByRole('button', { name: 'Vérifier ou réparer 2B' }).click();
+    await page.getByRole('dialog').getByText(/Le fichier présent est vérifié par son empreinte SHA-256/).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Vérifier / réparer', exact: true }).click();
+    assert.deepEqual(await last('relais.agent.install'), { modelId: '2b' });
+    // Verification can discover a bad hash and then fail to fetch its replacement: the old installed badge must disappear.
+    await page.evaluate(() => {
+      Object.assign(H.downloadState.models[0], { installed: false, issue: 'Empreinte invalide : réparez-le pour l’utiliser.' });
+      H.downloadReport('failed', '2b', 'Le remplacement ne peut pas être téléchargé.');
+    });
+    await downloads.getByRole('button', { name: 'Réparer 2B (1,3 Go)' }).waitFor();
+    await downloads.getByText('Le remplacement ne peut pas être téléchargé.', { exact: true }).waitFor();
+    assert.equal(await downloads.getByText('Utilisé', { exact: true }).count(), 0);
+    // An older successful model read must not overwrite the following semantic download's failure.
+    await page.evaluate(() => {
+      H.holdModelStatus = true; H.downloadReport('installed', '2b');
+      H.downloadReport('downloading', 'sens'); H.downloadReport('failed', 'sens', 'Recherche par le sens : connexion interrompue.');
+      H.modelStatusReplies.pop()(); H.modelStatusReplies.shift()();
+    });
+    await downloads.getByText('Recherche par le sens : connexion interrompue.', { exact: true }).waitFor();
+    assert.equal(await downloads.getByRole('progressbar').count(), 0);
+    assert.equal(await downloads.getByRole('button', { name: 'Télécharger Recherche par le sens (0,4 Go)' }).isEnabled(), true);
+    // Readbacks may also finish out of order: the later state wins, including the semantic model's installed flag.
+    await page.evaluate(() => {
+      H.downloadReport('installed', '2b'); H.downloadReport('installed', 'sens');
+      H.modelStatusReplies.pop()();
+    });
+    await downloads.getByText('La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.', { exact: true }).waitFor();
+    await page.evaluate(async () => { H.modelStatusReplies.shift()(); await Promise.resolve(); await Promise.resolve(); });
+    assert.equal(await downloads.getByRole('button', { name: 'Vérifier ou réparer Recherche par le sens' }).isEnabled(), true);
+    assert.equal(await downloads.getByRole('button', { name: 'Télécharger Recherche par le sens (0,4 Go)' }).count(), 0);
+    assert.equal(await downloads.getByText('Utilisé', { exact: true }).count(), 1);
 
     // ----- GLPI in real time, technician -----
     await page.evaluate(([ALONE]) => {

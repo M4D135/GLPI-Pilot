@@ -83,7 +83,7 @@ internal static class RelaisEngineMeasureChecks
         await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > /dev/null\ncat \"$(dirname \"$0\")/../stderr.txt\" >&2\nsleep 0.2\nprintf '{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}'\n");
         File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
-        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", model.FileName), model);
         var local = new RelaisLocalModel(pack, model.Id);
         Require(local.Installed, "The fake engine and weights were not recognised.");
         var plain = await local.GenerateAsync("{}", default);
@@ -143,7 +143,7 @@ internal static class RelaisEngineMeasureChecks
         await File.WriteAllTextAsync(engine, "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' \"$@\" > \"" + log + "\"\nprintf '{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}'\n");
         File.SetUnixFileMode(engine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
-        using (var weights = File.Create(Path.Combine(pack, "models", model.FileName))) weights.SetLength(model.Bytes);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", model.FileName), model);
         var local = new RelaisLocalModel(pack, model.Id);
         async Task<string[]> Launched() { await local.GenerateAsync("{}", default); return await File.ReadAllLinesAsync(log); }
         string Value(string[] arguments, string flag) => Array.IndexOf(arguments, flag) is var at and >= 0 ? arguments[at + 1] : "absent";

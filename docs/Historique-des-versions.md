@@ -2,6 +2,10 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
+## 5.6.1 · Téléchargement et réparation des modèles
+
+Les réglages ne rétablissent plus un ancien téléchargement après sa fin ou son échec. Chaque modèle installé conserve un bouton **Vérifier / réparer**, y compris le modèle utilisé. La présence d’un fichier de la bonne taille ne suffit plus : son en-tête GGUF est contrôlé, les fichiers incorrects sont signalés, et une réparation remplace les poids seulement après vérification SHA-256 complète en conservant l’ancienne copie. Les refus HTTP, le proxy, le DNS et les certificats sont distingués dans le message et le journal. [Notes 5.6.1](RELEASE-5.6.1.md).
+
 ## 5.6.0 · Mémoire de l’assistant et assistant approfondi
 
 L’assistant retient, sur confirmation explicite, des consignes, corrections, mots de vocabulaire et retours sur les solutions dans un magasin SQLite séparé chiffré par le compte Windows, avec filtre de secrets, espaces isolés par profil et installation, écran **Réglages › Assistant › Mémoire** et oubli vérifié. Un composant facultatif épinglé (OpenCode 2.4.2, installé à la demande et désactivé par défaut) ajoute un **assistant approfondi** en mode Approfondi : il s’appuie sur le serveur `llama-server` de llama.cpp b12921 et cinq outils prêtés par l’application via un tube privé, sous gardes sur les numéros de tickets et les états inventés, avec arrêt complet et repli sur le parcours habituel. [Notes 5.6.0](RELEASE-5.6.0.md).

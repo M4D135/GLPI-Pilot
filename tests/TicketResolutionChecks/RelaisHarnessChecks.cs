@@ -277,7 +277,7 @@ internal static class RelaisHarnessChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin")); Directory.CreateDirectory(Path.Combine(pack, "models"));
         await File.WriteAllTextAsync(RelaisModelCatalog.ExecutablePath(pack), "absent");
         var file = RelaisModelCatalog.Get(RelaisModelCatalog.FastId);
-        using (var weights = File.Create(Path.Combine(pack, "models", file.FileName))) weights.SetLength(file.Bytes);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", file.FileName), file);
         var model = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
         Require(model.Installed, "modèle factice");
         int starts = 0; bool alone = true;

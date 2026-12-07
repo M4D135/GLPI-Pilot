@@ -150,7 +150,7 @@ internal static class RelaisActionChecks
             catch (InvalidDataException) { }
             var weights = Path.Combine(AppPaths.DataRoot, "Relais", "models", RelaisModelCatalog.Meaning.FileName);
             Directory.CreateDirectory(Path.GetDirectoryName(weights)!);
-            using (var file = File.Create(weights)) file.SetLength(RelaisModelCatalog.Meaning.Bytes);
+            WriteWeights(weights, RelaisModelCatalog.Meaning);
             try { Require(await Download(new { modelId = fast, withMeaning = true }, fast) == fast, "An installed search by meaning must not be downloaded again."); }
             finally { File.Delete(weights); }
         }),
@@ -191,8 +191,7 @@ internal static class RelaisActionChecks
                 foreach (var (path, id) in installed.Zip(ids))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    using var weights = File.Create(path);
-                    weights.SetLength(RelaisModelCatalog.Get(id).Bytes);
+                    WriteWeights(path, RelaisModelCatalog.Get(id));
                 }
                 await f.Call("relais.agent.select", new { modelId = RelaisModelCatalog.FastId });
                 unloads = RelaisLocalModel.Unloads;
@@ -650,6 +649,12 @@ internal static class RelaisActionChecks
         Require(posts == 1 && receipt.GetProperty("state").GetString() == "verified", "The one native update must be confirmed by readback. " + receipt.GetRawText());
         await Refuse(() => Confirm(last));
         Require(posts == 1, "The same preview was submitted twice.");
+    }
+    private static void WriteWeights(string path, RelaisModelFile model)
+    {
+        using var weights = File.Create(path);
+        weights.SetLength(model.Bytes);
+        weights.Write([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
     }
     private static void Require(bool value, string context) { if (!value) throw new InvalidOperationException(context); }
 }
