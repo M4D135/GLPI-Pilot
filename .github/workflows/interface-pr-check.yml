@@ -42,7 +42,7 @@ jobs:
           dotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-routing.log'
           if ($LASTEXITCODE -ne 0) { throw 'Échec des parcours OpenCode en direct ou sur la bibliothèque.' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-background-only 2>&1 | Tee-Object 'artifacts/assistant-components/background-pause.log'
-          if ($LASTEXITCODE -ne 0) { throw 'L’indexation BGE ne laisse pas la priorité à la question.' }
+          if ($LASTEXITCODE -ne 0) { throw 'La préparation BGE doit laisser la priorité aux questions.' }
       - name: Vérifier les états affichés, les replis et les interruptions
         run: |
           $ErrorActionPreference = 'Stop'
