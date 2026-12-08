@@ -22,3 +22,5 @@ dotnet run --project tests/WebViewChecks -c Release -- --data-source-workflow-on
 ```
 
 Le scénario de navigateur nécessite `GLPI_TEST_CHROMIUM`. La qualification Windows complète exécute ces parcours avec le navigateur du runner avant la publication du pack. Elle ne mesure pas les performances du portail privé d’une organisation.
+
+Le contrôle de reprise après une lecture échouée ou partielle dispose aussi d’un délai d’annulation de 45 secondes pour chacun de ses deux passages, et d’une garde totale de 90 secondes. Une garde totale de 45 secondes pouvait interrompre ce scénario pendant son second passage. Les délais de lecture du navigateur, les données synthétiques et les assertions de reprise sont conservés.

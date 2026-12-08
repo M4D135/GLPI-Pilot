@@ -4,6 +4,7 @@ using Microsoft.Playwright;
 
 internal static class LibraryCaptureRuntimeChecks
 {
+    internal const string TargetedRetryCase = "Real library capture counts failed and partial attempts and retries only currently accessible failures";
     internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
     internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
     private static IPlaywright? _playwright;
@@ -19,7 +20,7 @@ internal static class LibraryCaptureRuntimeChecks
         _browser = await _playwright.Chromium.LaunchAsync(new() { ExecutablePath = executable, Headless = true, Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
         return new (string, Func<Task>)[]
         {
-            ("Real library capture counts failed and partial attempts and retries only currently accessible failures", TargetedRetry),
+            (TargetedRetryCase, TargetedRetry),
             (FailedFinalCase, FailedFinal),
             ("Cancelling after the last real ticket read commits a durable report without confirming its bodies", CancelFinal),
             ("A stalled close recovers only the owned temporary target and preserves the search and detail pages", StalledTemporaryClose)
@@ -66,11 +67,13 @@ internal static class LibraryCaptureRuntimeChecks
         glpi.FailDetails.Add("42"); glpi.PartialDetails.Add("43");
         await using var f = new SessionFixture(glpi.Service); f.App.Settings.ListTimeoutSeconds = 5; f.App.Settings.DetailTimeoutSeconds = 5;
         await ConfigureFixturePacing(f);
-        var first = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }); var run = first.GetProperty("runId").GetString();
+        using var initialDeadline = new CancellationTokenSource(CaptureTimeout);
+        var first = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, initialDeadline.Token); var run = first.GetProperty("runId").GetString();
         Require(first.GetProperty("observed").GetInt32() == 3 && first.GetProperty("read").GetInt32() == 2 && first.GetProperty("failed").GetInt32() == 1 && first.GetProperty("partial").GetInt32() == 1);
         Require(first.GetProperty("retryCount").GetInt32() == 2 && first.GetProperty("finalScopeVerified").GetBoolean());
         var before = glpi.DetailRequests.Count; glpi.FailDetails.Clear(); glpi.PartialDetails.Clear(); glpi.TicketIds.Remove("42");
-        var retry = await f.Call("library.capture", new { mode = "retry", runId = run });
+        using var retryDeadline = new CancellationTokenSource(CaptureTimeout);
+        var retry = await f.Call("library.capture", new { mode = "retry", runId = run }, retryDeadline.Token);
         Require(retry.GetProperty("observed").GetInt32() == 2 && retry.GetProperty("targeted").GetInt32() == 2 && retry.GetProperty("read").GetInt32() == 1);
         Require(glpi.DetailRequests.Skip(before).SequenceEqual(["43"]));
         var entries = await f.Call("library.capture.entries", new { runId = retry.GetProperty("runId").GetString(), retryOnly = true });

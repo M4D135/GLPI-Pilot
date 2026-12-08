@@ -116,6 +116,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax error' }
           python -m unittest discover -s tests/ReleasePackChecks -p "test_*.py"
           if ($LASTEXITCODE -ne 0) { throw 'Explicit publication guards failed' }
+      - name: Démarrage · recherche filtrée et historique explicite
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $browsers = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Google\Chrome\Application\chrome.exe')
+          $browser = $browsers | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium browser on runner' }
+          $env:GLPI_TEST_CHROMIUM = $browser
+          dotnet run --project tests/RuntimeSessionChecks/RuntimeSessionChecks.csproj -c Release -p:PlaywrightPlatform=win -- --startup-collection-only
+          if ($LASTEXITCODE -ne 0) { throw 'Startup collection scope regression checks failed' }
       - name: Colonnes GLPI et attente des exports natifs
         # Preparation includes cleanup and durable recovery, including the native modal URL.
         # Each test and the application's deadlines remain independently bounded.
@@ -126,8 +136,6 @@ jobs:
           $browser = $browsers | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $browser) { throw 'No Chromium browser on runner' }
           $env:GLPI_TEST_CHROMIUM = $browser
-          dotnet run --project tests/RuntimeSessionChecks/RuntimeSessionChecks.csproj -c Release -p:PlaywrightPlatform=win -- --startup-collection-only
-          if ($LASTEXITCODE -ne 0) { throw 'Startup collection scope regression checks failed' }
           Remove-Item Env:GLPI_TEST_FILTER -ErrorAction SilentlyContinue
           $env:GLPI_TEST_GROUP = 'native-timing'
           dotnet run --project tests/AutomationChecks/AutomationChecks.csproj -c Release -p:PlaywrightPlatform=win

@@ -336,9 +336,9 @@ if (args.Contains("--relais-downloads-only", StringComparer.Ordinal)) tests = te
 int failures = 0;
 foreach (var test in tests)
 {
-    // The failed-index case performs two complete captures with independent deadlines,
-    // including the native inactivity timeout on the first pass.
-    var timeout = test.Name == LibraryCaptureRuntimeChecks.FailedFinalCase
+    // Both retry cases perform two complete captures with independent cancellation
+    // deadlines. Their sequential waits must fit without outliving a timed-out test.
+    var timeout = test.Name is LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.TargetedRetryCase
         ? LibraryCaptureRuntimeChecks.CaptureTimeout * 2 : TimeSpan.FromSeconds(45);
     try { await test.Run().WaitAsync(timeout); Console.WriteLine("PASS " + test.Name); }
     catch (Exception error) { failures++; Console.WriteLine("FAIL " + test.Name + "\n" + error); }
