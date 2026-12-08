@@ -31,6 +31,8 @@ internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<Rela
     public RelaisFigures? Figures { get; init; }
     /// <summary>The kept tickets answered: GLPI was asked nothing.</summary>
     public bool Local { get; init; }
+    /// <summary>Actual component use in this question; sharing reports include states and counts, never free tool labels.</summary>
+    public IReadOnlyDictionary<string, RelaisComponent> Components { get; init; } = new Dictionary<string, RelaisComponent>();
 }
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
@@ -251,7 +253,8 @@ internal static class RelaisBench
 
     internal static string Nature(RelaisBenchObservation seen) => seen.Skipped.Length > 0 ? "ignoree" : seen.ErrorType.Length > 0 ? "erreur"
         : seen.Draft ? "brouillon" : seen.Workspace ? "navigation" : seen.Mode is "describe" or "clarify" || seen.Plans.LastOrDefault()?.Move.Tool == "clarify" ? "clarification"
-        : seen.Mode == "chat" ? "conversation" : seen.SynthesisVerified ? "modele" : seen.Sources.Count > 0 ? "liste" : seen.Figures?.Drawn == RelaisFigures.General ? "conseil" : "aucune";
+        : seen.Mode == "chat" ? "conversation" : seen.SynthesisVerified ? "modele" : seen.Sources.Count > 0 ? "liste"
+        : seen.Mode == "advice" && seen.Components.GetValueOrDefault("opencode")?.State == "used" || seen.Figures?.Drawn == RelaisFigures.General ? "conseil" : "aucune";
 
     /// <summary>What GLPI itself is asked, a list, a module, a ticket by its number, is out of reach of the kept tickets.</summary>
     internal static bool AsksGlpi(RelaisBenchQuestion question) =>
@@ -406,6 +409,11 @@ internal static class RelaisBench
             ["decisions"] = seen.Plans.Select((plan, index) => new { origine = plan.Origin, coup = MoveView(plan.Move, Plain(index)) }).ToArray(),
             ["etapes"] = seen.Steps.Select(step => new { outil = step.Tool, ms = step.Milliseconds }).ToArray(),
             ["reponse"] = answer,
+            ["composants"] = seen.Components.ToDictionary(pair => pair.Key, pair => new Dictionary<string, object?>
+            {
+                ["etat"] = pair.Value.State, ["appels"] = pair.Value.Calls, ["textes"] = pair.Value.Texts,
+                ["tickets"] = pair.Value.Tickets, ["fiches"] = pair.Value.Sheets, ["souvenirs"] = pair.Value.Memory
+            }, StringComparer.Ordinal),
             ["parcours"] = Journey(seen),
             // One entry per generation of this question: the engine that answered, a fixed label, then counts and durations from
             // llama.cpp and the workstation clock, the prompt tokens taken from the cache and whether it paid for loading the model.
@@ -543,6 +551,18 @@ internal static class RelaisBench
             foreach (var row in rows)
                 if (row.GetValueOrDefault("parcours") is Dictionary<string, object?> j)
                     text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {j["genre"]}{(j["echec"] is true ? " après échec" : "")} | {Near(j["meilleurTicket"])} | {(j["plancherAtteint"] is true ? "oui" : "non")} | {Near(j["meilleurTicketLu"])} | {Near(j["premiereFiche"])} | {(j["certain"] is true ? "oui" : "non")} | {j["ticketsMontres"]} + {j["fichesMontrees"]} | {j["retenus"]} | {j["provenance"]} | {j["comprehensionMs"]} ms | {j["rechercheMs"]} ms | {j["lectureMs"]} ms | {j["ecritureMs"]} ms |\n");
+        }
+        var observedComponents = rows.Where(row => row.GetValueOrDefault("composants") is Dictionary<string, Dictionary<string, object?>> { Count: > 0 }).ToList();
+        if (observedComponents.Count > 0)
+        {
+            static string State(object? state) => (state as string) switch { "used" => "utilisé", "fallback" => "repli", "skipped" => "non sollicité", "stopped" => "arrêté", _ => "inconnu" };
+            text.Append("\n## Composants utilisés\n\n| Id | OpenCode | Appels d’outil | BGE-M3 | Tickets comparés | Fiches comparées | Souvenirs comparés |\n| --- | --- | ---: | --- | ---: | ---: | ---: |\n");
+            foreach (var row in observedComponents)
+            {
+                var parts = (Dictionary<string, Dictionary<string, object?>>)row["composants"]!;
+                var code = parts.GetValueOrDefault("opencode") ?? new(); var meaning = parts.GetValueOrDefault("meaning") ?? new();
+                text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {State(code.GetValueOrDefault("etat"))} | {Cell(code.GetValueOrDefault("appels"))} | {State(meaning.GetValueOrDefault("etat"))} | {Cell(meaning.GetValueOrDefault("tickets"))} | {Cell(meaning.GetValueOrDefault("fiches"))} | {Cell(meaning.GetValueOrDefault("souvenirs"))} |\n");
+            }
         }
         text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec | Générations |\n| --- | --- | --- | ---: | --- | ---: | --- | --- |\n");
         foreach (var row in rows)

@@ -113,7 +113,7 @@ public sealed partial class PilotApplication
         }
     }
 
-    private RelaisTalk RelaisAgentTalk() => new() { Vectors = RelaisMeaningVectors, Recall = _relaisRecall.Value };
+    private RelaisTalk RelaisAgentTalk() => new() { Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value };
     private async Task<RelaisRecall?> RelaisSettledAsync(RelaisConversation chat,string question,CancellationToken ct)
     {
         if (_relaisRecall.Value is { } recall) await RelaisRecall.SettleAsync(RelaisAgentTalk(),chat.Installation,chat.Audience == "user",question,ct);

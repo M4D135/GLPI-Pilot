@@ -137,7 +137,7 @@ public sealed partial class PilotApplication
 
         async Task ReadKeptAsync()
         {
-            turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question, turn.Talk.Recall);
+            turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question, turn.Talk.Recall, turn.Talk.Meaning);
             var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct);
             if (cases.Count == 0) return;
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
@@ -179,6 +179,7 @@ public sealed partial class PilotApplication
                 named.Select((id, i) => (Id: id, Score: RelaisVectors.Cosine(turn.Vector, vectors[i]))).OrderByDescending(x => x.Score).Select(x => x.Id).ToArray(),
                 cited.Select(p => p.Source.TicketId).Where(named.Contains).ToList(),
                 turn.Talk.Recall is not { } recall ? null : named.Where(id => recall.Worked.Contains(RelaisTicketKey(id, hits[id].Url))).ToList());
+            if (vectors is not null) turn.Talk.Meaning.Tickets(named.Select(id => RelaisTicketKey(id, hits[id].Url)));
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
             foreach (var hit in ranking.Take(RelaisThresholds.Tickets).Select(id => hits[id]))
@@ -196,6 +197,7 @@ public sealed partial class PilotApplication
                 });
             // How close each one read is, as a kept ticket is.
             var closeness = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, read.Select(r => r.Text).ToArray(), ct);
+            if (closeness is not null) turn.Talk.Meaning.Tickets(read.Select(item => item.Piece.Key));
             for (var i = 0; i < read.Count; i++)
             {
                 double? close = closeness is null ? null : RelaisVectors.Cosine(turn.Vector, closeness[i]);
@@ -224,7 +226,7 @@ public sealed partial class PilotApplication
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
         var beside = RelaisAnswer.Beside(asked, reading.Search, found.Select(p => (p.Title, p.Closeness)).ToList(), found.Any(p => p.Precise),
-            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall), talk.Sheets);
+            await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", "")) { Told = RelaisPrompts.SheetTold(s.Title) }).ToList();
         var pieces = (beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(found) : found.Concat(sheets)).ToList();

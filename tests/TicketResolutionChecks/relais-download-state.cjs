@@ -30,6 +30,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     formatNumber: (value, options = {}) => new Intl.NumberFormat('fr-FR', options).format(value) };
   const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
+    './relais-components.js': { assistantComponents: () => ({ node: el('div', {}), update() {} }) },
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {} } };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
@@ -58,7 +59,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   };
   const controller = new AbortController();
   const panel = module.namespace.createAssistantSettings({ api, signal: controller.signal, navigate() {} });
-  const card = panel.cards[0], all = () => nodes(card);
+  const card = el('div', {}, ...panel.cards), all = () => nodes(card);
   const findButton = label => all().find(node => node.tag === 'button' && node['aria-label'] === label);
   const inUse = () => all().filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length;
   const report = (stage, id, message = '') => {
@@ -86,6 +87,8 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   pending.pop()(); await settle(); pending.shift()(); await settle();
   assert.equal(findButton('Télécharger Recherche par le sens (0,4 Go)')?.disabled, false);
   assert.ok(card.textContent.includes('Recherche par le sens interrompue.'), 'The older success must not erase the next download’s failure.');
+  assert.ok(panel.cards[1].textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure belongs to the BGE card.');
+  assert.ok(!panel.cards[0].textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure must not look like a model failure.');
   report('installed', '2b'); report('installed', 'sens');
   pending.pop()(); await settle(); pending.shift()(); await settle();
   assert.ok(findButton('Vérifier ou réparer Recherche par le sens'), 'An older read must not undo the newer installed state.');
@@ -107,8 +110,8 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   const nextLoaded = nextPanel.load(); await settle();
   report('failed', '2b', 'Échec avant la première réponse.');
   pending.pop()(); await settle(); pending.shift()(); await nextLoaded; await settle();
-  const later = nodes(nextPanel.cards[0]);
-  assert.ok(nextPanel.cards[0].textContent.includes('Échec avant la première réponse.'));
+  const laterCard = el('div', {}, ...nextPanel.cards), later = nodes(laterCard);
+  assert.ok(laterCard.textContent.includes('Échec avant la première réponse.'));
   assert.equal(later.find(node => node['aria-label'] === 'Réparer 2B (1,3 Go)')?.disabled, false);
   assert.equal(later.filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length, 0);
   nextController.abort(); nextPanel.dispose();

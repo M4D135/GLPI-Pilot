@@ -5,14 +5,14 @@ namespace GlpiPilot.Core;
 /// <summary>What the application says around an answer of the component, and its answer as the page shows those of the kept tickets.</summary>
 internal static class RelaisHarnessAnswer
 {
-    internal const string Unsourced = "Réponse de l’assistant approfondi, sans ticket cité : à vérifier avant de l’appliquer.";
-    internal const string Remembered = "Réponse de l’assistant approfondi, sans ticket cité : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
-    internal const string CountOnly = "Seul le nombre de tickets vient d’un compte. Le reste de la réponse de l’assistant approfondi est sans ticket cité : à vérifier avant de l’appliquer.";
-    internal const string Claimed = "Une phrase qui annonçait une action a été retirée : l’assistant approfondi n’envoie, ne modifie et n’enregistre rien lui-même.";
-    internal const string Suspended = "L’assistant approfondi est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
+    internal const string Unsourced = "Réponse préparée avec OpenCode, sans ticket cité : à vérifier avant de l’appliquer.";
+    internal const string Remembered = "Réponse préparée avec OpenCode, sans ticket cité : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
+    internal const string CountOnly = "Seul le nombre de tickets vient d’un compte. Le reste de la réponse préparée avec OpenCode est sans ticket cité : à vérifier avant de l’appliquer.";
+    internal const string Claimed = "Une phrase qui annonçait une action a été retirée : OpenCode n’envoie, ne modifie et n’enregistre rien lui-même.";
+    internal const string Suspended = "OpenCode est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
     private const int OthersShown = 3;
 
-    internal static string Failed(string stop) => "L’assistant approfondi n’a pas abouti (" + RelaisHarnessStop.Told(stop) + "). Le parcours habituel a répondu.";
+    internal static string Failed(string stop) => "OpenCode n’a pas abouti (" + RelaisHarnessStop.Told(stop) + "). Le parcours habituel prend le relais.";
 
     /// <summary>What the person must know before relying on an answer: nothing when tickets it cites back it, or when it says no more than a
     /// count.</summary>

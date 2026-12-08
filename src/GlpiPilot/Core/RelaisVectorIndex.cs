@@ -9,11 +9,17 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     private CancellationTokenSource? _work;
     private int _pauses;
     private bool _wanted, _closed;
+    private bool _observed;
+    private string _problem = "";
 
     /// <summary>The solved tickets that have their vector, out of those that should. Both are zero before the first reading.</summary>
     internal int Ready { get; private set; }
     internal int Total { get; private set; }
     internal bool Working { get { lock (_gate) return _work is not null; } }
+    internal bool Paused { get { lock (_gate) return _pauses > 0; } }
+    internal bool Observed { get { lock (_gate) return _observed; } }
+    /// <summary>A bounded, non-sensitive reason why indexing stopped. The next wake retries it.</summary>
+    internal string Problem { get { lock (_gate) return _problem; } }
     /// <summary>Told each time the progress changes.</summary>
     internal event Action? Changed;
     internal Func<IReadOnlyList<RelaisSheet>> Sheets { private get; init; } = () => RelaisSheets.All;
@@ -27,7 +33,9 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
             _wanted = true;
             if (_closed || _pauses > 0 || _work is not null) return;
             work = _work = new();
+            _problem = "";
         }
+        Tell();
         _ = Task.Run(() => RunAsync(work.Token));
     }
 
@@ -37,6 +45,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         CancellationTokenSource? work;
         lock (_gate) { _pauses++; work = _work; }
         work?.Cancel();
+        Tell();
         return new Held(this);
     }
 
@@ -54,8 +63,10 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 1) return;
-            lock (index._gate) if (--index._pauses > 0 || !index._wanted) return;
-            index.Wake();
+            bool wake;
+            lock (index._gate) wake = --index._pauses == 0 && index._wanted;
+            index.Tell();
+            if (wake) index.Wake();
         }
     }
 
@@ -71,7 +82,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         }
         catch (OperationCanceledException) { lock (_gate) _wanted = true; }
         // A locked database or a stopped engine: the search goes on with what is ready, and the next wake tries again.
-        catch (Exception) { }
+        catch (Exception) { lock (_gate) _problem = "failed"; }
         finally
         {
             bool again;
@@ -86,6 +97,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     {
         var library = store();
         var wanted = await library.RelaisVectorsWantedAsync(RelaisVectors.Model, ct).ConfigureAwait(false);
+        lock (_gate) _observed = true;
         Report(wanted.Count(w => !w.Published && w.Current), wanted.Count(w => !w.Published));
         var known = await library.RelaisSheetVectorsAsync(RelaisVectors.Model, ct).ConfigureAwait(false);
         foreach (var batch in Sheets().Where(s => known.GetValueOrDefault(s.Key)?.ContentHash != s.ContentHash).Chunk(Batch))
@@ -107,7 +119,12 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     private async Task<bool> KeepAsync(TicketLibraryStore library, List<(string Source, bool Published, string Hash, string Text)> texts, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (await vectors(texts.Select(t => t.Text).ToList(), ct).ConfigureAwait(false) is not { } made || made.Length != texts.Count) return false;
+        if (await vectors(texts.Select(t => t.Text).ToList(), ct).ConfigureAwait(false) is not { } made || made.Length != texts.Count
+            || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length))
+        {
+            lock (_gate) _problem = "unavailable";
+            return false;
+        }
         // What is made is kept, even when a question arrives now.
         await library.RelaisSaveVectorsAsync(RelaisVectors.Model, texts.Select((t, i) => new RelaisVectorRow(t.Source, t.Published, t.Hash, made[i])).ToList(), CancellationToken.None).ConfigureAwait(false);
         return true;

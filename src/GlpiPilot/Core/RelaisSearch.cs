@@ -56,11 +56,12 @@ internal static class RelaisSearch
     /// <summary>The solved tickets closest to a message: by the words searched, by its vector when there is one, and those that hold what
     /// the message names exactly. The memory widens, raises and leaves out.</summary>
     internal static async Task<RelaisRanking> RankAsync(TicketLibraryStore store, string installation, string words, byte[]? vector, bool publicOnly, CancellationToken ct,
-        IReadOnlyList<string>? cited = null, string message = "", RelaisRecall? recall = null)
+        IReadOnlyList<string>? cited = null, string message = "", RelaisRecall? recall = null, RelaisMeaningRun? meaningRun = null)
     {
         var match = RelaisRecall.Match(recall, TicketLibraryResolutionService.RelaisFts(words));
         var lexical = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, RelaisThresholds.Depth).ConfigureAwait(false);
         var meaning = vector is null ? [] : await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct, publicOnly).ConfigureAwait(false);
+        if (vector is not null) meaningRun?.Tickets(meaning.Select(item => item.Key));
         var keys = Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited, recall?.Worked.Where(RelaisAnswer.IsTicket).ToList());
         var precise = new HashSet<string>(StringComparer.Ordinal);
         foreach (var query in PreciseQueries(message))

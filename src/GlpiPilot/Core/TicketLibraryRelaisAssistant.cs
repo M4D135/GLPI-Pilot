@@ -62,6 +62,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal bool Quotes { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
+    /// <summary>The actual use of BGE for this request, shared by every search and every tool call.</summary>
+    internal RelaisMeaningRun Meaning { get; init; } = new();
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     /// <summary>What the memory does to this question; null without it.</summary>
@@ -310,12 +312,12 @@ public static class TicketLibraryRelaisAssistant
         var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
         progress?.Invoke("Je cherche");
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
-        var keys = (await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall).ConfigureAwait(false))
-            .Keys.Take(CandidateTickets).ToList();
+        var ranking = await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall, meaningRun: talk.Meaning).ConfigureAwait(false);
+        var keys = ranking.Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.
-        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
+        var sheet = (await RelaisSheets.RankAsync(store, talk.Sheets, meaning, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false)).Take(1).Select(s => s.Sheet)
             .Where(s => ways.Any(way => way.Named.Count(t => s.IsAbout(t.Key)) > way.Named.Length / 2)).Select(s => new RelaisSheetSource(s.Title, s.Answer)).FirstOrDefault();
-        steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(vector is null ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
+        steps.Add(new($"Recherche de {asked} dans les tickets résolus ou clos, {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")} : {Count(keys.Count, "ticket candidat", "tickets candidats")}."));
         if (keys.Count == 0) return Nothing(asked, steps, 0) with { Sheet = sheet };
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         progress?.Invoke("Lecture de " + Count(keys.Count, "ticket", "tickets"));

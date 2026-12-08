@@ -258,7 +258,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
     protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
     {
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly: false, question, question, ct).ConfigureAwait(false);
-        var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question, recall: talk.Recall).ConfigureAwait(false);
+        var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question, recall: talk.Recall, meaningRun: talk.Meaning).ConfigureAwait(false);
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct).ConfigureAwait(false);
         return cases.Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
     }

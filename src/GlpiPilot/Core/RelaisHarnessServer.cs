@@ -70,13 +70,13 @@ internal sealed class RelaisHarnessServer : IDisposable
         while (!await AnswersAsync("/health", null, HttpStatusCode.OK, ct).ConfigureAwait(false))
         {
             if (stopped) throw Taken();
-            if (!Alive) throw new IOException("Le moteur de l’assistant approfondi s’est arrêté au démarrage.");
-            if (clock.Elapsed > limit) throw new TimeoutException("Le moteur de l’assistant approfondi n’a pas démarré à temps.");
+            if (!Alive) throw new IOException("Le moteur local d’OpenCode s’est arrêté au démarrage.");
+            if (clock.Elapsed > limit) throw new TimeoutException("Le moteur local d’OpenCode n’a pas démarré à temps.");
             await Task.Delay(100, ct).ConfigureAwait(false);
         }
         // The process on this port is this one: it refuses a request without the key, accepts the key, and is still running.
         if (!await AnswersAsync("/v1/models", "", HttpStatusCode.Unauthorized, ct).ConfigureAwait(false) || !await AnswersAsync("/v1/models", Key, HttpStatusCode.OK, ct).ConfigureAwait(false) || !Alive)
-            throw stopped ? Taken() : new IOException("Le moteur de l’assistant approfondi n’est pas protégé par sa clé.");
+            throw stopped ? Taken() : new IOException("Le moteur local d’OpenCode n’est pas protégé par sa clé.");
     }
 
     private static IOException Taken() => new("Le moteur local a été repris par une autre demande.");

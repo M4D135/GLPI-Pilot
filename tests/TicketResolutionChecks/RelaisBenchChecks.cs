@@ -47,7 +47,14 @@ internal static class RelaisBenchChecks
         var seen = new RelaisBenchObservation(12.5, [new("decision", 10), new("plan", 4000), new("search", 2500), new("answer", 5990)],
             [new("modele", new RelaisAgentMove("search", Text: "imprimante aster", StatusCode: 6, WithSolutions: true)),
              new("modele", new RelaisAgentMove("read", TicketId: "4521", Technician: "Camille Martin"))],
-            "Remplacer le galet bleu de l’Aster P14.\n\n« Le remplacement du galet bleu a rétabli l’impression le 2026-11-30. » [S1]", sources, true, true, false, false, false, "solutions", .91, "CPU · .NET");
+            "Remplacer le galet bleu de l’Aster P14.\n\n« Le remplacement du galet bleu a rétabli l’impression le 2026-11-30. » [S1]", sources, true, true, false, false, false, "solutions", .91, "CPU · .NET")
+        {
+            Components = new Dictionary<string, RelaisComponent>
+            {
+                ["opencode"] = new("used", "Je lis le ticket 4521 de Camille Martin.", Calls: 2),
+                ["meaning"] = new("used", "Comparaison privée Aster P14 et galet bleu.", Texts: 1, Tickets: 7, Sheets: 2, Memory: 1)
+            }
+        };
         var criteria = RelaisBench.Evaluate(question, seen);
         Require(criteria.Count == 13 && criteria.All(c => c.Ok) && RelaisBench.Verdict(question, seen, criteria) == "reussie" && RelaisBench.Nature(seen) == "modele",
             "Une réponse conforme doit réussir ses treize critères : " + string.Join(", ", criteria.Where(c => !c.Ok).Select(c => c.Name)));
@@ -65,6 +72,9 @@ internal static class RelaisBenchChecks
             && shared.Contains("\"question\":\"Cherche une solution pour l’imprimante Aster\"", StringComparison.Ordinal) && shared.Contains("\"verdict\":\"reussie\"", StringComparison.Ordinal)
             && shared.Contains("\"outil\":\"plan\",\"ms\":4000", StringComparison.Ordinal) && shared.Contains("\"nature\":\"modele\"", StringComparison.Ordinal),
             "Le rapport à transmettre contient un texte lu dans GLPI ou perd ses mesures : " + shared);
+        Require(shared.Contains("\"opencode\":{\"etat\":\"used\",\"appels\":2", StringComparison.Ordinal)
+            && shared.Contains("\"tickets\":7,\"fiches\":2,\"souvenirs\":1", StringComparison.Ordinal)
+            && !shared.Contains("Comparaison privée", StringComparison.Ordinal), "Les composants partagent leurs états et compteurs, jamais leurs libellés de lecture.");
         var open = JsonSerializer.Serialize(RelaisBench.ShareableRow(question, seen, criteria, texts: true), RelaisBench.Compact);
         Require(open.Contains("galet bleu", StringComparison.Ordinal) && open.Contains("2026-11-30", StringComparison.Ordinal) && open.Contains("Ticket #240", StringComparison.Ordinal)
             && !open.Contains("jean.dupont", StringComparison.Ordinal) && !open.Contains("glpi.interne", StringComparison.Ordinal) && !open.Contains("04 91", StringComparison.Ordinal)
@@ -125,7 +135,8 @@ internal static class RelaisBenchChecks
         var markdown = RelaisBench.Markdown(new() { ["application"] = "5.1.0", ["modele"] = "Modèle fictif" }, totals, rows);
         Require(markdown.Contains("| 5 | 1 | 1 | 1 | 1 | 1 | 12.5 s | 45 s |", StringComparison.Ordinal) && markdown.Contains("| imprimante | solutions | reussie | 12.5 s | modele | 2 |  |", StringComparison.Ordinal)
             && markdown.Contains("| lente | solutions | echouee | 45 s | aucune | 0 | outil (attendu solutions ou search, obtenu modules)", StringComparison.Ordinal)
-            && !markdown.Contains("galet bleu", StringComparison.Ordinal) && !markdown.Contains("## Parcours", StringComparison.Ordinal), "Résumé lisible du banc incorrect :\n" + markdown);
+            && markdown.Contains("| imprimante | utilisé | 2 | utilisé | 7 | 2 | 1 |", StringComparison.Ordinal)
+            && !markdown.Contains("galet bleu", StringComparison.Ordinal) && !markdown.Contains("Camille", StringComparison.Ordinal) && !markdown.Contains("## Parcours", StringComparison.Ordinal), "Résumé lisible du banc incorrect :\n" + markdown);
 
         // The kept tickets: no tool and no filter to judge. How the answer was reached is told in figures and words of closed lists.
         var figures = new RelaisFigures
@@ -151,6 +162,9 @@ internal static class RelaisBenchChecks
         silent.Wrote(0, 0, false);
         var advised = talked with { Mode = "advice", Figures = advice };
         var unanswered = talked with { Mode = "advice", Figures = silent };
+        var orchestrated = talked with { Mode = "advice", Figures = null, Components = seen.Components };
+        Require(RelaisBench.Nature(orchestrated) == "conseil" && !orchestrated.SynthesisVerified,
+            "Une réponse OpenCode sans ticket reste un conseil non vérifié, même sans les mesures du parcours habituel.");
         foreach (var (answered, nature, undocumented) in new[] { (talked, "conversation", false), (vague, "clarification", false), (advised, "conseil", true), (unanswered, "aucune", true) })
             Require(RelaisBench.Nature(answered) == nature && RelaisBench.Undocumented(answered) == undocumented && RelaisBench.Verdict(others[0], answered, RelaisBench.Evaluate(others[0], answered)) == "reussie",
                 "Nature d’une réponse sans ticket : " + RelaisBench.Nature(answered) + " au lieu de " + nature);

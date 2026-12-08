@@ -2,6 +2,7 @@ import { el, button, card, field, select, toolbar, badge, confirm, formatNumber 
 import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
+import { assistantComponents } from './relais-components.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
@@ -12,31 +13,47 @@ const MEANING_READY = 'La recherche par le sens est installée. Les tickets rés
 
 export function createAssistantSettings({ api, signal, navigate }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
-  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [];
-  let statusRead = 0, installRevision = 0;
+  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [], harnessStatus = null, catalogueRead = false;
+  let statusRead = 0, installRevision = 0, noticeId = '', noticeText = '';
   const mark = (node, setting) => { node.dataset.setting = setting; return node; };
 
   // ----- Local model -----
   const modelSummary = el('div', { class: 'assistant-model-summary' }, el('p', { class: 'help', text: 'Lecture de l’état des modèles…' }));
   const modelList = el('ul', { class: 'relais-models', 'aria-label': 'Modèles locaux' });
   // The search by meaning is installed beside a model, in the same click unless it is refused, and never used as one.
-  const meaningList = mark(el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' }), 'assistant-meaning');
+  const meaningList = el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' });
   const withMeaning = el('input', { type: 'checkbox', checked: true });
   const withMeaningField = field('Télécharger aussi la recherche par le sens', withMeaning, 'Elle retrouve les tickets qui parlent de la même chose avec d’autres mots.');
   const indexBar = el('progress', { max: 1, value: 0, 'aria-label': 'Lecture des tickets pour la recherche par le sens' }), indexText = el('span', { class: 'help' });
   const index = el('div', { class: 'row relais-model-progress' }, indexBar, indexText);
   const modelNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  const meaningNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  function notice(text, modelId = '') {
+    noticeId = modelId; noticeText = text; drawNotice();
+  }
+  function drawNotice() {
+    modelNotice.textContent = ''; meaningNotice.textContent = '';
+    (isMeaning(noticeId) ? meaningNotice : modelNotice).textContent = noticeText;
+  }
   const engineNote = el('p', { class: 'help' });
   const importPack = button('Importer le pack LLM…', async () => {
     const imported = await call('relais.agent.import');
     if (signal.aborted || imported?.cancelled) return;
     const revision = installRevision;
     if (!await reread() || revision !== installRevision) return;
-    modelNotice.textContent = isMeaning(imported.modelId) ? MEANING_READY
-      : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.';
+    notice(isMeaning(imported.modelId) ? MEANING_READY
+      : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.', imported.modelId);
   }, { icon: 'folder' });
   importPack.dataset.setting = 'assistant-pack';
-  const modelCard = mark(card('Modèle local', modelSummary, engineNote, withMeaningField, modelList, meaningList, modelNotice, toolbar(importPack)), 'assistant-model');
+  const components = assistantComponents({ navigate: setting => navigate('settings', { section: 'assistant', setting }) });
+  const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
+    engineNote, withMeaningField, modelList, toolbar(importPack));
+  const modelCard = mark(card('Assistant local',
+    el('p', { class: 'help', text: 'BGE retrouve les tickets pertinents, OpenCode organise les recherches et les lectures, puis le modèle rédige à partir des sources. Leur utilisation réelle est indiquée dans chaque réponse.' }),
+    components.node, modelSummary, modelNotice, modelCatalogue), 'assistant-model');
+  const meaningCard = mark(card('BGE · Recherche par le sens',
+    el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les tickets prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
+    meaningList, index, meaningNotice), 'assistant-meaning');
 
   // ----- Source of a new conversation -----
   const saved = el('p', { class: 'help assistant-settings-status', role: 'status' });
@@ -62,20 +79,20 @@ export function createAssistantSettings({ api, signal, navigate }) {
     saved), 'assistant-source');
 
   // ----- Reasoning and engine -----
-  const reasoning = select([{ value: 'fast', label: 'Rapide · 1 opération, 2 minutes' }, { value: 'balanced', label: 'Équilibré · 3 opérations, 3 minutes' },
-    { value: 'deep', label: 'Approfondi · 6 opérations, 5 minutes' }], readPreference('reasoning'));
+  const reasoning = select([{ value: 'fast', label: 'Rapide · recherche courte' }, { value: 'balanced', label: 'Équilibré · recherche standard' },
+    { value: 'deep', label: 'Approfondi · recherche étendue' }], readPreference('reasoning'));
   const decision = select([{ value: 'auto', label: 'Automatique' }, { value: 'cpu', label: 'Processeur (CPU)' }, { value: 'npu', label: 'Intel NPU si disponible' }], readPreference('decision'));
   remember('reasoning', reasoning); remember('decision', decision);
   const hardware = el('div', { class: 'assistant-hardware' });
   const reasoningCard = mark(card('Raisonnement et calcul',
-    field('Raisonnement', reasoning, 'Opérations GLPI au plus, et temps accordé, quand une demande se mène étape par étape : une liste, un objet, une vue. Un problème à résoudre suit la même recherche courte, sauf en Approfondi quand l’assistant approfondi est activé : le modèle choisit alors ses lectures, en direct comme sur les fiches conservées. Le profil Utilisateur répond toujours en mode rapide.'),
+    field('Raisonnement', reasoning, 'Limites de la recherche : rapide, équilibrée ou approfondie. OpenCode, lorsqu’il est activé et compatible avec le modèle, peut organiser la résolution d’un problème dans chacun de ces modes, en direct comme sur les fiches conservées. Le profil Utilisateur répond toujours en mode rapide.'),
     field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
 
   // ----- Memory -----
   const memory = assistantMemoryPanel({ api, signal });
   const memoryCard = mark(card('Mémoire', memory.element), 'assistant-memory');
-  // ----- The optional component of the deep mode -----
-  const harness = relaisHarnessCard({ api, signal });
+  // ----- The model's tool orchestrator, beside semantic retrieval -----
+  const harness = relaisHarnessCard({ api, signal, onChange: value => { harnessStatus = value; drawComponents(); } });
   mark(harness.node, 'assistant-harness');
 
   // ----- Test bench -----
@@ -95,12 +112,15 @@ export function createAssistantSettings({ api, signal, navigate }) {
   }
   const isMeaning = id => !!id && id === status?.meaning?.id;
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
+  function drawComponents() { components.update({ agent: status, harness: harnessStatus }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
-    drawHardware();
+    drawHardware(); drawNotice();
     const models = status?.models || [], meaning = status?.meaning;
     const used = models.find(model => model.installed && model.id === (status.modelId || status.selectedId));
     const advised = models.find(model => model.recommended);
+    if (status && !catalogueRead) { modelCatalogue.open = !used; catalogueRead = true; }
+    drawComponents();
     showInstall = null;
     // The model in use carries its badge in the list: the summary only says what the list does not.
     modelSummary.replaceChildren(...[used ? null : el('p', {}, el('strong', { text: 'Aucun modèle installé.' })),
@@ -118,10 +138,13 @@ export function createAssistantSettings({ api, signal, navigate }) {
   // What the search by meaning has read of the solved tickets of this workstation.
   function drawIndex() {
     const { ready = 0, total = 0, working = false } = status?.vectors || {}, done = ready >= total;
-    index.hidden = !status?.meaning?.installed || !total;
-    indexBar.hidden = done; indexBar.max = total || 1; indexBar.value = ready;
-    indexText.textContent = done ? formatNumber(total) + (total > 1 ? ' tickets prêts.' : ' ticket prêt.')
-      : formatNumber(ready) + ' / ' + formatNumber(total) + ' tickets' + (working ? ', lecture en cours.' : '. La lecture reprend quand l’assistant ne répond pas.');
+    index.hidden = !status?.meaning?.installed;
+    indexBar.hidden = !total || done; indexBar.max = total || 1; indexBar.value = ready;
+    indexText.textContent = status?.vectors?.detail ? (total ? formatNumber(ready) + ' / ' + formatNumber(total) + ' tickets prêts. ' : '') + status.vectors.detail
+      : (!total ? 'Préparation de l’index local. La recherche se sert de ce qui est déjà prêt.'
+      : done ? formatNumber(total) + (total > 1 ? ' tickets prêts.' : ' ticket prêt.')
+        : formatNumber(ready) + ' / ' + formatNumber(total) + ' tickets' + (working ? ', lecture en cours.' : '. La lecture reprend quand l’assistant ne répond pas.'));
+    drawComponents();
   }
   function modelRow(model, used) {
     const current = used?.id === model.id, downloading = install?.modelId === model.id, meaning = isMeaning(model.id);
@@ -154,7 +177,6 @@ export function createAssistantSettings({ api, signal, navigate }) {
         button('Interrompre', () => call('relais.agent.install.cancel'), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
     } else {
       const actions = [];
-      if (meaning && model.installed) row.append(index);
       if (model.installed && !meaning && !current)
         actions.push(button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } }));
       if (model.installed)
@@ -182,19 +204,19 @@ export function createAssistantSettings({ api, signal, navigate }) {
     // Shown before the call: the host can report the end of a short download before it answers.
     ++installRevision;
     install = { modelId: model.id, received: 0, total: model.downloadBytes || 0, state: 'downloading' };
-    modelNotice.textContent = ''; drawModels();
+    notice('', model.id); drawModels();
     try { await call('relais.agent.install', both ? { modelId: model.id, withMeaning: true } : { modelId: model.id }); }
     catch (error) {
       if (signal.aborted) return;
       if (install?.modelId === model.id && !install.received) install = null;
       // The redrawn list replaces the button that failed: the cause goes to the notice that stays.
-      modelNotice.textContent = error?.message || 'Le téléchargement n’a pas démarré.'; drawModels();
+      notice(error?.message || 'Le téléchargement n’a pas démarré.', model.id); drawModels();
     }
   }
   async function useModel(model) {
     await call('relais.agent.select', { modelId: model.id });
     const revision = installRevision;
-    if (await reread() && revision === installRevision) modelNotice.textContent = model.name + ' sert aux prochaines questions.';
+    if (await reread() && revision === installRevision) notice(model.name + ' sert aux prochaines questions.', model.id);
   }
   async function reread() {
     const read = ++statusRead, before = installRevision;
@@ -208,7 +230,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
     if (before === installRevision) {
       install = status.install?.state === 'downloading' ? status.install : null;
       if (status.install?.state === 'failed' || status.install?.state === 'cancelled')
-        modelNotice.textContent = status.install.message || 'Le téléchargement s’est arrêté.';
+        notice(status.install.message || 'Le téléchargement s’est arrêté.', status.install.modelId);
     }
     drawModels();
     return true;
@@ -229,28 +251,28 @@ export function createAssistantSettings({ api, signal, navigate }) {
         if (event.state === 'downloading') {
           const started = install?.modelId !== event.modelId;
           install = event;
-          if (started) modelNotice.textContent = '';
+          if (started) notice('', event.modelId);
           if (started || !showInstall) drawModels(); else showInstall();
           return;
         }
         install = null; showInstall = null;
         const stopped = event.message || 'Le téléchargement s’est arrêté.';
-        if (event.state !== 'installed') { modelNotice.textContent = stopped; drawModels(); }
+        if (event.state !== 'installed') { notice(stopped, event.modelId); drawModels(); }
         try {
           if (!await reread() || revision !== installRevision) return;
           // A chained download may already have started or failed in the snapshot, before its event arrives here.
           if (status.install && (status.install.modelId !== event.modelId || status.install.state !== event.state)) return;
-          if (event.state !== 'installed') { modelNotice.textContent = stopped; return; }
-          modelNotice.textContent = isMeaning(event.modelId) ? MEANING_READY
-            : (status.models?.find(model => model.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines questions.';
+          if (event.state !== 'installed') { notice(stopped, event.modelId); return; }
+          notice(isMeaning(event.modelId) ? MEANING_READY
+            : (status.models?.find(model => model.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines questions.', event.modelId);
         } catch (error) {
           if (!signal.aborted && revision === installRevision)
-            modelNotice.textContent = event.state === 'installed' ? error?.message || 'L’état des modèles n’a pas pu être relu.' : stopped;
+            notice(event.state === 'installed' ? error?.message || 'L’état des modèles n’a pas pu être relu.' : stopped, event.modelId);
         }
       }));
       // Reading the ticket library can be slow. The model controls become available as soon as their own status arrives.
       const [, library] = await Promise.all([reread().catch(error => {
-        modelSummary.replaceChildren(); modelNotice.textContent = error.message || 'L’état des modèles n’a pas pu être lu.';
+        modelSummary.replaceChildren(); notice(error.message || 'L’état des modèles n’a pas pu être lu.');
       }),
         call('library.relais.status').catch(() => ({ installations: [] }))]);
       if (signal.aborted) return;
@@ -264,5 +286,5 @@ export function createAssistantSettings({ api, signal, navigate }) {
     })();
     return loading;
   }
-  return { cards: [modelCard, sourceCard, reasoningCard, memoryCard, harness.node, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
+  return { cards: [modelCard, meaningCard, harness.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
 }

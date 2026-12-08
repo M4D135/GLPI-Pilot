@@ -7,7 +7,7 @@ using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
 
-// The optional component of the assistant: installed and turned on from the settings, asked in the deep mode only. Every failure leaves the
+// OpenCode orchestrates supported questions with the local model once installed and enabled, in every reasoning mode. Every failure leaves the
 // question to the usual path, which says so.
 public sealed partial class PilotApplication
 {
@@ -53,7 +53,7 @@ public sealed partial class PilotApplication
         {
             RequireRelaisPreferences();
             if (IsSimulationInstance) throw new InvalidOperationException("Ce composant n’est pas disponible sur ce poste.");
-            var path = await Host.OpenFileAsync("Importer le composant de l’assistant approfondi", "Archive publiée (*.zip)|*.zip");
+            var path = await Host.OpenFileAsync("Importer OpenCode", "Archive publiée (*.zip)|*.zip");
             if (path is null) return new { cancelled = true };
             await StopRelaisHarnessAsync(ct);
             await RelaisHarnessComponent.ImportAsync(path, ct);
@@ -128,13 +128,27 @@ public sealed partial class PilotApplication
 
     private bool RelaisHarnessServes(string modelId)
     {
-        if (_disposed || SessionLocked || _relaisProbe is not null) return false;
+        if (_disposed || SessionLocked || RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly) return false;
         if (RelaisTestHarness is not null) return true;
         return !IsSimulationInstance && RelaisTestModel is null && RelaisHarnessComponent.Available && RelaisHarnessComponent.Enabled && RelaisHarnessComponent.IsInstalled
             && File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)) && RelaisHarnessWeights(modelId) is not null;
     }
     private bool RelaisHarnessSuspended { get { lock (_relaisHarnessGate) return _relaisHarness is { Suspended: true }; } }
     private bool RelaisHarnessReady(string modelId) => !RelaisHarnessSuspended && RelaisHarnessServes(modelId);
+
+    private void DescribeRelaisHarnessUse(string modelId, bool useModel)
+    {
+        var detail = !useModel ? "OpenCode n’est pas utilisé sans rédaction par le modèle local."
+            : OperatorView().Active == "user" ? "Le profil Utilisateur suit le parcours d’assistance sans OpenCode."
+            : RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly ? "Cet essai mesure le moteur local avec des réglages particuliers, sans OpenCode."
+            : RelaisTestHarness is not null ? "Cette demande ne nécessite pas les outils OpenCode."
+            : !RelaisHarnessComponent.IsInstalled ? "OpenCode n’est pas installé sur ce poste."
+            : !RelaisHarnessComponent.Enabled ? "OpenCode est désactivé dans les réglages de l’assistant."
+            : !RelaisHarnessFits(RelaisModelCatalog.Language(modelId)) ? "Le modèle choisi ne permet pas l’orchestration par OpenCode."
+            : !RelaisHarnessServes(modelId) ? "OpenCode ou son moteur local n’est pas disponible pour ce modèle."
+            : "Cette demande ne nécessite pas les outils OpenCode.";
+        ReportRelaisComponent("opencode", "skipped", detail);
+    }
 
     private RelaisHarness RelaisHarnessHost()
     {
@@ -158,16 +172,29 @@ public sealed partial class PilotApplication
         lock (_relaisHarnessGate) (_relaisHarnessExecutable, _relaisHarnessWeights) = (executable, weights);
     }
 
-    private async Task<RelaisHarnessResult> AskRelaisHarnessAsync(string modelId, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct)
+    private async Task<RelaisHarnessResult> AskRelaisHarnessAsync(string modelId, string reasoning, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct)
     {
         var harness = RelaisHarnessHost();
-        try { await VerifyRelaisHarnessAsync(modelId, ct).ConfigureAwait(false); }
+        ReportRelaisComponent("opencode", "working", "OpenCode prépare la recherche avec le modèle local.");
+        if (_relaisProbe is { } asking) asking.SynthesisTried = true;
+        RelaisHarnessResult result;
+        try
+        {
+            await VerifyRelaisHarnessAsync(modelId, ct).ConfigureAwait(false);
+            result = await harness.AskAsync(prompt, known, tools, label =>
+            {
+                ReportRelaisComponent("opencode", "working", label, tools.Calls);
+                stage(label);
+            }, written, ct, reasoning).ConfigureAwait(false);
+        }
         // It counts as a failure too: a component that changed is not read again at every question.
-        catch (Exception) when (!ct.IsCancellationRequested) { return await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
-        return await harness.AskAsync(prompt, known, tools, stage, written, ct).ConfigureAwait(false);
+        catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
+        { result = await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
+        if (!result.Answered) ReportRelaisComponent("opencode", "fallback", RelaisHarnessAnswer.Failed(result.Stop), result.Calls);
+        return result;
     }
 
-    /// <summary>Starts it ahead of the first question of the deep mode. No error: the question itself says what fails.</summary>
+    /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
     private void WarmRelaisHarness(string modelId)
     {
         _ = Task.Run(async () =>
@@ -181,10 +208,11 @@ public sealed partial class PilotApplication
         });
     }
 
-    /// <summary>Around a question of the deep mode. When the usual path answered, its generation took the engine of the component back, with
+    /// <summary>Around a supported question. When the usual path answered, its generation took the engine of the component back, with
     /// all that it had read: it is started and read again once the answer is there, ahead of the next question.</summary>
-    private RelaisAfter? RelaisDeepAgain(string modelId) => !RelaisHarnessReady(modelId) ? null : new(() =>
+    private RelaisAfter? RelaisDeepAgain(string modelId, CancellationToken ct) => !RelaisHarnessReady(modelId) ? null : new(() =>
     {
+        if (ct.IsCancellationRequested) return;
         bool warm;
         lock (_relaisHarnessGate) warm = _relaisHarness is { Warm: true };
         if (!warm && RelaisHarnessReady(modelId)) WarmRelaisHarness(modelId);
@@ -208,7 +236,7 @@ public sealed partial class PilotApplication
     // ---- Over GLPI ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The answer of the component to a live question. Null leaves the question to the usual path.</summary>
-    private async Task<object?> AnswerRelaisDeepAsync(RelaisTurn turn, string modelId, CancellationToken ct)
+    private async Task<object?> AnswerRelaisDeepAsync(RelaisTurn turn, string modelId, string reasoning, CancellationToken ct)
     {
         var chat = turn.Chat;
         if (RelaisMessage.Alone(turn.Question) is { } courtesy) return TalkRelais(chat, RelaisMessage.Greeting, courtesy, turn.Steps, turn.Trace);
@@ -220,7 +248,7 @@ public sealed partial class PilotApplication
         var kept = turn.Talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(chat.PreviousQuestion).Prepend(turn.Question));
         var tools = new RelaisLiveTools(this, turn, new(named, cited));
-        var result = await AskRelaisHarnessAsync(modelId, RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept), named + "\n" + previous, tools, label =>
+        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(turn.Question, chat.PreviousQuestion, previous, kept), named + "\n" + previous, tools, label =>
         {
             turn.Stage(label);
             if (label.StartsWith("Je ", StringComparison.Ordinal) && label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) turn.Trace("harness", label);
@@ -229,7 +257,9 @@ public sealed partial class PilotApplication
         if (!result.Answered) { turn.Talk.Recall?.Reopen(); turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop)); return null; }
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+        ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
+        if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted; probe.Figures = null; }
         var pieces = used.Select(ticket => tools.Pieces[ticket.Id]).ToList();
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
@@ -320,7 +350,7 @@ public sealed partial class PilotApplication
     // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
 
     /// <summary>The answer of the component from the kept tickets, or why there is none.</summary>
-    private async Task<(RelaisLocalAnswer? Answer, string Notice)> AnswerRelaisLibraryDeepAsync(string installation, string question, string modelId, RelaisTalk talk, Action<string>? progress, CancellationToken ct)
+    private async Task<(RelaisLocalAnswer? Answer, string Notice)> AnswerRelaisLibraryDeepAsync(string installation, string question, string modelId, string reasoning, RelaisTalk talk, Action<string>? progress, CancellationToken ct)
     {
         // Courtesy alone needs no model, and the usual path knows its words.
         if (RelaisMessage.Alone(question) is not null) return (null, "");
@@ -331,13 +361,22 @@ public sealed partial class PilotApplication
         var kept = talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
         var tools = new RelaisLibraryTools(TicketLibrary, installation, talk, new(named, cited));
-        var result = await AskRelaisHarnessAsync(modelId, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
+        var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);
             if (label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) steps.Add(new(label));
         }, talk.Written, ct).ConfigureAwait(false);
-        if (result.Answered) return (RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps), "");
+        if (result.Answered)
+        {
+            ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
+            var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps);
+            if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || tools.Counted; probe.Figures = null; }
+            return (answer, "");
+        }
         talk.Recall?.Reopen();
         return (null, RelaisHarnessAnswer.Failed(result.Stop));
     }
+
+    private static string RelaisHarnessUseDetail(int calls) => "OpenCode a organisé la réponse avec le modèle local"
+        + (calls > 0 ? " · " + calls.ToString(CultureInfo.InvariantCulture) + (calls == 1 ? " appel d’outil." : " appels d’outil.") : ", sans appel d’outil.");
 }

@@ -42,10 +42,10 @@ internal sealed class RelaisHarnessChild : IDisposable
         Process? child = null;
         try
         {
-            child = Process.Start(start) ?? throw new IOException("Le composant de l’assistant approfondi n’a pas démarré.");
+            child = Process.Start(start) ?? throw new IOException("OpenCode ou son moteur local n’a pas démarré.");
             // Never a child that could outlive the application.
             if (job is not null && OperatingSystem.IsWindows() && !AssignProcessToJobObject(job, child.SafeHandle))
-                throw new IOException("Le composant de l’assistant approfondi n’a pas pu être rattaché à l’application.", new Win32Exception(Marshal.GetLastPInvokeError()));
+                throw new IOException("OpenCode ou son moteur local n’a pas pu être rattaché à l’application.", new Win32Exception(Marshal.GetLastPInvokeError()));
             var owned = new RelaisHarnessChild(child, job) { Id = child.Id };
             _ = DrainAsync(child.StandardError.BaseStream);
             if (drained) { _ = DrainAsync(child.StandardOutput.BaseStream); child.StandardInput.Close(); }
@@ -119,7 +119,7 @@ internal sealed class RelaisHarnessChild : IDisposable
         if (!job.IsInvalid && SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf<ExtendedLimits>())) return job;
         var error = new Win32Exception(Marshal.GetLastPInvokeError());
         job.Dispose();
-        throw new IOException("Windows n’a pas permis d’isoler l’assistant approfondi.", error);
+        throw new IOException("Windows n’a pas permis d’isoler OpenCode et son moteur local.", error);
     }
 
     // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, x64.

@@ -126,6 +126,7 @@ try
     await Check("Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids", RelaisVectorChecks.Numbers);
     await Check("Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports", () => RelaisVectorChecks.KeptAsync(Path.Combine(root, "sens-vecteurs")));
     await Check("Recherche par le sens · lecture en arrière-plan interrompue par une question, reprise ensuite, sans poids ni moteur", () => RelaisVectorChecks.BackgroundAsync(Path.Combine(root, "sens-fond")));
+    await Check("Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation", () => RelaisVectorChecks.ExecutionAsync(Path.Combine(root, "sens-execution")));
     await Check("Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets", () => RelaisVectorChecks.SheetsAsync(Path.Combine(root, "sens-fiches")));
     await Check("Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions", () => RelaisQualityChecks.WordsAsync(Path.Combine(root, "qualite-mots")));
     await Check("Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé", RelaisAssistantChecks.ClosuresAsync);

@@ -1,5 +1,5 @@
 'use strict';
-// The deep mode on screen: its card of Réglages and what the page says of an answer it left to the usual path.
+// OpenCode and BGE: availability, actual request-scoped use, fallbacks and interruption in both sources.
 // Every reply is synthetic: no GLPI data, no host, no component.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -31,7 +31,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       H.emit = (name, data) => { for (const fn of [...(H.listeners.get(name) || [])]) fn(data); };
       H.api = backend => ({
         on(name, fn) { if (!H.listeners.has(name)) H.listeners.set(name, new Set()); H.listeners.get(name).add(fn); return () => H.listeners.get(name).delete(fn); },
-        async call(op, args = {}) { H.ops.push({ op, args }); return backend(op, args); }
+        async call(op, args = {}, options = {}) { H.ops.push({ op, args }); return backend(op, args, options); }
       });
       H.root = () => { const root = document.createElement('div'); root.className = 'page-content'; document.querySelector('.page-content').replaceWith(root); return root; };
 
@@ -56,7 +56,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const said = card.locator('[role=status]');
     const ops = op => page.evaluate(name => H.calls(name), op);
     const reload = change => page.evaluate(async given => { Object.assign(H.status, given); await H.card.load(); }, change);
-    await card.getByRole('heading', { name: 'Assistant approfondi (à l’essai)' }).waitFor();
+    await card.getByRole('heading', { name: 'OpenCode · Recherche et lecture' }).waitFor();
     assert.deepEqual(await badges(), ['Non installé']);
     assert.deepEqual(await actions(), ['Télécharger (133 Mo)', 'Importer l’archive…']);
     await card.getByText('Archive publiée par son éditeur (133 Mo, licence MIT).', { exact: false }).waitFor();
@@ -80,17 +80,18 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual([await badges(), await actions(), await ops('relais.harness.enable')], [['Installé, désactivé'], ['Activer', 'Retirer'], []]);
     // Turned on by the person; what it still lacks is said.
     await card.getByRole('button', { name: 'Activer' }).click();
-    await card.getByText('Pour qu’il serve, choisissez « Approfondi » dans Raisonnement et calcul.', { exact: true }).waitFor();
-    assert.deepEqual([await ops('relais.harness.enable'), await badges(), await actions()], [[{ on: true }], ['Activé'], ['Désactiver', 'Retirer']]);
+    await card.getByText('OpenCode est activé pour les questions avec un modèle compatible, dans chaque mode de raisonnement.', { exact: true }).waitFor();
+    assert.equal(await card.getByText('Pour qu’il serve, choisissez', { exact: false }).count(), 0);
+    assert.deepEqual([await ops('relais.harness.enable'), await badges(), await actions()], [[{ on: true }], ['Prêt pour les questions'], ['Désactiver', 'Retirer']]);
     await page.evaluate(() => { H.reasoning = 'deep'; });
     await reload({ engineInstalled: false, modelReady: false, running: true });
-    assert.deepEqual(await badges(), ['Activé', 'En marche']);
-    await card.getByText('réparez-la ou réinstallez-la. Le modèle utilisé n’est pas installé', { exact: false }).waitFor();
+    assert.deepEqual(await badges(), ['Activé, à compléter', 'Moteur chargé']);
+    await card.getByText('réparez-la ou réinstallez-la. Le modèle utilisé n’est pas compatible', { exact: false }).waitFor();
     // Suspended after its failures: the person starts it again.
     await reload({ engineInstalled: true, modelReady: true, running: false, suspended: true });
     assert.deepEqual([await badges(), await actions()], [['Suspendu'], ['Relancer', 'Désactiver', 'Retirer']]);
     await card.getByRole('button', { name: 'Relancer' }).click();
-    await card.getByText('Activé', { exact: true }).waitFor();
+    await card.getByText('Prêt pour les questions', { exact: true }).waitFor();
     await card.getByRole('button', { name: 'Désactiver' }).click();
     await card.getByText('Installé, désactivé', { exact: true }).waitFor();
     assert.deepEqual(await ops('relais.harness.enable'), [{ on: true }, { on: true }, { on: false }]);
@@ -123,13 +124,18 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const source = { key: 'S1', label: 'Ticket #42 · VPN coupé', text: 'Relancer le client.', ticketId: '42', url: 'https://glpi.exemple.test/front/ticket.form.php?id=42', verifiedSolution: true };
       const steps = { before: [{ tool: 'harness-failed', label: failed }], none: [{ tool: 'harness', label: 'Je cherche « vpn »' }, { tool: 'harness', label: 'Je lis le ticket 42' }] };
       const { renderRelais } = await import('/js/pages/relais.js');
-      const api = H.api((op, args) => {
-        if (op === 'relais.agent.status') return { available: true, canConnect: true, installation: 'https://glpi.exemple.test/', engineInstalled: true, installed: true, modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }], profile: { active: 'tech', choices: ['tech'] } };
+      const api = H.api((op, args, options) => {
+        if (op === 'relais.harness.status') return { available: true, installed: true, enabled: true, engineInstalled: true, modelReady: true, suspended: !!H.harnessSuspended };
+        if (op === 'relais.agent.status') return { meaning: { id: 'bge', installed: true }, vectors: { ready: 35, total: 140, working: true }, available: true, canConnect: true, installation: 'https://glpi.exemple.test/', engineInstalled: true, installed: true, modelId: '4b', models: [{ id: '4b', name: '4B', installed: true }], profile: { active: 'tech', choices: ['tech'] } };
         if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/'], installed: true, model: 'Qwen fictif', tickets: 4 };
         if (op === 'library.relais.action.prepare') return { state: 'search' };
-        if (op === 'relais.agent.ask') return { conversationId: 'c1', mode: 'written', answer: 'Relancez le client [1].', points: [{ sourceKey: 'S1', quote: '', also: [] }], sources: [source], unverified: [], mark: '', similar: [],
+        if (op === 'relais.agent.ask' && args.question.includes('attends')) return new Promise((resolve, reject) => { H.pendingAsk = { args, resolve }; options.signal.addEventListener('abort', () => reject(new DOMException('Interrompu', 'AbortError')), { once: true }); });
+        const components = { meaning: { state: 'used', detail: 'BGE a comparé 5 tickets et 2 fiches intégrées.' },
+          opencode: args.question?.includes('panne') ? { state: 'fallback', detail: 'OpenCode a dépassé son délai ; le parcours habituel a répondu.' } : { state: 'used', detail: 'OpenCode a recherché puis lu le ticket 42.', calls: 2 } };
+        if (op === 'relais.agent.ask' && args.question.includes('panne')) H.harnessSuspended = true;
+        if (op === 'relais.agent.ask') return { components, conversationId: 'c1', mode: 'written', answer: 'Relancez le client [1].', points: [{ sourceKey: 'S1', quote: '', also: [] }], sources: [source], unverified: [], mark: '', similar: [],
           steps: args.question.includes('panne') ? steps.before : steps.none, stopReason: '', hasMore: false, observedAt: '2026-01-05T09:00:00Z', action: args.question.includes('ferme') ? { state: 'empty', message: 'Action fictive.' } : null };
-        if (op === 'library.relais.ask') return { mode: 'advice', message: 'Vérifiez le câble.', sources: [], points: [], similar: [], steps: [], unverified: [], mark: 'À vérifier.', notice: args.question.includes('panne') ? failed : '' };
+        if (op === 'library.relais.ask') return { components, mode: 'advice', message: 'Vérifiez le câble.', sources: [], points: [], similar: [], steps: [], unverified: [], mark: 'À vérifier.', notice: args.question.includes('panne') ? failed : '' };
         return null;
       });
       const state = { session: { revision: 1, connected: true } };
@@ -144,12 +150,22 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       return replies.nth(before);
     }
     assert.deepEqual((await ops('relais.warm')).at(-1), { useModel: true, reasoning: 'deep' });
+    const stack = page.getByRole('group', { name: 'Moteurs de l’assistant' });
+    await stack.getByText('Prêt pour les questions', { exact: true }).waitFor();
+    await stack.getByText('35 / 140 tickets prêts sur ce poste.', { exact: true }).waitFor();
+    assert.equal(await stack.getByText('Utilisé', { exact: true }).count(), 0, 'Installed and enabled must not be presented as used for a question.');
     let reply = await ask('mon VPN coupe');
     assert.equal((await ops('relais.agent.ask')).at(-1).reasoning, 'deep');
     assert.equal(await reply.locator('.assistant-note').count(), 0);
     assert.equal(await reply.locator('.assistant-source').count(), 1);
     assert.equal(await reply.getByText('Je lis le ticket 42', { exact: true }).count(), 1);
+    assert.equal(await reply.locator('[data-component=meaning][data-state=used]').count(), 1);
+    assert.equal(await reply.locator('[data-component=opencode][data-state=used]').count(), 1);
+    assert.equal(await reply.evaluate(node => !!(node.querySelector('.assistant-components-used').compareDocumentPosition(node.querySelector('.assistant-written')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
     reply = await ask('mon VPN en panne');
+    assert.equal(await reply.locator('[data-component=opencode][data-state=fallback]').count(), 1);
+    await stack.getByText('Suspendu', { exact: true }).waitFor();
+    assert.equal(await stack.getByText('Prêt pour les questions', { exact: true }).count(), 0, 'Availability must be reread after a failed question.');
     assert.equal(await reply.locator('.assistant-note[role=note]').first().textContent(), FAILED);
     assert.equal(await reply.evaluate(node => !!(node.querySelector('.assistant-note').compareDocumentPosition(node.querySelector('.assistant-written')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
     // The kept tickets: the same choice, the same note.
@@ -159,11 +175,81 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-note[role=note]').first().textContent(), FAILED);
     reply = await ask('imprimante');
     assert.equal(await reply.locator('.assistant-note').count(), 0);
-    // Another mode says nothing of it to the host.
+    assert.equal(await reply.locator('[data-component=opencode][data-state=used]').count(), 1);
+    // Balanced mode reaches the host too: OpenCode is no longer a hidden deep-only choice.
     await page.evaluate(async () => { const { savePreference } = await import('/js/assistant-preferences.js'); savePreference('reasoning', 'balanced'); });
     await ask('imprimante');
-    assert.equal('reasoning' in (await ops('library.relais.ask')).at(-1), false);
+    assert.equal((await ops('library.relais.ask')).at(-1).reasoning, 'balanced');
+    // Global index progress updates availability, never the evidence retained with an old reply.
+    await page.evaluate(() => H.emit('relais.vectors.progress', { ready: 80, total: 140, working: false }));
+    await stack.getByText('80 / 140 tickets prêts sur ce poste.', { exact: true }).waitFor();
+    await reply.getByText('BGE a comparé 5 tickets et 2 fiches intégrées.', { exact: true }).waitFor();
+    await page.evaluate(() => H.emit('relais.vectors.progress', { ready: 80, total: 140, working: true, paused: true, state: 'paused', detail: 'Préparation en pause pendant la question.' }));
+    await stack.getByText('Indexation en pause', { exact: true }).waitFor();
+    await stack.getByText('80 / 140 tickets prêts sur ce poste. Préparation en pause pendant la question.', { exact: true }).waitFor();
+    await page.evaluate(() => H.emit('relais.vectors.progress', { ready: 80, total: 140, working: false, state: 'failed', detail: 'La préparation a échoué ; les tickets prêts restent disponibles.' }));
+    await stack.getByText('Indexation interrompue', { exact: true }).waitFor();
+    assert.equal(await stack.getByText('Moteur indisponible', { exact: true }).count(), 0);
+    await page.evaluate(() => { H.harnessSuspended = false; H.emit('relais.vectors.progress', { ready: 80, total: 140, working: false, state: 'partial' }); });
+    await page.getByRole('button', { name: 'GLPI en direct', exact: true }).click();
+    await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    // Only the matching request can change activity. Cancellation preserves completed BGE work but stops OpenCode.
+    const input = page.getByLabel('Question à l’assistant', { exact: true });
+    await input.fill('attends avant de répondre'); await input.press('Enter');
+    await page.waitForFunction(() => !!H.pendingAsk);
+    reply = replies.last();
+    await page.evaluate(() => H.emit('relais.components', { requestId: 'another-question', components: { opencode: { state: 'used', detail: 'État périmé' } } }));
+    assert.equal(await reply.getByText('État périmé').count(), 0);
+    await page.evaluate(() => H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: {
+      meaning: { state: 'used', detail: 'BGE a comparé 5 tickets.' }, opencode: { state: 'working', detail: 'OpenCode lit le ticket 42.' } } }));
+    await reply.getByText('OpenCode lit le ticket 42.', { exact: true }).waitFor();
+    assert.equal(await reply.locator('[data-component=opencode][data-state=working]').count(), 1);
+    await page.getByRole('button', { name: 'Arrêter', exact: true }).click();
+    await reply.getByText('Réponse arrêtée.', { exact: true }).waitFor();
+    assert.equal(await reply.locator('[data-component=meaning][data-state=used]').count(), 1);
+    assert.equal(await reply.locator('[data-component=opencode][data-state=stopped]').count(), 1);
+    await page.evaluate(() => H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: { opencode: { state: 'used', detail: 'Arrivé après l’arrêt' } } }));
+    assert.equal(await reply.getByText('Arrivé après l’arrêt').count(), 0);
+    await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    reply = await ask('mon VPN coupe');
+    if (process.env.GLPI_TEST_SCREENSHOTS) {
+      await fs.mkdir(process.env.GLPI_TEST_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-components-desktop.png'), fullPage: true });
+    }
+    await page.setViewportSize({ width: 430, height: 900 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+    assert.equal(await stack.getByText('OpenCode', { exact: true }).isVisible(), true);
+    assert.equal(await reply.getByText('BGE a comparé 5 tickets et 2 fiches intégrées.', { exact: true }).isVisible(), true);
+    if (process.env.GLPI_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-components-narrow.png'), fullPage: true });
+    await page.evaluate(() => H.leave());
+    assert.equal(await page.evaluate(() => H.listeners.get('relais.components').size), 0);
+    // The configuration puts BGE and OpenCode before the model catalogue's long list.
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.evaluate(async () => {
+      const { createAssistantSettings } = await import('/js/pages/assistant-settings.js');
+      const api = H.api(op => {
+        if (op === 'relais.agent.status') return { available: true, modelId: '9b', engineInstalled: true,
+          models: [{ id: '9b', name: 'Qwen3.5-9B · Q4_K_M', installed: true, downloadBytes: 5.7e9, recommended: true }],
+          meaning: { id: 'bge', name: 'bge-m3 Q4_K_M', installed: true, downloadBytes: 437778496, engineInstalled: true }, vectors: { ready: 35, total: 140, working: true } };
+        if (op === 'relais.harness.status') return { available: true, name: 'OpenCode 2.4.2', installed: true, enabled: true, engineInstalled: true, modelReady: true };
+        if (op === 'library.relais.status') return { installations: ['https://glpi.exemple.test/'] };
+        return {};
+      });
+      H.settingsController = new AbortController();
+      H.settings = createAssistantSettings({ api, signal: H.settingsController.signal, navigate() {} });
+      H.root().append(...H.settings.cards.slice(0, 3));
+      await H.settings.load();
+    });
+    assert.deepEqual(await page.locator('.page-content > section.card > .card-heading > h2').allTextContents(), ['Assistant local', 'BGE · Recherche par le sens', 'OpenCode · Recherche et lecture']);
+    assert.equal(await page.locator('.assistant-model-catalogue').getAttribute('open'), null);
+    await page.locator('[data-setting=assistant-meaning]').getByRole('button', { name: 'Vérifier ou réparer bge-m3 Q4_K_M' }).waitFor();
+    await page.locator('[data-setting=assistant-harness]').getByRole('button', { name: 'Désactiver', exact: true }).waitFor();
+    if (process.env.GLPI_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-settings-desktop.png'), fullPage: true });
+    await page.setViewportSize({ width: 430, height: 900 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+    if (process.env.GLPI_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-settings-narrow.png'), fullPage: true });
+    await page.evaluate(() => { H.settingsController.abort(); H.settings.dispose(); });
     assert.deepEqual(errors, []);
-    console.log('PASS Interface Assistant approfondi · carte des réglages, téléchargement, activation, suspension, retrait, repli dit avant la réponse, en direct et hors connexion.');
+    console.log('PASS Interface OpenCode et BGE · carte des réglages, téléchargement, activation, suspension, retrait, repli dit avant la réponse, en direct et hors connexion.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

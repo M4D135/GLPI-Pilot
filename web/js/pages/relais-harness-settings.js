@@ -1,37 +1,36 @@
 import { el, button, card, toolbar, badge, confirm, formatNumber } from '../ui.js';
-import { readPreference } from '../assistant-preferences.js';
-
-// Réglages › Assistant › Assistant approfondi: the optional component of the deep mode. Off until the person turns it on.
+// OpenCode orchestrates supported questions with the local model. Off until the person turns it on.
 const megabytes = bytes => formatNumber(bytes / 1e6, { maximumFractionDigits: 0 }) + ' Mo';
 
-export function relaisHarnessCard({ api, signal, reasoning = () => readPreference('reasoning') }) {
+export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
   let status = null, showInstall = null, off = null;
   const state = el('div', { class: 'row' }), help = el('p', { class: 'help' }), progress = el('div', { class: 'row relais-model-progress' });
   const notice = el('p', { class: 'help assistant-settings-status', role: 'status' }), actions = el('div');
-  const node = card('Assistant approfondi (à l’essai)',
-    el('p', { class: 'help', text: 'Avec ce composant facultatif, le modèle local choisit lui-même quoi chercher, lire et compter dans les tickets avant d’écrire. Il sert en mode Approfondi, en direct comme sur les fiches conservées, et dans aucun autre mode. Tout reste sur ce poste. S’il échoue, le parcours habituel répond et l’assistant le dit.' }),
+  const node = card('OpenCode · Recherche et lecture',
+    el('p', { class: 'help', text: 'Avec le modèle local, OpenCode choisit les recherches, lit les tickets utiles et rassemble les sources avant la réponse. Il utilise la recherche par le sens de BGE lorsqu’elle est disponible. Il intervient pour résoudre un problème en mode Rapide, Équilibré ou Approfondi, en direct et hors connexion. La conversation montre ce qu’il fait et signale tout repli.' }),
     state, help, progress, notice, actions);
 
   async function run(name, args, done) {
     status = await call(name, args);
     if (!signal.aborted) { notice.textContent = done; draw(); }
   }
-  const turnOn = label => button(label, () => run('relais.harness.enable', { on: true }, 'Le mode Approfondi utilise ce composant.'), { primary: true });
+  const turnOn = label => button(label, () => run('relais.harness.enable', { on: true }, 'OpenCode est activé pour les questions avec un modèle compatible, dans chaque mode de raisonnement.'), { primary: true });
   function draw() {
     const on = status.installed && status.enabled, suspended = on && status.suspended, busy = status.install?.state === 'downloading';
+    onChange(status);
     state.hidden = false; showInstall = null;
     if (!status.available) {
       state.replaceChildren(badge('Indisponible')); help.hidden = false; help.textContent = 'Ce composant n’est pas disponible sur ce poste.';
       progress.hidden = true; actions.replaceChildren(); return;
     }
-    state.replaceChildren(el('strong', { text: status.name }), suspended ? badge('Suspendu', 'warning') : on ? badge('Activé', 'success') : badge(status.installed ? 'Installé, désactivé' : 'Non installé'),
-      ...(status.running ? [badge('En marche', 'accent')] : []));
+    state.replaceChildren(el('strong', { text: status.name }), suspended ? badge('Suspendu', 'warning') : on ? badge(status.engineInstalled && status.modelReady ? 'Prêt pour les questions' : 'Activé, à compléter', status.engineInstalled && status.modelReady ? 'success' : 'warning') : badge(status.installed ? 'Installé, désactivé' : 'Non installé'),
+      ...(status.running ? [badge('Moteur chargé', 'accent')] : []));
     help.textContent = (!status.installed ? ['Archive publiée par son éditeur (' + megabytes(status.downloadBytes) + ', licence MIT). Sa taille et son empreinte SHA-256 sont vérifiées avant l’installation.'] : [
       suspended ? 'Il a échoué plusieurs fois de suite : il ne sert plus jusqu’à sa relance.' : '',
       status.engineInstalled ? '' : 'Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.',
-      status.modelReady ? '' : 'Le modèle utilisé n’est pas installé, ou il est trop lent pour ce mode : choisissez-en un plus rapide.',
-      on && reasoning() !== 'deep' ? 'Pour qu’il serve, choisissez « Approfondi » dans Raisonnement et calcul.' : '']).filter(Boolean).join(' ');
+      status.modelReady ? '' : 'Le modèle utilisé n’est pas compatible ou n’est pas installé : choisissez un modèle 4B ou 9B du catalogue.',
+      on && !suspended && status.engineInstalled && status.modelReady ? 'Prêt ne signifie pas déjà utilisé : chaque réponse indique ses recherches, ses lectures ou la raison pour laquelle le parcours habituel a répondu.' : '']).filter(Boolean).join(' ');
     help.hidden = !help.textContent; progress.hidden = !busy;
     if (busy) {
       const bar = el('progress', { max: 1, value: 0, 'aria-label': 'Téléchargement de ' + status.name }), label = el('span', { class: 'help' });
@@ -84,7 +83,7 @@ export function relaisHarnessCard({ api, signal, reasoning = () => readPreferenc
       // A download that failed while another screen was open is still explained here.
       notice.textContent = status.install?.state === 'failed' ? status.install.message || '' : '';
       draw();
-    } catch (error) { if (!signal.aborted) notice.textContent = error?.message || 'L’état du composant n’a pas pu être lu.'; }
+    } catch (error) { if (!signal.aborted) { notice.textContent = error?.message || 'L’état du composant n’a pas pu être lu.'; onChange({ unreadable: true }); } }
   }
   state.hidden = help.hidden = progress.hidden = true;
   return { node, load, dispose: () => off?.() };

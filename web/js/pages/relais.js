@@ -3,6 +3,7 @@ import { ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { readPreference } from '../assistant-preferences.js';
 import { relaisMemory } from './relais-memory.js';
+import { assistantComponents, replyComponents } from './relais-components.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -21,7 +22,7 @@ const chat = {
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
-const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, installations: [], page: null };
+const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, harness: null, installations: [], page: null };
 const memory = relaisMemory({ env, control });
 const remembers = () => readPreference('memory') === 'on';
 // Where the memory was spoken to: the host knows the sources of a live conversation, and reads again those of the kept tickets.
@@ -139,17 +140,19 @@ async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
   // The host names each step; the text then grows above it.
   const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
+  const components = replyComponents(), componentNodes = (pending = false) => !env.user && (pending || !components.node.hidden) ? [components.node] : [];
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
-  reply.bubble.replaceChildren(el('p', { class: 'assistant-progress' },
-    el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock));
+  const progress = el('p', { class: 'assistant-progress' },
+    el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock);
+  reply.bubble.replaceChildren(...componentNodes(true), progress);
   const writing = el('div', { class: 'assistant-written is-writing' });
   const show = text => {
     if (!text) { writing.remove(); return; }
     writing.replaceChildren(...answerBlocks(text));
-    if (!writing.isConnected) reply.bubble.prepend(writing);
+    if (!writing.isConnected) reply.bubble.insertBefore(writing, progress);
     env.page?.follow(reply.node);
   };
-  chat.pending = { controller, requestId, reply, step, clock, show, started: performance.now(), reason: '' };
+  chat.pending = { controller, requestId, reply, step, clock, show, components, started: performance.now(), reason: '' };
   env.page?.paint();
   const { api, state } = env, signal = controller.signal;
   // A message taken for a word to the memory may be asked as it is.
@@ -158,14 +161,15 @@ async function run(request, reply) {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), ...plain, conversationId: chat.id, requestId, ...deep() }, { signal });
+        memory: remembers(), ...plain, conversationId: chat.id, requestId, ...reasoning() }, { signal });
       // What speaks to the memory is neither a question nor a part of the exchange.
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
-      reply.bubble.replaceChildren(...failedNote(result.notice), ...localReply(result, request, reply));
+      components.update(result.components);
+      reply.bubble.replaceChildren(...componentNodes(), ...failedNote(result.notice), ...localReply(result, request, reply));
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
@@ -179,23 +183,26 @@ async function run(request, reply) {
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
-      reply.bubble.replaceChildren(...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...liveReply(answer, action, request, reply));
+      components.update(answer?.components);
+      reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...liveReply(answer, action, request, reply));
     }
   } catch (error) {
     reply.node.classList.add('is-error');
     const stopped = signal.aborted || error?.name === 'AbortError';
     const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
       : chat.pending?.reason === 'leave' ? 'Réponse interrompue : la page Assistant a été quittée pendant la recherche.' : 'Réponse arrêtée.';
-    reply.bubble.replaceChildren(el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
+    components.update(null, true);
+    reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
     if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
     if (chat.pending?.controller === controller) chat.pending = null;
     reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
     env.page?.paint(); env.page?.settle(reply.node);
+    if (!env.user) void env.page?.refreshComponents();
   }
 }
-// The deep mode, where the host has its component. Said before the answer when it left the question to the usual path.
-function deep() { return !env.user && readPreference('reasoning') === 'deep' ? { reasoning: 'deep' } : {}; }
+// Every reasoning mode can use OpenCode. The host chooses the actual path and reports it for this reply.
+function reasoning() { return !env.user ? { reasoning: readPreference('reasoning') } : {}; }
 function failedNote(text) { return text ? [el('p', { class: 'assistant-note', role: 'note', text })] : []; }
 function audience() {
   return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
@@ -536,31 +543,33 @@ function actionCard(action, request) {
 export async function renderRelais(ctx) {
   const { root, api, state, signal } = ctx;
   chat.thread ??= el('div', { class: 'assistant-items' });
-  let agent = null, library = null, connecting = null, statusRead = 0;
+  let agent = null, library = null, connecting = null, statusRead = 0, harnessRead = 0;
   try { agent = await api.call('relais.agent.status', {}, { signal }); }
   catch (error) {
     if (signal.aborted) return;
     if (state.session?.profile?.active === 'user') { root.append(el('p', { class: 'notice danger', role: 'alert', text: error?.message || 'L’assistance est indisponible.' })); return; }
   }
   const user = state.session?.profile?.active === 'user' || agent?.profile?.active === 'user';
+  let harness = null;
   if (!user) {
-    try { library = await api.call('library.relais.status', {}, { signal }); }
-    catch { if (signal.aborted) return; }
+    const reads = await Promise.allSettled([api.call('library.relais.status', {}, { signal }), api.call('relais.harness.status', {}, { signal })]);
+    if (reads[0].status === 'fulfilled') library = reads[0].value;
+    harness = reads[1].status === 'fulfilled' && reads[1].value ? reads[1].value : { unreadable: true };
   }
   if (signal.aborted) return;
-  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, installations: library?.installations || [] });
+  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, installations: library?.installations || [] });
   adoptSources();
 
-  // Header: the source and its state, the model used as a link to its settings, a new conversation. Nothing else.
+  // Source controls and the three complementary components of a model-backed conversation.
   const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
     text: source === 'live' ? 'GLPI en direct' : 'Hors connexion', onClick: () => { switchSource(source); input.focus(); } }));
   const dot = el('span', { class: 'assistant-dot', 'aria-hidden': 'true' }), stateText = el('span');
-  const modelLink = user ? null : el('button', { type: 'button', class: 'assistant-model-link', title: 'Régler le modèle local de l’assistant',
-    onClick: () => env.navigate?.('settings', { section: 'assistant', setting: 'assistant-model' }) });
   const fresh = el('button', { type: 'button', class: 'button', onClick: newConversation }, icon('plus'), el('span', { text: 'Nouvelle conversation' }));
   const bar = el('div', { class: 'assistant-bar' },
     user ? null : el('div', { class: 'assistant-switch', role: 'group', 'aria-label': 'Source des réponses' }, ...sourceButtons),
-    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), modelLink, fresh);
+    el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), fresh);
+  const components = user ? null : assistantComponents({ compact: true,
+    navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
 
   // Empty state, thread and composer.
   const intro = el('div', { class: 'assistant-empty' });
@@ -574,7 +583,7 @@ export async function renderRelais(ctx) {
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, components?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   root.append(page);
 
   input.addEventListener('keydown', event => {
@@ -608,13 +617,7 @@ export async function renderRelais(ctx) {
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : 'Aucune fiche conservée';
-    if (modelLink) {
-      // Offline answers use the model installed in the pack; live answers the model chosen in Réglages.
-      const model = live ? (env.agent?.models || []).find(item => item.installed && item.id === (env.agent.modelId || env.agent.selectedId))?.name
-        : env.library?.installed ? env.library.model : '';
-      const text = !live && readPreference('model') === 'off' ? 'Sans modèle local' : model ? 'Modèle : ' + model : 'Aucun modèle local';
-      modelLink.replaceChildren(icon('settings'), el('span', { text }));
-    }
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
     fresh.disabled = chat.sending;
     input.maxLength = LIMITS[chat.source] || LIMITS.live;
     input.placeholder = user ? 'Appareil, logiciel, message d’erreur…' : live ? 'Question, numéro de ticket ou modification…' : 'Symptôme, logiciel ou message d’erreur…';
@@ -706,6 +709,13 @@ export async function renderRelais(ctx) {
     const latest = await api.call('relais.agent.status', {}, { signal }).catch(() => null);
     if (latest && !signal.aborted) { env.agent = latest; paint(); }
   }
+  async function refreshComponents() {
+    const generation = ++harnessRead;
+    const latest = await api.call('relais.harness.status', {}, { signal }).catch(() => null);
+    if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
+    env.harness = latest || { unreadable: true };
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
+  }
   // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
   function settle(node) {
     const scroller = root.closest('.workspace,.relais-user-main');
@@ -724,7 +734,7 @@ export async function renderRelais(ctx) {
   }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  env.page = { ready, paint, settle, follow, fill, recheck, hint: hintWarning, focus: () => input.focus() };
+  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, hint: hintWarning, focus: () => input.focus() };
 
   // The step in progress comes from the host; the elapsed time from this page.
   const offProgress = api.on('relais.agent.progress', event => {
@@ -733,26 +743,37 @@ export async function renderRelais(ctx) {
   const offText = api.on('relais.answer.text', event => {
     if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.show(event.text || '');
   });
+  const offComponents = api.on('relais.components', event => {
+    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.components.update(event.components);
+  });
+  const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
+    if (!event || !env.agent || signal.aborted) return;
+    env.agent.vectors = event;
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
+  });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;
   const reread = () => {
     clearTimeout(refresh);
     refresh = setTimeout(async () => {
-      const generation = ++statusRead;
+      const generation = ++statusRead, harnessGeneration = ++harnessRead;
       try {
-        const [nextAgent, nextLibrary] = await Promise.all([api.call('relais.agent.status', {}, { signal }),
-          user ? Promise.resolve(null) : api.call('library.relais.status', {}, { signal })]);
+        const [nextAgent, nextLibrary, nextHarness] = await Promise.all([api.call('relais.agent.status', {}, { signal }),
+          user ? Promise.resolve(null) : api.call('library.relais.status', {}, { signal }),
+          user ? Promise.resolve(null) : api.call('relais.harness.status', {}, { signal }).catch(() => ({ unreadable: true }))]);
         if (signal.aborted || generation !== statusRead) return;
         env.agent = nextAgent; if (nextLibrary) { env.library = nextLibrary; env.installations = nextLibrary.installations || []; }
+        if (harnessGeneration === harnessRead) env.harness = nextHarness;
         adoptSources({ refresh: true }); paint();
       } catch { /* The header keeps its last state. */ }
     }, 300);
   };
   const offSession = api.on('session.changed', reread), offLibrary = user ? () => {} : api.on('library.changed', reread);
+  const offHarness = user ? () => {} : api.on('relais.harness.progress', reread), offInstall = user ? () => {} : api.on('relais.agent.install.progress', reread);
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall();
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     if (env.page?.paint === paint) env.page = null;
     chat.thread.remove();
@@ -762,7 +783,7 @@ export async function renderRelais(ctx) {
   if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
-  void Promise.resolve(api.call('relais.warm', { useModel: user || readPreference('model') === 'on', ...deep() }, { signal })).catch(() => {});
+  void Promise.resolve(api.call('relais.warm', { useModel: user || chat.source === 'live' || readPreference('model') === 'on', ...reasoning() }, { signal })).catch(() => {});
   return leave;
 }
 

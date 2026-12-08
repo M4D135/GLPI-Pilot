@@ -75,15 +75,15 @@ internal static class RelaisHarnessComponent
     /// when the file changes.</summary>
     internal static async Task<string> VerifiedAsync(CancellationToken ct)
     {
-        var receipt = Read() ?? throw new InvalidDataException("Le composant de l’assistant approfondi n’est pas installé.");
+        var receipt = Read() ?? throw new InvalidDataException("OpenCode n’est pas installé.");
         UpdateService.EnsureNoLinks(ExecutablePath);
         var file = new FileInfo(ExecutablePath);
-        if (!file.Exists || file.Length != receipt.Bytes) throw new InvalidDataException("Le composant de l’assistant approfondi est incomplet. Installez-le de nouveau.");
+        if (!file.Exists || file.Length != receipt.Bytes) throw new InvalidDataException("OpenCode est incomplet. Installez-le de nouveau.");
         var mark = FormattableString.Invariant($"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{receipt.Sha256}");
         if (verified == mark) return file.FullName;
         await using (var content = file.OpenRead())
             if (!Convert.ToHexString(await SHA256.HashDataAsync(content, ct).ConfigureAwait(false)).Equals(receipt.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Le composant de l’assistant approfondi a changé depuis son installation. Installez-le de nouveau.");
+                throw new InvalidDataException("OpenCode a changé depuis son installation. Installez-le de nouveau.");
         verified = mark;
         return file.FullName;
     }

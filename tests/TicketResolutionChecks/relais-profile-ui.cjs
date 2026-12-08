@@ -143,7 +143,7 @@ module.exports = async function checkProfiles(browser) {
     await field.fill('Demande fictive');await field.press('Enter');
     await chat.locator('.assistant-answer',{hasText:'Aucune solution vérifiée.'}).waitFor();
     assert.equal(calls.filter(c=>c.op==='relais.agent.ask').at(-1).args.audience,'tech');
-    assert.equal(await chat.locator('.assistant-model-link').innerText(),'Modèle : Modèle fictif');
+    assert.equal(await chat.locator('.assistant-model-link .assistant-component-state').innerText(),'Modèle fictif');
     // Another page and back: the conversation is where it was.
     await navigation.locator('.nav-item[data-page=home]').click();
     await page.waitForFunction(()=>!document.querySelector('section.assistant'));
@@ -159,6 +159,7 @@ module.exports = async function checkProfiles(browser) {
     await chat.locator('.assistant-model-link').click();
     const pane=page.locator('[data-settings-pane=assistant]');
     await pane.waitFor();
+    await pane.getByText('Choisir ou gérer les modèles', { exact: true }).click();
     await pane.locator('[data-setting=assistant-model] .relais-model',{hasText:'Modèle fictif'}).getByText('Utilisé',{exact:true}).waitFor();
     // The administrator asks with its own audience.
     active='admin';await page.reload();await navigation.waitFor();

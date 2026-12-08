@@ -1,0 +1,88 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+public sealed partial class PilotApplication
+{
+    // A turn owns its evidence, including when OpenCode leaves the question to the usual path. A second question, a benchmark or
+    // a background index must never inherit the previous answer's “used” badge.
+    private readonly AsyncLocal<RelaisExecution?> _relaisExecution = new();
+    private RelaisMeaningRun? RelaisMeaningForTurn => _relaisExecution.Value?.Meaning;
+
+    private sealed class RelaisExecution(Action<IReadOnlyDictionary<string, RelaisComponent>> changed)
+    {
+        private readonly object gate = new();
+        private readonly Dictionary<string, RelaisComponent> components = new(StringComparer.Ordinal)
+        {
+            ["opencode"] = new("skipped", "OpenCode n’a pas été sollicité pour cette question."),
+            ["meaning"] = new("skipped", "BGE-M3 n’a pas été sollicité pour cette question.")
+        };
+        private bool closed;
+        internal RelaisMeaningRun Meaning { get; } = new();
+        internal IReadOnlyDictionary<string, RelaisComponent> Snapshot { get { lock (gate) return new Dictionary<string, RelaisComponent>(components); } }
+        internal void Report(string name, RelaisComponent component)
+        {
+            lock (gate)
+            {
+                if (closed) return;
+                components[name] = component;
+                changed(new Dictionary<string, RelaisComponent>(components));
+            }
+        }
+        internal IReadOnlyDictionary<string, RelaisComponent> Finish(string state = "fallback", string detail = "Le composant n’a pas terminé cette question.")
+        {
+            lock (gate)
+            {
+                foreach (var name in components.Where(pair => pair.Value.State == "working").Select(pair => pair.Key).ToArray())
+                    components[name] = components[name] with { State = state, Detail = detail };
+                closed = true;
+                var snapshot = new Dictionary<string, RelaisComponent>(components);
+                changed(snapshot);
+                return snapshot;
+            }
+        }
+    }
+
+    private void ReportRelaisComponent(string component, string state, string detail, int? calls = null, int? ready = null, int? total = null) =>
+        _relaisExecution.Value?.Report(component, new(state, detail, calls, ready, total));
+
+    private async Task<(T Value, IReadOnlyDictionary<string, RelaisComponent> Components)> RunRelaisComponentsAsync<T>(string requestId, Func<Task<T>> ask,
+        Action<IReadOnlyDictionary<string, RelaisComponent>>? finished = null)
+    {
+        var previous = _relaisExecution.Value;
+        var execution = new RelaisExecution(components =>
+        {
+            if (requestId.Length > 0) Publish("relais.components", new { requestId, components });
+        });
+        execution.Meaning.Changed = component => execution.Report("meaning", component);
+        _relaisExecution.Value = execution;
+        try
+        {
+            if (requestId.Length > 0) Publish("relais.components", new { requestId, components = execution.Snapshot });
+            var value = await ask().ConfigureAwait(false);
+            return (value, execution.Finish());
+        }
+        catch (OperationCanceledException)
+        {
+            execution.Finish("stopped", "Question arrêtée.");
+            throw;
+        }
+        catch
+        {
+            execution.Finish("fallback", "La question a été interrompue avant la fin du composant.");
+            throw;
+        }
+        finally { _relaisExecution.Value = previous; finished?.Invoke(execution.Snapshot); }
+    }
+
+    private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask)
+    {
+        var (result, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), ask).ConfigureAwait(false);
+        var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
+        if (answer is null) return result;
+        answer["components"] = JsonSerializer.SerializeToNode(components, RelaisJson);
+        return answer;
+    }
+}

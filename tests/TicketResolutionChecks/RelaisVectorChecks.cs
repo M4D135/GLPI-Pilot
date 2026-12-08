@@ -1,5 +1,6 @@
 using GlpiPilot.Core;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 // The search by meaning without its weights: signed bytes, the kept vectors, the background reading, the merge of two rankings and the
 // sheets of the application. A vector of these checks counts ideas, so that two ways to say one thing meet.
@@ -204,19 +205,20 @@ internal static class RelaisVectorChecks
         // Whoever shows the progress may fail: the reading goes on.
         var told = 0;
         index.Changed += () => { if (++told == 1) throw new InvalidOperationException("fenêtre fermée"); };
+        Require(!index.Observed && !index.Paused && index.Problem.Length == 0, "Un index non lu n’annonce pas qu’il est prêt.");
         index.Wake();
         await held.Task.WaitAsync(TimeSpan.FromSeconds(60));
         // Nothing starts while a question is being answered, whoever asks.
         using (index.Pause())
         {
             await Settled(index);
-            Require(stopped == 1 && index.Ready == RelaisVectorIndex.Batch, $"Lecture interrompue inattendue : {index.Ready}.");
+            Require(stopped == 1 && index.Paused && index.Observed && index.Problem.Length == 0 && index.Ready == RelaisVectorIndex.Batch, $"Lecture interrompue inattendue : {index.Ready}.");
             using (index.Pause()) index.Wake();
             await Task.Delay(200);
             Require(!index.Working && calls == 2, "La lecture ne reprend pas pendant une question.");
         }
         await Settled(index);
-        Require(index.Ready == index.Total && index.Total == RelaisAssistantChecks.Library.Length && told > 3, $"La lecture doit reprendre et finir : {index.Ready} / {index.Total}.");
+        Require(!index.Paused && index.Ready == index.Total && index.Total == RelaisAssistantChecks.Library.Length && told > 3, $"La lecture doit reprendre et finir : {index.Ready} / {index.Total}.");
         // Nothing is made twice.
         var after = calls;
         index.Wake();
@@ -232,13 +234,79 @@ internal static class RelaisVectorChecks
         var without = new RelaisVectorIndex(() => other, (_, _) => Task.FromResult<byte[][]?>(null));
         without.Wake();
         await Settled(without);
-        Require(without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Length, "Sans poids, aucun vecteur.");
+        Require(without.Observed && without.Problem == "unavailable" && without.Ready == 0 && without.Total == RelaisAssistantChecks.Library.Length, "Sans poids, aucun vecteur et une indisponibilité explicite.");
         Require((await RelaisSearch.RankAsync(other, installation, "vpn coupé en télétravail", Embed("vpn"), false, default)).Keys.Count > 0, "Sans vecteurs, le plein texte seul.");
         // A failing engine stops this reading only.
-        var failing = new RelaisVectorIndex(() => other, (_, _) => throw new IOException("moteur arrêté"));
+        var fails = true;
+        var failing = new RelaisVectorIndex(() => other, (texts, ct) => fails ? throw new IOException("moteur arrêté") : Vectors(texts, ct));
         failing.Wake();
         await Settled(failing);
-        Require(failing.Ready == 0 && !failing.Working, "Un moteur arrêté laisse la bibliothèque comme elle est.");
+        Require(failing.Problem == "failed" && failing.Ready == 0 && !failing.Working, "Un moteur arrêté laisse la bibliothèque comme elle est et dit son interruption.");
+        fails = false;
+        failing.Wake();
+        await Settled(failing);
+        Require(failing.Problem.Length == 0 && failing.Ready == failing.Total && failing.Total > 0, "Une reprise réussie efface l’échec précédent.");
+        SqliteConnection.ClearAllPools();
+    }
+
+    internal static async Task ExecutionAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        const string question = "le tunnel du télétravail lâche";
+        var states = new List<RelaisComponent>();
+        var unindexed = new RelaisTalk { Vectors = Vectors };
+        unindexed.Meaning.Changed = states.Add;
+        var vector = await RelaisAnswer.VectorAsync(unindexed, question, default);
+        Require(vector is not null && unindexed.Meaning.View is { State: "skipped", Texts: 1, Tickets: 0 }, "Produire le vecteur d’une demande ne prétend pas avoir recherché les tickets.");
+        await RelaisSearch.RankAsync(store, installation, question, vector, false, default, meaningRun: unindexed.Meaning);
+        Require(unindexed.Meaning.View is { State: "fallback", Tickets: 0 } && states.Any(state => state.State == "working"), "Un index encore vide est dit sans prétendre avoir utilisé BGE.");
+
+        // A single ready ticket is used immediately; no search starts the rest of the index or waits for it.
+        var first = (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default))[0];
+        var (document, solutions) = (await store.RelaisTicketsAsync(installation, [first.Key], default))[0];
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(first.Key, false, document.ContentHash, Embed(RelaisVectors.Text(document, solutions, false)))], default);
+        var partial = new RelaisTalk { Vectors = Vectors };
+        var partialVector = await RelaisAnswer.VectorAsync(partial, question, default);
+        await RelaisSearch.RankAsync(store, installation, question, partialVector, false, default, meaningRun: partial.Meaning);
+        Require(partial.Meaning.View is { State: "used", Tickets: 1 }
+            && (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).Count(item => item.Current) == 1, "Un index partiel sert sans préparer les autres tickets pendant la question.");
+        await IndexedAsync(store);
+        var talk = new RelaisTalk { Vectors = Vectors };
+        vector = await RelaisAnswer.VectorAsync(talk, question, default);
+        var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, false, default, meaningRun: talk.Meaning);
+        Require(talk.Meaning.View is { State: "used" } used && used.Tickets == ranking.Meaning.Count && used.Tickets > 0, "Les vrais tickets comparés sont comptés pour la réponse.");
+        await RelaisSearch.RankAsync(store, installation, question, vector, false, default, meaningRun: talk.Meaning);
+        Require(talk.Meaning.View.Tickets == ranking.Meaning.Count, "Deux outils qui comparent les mêmes tickets ne doublent pas leur nombre.");
+        await RelaisSheets.RankAsync(store, RelaisSheets.All, question, vector, default, meaningRun: talk.Meaning);
+        Require(talk.Meaning.View is { State: "used" } withSheets && withSheets.Sheets == RelaisSheets.All.Count, "Les fiches comparées sont dites à part.");
+
+        // The real OpenCode library tool, then the ordinary path, share the same request evidence.
+        var tools = new RelaisLibraryTools(store, installation, talk);
+        var found = await tools.RunAsync(RelaisTools.Search, JsonSerializer.SerializeToElement(new { question }), _ => { }, default);
+        Require(!found.Failed && tools.Tickets.Count > 0 && talk.Meaning.View is { State: "used", Texts: 2 }, "La recherche prêtée à OpenCode utilise BGE et le dit.");
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", default, talk: talk);
+        Require(answer.Sources.Count > 0 && talk.Meaning.View is { State: "used", Texts: 3 }, "Le parcours habituel conserve la preuve d’usage de la même question.");
+        var privateOnly = new RelaisTalk { Vectors = Vectors };
+        await RelaisSearch.RankAsync(store, installation, question, vector, true, default, meaningRun: privateOnly.Meaning);
+        Require(privateOnly.Meaning.View is { State: "fallback", Tickets: 0 }, "Une audience limitée ne compte jamais les vecteurs privés.");
+
+        var failed = talk with { Vectors = (_, _) => throw new IOException("détail technique privé") };
+        Require(await RelaisAnswer.VectorAsync(failed, question, default) is null && failed.Meaning.View is { State: "fallback" } fallback
+            && fallback.Tickets == ranking.Meaning.Count && fallback.Detail.Contains("a comparé", StringComparison.Ordinal)
+            && !fallback.Detail.Contains("privé", StringComparison.Ordinal), "Un échec dit le repli sans effacer l’usage réussi ni publier le détail de l’exception.");
+        var incomplete = new RelaisTalk { Vectors = (_, _) => Task.FromResult<byte[][]?>([]) };
+        Require(await RelaisAnswer.VectorAsync(incomplete, question, default) is null && incomplete.Meaning.View.State == "fallback", "Un résultat incomplet ne casse pas la question et dit le repli.");
+        var absent = new RelaisTalk();
+        Require(await RelaisAnswer.VectorAsync(absent, question, default) is null && absent.Meaning.View.State == "fallback", "L’absence du modèle ne passe pas pour un usage.");
+        var cancelled = new RelaisTalk { Vectors = (_, ct) => Task.FromCanceled<byte[][]?>(ct) };
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        try { await RelaisAnswer.VectorAsync(cancelled, question, stop.Token); throw new InvalidOperationException("Annulation perdue."); }
+        catch (OperationCanceledException) { }
+        Require(cancelled.Meaning.View.State == "skipped", "Une annulation avant le calcul ne devient pas un repli vers une autre recherche.");
+        var quiet = new RelaisTalk { Vectors = Vectors };
+        quiet.Meaning.Changed = _ => throw new IOException("fenêtre fermée");
+        Require(await RelaisAnswer.VectorAsync(quiet, question, default) is not null, "Une fenêtre fermée n’interrompt pas la recherche.");
         SqliteConnection.ClearAllPools();
     }
 

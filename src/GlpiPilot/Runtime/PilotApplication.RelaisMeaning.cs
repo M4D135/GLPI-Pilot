@@ -14,7 +14,29 @@ public sealed partial class PilotApplication
     private CancellationTokenSource? _relaisWarming;
 
     private static bool RelaisMeaningInstalled => RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, RelaisModelCatalog.Meaning) is not null;
-    private object RelaisMeaningState() => new { ready = _relaisIndex?.Ready ?? 0, total = _relaisIndex?.Total ?? 0, working = _relaisIndex?.Working ?? false };
+    private object RelaisMeaningState()
+    {
+        var option = RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory);
+        var index = _relaisIndex;
+        int ready = index?.Ready ?? 0, total = index?.Total ?? 0;
+        bool working = index?.Working ?? false, paused = SessionLocked || (index?.Paused ?? false);
+        var state = !option.Installed ? "absent" : !option.EngineInstalled ? "unavailable" : paused ? "paused"
+            : working ? "indexing" : index?.Problem is "failed" or "unavailable" ? index.Problem
+            : index?.Observed != true ? "preparing" : ready < total ? "partial" : "ready";
+        var detail = state switch
+        {
+            "absent" => "Installez BGE pour retrouver les mêmes problèmes formulés avec d’autres mots.",
+            "unavailable" => "Le moteur BGE n’a pas pu préparer l’index. La recherche continue par les mots ; les vecteurs déjà préparés restent conservés.",
+            "paused" => "La préparation BGE est en pause pendant la question ou le verrouillage de la session ; elle reprend ensuite.",
+            "indexing" => "BGE prépare les tickets résolus de ce poste en arrière-plan. Les tickets déjà prêts sont utilisables immédiatement.",
+            "preparing" => "BGE est installé. La préparation des tickets résolus démarrera en arrière-plan.",
+            "partial" => "Une partie des tickets résolus est prête pour BGE. La recherche utilise ce qui est prêt et complète avec les mots.",
+            "failed" => "La préparation BGE s’est interrompue. Elle sera réessayée à la prochaine ouverture de l’assistant ; les tickets déjà prêts restent conservés.",
+            _ => total == 0 ? "Aucun ticket résolu à préparer sur ce poste. BGE peut comparer les fiches intégrées qui sont prêtes."
+                : "Les tickets résolus de ce poste sont prêts pour la recherche par le sens."
+        };
+        return new { ready, total, working, paused, state, detail, installed = option.Installed, engineInstalled = option.EngineInstalled };
+    }
 
     private void RegisterRelaisMeaningOperations()
     {
@@ -25,7 +47,7 @@ public sealed partial class PilotApplication
             {
                 // The engine that will answer is the one that starts.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
-                if (Text(args, "reasoning", 16) == "deep" && OperatorView().Active != "user" && RelaisHarnessReady(id)) WarmRelaisHarness(id);
+                if (OperatorView().Active != "user" && RelaisHarnessReady(id)) WarmRelaisHarness(id);
                 else WarmRelais();
             }
             WakeRelaisIndex();
@@ -41,7 +63,12 @@ public sealed partial class PilotApplication
     private void WakeRelaisIndex()
     {
         if (_disposed || IsSimulationInstance || SessionLocked || !RelaisMeaningInstalled || !File.Exists(LibrarySettings.DatabasePath)) return;
-        RelaisVectorIndex index;
+        RelaisIndexForWork().Wake();
+    }
+
+    // Creating the holder does no I/O. A first question must be able to pause it before the delayed first wake creates any work.
+    private RelaisVectorIndex RelaisIndexForWork()
+    {
         lock (_relaisBackground)
         {
             if (_relaisIndex is null)
@@ -50,9 +77,8 @@ public sealed partial class PilotApplication
                     : RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, texts, ct, background: true));
                 _relaisIndex.Changed += () => Publish("relais.vectors.progress", RelaisMeaningState());
             }
-            index = _relaisIndex;
+            return _relaisIndex;
         }
-        index.Wake();
     }
 
     // The instructions that read a message come first and are always worth finishing: a question needs them. It stops the others.
@@ -83,11 +109,13 @@ public sealed partial class PilotApplication
     }
 
     /// <summary>Nothing runs in the background until the returned object is disposed.</summary>
-    private IDisposable? QuietRelais()
+    private IDisposable QuietRelais()
     {
-        RelaisVectorIndex? index;
-        lock (_relaisBackground) { _relaisWarming?.Cancel(); index = _relaisIndex; }
-        return index?.Pause();
+        lock (_relaisBackground)
+        {
+            _relaisWarming?.Cancel();
+            return RelaisIndexForWork().Pause();
+        }
     }
 
     // The runtime checks replace the search by meaning; a scripted model never uses the weights of the pack.
@@ -104,7 +132,7 @@ public sealed partial class PilotApplication
         {
             // A scripted model is not one of the catalog.
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
-            Vectors = RelaisMeaningVectors, Recall = _relaisRecall.Value,
+            Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;

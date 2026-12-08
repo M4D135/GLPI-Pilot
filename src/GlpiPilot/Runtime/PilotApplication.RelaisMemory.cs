@@ -90,7 +90,10 @@ public sealed partial class PilotApplication
     // ----- A question of the page -----
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
     /// be asked as it is, whatever it looks like.</summary>
-    private async Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
+    private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
+        AskWithComponentsAsync(args, () => AskWithMemoryCoreAsync(args, live, ask, ct));
+
+    private async Task<object?> AskWithMemoryCoreAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
         if (SessionLocked || !Flag(args, "memory") || !RelaisMemory.Available) return await ask(args, ct).ConfigureAwait(false);
         string owner;
@@ -131,7 +134,7 @@ public sealed partial class PilotApplication
     /// this session. An end user sees no ticket of anyone, and nothing kept in that space names one.</summary>
     private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight) => new(RelaisMemory)
     {
-        Vectors = RelaisMeaningVectors, Owner = owner,
+        Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn, Owner = owner,
         Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync
     };
     private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>

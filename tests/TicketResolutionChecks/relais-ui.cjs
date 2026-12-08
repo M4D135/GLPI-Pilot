@@ -165,7 +165,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     }, [ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]);
     await page.evaluate(() => H.mount(H.offline));
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
-    assert.deepEqual(await last('relais.warm'), { useModel: true });
+    assert.deepEqual(await last('relais.warm'), { useModel: true, reasoning: 'balanced' });
     // Without kept tickets the live source comes first; offline, the page leads to Données.
     await page.getByRole('button', { name: 'Se connecter à GLPI' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Interroger les fiches conservées' }).count(), 0);
@@ -178,7 +178,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await switcher.getByRole('button').evaluateAll(nodes => nodes.map(node => [node.textContent, node.getAttribute('aria-pressed')])),
       [['GLPI en direct', 'false'], ['Hors connexion', 'true']]);
     assert.equal(await page.locator('.assistant-state').innerText(), 'Fiches de portail-a.exemple.test');
-    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Modèle : Qwen fictif');
+    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Qwen fictif');
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
     assert.deepEqual(await page.getByRole('group', { name: 'Exemples de questions' }).getByRole('button').allTextContents(),
       ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré']);
@@ -221,7 +221,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
     assert.deepEqual({ ...asked, conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
+      useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -263,7 +263,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -368,13 +368,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // exchange as it was.
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -494,7 +494,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('[data-settings-nav=assistant]').getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('[data-settings-nav]').count(), 11);
     const model = pane.locator('[data-setting=assistant-model]');
-    await model.getByRole('heading', { name: 'Modèle local' }).waitFor();
+    await model.getByRole('heading', { name: 'Assistant local', exact: true }).waitFor();
+    assert.equal(await model.locator('.assistant-model-catalogue').getAttribute('open'), null);
+    await model.getByText('Choisir ou gérer les modèles', { exact: true }).click();
     // The model in use is the row with the badge; the summary above the list does not repeat it.
     const inUse = model.locator('.relais-model').filter({ has: page.getByText('Utilisé', { exact: true }) }).locator('strong');
     assert.deepEqual(await inUse.allTextContents(), ['4B']);
@@ -509,7 +511,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // Each row names the Qwen release of its weights; a slow model says so, and a need that was never measured is an estimate.
     assert.deepEqual(await model.getByRole('list', { name: 'Modèles locaux' }).locator('.relais-model').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('.row:first-child .badge')].map(item => item.textContent))),
       [['Qwen 3', 'Utilisé'], ['Qwen 3.5', 'Conseillé pour ce poste', 'Mémoire juste'], ['Qwen 3.8', 'Lent', 'Installé']]);
-    const sense = model.getByRole('list', { name: 'Recherche par le sens' });
+    const meaningCard = pane.locator('[data-setting=assistant-meaning]'), sense = meaningCard.getByRole('list', { name: 'Recherche par le sens' });
     await sense.getByText('Retrouve les tickets qui parlent de la même chose avec d’autres mots. 0,4 Go à télécharger.', { exact: true }).waitFor();
     assert.equal(await sense.locator('.badge').count(), 0);
     await model.getByText('À titre d’essai, trop lent pour converser. 7,7 Go sur le disque · environ 9,5 Gio de mémoire vive (estimation).', { exact: true }).waitFor();
@@ -559,15 +561,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.reportInstall('downloading', 0.22e9, '', 'sens'));
     await sense.getByText(/^0,2 Go sur 0,4 Go · 50\s%$/).waitFor();
     await page.evaluate(() => H.reportInstall('installed', 0.44e9, '', 'sens'));
-    await model.getByText('La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.', { exact: true }).waitFor();
+    await meaningCard.getByText('La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.', { exact: true }).waitFor();
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
     assert.equal(await sense.getByRole('button', { name: 'Vérifier ou réparer Recherche par le sens' }).count(), 1);
-    await sense.getByText('312 / 878 tickets, lecture en cours.', { exact: true }).waitFor();
+    await meaningCard.getByText('312 / 878 tickets, lecture en cours.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar', { name: 'Lecture des tickets pour la recherche par le sens' }).evaluate(bar => Math.round(bar.value / bar.max * 100)), 36);
     await page.evaluate(() => H.reportVectors({ ready: 640, total: 878, working: false }));
-    await sense.getByText('640 / 878 tickets. La lecture reprend quand l’assistant ne répond pas.', { exact: true }).waitFor();
+    await meaningCard.getByText('640 / 878 tickets. La lecture reprend quand l’assistant ne répond pas.', { exact: true }).waitFor();
     await page.evaluate(() => H.reportVectors({ ready: 878, total: 878, working: false }));
-    await sense.getByText('878 tickets prêts.', { exact: true }).waitFor();
+    await meaningCard.getByText('878 tickets prêts.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.equal(await model.locator('.assistant-model-summary').isVisible(), false);
     await page.getByRole('button', { name: 'Utiliser 4B' }).click();
@@ -661,7 +663,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       root.append(...settings.cards); H.downloadSettingsLoaded = settings.load();
       H.unmount = () => { controller.abort(); settings.dispose(); H.unmount = null; };
     });
-    const downloads = page.locator('[data-setting=assistant-model]');
+    const downloads = page.locator('.page-content');
     await downloads.getByText('Préparation et vérification des fichiers…').waitFor();
     await page.evaluate(async () => {
       H.downloadReport('failed', '2b', 'Le dépôt a refusé la connexion.');
@@ -770,7 +772,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.getByRole('button', { name: 'Se connecter à GLPI' }).click();
     await input.waitFor();
     assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI ouverte');
-    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Modèle : 4B');
+    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), '4B');
     await page.getByRole('heading', { name: 'Interroger GLPI en direct' }).waitFor();
     // A model without the search by meaning: one quiet line of the empty page offers it, and leads to its settings.
     await page.getByText('Pour retrouver aussi les tickets écrits avec d’autres mots, ajoutez la recherche par le sens (0,4 Go).', { exact: true }).waitFor();
@@ -932,7 +934,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // ----- Offline again: the choices of Réglages apply to the next conversation -----
     await page.evaluate(() => H.mount(H.offline));
     assert.equal(await page.locator('.assistant-state').innerText(), 'Fiches de portail-b.exemple.test');
-    assert.equal(await page.locator('.assistant-model-link').innerText(), 'Sans modèle local');
+    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Rédaction désactivée');
     reply = await ask('Imprimante bloquée');
     assert.equal((await last('library.relais.ask')).installation, 'https://portail-b.exemple.test/');
     assert.equal((await last('library.relais.ask')).useModel, false);

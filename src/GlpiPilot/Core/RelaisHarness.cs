@@ -29,6 +29,12 @@ internal sealed record RelaisHarnessLimits
     public int Answer { get; init; } = 6000;
     /// <summary>Questions in a row that fail before no other is asked.</summary>
     public int Failures { get; init; } = 3;
+
+    // Reasoning changes the bound for this question, never the safeguards of a host used by another one. The established deep
+    // path retains its four-call, 90-second guard; the fast path stops sooner. Startup keeps its separate existing timeouts.
+    internal RelaisHarnessLimits ForQuestion(string reasoning) => reasoning == "fast"
+        ? this with { Calls = Math.Min(Calls, 2), Turn = Turn < TimeSpan.FromSeconds(60) ? Turn : TimeSpan.FromSeconds(60) }
+        : this;
 }
 
 /// <summary>Why a question ended without an answer.</summary>
@@ -70,7 +76,7 @@ internal sealed record RelaisHarnessLaunch(string Component, IReadOnlyList<strin
 /// the tools of the application and nothing else, and those read or prepare.</summary>
 internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarnessLimits? given = null) : IDisposable
 {
-    internal const string Preparing = "Je prépare l’assistant approfondi", Thinking = "Je réfléchis";
+    internal const string Preparing = "Je prépare OpenCode et le modèle local", Thinking = "OpenCode organise la recherche et la réponse";
     private readonly RelaisHarnessLimits limits = given ?? RelaisHarnessLimits.Default;
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly CancellationTokenSource ended = new();
@@ -111,7 +117,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     }
 
     /// <summary>Asks one question. A stop of the person is the only exception thrown for it, with a change of the GLPI session.</summary>
-    internal async Task<RelaisHarnessResult> AskAsync(string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct)
+    internal async Task<RelaisHarnessResult> AskAsync(string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct, string reasoning = "balanced")
     {
         // The application that stops ends the question as the person would.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, ended.Token);
@@ -133,7 +139,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) throw new TimeoutException();
                 stop = RelaisHarnessStop.Component;
                 stage(Thinking);
-                return Note(await TurnAsync(current, prompt, known, tools, stage, written, started, ct).ConfigureAwait(false));
+                return Note(await TurnAsync(current, prompt, known, tools, stage, written, started, limits.ForQuestion(reasoning), ct).ConfigureAwait(false));
             }
             // Whatever fails, a folder that is refused as well as a process that ends, leaves the question to the usual path and counts.
             catch (Exception error) when (error is not RelaisScopeChangedException)
@@ -272,7 +278,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     // A call of a tool, answered where the question is asked: one at a time, in its own asynchronous flow.
     private sealed record Asked(RelaisMcpCall Call, TaskCompletionSource<RelaisToolOutput> Answer);
 
-    private async Task<RelaisHarnessResult> TurnAsync(Component current, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, double started, CancellationToken ct)
+    private async Task<RelaisHarnessResult> TurnAsync(Component current, string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, double started, RelaisHarnessLimits question, CancellationToken ct)
     {
         var events = Channel.CreateUnbounded<object>(new() { SingleReader = true });
         string session;
@@ -322,9 +328,9 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             {
                 // Text written before a call announces it, and is not the answer.
                 Forget();
-                if (++served > limits.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
+                if (++served > question.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, call.Call.Cancelled);
-                var left = limits.Turn - clock.Elapsed;
+                var left = question.Turn - clock.Elapsed;
                 limit.CancelAfter(left < limits.Tool ? left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1) : limits.Tool);
                 var reading = tools.RunAsync(call.Call.Name, call.Call.Arguments, c => stage(c.Step), limit.Token);
                 try { call.Answer.TrySetResult(await reading.WaitAsync(limit.Token).ConfigureAwait(false)); }
@@ -359,7 +365,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 case "tool_call":
                     Forget();
                     calls.Add(RelaisAcpClient.Text(update, "toolCallId"));
-                    if (calls.Count > limits.Calls) stop = RelaisHarnessStop.Calls;
+                    if (calls.Count > question.Calls) stop = RelaisHarnessStop.Calls;
                     break;
                 case "session_info_update":
                     if (!update.TryGetProperty("_meta", out var meta) || meta.ValueKind != JsonValueKind.Object || !meta.TryGetProperty("opencode/retry", out var retry) || retry.ValueKind != JsonValueKind.Object) break;
@@ -381,7 +387,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 // The tools end with the component too: which of the two ended is seen a moment later.
                 if (lost.IsCompleted) { stop = await Task.WhenAny(current.Acp.Closed, Task.Delay(500, ct)).ConfigureAwait(false) == current.Acp.Closed ? RelaisHarnessStop.Component : RelaisHarnessStop.Tools; break; }
                 var silence = (writing ? limits.Frozen : limits.Reading) - (clock.Elapsed - active);
-                var left = limits.Turn - clock.Elapsed;
+                var left = question.Turn - clock.Elapsed;
                 if (left <= TimeSpan.Zero) { stop = RelaisHarnessStop.Time; break; }
                 if (silence <= TimeSpan.Zero) { stop = writing ? RelaisHarnessStop.Frozen : RelaisHarnessStop.Silent; break; }
                 if (more is null or { IsCompleted: true }) more = events.Reader.WaitToReadAsync(CancellationToken.None).AsTask();

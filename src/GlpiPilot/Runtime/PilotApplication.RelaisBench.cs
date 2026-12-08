@@ -244,37 +244,42 @@ public sealed partial class PilotApplication
         string answer = "", mode = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
         bool draft = false, workspace = false, more = false;
         var requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture);
+        IReadOnlyDictionary<string, RelaisComponent> components = new Dictionary<string, RelaisComponent>();
         try
         {
-            if (run.Local)
+            await RunRelaisComponentsAsync(requestId, async () =>
             {
-                var thread = question.SameConversation ? run.Thread : null;
-                var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
-                    modelId = run.ModelId, useModel = true, sheets = run.Sheets, thread }, RelaisJson), ct);
-                // As on the page, courtesy leaves the exchange as it was.
-                run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
-                mode = found.Mode;
-                // Where nothing was written, the passages quoted are the answer.
-                answer = mode == "written" ? found.Message : string.Join('\n', found.Points.Select(point => point.Quote).Prepend(found.Message));
-                sources = found.Sources.Select(s => new RelaisAgentCitation(s.Key, RelaisTitle(s.Ticket.Id, s.Title), s.Excerpt, s.Ticket.Id, s.Ticket.Url, true)).ToList();
-            }
-            else
-            {
-                var args = JsonSerializer.SerializeToElement(new
+                if (run.Local)
                 {
-                    question = question.Question, requestId, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
-                    audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets
-                }, RelaisJson);
-                var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
-                static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
-                string Said(string name) => result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
-                run.Conversation = Said("conversationId"); answer = Said("answer");
-                mode = Said("mode") is { Length: > 0 } written ? written : Said("talk") is { Length: > 0 } talk ? talk == "describe" ? talk : "chat" : "";
-                if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
-                    sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
-                draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
-                more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
-            }
+                    var thread = question.SameConversation ? run.Thread : null;
+                    var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
+                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, sheets = run.Sheets, thread }, RelaisJson), ct);
+                    // As on the page, courtesy leaves the exchange as it was.
+                    run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
+                    mode = found.Mode;
+                    // Where nothing was written, the passages quoted are the answer.
+                    answer = mode == "written" ? found.Message : string.Join('\n', found.Points.Select(point => point.Quote).Prepend(found.Message));
+                    sources = found.Sources.Select(s => new RelaisAgentCitation(s.Key, RelaisTitle(s.Ticket.Id, s.Title), s.Excerpt, s.Ticket.Id, s.Ticket.Url, true)).ToList();
+                }
+                else
+                {
+                    var args = JsonSerializer.SerializeToElement(new
+                    {
+                        question = question.Question, requestId, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
+                        audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets
+                    }, RelaisJson);
+                    var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
+                    static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+                    string Said(string name) => result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+                    run.Conversation = Said("conversationId"); answer = Said("answer");
+                    mode = Said("mode") is { Length: > 0 } written ? written : Said("talk") is { Length: > 0 } talk ? talk == "describe" ? talk : "chat" : "";
+                    if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
+                        sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
+                    draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
+                    more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
+                }
+                return true;
+            }, observed => components = observed).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -283,11 +288,12 @@ public sealed partial class PilotApplication
         }
         finally { _relaisProbe = null; engine.Dispose(); tuned.Dispose(); measuring.Dispose(); }
         long total = probe.Clock.ElapsedMilliseconds;
-        if (run.Local && probe.Figures is { } figures) (probe.SynthesisTried, probe.SynthesisVerified) = (figures.Kind is RelaisReading.Question or RelaisReading.FollowUp, figures.Kept > 0);
+        if (run.Local && components.GetValueOrDefault("opencode")?.State != "used" && probe.Figures is { } figures)
+            (probe.SynthesisTried, probe.SynthesisVerified) = (figures.Kind is RelaisReading.Question or RelaisReading.FollowUp, figures.Kept > 0);
         var steps = run.Local ? RelaisBench.Steps(probe.Figures) : probe.Marks.Select((mark, index) => new RelaisBenchStep(mark.Tool, (index + 1 < probe.Marks.Count ? probe.Marks[index + 1].At : total) - mark.At)).ToArray();
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
             probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
             StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries)
-        { Mode = mode, Figures = probe.Figures, Local = run.Local };
+        { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components };
     }
 }

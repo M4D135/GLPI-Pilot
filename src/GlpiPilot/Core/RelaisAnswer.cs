@@ -497,9 +497,21 @@ internal static class RelaisAnswer
     /// <summary>The vectors of texts, or null where the search by meaning is not possible.</summary>
     internal static async Task<byte[][]?> VectorsAsync(RelaisTalk talk, IReadOnlyList<string> texts, CancellationToken ct)
     {
-        if (talk.Vectors is null || texts.Count == 0) return null;
-        try { return await talk.Vectors(texts.Select(text => RelaisVectors.Cut(text)).ToArray(), ct).ConfigureAwait(false); }
-        catch (Exception error) when (Failed(error)) { ct.ThrowIfCancellationRequested(); return null; }
+        ct.ThrowIfCancellationRequested();
+        if (texts.Count == 0) return null;
+        if (talk.Vectors is null) { talk.Meaning.Unavailable("BGE n’est pas disponible pour cette demande."); return null; }
+        talk.Meaning.Starting();
+        try
+        {
+            var made = await talk.Vectors(texts.Select(text => RelaisVectors.Cut(text)).ToArray(), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (made is null) { talk.Meaning.Unavailable("BGE n’a pas pu calculer le sens des textes.", pending: true); return null; }
+            if (made.Length != texts.Count || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length))
+            { talk.Meaning.Unavailable("BGE a renvoyé un résultat incomplet ou illisible.", pending: true); return null; }
+            talk.Meaning.Prepared(texts.Count);
+            return made;
+        }
+        catch (Exception error) when (Failed(error)) { ct.ThrowIfCancellationRequested(); talk.Meaning.Unavailable("BGE n’a pas pu terminer cette recherche.", pending: true); return null; }
     }
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
 
@@ -584,14 +596,14 @@ internal static class RelaisAnswer
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall).ConfigureAwait(false);
-        steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(vector is null ? "par les mots" : "par les mots et par le sens")}."));
+        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
         figures.SearchMs = part.ElapsedMilliseconds;
         part.Restart();
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var beside = Beside(asked, reading.Search, cases.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), cases.Any(c => c.Precise),
-            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall).ConfigureAwait(false), talk.Sheets);
+            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
         var tickets = cases.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));

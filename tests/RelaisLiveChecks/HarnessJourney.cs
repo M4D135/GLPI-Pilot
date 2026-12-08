@@ -4,7 +4,7 @@ using Microsoft.Playwright;
 using System.Net;
 using System.Text.Json;
 
-// The deep mode, with a component and an engine that are scripted processes of these checks. The portal is synthetic.
+// Every reasoning mode, with a component and an engine that are scripted processes of these checks. The portal is synthetic.
 internal static class HarnessJourney
 {
     private sealed record Ticket(string Id, string Title, string Problem, string Solution);
@@ -72,12 +72,13 @@ internal static class HarnessJourney
         try
         {
             Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_MODE", "1"); Environment.SetEnvironmentVariable("GLPI_PILOT_TEST_ROOT", scratch);
-            var labels = new List<string>(); var shown = new List<string>(); var engines = Path.Combine(scratch, "moteur.log");
+            var labels = new List<string>(); var shown = new List<string>(); var components = new List<JsonElement>(); var engines = Path.Combine(scratch, "moteur.log");
             await using var app = new PilotApplication(new AgentJourney.NoDialogs(), (name, data) =>
             {
                 var json = JsonSerializer.SerializeToElement(data, PilotApplication.Json);
                 if (name == "relais.agent.progress" && labels.LastOrDefault() != json.GetProperty("label").GetString()) labels.Add(json.GetProperty("label").GetString()!);
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
+                if (name == "relais.components") components.Add(json);
             }, settings, service);
             var asked = new List<string>(); var subject = "VPN coupé"; var takes = false;
             app.ScriptRelaisModelFixture(async (kind, _, _) =>
@@ -88,11 +89,12 @@ internal static class HarnessJourney
                 return kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", _ => "" };
             });
             var starts = 0;
-            app.ScriptRelaisHarnessFixture(() => { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; });
+            RelaisHarnessLaunch Launch() { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "normal"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; }
+            app.ScriptRelaisHarnessFixture(Launch);
             // What the decision model reads is said here, the same everywhere: only the Windows pack carries it.
             app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
-            void Pass(string label) => Console.WriteLine("PASS Deep answer · " + label);
+            void Pass(string label) => Console.WriteLine("PASS OpenCode answer · " + label);
             Ensure(!PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) && PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.PortableId)),
                 "Le composant ne sert pas le 2B", "l’application cite ses sources, il n’écrit pas de réponse");
             Pass("le composant ne sert pas le 2B, dont l’application cite les sources");
@@ -103,11 +105,13 @@ internal static class HarnessJourney
             }
             async Task<JsonElement> Ask(string question, string conversationId = "", string reasoning = "deep", CancellationToken ct = default)
             {
-                read.Clear(); labels.Clear(); shown.Clear(); asked.Clear();
+                read.Clear(); labels.Clear(); shown.Clear(); asked.Clear(); components.Clear();
                 return JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
                     { question, reasoning, modelId = RelaisModelCatalog.FastId, requestId = "deep", conversationId, sheets = false }), ct), PilotApplication.Json);
             }
             static string Text(JsonElement reply) => reply.GetProperty("answer").GetString()!;
+            static JsonElement Component(JsonElement reply, string name = "opencode") => reply.GetProperty("components").GetProperty(name);
+            static string State(JsonElement reply, string name = "opencode") => Component(reply, name).GetProperty("state").GetString()!;
             static string[] Steps(JsonElement reply) => reply.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("label").GetString()!).ToArray();
             string Trace(JsonElement reply) => reply.GetRawText() + " · fiches " + string.Join(",", read) + " · modèle " + string.Join(",", asked) + " · " + string.Join(" | ", labels);
 
@@ -116,12 +120,16 @@ internal static class HarnessJourney
             Ensure(Text(reply) == "Voir le ticket [1] : relancer le client." && reply.GetProperty("mode").GetString() == "written" && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "42" && asked.Count == 0 && read.SequenceEqual(["42"]), "an answer from a ticket", Trace(reply));
             Ensure(reply.GetProperty("points").EnumerateArray().Single().GetProperty("sourceKey").GetString() == reply.GetProperty("sources")[0].GetProperty("key").GetString() && reply.GetProperty("mark").GetString() == "" && shown[^1].Contains("relancer", StringComparison.Ordinal), "its card and its text", Trace(reply));
             Ensure(labels.Contains("Je cherche « vpn »") && labels.Contains(RelaisHarness.Thinking) && Steps(reply).Contains("Je cherche « vpn »") && !Steps(reply).Contains(RelaisHarness.Preparing), "its steps", Trace(reply));
+            Ensure(State(reply) == "used" && Component(reply).GetProperty("calls").GetInt32() == 1
+                && components.Any(c => State(c) == "working") && State(components[^1]) == "used"
+                && components.All(c => c.GetProperty("requestId").GetString() == "deep"), "actual OpenCode use is shown during and after this request", Trace(reply));
             var chat = reply.GetProperty("conversationId").GetString()!;
             Ensure(JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.open", JsonSerializer.SerializeToElement(new { conversationId = chat, key = reply.GetProperty("sources")[0].GetProperty("key").GetString() }))).GetProperty("opened").GetBoolean(), "a source opens", chat);
             reply = await Ask("[[double]] et le détail ?", chat);
             Ensure(Text(reply) == "Deux lectures : 2." && read.Contains("42") && Steps(reply).Contains("Je lis le ticket 42") && reply.GetProperty("similar").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "42", "read again, shown and not cited", Trace(reply));
             reply = await Ask("bonjour");
-            Ensure(reply.TryGetProperty("talk", out _) && labels.All(l => l != RelaisHarness.Thinking), "courtesy alone", Trace(reply));
+            Ensure(reply.TryGetProperty("talk", out _) && labels.All(l => l != RelaisHarness.Thinking)
+                && State(reply) == "skipped" && State(reply, "meaning") == "skipped" && components.All(c => State(c) != "used"), "courtesy alone resets the previous component evidence", Trace(reply));
             Pass("cherché et lu dans GLPI, cité, étapes visibles, source ouverte");
 
             // Numbers are those of GLPI, « mes » needs a person, and a ticket is read when it was shown or named. A count goes to the
@@ -136,7 +144,7 @@ internal static class HarnessJourney
             reply = await Ask("combien de tickets ? [[appel]] ((compter_tickets {}))");
             Ensure(Text(reply).StartsWith("Reçu : Total : 2 tickets dans GLPI.", StringComparison.Ordinal) && labels.Contains(RelaisHarness.Thinking), "a count read as a list", Trace(reply));
             reply = await Ask("[[outil]] liste les tickets du VPN");
-            Ensure(labels.All(l => l != RelaisHarness.Thinking) && Steps(reply).Contains("Orientation de la demande · CPU · .NET"), "a list the usual way", Trace(reply));
+            Ensure(labels.All(l => l != RelaisHarness.Thinking) && Steps(reply).Contains("Orientation de la demande · CPU · .NET") && State(reply) == "skipped", "a list the usual way", Trace(reply));
             app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             reply = await Ask("[[appel]] mon imprimante est bloquée ((lire_ticket {\"ticket\":\"\\u00377\"}))");
             Ensure(read.Count == 0 && Text(reply).Contains("pas été trouvé par une recherche", StringComparison.Ordinal), "a ticket nobody named", Trace(reply));
@@ -179,22 +187,29 @@ internal static class HarnessJourney
             Pass("une action n’est préparée que si la personne l’a demandée, sur ce ticket, avec cette valeur");
 
             // What fails goes the usual way, and it is said.
-            foreach (var (scenario, reason) in new[] { ("invente", "n’a pas été lu"), ("vide", "aucune réponse"), ("meurt", "s’est arrêté"), ("tronque", "moteur local a échoué") })
+            foreach (var (scenario, reason, mode) in new[] { ("invente", "n’a pas été lu", "deep"), ("vide", "aucune réponse", "balanced"), ("meurt", "s’est arrêté", "fast"), ("tronque", "moteur local a échoué", "balanced") })
             {
-                reply = await Ask("[[" + scenario + "]] mon VPN coupe");
-                Ensure(Text(reply) == "Parcours habituel [1]." && asked.SequenceEqual(["understand", "write"]) && Steps(reply).Any(s => s.StartsWith("L’assistant approfondi n’a pas abouti", StringComparison.Ordinal) && s.Contains(reason, StringComparison.Ordinal))
-                    && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "harness-failed") && reply.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()).Distinct().Single() == "42", scenario, Trace(reply));
+                reply = await Ask("[[" + scenario + "]] mon VPN coupe", reasoning: mode);
+                Ensure(Text(reply) == "Parcours habituel [1]." && asked.SequenceEqual(["understand", "write"]) && Steps(reply).Any(s => s.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && s.Contains(reason, StringComparison.Ordinal))
+                    && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("tool").GetString() == "harness-failed") && reply.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()).Distinct().Single() == "42"
+                    && State(reply) == "fallback" && State(components[^1]) == "fallback", scenario, Trace(reply));
             }
-            reply = await Ask("[[outil]] mon VPN coupe", reasoning: "balanced");
-            Ensure(Text(reply) == "Parcours habituel [1]." && labels.All(l => l != RelaisHarness.Thinking), "the usual mode is unchanged", Trace(reply));
-            // The other modes never ask it, even where the usual path found nothing: the answer would be another one than the mode promises.
-            subject = "Fourchette tordue";
-            foreach (var mode in new[] { "balanced", "fast" })
+            // Enabled OpenCode is the model's orchestrator in every mode. A disabled component is never made active by choosing a mode.
+            foreach (var mode in new[] { "balanced", "fast", "deep" })
             {
-                reply = await Ask("[[outil]] ma fourchette est tordue", reasoning: mode);
-                Ensure(!Text(reply).Contains("relancer le client", StringComparison.Ordinal) && labels.All(l => l != RelaisHarness.Thinking), "never in the mode " + mode, Trace(reply));
+                reply = await Ask("[[outil]] mon VPN coupe", reasoning: mode);
+                Ensure(Text(reply) == "Voir le ticket [1] : relancer le client." && asked.Count == 0 && State(reply) == "used"
+                    && Component(reply).GetProperty("calls").GetInt32() == 1, "OpenCode is used in " + mode, Trace(reply));
             }
-            subject = "VPN coupé";
+            app.ScriptRelaisHarnessFixture(null);
+            await app.StopHarnessFixtureAsync();
+            foreach (var mode in new[] { "balanced", "fast", "deep" })
+            {
+                reply = await Ask("[[outil]] mon VPN coupe", reasoning: mode);
+                Ensure(Text(reply) == "Parcours habituel [1]." && labels.All(l => l != RelaisHarness.Thinking) && State(reply) == "skipped", "disabled in " + mode, Trace(reply));
+            }
+            app.ScriptRelaisHarnessFixture(Launch);
+            Pass("OpenCode utilisé en rapide, équilibré et approfondi ; désactivation respectée ; usage réel par question");
             // The usual path takes the engine back. It is started and read again once its answer is there, without waiting for the next question.
             reply = await Ask("[[outil]] mon VPN coupe");
             int lent = Pid(); takes = true;
@@ -224,10 +239,10 @@ internal static class HarnessJourney
             // The kept tickets, without GLPI.
             foreach (var ticket in tickets) await app.KeepHarnessTicketFixture(ticket.Id, ticket.Title, ticket.Problem, ticket.Solution);
             var installation = ObjectIdentity.Installation("https://glpi-harness.invalid/glpi/front/ticket.form.php?id=42");
-            async Task<JsonElement> Kept(string question, object? thread = null, string reasoning = "deep")
+            async Task<JsonElement> Kept(string question, object? thread = null, string reasoning = "deep", bool useModel = true)
             {
-                read.Clear(); labels.Clear(); shown.Clear(); asked.Clear();
-                return JsonSerializer.SerializeToElement(await app.ExecuteAsync("library.relais.ask", JsonSerializer.SerializeToElement(new { question, installation, useModel = true, reasoning, modelId = RelaisModelCatalog.FastId, requestId = "kept", thread })), PilotApplication.Json);
+                read.Clear(); labels.Clear(); shown.Clear(); asked.Clear(); components.Clear();
+                return JsonSerializer.SerializeToElement(await app.ExecuteAsync("library.relais.ask", JsonSerializer.SerializeToElement(new { question, installation, useModel, reasoning, modelId = RelaisModelCatalog.FastId, requestId = "kept", thread })), PilotApplication.Json);
             }
             reply = await Kept("[[outil]] mon VPN coupe");
             Ensure(reply.GetProperty("mode").GetString() == "written" && reply.GetProperty("message").GetString() == "Voir le ticket [1] : relancer le client." && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticket").GetProperty("id").GetString() == "42"
@@ -245,9 +260,27 @@ internal static class HarnessJourney
             reply = await Kept("[[appel]] mon imprimante ((lire_ticket {\"ticket\":\"\\u00377\"}))");
             Ensure(reply.GetProperty("message").GetString()!.Contains("pas été trouvé par une recherche", StringComparison.Ordinal), "a kept ticket nobody named", Trace(reply));
             reply = await Kept("[[meurt]] mon VPN coupe");
-            Ensure(reply.GetProperty("notice").GetString()!.StartsWith("L’assistant approfondi n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString() == "Parcours habituel [1]." && asked.Contains("write"), "the usual path over kept tickets", Trace(reply));
-            reply = await Kept("[[outil]] mon VPN coupe", reasoning: "balanced");
-            Ensure(reply.GetProperty("notice").GetString() == "" && reply.GetProperty("message").GetString() == "Parcours habituel [1].", "the usual mode over kept tickets", Trace(reply));
+            Ensure(reply.GetProperty("notice").GetString()!.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString() == "Parcours habituel [1]." && asked.Contains("write") && State(reply) == "fallback", "the usual path over kept tickets", Trace(reply));
+            foreach (var mode in new[] { "balanced", "fast", "deep" })
+            {
+                reply = await Kept("[[outil]] mon VPN coupe", reasoning: mode);
+                Ensure(reply.GetProperty("notice").GetString() == "" && reply.GetProperty("message").GetString() == "Voir le ticket [1] : relancer le client."
+                    && asked.Count == 0 && State(reply) == "used" && components.All(c => c.GetProperty("requestId").GetString() == "kept"), "OpenCode over kept tickets in " + mode, Trace(reply));
+            }
+            reply = await Kept("mon VPN coupe", useModel: false);
+            Ensure(State(reply) == "skipped" && asked.Count == 0 && labels.All(l => l != RelaisHarness.Thinking), "local model disabled means no OpenCode", Trace(reply));
+            // The benchmark follows the same route as the page, unless it explicitly measures a different engine configuration.
+            foreach (var kept in new[] { "", installation })
+            {
+                asked.Clear();
+                var measured = await app.MeasureHarnessFixtureAsync(kept, "[[outil]] mon VPN coupe", tuning: false);
+                Ensure(measured.Components.GetValueOrDefault("opencode") is { State: "used", Calls: 1 } && asked.Count == 0 && measured.Sources.Count == 1
+                    && measured.SynthesisTried && measured.SynthesisVerified && measured.Figures is null,
+                    "the benchmark observes actual OpenCode use", measured.Answer);
+            }
+            asked.Clear();
+            var tuned = await app.MeasureHarnessFixtureAsync(installation, "[[outil]] mon VPN coupe", tuning: true);
+            Ensure(tuned.Components.GetValueOrDefault("opencode") is { State: "skipped" } && asked.Contains("write"), "an explicit engine benchmark bypasses OpenCode", tuned.Answer);
             // A ticket opened again while the answer is written: the answer that rests on it is not shown, and it is not read any more.
             reply = await Kept("[[outil]] mon VPN coupe");
             var thread = reply.GetProperty("thread");
@@ -263,7 +296,7 @@ internal static class HarnessJourney
             // Three failures in a row suspend it: the usual path answers, and it is said each time.
             for (int failed = 0; failed < 3; failed++) reply = await Ask("[[meurt]] mon VPN coupe");
             reply = await Ask("[[outil]] mon VPN coupe");
-            Ensure(Text(reply) == "Parcours habituel [1]." && Steps(reply).Contains(RelaisHarnessAnswer.Suspended) && labels.All(l => l != RelaisHarness.Thinking), "suspended, and said", Trace(reply));
+            Ensure(Text(reply) == "Parcours habituel [1]." && Steps(reply).Contains(RelaisHarnessAnswer.Suspended) && labels.All(l => l != RelaisHarness.Thinking) && State(reply) == "fallback", "suspended, and said", Trace(reply));
             reply = await Kept("[[outil]] mon imprimante est bloquée");
             Ensure(reply.GetProperty("notice").GetString() == RelaisHarnessAnswer.Suspended, "suspended, and said over the kept tickets", Trace(reply));
             reply = await Ask("bonjour");
@@ -275,6 +308,7 @@ internal static class HarnessJourney
             using (var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(600)))
                 try { await Ask("[[sans-fin]] mon VPN coupe", ct: stop.Token); throw new InvalidDataException("A stop must end the question."); }
                 catch (OperationCanceledException) { }
+            Ensure(components.Count > 0 && State(components[^1]) == "stopped" && components.All(c => State(c) != "used"), "cancelled orchestration is never presented as used", string.Join(" | ", components));
             Ensure(Text(await Ask("[[outil]] mon VPN coupe")) == "Voir le ticket [1] : relancer le client.", "after a stop", "");
             var status = JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.harness.status", JsonSerializer.SerializeToElement(new { })), PilotApplication.Json);
             Ensure(status.GetProperty("running").GetBoolean() && !status.GetProperty("suspended").GetBoolean() && !status.GetProperty("enabled").GetBoolean() && status.GetProperty("downloadBytes").GetInt64() == RelaisHarnessComponent.Published.Bytes, "status", status.GetRawText());
@@ -295,7 +329,18 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch> launch) => RelaisTestHarness = launch;
+        internal void ScriptRelaisHarnessFixture(Func<RelaisHarnessLaunch>? launch) => RelaisTestHarness = launch;
+        internal Task StopHarnessFixtureAsync() => StopRelaisHarnessAsync();
+        internal Task<RelaisBenchObservation> MeasureHarnessFixtureAsync(string installation, string text, bool tuning)
+        {
+            var question = new RelaisBenchQuestion("integration", text, "solutions", false, false, null);
+            return RelaisBenchAskAsync(new RelaisBenchRun
+            {
+                Folder = AppPaths.DataRoot, Questions = [question], SetName = "fixture", ModelId = RelaisModelCatalog.FastId, ModelName = "Modèle fictif",
+                Reasoning = "balanced", Texts = false, Installation = installation, Sheets = false,
+                Tuning = tuning ? RelaisEngineTuning.Create(1, null, null, null) : null
+            }, question, default);
+        }
         internal void DecideRelaisFixture(Func<string, RelaisDecisionResult> decide) => RelaisTestDecision = decide;
         internal void RetryHarnessFixture() => RelaisHarnessHost().Retry();
         internal async Task ReopenHarnessTicketFixture(string id)

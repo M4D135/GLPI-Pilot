@@ -15,6 +15,8 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal Func<RelaisMemoryItem, CancellationToken, Task<bool>>? Sees { get; init; }
     /// <summary>The vectors of texts, as the question has its own.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
+    /// <summary>The request that owns these comparisons, including a recall requested by OpenCode.</summary>
+    internal RelaisMeaningRun? Meaning { get; init; }
     /// <summary>Whose memory it is in the space of end users.</summary>
     internal string Owner { get; init; } = "";
 
@@ -47,7 +49,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         await recall.OpenAsync(installation, publicOnly, words, ct).ConfigureAwait(false);
         if (!recall._settled) recall._meant = meaning;
         var vector = await RelaisAnswer.VectorAsync(talk, recall.Explained(meaning), ct).ConfigureAwait(false);
-        await recall.FindAsync(vector, ct).ConfigureAwait(false);
+        await recall.FindAsync(vector, ct, talk.Meaning).ConfigureAwait(false);
         return vector;
     }
 
@@ -67,8 +69,9 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// answer like those of the question; nothing it asks changes the searches.</summary>
     internal RelaisRecalling Recalling(string installation, bool publicOnly) => async (subject, ct) =>
     {
-        var apart = new RelaisRecall(store) { Sees = Sees, Vectors = Vectors, Owner = Owner };
-        await VectorAsync(new() { Vectors = Vectors, Recall = apart }, installation, publicOnly, subject, subject, ct).ConfigureAwait(false);
+        var meaning = Meaning ?? new();
+        var apart = new RelaisRecall(store) { Sees = Sees, Vectors = Vectors, Meaning = meaning, Owner = Owner };
+        await VectorAsync(new() { Vectors = Vectors, Meaning = meaning, Recall = apart }, installation, publicOnly, subject, subject, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         _served.AddRange(apart._served.Where(item => _served.All(known => known.Id != item.Id)));
         _steps.AddRange(apart._steps.Except(_steps, StringComparer.Ordinal));
@@ -133,19 +136,20 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     }
 
     /// <summary>Finds what concerns the question, from its vector when there is one, from its words otherwise.</summary>
-    internal async Task FindAsync(byte[]? vector, CancellationToken ct)
+    internal async Task FindAsync(byte[]? vector, CancellationToken ct, RelaisMeaningRun? meaning = null)
     {
         if (_settled) return;
         _found = true;
         var ranked = _kept.Where(item => item.Kind != RelaisMemoryItem.Vocabulary).ToList();
         if (ranked.Count == 0) return;
-        if (vector is not null) ranked = await WithVectorsAsync(ranked, ct).ConfigureAwait(false);
+        if (vector is not null) ranked = await WithVectorsAsync(ranked, ct, meaning ?? Meaning).ConfigureAwait(false);
         var asked = TicketLibraryResolutionService.RelaisContentWords(_asked).ToHashSet(StringComparer.Ordinal);
         // The message alone, without the words a model adds to search it.
         var meant = TicketLibraryResolutionService.RelaisContentWords(_meant).ToHashSet(StringComparer.Ordinal);
         var subjects = TicketLibraryResolutionService.RelaisQueryTerms(_asked).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         var close = ranked.Select(item => (Item: item, Closeness: vector is null || item.Vector is null ? (double?)null : RelaisVectors.Cosine(vector, item.Vector),
             Words: TicketLibraryResolutionService.RelaisContentWords(item.Text))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
+        if (vector is not null) (meaning ?? Meaning)?.Memory(close.Where(item => item.Closeness is not null).Select(item => item.Item.Id));
 
         // What changes the answer is found first: GLPI is asked for a few tickets only.
         RelaisMemoryItem? left = null;
@@ -189,13 +193,13 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     private async Task<bool> SeesAsync(RelaisMemoryItem item, CancellationToken ct) => item.Ticket.Length == 0 || Sees is not null && await Sees(item, ct).ConfigureAwait(false);
 
     // Sentences kept before the search by meaning was installed, or with other weights, get their vectors a few at a time.
-    private async Task<List<RelaisMemoryItem>> WithVectorsAsync(List<RelaisMemoryItem> items, CancellationToken ct)
+    private async Task<List<RelaisMemoryItem>> WithVectorsAsync(List<RelaisMemoryItem> items, CancellationToken ct, RelaisMeaningRun? meaning)
     {
         var missing = items.Where(item => item.Vector is null).OrderByDescending(item => item.CreatedAt).Take(RelaisMemoryThresholds.VectorsAtOnce).ToList();
         if (missing.Count == 0 || Vectors is null) return items;
         try
         {
-            if (await Vectors(missing.Select(item => RelaisVectors.Cut(item.Text)).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
+            if (await RelaisAnswer.VectorsAsync(new() { Vectors = Vectors, Meaning = meaning ?? new() }, missing.Select(item => item.Text).ToArray(), ct).ConfigureAwait(false) is not { } made) return items;
             var vectors = missing.Select((item, i) => (item.Id, Vector: made[i])).ToDictionary(x => x.Id, x => x.Vector, StringComparer.Ordinal);
             await store.VectorsAsync(vectors, ct).ConfigureAwait(false);
             return items.Select(item => vectors.TryGetValue(item.Id, out var vector) ? item with { Vector = vector } : item).ToList();

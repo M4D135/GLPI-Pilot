@@ -37,10 +37,10 @@ internal static class RelaisHarnessChecks
             Harness = new(() => new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, Component, Log + ".arrets"], RelaisHarnessFakes.Dotnet,
                 [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, Engine, Log], Weights, Folder) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }, limits ?? Fast);
         }
-        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null)
+        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null, string reasoning = "balanced")
         {
             Stages.Clear(); Written.Clear(); Tools = tools ?? new(named: new("", ["42"]));
-            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add, text => { lock (Written) Written.Add(text); }, ct);
+            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add, text => { lock (Written) Written.Add(text); }, ct, reasoning);
         }
         internal int[] Engines => File.Exists(Log) ? File.ReadAllLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray() : [];
         internal int Cancelled => File.Exists(Log + ".arrets") ? File.ReadAllLines(Log + ".arrets").Length : 0;
@@ -153,6 +153,14 @@ internal static class RelaisHarnessChecks
         }
         Require((await Stops("boucle", RelaisHarnessStop.Calls)).Calls == 5 && bench.Tools.Asked.Count == 1, "boucle : un appel déjà fait n’est pas refait");
         Require((await Stops("varie", RelaisHarnessStop.Calls)).Calls == 5 && bench.Tools.Asked.Count == 4, "boucle d’appels variés");
+        var fast = await bench.AskAsync("varie", reasoning: "fast");
+        Require(fast.Stop == RelaisHarnessStop.Calls && fast.Calls == 3 && bench.Tools.Asked.Count == 2, "le mode rapide arrête le troisième appel : " + fast);
+        var deep = await bench.AskAsync("varie", reasoning: "deep");
+        Require(deep.Stop == RelaisHarnessStop.Calls && deep.Calls == 5 && bench.Tools.Asked.Count == 4, "le budget rapide ne fuit pas dans la question approfondie suivante : " + deep);
+        Require(RelaisHarnessLimits.Default.ForQuestion("fast").Turn == TimeSpan.FromSeconds(60)
+            && RelaisHarnessLimits.Default.ForQuestion("balanced").Turn == TimeSpan.FromSeconds(90)
+            && RelaisHarnessLimits.Default.ForQuestion("deep").Turn == TimeSpan.FromSeconds(90)
+            && Fast.ForQuestion("fast").Turn == Fast.Turn, "les budgets ne prolongent aucun garde du moteur");
         await Stops("boucle-interne", RelaisHarnessStop.Calls);
         Require((await Stops("tronque", RelaisHarnessStop.Retries)).Retries == 2, "flux coupé : arrêt à la deuxième reprise");
         await Stops("err500", RelaisHarnessStop.Retries);
@@ -299,6 +307,19 @@ internal static class RelaisHarnessChecks
                 Require(RelaisLocalModel.HandedOver && bench.Engines.Length == before + 1 && Runs(bench.Engines[^1]) && !RelaisLocalModel.ResidentRunning, "préparé de nouveau après le parcours habituel");
                 Require((await bench.AskAsync("outil")).Answered && bench.Engines.Length == before + 1 && !bench.Stages.Contains(RelaisHarness.Preparing), "la question suivante reprend ce moteur");
             }
+        }
+        finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
+        // BGE has its own small vector context: foreground search and background indexing must not evict OpenCode's language model.
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", RelaisModelCatalog.Meaning.FileName), RelaisModelCatalog.Meaning);
+        RelaisLocalModel.UseResident((_, ct) => RelaisLlamaChecks.Fake("works", ct));
+        try
+        {
+            var held = bench.Engines[^1]; var before = bench.Engines.Length;
+            var foreground = await RelaisLocalModel.VectorsAsync(pack, ["vpn", "imprimante"], default);
+            var background = await RelaisLocalModel.VectorsAsync(pack, ["ticket indexé"], default, background: true);
+            Require(foreground is { Length: 2 } && background is { Length: 1 } && RelaisLocalModel.HandedOver && Runs(held), "les vecteurs BGE n’arrêtent pas le modèle d’OpenCode");
+            Require((await bench.AskAsync("outil")).Answered && bench.Engines.Length == before && Runs(held) && !bench.Stages.Contains(RelaisHarness.Preparing),
+                "la question suivante réutilise le moteur OpenCode après BGE");
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
         engine = bench.Engines[^1];

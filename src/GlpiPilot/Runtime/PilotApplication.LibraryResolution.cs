@@ -45,15 +45,22 @@ public sealed partial class PilotApplication
         var talk = RelaisTalkOf(args, "cache", model, useModel ? RelaisWriterOf(model) : null);
         var notice = "";
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
-        var deepMode = useModel && Text(args, "reasoning", 16) == "deep";
-        using var again = deepMode ? RelaisDeepAgain(componentModel) : null;
-        if (deepMode && RelaisHarnessReady(componentModel))
+        var reasoning = Text(args, "reasoning", 16, "balanced");
+        if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
+        var orchestrated = useModel && OperatorView().Active != "user";
+        DescribeRelaisHarnessUse(componentModel, useModel);
+        using var again = orchestrated ? RelaisDeepAgain(componentModel, ct) : null;
+        if (orchestrated && RelaisHarnessReady(componentModel))
         {
-            (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, talk, progress, ct).ConfigureAwait(false);
+            (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, reasoning, talk, progress, ct).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             if (deep is not null) return deep;
         }
-        else if (deepMode && RelaisHarnessServes(componentModel) && RelaisMessage.Alone(Text(args, "question", 600)) is null) notice = RelaisHarnessAnswer.Suspended;
+        else if (orchestrated && RelaisHarnessServes(componentModel) && RelaisMessage.Alone(Text(args, "question", 600)) is null)
+        {
+            notice = RelaisHarnessAnswer.Suspended;
+            ReportRelaisComponent("opencode", "fallback", notice);
+        }
         // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
         var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
             Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,
