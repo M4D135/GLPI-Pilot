@@ -3,6 +3,7 @@ import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
 import { assistantComponents } from './relais-components.js';
+import { relaisDocumentsCard } from './relais-documents.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
@@ -11,9 +12,9 @@ const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url; } };
 const MEANING_READY = 'La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.';
 
-export function createAssistantSettings({ api, signal, navigate }) {
+export function createAssistantSettings({ api, signal, navigate, state }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
-  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [], harnessStatus = null, catalogueRead = false;
+  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [], harnessStatus = null, documentStatus = null, catalogueRead = false;
   let statusRead = 0, installRevision = 0, noticeId = '', noticeText = '';
   const mark = (node, setting) => { node.dataset.setting = setting; return node; };
 
@@ -23,7 +24,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
   // The search by meaning is installed beside a model, in the same click unless it is refused, and never used as one.
   const meaningList = el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' });
   const withMeaning = el('input', { type: 'checkbox', checked: true });
-  const withMeaningField = field('Télécharger aussi la recherche par le sens', withMeaning, 'Elle retrouve les tickets qui parlent de la même chose avec d’autres mots.');
+  const withMeaningField = field('Télécharger aussi la recherche par le sens', withMeaning, 'Elle retrouve les tickets et documents qui parlent de la même chose avec d’autres mots.');
   const indexBar = el('progress', { max: 1, value: 0, 'aria-label': 'Lecture des tickets pour la recherche par le sens' }), indexText = el('span', { class: 'help' });
   const index = el('div', { class: 'row relais-model-progress' }, indexBar, indexText);
   const modelNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
@@ -49,10 +50,10 @@ export function createAssistantSettings({ api, signal, navigate }) {
   const modelCatalogue = el('details', { class: 'assistant-model-catalogue' }, el('summary', { text: 'Choisir ou gérer les modèles' }),
     engineNote, withMeaningField, modelList, toolbar(importPack));
   const modelCard = mark(card('Assistant local',
-    el('p', { class: 'help', text: 'BGE retrouve les tickets pertinents, OpenCode organise les recherches et les lectures, puis le modèle rédige à partir des sources. Leur utilisation réelle est indiquée dans chaque réponse.' }),
+    el('p', { class: 'help', text: 'BGE retrouve les tickets et documents pertinents, OpenCode organise les recherches et les lectures, puis le modèle rédige à partir des sources. Leur utilisation réelle est indiquée dans chaque réponse.' }),
     components.node, modelSummary, modelNotice, modelCatalogue), 'assistant-model');
   const meaningCard = mark(card('BGE · Recherche par le sens',
-    el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les tickets prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
+    el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets ou documents emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les passages prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
     meaningList, index, meaningNotice), 'assistant-meaning');
 
   // ----- Source of a new conversation -----
@@ -61,7 +62,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
     savePreference(name, value()); saved.textContent = 'Préférence enregistrée sur ce poste.';
   });
   const source = select([{ value: 'auto', label: 'Automatique' }, { value: 'live', label: 'GLPI en direct' },
-    { value: 'cache', label: 'Fiches conservées hors connexion' }], readPreference('source'));
+    { value: 'cache', label: 'Hors connexion · tickets et documents' }], readPreference('source'));
   const installation = select([], '');
   const writer = el('input', { type: 'checkbox', checked: readPreference('model') === 'on' });
   const sheets = el('input', { type: 'checkbox', checked: readPreference('sheets') === 'on' });
@@ -72,9 +73,9 @@ export function createAssistantSettings({ api, signal, navigate }) {
     el('p', { class: 'help', text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }),
     toolbar(button('Ouvrir Données', () => navigate('data'), { icon: 'folder' })));
   const sourceCard = mark(card('Source des réponses',
-    field('Source d’une nouvelle conversation', source, 'Automatique : GLPI en direct quand une session GLPI est ouverte, sinon les fiches conservées. La page Assistant change de source à tout moment.'),
+    field('Source d’une nouvelle conversation', source, 'Automatique : GLPI en direct quand une session GLPI est ouverte, sinon les fiches conservées et les documents activés. La page Assistant change de source à tout moment.'),
     installationField, libraryEmpty,
-    field('Rédiger la réponse hors connexion avec le modèle local', writer, 'Le modèle comprend la demande, puis écrit la réponse à partir des tickets trouvés ; chaque renvoi montre le passage exact de son ticket. Sans modèle, la réponse cite directement les solutions documentées.'),
+    field('Rédiger la réponse hors connexion avec le modèle local', writer, 'Le modèle comprend la demande, puis écrit la réponse à partir des sources retenues ; chaque renvoi montre le passage exact de son ticket ou document. Sans modèle, la réponse cite directement les passages trouvés.'),
     mark(field('Fiches intégrées', sheets, 'Des fiches générales fournies avec l’application (Windows, Microsoft 365, réseau, impression, GLPI…) complètent les tickets. La réponse dit quand elle s’en sert.'), 'assistant-sheets'),
     saved), 'assistant-source');
 
@@ -94,6 +95,10 @@ export function createAssistantSettings({ api, signal, navigate }) {
   // ----- The model's tool orchestrator, beside semantic retrieval -----
   const harness = relaisHarnessCard({ api, signal, onChange: value => { harnessStatus = value; drawComponents(); } });
   mark(harness.node, 'assistant-harness');
+  const documents = relaisDocumentsCard({ api, signal, navigate: setting => navigate('settings', { section: 'assistant', setting }),
+    onChange: value => { documentStatus = value; drawComponents(); } });
+  const documentsAllowed = () => state?.session?.profile?.active !== 'user' && status?.profile?.active !== 'user';
+  documents.node.hidden = !documentsAllowed();
 
   // ----- Test bench -----
   const benchHost = el('div', {}, el('p', { class: 'help', text: 'Chargement…' }));
@@ -112,7 +117,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
   }
   const isMeaning = id => !!id && id === status?.meaning?.id;
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
-  function drawComponents() { components.update({ agent: status, harness: harnessStatus }); }
+  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
     drawHardware(); drawNotice();
@@ -125,7 +130,7 @@ export function createAssistantSettings({ api, signal, navigate }) {
     // The model in use carries its badge in the list: the summary only says what the list does not.
     modelSummary.replaceChildren(...[used ? null : el('p', {}, el('strong', { text: 'Aucun modèle installé.' })),
       advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.installed ? 'Un modèle plus capable est installé : ' + advised.name + '.' : advised.name + ' convient à ce poste et répond mieux.' }) : null,
-      used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans la recherche par le sens, l’assistant ne retrouve que les tickets écrits avec les mêmes mots que la question.' }) : null].filter(Boolean));
+      used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     modelSummary.hidden = !modelSummary.childElementCount;
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
       : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
@@ -277,14 +282,16 @@ export function createAssistantSettings({ api, signal, navigate }) {
         call('library.relais.status').catch(() => ({ installations: [] }))]);
       if (signal.aborted) return;
       installations = library.installations || []; drawSources();
+      documents.node.hidden = !documentsAllowed();
+      if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
-        sheets: () => readPreference('sheets') === 'on' }));
+        sheets: () => readPreference('sheets') === 'on', documents: () => readPreference('documents') === 'on' }));
       if (!status) return;
       // The tickets still to read are counted, and read, from now on.
       call('relais.warm', { useModel: false }).catch(() => {});
     })();
     return loading;
   }
-  return { cards: [modelCard, meaningCard, harness.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => offs.forEach(off => off?.()) };
+  return { cards: [modelCard, meaningCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }

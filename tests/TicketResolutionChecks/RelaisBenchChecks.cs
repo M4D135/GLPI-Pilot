@@ -152,7 +152,7 @@ internal static class RelaisBenchChecks
             "La bibliothèque locale n’a ni outil ni filtre à juger : " + string.Join(", ", judged.Select(c => c.Name)));
         var row = RelaisBench.ShareableRow(question, local, judged, texts: false);
         var journey = JsonSerializer.Serialize(row["parcours"], RelaisBench.Compact);
-        Require(journey == """{"mode":"written","genre":"suite","echec":true,"vecteurs":true,"meilleurTicket":0.712,"plancherAtteint":true,"meilleurTicketLu":0.68,"premiereFiche":0.445,"jetonPrecis":false,"certain":true,"ticketsMontres":3,"fichesMontrees":1,"retenus":2,"provenance":"tickets","comprehensionMs":900,"rechercheMs":40,"lectureMs":0,"ecritureMs":5200}"""
+        Require(journey == """{"mode":"written","genre":"suite","echec":true,"vecteurs":true,"meilleurTicket":0.712,"plancherAtteint":true,"meilleurTicketLu":0.68,"premiereFiche":0.445,"jetonPrecis":false,"certain":true,"ticketsMontres":3,"fichesMontrees":1,"documentsMontres":0,"retenus":2,"provenance":"tickets","comprehensionMs":900,"rechercheMs":40,"lectureMs":0,"ecritureMs":5200}"""
             && RelaisBench.ShareableRow(question, seen, criteria, texts: false)["parcours"] is null, "Parcours d’une réponse en chiffres : " + journey);
         var talked = new RelaisBenchObservation(.1, [], [], "Bonjour.", [], false, false, false, false, false, "", 0, "") { Mode = "chat", Figures = new(), Local = true };
         var vague = talked with { Mode = "describe", Figures = new() { Kind = RelaisReading.Vague, UnderstandMs = 700 } };

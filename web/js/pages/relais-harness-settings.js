@@ -8,7 +8,7 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
   const state = el('div', { class: 'row' }), help = el('p', { class: 'help' }), progress = el('div', { class: 'row relais-model-progress' });
   const notice = el('p', { class: 'help assistant-settings-status', role: 'status' }), actions = el('div');
   const node = card('OpenCode · Recherche et lecture',
-    el('p', { class: 'help', text: 'Avec le modèle local, OpenCode choisit les recherches, lit les tickets utiles et rassemble les sources avant la réponse. Il utilise la recherche par le sens de BGE lorsqu’elle est disponible. Il intervient pour résoudre un problème en mode Rapide, Équilibré ou Approfondi, en direct et hors connexion. La conversation montre ce qu’il fait et signale tout repli.' }),
+    el('p', { class: 'help', text: 'Avec le modèle local, OpenCode choisit les recherches, lit les tickets et documents utiles et rassemble les sources avant la réponse. Il utilise la recherche par le sens de BGE lorsqu’elle est disponible. Il intervient pour résoudre un problème en mode Rapide, Équilibré ou Approfondi, en direct et hors connexion. La conversation montre ce qu’il fait et signale tout repli.' }),
     state, help, progress, notice, actions);
 
   async function run(name, args, done) {

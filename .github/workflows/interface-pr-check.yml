@@ -43,6 +43,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Échec des parcours OpenCode en direct ou sur la bibliothèque.' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-background-only 2>&1 | Tee-Object 'artifacts/assistant-components/background-pause.log'
           if ($LASTEXITCODE -ne 0) { throw 'La préparation BGE doit laisser la priorité aux questions.' }
+          dotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --documents-only 2>&1 | Tee-Object 'artifacts/assistant-components/documents-runtime.log'
+          if ($LASTEXITCODE -ne 0) { throw 'La préparation des documents, sa reprise ou ses droits ont échoué.' }
       - name: Vérifier les états affichés, les replis et les interruptions
         run: |
           $ErrorActionPreference = 'Stop'
@@ -52,7 +54,8 @@ jobs:
           $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
           $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
           $env:GLPI_TEST_SCREENSHOTS = Join-Path $PWD 'artifacts/assistant-components'
-          foreach ($script in @('relais-harness-ui', 'relais-profile-ui')) {
+          # Profile assertions run inside relais-ui.cjs in the model-downloads job; its helper is not a standalone script.
+          foreach ($script in @('relais-harness-ui', 'relais-documents-ui')) {
             & (Join-Path $driver 'node/win32_x64/node.exe') "tests/TicketResolutionChecks/$script.cjs" 2>&1 | Tee-Object "artifacts/assistant-components/$script.log"
             if ($LASTEXITCODE -ne 0) { throw "Échec des écrans de l’assistant : $script" }
           }

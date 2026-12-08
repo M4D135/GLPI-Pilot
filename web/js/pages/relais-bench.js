@@ -14,7 +14,7 @@ const natures = {
 const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
 const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
 
-export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () => true }) {
+export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () => true, documents = () => true }) {
   const call = (name, args = {}, ct = signal) => api.call(name, args, { signal: ct });
   let questions = null, running = null, report = null;
   const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
@@ -81,7 +81,8 @@ export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () =>
     try {
       const trial = tuning();
       started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
-        ...(sheets() ? {} : { sheets: false }), ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}) });
+        ...(sheets() ? {} : { sheets: false }), ...(documents() ? {} : { documents: false }),
+        ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
         state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model + (started.source === 'cache' ? ' · bibliothèque locale' : '')
           + (started.tuning ? ' · réglage d’essai ' + started.tuning : '') + (started.shortProcess ? ' · processus court' : '');
@@ -127,7 +128,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () =>
       : button('Lancer le banc' + count, run, { primary: true, disabled: !questions });
     panel.replaceChildren(
       el('p', { class: 'help', text: 'Le banc rejoue une liste de questions avec le modèle choisi, puis juge chaque réponse selon les critères écrits avec la question. Il lit seulement : aucune modification n’est préparée. Une réponse qui ne trouve aucune solution documentée est comptée à part.' }),
-      field('Où poser les questions', source, 'GLPI en direct : avec votre session GLPI et le raisonnement choisi. Bibliothèque locale : avec les fiches conservées sur ce poste, sans appeler GLPI ; les questions posées à GLPI lui-même, une liste ou un comptage, n’y sont pas rejouées.'),
+      field('Où poser les questions', source, 'GLPI en direct : avec votre session GLPI et le raisonnement choisi. Bibliothèque locale : avec les fiches conservées et les documents activés, sans appeler GLPI ; les questions posées à GLPI lui-même, une liste ou un comptage, n’y sont pas rejouées.'),
       toolbar(
         button('Questions de démarrage', async () => ready(await call('relais.bench.starter')), { disabled: !!running }),
         button('Générer depuis l’historique', async () => ready(await call('relais.bench.generate')), { disabled: !!running }),

@@ -19,26 +19,42 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, source = 'live', useModel = true } = {}) {
+  function update({ agent, library, harness, documents, source = 'live', useModel = true } = {}) {
     const selected = agent?.models?.find(model => model.installed && model.id === (agent.modelId || agent.selectedId));
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
     const enabled = source !== 'cache' || useModel;
     set('model', !enabled ? 'Rédaction désactivée' : model || (agent ? 'À installer' : 'Lecture de l’état…'),
-      !enabled ? 'Les solutions sont citées directement.' : model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', enabled && model ? 'ready' : 'muted');
+      !enabled ? 'Les passages des sources sont cités directement.' : model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', enabled && model ? 'ready' : 'muted');
     const meaning = agent?.meaning, vectors = agent?.vectors || {};
     const meaningInstalled = typeof vectors.installed === 'boolean' ? vectors.installed : !!meaning?.installed;
     const indexState = { paused: 'Indexation en pause', preparing: 'Index en préparation', partial: 'Index partiel', failed: 'Indexation interrompue', unavailable: 'Moteur indisponible' };
+    const activeDocuments = (documents?.documents || []).filter(item => item.enabled), passages = activeDocuments.reduce((sum, item) => sum + (item.passages || 0), 0);
+    const documentReady = activeDocuments.reduce((sum, item) => sum + (item.indexed || 0), 0);
+    const documentJob = documents?.job, indexingDocuments = documentJob?.phase === 'embedding'
+      && activeDocuments.some(item => !documentJob.documentId || item.id === documentJob.documentId);
+    const documentFailures = activeDocuments.filter(item => item.indexState === 'failed');
+    const documentError = documentFailures.length
+      ? 'Indexation interrompue pour ' + count(documentFailures.length) + ' document' + (documentFailures.length > 1 ? 's' : '') + '. '
+        + (documentFailures.find(item => item.indexDetail)?.indexDetail || '')
+      : indexingDocuments && documentJob.state === 'failed' ? documentJob.message || 'Indexation des documents interrompue.' : '';
     const meaningState = !agent ? 'Lecture de l’état…' : !meaning && vectors.installed === undefined ? 'État indisponible' : !meaningInstalled ? 'À installer'
-      : indexState[vectors.state] || (vectors.working ? 'Indexation en cours' : 'Disponible');
+      : vectors.state === 'unavailable' ? indexState.unavailable
+        : indexingDocuments && documentJob.state === 'working' ? 'Indexation en cours'
+          : indexingDocuments && documentJob.state === 'paused' ? indexState.paused
+            : vectors.state === 'paused' || vectors.state === 'preparing' ? indexState[vectors.state]
+              : vectors.working ? 'Indexation en cours' : documentReady < passages ? indexState.partial
+                : indexState[vectors.state] || 'Disponible';
     const indexed = meaningInstalled && vectors.total ? count(vectors.ready) + ' / ' + count(vectors.total) + ' tickets prêts sur ce poste.' : '';
-    const meaningDetail = [indexed, vectors.detail || (!meaningInstalled ? 'Retrouve les tickets formulés autrement.'
-      : indexed ? '' : 'Recherche par le sens ; aucun ticket indexé sur ce poste.')].filter(Boolean).join(' ');
+    const documentIndex = meaningInstalled && passages ? count(documentReady) + ' / ' + count(passages) + ' passages de documents prêts.' : '';
+    const meaningDetail = [indexed, documentIndex, vectors.detail || (!meaningInstalled ? 'Retrouve tickets et documents formulés autrement.'
+      : indexed || documentIndex ? '' : 'Recherche par le sens ; aucune source indexée sur ce poste.'),
+      documentError && documentError.trim() + ' Les tickets et passages déjà prêts restent disponibles.'].filter(Boolean).join(' ');
     set('meaning', meaningState, meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
     const usable = harness?.available && harness.installed && harness.enabled && !harness.suspended && harness.engineInstalled && harness.modelReady;
     set('opencode', !harness ? 'Lecture de l’état…' : harness.unreadable ? 'État indisponible' : !harness.available ? 'Indisponible' : !harness.installed ? 'À installer'
       : !harness.enabled ? 'Désactivé' : harness.suspended ? 'Suspendu' : !usable ? 'À compléter' : !enabled ? 'Rédaction désactivée' : 'Prêt pour les questions',
       !harness ? 'Son utilisation sera indiquée pour chaque réponse.' : harness.unreadable ? 'Ouvrir les réglages pour vérifier le composant.' : !harness.available ? 'Composant indisponible sur ce poste.'
-        : !harness.installed ? 'Organise les recherches et lit les tickets avec le modèle.' : !harness.enabled ? 'Activer pour les questions avec le modèle local.'
+        : !harness.installed ? 'Organise les recherches et lit tickets et documents avec le modèle.' : !harness.enabled ? 'Activer pour les questions avec le modèle local.'
           : harness.suspended ? 'Relancer depuis les réglages après ses échecs.' : !harness.engineInstalled ? 'Le serveur du modèle manque.'
             : !harness.modelReady ? 'Choisir un modèle compatible installé.' : !enabled ? 'Réactiver le modèle pour lui confier les recherches.'
               : 'Recherche, lit et compte selon la question ; tous les modes.', usable && enabled ? 'ready' : 'muted');

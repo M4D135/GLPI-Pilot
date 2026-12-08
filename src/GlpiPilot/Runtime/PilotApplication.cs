@@ -9,6 +9,11 @@ namespace GlpiPilot.Runtime;
 public interface IPilotHost
 {
     Task<string?> OpenFileAsync(string title, string filter);
+    async Task<string[]> OpenFilesAsync(string title, string filter)
+    {
+        var file = await OpenFileAsync(title, filter);
+        return file is null ? [] : [file];
+    }
     Task<string?> SaveFileAsync(string title, string filter, string suggestedName);
     Task<string?> PickFolderAsync(string title);
     Task SetClipboardAsync(string text);
@@ -74,6 +79,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         set
         {
             _sessionLocked = value;
+            ReconsiderRelaisDocumentWork();
             // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
             // generation runs.
             if (value) CloseRelaisMemory();
@@ -126,6 +132,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         Browser = browser ?? new(); _snapshots = snapshots ?? new(); _journal = new();
         Browser.Log += Log; Browser.ConnectionProgress += message => Publish("operation.progress", new { message });
         RegisterFoundationOperations(); RegisterAnalyticsOperations(); RegisterWorkplaceOperations(); RegisterTerrainOperations(); RegisterCalendarOperations(); RegisterIdentityOperations(); RegisterFieldPreparationOperations(); RegisterComponentOperations();
+        RegisterRelaisDocumentOperations();
         if (IsSimulationInstance) { RegisterSimulationOperations(); RegisterSimulationIntegrations(); }
         else NotificationPolicy.CanNotify = () => !IsTestMode && !SessionLocked && !AutomationPolicy.IsQuiet(Settings.Automation, DateTimeOffset.Now);
     }
@@ -401,6 +408,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // the authenticated browser and session resources are disposed.
         await Task.WhenAll(pending).ConfigureAwait(false);
         lock (_relaisBackground) _relaisIndex?.Close();
+        await StopDocumentJobAsync().ConfigureAwait(false);
         await CloseRelaisHarnessAsync().ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
         Task? relaisInstall;

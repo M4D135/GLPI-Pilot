@@ -78,7 +78,15 @@ jobs:
           New-Item -ItemType Directory -Path $folder | Out-Null
           $witness = Join-Path $folder 'harnais-temoin.exe'
           Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\curl.exe') -Destination $witness
-          $programs = [ordered]@{ 'composant' = $env:HARNESS_COMPONENT; 'moteur' = (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-server.exe')).Path; 'relais' = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source; 'temoin' = $witness }
+          # DLL invocations host the native resident worker inside dotnet; also cover the apphost built above and the short-process fallback.
+          $programs = [ordered]@{
+            'composant' = $env:HARNESS_COMPONENT
+            'moteur' = (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-server.exe')).Path
+            'processus-court' = (Resolve-Path (Join-Path $env:RELAIS_OUTPUT 'bin/llama-completion.exe')).Path
+            'resident' = (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.exe').Path
+            'relais' = (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
+            'temoin' = $witness
+          }
           foreach ($name in $programs.Keys) {
             New-NetFirewallRule -DisplayName "Assistant approfondi $name" -Direction Outbound -Program $programs[$name] -Action Block | Out-Null
           }
@@ -116,7 +124,7 @@ jobs:
           $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Harnais'
           $env:TMP = $env:RUNNER_TEMP
           $env:TEMP = $env:RUNNER_TEMP
-          # This step is the only one that downloads: its program goes out, then no more.
+          # Only catalogue downloads lift the dotnet rule; the component and both standalone engines remain blocked.
           Disable-NetFirewallRule -DisplayName 'Assistant approfondi relais'
           try { dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --relais-install-check "$env:RELAIS_OUTPUT" "$env:HARNESS_MODEL"; $code = $LASTEXITCODE }
           finally { Enable-NetFirewallRule -DisplayName 'Assistant approfondi relais' }
@@ -132,11 +140,30 @@ jobs:
           dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --harnais-reel (Join-Path $env:RUNNER_TEMP 'harnais-reel') tube "$server" "$($weights.FullName)" "$env:HARNESS_COMPONENT" acp | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           if ($LASTEXITCODE) { throw "L’essai du vrai moteur n’a pas abouti." }
 
+      - name: Préparer BGE puis éprouver les documents avec le même modèle réel
+        if: inputs.model != ''
+        timeout-minutes: 12
+        run: |
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-Harnais'
+          $env:TMP = $env:RUNNER_TEMP
+          $env:TEMP = $env:RUNNER_TEMP
+          # The catalog download alone may leave the machine; document analysis and embeddings remain blocked outside loopback.
+          Disable-NetFirewallRule -DisplayName 'Assistant approfondi relais'
+          try { dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --relais-install-check "$env:RELAIS_OUTPUT" bge-m3; $code = $LASTEXITCODE }
+          finally { Enable-NetFirewallRule -DisplayName 'Assistant approfondi relais' }
+          if ($code) { throw 'Le téléchargement vérifié de BGE a échoué.' }
+          dotnet (Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path --documents-real "$env:RELAIS_OUTPUT" "$env:HARNESS_MODEL" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($LASTEXITCODE) { throw 'Le document doit être analysé avec un extrait vérifié puis retrouvé par BGE.' }
+
       - name: Rien ne reste, rien n’est sorti
         if: always()
         run: |
           # The essays check it too, while their host still runs: the end of its Job Object would hide what it left.
-          $left = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'opencode.exe', 'llama-server.exe' -or $_.CommandLine -match '--relais-mcp|--fake-engine|--fake-acp' })
+          $left = @(Get-CimInstance Win32_Process | Where-Object {
+            $_.Name -in 'opencode.exe', 'llama-server.exe', 'llama-completion.exe', 'TicketResolutionChecks.exe' -or
+              $_.CommandLine -match '--relais-mcp|--relais-llama-worker|--fake-engine|--fake-acp'
+          })
           if ($left.Count) { $left | Format-Table Name, ProcessId, CreationDate; throw "Des processus de l’assistant approfondi sont restés." }
           if (-not $env:HARNESS_WITNESS) { throw "Les connexions n’ont pas été relevées : rien n’est prouvé." }
           # A second witness, after the essays: what was written before it is there too.

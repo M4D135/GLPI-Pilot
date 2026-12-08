@@ -121,6 +121,16 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
                 raise ValueError('Collection menu is not connected to the data workspace')
             if 'wad/docs/Collecte-des-tickets.md' not in names:
                 raise ValueError('Collection and private-transfer operating guide is missing')
+        if tuple(map(int, version.split('.'))) >= (5, 7, 0):
+            required = {
+                'wad/web/js/pages/relais-components.js', 'wad/web/js/pages/relais-documents.js',
+                'wad/docs/Documents-assistant.md', 'wad/licenses/PdfPig-Apache-2.0.txt', 'wad/licenses/PdfPig-Notices.txt'
+            }
+            if not required <= names:
+                raise ValueError('Missing assistant document module, guide or PDF parser notices')
+            for entry in ('wad/web/js/pages/relais.js', 'wad/web/js/pages/assistant-settings.js'):
+                if entry not in names or './relais-documents.js' not in archive.read(entry).decode('utf-8'):
+                    raise ValueError('Documents are not connected to the assistant and its settings')
         source_count = 0
         if edition == 'DEV':
             source_manifest = 'wad/sources/GLPI-Pilot.sources.json'

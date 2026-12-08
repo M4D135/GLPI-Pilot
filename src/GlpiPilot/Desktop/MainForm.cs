@@ -265,6 +265,7 @@ internal sealed class MainForm : Form, IPilotHost
     }
     private async Task<T> UiTaskAsync<T>(Func<Task<T>> action) => await await UiAsync(action).ConfigureAwait(false);
     public Task<string?> OpenFileAsync(string title, string filter) => UiAsync(() => { using var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true, Multiselect = false }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null; });
+    public Task<string[]> OpenFilesAsync(string title, string filter) => UiAsync(() => { using var dialog = new OpenFileDialog { Title = title, Filter = filter, CheckFileExists = true, Multiselect = true }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileNames : []; });
     public Task<string?> SaveFileAsync(string title, string filter, string suggestedName) => UiAsync(() => { using var dialog = new SaveFileDialog { Title = title, Filter = filter, FileName = Path.GetFileName(suggestedName), AddExtension = true, OverwritePrompt = true, InitialDirectory = _application.Settings.ExportFolder }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null; });
     public Task<string?> PickFolderAsync(string title) => UiAsync(() => { using var dialog = new FolderBrowserDialog { Description = title, UseDescriptionForTitle = true }; return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null; });
     public async Task SetClipboardAsync(string text) => await UiAsync(() => { Clipboard.SetText(text); return true; });

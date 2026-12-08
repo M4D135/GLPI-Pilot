@@ -1,4 +1,4 @@
-# GLPI-AIPilot 5.7.0 · BGE et OpenCode dans l’assistant
+# GLPI-AIPilot 5.7.0 · BGE, OpenCode et documents dans l’assistant
 
 ## Un parcours commun avec le modèle local
 
@@ -8,7 +8,7 @@ La 5.7.0 présente les trois rôles ensemble dans **Assistant** et **Réglages �
 
 | Composant | Rôle |
 | --- | --- |
-| **BGE-M3** | Retrouver et classer les tickets, fiches et souvenirs par proximité de sens, en complément des mots. |
+| **BGE-M3** | Retrouver et classer les tickets, documents, fiches et souvenirs par proximité de sens, en complément des mots. |
 | **OpenCode** | Choisir les recherches et les lectures utiles avec le modèle parmi les outils autorisés par l’application. |
 | **Modèle local** | Rédiger la réponse à partir des sources retenues. |
 
@@ -28,7 +28,7 @@ L’activation reste un choix du poste. La mise à jour conserve ce choix et ne 
 
 Chaque question possède son propre suivi BGE et OpenCode, affiché pendant le travail et conservé avec la réponse. Les états de la réponse sont distincts de la disponibilité des composants affichée au-dessus de la conversation.
 
-- **BGE utilisé** signifie qu’une comparaison par le sens a effectivement été faite avec des tickets, fiches ou souvenirs. La seule production du vecteur de la question ne suffit pas. Les compteurs distinguent les types de sources comparées ; une panne ultérieure reste signalée même si BGE avait déjà servi.
+- **BGE utilisé** signifie qu’une comparaison par le sens a effectivement été faite avec des tickets, documents, fiches ou souvenirs. La seule production du vecteur de la question ne suffit pas. Les compteurs distinguent les types de sources comparées ; une panne ultérieure reste signalée même si BGE avait déjà servi.
 - **OpenCode utilisé** signifie que sa réponse a été acceptée. Les lectures en cours et les appels d’outil sont visibles. S’il laisse la réponse au parcours habituel, le bilan dit **Repli**, avec la raison.
 - **Non sollicité** explique qu’un composant n’a pas servi à cette question. **Interrompu** s’applique au travail encore en cours lors de l’arrêt. Le travail déjà effectué n’est pas effacé de ce bilan.
 - Un événement d’une ancienne question ne modifie pas le bilan de la question courante. Une nouvelle conversation ne reprend pas les indicateurs de la précédente.
@@ -41,10 +41,22 @@ Les réglages et la conversation indiquent les tickets prêts et le total connu,
 
 Si les poids, le moteur ou l’index nécessaire manquent, la recherche peut continuer par les mots et le bilan de la réponse le précise. Les vecteurs restent dans la base du poste, séparés des exports, et les vérifications d’installation, de visibilité et de fraîcheur des tickets continuent de s’appliquer.
 
+## Bibliothèque documentaire locale
+
+**Assistant › Documents** et **Réglages › Assistant › Documents** acceptent les fichiers **DOCX, PDF, MD, TXT et XLSX**, avec import de plusieurs fichiers, consultation du texte original, activation par document, préparation, arrêt, reprise et retrait.
+
+Le modèle local analyse le contenu par lots et relève des informations accompagnées d’extraits vérifiés. BGE indexe les passages originaux pour la recherche par le sens. L’analyse et l’indexation possèdent chacune leur état et leur progression ; une erreur de l’une n’efface pas le texte importé. Une question interrompt la préparation en cours, qui reprend après elle.
+
+La conversation peut utiliser les documents seuls sans collecte GLPI préalable. OpenCode dispose d’outils autorisés pour les chercher et les lire ; une réponse peut mêler tickets, fiches intégrées et documents. Les sources documentaires ouvrent le passage exact avec son nom de fichier et sa localisation. Un document désactivé ou retiré est exclu des recherches et ne peut pas demeurer une citation valide après un changement intervenu pendant la rédaction.
+
+Les documents appartiennent à l’espace technique de ce poste. Ils ne sont pas exposés au profil Utilisateur, ni ajoutés aux exports et à la synchronisation des tickets. Les PDF sans texte nécessitent un OCR préalable ; les classeurs utilisent leurs valeurs enregistrées sans exécuter de formule ou de connexion. Les limites de taille et de capacité sont explicites. [Guide des documents](Documents-assistant.md).
+
 ## Contrôles
 
 Les contrôles portent sur le routage des trois modes, les parcours en direct et sur la bibliothèque, les replis, l’arrêt, les changements de session, les limites d’outils et la séparation des questions. Les essais BGE parcourent les recherches normales et les outils MCP, avec des vecteurs connus, un index absent, une panne et une interruption. Ils distinguent calcul d’un vecteur et comparaison effective.
 
 Les écrans sont exercés dans Chromium avec des réponses synthétiques, sur une fenêtre de bureau et une fenêtre étroite. Ils vérifient les états des composants, les messages d’installation, les événements retardés et le profil Utilisateur. La qualification Windows complète reste requise avant la publication du pack ; elle éprouve également les processus locaux, le modèle et BGE réels, la collecte, la mise à jour et les autres parcours de l’application. Le diagnostic OpenCode avec son exécutable épinglé reste un contrôle complémentaire distinct.
+
+Les documents sont éprouvés avec des fichiers générés dans chacun des cinq formats, les reprises et l’annulation de préparation, le contrôle des extraits, les citations locales et en direct, les outils OpenCode et les droits des profils. Un essai avec les modèles réels vérifie aussi l’analyse documentaire et les embeddings BGE sur un document synthétique.
 
 Ces contrôles ne mesurent pas la qualité des réponses sur les tickets privés d’une organisation ni les performances du poste de chaque personne.

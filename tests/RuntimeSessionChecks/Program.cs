@@ -290,6 +290,7 @@ tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
 tests.AddRange(RelaisMeaningRuntimeChecks.Create());
+tests.AddRange(RelaisDocumentRuntimeChecks.Create());
 tests.AddRange(RelaisStatusChecks.Create());
 tests.AddRange(OfflineImportChecks.Create());
 tests.AddRange(FileSourceChecks.Create());
@@ -335,6 +336,7 @@ if (args.Contains("--relais-memory-only", StringComparer.Ordinal)) tests = tests
 if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais actions:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-downloads-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais downloads:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-background-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais meaning:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--documents-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais documents:", StringComparison.Ordinal)).ToList();
 int failures = 0;
 foreach (var test in tests)
 {

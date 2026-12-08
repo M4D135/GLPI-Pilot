@@ -19,6 +19,7 @@ public sealed record RelaisSolutionSource(string Key, TicketReference Ticket, st
 public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyList<string> Also)
 {
     public RelaisSheetSource? Sheet { get; init; }
+    public RelaisDocumentSource? Document { get; init; }
 }
 public sealed record RelaisSheetSource(string Title, string Text);
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
@@ -66,6 +67,9 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal RelaisMeaningRun Meaning { get; init; } = new();
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
+    /// <summary>Explicitly imported local documents. Never provided to an end-user request.</summary>
+    internal RelaisDocumentRecall? Documents { get; init; }
+    internal IReadOnlyList<RelaisDocumentMatch> FoundDocuments { get; set; } = [];
     /// <summary>What the memory does to this question; null without it.</summary>
     internal RelaisRecall? Recall { get; init; }
     /// <summary>Where the assistant answers, cache, live or user: it words the replies prepared by the application.</summary>
@@ -264,10 +268,14 @@ public static class TicketLibraryRelaisAssistant
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string question, string previous,
         CancellationToken ct, bool publicOnly = false, bool broad = false, Action<string>? progress = null, RelaisTalk? talk = null)
     {
-        if (string.IsNullOrWhiteSpace(installation)) throw new InvalidDataException("Choisissez une installation GLPI.");
+        talk ??= new();
+        talk.FoundDocuments = [];
+        if (string.IsNullOrWhiteSpace(installation) && (publicOnly || talk.Documents is null || !await talk.Documents.AnyAsync(ct).ConfigureAwait(false)))
+            throw new InvalidDataException("Choisissez une installation GLPI ou importez des documents locaux.");
         if (string.IsNullOrWhiteSpace(question) || question.Length > 600 || previous.Length > 600)
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
-        talk ??= new();
+        var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
@@ -280,6 +288,19 @@ public static class TicketLibraryRelaisAssistant
             }
         }
         var found = await FindAsync(store, installation, question, previous, publicOnly, broad, talk, steps, ct, progress).ConfigureAwait(false);
+        if (!publicOnly && found.Mode is not ("chat" or "describe" or "changed") && talk.FoundDocuments.Count > 0)
+        {
+            var documents = talk.FoundDocuments.Select(match => match.Source).ToList();
+            if (!await talk.Documents!.CurrentAsync(documents, ct).ConfigureAwait(false)) return RelaisDocumentRecall.Changed();
+            var documentPoints = documents.Select(source => new RelaisLocalPoint(source.Key,
+                Passage(source.Excerpt, TicketLibraryResolutionService.RelaisContentWords(question).ToHashSet(StringComparer.Ordinal)), []) { Document = source });
+            found = found with
+            {
+                Mode = "sources", Message = found.Points.Count == 0 ? "Voici les passages originaux des documents locaux qui correspondent à votre demande." : found.Message,
+                Points = [.. found.Points, .. documentPoints], Steps = [.. found.Steps, new("Documents locaux : passages originaux cités, puis disponibilité et contenu revérifiés.")],
+                StopReason = "Sources locales vérifiées.", Examined = found.Examined + documents.Count
+            };
+        }
         // Only an answer is continued: its lead and the solutions it quotes.
         return found.Mode is "chat" or "describe" or "changed" ? found : found with
         {
@@ -295,6 +316,9 @@ public static class TicketLibraryRelaisAssistant
         // Only the conversation itself makes a message a question about its answer: previous questions hold no answer to explain.
         var reading = RelaisMessage.Read(question, talk.Thread?.Text ?? "", vocabulary.Common);
         if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
+        if (reading.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp && !publicOnly && talk.Documents is { } documentLibrary
+            && (await documentLibrary.SearchAsync(question, null, ct).ConfigureAwait(false)).Any(match => match.Certain))
+            reading = new(RelaisMessage.Search, question);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
         if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
         if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
@@ -312,6 +336,8 @@ public static class TicketLibraryRelaisAssistant
         var asked = "« " + string.Join(' ', primary.Select(t => t.Text)) + " »";
         progress?.Invoke("Je cherche");
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
+        talk.FoundDocuments = !publicOnly && talk.Documents is { } documents
+            ? await documents.SearchAsync(RelaisRecall.Words(talk.Recall, meaning), vector, ct, talk.Meaning).ConfigureAwait(false) : [];
         var ranking = await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall, meaningRun: talk.Meaning).ConfigureAwait(false);
         var keys = ranking.Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.

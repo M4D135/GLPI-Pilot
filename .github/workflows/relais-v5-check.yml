@@ -89,6 +89,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Échec des confirmations et du pilotage.' }
           dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --relais-memory-only
           if ($LASTEXITCODE) { throw "Échec de la mémoire de l’assistant." }
+          dotnet run --no-build -c Release --project tests/RuntimeSessionChecks -- --documents-only
+          if ($LASTEXITCODE) { throw 'Échec de la préparation locale des documents.' }
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks
           if ($LASTEXITCODE) { throw 'Échec du catalogue, des citations ou des imports de poids.' }
           dotnet run --no-build -c Release --project tests/RelaisLiveChecks
@@ -98,6 +100,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Le test de Relais dans Chromium a échoué.' }
           & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-harness-ui.cjs
           if ($LASTEXITCODE) { throw 'Le test des écrans de l''assistant approfondi a échoué.' }
+          & (Join-Path $driver 'node/win32_x64/node.exe') tests/TicketResolutionChecks/relais-documents-ui.cjs
+          if ($LASTEXITCODE) { throw 'Le test des documents dans la conversation a échoué.' }
 
       - name: Comparer le classifieur CPU au graphe OpenVINO et tester le repli NPU
         if: env.RELAIS_MODEL == 'qwen3.5-2b'
@@ -148,6 +152,12 @@ jobs:
         run: |
           dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-answers "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
           if ($LASTEXITCODE) { throw 'Les douze messages doivent recevoir leur réponse.' }
+
+      - name: Analyser et retrouver un document avec les modèles réels
+        timeout-minutes: 10
+        run: |
+          dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --documents-real "$env:RELAIS_OUTPUT" "$env:RELAIS_MODEL"
+          if ($LASTEXITCODE) { throw 'Le document doit être analysé avec un extrait vérifié puis retrouvé par BGE.' }
 
       - name: Piloter le portail synthétique avec Chromium et Qwen
         id: portal

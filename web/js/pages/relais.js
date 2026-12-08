@@ -1,9 +1,10 @@
 import { el, button, icon, badge, formatDate, formatNumber, isSimulation } from '../ui.js';
 import { ticketDraftEditor } from './relais-ticket-draft.js';
 import { openLibraryTicket } from '../library-ticket.js';
-import { readPreference } from '../assistant-preferences.js';
+import { readPreference, savePreference } from '../assistant-preferences.js';
 import { relaisMemory } from './relais-memory.js';
 import { assistantComponents, replyComponents } from './relais-components.js';
+import { openRelaisDocuments, openRelaisDocument } from './relais-documents.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -11,7 +12,7 @@ const MAX_MESSAGES = 80, SHOWN_SOURCES = 4;
 // The host forgets a live conversation after 20 minutes without use: the next question starts afresh a little before.
 const LIVE_IDLE = 19 * 60 * 1000;
 const LIMITS = { live: 2000, cache: 600 };
-const DOUBT = 'À vérifier : ne figure pas dans les tickets';
+const DOUBT = 'À vérifier : ne figure pas dans les sources';
 const SOURCE_LABELS = { live: 'GLPI en direct', cache: 'Fiches conservées hors connexion' };
 
 // One conversation for the running application. Its thread element is kept, so leaving the page and coming back
@@ -22,9 +23,12 @@ const chat = {
   pending: null, preview: null, draft: null, sending: false, scope: new AbortController()
 };
 // The page that shows the conversation now. Controls kept in the thread read it when they are used.
-const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, harness: null, installations: [], page: null };
+const env = { api: null, state: null, navigate: null, signal: null, user: false, agent: null, library: null, harness: null, documents: null, installations: [], page: null };
 const memory = relaisMemory({ env, control });
 const remembers = () => readPreference('memory') === 'on';
+const documentsEnabled = () => !env.user && readPreference('documents') === 'on';
+const hasDocuments = () => documentsEnabled() && (env.documents
+  ? (env.documents.documents || []).some(item => item.enabled && item.passages > 0) : !!env.library?.documentsAvailable);
 // Where the memory was spoken to: the host knows the sources of a live conversation, and reads again those of the kept tickets.
 function place(source) {
   return source === 'live' ? { source, conversationId: chat.liveId, installation: env.agent?.installation || '' }
@@ -94,7 +98,8 @@ function newConversation() {
 function switchSource(source, { note = true } = {}) {
   if (source === chat.source || chat.pending || chat.sending) return;
   chat.source = source; resetContext();
-  if (note && chat.thread.childElementCount) append(el('p', { class: 'assistant-divider', text: 'Source : ' + SOURCE_LABELS[source] + '. Les questions suivantes repartent de zéro.' }));
+  if (note && chat.thread.childElementCount) append(el('p', { class: 'assistant-divider', text: 'Source : '
+    + (source === 'cache' && hasDocuments() ? 'Tickets et documents hors connexion' : SOURCE_LABELS[source]) + '. Les questions suivantes repartent de zéro.' }));
   env.page?.paint();
 }
 
@@ -161,7 +166,7 @@ async function run(request, reply) {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), ...plain, conversationId: chat.id, requestId, ...reasoning() }, { signal });
+        memory: remembers(), documents: documentsEnabled(), ...plain, conversationId: chat.id, requestId, ...reasoning() }, { signal });
       // What speaks to the memory is neither a question nor a part of the exchange.
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
       // A search gives the context of the next question. Courtesy leaves the exchange as it was: a question asked after « merci »
@@ -176,7 +181,7 @@ async function run(request, reply) {
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', memory: remembers(), ...plain, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, sheets: readPreference('sheets') === 'on', memory: remembers(), documents: documentsEnabled(), ...plain, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (answer.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(answer, place('live'), ask)); return; }
@@ -190,7 +195,8 @@ async function run(request, reply) {
     reply.node.classList.add('is-error');
     const stopped = signal.aborted || error?.name === 'AbortError';
     const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
-      : chat.pending?.reason === 'leave' ? 'Réponse interrompue : la page Assistant a été quittée pendant la recherche.' : 'Réponse arrêtée.';
+      : chat.pending?.reason === 'leave' ? 'Réponse interrompue : la page Assistant a été quittée pendant la recherche.'
+        : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
     components.update(null, true);
     reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
     if (!stopped && env.user && env.page) void env.page.recheck();
@@ -341,13 +347,15 @@ function isWritten(result) { return result?.mode === 'written' || result?.mode =
 // made where the answer comes from, and so does the opening of one that was close and that the model did not keep.
 function writtenReply(result, text, request, cardOf, open) {
   const sources = new Map((result.sources || []).map(source => [source.key, source]));
-  const cards = (result.points || []).map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
+  const points = (result.points || []).filter(point => !env.user || !point.document && !sources.get(point.sourceKey)?.document);
+  const cards = points.map((point, index) => point.document ? documentCard(point.document, index + 1, point.quote)
+    : point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
   // Nothing was found, and the application says so itself.
   const unknown = result.mode === 'advice' && !result.mark;
   return [memory.notes(result.memory), result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
     doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock('Tickets proches, non retenus', result.similar, open) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
-    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, result.points || [])].filter(Boolean);
+    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, points)].filter(Boolean);
 }
 // What an answer shows may be told to have worked or not, or kept: the sources it cites, as their cards name them.
 function memoryRow(result, answer, request, points = null) {
@@ -356,8 +364,9 @@ function memoryRow(result, answer, request, points = null) {
   const shown = (points || [...sources.keys()].map(sourceKey => ({ sourceKey }))).map(point => {
     const source = sources.get(point.sourceKey);
     // A list, a page or a ticket read for something else is no solution: nothing is told of whether it worked.
-    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !!point.sheet || !!source && source.verifiedSolution !== false,
-      label: point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
+    const document = point.document || source?.document;
+    return { key: point.sourceKey, chunkKey: source?.chunkKey, solution: !document && (!!point.sheet || !!source && source.verifiedSolution !== false),
+      label: document ? 'Document · ' + document.name + ' · ' + document.location : point.sheet ? 'Fiche intégrée · ' + point.sheet.title : source?.ticket ? '#' + source.ticket.id + ' · ' + source.title : source?.label || 'Source' };
   });
   return memory.row({ sources: shown, question: result.thread?.root || request.text, answer, place: place(request.source) });
 }
@@ -387,6 +396,15 @@ function sheetCard(sheet, number = 0) {
     el('p', { class: 'assistant-meta', text: 'Savoir général livré avec l’application' }), passage(sheet.text));
 }
 
+function documentCard(document, number, quote = '') {
+  return el('article', { class: 'assistant-source is-document', tabIndex: -1, 'aria-label': 'Source ' + number + ' · document ' + document.name },
+    el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
+      el('strong', { class: 'assistant-source-title', text: document.name })),
+    el('p', { class: 'assistant-meta' }, badge('Document'), el('span', { text: document.location || 'Passage du document' })),
+    passage(document.excerpt || '', quote),
+    el('div', { class: 'assistant-row' }, control('Lire le passage', () => openRelaisDocument({ api: env.api, signal: env.signal }, document), { icon: 'log' })));
+}
+
 // Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
 function localReply(result, request, reply) {
   if (isWritten(result)) return writtenReply(result, result.message, request, localCard, item => openFiche(item.key));
@@ -397,11 +415,14 @@ function localReply(result, request, reply) {
     return [talkReply(result.message), examples.length ? el('p', { class: 'assistant-lead', text: 'Sujets fréquents dans les fiches conservées :' }) : null,
       suggestions(examples), done].filter(Boolean);
   }
-  const points = result.points || [], sources = new Map((result.sources || []).map(source => [source.key, source]));
-  const cards = points.map((point, index) => point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
+  const points = (result.points || []).filter(point => !env.user || !point.document), sources = new Map((result.sources || []).map(source => [source.key, source]));
+  const cards = points.map((point, index) => point.document ? documentCard(point.document, index + 1, point.quote)
+    : point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
   const parts = [memory.notes(result.memory), el('p', { class: 'assistant-lead', text: result.message })];
-  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': 'Solutions documentées' }, ...points.map((point, index) => {
+  if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.document) ? 'Passages documentés' : 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
+    if (point.document) return el('li', {}, el('q', { text: point.quote || point.document.excerpt }), ' ', refChip(index + 1, cards[index]),
+      el('span', { class: 'assistant-point-from', text: point.document.name + ' · ' + point.document.location }));
     if (point.sheet) return el('li', {}, 'Fiche intégrée · ' + point.sheet.title, ' ', refChip(index + 1, cards[index]));
     return el('li', {}, el('q', { text: point.quote }), ' ', refChip(index + 1, cards[index]),
       el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
@@ -449,7 +470,7 @@ function liveReply(answer, action, request, reply) {
     liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote),
     item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
   else if (answer) {
-    const conversation = answer.conversationId, sources = answer.sources || [];
+    const conversation = answer.conversationId, sources = (answer.sources || []).filter(source => !env.user || !source.document);
     // A verified synthesis ends with « quote » [Sn]: the quote is marked in the card of its source.
     const cited = answer.talk ? null : /\n\n« ([\s\S]+) » \[(S\d+)\]$/.exec(answer.answer || '');
     const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
@@ -504,6 +525,7 @@ function answerText(text, refs) {
   return node;
 }
 function liveCard(source, number, conversation, observedAt, quote) {
+  if (source.document) return documentCard(source.document, number, quote);
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),
@@ -550,15 +572,24 @@ export async function renderRelais(ctx) {
     if (state.session?.profile?.active === 'user') { root.append(el('p', { class: 'notice danger', role: 'alert', text: error?.message || 'L’assistance est indisponible.' })); return; }
   }
   const user = state.session?.profile?.active === 'user' || agent?.profile?.active === 'user';
-  let harness = null;
+  let harness = null, documents = null;
   if (!user) {
-    const reads = await Promise.allSettled([api.call('library.relais.status', {}, { signal }), api.call('relais.harness.status', {}, { signal })]);
+    const reads = await Promise.allSettled([api.call('library.relais.status', {}, { signal }), api.call('relais.harness.status', {}, { signal }),
+      api.call('relais.documents.status', {}, { signal })]);
     if (reads[0].status === 'fulfilled') library = reads[0].value;
     harness = reads[1].status === 'fulfilled' && reads[1].value ? reads[1].value : { unreadable: true };
+    if (reads[2].status === 'fulfilled' && Array.isArray(reads[2].value?.documents)) documents = reads[2].value;
   }
   if (signal.aborted) return;
-  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, installations: library?.installations || [] });
+  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, documents, installations: library?.installations || [] });
   adoptSources();
+  const documentSources = value => [documentsEnabled(), ...(value?.documents || []).filter(item => item.enabled).map(item => item.id).sort()].join('|');
+  let documentSourceKey = documentSources(documents);
+  function acceptDocuments(value) {
+    const next = documentSources(value);
+    if (next !== documentSourceKey) { stopPending('sources'); resetContext(); documentSourceKey = next; }
+    if (value) env.documents = value;
+  }
 
   // Source controls and the three complementary components of a model-backed conversation.
   const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
@@ -570,6 +601,23 @@ export async function renderRelais(ctx) {
     el('span', { class: 'assistant-state' }, dot, stateText), el('span', { class: 'assistant-bar-gap' }), fresh);
   const components = user ? null : assistantComponents({ compact: true,
     navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }) });
+  const documentSwitch = user ? null : el('input', { type: 'checkbox', checked: documentsEnabled() });
+  const documentState = el('span', { class: 'assistant-documents-scope-state', role: 'status' });
+  const documentScope = user ? null : el('div', { class: 'assistant-documents-scope' },
+    button('Documents', () => openRelaisDocuments({ api, signal,
+      navigate: setting => env.navigate?.('settings', { section: 'assistant', setting }),
+      onChange: value => {
+        if (signal.aborted) return;
+        ++statusRead; acceptDocuments(value);
+        if (!chat.thread.childElementCount && !env.agent?.available && hasDocuments() && readPreference('source') === 'auto') switchSource('cache', { note: false });
+        paint();
+      } }), { icon: 'folder' }),
+    el('label', { class: 'assistant-document-enabled' }, documentSwitch, 'Chercher dans les documents'), documentState);
+  documentSwitch?.addEventListener('change', () => {
+    savePreference('documents', documentSwitch.checked ? 'on' : 'off');
+    // Sources excluded from a later question must not survive in its conversational context.
+    acceptDocuments(env.documents); paint();
+  });
 
   // Empty state, thread and composer.
   const intro = el('div', { class: 'assistant-empty' });
@@ -583,7 +631,7 @@ export async function renderRelais(ctx) {
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, components?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, components?.node, documentScope, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   root.append(page);
 
   input.addEventListener('keydown', event => {
@@ -602,7 +650,7 @@ export async function renderRelais(ctx) {
     if (chat.pending || chat.sending) return;
     if (send(input.value)) { input.value = ''; fit(); input.focus(); }
   }
-  function ready() { return chat.source === 'live' ? !!env.agent?.available : !!chat.installation; }
+  function ready() { return chat.source === 'live' ? !!env.agent?.available : !!chat.installation || hasDocuments(); }
   function paintHint(text = '') {
     hint.replaceChildren(...(text ? [text] : [el('kbd', { text: 'Entrée' }), ' envoyer · ', el('kbd', { text: 'Maj+Entrée' }), ' nouvelle ligne']));
   }
@@ -616,8 +664,17 @@ export async function renderRelais(ctx) {
     dot.dataset.tone = tone;
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
-        : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : 'Aucune fiche conservée';
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
+        : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Aucune source locale activée';
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, source: chat.source, useModel: readPreference('model') === 'on' });
+    if (documentSwitch) {
+      documentSwitch.checked = documentsEnabled(); documentSwitch.disabled = busy;
+      const activeDocuments = (env.documents?.documents || []).filter(item => item.enabled), passages = activeDocuments.reduce((sum, item) => sum + (item.passages || 0), 0);
+      const indexed = activeDocuments.reduce((sum, item) => sum + (item.indexed || 0), 0), job = env.documents?.job;
+      documentState.textContent = !documentsEnabled() ? 'Exclus de la recherche'
+        : job?.state === 'working' || job?.state === 'paused' ? job.message || 'Préparation des documents en cours'
+          : activeDocuments.length ? plural(activeDocuments.length, 'document activé', 'documents activés') + ' · BGE ' + formatNumber(indexed) + ' / ' + formatNumber(passages) + ' passages'
+            : 'Importez vos procédures et tableaux';
+    }
     fresh.disabled = chat.sending;
     input.maxLength = LIMITS[chat.source] || LIMITS.live;
     input.placeholder = user ? 'Appareil, logiciel, message d’erreur…' : live ? 'Question, numéro de ticket ou modification…' : 'Symptôme, logiciel ou message d’erreur…';
@@ -644,15 +701,17 @@ export async function renderRelais(ctx) {
     const live = chat.source === 'live', meaning = env.agent?.meaning;
     // With a model and without the search by meaning, tickets are found by the words of the question alone: said here only.
     const offered = available && !user && !!meaning && !meaning.installed && (env.agent.models || []).some(model => model.installed);
-    const key = [live, available, offered].join('|');
+    const key = [live, available, offered, hasDocuments(), !!chat.installation].join('|');
     if (intro.hidden || key === introKey) return;
     introKey = key;
     const [title, text] = user ? ['Décrire le problème', 'L’assistant cherche une solution vérifiée dans GLPI. Sans solution, il prépare une demande à relire avant son envoi au service informatique.']
       : live ? ['Interroger GLPI en direct', 'Rechercher des tickets, lire une fiche, retrouver une solution ou préparer une modification. Chaque réponse cite ses sources ; aucune modification ne part sans confirmation.']
-        : ['Poser une question', 'Comme à un collègue : l’assistant cherche dans les tickets résolus de ce poste, explique ce qui a réglé le problème et montre d’où vient chaque phrase.'];
+        : hasDocuments() ? ['Interroger vos connaissances', 'L’assistant cherche dans les documents activés et les tickets conservés. Chaque citation ouvre le passage exact de sa source.']
+          : ['Poser une question', 'Comme à un collègue : l’assistant cherche dans les tickets résolus de ce poste, explique ce qui a réglé le problème et montre d’où vient chaque phrase.'];
     const examples = user ? ['Mon imprimante n’imprime plus', 'Impossible de me connecter au VPN', 'Créer une demande']
       : live ? ['Quels tickets sont encore ouverts ?', 'Comment a été résolue une coupure VPN ?', 'Quels modules GLPI sont disponibles ?']
-        : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
+        : hasDocuments() && !chat.installation ? ['Que disent les documents sur la connexion VPN ?', 'Retrouve la procédure de dépannage', 'Quelle est la procédure de sauvegarde ?']
+          : ['Comment a été résolue une coupure VPN ?', 'Imprimante qui n’imprime plus', 'Mot de passe expiré'];
     intro.replaceChildren(...[el('span', { class: 'assistant-empty-icon', 'aria-hidden': 'true' }, icon('spark')), el('h2', { text: title }), el('p', { text }),
       available ? el('div', { class: 'assistant-suggestions', role: 'group', 'aria-label': 'Exemples de questions' },
         ...examples.map(example => el('button', { type: 'button', class: 'assistant-chip', text: example, onClick: () => send(example) }))) : null,
@@ -662,7 +721,7 @@ export async function renderRelais(ctx) {
   }
   function paintGate() {
     const live = chat.source === 'live', parts = [];
-    const key = [live, !!connecting, !!env.agent?.canConnect, env.installations.length > 0].join('|');
+    const key = [live, !!connecting, !!env.agent?.canConnect, env.installations.length > 0, hasDocuments()].join('|');
     if (key === gateKey) return;
     gateKey = key;
     if (connecting) parts.push(el('p', { text: 'Terminer la connexion dans la fenêtre GLPI. La conversation s’ouvre au retour.' }),
@@ -673,9 +732,11 @@ export async function renderRelais(ctx) {
       const actions = [];
       if (env.agent?.canConnect) actions.push(el('button', { type: 'button', class: 'button primary', onClick: connect }, icon('arrow'), el('span', { text: 'Se connecter à GLPI' })));
       if (!user && env.installations.length) actions.push(el('button', { type: 'button', class: 'button', text: 'Interroger les fiches conservées', onClick: () => switchSource('cache') }));
+      if (!user && hasDocuments()) actions.push(el('button', { type: 'button', class: 'button', text: 'Interroger les documents', onClick: () => switchSource('cache') }));
       if (actions.length) parts.push(el('div', { class: 'assistant-row' }, ...actions));
     } else {
-      parts.push(el('p', { text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }));
+      parts.push(el('p', { text: 'Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.' }),
+        el('p', { class: 'help', text: 'Vous pouvez aussi importer des procédures et tableaux avec le bouton Documents, puis activer leur recherche.' }));
       if (env.navigate) parts.push(el('div', { class: 'assistant-row' }, el('button', { type: 'button', class: 'button', text: 'Ouvrir Données', onClick: () => env.navigate('data') })));
     }
     // A button of the gate that changes keeps the keyboard in the gate.
@@ -714,7 +775,7 @@ export async function renderRelais(ctx) {
     const latest = await api.call('relais.harness.status', {}, { signal }).catch(() => null);
     if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
     env.harness = latest || { unreadable: true };
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, source: chat.source, useModel: readPreference('model') === 'on' });
   }
   // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
   function settle(node) {
@@ -749,7 +810,7 @@ export async function renderRelais(ctx) {
   const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
     if (!event || !env.agent || signal.aborted) return;
     env.agent.vectors = event;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, source: chat.source, useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, source: chat.source, useModel: readPreference('model') === 'on' });
   });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;
@@ -758,22 +819,28 @@ export async function renderRelais(ctx) {
     refresh = setTimeout(async () => {
       const generation = ++statusRead, harnessGeneration = ++harnessRead;
       try {
-        const [nextAgent, nextLibrary, nextHarness] = await Promise.all([api.call('relais.agent.status', {}, { signal }),
+        const [nextAgent, nextLibrary, nextHarness, nextDocuments] = await Promise.all([api.call('relais.agent.status', {}, { signal }),
           user ? Promise.resolve(null) : api.call('library.relais.status', {}, { signal }),
-          user ? Promise.resolve(null) : api.call('relais.harness.status', {}, { signal }).catch(() => ({ unreadable: true }))]);
+          user ? Promise.resolve(null) : api.call('relais.harness.status', {}, { signal }).catch(() => ({ unreadable: true })),
+          user ? Promise.resolve(null) : api.call('relais.documents.status', {}, { signal }).catch(() => null)]);
         if (signal.aborted || generation !== statusRead) return;
         env.agent = nextAgent; if (nextLibrary) { env.library = nextLibrary; env.installations = nextLibrary.installations || []; }
         if (harnessGeneration === harnessRead) env.harness = nextHarness;
+        if (Array.isArray(nextDocuments?.documents)) acceptDocuments(nextDocuments);
         adoptSources({ refresh: true }); paint();
       } catch { /* The header keeps its last state. */ }
     }, 300);
   };
   const offSession = api.on('session.changed', reread), offLibrary = user ? () => {} : api.on('library.changed', reread);
   const offHarness = user ? () => {} : api.on('relais.harness.progress', reread), offInstall = user ? () => {} : api.on('relais.agent.install.progress', reread);
+  const offDocuments = user ? () => {} : api.on('relais.documents.progress', event => {
+    if (env.documents && event) env.documents.job = event.job || event;
+    paint(); reread();
+  });
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments();
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     if (env.page?.paint === paint) env.page = null;
     chat.thread.remove();
@@ -801,7 +868,7 @@ function adoptSources({ refresh = false } = {}) {
   if (env.user) { chat.source = 'live'; return; }
   if (chat.source && (refresh || chat.thread.childElementCount)) return;
   const preference = readPreference('source');
-  chat.source = preference === 'live' || preference === 'cache' ? preference : env.agent?.available || !installations.length ? 'live' : 'cache';
+  chat.source = preference === 'live' || preference === 'cache' ? preference : env.agent?.available || !installations.length && !hasDocuments() ? 'live' : 'cache';
 }
 
 export const pages = [{ id: 'relais', title: 'Assistant', icon: 'spark', group: 'Espaces', render: renderRelais }];

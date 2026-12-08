@@ -115,6 +115,7 @@ public sealed partial class PilotApplication
         Register("relais.agent.select", async (a, ct) =>
         {
             RequireRelaisPreferences();
+            await StopDocumentJobAsync();
             var previous = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
             RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory, Text(a,"modelId",80));
             // The resident engine still holds the previous model: its memory is released now, not at the next question.
@@ -143,6 +144,7 @@ public sealed partial class PilotApplication
         Register("relais.agent.import", async (_, ct) =>
         {
             RequireRelaisPreferences();
+            await StopDocumentJobAsync();
             var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
             if (path is null) return new { cancelled = true, modelId = "" };
             string modelId;
@@ -234,6 +236,8 @@ public sealed partial class PilotApplication
         using var again = audience != "user" && modelReady ? RelaisDeepAgain(componentModel, ct) : null;
         try
         {
+            await PrepareRelaisDocumentThreadAsync(new(chat, RelaisTalkOf(args, audience == "user" ? "user" : "live", model, null),
+                question, question, false, steps, Trace, Stage), ct);
             if (NewTicketRequest.IsMatch(original))
             {
                 var draft = DraftFromRequest(original,chat.SupportIssue.Length > 0 ? chat.SupportIssue : chat.PreviousQuestion);
@@ -256,6 +260,8 @@ public sealed partial class PilotApplication
                 if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
+                if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
+                    && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
                 if (plain.Kind == RelaisMessage.Search) question = request = plain.Query;
                 else if (!modelReady) return plain.Kind == RelaisMessage.Describe ? DescribeRelais(chat,plain.Query,RelaisMessage.DescribeText,steps,Trace)
                     : TalkRelais(chat,plain.Kind == RelaisMessage.Social ? RelaisMessage.Greeting : RelaisMessage.Explain,plain.Courtesy,steps,Trace);
@@ -298,6 +304,12 @@ public sealed partial class PilotApplication
                 // What was read without answering is no source of what follows.
                 ForgetSources();
                 if (silent) Trace("answer","Le modèle local n’a pas répondu : les solutions sont citées telles quelles");
+            }
+            if (!modelReady && audience != "user" && requestedAction.Length == 0 && !listed && shortcut is null or { Tool: "solutions" })
+            {
+                var documentary = new RelaisTurn(chat, RelaisTalkOf(args, "live", model, null), typed, request, false, steps, Trace, Stage);
+                if (await AnswerRelaisDocumentQuotesAsync(documentary, ct) is { } quotedDocuments) return quotedDocuments;
+                Stage("");
             }
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             if (hint.Intent.Length > 0) Trace("decision", "Orientation de la demande · " + hint.Backend);

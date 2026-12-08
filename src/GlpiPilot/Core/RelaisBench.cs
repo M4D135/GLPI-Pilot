@@ -389,6 +389,7 @@ internal static class RelaisBench
         {
             ["nature"] = Nature(seen), ["caracteres"] = seen.Answer.Length, ["sources"] = seen.Sources.Count,
             ["solutionsVerifiees"] = seen.Sources.Count(source => source.VerifiedSolution), ["ticketsDistincts"] = seen.Sources.Select(s => s.TicketId).Where(id => id.Length > 0).Distinct().Count(),
+            ["documentsCites"] = seen.Sources.Select(source => source.Document?.DocumentId).OfType<string>().Distinct().Count(),
             ["syntheseTentee"] = seen.SynthesisTried, ["syntheseVerifiee"] = seen.SynthesisVerified, ["suiteDisponible"] = seen.HasMore,
             // Why the agent loop stopped, and how many times a rejected plan or citation was asked again.
             ["arret"] = seen.StopReason, ["reprisesPlan"] = seen.PlanRetries, ["reprisesSynthese"] = seen.AnswerRetries,
@@ -412,7 +413,7 @@ internal static class RelaisBench
             ["composants"] = seen.Components.ToDictionary(pair => pair.Key, pair => new Dictionary<string, object?>
             {
                 ["etat"] = pair.Value.State, ["appels"] = pair.Value.Calls, ["textes"] = pair.Value.Texts,
-                ["tickets"] = pair.Value.Tickets, ["fiches"] = pair.Value.Sheets, ["souvenirs"] = pair.Value.Memory
+                ["tickets"] = pair.Value.Tickets, ["fiches"] = pair.Value.Sheets, ["souvenirs"] = pair.Value.Memory, ["documents"] = pair.Value.Documents
             }, StringComparer.Ordinal),
             ["parcours"] = Journey(seen),
             // One entry per generation of this question: the engine that answered, a fixed label, then counts and durations from
@@ -433,7 +434,7 @@ internal static class RelaisBench
     }
 
     internal static bool Undocumented(RelaisBenchObservation seen) => seen.Skipped.Length == 0 && seen.ErrorType.Length == 0
-        && (seen.Steps.Any(step => step.Tool == "solutions") || seen.Mode is "written" or "sources" or "advice" or "undocumented" or "empty") && !seen.Sources.Any(source => source.VerifiedSolution);
+        && (seen.Steps.Any(step => step.Tool == "solutions") || seen.Mode is "written" or "sources" or "advice" or "undocumented" or "empty") && !seen.Sources.Any(source => source.VerifiedSolution || source.Document is not null);
 
     // How the local model read the message, what the search found and what the answer was drawn from: words of closed lists, counts,
     // proximities and durations. Nothing of what was asked, read or written.
@@ -445,7 +446,7 @@ internal static class RelaisBench
         {
             ["mode"] = seen.Mode, ["genre"] = f.Kind, ["echec"] = f.Failed, ["vecteurs"] = f.Vectors, ["meilleurTicket"] = Near(f.Closest), ["plancherAtteint"] = f.Reached,
             ["meilleurTicketLu"] = Near(f.Ticket), ["premiereFiche"] = Near(f.Sheet), ["jetonPrecis"] = f.Precise, ["certain"] = f.Certain,
-            ["ticketsMontres"] = f.Tickets, ["fichesMontrees"] = f.Sheets, ["retenus"] = f.Kept, ["provenance"] = f.Drawn,
+            ["ticketsMontres"] = f.Tickets, ["fichesMontrees"] = f.Sheets, ["documentsMontres"] = f.Documents, ["retenus"] = f.Kept, ["provenance"] = f.Drawn,
             ["comprehensionMs"] = f.UnderstandMs, ["rechercheMs"] = f.SearchMs, ["lectureMs"] = f.ReadMs, ["ecritureMs"] = f.WriteMs
         };
     }
@@ -556,12 +557,12 @@ internal static class RelaisBench
         if (observedComponents.Count > 0)
         {
             static string State(object? state) => (state as string) switch { "used" => "utilisé", "fallback" => "repli", "skipped" => "non sollicité", "stopped" => "arrêté", _ => "inconnu" };
-            text.Append("\n## Composants utilisés\n\n| Id | OpenCode | Appels d’outil | BGE-M3 | Tickets comparés | Fiches comparées | Souvenirs comparés |\n| --- | --- | ---: | --- | ---: | ---: | ---: |\n");
+            text.Append("\n## Composants utilisés\n\n| Id | OpenCode | Appels d’outil | BGE-M3 | Tickets comparés | Fiches comparées | Souvenirs comparés | Documents comparés |\n| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |\n");
             foreach (var row in observedComponents)
             {
                 var parts = (Dictionary<string, Dictionary<string, object?>>)row["composants"]!;
                 var code = parts.GetValueOrDefault("opencode") ?? new(); var meaning = parts.GetValueOrDefault("meaning") ?? new();
-                text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {State(code.GetValueOrDefault("etat"))} | {Cell(code.GetValueOrDefault("appels"))} | {State(meaning.GetValueOrDefault("etat"))} | {Cell(meaning.GetValueOrDefault("tickets"))} | {Cell(meaning.GetValueOrDefault("fiches"))} | {Cell(meaning.GetValueOrDefault("souvenirs"))} |\n");
+                text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {State(code.GetValueOrDefault("etat"))} | {Cell(code.GetValueOrDefault("appels"))} | {State(meaning.GetValueOrDefault("etat"))} | {Cell(meaning.GetValueOrDefault("tickets"))} | {Cell(meaning.GetValueOrDefault("fiches"))} | {Cell(meaning.GetValueOrDefault("souvenirs"))} | {Cell(meaning.GetValueOrDefault("documents"))} |\n");
             }
         }
         text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec | Générations |\n| --- | --- | --- | ---: | --- | ---: | --- | --- |\n");

@@ -1,4 +1,8 @@
 <Project>
+  <!-- Hosts compiling the document reader exercise the same pinned PDF parser as the application. -->
+  <ItemGroup Condition="'@(Compile->WithMetadataValue('Filename', 'RelaisDocumentTextReader'))' != ''">
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
   <!-- Browser test hosts already embedding the native export adapter also
        exercise collection preparation. Pure Core hosts need no browser asset. -->
   <ItemGroup Condition="'@(EmbeddedResource->WithMetadataValue('Filename', 'native-export'))' != ''">

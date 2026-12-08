@@ -221,7 +221,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
     assert.deepEqual({ ...asked, conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+      useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -263,7 +263,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -352,7 +352,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await text.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.tagName)), ['P', 'OL', 'P']);
     assert.deepEqual(await text.locator('ol > li').allTextContents(), ['Ouvrez le capot <i>avant</i>.', 'Remplacez le galet 12.']);
     assert.deepEqual(await text.locator('.assistant-doubt').allTextContents(), ['C:\\Outils\\nettoyage.exe', 'Outils > Entretien']);
-    assert.equal(await reply.locator('.assistant-note').innerText(), 'À vérifier : ne figure pas dans les tickets : « C:\\Outils\\nettoyage.exe », « Outils > Entretien ».');
+    assert.equal(await reply.locator('.assistant-note').innerText(), 'À vérifier : ne figure pas dans les sources : « C:\\Outils\\nettoyage.exe », « Outils > Entretien ».');
     assert.deepEqual(await reply.locator('article.assistant-source').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))),
       ['Source 1 · ticket 7', 'Source 2 · ticket 9', 'Source 3 · fiche intégrée']);
     assert.equal(await reply.locator('article.assistant-source').first().locator('mark').innerText(), 'galet bleu remplacé puis test d’impression réussi');
@@ -368,13 +368,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // exchange as it was.
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -504,7 +504,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await model.getByText('9B convient à ce poste et répond mieux.', { exact: true }).waitFor();
     // Opening the section counts the tickets still to read, without loading a language model.
     assert.deepEqual(await last('relais.warm'), { useModel: false });
-    await model.getByText('Sans la recherche par le sens, l’assistant ne retrouve que les tickets écrits avec les mêmes mots que la question.', { exact: true }).waitFor();
+    await model.getByText('Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.', { exact: true }).waitFor();
     await model.getByText('Conseillé pour ce poste', { exact: true }).waitFor();
     await model.getByText('Mémoire juste', { exact: true }).waitFor();
     await model.getByText(/5 Go à télécharger · environ 8,2 Gio de mémoire vive\.$/).waitFor();
@@ -605,9 +605,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await bench.getByRole('button', { name: 'Lancer le banc' }).isDisabled(), true);
     await bench.getByRole('button', { name: 'Questions de démarrage' }).click();
     await bench.getByText('2 questions prêtes · Questions de démarrage', { exact: true }).waitFor();
+    const documentSearch = pane.locator('[data-setting=assistant-documents]').getByLabel('Chercher dans les documents', { exact: true });
+    await documentSearch.uncheck();
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false });
     await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
     assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
     await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
@@ -620,7 +622,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('1,4 s · réponse rédigée par le modèle (tickets)', { exact: true }).waitFor();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée', { exact: false }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false });
+    await documentSearch.check();
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
     await page.locator('#cfg-search-list [role=option]', { hasText: 'Banc d’essai de l’assistant' }).first().waitFor();
@@ -784,7 +787,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -814,7 +817,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -869,7 +872,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishWriting()); await settled();
     assert.deepEqual(await reply.locator('.assistant-written > *').evaluateAll(nodes => nodes.map(node => node.tagName)), ['P', 'OL']);
     assert.deepEqual(await reply.locator('.assistant-doubt').allTextContents(), ['Réglages > Bac']);
-    assert.equal(await reply.locator('.assistant-note').innerText(), 'À vérifier : ne figure pas dans les tickets : « Réglages > Bac ».');
+    assert.equal(await reply.locator('.assistant-note').innerText(), 'À vérifier : ne figure pas dans les sources : « Réglages > Bac ».');
     assert.deepEqual(await reply.locator('article.assistant-source').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1', 'Source 2 · fiche intégrée']);
     const writtenCard = reply.locator('article.assistant-source').first();
     assert.equal(await writtenCard.locator('mark').innerText(), 'Galet <b>usé</b> remplacé, impression vérifiée');
@@ -885,7 +888,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));

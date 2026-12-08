@@ -48,7 +48,7 @@ internal static class RelaisHarnessStop
     {
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
-        Invented => "la réponse citait un ticket qui n’a pas été lu", Reading => "une lecture des tickets n’a pas abouti", Changed => "une fiche lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
+        Invented => "la réponse citait une source qui n’a pas été lue", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
         Component => "le composant s’est arrêté", _ => "le composant a refusé la demande"
     };
 }
@@ -415,7 +415,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
                     : RelaisHarnessText.Invented(answered, tools.Knows).Count > 0 ? RelaisHarnessStop.Invented
-                    : !tools.Rests(RelaisHarnessText.Numbered(answered, tools.Tickets.Select(t => t.Id).ToList()).Cited.Count) ? RelaisHarnessStop.Reading
+                    : !tools.Rests(RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count) ? RelaisHarnessStop.Reading
                     : !await tools.CurrentAsync(ct).ConfigureAwait(false) ? RelaisHarnessStop.Changed : "";
             }
             catch (RelaisAcpException) { stop = RelaisHarnessStop.Refused; }

@@ -14,7 +14,9 @@ public sealed partial class PilotApplication
         Register("library.relais.status", async (_, ct) =>
         {
             var installations = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
-            return new { installations, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisModel().Name };
+            var documentsAvailable = !SessionLocked && !IsTestMode && !IsSimulationInstance && OperatorView().Active is "tech" or "admin"
+                && await new RelaisDocumentRecall(RelaisDocuments).AnyAsync(ct).ConfigureAwait(false);
+            return new { installations, documentsAvailable, installed = !IsSimulationInstance && RelaisModel().Installed, model = RelaisModel().Name };
         });
         Register("library.relais.ask", (args, ct) => AskWithMemoryAsync(args, live: false, async (asked, token) => await AskRelaisLibraryAsync(asked, token).ConfigureAwait(false), ct));
         Register("library.reference", async (args, ct) =>
@@ -34,7 +36,8 @@ public sealed partial class PilotApplication
     {
         var installation = Text(args, "installation", 3000);
         var allowed = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
-        if (!allowed.Contains(installation, StringComparer.Ordinal))
+        var documents = RelaisDocumentsForTalk(args, "cache");
+        if (!allowed.Contains(installation, StringComparer.Ordinal) && !(installation.Length == 0 && documents is not null && await documents.AnyAsync(ct).ConfigureAwait(false)))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
         var model = Text(args, "modelId", 80) is { Length: > 0 } id ? new RelaisLocalModel(RelaisModelCatalog.PackDirectory, id) : RelaisModel();
         // The conversation page shows the step in progress, as for a live answer.
@@ -43,6 +46,7 @@ public sealed partial class PilotApplication
         var useModel = Flag(args, "useModel") && (RelaisTestModel is not null || !IsSimulationInstance && model.Installed);
         using var quiet = QuietRelais();
         var talk = RelaisTalkOf(args, "cache", model, useModel ? RelaisWriterOf(model) : null);
+        if (installation.Length == 0) talk = talk with { Recall = null };
         var notice = "";
         var componentModel = Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
         var reasoning = Text(args, "reasoning", 16, "balanced");

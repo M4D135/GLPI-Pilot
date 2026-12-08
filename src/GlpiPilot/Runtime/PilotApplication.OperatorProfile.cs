@@ -75,6 +75,7 @@ public sealed partial class PilotApplication
         try { File.WriteAllText(temp,JsonSerializer.Serialize(role)); File.Move(temp,file,true); }
         finally { File.Delete(temp); }
         _preferredAudience = role;
+        ReconsiderRelaisDocumentWork();
         EditorOpen = false;
         _relaisChats.Clear(); _relaisActionProof = null;
         Revision++; InvalidatePreparedActions();

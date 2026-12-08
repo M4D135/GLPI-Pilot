@@ -126,6 +126,33 @@ class PackChecks(unittest.TestCase):
         files = self.files(); files['GLPI-Pilot-Admin.exe'] = files['GLPI-Pilot.exe']
         with self.assertRaises(ValueError): self.check(files)
 
+    def test_v57_document_bundle_and_connections(self):
+        files = self.files('PROD-LIGHT')
+        files.pop('GLPI-Pilot-Admin.exe')
+        info = json.loads(files['wad/version.json'])
+        info.pop('admin_executable_sha256')
+        info.update(version='5.7.0', operator_profiles=['admin', 'tech', 'user'])
+        files['wad/version.json'] = json.dumps(info).encode()
+        files['wad/relais/fixture.bin'] = b'weightless-runtime'
+        for path in ('wad/web/js/pages/relais-components.js', 'wad/web/js/pages/relais-documents.js',
+                     'wad/docs/Documents-assistant.md', 'wad/licenses/PdfPig-Apache-2.0.txt', 'wad/licenses/PdfPig-Notices.txt'):
+            files[path] = b'synthetic fixture'
+        for path in ('wad/web/js/pages/relais.js', 'wad/web/js/pages/assistant-settings.js'):
+            files[path] = b"import { panel } from './relais-documents.js';"
+        with mock.patch.object(verify.relais, 'runtime_hashes', return_value={'fixture.bin': sha(b'weightless-runtime')}):
+            self.write(files)
+            self.assertEqual(verify.verify_pack(self.path, '5.7.0', COMMIT, 'PROD-LIGHT')['version'], '5.7.0')
+            missing = dict(files)
+            missing.pop('wad/web/js/pages/relais-documents.js')
+            self.write(missing)
+            with self.assertRaises(ValueError):
+                verify.verify_pack(self.path, '5.7.0', COMMIT, 'PROD-LIGHT')
+            disconnected = dict(files)
+            disconnected['wad/web/js/pages/assistant-settings.js'] = b'/* no document controls */'
+            self.write(disconnected)
+            with self.assertRaises(ValueError):
+                verify.verify_pack(self.path, '5.7.0', COMMIT, 'PROD-LIGHT')
+
     def test_path_traversal(self):
         files = self.files(); files['wad/../private.txt'] = b'x'
         with self.assertRaises(ValueError): self.check(files)

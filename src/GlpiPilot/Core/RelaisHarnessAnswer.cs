@@ -5,8 +5,8 @@ namespace GlpiPilot.Core;
 /// <summary>What the application says around an answer of the component, and its answer as the page shows those of the kept tickets.</summary>
 internal static class RelaisHarnessAnswer
 {
-    internal const string Unsourced = "Réponse préparée avec OpenCode, sans ticket cité : à vérifier avant de l’appliquer.";
-    internal const string Remembered = "Réponse préparée avec OpenCode, sans ticket cité : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
+    internal const string Unsourced = "Réponse préparée avec OpenCode, sans source citée : à vérifier avant de l’appliquer.";
+    internal const string Remembered = "Réponse préparée avec OpenCode, sans source citée : il a relu ce que vous avez demandé de retenir. À vérifier avant de l’appliquer.";
     internal const string CountOnly = "Seul le nombre de tickets vient d’un compte. Le reste de la réponse préparée avec OpenCode est sans ticket cité : à vérifier avant de l’appliquer.";
     internal const string Claimed = "Une phrase qui annonçait une action a été retirée : OpenCode n’envoie, ne modifie et n’enregistre rien lui-même.";
     internal const string Suspended = "OpenCode est suspendu après plusieurs échecs : le parcours habituel répond. Réactivez-le dans Réglages › Assistant.";
@@ -41,6 +41,7 @@ internal static class RelaisHarnessAnswer
     /// <summary>The tickets of this installation that the previous answer rests on.</summary>
     internal static List<string> Cited(RelaisThread? thread, string installation)
     {
+        if (thread is null || installation.Length == 0) return [];
         var prefix = ObjectIdentity.InstallationKey(installation) + ":ticket:";
         return (thread?.Cited ?? []).Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Select(key => key[prefix.Length..]).Where(id => id.Length is > 0 and <= 20 && id.All(char.IsAsciiDigit)).Distinct().ToList();
     }
@@ -54,10 +55,13 @@ internal static class RelaisHarnessAnswer
     }
 
     /// <summary>The tickets shown that the answer cites, in the order of its text, then the others.</summary>
-    internal static (string Text, List<RelaisToolTicket> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
+    internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null);
+
+    internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
     {
-        var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.Tickets.Select(t => t.Id).ToList());
-        return (text, ids.Select(id => tools.Tickets.Single(t => t.Id == id)).ToList(), tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
+        var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.SourceIds);
+        return (text, ids.Select(id => id.StartsWith('D') ? new Source(Document: tools.Documents.Single(document => document.Id == id).Source)
+            : new Source(Ticket: tools.Tickets.Single(ticket => ticket.Id == id))).ToList(), tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
     }
 
     internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
@@ -65,13 +69,27 @@ internal static class RelaisHarnessAnswer
         static TicketReference Of(RelaisToolTicket ticket) => new(ticket.Id, ticket.Url);
         var (text, cited, others) = Sourced(result, tools);
         // The passage of the library, whose content was checked again just before. A ticket without a solution shows its problem.
-        var sources = cited.Select((t, group) => t.Source is { } held ? held with { Group = group } : new RelaisSolutionSource(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, "Description", t.Date, "", t.Hash,
-            RelaisTools.Short(t.Problem.Length > 0 ? t.Problem : "Aucun texte écrit.", 800)) { SolvedAt = t.Date, Group = group }).ToList();
+        var sources = new List<RelaisSolutionSource>();
+        var points = new List<RelaisLocalPoint>();
+        foreach (var piece in cited)
+        {
+            if (piece.Document is { } document)
+            {
+                points.Add(new(document.Key, "", []) { Document = document });
+                continue;
+            }
+            var ticket = piece.Ticket!;
+            var source = ticket.Source is { } held ? held with { Group = points.Count }
+                : new RelaisSolutionSource(TicketLibraryRules.Key(Of(ticket)), Of(ticket), ticket.Title, "Description", ticket.Date, "", ticket.Hash,
+                    RelaisTools.Short(ticket.Problem.Length > 0 ? ticket.Problem : "Aucun texte écrit.", 800)) { SolvedAt = ticket.Date, Group = points.Count };
+            sources.Add(source);
+            points.Add(new(source.Key, "", []));
+        }
         return new(cited.Count > 0 ? "written" : "advice", text, sources)
         {
-            Points = sources.Select(source => new RelaisLocalPoint(source.Key, "", [])).ToList(), Unverified = result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
+            Points = points, Unverified = result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
             Similar = others.Select(t => new RelaisTicketMention(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, t.Date)).ToList(), SimilarCount = others.Count,
-            Thread = RelaisThread.After(thread, question, question, text, sources.Select(s => s.Key))
+            Thread = RelaisThread.After(thread, question, question, text, points.Select(point => point.SourceKey))
         };
     }
 }

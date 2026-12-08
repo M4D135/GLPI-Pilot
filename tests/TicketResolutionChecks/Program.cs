@@ -20,6 +20,11 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--documents-real", var documentsPack, var documentsModel])
+    {
+        await RelaisDocumentRealChecks.RealAsync(documentsPack, documentsModel);
+        return;
+    }
     if (args is ["--relais-import-check", var importPack, var archive])
     {
         if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
@@ -77,6 +82,10 @@ try
         await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
         Console.WriteLine($"{passed}/{total} model download checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
+    await Check("Documents locaux · extraction, stockage et index vérifiables", () => RelaisDocumentChecks.RunAsync(Path.Combine(root, "documents-core")));
+    await Check("Documents locaux · analyse LLM vérifiée et bornée", RelaisRagPreparationChecks.Run);
+    await Check("Documents locaux · recherche, citations, OpenCode, droits et rapport sans contenu privé", () => RelaisDocumentAnswerChecks.RunAsync(Path.Combine(root, "documents-answer")));
+    if (args is ["--documents-only"]) { Console.WriteLine($"{passed}/{total} document checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return; }
     await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.ConfigurationAsync(Path.Combine(root, "harnais-configuration")));
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);

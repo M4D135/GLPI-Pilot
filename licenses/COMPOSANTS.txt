@@ -10,6 +10,10 @@ texte dans Microsoft-Data-Sqlite-MIT.txt.
 SQLitePCLRaw.bundle_e_sqlite3, core, lib.e_sqlite3 et provider.e_sqlite3 2.1.13 :
 licence déclarée Apache-2.0, texte dans SQLitePCLRaw-Apache-2.0.txt.
 Npgsql 10.0.3 : licence PostgreSQL, texte dans Npgsql-PostgreSQL.txt.
+PdfPig 0.1.16 : licence Apache-2.0 et notices PDFBox/Adobe conservées
+dans PdfPig-Apache-2.0.txt ; provenance et empreintes dans PdfPig-Notices.txt.
+Le lecteur PDF est embarqué dans l’application ; Microsoft Office et un
+service de conversion distant ne sont pas nécessaires pour les documents.
 Microsoft.Extensions.DependencyInjection.Abstractions et
 Microsoft.Extensions.Logging.Abstractions 10.0.0 : licence MIT commune
 dans Microsoft-Data-Sqlite-MIT.txt et notices tierces originales dans

@@ -225,7 +225,7 @@ internal static class HarnessJourney
             chat = reply.GetProperty("conversationId").GetString()!;
             denied = "42";
             reply = await Ask("[[appel]] que dit le ticket 42 ? ((lire_ticket {\"ticket\":\"42\"}))", chat);
-            Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des tickets n’a pas abouti", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
+            Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des sources n’a pas abouti", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
             denied = ""; entity = "Sud";
             try { await Ask("[[outil]] et maintenant ?", chat); throw new InvalidDataException("A changed scope must refuse the answer."); }
             catch (InvalidOperationException) { }

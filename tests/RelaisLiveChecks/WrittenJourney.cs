@@ -98,11 +98,11 @@ internal static class WrittenJourney
             void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
             static string Read(string kind, string subject, string search, string failed = "") => JsonSerializer.Serialize(failed.Length == 0
                 ? new { objet = subject, genre = kind, recherche = search } : (object)new { objet = subject, genre = kind, echec = failed, recherche = search });
-            async Task<JsonElement> Ask(string question, string reading, string answer, string conversationId = "", bool sheets = false, bool memory = false)
+            async Task<JsonElement> Ask(string question, string reading, string answer, string conversationId = "", bool sheets = false, bool memory = false, bool documents = true)
             {
                 titles.Clear(); read.Clear(); labels.Clear(); shown.Clear(); asked.Clear(); (understood, wrote) = (reading, answer);
                 return JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.ask", JsonSerializer.SerializeToElement(new
-                    { question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "written", conversationId, sheets, memory })), PilotApplication.Json);
+                    { question, reasoning = "balanced", modelId = RelaisModelCatalog.ExpertId, requestId = "written", conversationId, sheets, memory, documents })), PilotApplication.Json);
             }
             static string Mode(JsonElement reply) => reply.TryGetProperty("mode", out var mode) ? mode.GetString()! : "";
             string Kinds() => string.Join(",", asked.Select(a => a.Kind));
@@ -309,6 +309,33 @@ internal static class WrittenJourney
             catch (InvalidOperationException error) { Ensure(error.Message.Contains("GLPI", StringComparison.Ordinal), "rights that changed", error.Message); }
             entity = "Nord";
             Pass("mémoire : carte sans lecture, souvenir montré tant que son ticket reste visible, solution écartée, parcours inchangé sans elle");
+
+            // Documents are useful outside IT, remain original quotations without a model, and are withdrawn from the conversation immediately.
+            const string reimbursement = "Le guide RH fixe la limite de remboursement des repas à 24 euros.";
+            const string documentQuestion = "Quelle est la limite de remboursement des repas du guide RH ?";
+            var documentFile = Path.Combine(scratch, "guide-rh.txt"); await File.WriteAllTextAsync(documentFile, reimbursement);
+            var document = (await app.RelaisDocumentLibraryFixture.ImportAsync(documentFile, default)).Item;
+            reply = await Ask(documentQuestion, Read("conversation", "rien", ""), "Utiles : 1\nLa limite est de 24 euros. [1]");
+            Ensure(Mode(reply) == "written" && read.Count == 0 && reply.GetProperty("sources").GetArrayLength() == 1
+                && reply.GetProperty("sources")[0].GetProperty("document").GetProperty("documentId").GetString() == document.Id
+                && reply.GetProperty("points")[0].GetProperty("document").GetProperty("excerpt").GetString() == reimbursement,
+                "an original RH document answers even when the classifier calls it conversation", Trace(reply));
+            chat = reply.GetProperty("conversationId").GetString()!;
+            reply = await Ask(documentQuestion, Read("conversation", "rien", ""), "", chat, documents: false);
+            Ensure(asked.All(call => !call.Text.Contains(reimbursement, StringComparison.Ordinal))
+                && reply.GetProperty("sources").GetArrayLength() == 0, "the documents switch removes earlier documentary context", Trace(reply));
+            writing = () => app.RelaisDocumentLibraryFixture.EnabledAsync(document.Id, false, default).GetAwaiter().GetResult();
+            reply = await Ask(documentQuestion, Read("conversation", "rien", ""), "Utiles : 1\nLa limite est de 24 euros. [1]");
+            writing = null;
+            Ensure(Mode(reply) == "changed" && reply.GetProperty("sources").GetArrayLength() == 0
+                && !reply.GetProperty("answer").GetString()!.Contains("24", StringComparison.Ordinal), "a document disabled while writing is not delivered", Trace(reply));
+            await app.RelaisDocumentLibraryFixture.EnabledAsync(document.Id, true, default);
+            app.ScriptRelaisModelFixture(null);
+            reply = await Ask(documentQuestion, "", "");
+            Ensure(Mode(reply) == "sources" && asked.Count == 0 && read.Count == 0 && titles.Count == 0
+                && reply.GetProperty("points")[0].GetProperty("quote").GetString() == reimbursement,
+                "without an LLM the document is quoted directly, without GLPI requests", Trace(reply));
+            Pass("documents : question RH hors informatique, origine citée, désactivation immédiate et extraits sans LLM");
 
             static TicketLibrarySeed Seed(Ticket ticket)
             {

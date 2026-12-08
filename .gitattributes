@@ -5,5 +5,8 @@ build-tools/relais/*.txt -text
 # Preserve the upstream notice byte-for-byte, including its Windows line endings.
 build-tools/relais/Qwen3.5-2B-Apache-2.0.txt whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol
 
+# The PDF parser license and embedded upstream notices retain their exact published bytes.
+licenses/PdfPig-Apache-2.0.txt -text whitespace=cr-at-eol,-blank-at-eof,-blank-at-eol
+
 # The general sheets ship byte for byte as they were checked, including on Windows.
 src/GlpiPilot/Resources/fiches-generales.json -text

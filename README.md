@@ -44,6 +44,8 @@ Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille ces étapes. La collecte de
 
 La **5.7.0** intègre **BGE-M3 et OpenCode** dans le parcours de l’assistant local : leur disponibilité est visible dans la conversation et les réglages, puis chaque réponse indique leur utilisation réelle. OpenCode activé intervient sur les questions compatibles avec le modèle en mode Rapide, Équilibré comme Approfondi. [Notes 5.7.0](docs/RELEASE-5.7.0.md). Le correctif de recherche filtrée au démarrage de la [5.6.2](docs/RELEASE-5.6.2.md) est conservé.
 
+Elle ajoute aussi une **bibliothèque documentaire locale** : import de **DOCX, PDF, MD, TXT et XLSX**, analyse par le modèle, embeddings BGE et réponses reliées aux passages d’origine. Les documents peuvent servir sans collecte GLPI préalable ; OpenCode peut les rechercher et les lire. Préparation progressive, arrêt et reprise, exclusion et retrait sont disponibles dans l’assistant. [Utiliser les documents](docs/Documents-assistant.md).
+
 ## Ce que fait l’application
 
 Le profil est choisi pour le compte Windows, dans les limites du profil attribué au poste. Les droits du compte connecté dans GLPI s’appliquent aux lectures et aux actions du portail.

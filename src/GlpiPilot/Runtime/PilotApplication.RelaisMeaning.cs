@@ -43,7 +43,7 @@ public sealed partial class PilotApplication
         // The Assistant page opens: its first answer should not wait for what never changes.
         Register("relais.warm", (args, _) =>
         {
-            if (Flag(args, "useModel", true))
+            if (Flag(args, "useModel", true) && !RelaisDocumentsPreparing)
             {
                 // The engine that will answer is the one that starts.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
@@ -85,7 +85,7 @@ public sealed partial class PilotApplication
     private void WarmRelais()
     {
         var model = RelaisModel();
-        if (_disposed || IsSimulationInstance || SessionLocked || !model.Installed) return;
+        if (_disposed || IsSimulationInstance || SessionLocked || RelaisDocumentsPreparing || !model.Installed) return;
         CancellationTokenSource warming;
         lock (_relaisBackground)
         {
@@ -114,7 +114,7 @@ public sealed partial class PilotApplication
         lock (_relaisBackground)
         {
             _relaisWarming?.Cancel();
-            return RelaisIndexForWork().Pause();
+            return QuietRelaisDocuments(RelaisIndexForWork().Pause());
         }
     }
 
@@ -133,7 +133,7 @@ public sealed partial class PilotApplication
             // A scripted model is not one of the catalog.
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
-            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : []
+            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where)
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
         return talk;

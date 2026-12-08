@@ -1,0 +1,22 @@
+PdfPig 0.1.16 — lecteur de documents PDF
+
+Auteur du paquet : UglyToad
+Licence déclarée par l’archive NuGet : Apache-2.0
+Paquet officiel : https://www.nuget.org/packages/PdfPig/0.1.16
+Dépôt déclaré : https://github.com/UglyToad/PdfPig
+Commit déclaré par le paquet : a7bb35662bbbf405efddad50aedc9bcdcf515afc
+Archive NuGet SHA-256 :
+d67171846ea8c28f50359137065fec4514266d7a32b23eae6c5f2ebed8ffcfc4
+
+Le fichier PdfPig-Apache-2.0.txt est copié sans modification depuis :
+https://raw.githubusercontent.com/UglyToad/PdfPig/a7bb35662bbbf405efddad50aedc9bcdcf515afc/LICENSE
+SHA-256 du fichier de licence :
+4c510e162f896ea43b4b1cf1b743641d7c756f1004d0e5eaf0615b28b7ded409
+
+Ce fichier conserve également les notices des composants PDFBox et Adobe
+présentes dans la licence du dépôt amont. Le groupe net9.0 utilisé par
+l’application .NET 10 n’ajoute aucune dépendance NuGet transitive.
+
+Les bibliothèques PdfPig sont redistribuées sans modification. Les limites
+de lecture, les contrôles d’import et le découpage en passages appartiennent
+à GLPI Pilot ; ils ne changent pas le code du lecteur PDF distribué.

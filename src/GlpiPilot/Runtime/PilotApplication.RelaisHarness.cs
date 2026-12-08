@@ -197,11 +197,14 @@ public sealed partial class PilotApplication
     /// <summary>Starts it ahead of the first supported question. No error: the question itself says what fails.</summary>
     private void WarmRelaisHarness(string modelId)
     {
+        if (RelaisDocumentsPreparing) return;
         _ = Task.Run(async () =>
         {
             try
             {
+                if (RelaisDocumentsPreparing) return;
                 await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
+                if (RelaisDocumentsPreparing) return;
                 await RelaisHarnessHost().WarmAsync(RelaisToolbox.Names, _lifetime.Token).ConfigureAwait(false);
             }
             catch (Exception) { }
@@ -240,6 +243,7 @@ public sealed partial class PilotApplication
     {
         var chat = turn.Chat;
         if (RelaisMessage.Alone(turn.Question) is { } courtesy) return TalkRelais(chat, RelaisMessage.Greeting, courtesy, turn.Steps, turn.Trace);
+        await PrepareRelaisDocumentThreadAsync(turn, ct);
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         var cited = chat.Cited.Select(piece => piece.Source.TicketId).Append(chat.SelectedTicket).Where(id => id.Length > 0).Distinct().ToList();
         var previous = chat.PreviousAnswer.Length > 0 ? RelaisHarnessAnswer.Previous(chat.PreviousAnswer, cited) : "";
@@ -260,12 +264,12 @@ public sealed partial class PilotApplication
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted; probe.Figures = null; }
-        var pieces = used.Select(ticket => tools.Pieces[ticket.Id]).ToList();
+        var pieces = used.Select(source => source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
         return new
         {
-            conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", [])).ToList(),
+            conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document }).ToList(),
             sources = pieces.Select(piece => piece.Source).ToList(), unverified = result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
             similar = others.Select(ticket => new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
@@ -274,7 +278,7 @@ public sealed partial class PilotApplication
 
     /// <summary>The tools over the session of the operator, by the readings of the usual path. A ticket is read when it was shown, or when
     /// the conversation names it; an action is previewed when the person asked for that one.</summary>
-    private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named)
+    private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named, turn.Talk)
     {
         internal Dictionary<string, RelaisPiece> Pieces { get; } = new(StringComparer.Ordinal);
 
@@ -354,6 +358,7 @@ public sealed partial class PilotApplication
     {
         // Courtesy alone needs no model, and the usual path knows its words.
         if (RelaisMessage.Alone(question) is not null) return (null, "");
+        talk = talk with { Thread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly: false, ct).ConfigureAwait(false) };
         var steps = new List<RelaisLocalStep>();
         var cited = RelaisHarnessAnswer.Cited(talk.Thread, installation);
         var previous = talk.Thread is { } thread ? RelaisHarnessAnswer.Previous(thread.Answer, cited) : "";
@@ -370,7 +375,7 @@ public sealed partial class PilotApplication
         {
             ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
             var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps);
-            if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || tools.Counted; probe.Figures = null; }
+            if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || answer.Points.Any(point => point.Document is not null) || tools.Counted; probe.Figures = null; }
             return (answer, "");
         }
         talk.Recall?.Reopen();

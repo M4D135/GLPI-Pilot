@@ -2,9 +2,11 @@
 
 Ce fichier regroupe les notes de version qui figuraient auparavant dans le [README](../README.md), de la plus récente à la plus ancienne. Le texte est inchangé ; seuls les liens ont été adaptés à ce dossier. Le détail de chaque version se trouve dans le fichier `RELEASE-<version>.md` correspondant de ce dossier. Les versions 1.x sont décrites dans [Historique 1.x](Historique-1.x.md).
 
-## 5.7.0 · BGE et OpenCode dans le parcours de l’assistant
+## 5.7.0 · BGE, OpenCode et documents dans l’assistant
 
 BGE-M3, OpenCode et le modèle local ont chacun un rôle visible dans la conversation et les réglages. Le bilan d’une réponse indique les composants effectivement utilisés, les replis et les interruptions. OpenCode activé peut orchestrer les demandes compatibles avec le modèle en Rapide, Équilibré et Approfondi, en direct et sur la bibliothèque, dans des budgets bornés. L’avancement de BGE distingue les sources prêtes, la préparation, la pause et les indisponibilités. [Notes 5.7.0](RELEASE-5.7.0.md).
+
+Une bibliothèque documentaire locale accepte DOCX, PDF, MD, TXT et XLSX. Le modèle analyse les passages par lots avec extraits vérifiés, puis BGE les indexe. La conversation recherche et cite ces documents avec leurs emplacements, y compris sans tickets GLPI ; OpenCode peut les chercher et les lire. L’import, la progression, l’arrêt, la reprise, l’exclusion et le retrait sont intégrés aux réglages et à la conversation. [Guide des documents](Documents-assistant.md).
 
 ## 5.6.2 · Recherche filtrée au démarrage
 

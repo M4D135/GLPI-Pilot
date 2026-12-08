@@ -30,7 +30,7 @@ internal static class RelaisHarnessText
             at = whole = end;
         }
         var shown = RelaisHarnessClaims.Without(plain[..whole], tickets).Text;
-        if (Mentions(shown).FirstOrDefault(m => m.Sure && !known(m.Id)) is { } invented)
+        if (References(shown).FirstOrDefault(m => m.Sure && !known(m.Id)) is { } invented)
         {
             int at = 0;
             for (int end; at < invented.At && (end = RelaisHarnessClaims.SentenceEnd(shown, at)) <= invented.At; at = end) { }
@@ -93,7 +93,12 @@ internal static class RelaisHarnessText
 
     /// <summary>The numbers of tickets it cites that are not known: no tool showed them, and the person did not write them. A number that
     /// only a text holds was not read.</summary>
-    internal static List<string> Invented(string text, Func<string, bool> known) => Mentions(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
+    internal static List<string> Invented(string text, Func<string, bool> known) => References(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
+
+    private static List<Mention> References(string text) => Mentions(text).Concat(Regex.Matches(text, @"\[(?<ids>\s*D[0-9]{1,20}(?:\s*(?:[,;/]|et)\s*D[0-9]{1,20})*)\s*\]", Options)
+        .SelectMany(bracket => Regex.Matches(bracket.Groups["ids"].Value, @"D[0-9]{1,20}", Options)
+            .Select(id => new Mention(bracket.Groups["ids"].Index + id.Index, id.Length, id.Value.ToUpperInvariant(), true, bracket.Index, bracket.Length))))
+        .OrderBy(mention => mention.At).ToList();
 
     /// <summary>The answer as the page shows it: the tickets it cites become the numbers of its sources, in the order of the text. A number
     /// in brackets that is no ticket would lead to a source that does not say it: it is left out.</summary>
@@ -107,7 +112,7 @@ internal static class RelaisHarnessText
         }
         var numbered = new StringBuilder(text.Length);
         int from = 0;
-        foreach (var group in Mentions(text).GroupBy(m => m.BracketAt < 0 ? m.At : m.BracketAt).OrderBy(g => g.Key))
+        foreach (var group in References(text).GroupBy(m => m.BracketAt < 0 ? m.At : m.BracketAt).OrderBy(g => g.Key))
         {
             var first = group.First();
             if (first.BracketAt < 0)
@@ -132,7 +137,7 @@ internal static class RelaisHarnessText
     internal static List<string> Unverified(string text, string known)
     {
         var left = text.ToCharArray();
-        foreach (var mention in Mentions(text)) Array.Fill(left, ' ', mention.BracketAt < 0 ? mention.At : mention.BracketAt, mention.BracketAt < 0 ? mention.Length : mention.BracketLength);
+        foreach (var mention in References(text)) Array.Fill(left, ' ', mention.BracketAt < 0 ? mention.At : mention.BracketAt, mention.BracketAt < 0 ? mention.Length : mention.BracketLength);
         return RelaisAnswerText.Unverified(new string(left), known);
     }
 }
