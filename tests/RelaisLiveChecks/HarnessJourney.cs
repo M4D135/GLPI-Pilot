@@ -288,7 +288,7 @@ internal static class HarnessJourney
             await Task.Delay(1200);
             await app.ReopenHarnessTicketFixture("42");
             reply = await writing;
-            Ensure(reply.GetProperty("notice").GetString()!.Contains("une fiche lue a changé entre-temps", StringComparison.Ordinal) && !reply.GetRawText().Contains("relancer le client", StringComparison.Ordinal) && (shown.Count == 0 || shown[^1].Length == 0 || !shown[^1].Contains("relancer", StringComparison.Ordinal)), "a ticket that changed", Trace(reply));
+            Ensure(reply.GetProperty("notice").GetString()!.Contains("une source lue a changé entre-temps", StringComparison.Ordinal) && !reply.GetRawText().Contains("relancer le client", StringComparison.Ordinal) && (shown.Count == 0 || shown[^1].Length == 0 || !shown[^1].Contains("relancer", StringComparison.Ordinal)), "a ticket that changed", Trace(reply));
             reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"42\"}))", thread);
             Ensure(!reply.GetRawText().Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal), "a ticket opened again is not read", Trace(reply));
             Pass("fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel, fiche rouverte");
