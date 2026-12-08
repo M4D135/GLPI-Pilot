@@ -92,7 +92,7 @@ jobs:
           if (-not $browser) { throw 'No Chromium browser on the runner.' }
           $env:GLPI_TEST_CHROMIUM = $browser
           $env:GLPI_PILOT_TEST_MODE = '1'
-          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-TicketCreate'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path ([IO.Path]::GetTempPath()) 'GLPI-Pilot-Checks-TicketCreate'
           New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
           dotnet run --project tests/RelaisLiveChecks/RelaisLiveChecks.csproj -c Release -p:PlaywrightPlatform=win -- --only-create 2>&1 | Tee-Object artifacts/ticket-create/checks.log
           if ($LASTEXITCODE -ne 0) { throw 'Native ticket creation and receipt checks failed.' }
