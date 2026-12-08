@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
+using Microsoft.Playwright;
 
 public static class StartupCollectionChecks
 {
@@ -375,7 +377,60 @@ public static class StartupCollectionChecks
                     "Portable rollback copies must not begin sharing the local startup preference either.");
             }
         });
+        var chromium = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM");
+        if (!string.IsNullOrWhiteSpace(chromium))
+            tests.Add(("Startup collection: the real handler preserves the filtered search while explicit refresh still reads all history",
+                () => NativeStartupSearchAsync(chromium)));
         return tests;
+    }
+
+    private static async Task NativeStartupSearchAsync(string executable)
+    {
+        const string source = "http://session-glpi.test/glpi/front/ticket.php?criteria%5B0%5D%5Bfield%5D=12&criteria%5B0%5D%5Bsearchtype%5D=equals&criteria%5B0%5D%5Bvalue%5D=notold&is_deleted=0";
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new()
+        { ExecutablePath = executable, Headless = true, Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
+        await using var glpi = await TicketLibraryCaptureBrowserFixture.OpenAsync(browser, source);
+        await using var f = new SessionFixture(glpi.Service, loadResult: false);
+        var settings = f.App.Settings;
+        settings.PortalUrl = source; settings.AutoMode = "pagination"; settings.ColumnPreparationMode = "current";
+        settings.ExpectedTotal = 1; settings.MaxRows = 10; settings.MaxPages = 2;
+        settings.ListTimeoutSeconds = 5; settings.TimeoutSeconds = 10; settings.AutoSaveXlsx = false;
+        settings.History.Enabled = false; settings.Automation.CollectOnStartup = true;
+        settings.Sources.Single(profile => profile.Id == settings.ActiveSourceId).Capture(settings);
+        // Only platform availability is simulated: retain the real collect.run
+        // handler and both browser paths so argument loss changes the result.
+        f.App.SetStartupAvailabilityFixture(browserAvailable: true, networkAvailable: true);
+        var requests = new ConcurrentQueue<Uri>();
+        glpi.Context.Request += (_, request) => requests.Enqueue(new Uri(request.Url));
+        var offer = Offer(await f.Call("app.bootstrap"));
+        Check(offer.GetProperty("eligible").GetBoolean(), "The routed native fixture must offer startup collection.");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var started = await f.Call("collect.startup", new { token = Token(offer) }, deadline.Token);
+        var filtered = f.App.Result ?? throw new InvalidOperationException("Startup did not publish its filtered result.");
+        Check(Started(started) && filtered.Complete && filtered.Rows.Count == 1 && filtered.ExpectedTotal == 1
+            && filtered.Rows.Single().Contains("Ticket synthétique 41", StringComparer.Ordinal)
+            && filtered.Provenance.Method == "pagination" && filtered.Provenance.SearchVerified
+            && TargetUrlPolicy.IncludesSearch(filtered.Provenance.RequestedUrl, source),
+            "Startup must read the one-ticket native search, not replace it with the three-ticket history.");
+        var startupRequests = requests.ToArray();
+        Check(startupRequests.Length > 0 && glpi.AllIndexRequests == 0
+            && startupRequests.Where(uri => uri.AbsolutePath.EndsWith("/front/ticket.php", StringComparison.Ordinal))
+                .All(uri => TicketReferenceResolver.ParseQuery(uri).Any(pair => pair.Key == "criteria[0][value]" && pair.Value == "notold")
+                    && !TicketReferenceResolver.ParseQuery(uri).Any(pair => pair.Key == "reset")),
+            "Startup must preserve the native filter in every list navigation, without reset or a Tous request.");
+        Check(f.App.Settings.PortalUrl == source && f.App.Settings.ExpectedTotal == 1 && glpi.DetailRequests.IsEmpty,
+            "Startup must preserve the configured search and must not start reading individual ticket bodies.");
+
+        await f.Call("collect.run", ct: deadline.Token);
+        var history = f.App.Result ?? throw new InvalidOperationException("Explicit refresh did not publish the history.");
+        Check(history.Complete && history.Rows.Count == 3 && history.ExpectedTotal == 3
+            && history.Provenance.Method == "ticket-history-index" && glpi.AllIndexRequests == 1
+            && history.Rows.Any(row => row.Contains("Ticket synthétique 43", StringComparer.Ordinal)),
+            "The explicit refresh must still read all three historical tickets through the real history handler.");
+        Check(f.App.Settings.PortalUrl == source && f.App.Settings.ExpectedTotal == 1 && glpi.DetailRequests.IsEmpty
+            && glpi.Context.Pages.Count == 1 && glpi.Page.Url.Contains("notold", StringComparison.Ordinal),
+            "Explicit history refresh must restore the filtered view and leave configured limits and ticket bodies untouched.");
     }
 
     private static JsonElement Offer(JsonElement bootstrap) => bootstrap.GetProperty("startupCollection");
@@ -402,8 +457,11 @@ public static class StartupCollectionChecks
         public Func<CancellationToken, Task<object?>> Run { get; set; } = _ => Task.FromResult<object?>(new { completed = true });
         public CollectionStub(PilotApplication app)
         {
-            app.ConfigureStartupCollectionFixture((_, ct) =>
+            app.ConfigureStartupCollectionFixture((args, ct) =>
             {
+                if (app.CurrentOperation == "collect.startup")
+                    Check(args.TryGetProperty("displayedSearch", out var displayed) && displayed.ValueKind == JsonValueKind.True,
+                        "Startup must explicitly request the displayed search before invoking the collection handler.");
                 Calls++; AllObservedBusy &= app.IsBusy; Operations.Add(app.CurrentOperation); Sources.Add(app.Settings.PortalUrl);
                 Check(!app.Browser.IsOpen, "A startup fixture must dispatch through the injected normal handler without opening a real browser.");
                 return Run(ct);

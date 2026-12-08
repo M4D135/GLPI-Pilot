@@ -126,6 +126,8 @@ jobs:
           $browser = $browsers | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $browser) { throw 'No Chromium browser on runner' }
           $env:GLPI_TEST_CHROMIUM = $browser
+          dotnet run --project tests/RuntimeSessionChecks/RuntimeSessionChecks.csproj -c Release -p:PlaywrightPlatform=win -- --startup-collection-only
+          if ($LASTEXITCODE -ne 0) { throw 'Startup collection scope regression checks failed' }
           Remove-Item Env:GLPI_TEST_FILTER -ErrorAction SilentlyContinue
           $env:GLPI_TEST_GROUP = 'native-timing'
           dotnet run --project tests/AutomationChecks/AutomationChecks.csproj -c Release -p:PlaywrightPlatform=win

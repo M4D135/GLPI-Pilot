@@ -24,7 +24,7 @@ internal static partial class Program
         var campaigns = new ConcurrentQueue<JsonElement>(); var externalRequests = 0; var blockedLiveCalls = 0;
         var waitForCancellation = false; var returnFailedCampaign = false;
         var failSingleCollection = false;
-        var startupRuns = 0; var startupUiReady = false; AppSettings? startupSettings = null;
+        var startupRuns = 0; var startupUiReady = false; AppSettings? startupSettings = null; JsonElement? startupArguments = null;
         var startupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var startupStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var initialCardEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,8 +50,9 @@ internal static partial class Program
             { if (!page.IsClosed) await page.EvaluateAsync("json => window.__pilotDeliver(JSON.parse(json))", json); }, TaskScheduler.Default).Unwrap();
         }
         await using var app = new PilotApplication(host, (name, data) => bridge?.Publish(name, data), settings);
-        var restoreStartupFixture = app.ConfigureStartupCollectionFixture(async (_, ct) =>
+        var restoreStartupFixture = app.ConfigureStartupCollectionFixture(async (arguments, ct) =>
         {
+            startupArguments = arguments.Clone();
             Interlocked.Increment(ref startupRuns); startupSettings = app.Settings.Copy();
             startupUiReady = await page.EvaluateAsync<bool>("() => document.body.dataset.ready==='true'&&!!document.querySelector('.page-content[data-page=home]')&&!document.querySelector('#content').hasAttribute('aria-busy')");
             bridge?.Publish("operation.progress", new { message = "Collecte synthétique au démarrage en cours…" });
@@ -191,8 +192,9 @@ internal static partial class Program
         var startupOperations = operations.ToList();
         Require(waitedForInitialCards && startupUiReady && startupRuns == 1 && startupOperations.IndexOf("app.ready") < startupOperations.IndexOf("collect.startup")
             && startupSettings is { } observedStartup && observedStartup.PortalUrl == settings.PortalUrl && observedStartup.ActiveSourceId == settings.ActiveSourceId
+            && startupArguments is { } startupRequest && startupRequest.TryGetProperty("displayedSearch", out var startupScope) && startupScope.ValueKind == JsonValueKind.True
             && !startupOperations.Any(operation => operation is "collect.campaign" or "automation.recipe" or "library.capture" or "library.sync" or "library.loadRecords"),
-            "Startup waits for the initial Home cards without blocking app.ready, then enters the real token-guarded C# handler once for the active saved search without a campaign or library collection.");
+            "Startup waits for the initial Home cards without blocking app.ready, then enters the real token-guarded C# handler once with displayedSearch=true for the active saved search without a campaign or library collection.");
         await WaitForPageAsync(page, "document.querySelector('.status-text')?.textContent.includes('Collecte synthétique au démarrage')");
         Require(await page.Locator(".statusbar progress").IsVisibleAsync()
             && await page.Locator(".statusbar").GetByRole(AriaRole.Button, new() { Name = "Annuler", Exact = true }).IsVisibleAsync()
@@ -668,9 +670,10 @@ internal static partial class Program
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var restoreRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var startupRuns = 0; var completedReads = 0;
-        app.ConfigureStartupCollectionFixture(async (_, ct) =>
+        var startupRuns = 0; var completedReads = 0; JsonElement? startupArguments = null;
+        app.ConfigureStartupCollectionFixture(async (arguments, ct) =>
         {
+            startupArguments = arguments.Clone();
             Interlocked.Increment(ref startupRuns); entered.TrySetResult();
             try { await Task.Delay(Timeout.Infinite, ct); return null; }
             finally { restoring.TrySetResult(); await restoreRelease.Task; }
@@ -697,8 +700,9 @@ internal static partial class Program
         {
             await page.GotoAsync("https://glpi-pilot.local/index.html", new() { WaitUntil = WaitUntilState.Commit });
             await ReadyAsync(page); await entered.Task.WaitAsync(TimeSpan.FromSeconds(15)); await delivery;
-            Require(startupRuns == 1 && app.IsBusy && app.CurrentOperation == "collect.startup" && ReferenceEquals(observed, app.Result),
-                "Automatic startup starts with the preceding GLPI observation intact and the Home interface ready.");
+            Require(startupRuns == 1 && app.IsBusy && app.CurrentOperation == "collect.startup" && ReferenceEquals(observed, app.Result)
+                && startupArguments is { } startupRequest && startupRequest.TryGetProperty("displayedSearch", out var startupScope) && startupScope.ValueKind == JsonValueKind.True,
+                "Automatic startup explicitly requests displayedSearch=true with the preceding GLPI observation intact and the Home interface ready.");
             // Do not use the helper that waits for the destination to finish:
             // restoration is deliberately held until the gate assertion below.
             await page.Locator(".nav-item[data-page='records']").ClickAsync();

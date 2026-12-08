@@ -142,10 +142,10 @@ public sealed partial class PilotApplication
         }
         ct.ThrowIfCancellationRequested();
         Log("DÉMARRAGE · collecte de la recherche GLPI active.");
-        // Keep the normal collection, cancellation and export path. Recurring
-        // campaign/recipe settings and the library collector do not select this run.
-        using var empty = JsonDocument.Parse("{}");
-        var result = await _handlers["collect.run"](empty.RootElement, ct).ConfigureAwait(false);
+        // Startup keeps the displayed search. The explicit collect.run command
+        // without this flag refreshes every ticket in the history instead.
+        var displayedSearch = JsonSerializer.SerializeToElement(new { displayedSearch = true });
+        var result = await _handlers["collect.run"](displayedSearch, ct).ConfigureAwait(false);
         return new { started = true, skipped = false, startupCollection = StartupCollectionState(), result };
     }
 

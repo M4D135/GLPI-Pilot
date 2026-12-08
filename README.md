@@ -42,6 +42,8 @@ Le modèle de langue n’est pas inclus dans ce pack. Le [pack LLM facultatif Qw
 
 Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille ces étapes. La collecte des fiches et la configuration d’équipe sont décrites plus bas dans [Premier réglage, puis un clic](#premier-réglage-puis-un-clic).
 
+La **5.6.2** corrige la collecte au démarrage : elle utilise la recherche GLPI active et ses filtres enregistrés. Une erreur de routage pouvait lancer à sa place la lecture de tout l’historique, avec une attente très longue sur les grandes installations. [Notes 5.6.2](docs/RELEASE-5.6.2.md).
+
 ## Ce que fait l’application
 
 Le profil est choisi pour le compte Windows, dans les limites du profil attribué au poste. Les droits du compte connecté dans GLPI s’appliquent aux lectures et aux actions du portail.
