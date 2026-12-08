@@ -32,6 +32,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
     './relais-components.js': { assistantComponents: () => ({ node: el('div', {}), update() {} }) },
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
+    './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {} } };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
   const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
