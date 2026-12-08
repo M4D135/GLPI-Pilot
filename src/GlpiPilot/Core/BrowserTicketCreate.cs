@@ -45,6 +45,30 @@ public sealed partial class BrowserService
         return state;
     }
 
+    private static async Task GuardCreatePageAsync(IPage page, string installation, CreatePermit permit)
+    {
+        string baseUrl = installation + "/front/";
+        IRequest? sent = null;
+        await page.RouteAsync("**/*", async r =>
+        {
+            var req = r.Request;
+            if (req.Method is "GET" or "HEAD" or "OPTIONS") { await r.FallbackAsync(); return; }
+            if (req.Method == "POST" && req.IsNavigationRequest && req.Frame == page.MainFrame
+                && req.Url == permit.Destination && Interlocked.Exchange(ref permit.Available,0) == 1)
+            { sent = req; await r.FallbackAsync(); return; }
+            // Native form tabs, dropdowns and read-only editor initialization use AJAX.
+            var uri = new Uri(req.Url);
+            string endpoint = uri.Segments.Last();
+            bool readsForm = endpoint is "common.tabs.php" or "dropdownValue.php" or "getDropdownValue.php" or "getDropdownUsers.php" or "getDropdownTickets.php";
+            if (readsForm && !req.IsNavigationRequest && uri.GetLeftPart(UriPartial.Authority) == new Uri(baseUrl).GetLeftPart(UriPartial.Authority)
+                && uri.AbsolutePath.StartsWith(new Uri(installation).AbsolutePath.TrimEnd('/') + "/ajax/",StringComparison.Ordinal)
+                && req.Method == "POST" && req.ResourceType is "xhr" or "fetch")
+            { await r.FallbackAsync(); return; }
+            await r.AbortAsync();
+        });
+        page.Response += (_, res) => { if (ReferenceEquals(res.Request,sent)) permit.Response.TrySetResult(res); };
+    }
+
     private async Task<(IPage Page, CreatePermit Permit, CreateState State, string Scope)> OpenCreateAsync(
         AppSettings settings, string installation, CancellationToken ct)
     {
@@ -53,27 +77,9 @@ public sealed partial class BrowserService
         var page = await LiveNewPageAsync(_context,ct);
         OwnTicketPage(page);
         var permit = new CreatePermit();
-        IRequest? sent = null;
         try
         {
-            await page.RouteAsync("**/*", async r =>
-            {
-                var req = r.Request;
-                if (req.Method is "GET" or "HEAD" or "OPTIONS") { await r.FallbackAsync(); return; }
-                if (req.Method == "POST" && req.IsNavigationRequest && req.Frame == page.MainFrame
-                    && req.Url == permit.Destination && Interlocked.Exchange(ref permit.Available,0) == 1)
-                { sent = req; await r.FallbackAsync(); return; }
-                // Native form tabs, dropdowns and read-only editor initialization use AJAX.
-                var uri = new Uri(req.Url);
-                string endpoint = uri.Segments.Last();
-                bool readsForm = endpoint is "common.tabs.php" or "dropdownValue.php" or "getDropdownValue.php" or "getDropdownUsers.php" or "getDropdownTickets.php";
-                if (readsForm && !req.IsNavigationRequest && uri.GetLeftPart(UriPartial.Authority) == new Uri(baseUrl).GetLeftPart(UriPartial.Authority)
-                    && uri.AbsolutePath.StartsWith(new Uri(installation).AbsolutePath.TrimEnd('/') + "/ajax/",StringComparison.Ordinal)
-                    && req.Method == "POST" && req.ResourceType is "xhr" or "fetch")
-                { await r.FallbackAsync(); return; }
-                await r.AbortAsync();
-            });
-            page.Response += (_, res) => { if (ReferenceEquals(res.Request,sent)) permit.Response.TrySetResult(res); };
+            await GuardCreatePageAsync(page,installation,permit);
             await LiveGotoAsync(page,baseUrl + "ticket.form.php",settings,ct);
             var state = await InspectCreateAsync(page,baseUrl,settings,ct);
             var scope = await LiveScopeAsync(page,new Uri(baseUrl+"ticket.php"),ct,createForm:true);
@@ -211,9 +217,16 @@ public sealed partial class BrowserService
                     candidate=candidates[0];
                 }
             }
-            await LiveGotoAsync(p.Page,candidate.Url,settings,ct);
-            await CheckLiveScopeAsync(p.Page,new Uri(baseUrl+"ticket.php"),p.Scope,ct);
-            await using var evidence = await p.Page.WaitForFunctionAsync(CreateReceiptDetailScript,new { @base=baseUrl,url=candidate.Url,id=candidate.Id,title=preview.Title,description=preview.Description },
+            // The POST response exposes its headers before Chromium finishes following its
+            // native redirect. Read the receipt independently, without navigating that form
+            // again or granting another submission. The existing family cleanup owns both pages.
+            var receiptPage = await LiveNewPageAsync(p.Page.Context,ct);
+            OwnTicketPage(receiptPage,p.Page);
+            await GuardCreatePageAsync(receiptPage,p.Installation,new CreatePermit());
+            await LiveGotoAsync(receiptPage,candidate.Url,settings,ct);
+            await CheckCreateSupportIdentityAsync(settings,receiptPage,p.Installation,p.SupportIdentity,ct);
+            await CheckLiveScopeAsync(receiptPage,new Uri(baseUrl+"ticket.php"),p.Scope,ct);
+            await using var evidence = await receiptPage.WaitForFunctionAsync(CreateReceiptDetailScript,new { @base=baseUrl,url=candidate.Url,id=candidate.Id,title=preview.Title,description=preview.Description },
                 new() { Timeout=Math.Clamp(settings.DetailTimeoutSeconds,3,12)*1000 }).WaitAsync(ct);
             return new("created",candidate.Id,candidate.Url,"Ticket #"+candidate.Id+" créé et relu dans GLPI.");
         }
