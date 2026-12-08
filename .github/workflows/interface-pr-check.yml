@@ -8,7 +8,7 @@ on:
   # external changes can be copied onto a repository branch; the check follows that branch SHA.
   push:
     branches-ignore: [main]
-    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', 'tests/TicketLibraryAcquisitionChecks/**', '.github/workflows/interface-pr-check.yml', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
+    paths: ['web/**', 'src/**', 'tests/WebViewChecks/**', 'tests/TicketResolutionChecks/**', 'tests/RuntimeSessionChecks/**', 'tests/TicketLibraryAcquisitionChecks/**', 'tests/RelaisLiveChecks/**', '.github/workflows/interface-pr-check.yml', '.github/actions/retain-evidence/**', 'build-tools/retain-ci.py']
 permissions:
   contents: read
 concurrency:
@@ -66,6 +66,42 @@ jobs:
         with:
           name: model-downloads-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/model-downloads/
+  ticket-create:
+    name: Création GLPI · reçu et redirection native
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.402'
+          architecture: x64
+      - name: Vérifier la création unique et la relecture pendant une redirection native
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path artifacts/ticket-create -Force | Out-Null
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'No Chromium browser on the runner.' }
+          $env:GLPI_TEST_CHROMIUM = $browser
+          $env:GLPI_PILOT_TEST_MODE = '1'
+          $env:GLPI_PILOT_TEST_ROOT = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-TicketCreate'
+          New-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null
+          dotnet run --project tests/RelaisLiveChecks/RelaisLiveChecks.csproj -c Release -p:PlaywrightPlatform=win -- --only-create 2>&1 | Tee-Object artifacts/ticket-create/checks.log
+          if ($LASTEXITCODE -ne 0) { throw 'Native ticket creation and receipt checks failed.' }
+      - name: Conserver les preuves de création synthétique
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: ticket-create-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/ticket-create/
   interface:
     name: Interface · Admin=${{ matrix.admin }}
     runs-on: windows-2025

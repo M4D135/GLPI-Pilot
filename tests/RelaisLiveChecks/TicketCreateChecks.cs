@@ -12,6 +12,39 @@ internal static class TicketCreateChecks
         await using var context=await browser.NewContextAsync();
         string mode="", identity="Technicien Nord"; bool simple=false; int posts=0,passed=0;
         var posted=new List<string>();
+        // Observe only this isolated synthetic fixture; never collect request bodies or headers.
+        // The timeline is printed only when the central creation receipt fails its existing assertion.
+        var timeline=new System.Collections.Concurrent.ConcurrentQueue<object>();
+        var requestIds=new System.Collections.Concurrent.ConcurrentDictionary<IRequest,int>();
+        var pageIds=new System.Collections.Concurrent.ConcurrentDictionary<IPage,int>();
+        var traceClock=System.Diagnostics.Stopwatch.StartNew();
+        int nextRequest=0,nextPage=0; bool tracing=true;
+        int RequestId(IRequest request)=>requestIds.GetOrAdd(request,_=>Interlocked.Increment(ref nextRequest));
+        int PageId(IPage page)=>pageIds.GetOrAdd(page,_=>Interlocked.Increment(ref nextPage));
+        object RequestInfo(IRequest request)=>new
+        {
+            id=RequestId(request),page=PageId(request.Frame.Page),request.Method,request.Url,request.IsNavigationRequest,
+            redirectedFrom=request.RedirectedFrom is { } previous ? (int?)RequestId(previous) : null
+        };
+        void Trace(string kind,Func<object> data)
+        {
+            if(!Volatile.Read(ref tracing))return;
+            try { timeline.Enqueue(new{elapsedMilliseconds=traceClock.Elapsed.TotalMilliseconds,kind,data=data()}); }
+            catch(Exception) { } // A diagnostic must not affect the browser event or the original assertion.
+        }
+        context.Request+=(_,request)=>Trace("request",()=>RequestInfo(request));
+        context.Response+=(_,response)=>Trace("response",()=>new{request=RequestInfo(response.Request),response.Status});
+        context.RequestFailed+=(_,request)=>Trace("requestfailed",()=>new{request=RequestInfo(request),request.Failure});
+        context.Page+=(pageSender,page)=>
+        {
+            if(!Volatile.Read(ref tracing))return;
+            try
+            {
+                Trace("page",()=>new{id=PageId(page),page.Url});
+                page.FrameNavigated+=(_,frame)=>Trace("navigation",()=>new{page=PageId(page),mainFrame=frame==page.MainFrame,frame.Url});
+            }
+            catch(Exception) { }
+        };
         const string header="<div id='header_top'>Profil ";
         string Header()=>header+WebUtility.HtmlEncode(identity)+"</div><a href='logout.php'>Déconnexion</a>";
         string Encode(string s)=>WebUtility.HtmlEncode(s);
@@ -67,8 +100,21 @@ internal static class TicketCreateChecks
         var preview=await Prepare();
         Assert(preview.Title==title&&preview.Description==description&&preview.Fields.Any(x=>x.Label=="Urgence"&&x.Value=="Moyenne")&&preview.Fields.Any(x=>x.Label=="Demandeur"&&x.Value=="Atelier local")&&posts==0&&!JsonSerializer.Serialize(preview).Contains("fixture-only"),"lecture seule et aperçu des données métier sans jeton natif");
         await Reject(()=>app.ConfirmNewTicketAsync(settings,preview.Token,false,default),"confirmation explicite obligatoire");
+        Trace("confirm-start",()=>new{posts});
         var created=await Confirm(preview);
-        Assert(created.State=="created"&&created.TicketId=="431"&&created.Url==prefix+"ticket.form.php?id=431"&&posts==1,"création centrale relue avec numéro et URL");
+        Trace("confirm-returned",()=>new{posts});
+        var centralCreated=created.State=="created"&&created.TicketId=="431"&&created.Url==prefix+"ticket.form.php?id=431"&&posts==1;
+        if(!centralCreated)
+        {
+            try { Console.Error.WriteLine("CREATE CHECKPOINT FAILURE "+JsonSerializer.Serialize(new{created,posts,timeline=timeline.ToArray()},PilotApplication.Json)); }
+            catch(Exception error)
+            {
+                try { Console.Error.WriteLine("Create checkpoint diagnostic unavailable: "+error); }
+                catch(Exception) { }
+            }
+        }
+        Assert(centralCreated,"création centrale relue avec numéro et URL");
+        Volatile.Write(ref tracing,false);
         var values=System.Web.HttpUtility.ParseQueryString(posted.Single());
         Assert(values["name"]==title&&values["content"]?.Replace("\r\n","\n")==description&&values["add"]=="Ajouter"&&values["urgency"]=="3","vrai POST natif avec texte littéral, choix, bouton et accents");
         await Reject(()=>Confirm(preview),"jeton consommé après succès");
@@ -135,5 +181,105 @@ internal static class TicketCreateChecks
             Directory.Delete(scratch,true);
         }
         Console.WriteLine($"{passed} contrôles de création GLPI terminés.");
+        await NativeReceiptNavigationAsync(browser);
+    }
+
+    private static async Task NativeReceiptNavigationAsync(IBrowser browser)
+    {
+        const string prefix="https://create-race.invalid/glpi/front/", ticketUrl=prefix+"ticket.form.php?id=432";
+        const string title="Reçu concurrent",description="Création synthétique unique avec navigation native.";
+        const string header="<div id='header_top'>Profil Technicien Nord</div><a href='logout.php'>Déconnexion</a>";
+        const string nativeMarker="fixture-native-receipt-follow";
+        await using var context=await browser.NewContextAsync();
+        var firstReadStarted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nativeReadStarted=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timeline=new System.Collections.Concurrent.ConcurrentQueue<object>();
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var handoffLimit=TimeSpan.FromSeconds(5);
+        int posts=0,reads=0,readyRequests=0,nativeScriptRan=0;
+        void Trace(string kind,object data)=>timeline.Enqueue(new{elapsedMilliseconds=clock.Elapsed.TotalMilliseconds,kind,data});
+        context.Page+=(pageSender,page)=>page.Console+=(_,message)=>
+        {
+            if(message.Text==nativeMarker)
+            {
+                Interlocked.Exchange(ref nativeScriptRan,1);
+                Trace("native-script",new{message.Text});
+            }
+        };
+        await context.RouteAsync("**/*",async route=>
+        {
+            var request=route.Request;
+            Trace("request",new{request.Method,request.Url});
+            try
+            {
+                var uri=new Uri(request.Url);
+                if(uri.Host!="create-race.invalid")throw new InvalidDataException("La fixture ne doit contacter aucun tiers.");
+                Task Html(string body)=>route.FulfillAsync(new(){ContentType="text/html; charset=utf-8",Body="<!doctype html><meta charset=utf-8>"+body});
+                if(request.Method=="POST")
+                {
+                    Interlocked.Increment(ref posts);
+                    await Html(header+"<div class='alert-success'><a href='ticket.form.php?id=432'>Ticket ajouté</a></div>"
+                        +"<script>fetch('receipt-ready').then(()=>{console.log('"+nativeMarker+"');location.replace('ticket.form.php?id=432');});</script>");
+                    return;
+                }
+                if(uri.AbsolutePath.EndsWith("/receipt-ready",StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref readyRequests);
+                    await firstReadStarted.Task.WaitAsync(handoffLimit);
+                    Trace("native-follow-released",new{reads});
+                    await route.FulfillAsync(new(){ContentType="text/plain",Body="ready"});
+                    return;
+                }
+                if(request.Url==ticketUrl)
+                {
+                    var ordinal=Interlocked.Increment(ref reads);
+                    if(ordinal==1)
+                    {
+                        // Hold the application's first read until the native script starts its own navigation.
+                        firstReadStarted.TrySetResult();
+                        await nativeReadStarted.Task.WaitAsync(handoffLimit);
+                    }
+                    else nativeReadStarted.TrySetResult();
+                    Trace("ticket-read-released",new{ordinal});
+                    await Html(header+"<form action='ticket.form.php'><input type='hidden' name='id' value='432'>"
+                        +"<input type='text' name='name' value='"+WebUtility.HtmlEncode(title)+"'><textarea name='content'>"
+                        +WebUtility.HtmlEncode(description)+"</textarea></form>");
+                    return;
+                }
+                if(uri.AbsolutePath.EndsWith("/ticket.php",StringComparison.Ordinal)) {await Html(header);return;}
+                if(uri.AbsolutePath.EndsWith("/ticket.form.php",StringComparison.Ordinal))
+                {
+                    await Html(header+"""
+                        <form method='post' action='ticket.form.php' name='form'>
+                          <input type='hidden' name='_glpi_csrf_token' value='fixture-only'><input type='hidden' name='id' value='0'>
+                          <input type='hidden' name='entities_id' value='781'><input type='text' maxlength='250' name='name'><textarea name='content'></textarea>
+                          <label>Urgence<select name='urgency'><option value='3'>Moyenne</option></select></label>
+                          <input type='submit' name='add' value='Ajouter'>
+                        </form>
+                        """);
+                    return;
+                }
+                await route.FulfillAsync(new(){Status=404,Body="Unknown synthetic route"});
+            }
+            catch(Exception error)
+            {
+                Trace("route-error",new{request.Url,error=error.Message});
+                try {await route.AbortAsync();}catch(PlaywrightException) { }
+            }
+        });
+        var anchor=await context.NewPageAsync();await anchor.GotoAsync(prefix+"ticket.php");
+        var app=new BrowserService();app.AttachForTesting(context,anchor.Url);
+        var settings=new AppSettings{PortalUrl=anchor.Url,DetailTimeoutSeconds=3,ListTimeoutSeconds=3,TimeoutSeconds=5};
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var preview=await app.PrepareNewTicketAsync(settings,title,description,"",deadline.Token);
+        var created=await app.ConfirmNewTicketAsync(settings,preview.Token,true,deadline.Token);
+        var succeeded=created.State=="created"&&created.TicketId=="432"&&created.Url==ticketUrl&&posts==1
+            &&readyRequests==1&&Volatile.Read(ref nativeScriptRan)==1&&nativeReadStarted.Task.IsCompletedSuccessfully&&reads>=2
+            &&context.Pages.Count==1&&ReferenceEquals(context.Pages.Single(),anchor)&&anchor.Url==prefix+"ticket.php";
+        if(!succeeded)throw new InvalidOperationException("La navigation native concurrente doit conserver le reçu vérifié, un POST unique et l’onglet initial seul : "
+            +JsonSerializer.Serialize(new{created,posts,reads,readyRequests,nativeScriptRan,nativeReadStarted=nativeReadStarted.Task.IsCompletedSuccessfully,
+                pages=context.Pages.Select(page=>page.Url).ToArray(),timeline=timeline.ToArray()},PilotApplication.Json));
+        Console.WriteLine("PASS create · reçu relu malgré la navigation native concurrente, POST unique et nettoyage complet");
+        Console.WriteLine("1/1 contrôles de navigation native concurrente après création réussis.");
     }
 }
