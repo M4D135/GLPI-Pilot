@@ -45,10 +45,25 @@ internal static class RelaisHarnessChecks
             return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add,
                 text => { lock (Written) Written.Add(text); onWritten?.Invoke(text); }, ct, reasoning);
         }
-        internal int[] Engines => File.Exists(Log) ? File.ReadAllLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray() : [];
-        internal int Cancelled => File.Exists(Log + ".arrets") ? File.ReadAllLines(Log + ".arrets").Length : 0;
+        internal int[] Engines => JournalLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        internal int Cancelled => JournalLines(Log + ".arrets").Length;
         internal string[] Folders => Directory.Exists(Path.Combine(Root, "marche")) ? Directory.GetDirectories(Path.Combine(Root, "marche"), "marche-*") : [];
         public void Dispose() => Harness.Dispose();
+    }
+
+    // The child may still append while the check reads. Share its writer and take only newline-terminated records, so neither an
+    // acknowledgement nor a PID is observed halfway through its write. A complete malformed PID still fails its assertion.
+    private static string[] JournalLines(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var snapshot = reader.ReadToEnd();
+            int end = snapshot.LastIndexOf('\n');
+            return end < 0 ? [] : snapshot[..end].Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        }
+        catch (FileNotFoundException) { return []; }
     }
 
     private static bool Runs(int pid)
@@ -56,10 +71,10 @@ internal static class RelaisHarnessChecks
         try { using var process = Process.GetProcessById(pid); return !process.HasExited; }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
     }
-    private static async Task UntilAsync(Func<bool> condition, string message)
+    private static async Task UntilAsync(Func<bool> condition, string message, TimeSpan? maximum = null)
     {
         for (var clock = Stopwatch.StartNew(); !condition(); await Task.Delay(50))
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new InvalidOperationException(message);
+            if (clock.Elapsed > (maximum ?? TimeSpan.FromSeconds(10))) throw new InvalidOperationException(message);
     }
 
     internal static async Task AnswersAsync(string root)
@@ -385,6 +400,8 @@ internal static class RelaisHarnessChecks
             var clock = Stopwatch.StartNew();
             stop.Cancel();
             await Rejects<OperationCanceledException>(() => asked, scenario + " : l’arrêt de la personne");
+            // The complete journal line is the observation of the child receiving cancellation, within the same five seconds.
+            if (scenario != "sourd") await UntilAsync(() => bench.Cancelled > cancelled, scenario + " : le composant a reçu l’arrêt", TimeSpan.FromSeconds(5) - clock.Elapsed);
             Require(clock.Elapsed < TimeSpan.FromSeconds(5), scenario + " : arrêt immédiat, " + clock.Elapsed);
             // It is the component that stops, not only the wait: it was asked to, or ended.
             if (scenario != "sourd") Require(bench.Cancelled > cancelled, scenario + " : le composant a reçu l’arrêt");
