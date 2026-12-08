@@ -522,7 +522,7 @@ internal static class RelaisHarnessChecks
         {
             foreach (var (scenario, stop) in new[] { ("texte", ""), ("outil", ""), ("double", ""), ("invalide", ""), ("schema", ""), ("inconnu", ""), ("shell", ""), ("outil-erreur", pipe ? RelaisHarnessStop.Reading : ""), ("outil-gros", ""),
                 ("boucle", RelaisHarnessStop.Calls), ("varie", RelaisHarnessStop.Calls), ("tronque", RelaisHarnessStop.Retries), ("err500", RelaisHarnessStop.Retries), ("fige", RelaisHarnessStop.Frozen), ("muet", RelaisHarnessStop.Silent),
-                ("sans-fin", RelaisHarnessStop.Incomplete), ("vide", RelaisHarnessStop.Empty), ("invente", RelaisHarnessStop.Invented), ("texte", "") })
+                ("trop-long", RelaisHarnessStop.Incomplete), ("vide", RelaisHarnessStop.Empty), ("invente", RelaisHarnessStop.Invented), ("texte", "") })
             {
                 await Ask("[[" + scenario + "]]", stop, stop is RelaisHarnessStop.Calls or RelaisHarnessStop.Incomplete or RelaisHarnessStop.Invented ? RelaisHarnessStop.Empty : stop);
                 harness.Retry();

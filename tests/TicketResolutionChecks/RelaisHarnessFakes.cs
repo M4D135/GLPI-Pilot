@@ -444,6 +444,12 @@ internal static class RelaisHarnessFakes
                 case "muet": await Wait(TimeSpan.FromMinutes(6)); return;
                 case "lent": await Wait(TimeSpan.FromSeconds(2)); await Say("Réponse tardive."); await End(); return;
                 case "tronque": await Say("Réponse tronquée sans fin"); return;
+                // Isolate the length guard from timing and repeated-token handling in the real component: more than 2,000
+                // varied characters are immediately available, then the stream stays open until the host cancels it.
+                case "trop-long":
+                    for (int i = 0; i < 64; i++) await Event(new { content = $"Fragment {i:D4} : le texte se poursuit. " });
+                    await Wait(TimeSpan.FromMinutes(6));
+                    return;
                 case "sans-fin": while (true) { await Say("encore et encore "); await Wait(TimeSpan.FromMilliseconds(60)); }
                 case "boucle": await Call(search, "{\"question\":\"vpn\"}"); await End("tool_calls"); return;
                 case "varie": await Call(search, "{\"question\":\"vpn " + results + "\"}"); await End("tool_calls"); return;
