@@ -113,9 +113,18 @@ internal static class RelaisHarnessFakes
         private async Task PromptAsync(long id, string session, string prompt, CancellationToken cancelled)
         {
             var scenario = Regex.Match(prompt, @"\[\[([\w-]+)\]\]", RegexOptions.RightToLeft) is { Success: true } found ? found.Groups[1].Value : "texte";
+            if (prompt == "Message : bonjour") scenario = mode switch { "prechauffage-muet" => "muet", "prechauffage-erreur" => "refus", _ => scenario };
             void Say(string text) { foreach (Match word in Regex.Matches(text, @"\S+\s*")) Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = word.Value } }); }
             void End(string reason = "end_turn") => Answer(id, new { stopReason = reason, usage = new { inputTokens = 100, outputTokens = 10 } });
             void Again(int attempt) => Update(session, new { sessionUpdate = "session_info_update", _meta = new Dictionary<string, object?> { ["opencode/retry"] = new { attempt, nextRetryAt = 1, error = new { type = "provider.invalid-output", message = "flux coupé", status = 200 } } } });
+            void Metadata()
+            {
+                Update(session, new { sessionUpdate = "session_info_update", title = "Toujours en cours" });
+                Update(session, new { sessionUpdate = "agent_thought_chunk", content = new { type = "text", text = "Une pensée, aucune réponse." } });
+                Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = "" } });
+                Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = " " } });
+                Update(session, new { sessionUpdate = "tool_call_update", toolCallId = "inconnu", status = "completed" });
+            }
             int number = 0;
             async Task<(string Text, bool Failed)> Call(string tool, object arguments, string? meta = null)
             {
@@ -178,6 +187,26 @@ internal static class RelaisHarnessFakes
                     case "reprise": Say("Réponse tronquée"); Again(2); await Task.Delay(50, CancellationToken.None); Say("Réponse entière."); End(); break;
                     case "fige": Say("Début puis"); await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default); End("cancelled"); break;
                     case "muet": await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default); End("cancelled"); break;
+                    case "metadonnees":
+                    case "metadonnees-figees":
+                    case "outil-statut":
+                        if (scenario == "metadonnees-figees") Say("Début puis");
+                        if (scenario == "outil-statut") Update(session, new { sessionUpdate = "tool_call", toolCallId = "c1", status = "pending" });
+                        while (!cancelled.IsCancellationRequested)
+                        {
+                            Metadata();
+                            if (scenario == "outil-statut")
+                            {
+                                Update(session, new { sessionUpdate = "tool_call", toolCallId = "c1", status = "pending" });
+                                Update(session, new { sessionUpdate = "tool_call_update", toolCallId = "c1", status = "pending" });
+                            }
+                            await Task.Delay(20, CancellationToken.None);
+                        }
+                        End("cancelled");
+                        break;
+                    // A completed answer already fills the queue while the host displays its first sentence. Neither its queued
+                    // fragments nor its completed prompt may bypass an elapsed budget or the person's cancellation.
+                    case "rafale": for (int i = 0; i < 500 && !cancelled.IsCancellationRequested; i++) Say("Encore. "); End(); break;
                     case "sourd": Say("Je continue"); await Task.Delay(Timeout.Infinite, CancellationToken.None); break;
                     case "lent": await Task.Delay(400, CancellationToken.None); Say("Réponse tardive."); End(); break;
                     case "sans-fin": for (int i = 0; i < 4000 && !cancelled.IsCancellationRequested; i++) { Say("encore"); await Task.Delay(5, CancellationToken.None); } End("cancelled"); break;
@@ -297,7 +326,7 @@ internal static class RelaisHarnessFakes
     // ---- The engine ----------------------------------------------------------------------------------------------------------------
 
     // "ok" serves a model; "lent" answers its health after a while; "muet" never does; "sortie" stops at once; "ouvert" ignores its key;
-    // "une-fois" stops at its first start, as when another program took the port.
+    // "une-fois" stops at its first start, as when another program took the port; "barriere" lets a check queue a question before health.
     private static int Engine(string mode, string log, string[] args)
     {
         if (mode == "sortie") return 9;
@@ -305,6 +334,7 @@ internal static class RelaisHarnessFakes
         int port = int.Parse(args[Array.IndexOf(args, "--port") + 1], System.Globalization.CultureInfo.InvariantCulture);
         File.AppendAllText(log, "pid " + Environment.ProcessId + "\n");
         if (mode == "lent") Thread.Sleep(500);
+        if (mode == "barriere") while (!File.Exists(log + ".ouvrir")) Thread.Sleep(25);
         using var server = new Model(mode == "ouvert" ? "" : Environment.GetEnvironmentVariable("LLAMA_API_KEY") ?? "", port, log, deaf: mode == "muet");
         Thread.Sleep(Timeout.Infinite);
         return 0;

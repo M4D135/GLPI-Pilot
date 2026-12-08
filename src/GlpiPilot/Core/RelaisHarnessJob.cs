@@ -27,7 +27,7 @@ internal sealed class RelaisHarnessChild : IDisposable
     }
 
     /// <summary>Its standard output is for the caller to read, or drained here with its errors: both may quote a ticket.</summary>
-    internal static RelaisHarnessChild Start(string executable, IEnumerable<string> arguments, string directory, IReadOnlyDictionary<string, string> environment, bool drained = false)
+    internal static RelaisHarnessChild Start(string executable, IEnumerable<string> arguments, string directory, IReadOnlyDictionary<string, string> environment, bool drained = false, RelaisHarnessEngineDiagnostics? diagnostics = null)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -47,7 +47,7 @@ internal sealed class RelaisHarnessChild : IDisposable
             if (job is not null && OperatingSystem.IsWindows() && !AssignProcessToJobObject(job, child.SafeHandle))
                 throw new IOException("OpenCode ou son moteur local n’a pas pu être rattaché à l’application.", new Win32Exception(Marshal.GetLastPInvokeError()));
             var owned = new RelaisHarnessChild(child, job) { Id = child.Id };
-            _ = DrainAsync(child.StandardError.BaseStream);
+            _ = diagnostics?.DrainAsync(child.StandardError.BaseStream) ?? DrainAsync(child.StandardError.BaseStream);
             if (drained) { _ = DrainAsync(child.StandardOutput.BaseStream); child.StandardInput.Close(); }
             return owned;
         }

@@ -22,6 +22,8 @@ Les listes, commandes natives, aperçus et confirmations conservent leurs parcou
 
 Le tour OpenCode est borné, après démarrage des processus, à deux appels d’outil et 60 secondes en Rapide, quatre appels et 90 secondes en Équilibré ou Approfondi. Les délais de démarrage, d’inactivité et d’annulation restent contrôlés séparément. Ces limites ne constituent pas une promesse de temps de réponse sur un poste donné. Une panne ou une limite provoque un repli explicite sur le parcours habituel ; **Arrêter** interrompt la question.
 
+Une question arrivée pendant le démarrage du modèle récupère ce démarrage sans attendre la prélecture facultative. Des événements sans progression réelle ne prolongent plus le délai d’inactivité ; le délai total et l’annulation restent vérifiés même si le composant émet continuellement des messages. Les mesures du diagnostic incluent l’attente avant la prise en charge de la question.
+
 L’activation reste un choix du poste. La mise à jour conserve ce choix et ne télécharge aucun composant à l’insu de la personne.
 
 ## Un bilan fondé sur le travail réellement effectué
@@ -45,7 +47,7 @@ Si les poids, le moteur ou l’index nécessaire manquent, la recherche peut con
 
 **Assistant › Documents** et **Réglages › Assistant › Documents** acceptent les fichiers **DOCX, PDF, MD, TXT et XLSX**, avec import de plusieurs fichiers, consultation du texte original, activation par document, préparation, arrêt, reprise et retrait.
 
-Le modèle local analyse le contenu par lots et relève des informations accompagnées d’extraits vérifiés. BGE indexe les passages originaux pour la recherche par le sens. L’analyse et l’indexation possèdent chacune leur état et leur progression ; une erreur de l’une n’efface pas le texte importé. Une question interrompt la préparation en cours, qui reprend après elle.
+Le modèle local analyse le contenu par lots et relève des informations accompagnées d’extraits vérifiés. L’extrait affiché est repris du document original, même si le modèle a changé les espaces ou le type d’apostrophe ; les mots et les valeurs doivent correspondre. BGE indexe les passages originaux pour la recherche par le sens. L’analyse et l’indexation possèdent chacune leur état et leur progression ; une erreur de l’une n’efface pas le texte importé. Une question interrompt la préparation en cours, qui reprend après elle.
 
 La conversation peut utiliser les documents seuls sans collecte GLPI préalable. OpenCode dispose d’outils autorisés pour les chercher et les lire ; une réponse peut mêler tickets, fiches intégrées et documents. Les sources documentaires ouvrent le passage exact avec son nom de fichier et sa localisation. Un document désactivé ou retiré est exclu des recherches et ne peut pas demeurer une citation valide après un changement intervenu pendant la rédaction.
 

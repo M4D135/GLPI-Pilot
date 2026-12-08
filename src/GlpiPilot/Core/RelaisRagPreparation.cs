@@ -2,7 +2,6 @@ using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
@@ -74,10 +73,10 @@ internal static class RelaisRagPreparation
                 var quote = String(entry, "extrait", 600);
                 var information = String(entry, "information", 1000);
                 if (!known.TryGetValue(id, out var passage) || quote.Length < 4 || information.Length == 0
-                    || !Flat(passage.Text).Contains(Flat(quote), StringComparison.Ordinal))
+                    || OriginalQuote(passage.Text, quote) is not { } original)
                     throw new InvalidDataException("Le modèle a proposé une information sans extrait vérifiable. Les passages originaux restent disponibles.");
-                if (!seen.Add(id + "\n" + quote)) continue;
-                text.AppendLine(passage.Location).AppendLine(information).Append("Extrait : « ").Append(quote).AppendLine(" »").AppendLine();
+                if (!seen.Add(id + "\n" + original)) continue;
+                text.AppendLine(passage.Location).AppendLine(information).Append("Extrait : « ").Append(original).AppendLine(" »").AppendLine();
             }
             return text.ToString().Trim();
         }
@@ -97,5 +96,40 @@ internal static class RelaisRagPreparation
     private static string String(JsonElement item, string name, int maximum) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { } text
             && text.Length <= maximum && !text.Contains('\0') ? text.Trim() : throw new JsonException();
-    private static string Flat(string value) => Regex.Replace(value, @"\s+", " ", RegexOptions.CultureInvariant).Trim();
+
+    /// <summary>The model may change whitespace or the apostrophe glyph. Always recover a real source slice; nothing else
+    /// (case, accents, words or values) is normalized. An exact occurrence takes precedence, even in a repeated passage.</summary>
+    private static string? OriginalQuote(string source, string quote)
+    {
+        int exact = source.IndexOf(quote, StringComparison.Ordinal);
+        if (exact >= 0) return source.Substring(exact, quote.Length);
+        var target = QuoteForm(quote);
+        if (target.Length == 0) return null;
+        var starts = new List<int>(source.Length);
+        var ends = new List<int>(source.Length);
+        var normalized = QuoteForm(source, starts, ends);
+        int found = normalized.IndexOf(target, StringComparison.Ordinal);
+        return found < 0 ? null : source[starts[found]..ends[found + target.Length - 1]];
+    }
+
+    private static string QuoteForm(string value, List<int>? starts = null, List<int>? ends = null)
+    {
+        var text = new StringBuilder(value.Length);
+        for (int i = 0; i < value.Length;)
+        {
+            int start = i++;
+            char character = value[start];
+            if (char.IsWhiteSpace(character))
+            {
+                while (i < value.Length && char.IsWhiteSpace(value[i])) i++;
+                if (text.Length == 0 || i == value.Length) continue;
+                character = ' ';
+            }
+            else if (character == '\u2019') character = '\'';
+            text.Append(character);
+            starts?.Add(start);
+            ends?.Add(i);
+        }
+        return text.ToString();
+    }
 }

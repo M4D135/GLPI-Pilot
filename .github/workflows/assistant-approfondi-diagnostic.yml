@@ -117,6 +117,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Une panne n’a pas l’arrêt attendu avec le vrai composant." }
 
       - name: Télécharger les poids vérifiés
+        id: verified_weights
         if: inputs.model != ''
         run: |
           if ($env:HARNESS_MODEL -cnotmatch '^[a-z0-9][a-z0-9.-]{0,63}$') { throw 'Identifiant de modèle invalide.' }
@@ -141,7 +142,8 @@ jobs:
           if ($LASTEXITCODE) { throw "L’essai du vrai moteur n’a pas abouti." }
 
       - name: Préparer BGE puis éprouver les documents avec le même modèle réel
-        if: inputs.model != ''
+        # Keep the RAG evidence even when the independent OpenCode measurement fails.
+        if: ${{ !cancelled() && inputs.model != '' && steps.verified_weights.outcome == 'success' }}
         timeout-minutes: 12
         run: |
           $env:GLPI_PILOT_TEST_MODE = '1'

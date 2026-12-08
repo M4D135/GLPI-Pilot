@@ -37,7 +37,9 @@ try
     if (args is ["--relais-install-check", var installPack, var installId])
     {
         if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
-        await RelaisModelCatalog.InstallAsync(installPack, installId, default);
+        var downloading = RelaisModelCatalog.Get(installId);
+        Console.WriteLine($"MODEL_DOWNLOAD model={downloading.Id} expected_bytes={downloading.Bytes} started");
+        await RelaisModelCatalog.InstallAsync(installPack, installId, default, new ModelDownloadProgress(downloading));
         Console.WriteLine("Téléchargement vérifié " + RelaisModelCatalog.Get(installId).Name);
         return;
     }
@@ -82,6 +84,11 @@ try
         await Check("Relais local · progression, interruption et annulation reprenables", () => RelaisModelChecks.DownloadFeedbackAsync(root));
         Console.WriteLine($"{passed}/{total} model download checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
+    if (args is ["--harnais-metrics-only"])
+    {
+        await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);
+        Console.WriteLine($"{passed}/{total} engine diagnostic checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
+    }
     await Check("Documents locaux · extraction, stockage et index vérifiables", () => RelaisDocumentChecks.RunAsync(Path.Combine(root, "documents-core")));
     await Check("Documents locaux · analyse LLM vérifiée et bornée", RelaisRagPreparationChecks.Run);
     await Check("Documents locaux · recherche, citations, OpenCode, droits et rapport sans contenu privé", () => RelaisDocumentAnswerChecks.RunAsync(Path.Combine(root, "documents-answer")));
@@ -89,6 +96,7 @@ try
     await Check("Assistant approfondi · configuration, environnement, dossier et message du composant", () => RelaisHarnessChecks.ConfigurationAsync(Path.Combine(root, "harnais-configuration")));
     await Check("Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier", RelaisHarnessChecks.Texts);
     await Check("Assistant approfondi · lignes du protocole, entières, coupées ou trop longues", RelaisHarnessChecks.LinesAsync);
+    await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);
     await Check("Assistant approfondi · outils : protocole, bornes, appel interrompu", RelaisMcpChecks.ProtocolAsync);
     await Check("Assistant approfondi · outils : tube privé, jeton, session, relais perdu", RelaisMcpChecks.PipeAsync);
     await Check("Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application", RelaisMcpChecks.Arguments);
@@ -364,3 +372,17 @@ static Task<TicketLibraryWriteResult> Save(TicketLibraryStore store, TicketLibra
     => store.SaveDetailAsync(seed, Detail(seed, solution), new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
 static Task<TicketLibraryResolutionResult> Find(TicketLibraryStore store, TicketLibrarySeed seed)
     => TicketLibraryResolutionService.FindAsync(store, TicketLibraryRules.Key(seed.Ticket));
+
+// Diagnostic CLI only: report progress without file contents, URLs or process credentials.
+internal sealed class ModelDownloadProgress(RelaisModelFile model) : IProgress<long>
+{
+    private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    private int shown;
+    public void Report(long bytes)
+    {
+        int percent = Math.Clamp((int)(bytes * 100 / model.Bytes), 0, 100);
+        if (percent < shown + 5 && percent != 100 || percent <= shown) return;
+        shown = percent;
+        Console.WriteLine(FormattableString.Invariant($"MODEL_DOWNLOAD model={model.Id} received_bytes={bytes} expected_bytes={model.Bytes} percent={percent} elapsed_s={clock.Elapsed.TotalSeconds:F1}"));
+    }
+}

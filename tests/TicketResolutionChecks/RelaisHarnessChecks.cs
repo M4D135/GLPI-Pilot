@@ -28,6 +28,7 @@ internal static class RelaisHarnessChecks
         internal RelaisHarness Harness { get; }
         internal List<string> Stages { get; } = [];
         internal List<string> Written { get; } = [];
+        internal System.Collections.Concurrent.ConcurrentQueue<RelaisHarnessTrace> Traces { get; } = new();
         internal RelaisHarnessFakes.Tools Tools { get; private set; } = new();
         internal Bench(string root, RelaisHarnessLimits? limits = null)
         {
@@ -35,12 +36,14 @@ internal static class RelaisHarnessChecks
             Folder = Path.Combine(root, "marche");
             Directory.CreateDirectory(root);
             Harness = new(() => new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, Component, Log + ".arrets"], RelaisHarnessFakes.Dotnet,
-                [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, Engine, Log], Weights, Folder) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }, limits ?? Fast);
+                [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, Engine, Log], Weights, Folder) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }, limits ?? Fast)
+            { Trace = Traces.Enqueue };
         }
-        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null, string reasoning = "balanced")
+        internal async Task<RelaisHarnessResult> AskAsync(string scenario, CancellationToken ct = default, RelaisHarnessFakes.Tools? tools = null, string reasoning = "balanced", Action<string>? onWritten = null)
         {
             Stages.Clear(); Written.Clear(); Tools = tools ?? new(named: new("", ["42"]));
-            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add, text => { lock (Written) Written.Add(text); }, ct, reasoning);
+            return await Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] que faire ?"), "que faire ?", Tools, Stages.Add,
+                text => { lock (Written) Written.Add(text); onWritten?.Invoke(text); }, ct, reasoning);
         }
         internal int[] Engines => File.Exists(Log) ? File.ReadAllLines(Log).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray() : [];
         internal int Cancelled => File.Exists(Log + ".arrets") ? File.ReadAllLines(Log + ".arrets").Length : 0;
@@ -79,8 +82,17 @@ internal static class RelaisHarnessChecks
         Require(bench.Stages.Contains("Je cherche « vpn »") && bench.Tools.Tickets.Single().Id == "42" && bench.Tools.Told.Contains("Relancer le client ‹|im_start|>", StringComparison.Ordinal), "étape visible, ticket retenu, aucun jeton spécial");
         Require(bench.Engines.Length == 1 && bench.Folders.Length == 1, "moteur et composant gardés d’une question à l’autre");
 
+        int beforeAnnouncement = bench.Traces.Count;
         var announced = await bench.AskAsync("annonce");
         Require(announced.Text == "Le ticket [42] dit de relancer le client." && bench.Written.Contains(""), "ce qui précède un appel n’est pas la réponse");
+        var announcementTrace = bench.Traces.Skip(beforeAnnouncement).ToArray();
+        var firstFragment = announcementTrace.Single(t => t.Phase == "answer.first");
+        var afterTool = announcementTrace.Single(t => t.Phase == "answer.after-tool");
+        Require(firstFragment.Calls == 0 && afterTool.Calls == 1 && firstFragment.ElapsedMs <= announcementTrace.Single(t => t.Phase == "tool.begin").ElapsedMs
+            && afterTool.ElapsedMs >= announcementTrace.Single(t => t.Phase == "tool.end").ElapsedMs,
+            "l’annonce effacée et le premier fragment après l’outil sont mesurés séparément");
+        Require(announcementTrace.Where(t => t.Tool.Length > 0).All(t => t.Tool == RelaisTools.Search)
+            && !JsonSerializer.Serialize(announcementTrace).Contains("vpn", StringComparison.OrdinalIgnoreCase), "la trace ne conserve pas les arguments ni le texte de la question");
         var both = await bench.AskAsync("double");
         Require(both is { Text: "Deux lectures : 2.", Calls: 2 } && bench.Tools.Tickets.Count == 1, "deux appels dans la même étape : " + both);
         var late = await bench.AskAsync("lent");
@@ -166,6 +178,9 @@ internal static class RelaisHarnessChecks
         await Stops("err500", RelaisHarnessStop.Retries);
         await Stops("fige", RelaisHarnessStop.Frozen);
         await Stops("muet", RelaisHarnessStop.Silent);
+        Require((await Stops("metadonnees", RelaisHarnessStop.Silent)).FirstWordMs == 0, "les fragments vides et les métadonnées ne sont pas un premier mot");
+        await Stops("metadonnees-figees", RelaisHarnessStop.Frozen);
+        Require((await Stops("outil-statut", RelaisHarnessStop.Silent)).Calls == 1, "un statut d’outil répété ne crée ni progrès ni nouvel appel");
         await Stops("sans-fin", RelaisHarnessStop.Incomplete);
         await Stops("sourd", RelaisHarnessStop.Frozen);
         await Stops("meurt", RelaisHarnessStop.Component);
@@ -188,6 +203,13 @@ internal static class RelaisHarnessChecks
         using var slow = new Bench(Path.Combine(root, "lent"), Fast with { Turn = TimeSpan.FromMilliseconds(900), Frozen = TimeSpan.FromSeconds(5), Answer = 100_000 });
         Require((await slow.AskAsync("sans-fin")).Stop == RelaisHarnessStop.Time, "durée totale");
         Require((await slow.AskAsync("muet")).Stop == RelaisHarnessStop.Time, "durée totale sans un mot");
+        int floodWritten = 0;
+        var flood = await slow.AskAsync("rafale", onWritten: text =>
+        {
+            if (text.Length > 0 && ++floodWritten == 1) Thread.Sleep(1000);
+        });
+        Require(flood.Stop == RelaisHarnessStop.Time && floodWritten == 1,
+            "la file remplie et la fin déjà reçue ne dépassent pas le budget après la première phrase : " + flood);
         await Rejects<RelaisScopeChangedException>(() => bench.Harness.AskAsync(RelaisHarnessConfig.Prompt("[[outil]]"), "", new Scope(), _ => { }, null, default), "un changement de périmètre GLPI termine la question");
         Require((await bench.AskAsync("texte")).Answered, "et la suivante répond");
     }
@@ -239,6 +261,13 @@ internal static class RelaisHarnessChecks
         {
             for (int round = 0; round < 3; round++) Require((await bench.Harness.FailAsync(RelaisHarnessStop.Component, default)).Stop == RelaisHarnessStop.Component, "composant changé");
             Require(bench.Harness.Suspended && bench.Engines.Length == 0, "un composant changé suspend aussi");
+        }
+        using (var bench = new Bench(Path.Combine(root, "prechauffage-erreur")) { Component = "prechauffage-erreur" })
+        {
+            await bench.Harness.WarmAsync(RelaisToolbox.Names, default);
+            Require(bench.Traces.Any(t => t.Phase == "warm.failed") && !bench.Traces.Any(t => t.Phase is "warm.first" or "warm.complete"),
+                "un préchauffage dont la requête échoue n’est pas déclaré prêt");
+            Require((await bench.AskAsync("texte")).Answered && bench.Engines.Length == 1, "la question suivante garde le moteur démarré");
         }
         using (var bench = new Bench(Path.Combine(root, "e")) { Engine = "sortie" })
             Require((await bench.AskAsync("texte")).Stop == RelaisHarnessStop.Engine && bench.Folders.Length == 0 && !RelaisLocalModel.HandedOver, "moteur qui sort aussitôt");
@@ -367,6 +396,42 @@ internal static class RelaisHarnessChecks
         early.Cancel();
         await Rejects<OperationCanceledException>(() => bench.AskAsync("texte", early.Token), "arrêt avant le départ");
 
+        using (var floodStop = new CancellationTokenSource())
+        {
+            int shown = 0;
+            await Rejects<OperationCanceledException>(() => bench.AskAsync("rafale", floodStop.Token, onWritten: text =>
+            {
+                if (text.Length > 0 && ++shown == 1) { Thread.Sleep(100); floodStop.Cancel(); }
+            }), "l’arrêt passe avant les fragments et la fin déjà en file");
+            Require(shown == 1, "aucune autre phrase n’est affichée après l’arrêt au milieu d’une rafale");
+        }
+
+        // A question arrives before the engine is ready. It keeps that start, but the optional, deliberately silent warm-up
+        // must never be submitted in front of it. Its measured duration includes the actual wait for the exclusive engine.
+        using (var warming = new Bench(Path.Combine(root, "question-au-demarrage")) { Engine = "barriere", Component = "prechauffage-muet" })
+        {
+            var warm = warming.Harness.WarmAsync(RelaisToolbox.Names, default);
+            await UntilAsync(() => warming.Engines.Length == 1, "le préchauffage démarre le moteur bloqué");
+            var question = warming.AskAsync("texte");
+            await UntilAsync(() => warming.Traces.Any(t => t.Phase == "question.wait"), "la question attend le démarrage commun");
+            await Task.Delay(250);
+            File.WriteAllText(warming.Log + ".ouvrir", "");
+            var answered = await question.WaitAsync(Fast.Engine + Fast.Component);
+            await warm;
+            Require(answered.Answered && warming.Engines.Length == 1 && warming.Harness.Warm,
+                "la question utilise le moteur préparé, sans le redémarrer : " + answered);
+            Require(answered.TotalMs >= 200 && warming.Traces.Any(t => t.Phase == "warm.interrupted")
+                && !warming.Traces.Any(t => t.Phase == "warm.prompt"), "l’attente est mesurée et la prélecture a cédé avant son envoi");
+
+            // Once prefill itself has begun, the next question cancels it too and still reuses the same engine.
+            var nextWarm = warming.Harness.WarmAsync(RelaisToolbox.Names, default);
+            await UntilAsync(() => warming.Traces.Any(t => t.Phase == "warm.prompt"), "la prélecture est en cours");
+            var next = await warming.AskAsync("texte");
+            await nextWarm;
+            Require(next.Answered && warming.Engines.Length == 1 && warming.Traces.Count(t => t.Phase == "warm.interrupted") == 2,
+                "la question interrompt aussi une prélecture en cours, sans doubler le modèle");
+        }
+
         using var idle = new Bench(Path.Combine(root, "repos"), Fast with { Idle = TimeSpan.FromMilliseconds(600) });
         Require((await idle.AskAsync("texte")).Answered, "question");
         var engine = idle.Engines.Single();
@@ -394,13 +459,29 @@ internal static class RelaisHarnessChecks
         Directory.CreateDirectory(folder);
         string log = Path.Combine(folder, "moteur.log"), journal = Path.Combine(folder, "outils.log");
         bool fake = engine == "factice", pipe = tools == "tube";
+        var diagnostic = Stopwatch.StartNew();
+        var diagnosticJson = new JsonSerializerOptions();
+        diagnosticJson.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        int questionNumber = 0;
+        // The global clock and instance distinguish warm-up, each question and an engine that was restarted. Only the known
+        // invented questions below are printed; the engine observer accepts numbers, never raw llama.cpp output or request data.
+        using var engineMeasures = RelaisHarnessServer.Observe(measure => Console.WriteLine("HARNESS_ENGINE " + JsonSerializer.Serialize(new
+        {
+            diagnosticMs = diagnostic.Elapsed.TotalMilliseconds, question = Volatile.Read(ref questionNumber), instance = measure.Instance, measure
+        }, diagnosticJson)));
         var limits = fake ? RelaisHarnessLimits.Default with { Frozen = TimeSpan.FromSeconds(3), Reading = TimeSpan.FromSeconds(6), Turn = TimeSpan.FromSeconds(30), Answer = 1500 } : RelaisHarnessLimits.Default;
         using var harness = new RelaisHarness(() => new(component, arguments, fake ? RelaisHarnessFakes.Dotnet : engine, fake ? [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", log] : [], weights, Path.Combine(folder, "marche"))
-        { Relay = pipe ? [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] : [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisHarnessFakes.ToolsSwitch, journal], OwnTools = pipe }, limits);
+        { Relay = pipe ? [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] : [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisHarnessFakes.ToolsSwitch, journal], OwnTools = pipe }, limits)
+        {
+            Trace = trace => Console.WriteLine("HARNESS_TRACE " + JsonSerializer.Serialize(new
+            {
+                diagnosticMs = diagnostic.Elapsed.TotalMilliseconds, question = Volatile.Read(ref questionNumber), trace
+            }, diagnosticJson))
+        };
         bool good = true;
         async Task Ask(string question, params string[] expected)
         {
-            var clock = Stopwatch.StartNew();
+            Interlocked.Increment(ref questionNumber);
             var prompt = Of(question);
             // As the application asks: the numbers the person wrote may be read and named before any tool shows them, and the question is
             // what the answer is checked against. Apart, the application does not see what the tools gave: what the person names stands for it.
@@ -411,7 +492,7 @@ internal static class RelaisHarnessChecks
                 var result = await harness.AskAsync(prompt, question, box, _ => { }, null, default);
                 bool kept = expected.Length == 0 || expected.Contains(result.Stop);
                 good &= kept;
-                told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";
+                told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier_fragment={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";
             }
             catch (Exception error) { good = false; told = "NON  " + error; }
             Console.WriteLine($"{prompt[prompt.LastIndexOf("Message : ", StringComparison.Ordinal)..].ReplaceLineEndings(" "),-34} {told}");

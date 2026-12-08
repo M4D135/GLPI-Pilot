@@ -19,6 +19,7 @@ internal sealed class RelaisHarnessServer : IDisposable
     private static readonly HttpClient Local = new(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) }) { Timeout = TimeSpan.FromSeconds(5) };
     private readonly object gate = new();
     private readonly Action stop;
+    private readonly RelaisHarnessEngineDiagnostics? diagnostics = RelaisHarnessEngineDiagnostics.Capture();
     private RelaisHarnessChild? child;
     private bool stopped;
 
@@ -32,9 +33,19 @@ internal sealed class RelaisHarnessServer : IDisposable
 
     internal static string ExecutablePath(string packRoot) => Path.GetFullPath(Path.Combine(packRoot, "bin", OperatingSystem.IsWindows() ? "llama-server.exe" : "llama-server"));
 
-    internal static List<string> Arguments(string weights, int port, int threads) => ["-m", weights, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
-        "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
-        "--temp", "0", "--reasoning", "off", "--cache-ram", "256", "-a", RelaisHarnessConfig.Model];
+    /// <summary>Numerical timings only, for the explicit diagnostic over invented questions. No question, tool argument or engine text
+    /// leaves the reader. A running server captures this scope at its start; normal conversations do not enable it.</summary>
+    internal static IDisposable Observe(Action<RelaisHarnessEngineMeasure> observer) => RelaisHarnessEngineDiagnostics.Observe(observer);
+
+    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false)
+    {
+        List<string> arguments = ["-m", weights, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
+            "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
+            "--temp", "0", "--reasoning", "off", "--cache-ram", "256", "-a", RelaisHarnessConfig.Model];
+        // b12921 exposes cache counts at level 4. Level 5 also writes requests and is never enabled, even in the diagnostic.
+        if (diagnostics) arguments.AddRange(["-lv", "4"]);
+        return arguments;
+    }
 
     /// <summary>Starts it on a free port, in place of the resident engine, and waits until it answers.</summary>
     /// <remarks>The checks name another executable, whose first arguments come before those of the engine.</remarks>
@@ -60,7 +71,7 @@ internal sealed class RelaisHarnessServer : IDisposable
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) environment[name] = value;
         environment["PATH"] = OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin";
         var directory = Path.GetDirectoryName(executable)!;
-        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads)], directory, environment, drained: true);
+        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads, diagnostics is not null)], directory, environment, drained: true, diagnostics: diagnostics);
         lock (gate)
         {
             if (!stopped) child = started;
