@@ -2,6 +2,8 @@
 
 **État des preuves au 9 décembre 2026 : candidat non qualifié pour la livraison.** Les deux corrections ciblées sont figées dans `539e05b9e80674e4bf9351914b2cd83c7504560c`. Ses deux CI publiques réussissent dès leur première tentative. La qualification privée s’est arrêtée avant l’attribution d’un runner : aucun EXE de pack n’a été lancé, aucun ZIP original de distribution n’a été produit par ce run et aucun reçu de livraison n’existe.
 
+**Reprise du 9 décembre, 17 h 48 à Paris :** une seule relance du même run a créé la tentative 2. Elle échoue également avant attribution d’un runner, avec zéro étape et zéro artefact. L’annotation de cette tentative, relue directement sur la page GitHub, signale toujours un paiement récent refusé ou un plafond de dépenses. Aucune modification du candidat, du workflow ou des délais n’a été effectuée. L’archive de diagnostic User de 6 241 octets a maintenant été téléchargée et vérifiée indépendamment ; elle confirme l’échec de préparation du modèle et ne contient aucun résultat de question.
+
 Le nouveau diagnostic User avec préchauffage observé a également terminé, mais son téléchargement du modèle expire avant l’exécution du test. Il n’apporte donc aucun résultat sur le préchauffage ni sur les réponses. Les échecs antérieurs restent conservés.
 
 Ce rapport et ses preuves sont enregistrés sur une branche documentaire distincte. Le candidat applicatif et le workflow privé restent figés. Les horaires techniques sont en UTC ; ajouter une heure pour Paris le 9 décembre.
@@ -93,13 +95,21 @@ Le [constat structuré](evidence/2026-12-09-539e05b/private-run-not-executed.jso
 
 Aucune empreinte d’EXE, aucun succès natif et aucun ZIP d’un candidat antérieur ne doit être réattribué à `539e05b`.
 
+### Tentative 2 : blocage GitHub confirmé lors de la reprise
+
+Le même run a été relancé une seule fois pour vérifier si son lancement était de nouveau possible. Le workflow reste `cd4018af43832e1d706d26d5908b424751d2dea7` et son entrée `GLPI_SOURCE_COMMIT` reste `539e05b9e80674e4bf9351914b2cd83c7504560c`.
+
+Le [job 148480910278](https://github.com/M4D135/kbza/actions/runs/48311248319/job/148480910278) de la tentative 2 commence à **16:48:25 UTC** et termine à **16:48:27 UTC**. L’API renvoie `steps: []`, `runner_id=0`, un nom de runner vide et zéro artefact pour le run. La page affiche explicitement `Latest #2` et l’annotation de paiement ou plafond. Elle ne permet pas de choisir entre ces deux causes ; aucune page de facturation ni donnée de paiement n’a été consultée.
+
+Le [constat de la tentative 2](evidence/2026-12-09-539e05b/private-run-attempt-2-not-executed.json) conserve les identités et les observations. La tentative 1 reste conservée séparément. Ce résultat n’est pas un nouveau timeout du produit : la qualification autonome, les quatre cas Windows et les deux EXE restent tous **non exécutés sur ce candidat**. Aucune autre relance n’est lancée tant que le blocage de démarrage n’est pas levé.
+
 ## Échecs natifs historiques conservés
 
 | Source et run | Résultats établis | Limite du verdict |
 | --- | --- | --- |
 | `d07de17bf6efefff507a16b94248641facbdd4b6` — [48290157473](https://github.com/M4D135/kbza/actions/runs/48290157473) | 9 étapes autonomes, 18 empreintes de journaux et 4 cas KBZA conformes. Les deux vrais EXE passent la préparation, les échanges, la recherche et la restauration exacte des quatre messages. | Les deux parcours complets échouent ensuite sur la limite UI de 420 s : PROD pendant la préparation terrain, LIGHT au troisième lancement. Aucun reçu. |
 | `22ede4261822513b9a16ff70dc913fe04f31260c` — [48301136929](https://github.com/M4D135/kbza/actions/runs/48301136929) | 9 étapes autonomes, 18 empreintes et 4 cas conformes. Les deux runtimes sont prêts. PROD réussit 33 assertions, dont les quatre messages exacts après redémarrage ; LIGHT réussit 15 assertions et relit le premier échange. | Recherche interrompue après redémarrage en PROD vers 20,165 s, et dès la première recherche en LIGHT vers 20,220 s. Aucun budget global épuisé, aucune simulation atteinte, aucun reçu. |
-| `539e05b` — [48311248319](https://github.com/M4D135/kbza/actions/runs/48311248319), tentative 1 | Pins et octets du workflow vérifiés. | Blocage avant runner ; aucun résultat natif. |
+| `539e05b` — [48311248319](https://github.com/M4D135/kbza/actions/runs/48311248319), tentatives 1 et 2 | Pins et octets du workflow vérifiés ; la tentative 2 reprend les mêmes entrées. | Blocage avant runner dans les deux tentatives ; aucun résultat natif. |
 
 Le petit artefact final de `22ede42`, identifiant `16285654882`, compte 356 628 octets et son SHA-256 a été recalculé : `6524c02820698c1204ae1f3de039723cc0f1aa30c1b8c5a091f022b45462548d`. Les gros ZIP échoués de ce run n’ont pas été retéléchargés ni inspectés localement.
 
@@ -137,7 +147,9 @@ L’[artefact 16291444513](https://github.com/M4D135/GLPI-Pilot/actions/runs/483
 
 `7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971`
 
-L’environnement local est devenu indisponible avant son extraction. Les octets de cette archive n’ont donc pas été inspectés ni leur SHA-256 recalculé localement. Le [bilan structuré](evidence/2026-12-09-539e05b/user-trace/summary.json), le journal final reçu par l’API et ses métadonnées conservent cette limite.
+Lors de la première passation, l’environnement local était devenu indisponible avant l’extraction. Cette vérification a été achevée pendant la reprise : les **6 241 octets originaux** sont conservés sans recomposition dans [l’archive de preuve](evidence/2026-12-09-539e05b/user-trace/original-artifact-16291444513.zip). Le SHA-256 recalculé correspond exactement au digest GitHub ci-dessus. Les 11 entrées ont été lues, leurs CRC vérifiés et leurs empreintes individuelles consignées dans [le contrôle indépendant](evidence/2026-12-09-539e05b/user-trace/original-artifact-inspection.json).
+
+`context.json` confirme les sources applicatives `22ede42`, le pilote `e30eab0` et le scénario `application-prewarmed`. `9b-download.log` s’arrête à 25 % et 595,5 s ; `cleanup.json` confirme le nettoyage, avec une liste de processus vide. L’archive contient les journaux de préparation et de compilation, aucun résultat de question. Ses métadonnées déclarent des données synthétiques, aucune inclusion de KBZA privé et aucun poids de chat téléversé. La vérification de ces octets ferme une limite documentaire ; elle ne qualifie ni le modèle, ni le préchauffage, ni un EXE de `539e05b`. Le [bilan structuré](evidence/2026-12-09-539e05b/user-trace/summary.json) distingue ces points.
 
 ### Portée des mesures de modèles antérieures
 
@@ -161,7 +173,7 @@ Le sampler garde sa cadence de cinq secondes. Le harnais, les assertions, les co
 
 ## Reprendre le travail
 
-1. Après résolution du blocage de lancement côté GitHub, reprendre **le même run privé 48311248319** avec sa tentative suivante. Vérifier le numéro effectivement attribué, attendu à 2. Conserver le workflow `cd4018af…` et l’application `539e05b…` ; aucun nouveau push du candidat n’est requis.
+1. Après résolution du blocage de lancement côté GitHub, reprendre **le même run privé 48311248319** avec sa tentative suivante. Vérifier le numéro effectivement attribué : la tentative 2 est désormais consommée, la suivante est attendue à 3 si aucune autre relance n’est intervenue. Conserver le workflow `cd4018af…` et l’application `539e05b…` ; aucun nouveau push du candidat n’est requis.
 2. Vérifier les neuf étapes autonomes, leurs codes de sortie et les dix-huit empreintes stdout/stderr. Vérifier les quatre cas KBZA Windows de cette tentative, y compris les nouvelles assertions de priorité.
 3. Exiger le succès des deux véritables EXE **PROD et PROD-LIGHT** du même run et de la même tentative : préparation, conservation et recherche, reprise exacte après redémarrage, reste du parcours natif et nettoyage. Conserver les petites preuves intermédiaires et finales ; ne pas effacer un échec par une répétition sans diagnostic.
 4. Vérifier le reçu `private-delivery.json` et ses liens exacts vers source, workflow, qualification, EXE, manifestes et empreintes des deux packs.
@@ -183,7 +195,9 @@ Voir l’[audit de publication](https://github.com/M4D135/GLPI-Pilot/blob/539e05
 - Les preuves des deux CI publiques de `539e05b`, avec six journaux complets, métadonnées, synthèse et manifeste SHA-256.
 - Le contrôle ciblé de pause des animations Accueil.
 - Le constat structuré du run privé sans exécution, sans données privées du compte.
+- Le constat distinct de la tentative 2, relancée une seule fois et arrêtée avant runner avec la même annotation générique.
 - Les métadonnées, le journal final et le bilan du dernier diagnostic User.
+- Les octets originaux du petit artefact User, avec SHA-256 et empreintes des 11 entrées vérifiés indépendamment.
 - Ce rapport lié au candidat figé ; aucun code applicatif supplémentaire.
 
 Les gros ZIP échoués des candidats antérieurs conservent leur statut de diagnostic privé. Aucun original de distribution de `539e05b` ne figure dans ces preuves.

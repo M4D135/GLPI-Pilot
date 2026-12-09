@@ -35,13 +35,17 @@
     "bytes": 6241,
     "digest": "sha256:7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971",
     "apiAndUploadLogDigestMatch": true,
-    "originalBytesLocallyInspected": false,
-    "digestIndependentlyRecomputed": false
+    "originalBytesLocallyInspected": true,
+    "digestIndependentlyRecomputed": true,
+    "originalArchive": "original-artifact-16291444513.zip",
+    "inspection": "original-artifact-inspection.json",
+    "entryCount": 11,
+    "allEntryCrcVerified": true
   },
   "limitations": [
     "The new warm observer and the two questions were not executed.",
     "The source remains 22ede42, not a native 539e05b pack.",
-    "The local environment was unavailable before artifact extraction.",
     "No retry and no product deadline change."
-  ]
+  ],
+  "artifactInspectionNote": "The original bytes were inspected on 2026-12-09 after the initial report; the failed preparation and skipped questions remain unchanged."
 }

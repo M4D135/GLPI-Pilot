@@ -1,0 +1,125 @@
+{
+  "schema": "glpi-downloaded-evidence-inspection/1",
+  "observedDate": "2026-12-09",
+  "repository": "M4D135/GLPI-Pilot",
+  "runId": 48312943928,
+  "runAttempt": 1,
+  "artifactId": 16291444513,
+  "archive": "original-artifact-16291444513.zip",
+  "archiveBytes": 6241,
+  "expectedSha256": "7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971",
+  "computedSha256": "7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971",
+  "digestMatches": true,
+  "zipCrcVerified": true,
+  "entryCount": 11,
+  "allEntriesRead": true,
+  "context": {
+    "schema": "glpi-user-real-context/1",
+    "appSourceCommit": "22ede4261822513b9a16ff70dc913fe04f31260c",
+    "appSourceTree": "b2704d3b79c5de803c75afb3c05580d8b536e347",
+    "scenario": "application-prewarmed",
+    "srcTree": "7f2889dc84cd346486320fd8a473a0572245661b",
+    "driverSrcTree": "7f2889dc84cd346486320fd8a473a0572245661b",
+    "driverCommit": "e30eab07236e3a57a415f5001286c63deaa17023",
+    "changedFiles": [
+      ".github/workflows/chatbot-58-user-real.yml",
+      "tests/RelaisLiveChecks/Program.cs",
+      "tests/RelaisLiveChecks/UserHarnessRealChecks.cs"
+    ],
+    "driverSourceSha256": "313ebbb452077382d757e7ea33dc96592aa461a339ffe3fe897f074b0523e56e",
+    "entryPointSha256": "97b83a1e18f7195dc74a780696a17bbf40ec2050d37eebe10d8cbe66e4e6a979",
+    "workflowSha256": "6ba5cdc034e0a977c4551652bdeb1b5c704fd6de0f363d3fa28e854890371997",
+    "run": "48312943928",
+    "attempt": "1",
+    "sdk": "10.0.404",
+    "os": "Microsoft Windows NT 10.0.26100.0",
+    "logicalProcessors": 4,
+    "physicalMemoryBytes": 17174360064,
+    "browserVersion": "158.0.4370.45",
+    "syntheticOnly": true,
+    "privateKbzaIncluded": false,
+    "chatWeightsUploaded": false,
+    "scope": "Normal application warm.first/warm.complete, read-only finally join and native work observed, then two real User questions; no cold-path, native EXE, private history or full pack qualification."
+  },
+  "cleanup": {
+    "schema": "glpi-user-real-cleanup/1",
+    "clean": true,
+    "processes": []
+  },
+  "lastDownloadProgress": "MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1421873416 expected_bytes=5680522464 percent=25 elapsed_s=595.5",
+  "entries": [
+    {
+      "name": "9b-download.log",
+      "bytes": 623,
+      "sha256": "eb6db2bc7d85fbdef53fb8dab6f833e49de006cf568a7b55af878aa719b4902a",
+      "crc32": "548b6066"
+    },
+    {
+      "name": "context.json",
+      "bytes": 1366,
+      "sha256": "e1b7b9d7f6ab5a21daf92737cc4402de2eed04d567ef4dfcec6151dd7fb95687",
+      "crc32": "1f976e29"
+    },
+    {
+      "name": "cleanup.json",
+      "bytes": 84,
+      "sha256": "c32774b4337db90c3f8495ea977c353de60919644b22e93f4839b2c568609c23",
+      "crc32": "1e7098fc"
+    },
+    {
+      "name": "llama-abi.log",
+      "bytes": 191,
+      "sha256": "7e2ab3a0104a86bc5a3e4457e434b13377d91c44cadaf9264d66d82717db3554",
+      "crc32": "39b53b0d"
+    },
+    {
+      "name": "RelaisLiveChecks-build.log",
+      "bytes": 336,
+      "sha256": "225068532266537831a7a6295eaf448a0d0cde543e14b2e129f11808fb07be9f",
+      "crc32": "1ef276f3"
+    },
+    {
+      "name": "runtime-sha256.txt",
+      "bytes": 4352,
+      "sha256": "950919c9e5399e72308800a0d3fdfbdd3e4169d4a1d02ff04d0d46d03953d5b7",
+      "crc32": "4bb8303d"
+    },
+    {
+      "name": "runtime-stage.log",
+      "bytes": 100,
+      "sha256": "566ff4ae94dc6fc646039a8d075e78a7d3f7ead49511f940ef66fe79ab323166",
+      "crc32": "ac504738"
+    },
+    {
+      "name": "support-manifest.json",
+      "bytes": 1788,
+      "sha256": "0882fd8cc31c373226a8c0510652fe7cdc65fa22eeeeac40c8d9311fa22f1a3d",
+      "crc32": "0f49231a"
+    },
+    {
+      "name": "support-stage.log",
+      "bytes": 184,
+      "sha256": "7da3c093ec99066271fee8740891d8738f6fb955cb748b54a120098b0dcf998d",
+      "crc32": "cf3cb7a5"
+    },
+    {
+      "name": "support-verify.log",
+      "bytes": 184,
+      "sha256": "7da3c093ec99066271fee8740891d8738f6fb955cb748b54a120098b0dcf998d",
+      "crc32": "cf3cb7a5"
+    },
+    {
+      "name": "TicketResolutionChecks-build.log",
+      "bytes": 363,
+      "sha256": "75afd9b5ecdd0f89cfd0c5592ba6ac7d1c1f6745a0660106539faad3de2deb43",
+      "crc32": "b5ad8286"
+    }
+  ],
+  "claims": {
+    "artifactIntegrityVerified": true,
+    "modelComplete": false,
+    "warmObserverExecuted": false,
+    "questionsExecuted": 0,
+    "native539e05bPackQualified": false
+  }
+}
