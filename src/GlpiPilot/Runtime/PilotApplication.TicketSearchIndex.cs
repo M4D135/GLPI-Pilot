@@ -35,9 +35,14 @@ public sealed partial class PilotApplication
         {
             RequireTicketSearchIndex(live: false);
             if (IsCachedSource || IsFileSource) return new { available = false, message = "Sélectionnez une source GLPI pour préparer son index de recherche." };
-            var source = TicketSearchIndexSourceKey(); var state = await TicketLibrary.ReadSearchIndexStateAsync(source, ct);
+            var source = TicketSearchIndexSourceKey();
+            // Admission serializes get/start. Observe completion before the
+            // database reads so a stopped worker always has its final state;
+            // a worker finishing during the reads remains conservatively busy.
+            var activity = TicketSearchIndexActivity(source);
+            var state = await TicketLibrary.ReadSearchIndexStateAsync(source, ct);
             var schedule = await TicketLibrary.ReadSearchIndexScheduleAsync(source, ct);
-            return new { available = true, state, schedule, activity = TicketSearchIndexActivity(source), applicationMustRemainOpen = true,
+            return new { available = true, state, schedule, activity, applicationMustRemainOpen = true,
                 meaningAvailable = RelaisTestVectors is not null || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true } };
         });
         Register("library.index.start", async (args, ct) =>
