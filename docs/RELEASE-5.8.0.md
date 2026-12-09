@@ -4,6 +4,36 @@
 
 Cette version réunit dans l’Assistant les contextes des deux chats, la recherche des titres de tout le périmètre GLPI choisi, les documents, les conversations conservées et la mémoire KBZA. Les réponses montrent les composants réellement utilisés et les sources qui permettent de vérifier leur contenu.
 
+## Remplacer manuellement une installation 5.6.1 ou 5.7
+
+Cette procédure s’appliquera **lorsqu’un pack complet qualifié vous aura été remis**. Les lecteurs de mise à jour 5.6.1 et 5.7 limitent le ZIP à 768 Mio et son contenu décompressé à 2 Gio ; ils ne peuvent pas recevoir le pack complet prévu. Le détail des limites et des tailles est dans [l’audit de distribution](RELEASE-5.8-PUBLICATION-AUDIT.md).
+
+**Sous le même compte Windows, un nouveau dossier d’application réutilise le profil `%LOCALAPPDATA%\GLPI-Pilot`.** Son identité ne dépend pas du chemin de l’exécutable : ce déplacement ne crée donc pas un profil d’essai isolé. Les sessions GLPI restent séparées par navigateur et adresse d’installation ; leurs droits doivent toujours être valides.
+
+1. **Fermer GLPI-AIPilot et ses fenêtres GLPI.** Conserver l’ancien dossier du programme intact. Avant tout lancement de la 5.8, faire une copie privée de tout `%LOCALAPPDATA%\GLPI-Pilot` et du dossier local de bibliothèque si vous l’avez placé ailleurs. La sauvegarde automatique de démarrage ne couvre que certaines préférences, pas toutes les bases, conversations et sessions.
+2. **Vérifier le SHA-256 fourni, puis extraire entièrement le nouveau ZIP dans un dossier vide**, avec `GLPI-Pilot.exe` et son dossier `wad` côte à côte. Conserver ensemble les fichiers de ce nouveau pack. PROD fournit WebView2 ; PROD-LIGHT utilise le moteur déjà installé sur le poste, ou son composant fixe déjà installé pour GLPI-AIPilot.
+3. **Conserver votre éventuelle configuration de déploiement personnalisée.** Copier uniquement votre ancien `wad\GLPI-Pilot.deployment.json` dans le nouveau `wad`. S’il est absent de l’ancien `wad` mais présent à côté de l’ancien EXE, copier cette version dans le nouveau `wad` : cet emplacement est prioritaire. Sans configuration personnalisée, garder celle du nouveau pack. Les réglages du profil existant sont conservés ; une configuration proposée peut être examinée avant son application.
+4. **Lancer le nouvel EXE avec le même compte Windows.** Vérifier « Version installée : 5.8.0 », l’adresse GLPI, l’identité choisie, la bibliothèque et le modèle sélectionné. Corriger ensuite le raccourci pour viser ce nouvel EXE. Garder l’ancien dossier et la sauvegarde jusqu’à validation ; fermer une version avant d’ouvrir l’autre.
+
+Voici les emplacements à conserver. Les chemins de la colonne de droite sont relatifs à `%LOCALAPPDATA%\GLPI-Pilot`, sauf indication contraire.
+
+| Contenu | Emplacement |
+| --- | --- |
+| Réglages, identité et contextes des chats | `settings.json`, `operator-profile.json`, `assistant-chat-contexts.json` ; les autres préférences restent dans ce même profil. |
+| Bibliothèque de tickets et index | Par défaut `Library\glpi-pilot-library.db` ; l’emplacement réellement choisi est enregistré dans `library.local.json`. Sauvegarder tout le dossier concerné, y compris les fichiers associés à la base. |
+| Documents importés, passages et vecteurs | `Documents\documents.sqlite` et ses éventuels fichiers associés. |
+| Souvenirs explicites ; conversations et apprentissage KBZA en 5.8 | `memoire.sqlite` ; dossier `kbza`. L’environnement d’exécution privé est préparé dans `kbza-runtime`. |
+| Modèles téléchargés ou importés par l’Assistant | `Relais\models` ; choix actif dans `Relais\selected-model.txt`. |
+| Sessions de navigation et interface | Dossiers `Browser` et `WebView2`. |
+
+Les exports sont par défaut dans **Documents\GLPI-Pilot\Exports**, ou dans le dossier choisi dans les réglages. Conserver aussi les fichiers de travail situés hors du profil. Des poids présents seulement dans l’ancien **dossier du programme** `wad\relais\models` ne sont pas retrouvés dans le nouveau : réimporter leur ZIP de modèle d’origine avec **Importer le pack LLM…**, puis **Vérifier / réparer**. Les poids déjà dans `Relais\models` restent accessibles au même compte.
+
+KBZA prépare son propre environnement depuis le composant livré. **Ne copier aucune mémoire, aucun journal ou dossier personnel KBZA provenant d’un autre outil ou d’un autre compte.** Les échanges anciens qui n’avaient pas été enregistrés ne peuvent pas être recréés par cette installation.
+
+**Retour arrière :** fermer la 5.8, conserver à part une copie du profil devenu courant, puis restaurer la sauvegarde prise avant son premier lancement, ainsi que la bibliothèque locale externe si elle a changé. Relancer l’EXE de l’ancien dossier. Le seul retour à l’ancien EXE ne rétablit pas les données partagées modifiées entre-temps ; une restauration locale n’annule pas non plus une action déjà effectuée dans GLPI ou une base d’équipe.
+
+Chemins vérifiés dans [AppPaths](../src/GlpiPilot/Core/AppPaths.cs), [les emplacements des modèles](../src/GlpiPilot/Core/RelaisModelInventory.cs), [le raccordement KBZA](../src/GlpiPilot/Runtime/PilotApplication.RelaisKbza.cs) et [la configuration de déploiement](../src/GlpiPilot/Core/DeploymentConfiguration.Initializer.cs).
+
 ## Démarrer
 
 1. Dans **Réglages › Assistant**, renseigner **Contexte principal et deux chats**, puis enregistrer.

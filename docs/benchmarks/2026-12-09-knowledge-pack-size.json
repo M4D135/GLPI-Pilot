@@ -1,0 +1,98 @@
+{
+  "schema": "glpi-release-size-audit/1",
+  "scope": "knowledge component only, not an application ZIP",
+  "algorithm": "raw DEFLATE level 6, each file separately; Windows archive not built",
+  "files": 7391,
+  "uncompressedBytes": 2047282444,
+  "deflate6Bytes": 1381856804,
+  "estimatedZipBytes": 1383458308,
+  "groups": {
+    "knowledge": {
+      "files": 4,
+      "bytes": 439049941,
+      "deflate6Bytes": 416121262
+    },
+    "opencode": {
+      "files": 4,
+      "bytes": 278506401,
+      "deflate6Bytes": 132592622
+    },
+    "kbza": {
+      "files": 7383,
+      "bytes": 1329726102,
+      "deflate6Bytes": 833142920
+    }
+  },
+  "largestFiles": [
+    {
+      "path": "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf",
+      "bytes": 437778496,
+      "deflate6Bytes": 415779744
+    },
+    {
+      "path": "wad/components/opencode-2.4.2/opencode.exe",
+      "bytes": 278504840,
+      "deflate6Bytes": 132591634
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst",
+      "bytes": 91626118,
+      "deflate6Bytes": 91653820
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/src/release/openssl/openssl-3.5.10-1-src.tar.zst",
+      "bytes": 53263593,
+      "deflate6Bytes": 53271969
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/x86_64/release/db/db-5.3.28-2-src.tar.xz",
+      "bytes": 34327392,
+      "deflate6Bytes": 34327312
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/x86_64/release/binutils/binutils-2.47-1-src.tar.zst",
+      "bytes": 31704694,
+      "deflate6Bytes": 31707234
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/x86_64/release/python312/python312-3.12.12-1-src.tar.xz",
+      "bytes": 20806260,
+      "deflate6Bytes": 20809651
+    },
+    {
+      "path": "wad/components/kbza/cygwin/usr/share/glpi-runtime/sources/x86_64/release/perl/perl-5.44.0-1-src.tar.zst",
+      "bytes": 14927805,
+      "deflate6Bytes": 14932360
+    }
+  ],
+  "seconds": 50.96,
+  "pinnedLlamaFiles": {
+    "files": 26,
+    "uncompressedBytes": 50188061,
+    "compressedInUpstreamZipBytes": 19315977,
+    "sourceArchiveSha256": "19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26"
+  },
+  "knowledgeAndLlamaMinimumPayloadBytes": 2097470505,
+  "legacy57": {
+    "archiveLimitBytes": 805306368,
+    "payloadLimitBytes": 2147483648,
+    "fileLimitBytes": 805306368,
+    "fileCountLimit": 20000,
+    "sourceCommit": "306c6ca92df5f128a6278d194c87979328281eb1"
+  },
+  "fixedWebView2": {
+    "version": "154.0.4258.62",
+    "sha256": "e8f55a4bde27c7f82512402b56a58539b5ec8928be4e500e077b6f66c9ef4668",
+    "bytes": 308020625,
+    "expanded_bytes": 701153191,
+    "file_count": 257
+  },
+  "prodMinimumPayloadBytes": 2798623696,
+  "longestArchivePathCharacters": 134,
+  "new58": {
+    "archiveLimitBytes": 2147483648,
+    "payloadLimitBytes": 5368709120,
+    "fileLimitBytes": 1073741824,
+    "fileCountLimit": 50000
+  }
+}

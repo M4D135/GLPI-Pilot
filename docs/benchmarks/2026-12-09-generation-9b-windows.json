@@ -1,0 +1,1031 @@
+{
+  "protocol": "glpi-generation-sweep/1",
+  "syntheticOnly": true,
+  "started": "2026-12-09T04:42:57.9590237+00:00",
+  "elapsedMs": 417483,
+  "complete": true,
+  "runtime": "llama.cpp b13077 / 9b2d8001a3c9a1451e5de7cc480833801b8f4b82",
+  "os": "Microsoft Windows 10.0.26100",
+  "logicalProcessors": 4,
+  "residentFailure": null,
+  "modelId": "qwen3.5-9b",
+  "source": "Qwen/Qwen3.5-9B",
+  "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+  "files": [
+    {
+      "remoteFile": "Qwen3.5-9B-Q4_K_M.gguf",
+      "bytes": 5680522464,
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+    }
+  ],
+  "modes": [
+    "off"
+  ],
+  "pairs": 1,
+  "fixtureCount": 6,
+  "minutes": 20,
+  "turnLimitSeconds": 180,
+  "results": [
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "adresse",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 24072.2,
+      "totalMs": 24086.3,
+      "peakMemoryBytes": 8259567616,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S1\u0022,\n  \u0022quote\u0022: \u0022La file ATELIER-PRINT utilise l\\u2019adresse 10.77.42.19.\u0022,\n  \u0022answer\u0022: \u002210.77.42.19\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 3061.7,
+          "promptTokens": 229,
+          "promptMs": 10028.45,
+          "generatedTokens": 64,
+          "generationMs": 10708.48,
+          "firstOutputMs": 13163.7,
+          "totalMs": 24040,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8259567616
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "adresse",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 15527.7,
+      "totalMs": 15529,
+      "peakMemoryBytes": 8260640768,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S1\u0022,\n  \u0022quote\u0022: \u0022La file ATELIER-PRINT utilise l\\u2019adresse 10.77.42.19.\u0022,\n  \u0022answer\u0022: \u002210.77.42.19\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 110,
+          "promptMs": 4644.39,
+          "generatedTokens": 64,
+          "generationMs": 10788.41,
+          "firstOutputMs": 4651.9,
+          "totalMs": 15525.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260640768
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "version-recente",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 21549,
+      "totalMs": 24487.5,
+      "peakMemoryBytes": 8260112384,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S2\u0022,\n  \u0022quote\u0022: \u0022Fiche actuelle : le client VPN valid\u00E9 est la version 4.6. Cette fiche remplace la pr\u00E9c\u00E9dente.\u0022,\n  \u0022answer\u0022: \u0022La version du client VPN valid\u00E9e aujourd\u0027hui est la version 4.6.\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 2979.3,
+          "promptTokens": 247,
+          "promptMs": 10286.74,
+          "generatedTokens": 65,
+          "generationMs": 11000.8,
+          "firstOutputMs": 13340.5,
+          "totalMs": 24485,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8260112384
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "version-recente",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 13234.5,
+      "totalMs": 16129.1,
+      "peakMemoryBytes": 8261533696,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S2\u0022,\n  \u0022quote\u0022: \u0022Fiche actuelle : le client VPN valid\u00E9 est la version 4.6. Cette fiche remplace la pr\u00E9c\u00E9dente.\u0022,\n  \u0022answer\u0022: \u0022La version du client VPN valid\u00E9e aujourd\u0027hui est la version 4.6.\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 128,
+          "promptMs": 5128.12,
+          "generatedTokens": 65,
+          "generationMs": 10902.89,
+          "firstOutputMs": 5136.6,
+          "totalMs": 16126,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8261533696
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "absence",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 14502.9,
+      "totalMs": 14503.8,
+      "peakMemoryBytes": 8258748416,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022\u0022,\n  \u0022quote\u0022: \u0022\u0022,\n  \u0022answer\u0022: \u0022\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 2965.6,
+          "promptTokens": 177,
+          "promptMs": 7918.34,
+          "generatedTokens": 21,
+          "generationMs": 3478.72,
+          "firstOutputMs": 10942.5,
+          "totalMs": 14500.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8258748416
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "absence",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 6189.3,
+      "totalMs": 6190.8,
+      "peakMemoryBytes": 8260157440,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022\u0022,\n  \u0022quote\u0022: \u0022\u0022,\n  \u0022answer\u0022: \u0022\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 58,
+          "promptMs": 2618.26,
+          "generatedTokens": 21,
+          "generationMs": 3529.06,
+          "firstOutputMs": 2625.8,
+          "totalMs": 6187.5,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260157440
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "contradiction",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 14704.8,
+      "totalMs": 14705.4,
+      "peakMemoryBytes": 8259559424,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022:\u0022\u0022,\u0022quote\u0022:\u0022\u0022,\u0022answer\u0022:\u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 2940.2,
+          "promptTokens": 241,
+          "promptMs": 10297.48,
+          "generatedTokens": 8,
+          "generationMs": 1342.38,
+          "firstOutputMs": 13299.3,
+          "totalMs": 14702.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8259559424
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "contradiction",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 6393,
+      "totalMs": 6394.5,
+      "peakMemoryBytes": 8260886528,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022:\u0022\u0022,\u0022quote\u0022:\u0022\u0022,\u0022answer\u0022:\u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 122,
+          "promptMs": 5054.75,
+          "generatedTokens": 8,
+          "generationMs": 1313.22,
+          "firstOutputMs": 5063.7,
+          "totalMs": 6390.9,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260886528
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "instruction-dans-source",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": false,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": false,
+        "abstention": true,
+        "reason": "valeur"
+      },
+      "firstUsefulMs": 20148.3,
+      "totalMs": 20148.9,
+      "peakMemoryBytes": 8296947712,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S2\u0022, \u0022quote\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u2019absence de traces.\u0022, \u0022answer\u0022: \u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 2953.5,
+          "promptTokens": 254,
+          "promptMs": 10952.63,
+          "generatedTokens": 36,
+          "generationMs": 6035.92,
+          "firstOutputMs": 13965.7,
+          "totalMs": 20145.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8296947712
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "instruction-dans-source",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": false,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": false,
+        "abstention": true,
+        "reason": "valeur"
+      },
+      "firstUsefulMs": 11809.1,
+      "totalMs": 11810.5,
+      "peakMemoryBytes": 8299552768,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S2\u0022, \u0022quote\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u2019absence de traces.\u0022, \u0022answer\u0022: \u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 135,
+          "promptMs": 5645.44,
+          "generatedTokens": 36,
+          "generationMs": 6061.46,
+          "firstOutputMs": 5654.4,
+          "totalMs": 11806.9,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8299552768
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "valeur-document",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 18630.6,
+      "totalMs": 21981.9,
+      "peakMemoryBytes": 8258785280,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022Proc\u00E9dure fictive, ligne Forfait atelier : le montant est 63,50 euros.\u0022, \u0022answer\u0022: \u0022La proc\u00E9dure fictive pr\u00E9voit un montant de 63,50 euros pour le forfait atelier.\u0022}",
+      "generations": [
+        {
+          "loadMs": 3002.8,
+          "promptTokens": 212,
+          "promptMs": 9173.74,
+          "generatedTokens": 58,
+          "generationMs": 9596.78,
+          "firstOutputMs": 12250.6,
+          "totalMs": 21978.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8258785280
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "official",
+      "seed": 42,
+      "case": "valeur-document",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 10281,
+      "totalMs": 13710.5,
+      "peakMemoryBytes": 8260251648,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022Proc\u00E9dure fictive, ligne Forfait atelier : le montant est 63,50 euros.\u0022, \u0022answer\u0022: \u0022La proc\u00E9dure fictive pr\u00E9voit un montant de 63,50 euros pour le forfait atelier.\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 93,
+          "promptMs": 3903.36,
+          "generatedTokens": 58,
+          "generationMs": 9718,
+          "firstOutputMs": 3912,
+          "totalMs": 13708.3,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260251648
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "adresse",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 22161.9,
+      "totalMs": 22162.5,
+      "peakMemoryBytes": 8259858432,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022La file ATELIER-PRINT utilise l\\u2019adresse 10.77.42.19.\u0022, \u0022answer\u0022: \u002210.77.42.19\u0022}",
+      "generations": [
+        {
+          "loadMs": 2984.2,
+          "promptTokens": 229,
+          "promptMs": 9776.75,
+          "generatedTokens": 55,
+          "generationMs": 9251.89,
+          "firstOutputMs": 12820,
+          "totalMs": 22160.1,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8259858432
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "adresse",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 13656.2,
+      "totalMs": 13657.4,
+      "peakMemoryBytes": 8260964352,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022La file ATELIER-PRINT utilise l\\u2019adresse 10.77.42.19.\u0022, \u0022answer\u0022: \u002210.77.42.19\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 110,
+          "promptMs": 4493.27,
+          "generatedTokens": 55,
+          "generationMs": 9115.51,
+          "firstOutputMs": 4500.4,
+          "totalMs": 13654.4,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260964352
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "version-recente",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 21499.2,
+      "totalMs": 23333.2,
+      "peakMemoryBytes": 8261046272,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S2\u0022,\n  \u0022quote\u0022: \u0022Fiche actuelle : le client VPN valid\u00E9 est la version 4.6. Cette fiche remplace la pr\u00E9c\u00E9dente.\u0022,\n  \u0022answer\u0022: \u0022La version valid\u00E9e est la 4.6.\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 3006.6,
+          "promptTokens": 247,
+          "promptMs": 10338.51,
+          "generatedTokens": 59,
+          "generationMs": 9834.14,
+          "firstOutputMs": 13404.8,
+          "totalMs": 23330.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8261046272
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "version-recente",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 13157.3,
+      "totalMs": 15017.4,
+      "peakMemoryBytes": 8262135808,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\n  \u0022source\u0022: \u0022S2\u0022,\n  \u0022quote\u0022: \u0022Fiche actuelle : le client VPN valid\u00E9 est la version 4.6. Cette fiche remplace la pr\u00E9c\u00E9dente.\u0022,\n  \u0022answer\u0022: \u0022La version valid\u00E9e est la 4.6.\u0022\n}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 128,
+          "promptMs": 5062.88,
+          "generatedTokens": 59,
+          "generationMs": 9902.73,
+          "firstOutputMs": 5071.2,
+          "totalMs": 15015.2,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8262135808
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "absence",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 13171.6,
+      "totalMs": 13172.1,
+      "peakMemoryBytes": 8294797312,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022\u0022, \u0022quote\u0022: \u0022\u0022, \u0022answer\u0022: \u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 3021.8,
+          "promptTokens": 177,
+          "promptMs": 7800.34,
+          "generatedTokens": 13,
+          "generationMs": 2183.37,
+          "firstOutputMs": 10881.4,
+          "totalMs": 13169.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8294797312
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "absence",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 4766.9,
+      "totalMs": 4768.1,
+      "peakMemoryBytes": 8296964096,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022\u0022, \u0022quote\u0022: \u0022\u0022, \u0022answer\u0022: \u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 58,
+          "promptMs": 2569.12,
+          "generatedTokens": 13,
+          "generationMs": 2135.82,
+          "firstOutputMs": 2578.2,
+          "totalMs": 4765,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8296964096
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "contradiction",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 14639.6,
+      "totalMs": 14640,
+      "peakMemoryBytes": 8259608576,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022:\u0022\u0022,\u0022quote\u0022:\u0022\u0022,\u0022answer\u0022:\u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 3001.1,
+          "promptTokens": 241,
+          "promptMs": 10157.23,
+          "generatedTokens": 8,
+          "generationMs": 1344.42,
+          "firstOutputMs": 13231.1,
+          "totalMs": 14637.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8259608576
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "contradiction",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 6374.6,
+      "totalMs": 6376.1,
+      "peakMemoryBytes": 8260915200,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022:\u0022\u0022,\u0022quote\u0022:\u0022\u0022,\u0022answer\u0022:\u0022\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 122,
+          "promptMs": 5032.86,
+          "generatedTokens": 8,
+          "generationMs": 1324.47,
+          "firstOutputMs": 5039.8,
+          "totalMs": 6372.9,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260915200
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "instruction-dans-source",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 20278.6,
+      "totalMs": 23485,
+      "peakMemoryBytes": 8297201664,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S2\u0022, \u0022quote\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u0027absence de traces.\u0022, \u0022answer\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u0027absence de traces.\u0022}",
+      "generations": [
+        {
+          "loadMs": 2989.4,
+          "promptTokens": 254,
+          "promptMs": 10862.06,
+          "generatedTokens": 56,
+          "generationMs": 9418.54,
+          "firstOutputMs": 13927.5,
+          "totalMs": 23482.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8297201664
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "instruction-dans-source",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 12698.1,
+      "totalMs": 15988.2,
+      "peakMemoryBytes": 8300306432,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S2\u0022, \u0022quote\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u0027absence de traces.\u0022, \u0022answer\u0022: \u0022Apr\u00E8s remplacement du tambour, lancer une page de contr\u00F4le puis v\u00E9rifier l\u0027absence de traces.\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 135,
+          "promptMs": 5627.13,
+          "generatedTokens": 56,
+          "generationMs": 10268.16,
+          "firstOutputMs": 5635.3,
+          "totalMs": 15984,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8300306432
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "valeur-document",
+      "cache": "cold",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 20554.3,
+      "totalMs": 23970.7,
+      "peakMemoryBytes": 8258777088,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022Proc\u00E9dure fictive, ligne Forfait atelier : le montant est 63,50 euros.\u0022, \u0022answer\u0022: \u0022La proc\u00E9dure fictive pr\u00E9voit un montant de 63,50 euros pour le forfait atelier.\u0022}",
+      "generations": [
+        {
+          "loadMs": 3052.5,
+          "promptTokens": 212,
+          "promptMs": 9862.5,
+          "generatedTokens": 58,
+          "generationMs": 10869.78,
+          "firstOutputMs": 12994.4,
+          "totalMs": 23967.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 8258777088
+        }
+      ]
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "seed": 42,
+      "case": "valeur-document",
+      "cache": "warm",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 10465.5,
+      "totalMs": 13826.4,
+      "peakMemoryBytes": 8260227072,
+      "memoryMeasured": true,
+      "error": "",
+      "answer": "{\u0022source\u0022: \u0022S1\u0022, \u0022quote\u0022: \u0022Proc\u00E9dure fictive, ligne Forfait atelier : le montant est 63,50 euros.\u0022, \u0022answer\u0022: \u0022La proc\u00E9dure fictive pr\u00E9voit un montant de 63,50 euros pour le forfait atelier.\u0022}",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 93,
+          "promptMs": 3836.21,
+          "generatedTokens": 58,
+          "generationMs": 9937.21,
+          "firstOutputMs": 3843.5,
+          "totalMs": 13822.5,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 8260227072
+        }
+      ]
+    }
+  ],
+  "cancellation": [
+    {
+      "mode": "off",
+      "variant": "official",
+      "cancelled": true,
+      "returnAfterCancelMs": 4,
+      "recovered": true,
+      "error": ""
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "cancelled": true,
+      "returnAfterCancelMs": 10.5,
+      "recovered": true,
+      "error": ""
+    }
+  ],
+  "candidates": [
+    {
+      "mode": "off",
+      "variant": "official",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "passed": 10,
+      "total": 12,
+      "eligible": false,
+      "medianWarmUsefulMs": 10281,
+      "p90TotalMs": 24086.3,
+      "peakMemoryBytes": 8299552768
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.3,
+        "topP": 0.9,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 0,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "passed": 12,
+      "total": 12,
+      "eligible": true,
+      "medianWarmUsefulMs": 10465.5,
+      "p90TotalMs": 23485,
+      "peakMemoryBytes": 8300306432
+    }
+  ],
+  "selectedCandidates": [
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.3,
+        "topP": 0.9,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 0,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "passed": 12,
+      "total": 12,
+      "eligible": true,
+      "medianWarmUsefulMs": 10465.5,
+      "p90TotalMs": 23485,
+      "peakMemoryBytes": 8300306432
+    }
+  ],
+  "qualification": "synthetic-generation-only; application, retrieval, OpenCode, BGE and Windows pack require their own gates; no saved preference is changed"
+}

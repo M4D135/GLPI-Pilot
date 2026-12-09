@@ -1,5 +1,6 @@
 """Seal the exact tested ZIP, or a bundle of synthetic evidence, on the private runner."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 REPO = 'M4D135/GLPI-Pilot'
+_spec = importlib.util.spec_from_file_location('release_policy', Path(__file__).with_name('release58_policy.py'))
+policy = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(policy)
 
 
 def digest(path):
@@ -87,6 +91,7 @@ def retain(workspace, env):
             sources.append(path)
     name = env.get('GLPI_RETAIN_NAME', '').strip()
     pack = not name
+    verified = {}
     if not sources:
         raise ValueError('No evidence source')
     if pack:
@@ -94,9 +99,14 @@ def retain(workspace, env):
         name = sources[0].name
         if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version or '') or (
                 missing or len(sources) != 1 or sources[0].parent != workspace / 'artifacts/windows-ci/release'
-                or name != f'GLPI-Pilot_{version}_PROD-LIGHT_Windows-x64.zip'
+                or name not in {policy.archive_name(version, edition) for edition in policy.editions(version)}
                 or env['GITHUB_JOB'] != 'windows' or env['RUNNER_OS'] != 'Windows'):
-            raise ValueError('Only the original PROD-LIGHT pack from the Windows build job can be sealed')
+            raise ValueError('Only an original release edition from the Windows build job can be sealed')
+        if policy.complete_knowledge(version):
+            edition = next(edition for edition in policy.editions(version) if name == policy.archive_name(version, edition))
+            # A public Actions upload is itself redistribution. Do not wait until the release promotion
+            # to reject a private evaluation kernel, incomplete pack, or forged knowledge receipt.
+            verified = policy.verify_public_original(sources[0], version, sha, edition, env)
     else:
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,159}', name):
             raise ValueError('Invalid evidence name')
@@ -117,6 +127,8 @@ def retain(workspace, env):
             shutil.copyfile(sources[0], temp)
             if digest(temp) != digest(sources[0]):
                 raise ValueError('The original pack changed during retention')
+            if verified and digest(temp) != verified['sha256']:
+                raise ValueError('The public original changed after its full verification')
         else:
             seen = set()
             with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
@@ -133,6 +145,7 @@ def retain(workspace, env):
                 raise ValueError('No evidence files; the job is not verified')
         receipt = dict(repository=REPO, run=int(run), attempt=int(attempt), commit=sha, job=env['GITHUB_JOB'],
                        name=name, bytes=temp.stat().st_size, sha256=seal(temp, dest))
+        receipt.update({key: value for key, value in verified.items() if key != 'sha256'})
         if missing:
             receipt['missing'] = missing
         raw = json.dumps(receipt, sort_keys=True, separators=(',', ':'))

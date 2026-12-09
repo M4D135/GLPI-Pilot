@@ -216,7 +216,11 @@ const web = path.resolve(__dirname, '../../web');
     await bge.getByText('Disponible', { exact: true }).waitFor();
     const firstConversation = (await ops('library.relais.ask')).at(-1).conversationId;
     await page.getByLabel('Chercher dans les documents', { exact: true }).uncheck();
-    assert.equal(await input.isVisible(), false);
+    // Conversation and memory remain available even with no tickets or enabled documents.
+    assert.equal(await input.isVisible(), true);
+    reply = await ask('Bonjour.');
+    assert.equal((await ops('library.relais.ask')).at(-1).documents, false);
+    assert.equal(await reply.locator('.assistant-source.is-document').count(), 0);
     await page.getByLabel('Chercher dans les documents', { exact: true }).check();
     reply = await ask('Retrouve le passage de la procédure.');
     assert.notEqual((await ops('library.relais.ask')).at(-1).conversationId, firstConversation);

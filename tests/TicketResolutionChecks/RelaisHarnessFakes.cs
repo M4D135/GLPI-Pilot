@@ -148,7 +148,18 @@ internal static class RelaisHarnessFakes
                         End();
                         break;
                     // What the model is given of the previous answer.
-                    case "suite": Say(prompt.Contains("(tickets cités : 42)", StringComparison.Ordinal) ? "La suite porte sur le ticket 42." : "Rien ne dit de quoi il s’agit."); End(); break;
+                    case "suite":
+                        var previousTicket = prompt.Contains("(tickets cités : 42)", StringComparison.Ordinal);
+                        // The application journey must prove that the remembered reference is read again before being cited.
+                        // The lower-level protocol fixtures keep their existing scripted wording.
+                        if (mode == "journey" && previousTicket)
+                        {
+                            await Call(RelaisTools.Read, new { ticket = 42 });
+                            Say("Le ticket [42] dit de relancer le client.");
+                        }
+                        else Say(previousTicket ? "La suite porte sur le ticket 42." : "Rien ne dit de quoi il s’agit.");
+                        End();
+                        break;
                     case "patiente":
                         await Call(RelaisTools.Search, new { question = "vpn" });
                         await Task.Delay(2500, CancellationToken.None);

@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace GlpiPilot.Runtime;
 
 // The memory of the assistant: what a message asks to keep or to forget, the cards that confirm it, and what it does to a question of the
-// page. Explicit instructions keep their confirmation flow; KBZA separately captures conversations when learning is enabled.
+// page. Explicit instructions keep their confirmation flow; KBZA separately captures conversations when history is enabled.
 public sealed partial class PilotApplication
 {
     private static readonly TimeSpan RelaisSeenLife = TimeSpan.FromMinutes(5);
@@ -22,8 +22,8 @@ public sealed partial class PilotApplication
     private RelaisMemoryCipher? RelaisTestCipher { get; set; }
     private string? RelaisTestIdentity { get; set; }
 
-    /// <summary>What waits for a confirmation: sealed in memory as the file seals what is kept, so that a locked session holds nothing in
-    /// clear and loses nothing either. It is never written anywhere.</summary>
+    /// <summary>What waits for a confirmation: sealed in memory as the file seals what is kept. The token and executable proposal are
+    /// never written; conversation history may retain the person's request as an unconfirmed observation.</summary>
     private sealed record RelaisProposal(string Token, byte[] Closed, bool Live, bool Public, string Owner, DateTimeOffset ExpiresAt);
     /// <summary>What one preview showed to one person: the memories of the file, and what was waiting with them.</summary>
     private sealed record RelaisErasure(string StoreToken, bool All, HashSet<string> Identities, string Space, DateTimeOffset ExpiresAt);

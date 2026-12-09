@@ -318,7 +318,12 @@ public sealed partial class PilotApplication
         try { result = await ask(args, ct).ConfigureAwait(false); }
         finally { _kbzaObserved.Value = previousObserved; }
         var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
-        if (answer is null || answer["memoryCard"] is not null) return result;
+        if (answer is null) return result;
+        var memoryTurn = answer["memoryCard"] is JsonObject card ? KbzaMemoryTurnOf(Text(args, "question", 128 * 1024), answer, card) : null;
+        // A request to retain something is still awaiting its explicit click.
+        // Keeping that conversation must not silently confirm it through the
+        // automatic learner, nor restore a token or an executable action.
+        learning &= memoryTurn is null;
         object report = new { state = history ? "unavailable" : "off", message = history ? "KBZA n’a pas conservé cet échange : le composant ou l’identité n’est pas disponible." : "Historique désactivé : cet échange et ses dérivés ne sont pas conservés." };
         if (history && KbzaPreparing)
         {
@@ -327,8 +332,8 @@ public sealed partial class PilotApplication
         }
         if (scope is not null && !SessionLocked && RelaisMemorySpace() == expectedSpace && Revision == revision)
         {
-            var question = Text(args, "question", 128 * 1024);
-            var words = KbzaVisibleAnswer(answer);
+            var question = memoryTurn?.Question ?? Text(args, "question", 128 * 1024);
+            var words = memoryTurn?.Answer ?? KbzaVisibleAnswer(answer);
             if (RelaisMemorySecrets.Found(question) is not null || RelaisMemorySecrets.Found(words) is not null)
                 report = new { state = "filtered", message = "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA." };
             else if (question.Length > 0)
@@ -341,14 +346,18 @@ public sealed partial class PilotApplication
                 if (turn.Length == 0) turn = Guid.NewGuid().ToString("N");
                 try
                 {
-                    var sources = KbzaSources(result, answer, live, liveConversation).Concat(dependencies).Distinct().ToList();
+                    // A redacted command notice contains no recalled value.
+                    // Do not attach an old live chat's unrelated ticket list to
+                    // it, or deserialize a memory card as a search answer.
+                    var sources = (memoryTurn is null ? KbzaSources(result, answer, live, liveConversation).Concat(dependencies)
+                        : memoryTurn.IncludesContent ? dependencies : []).Distinct().ToList();
                     if (sources.Count > 40) throw new InvalidOperationException("La provenance de cet échange dépasse la limite de conservation sûre ; aucun lien n’a été omis silencieusement.");
                     ReportRelaisComponent("kbza", "working", "Conservation des échanges, de leurs sources et des choix d’apprentissage.");
                     var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
-                        model = Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
+                        model = memoryTurn is null && Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
                     answer["historyConversationId"] = conversation;
-                    report = new { state = "stored", message = learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
-                        : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages.",
+                    report = new { state = "stored", message = memoryTurn?.Notice ?? (learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
+                        : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages."),
                         conversation, events = receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0,
                         proposals = receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0,
                         projection = receipt["projection"]?["state"]?.GetValue<string>() ?? "pending" };
@@ -362,7 +371,54 @@ public sealed partial class PilotApplication
             }
         }
         answer["learning"] = JsonSerializer.SerializeToNode(report, RelaisJson);
+        if (memoryTurn is not null)
+        {
+            // Both chat views render memory cards directly and do not render
+            // the ordinary learning footer. Put the actual persistence result
+            // beside the card, including an unavailable/preparing/off result.
+            var message = answer["message"]?.GetValue<string>() ?? "";
+            var notice = answer["learning"]?["message"]?.GetValue<string>() ?? "";
+            var shown = message + (message.Length > 0 && notice.Length > 0 ? "\n\n" : "") + notice;
+            answer["message"] = shown;
+            answer["answer"] = shown;
+        }
         return answer;
+    }
+
+    private sealed record KbzaMemoryTurn(string Question, string Answer, string Notice, bool IncludesContent = false);
+
+    private static KbzaMemoryTurn KbzaMemoryTurnOf(string question, JsonObject answer, JsonObject card)
+    {
+        // These are observations of the command shown at this instant. A later
+        // click may accept or reject it, but reopening this turn cannot do so.
+        var action = card["action"]?.GetValue<string>() ?? "";
+        if (action == "keep")
+            return new(question, "À confirmer avant d’être retenu.\n\nProposition non confirmée au moment de cet échange. La conservation de cette conversation n’ajoute aucune consigne à la mémoire.",
+                "La demande est conservée dans l’historique KBZA comme proposition en attente, sans apprentissage automatique. La réouverture de cette conversation ne vaut pas confirmation.", IncludesContent: true);
+        if (action == "list")
+            return new("Consultation des souvenirs retenus.", "Une liste de souvenirs a été affichée. Son contenu n’est pas recopié dans cet historique ; consultez la mémoire actuelle pour relire les souvenirs encore disponibles.",
+                "Seule une notice de consultation est conservée dans l’historique KBZA. Le texte de la demande et les valeurs des souvenirs affichés ne sont pas recopiés ; aucun apprentissage automatique n’est lancé.");
+        if (action is "forget" or "none" or "clear")
+        {
+            var outcome = action == "none" ? "Aucun souvenir correspondant n’a été trouvé."
+                : "Une demande d’oubli a été présentée ; son exécution restait à confirmer au moment de cet échange.";
+            return new(action == "clear" ? "Demande d’effacement des souvenirs." : "Demande d’oubli d’un souvenir.",
+                outcome + " La valeur recherchée et les souvenirs affichés ne sont pas recopiés ici. Cet aperçu n’a exécuté aucun effacement.",
+                "Seule une notice de la demande d’oubli est conservée dans l’historique KBZA. Le texte de la demande et les souvenirs visés ne sont pas recopiés ; cet aperçu ne confirme ni n’exécute l’oubli.");
+        }
+        if (action == "refused")
+        {
+            var reason = answer["message"]?.GetValue<string>() ?? "";
+            // Only fixed refusal reasons are allowed into the journal. Never
+            // echo a rejected value, even if a future card includes it.
+            var refusal = reason == RelaisMemoryRules.CopiedText ? RelaisMemoryRules.CopiedText
+                : reason.Contains("aucun secret", StringComparison.Ordinal) ? "La mémoire ne garde aucun secret."
+                : "La proposition de souvenir a été refusée.";
+            return new("Demande de mémorisation refusée ; contenu non conservé.", refusal + " Le texte soumis n’a pas été conservé dans cet historique.",
+                "Seule une notice du refus est conservée dans l’historique KBZA. Le texte soumis, le secret éventuel ou le contenu protégé ne sont pas historisés et ne sont pas appris.");
+        }
+        return new("Commande de mémoire ; contenu non conservé.", "Une carte de mémoire a été affichée. Son contenu et ses commandes ne sont pas recopiés dans cet historique.",
+            "Seule une notice de la carte est conservée dans l’historique KBZA ; son contenu et ses commandes ne sont pas historisés et ne sont pas appris.");
     }
 
     private static string KbzaVisibleAnswer(JsonObject answer)

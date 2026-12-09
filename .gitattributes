@@ -14,3 +14,6 @@ src/GlpiPilot/Resources/fiches-generales.json -text
 # These allowlists carry byte-level identities; Windows checkout must not rewrite them.
 tools/kbza/upstream.json -text
 build-tools/kbza-cygwin.lock.json -text
+
+# Preserve the raw Windows benchmark receipt, including its original CRLF bytes.
+docs/benchmarks/2026-12-09-generation-9b-windows.json -text whitespace=cr-at-eol

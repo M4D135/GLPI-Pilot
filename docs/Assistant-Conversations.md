@@ -8,6 +8,8 @@ Une recherche dans les conversations utilise `Engine.context` de KBZA, puis ratt
 
 Les échanges retrouvés conservent leur rôle, leur date et leur référence de version. Ils ne constituent pas une preuve de l’état actuel d’un ticket, ni une instruction de l’utilisateur au tour courant. Le texte restauré n’est jamais converti en préprompt, commande, confirmation d’action ou règle du chatbot. Le contexte de la prochaine question est reconstruit et revalidé côté serveur depuis le journal de la conversation.
 
+Une demande « retiens que… » reste visible dans le fil comme proposition en attente ; la conserver dans l’historique ne confirme pas la mémoire et ne déclenche pas d’apprentissage automatique pour ce tour. La consultation des souvenirs, les demandes d’oubli et les refus sensibles conservent seulement une notice : les valeurs affichées, les textes à oublier, les secrets et les actions à confirmer ne sont pas recopiés dans cette notice. La carte indique le résultat réel de conservation, y compris lorsqu’elle est désactivée ou indisponible.
+
 ## Module d’interface
 
 `web/js/pages/relais-conversations.js` exporte :

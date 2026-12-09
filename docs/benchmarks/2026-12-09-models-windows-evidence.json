@@ -1,0 +1,173 @@
+{
+  "schema": "glpi-models-windows-evidence/1",
+  "source": {
+    "repository": "M4D135/GLPI-Pilot",
+    "commit": "a8195c64aa7c4693e2e7acde281448e3f2420639",
+    "run": 48230313322,
+    "attempt": 1,
+    "artifact": 16250775388,
+    "artifactSha256": "9f4fbab99c889300da073170d23c092e111ea50a937d220790475e554b5d4116",
+    "url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48230313322"
+  },
+  "evidence": {
+    "context": {
+      "schema": "glpi-models-windows-check/1",
+      "commit": "a8195c64aa7c4693e2e7acde281448e3f2420639",
+      "run": "48230313322",
+      "attempt": "1",
+      "os": "Microsoft Windows NT 10.0.26100.0",
+      "logicalProcessors": 4,
+      "physicalMemoryBytes": 17174360064,
+      "syntheticOnly": true,
+      "privateKbzaIncluded": false,
+      "chatWeightsUploaded": false,
+      "scope": "9B generation, four OpenCode questions, document analysis and BGE; separate KBZA qualification required"
+    },
+    "generation-gate": {
+      "schema": "glpi-generation-windows-gate/1",
+      "passed": true,
+      "syntheticOnly": true,
+      "model": "qwen3.5-9b",
+      "candidate": {
+        "mode": "off",
+        "variant": "source-focused",
+        "profile": {
+          "thinking": "off",
+          "temperature": 0.3,
+          "topP": 0.9,
+          "topK": 20,
+          "minP": 0,
+          "presencePenalty": 0,
+          "repeatPenalty": 1,
+          "thoughtTokens": 0,
+          "seed": 42,
+          "qwen4": false
+        },
+        "passed": 12,
+        "total": 12,
+        "eligible": true,
+        "medianWarmUsefulMs": 10465.5,
+        "p90TotalMs": 23485,
+        "peakMemoryBytes": 8300306432
+      },
+      "cancellation": {
+        "mode": "off",
+        "variant": "source-focused",
+        "cancelled": true,
+        "returnAfterCancelMs": 10.5,
+        "recovered": true,
+        "error": ""
+      },
+      "kbzaQualified": false
+    },
+    "harness-gate": {
+      "schema": "glpi-harness-windows-gate/1",
+      "passed": true,
+      "profile": {
+        "modelId": "qwen3.5-9b",
+        "profile": {
+          "thinking": "off",
+          "temperature": 0.3,
+          "topP": 0.9,
+          "topK": 20,
+          "minP": 0,
+          "presencePenalty": 0,
+          "repeatPenalty": 1,
+          "thoughtTokens": 0,
+          "seed": 4294967295,
+          "qwen4": false
+        }
+      },
+      "results": [
+        {
+          "question": 1,
+          "passed": true,
+          "answered": true,
+          "stop": "",
+          "calls": 0,
+          "retries": 0,
+          "refused": 0,
+          "startMs": 9.0078,
+          "firstWordMs": 2288.3247,
+          "totalMs": 4304.8489
+        },
+        {
+          "question": 2,
+          "passed": true,
+          "answered": true,
+          "stop": "",
+          "calls": 4,
+          "retries": 0,
+          "refused": 0,
+          "startMs": 1.0854,
+          "firstWordMs": 5583.2693,
+          "totalMs": 61877.7523
+        },
+        {
+          "question": 3,
+          "passed": true,
+          "answered": true,
+          "stop": "",
+          "calls": 1,
+          "retries": 0,
+          "refused": 0,
+          "startMs": 0.9599,
+          "firstWordMs": 2533.6405,
+          "totalMs": 18028.5481
+        },
+        {
+          "question": 4,
+          "passed": true,
+          "answered": true,
+          "stop": "",
+          "calls": 0,
+          "retries": 0,
+          "refused": 0,
+          "startMs": 0.9589,
+          "firstWordMs": 2347.0535,
+          "totalMs": 7842.3268
+        }
+      ],
+      "summary": {
+        "syntheticOnly": true,
+        "usesFakeEngine": false,
+        "ownTools": true,
+        "questions": 4,
+        "passed": true,
+        "cleanup": true
+      },
+      "kbzaQualified": false,
+      "coverage": "existing four synthetic tool questions only"
+    },
+    "documents-gate": {
+      "schema": "glpi-documents-windows-gate/1",
+      "passed": true,
+      "syntheticOnly": true,
+      "profile": {
+        "modelId": "qwen3.5-9b",
+        "profile": {
+          "thinking": "off",
+          "temperature": 0.3,
+          "topP": 0.9,
+          "topK": 20,
+          "minP": 0,
+          "presencePenalty": 0,
+          "repeatPenalty": 1,
+          "thoughtTokens": 0,
+          "seed": 4294967295,
+          "qwen4": false
+        }
+      },
+      "measurements": "RAG_REAL model=qwen3.5-9b analysis_ms=38586 verified_notes=1 vectors_ms=1024 vectors=3 dimensions=1024 expected_similarity=0.6280 distractor_similarity=0.4505",
+      "vectors": 3,
+      "dimensions": 1024,
+      "kbzaQualified": false
+    },
+    "cleanup": {
+      "schema": "glpi-models-cleanup/1",
+      "clean": true,
+      "processes": []
+    }
+  },
+  "generationReportSha256": "20131735b0c468dc4581cb951389de06e9e5a94997a981ad79f264e1edb63f8e"
+}

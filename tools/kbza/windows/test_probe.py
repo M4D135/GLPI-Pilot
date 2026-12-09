@@ -1,13 +1,16 @@
 """Portable regression fixtures for the probe; passing these never qualifies Windows."""
 import importlib.util
+import errno
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SOURCE = Path(__file__).with_name("probe_runtime.py").resolve()
 SPEC = importlib.util.spec_from_file_location("kbza_runtime_probe_fixture", SOURCE)
@@ -77,9 +80,55 @@ class ProbeChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Storage-") as name:
             root = Path(name)
             os.chmod(root, 0o700)
-            result = probe.storage_probe(root, Path(shutil.which("git")))
+            connections = []
+            connect = sqlite3.connect
+            remove = shutil.rmtree
+            class TrackedConnection(sqlite3.Connection):
+                closed = False
+                def close(self):
+                    super().close()
+                    self.closed = True
+            def open_database(*args, **kwargs):
+                self.assertTrue(all(connection.closed for connection in connections), "The original connection must close before reopening.")
+                connection = connect(*args, factory=TrackedConnection, **kwargs)
+                connections.append(connection)
+                return connection
+            def remove_folder(*args, **kwargs):
+                self.assertEqual(len(connections), 2)
+                self.assertTrue(all(connection.closed for connection in connections), "Both SQLite handles must close before cleanup.")
+                return remove(*args, **kwargs)
+            with mock.patch.object(sqlite3, "connect", side_effect=open_database), mock.patch.object(shutil, "rmtree", side_effect=remove_folder):
+                result = probe.storage_probe(root, Path(shutil.which("git")))
             self.assertTrue(result.get("ok"), result)
+            self.assertTrue(result["cleanup"]["ok"])
             self.assertEqual(list(root.iterdir()), [])
+
+    def test_storage_error_reports_primitive_and_errno_without_private_details(self):
+        with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Diagnostic-") as name:
+            private_name = str(Path(name) / "private-account-name")
+            with mock.patch.object(probe, "check_private_path", side_effect=OSError(errno.ELOOP, private_name, private_name)):
+                result = probe.storage_probe(Path(name), Path("unused-git"))
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["phase"], "data-root-guard")
+            self.assertEqual(result["errno"], errno.ELOOP)
+            self.assertEqual(result["errnoName"], "ELOOP")
+            self.assertNotIn(name, json.dumps(result))
+            self.assertNotIn("private-account-name", json.dumps(result))
+            self.assertEqual(list(Path(name).iterdir()), [])
+
+    def test_cleanup_failure_does_not_replace_the_original_primitive_failure(self):
+        with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Diagnostic-") as name:
+            denied = PermissionError(errno.EACCES, "synthetic-private-account", name)
+            busy = OSError(errno.EBUSY, "synthetic-private-account", name)
+            with mock.patch.object(probe, "check_private_path", side_effect=[None, denied]), mock.patch.object(shutil, "rmtree", side_effect=busy):
+                result = probe.storage_probe(Path(name), Path("unused-git"))
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["phase"], "scratch-directory-guard")
+            self.assertEqual(result["errno"], errno.EACCES)
+            self.assertEqual(result["cleanup"]["phase"], "private-directory-cleanup")
+            self.assertEqual(result["cleanup"]["errno"], errno.EBUSY)
+            self.assertNotIn(name, json.dumps(result))
+            self.assertNotIn("synthetic-private-account", json.dumps(result))
 
 
 if __name__ == "__main__":

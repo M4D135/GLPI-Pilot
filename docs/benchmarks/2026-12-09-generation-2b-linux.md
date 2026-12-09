@@ -14,7 +14,7 @@ Rapport détaillé et toutes les réponses synthétiques : [2026-12-09-generatio
 
 ## Résultats
 
-| Mode et profil | Température | Présence | Réponses conformes | Première réponse utile médiane à chaud | Temps total P90, froid et chaud |
+| Mode et profil | Température | Présence | Réponses conformes | Première réponse utile à chaud, p50 au rang | Temps total P90, froid et chaud |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Sans réflexion, officiel | 1,0 | 2,0 | 0 / 12 | 2,14 s | 4,61 s |
 | Sans réflexion, orienté extraction | 0,3 | 0 | 8 / 12 | 2,24 s | 4,77 s |

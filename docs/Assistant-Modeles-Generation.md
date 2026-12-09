@@ -34,7 +34,7 @@ Chaque partie possède un téléchargement reprenable et une empreinte entière 
 
 Le moteur épinglé est [llama.cpp b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077), commit `9b2d8001a3c9a1451e5de7cc480833801b8f4b82`. L’ancien b12921 précède [l’intégration de Qwen4, PR 33626](https://github.com/ggml-org/llama.cpp/pull/33626).
 
-Archive Windows CPU x64 : `llama-b13077-bin-win-cpu-x64.zip`, 25 640 500 octets, SHA-256 `19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26`. L’archive a été téléchargée et vérifiée ; les 26 fichiers du sous-ensemble distribué sont épinglés dans `build-tools/relais/runtime.sha256`. Les structures de l’API native ont été comparées entre les deux en-têtes officiels ; leur disposition reste identique. Ce contrôle ne remplace pas l’essai ABI avec les DLL Windows effectivement distribuées.
+Archive Windows CPU x64 : `llama-b13077-bin-win-cpu-x64.zip`, 25 640 500 octets, SHA-256 `19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26`. L’archive a été téléchargée et vérifiée ; les 26 fichiers du sous-ensemble distribué sont épinglés dans `build-tools/relais/runtime.sha256`. Les structures de l’API native ont été comparées entre les deux en-têtes officiels ; leur disposition reste identique. L’essai ABI avec les DLL effectivement distribuées a ensuite réussi dans le [run Windows des modèles](benchmarks/2026-12-09-models-windows.md). Le convertisseur de grammaires a aussi été recompilé et les grammaires régénérées à partir des sources épinglées b13077.
 
 ## Profondeur de recherche et réflexion
 
@@ -58,7 +58,9 @@ L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixe
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2. Pour le 2B et le 9B sans réflexion, le mode recommandé utilise le profil mesuré : température **0,3**, top-p **0,9**, présence **0**. Le 2B est identifié `measured-extractive` : ses citations contrôlées restent nécessaires et la rédaction libre n’est pas qualifiée. [Résultats du 2B](benchmarks/2026-12-09-generation-2b-linux.md). Le 9B est identifié `measured-synthetic` : les six cas à froid et à chaud passent avec ce profil, et la réflexion légère est environ quatre fois plus lente sans améliorer le score. [Résultats du 9B](benchmarks/2026-12-09-generation-9b-linux.md). Ces essais Linux ne qualifient pas le pack Windows ni les parcours intégrés.
+La température personnalisée accepte toute valeur finie de 0 à 2. Pour le 2B et le 9B sans réflexion, le mode recommandé utilise le profil mesuré : température **0,3**, top-p **0,9**, présence **0**. Le 2B est identifié `measured-extractive` : ses citations contrôlées restent nécessaires et la rédaction libre n’est pas qualifiée. [Résultats du 2B](benchmarks/2026-12-09-generation-2b-linux.md). Le 9B est identifié `measured-synthetic` : les six cas à froid et à chaud passent avec ce profil. Sur Linux, la réflexion légère est environ quatre fois plus lente sans améliorer le score. [Résultats Linux du 9B](benchmarks/2026-12-09-generation-9b-linux.md).
+
+Le [run Windows réel](benchmarks/2026-12-09-models-windows.md) confirme séparément les **12/12** du profil retenu, un p50 au rang de première réponse utile à chaud de **10,47 s** (médiane conventionnelle : **11,58 s**) et l’annulation suivie d’une reprise conforme. Il réussit aussi quatre questions avec OpenCode réel, une analyse documentaire citée et une recherche BGE réelle. Ce corpus reste synthétique et borné : il ne qualifie ni le noyau KBZA privé, ni Qwen4, ni la vitesse sur le poste cible.
 
 Pour Qwen4 et les modes explicitement réfléchis du 2B et du 9B, le mode recommandé conserve les profils officiels provisoires ci-dessous, sans les déclarer optimaux avant qualification Windows. Le tableau présente ces **références officielles**, que le banc garde indépendantes des défauts mesurés de l’application.
 

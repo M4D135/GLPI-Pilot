@@ -6,6 +6,8 @@ disposable process. JSON describes observed primitives, not a KBZA qualification
 No package download, network request, registry change or machine installation.
 """
 import argparse
+from contextlib import closing
+import errno
 import hashlib
 import json
 import os
@@ -211,19 +213,23 @@ def inherited_limits():
         resource.setrlimit(resource.RLIMIT_AS, old)
 
 
-def check_private_path(path):
+def check_private_path(path, progress=lambda phase: None):
     uid = os.getuid()
+    progress("open-root")
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for part in ("", *path.parts[1:]):
             if part:
+                progress("open-ancestor-relative")
                 next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
                 os.close(fd)
                 fd = next_fd
+            progress("ancestor-permissions")
             info = os.fstat(fd)
             trusted_sticky = info.st_uid == 0 and bool(info.st_mode & stat.S_ISVTX)
             if info.st_uid not in (0, uid) or info.st_mode & 0o022 and not trusted_sticky:
                 raise ValueError("unsafe_posix_ancestor_owner_or_permissions")
+        progress("private-directory-permissions")
         info = os.fstat(fd)
         if info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
             raise ValueError("data_root_must_be_owned_by_current_uid_and_mode_0700")
@@ -231,47 +237,95 @@ def check_private_path(path):
         os.close(fd)
 
 
+def failure_receipt(error, phase):
+    # Numeric OS/SQLite/process error codes identify the failing primitive
+    # without exposing exception strings, private paths or account names.
+    result = {"ok": False, "phase": phase, "reason": type(error).__name__}
+    for attribute in ("errno", "winerror", "sqlite_errorcode", "returncode"):
+        value = getattr(error, attribute, None)
+        if isinstance(value, int):
+            result[attribute] = value
+    if "errno" in result:
+        result["errnoName"] = errno.errorcode.get(result["errno"], "UNKNOWN")
+    return result
+
+
 def storage_probe(root, git):
-    import fcntl
-    import sqlite3
-    check_private_path(root)
-    old_umask = os.umask(0o077)
-    folder = Path(tempfile.mkdtemp(prefix=".glpi-kbza-probe-", dir=root))
+    phase = "imports"
+    old_umask = None
+    folder = None
+    result = {"ok": False}
+    def mark(value):
+        nonlocal phase
+        phase = value
     try:
+        import fcntl
+        import sqlite3
+        mark("data-root-guard")
+        check_private_path(root, lambda step: mark("data-root." + step))
+        mark("private-directory-create")
+        old_umask = os.umask(0o077)
+        folder = Path(tempfile.mkdtemp(prefix=".glpi-kbza-probe-", dir=root))
         os.chmod(folder, 0o700)
-        check_private_path(folder)
+        mark("scratch-directory-guard")
+        check_private_path(folder, lambda step: mark("scratch-directory." + step))
+        mark("private-file-create-nofollow")
         fd = os.open(folder / "private", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
+            mark("private-file-permissions")
             info = os.fstat(fd)
             if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1:
                 raise ValueError("private_file_permissions_not_real")
+            mark("exclusive-flock")
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            mark("cross-process-flock")
             locked = run_child("lock", folder / "private")
             if not locked.get("ok"):
+                result["lockChild"] = locked
                 raise ValueError("cross_process_flock_did_not_exclude_writer")
         finally:
             os.close(fd)
         db = folder / "probe.sqlite"
-        with sqlite3.connect(db) as connection:
-            mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
-            connection.execute("CREATE VIRTUAL TABLE original USING fts5(text)")
-            connection.execute("INSERT INTO original VALUES (?)", ("preuve originale conservée",))
-        with sqlite3.connect(db) as connection:
+        mark("sqlite-create-wal-fts5")
+        # sqlite3's transaction context does not close its connection. Close
+        # both handles explicitly to prove reopening and permit Windows cleanup.
+        with closing(sqlite3.connect(db)) as connection:
+            with connection:
+                mode = connection.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+                connection.execute("CREATE VIRTUAL TABLE original USING fts5(text)")
+                connection.execute("INSERT INTO original VALUES (?)", ("preuve originale conservée",))
+        mark("sqlite-reopen-fts5")
+        with closing(sqlite3.connect(db)) as connection:
             found = connection.execute("SELECT text FROM original WHERE original MATCH ?", ("originale",)).fetchall()
         if mode != "wal" or found != [("preuve originale conservée",)]:
             raise ValueError("sqlite_wal_fts5_roundtrip_failed")
         for arguments in (["init", "--quiet", str(folder / "repo")],
                           ["-C", str(folder / "repo"), "-c", "user.name=GLPI probe", "-c", "user.email=probe.invalid@example.invalid",
                            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "runtime qualification"]):
+            mark("git-init" if arguments[0] == "init" else "git-commit")
             subprocess.run([str(git), *arguments], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            stdin=subprocess.DEVNULL, env=child_env(), timeout=8)
-        return {"ok": True, "privateDirectory0700": True, "privateFile0600": True, "nofollowAncestors": True,
-                "exclusiveFlock": True, "sqliteWalFts5": True, "privateGitCommit": True}
+        result.update(ok=True, privateDirectory0700=True, privateFile0600=True, nofollowAncestors=True,
+                      exclusiveFlock=True, sqliteWalFts5=True, privateGitCommit=True)
+    except Exception as error:
+        result.update(failure_receipt(error, phase))
     finally:
         try:
-            shutil.rmtree(folder)
+            if folder is not None:
+                try:
+                    shutil.rmtree(folder)
+                    result["cleanup"] = {"ok": True}
+                except Exception as error:
+                    cleanup = failure_receipt(error, "private-directory-cleanup")
+                    # A cleanup error must not replace the original failing
+                    # primitive. It still refuses qualification if all passed.
+                    if result["ok"]:
+                        result.update(cleanup)
+                    result["cleanup"] = cleanup
         finally:
-            os.umask(old_umask)
+            if old_umask is not None:
+                os.umask(old_umask)
+    return result
 
 
 def verify_manifest(path, expected, runtime):
@@ -410,7 +464,7 @@ if __name__ == "__main__":
         try:
             child_main(sys.argv[2:])
         except Exception as failure:
-            emit({"ok": False, "reason": type(failure).__name__})
+            emit(failure_receipt(failure, "child-probe"))
             sys.exit(2)
     else:
         sys.exit(main())

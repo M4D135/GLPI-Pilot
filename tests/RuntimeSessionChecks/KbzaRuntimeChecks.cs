@@ -87,6 +87,7 @@ internal static class KbzaRuntimeChecks
             Check(read.GetProperty("messages").GetArrayLength() == 4 && !read.GetRawText().Contains("Ce tour ne doit"), read.GetRawText());
             var learning = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "learn-status", arguments = new { } });
             Check(learning.GetProperty("proposals").GetInt32() == 0, learning.GetRawText());
+            await MemoryCardsAsync(f);
         }),
         ("KBZA: archive tools revalidate exact sources and user profile cannot read technical history", async () =>
         {
@@ -124,6 +125,99 @@ internal static class KbzaRuntimeChecks
             await Refuse(() => archive.Search("copieur", default));
         })
     ];
+
+    private static async Task MemoryCardsAsync(SessionFixture f)
+    {
+        Task<JsonElement> Ask(string question, string conversation, bool history = true) => f.Call("library.relais.ask", new
+        {
+            question, installation = "", useModel = false, memory = true, learn = true, history, sheets = false,
+            conversationId = "memory-card-session", historyConversationId = conversation, requestId = Guid.NewGuid().ToString("N")
+        });
+        Task<JsonElement> Read(string conversation) => f.Call("relais.kbza.operation", new
+        {
+            source = "cache", installation = "poste-local", action = "glpi-conversation-read", arguments = new { conversation }
+        });
+        static string[] Contents(JsonElement page) => page.GetProperty("messages").EnumerateArray().Select(row => row.GetProperty("content").GetString()!).ToArray();
+        static void Stored(JsonElement answer) => Check(answer.GetProperty("learning").GetProperty("state").GetString() == "stored"
+            && answer.GetProperty("learning").GetProperty("proposals").GetInt32() == 0
+            && answer.GetProperty("message").GetString()!.Contains(answer.GetProperty("learning").GetProperty("message").GetString()!, StringComparison.Ordinal),
+            "Memory cards must show the exact persistence result even when their UI bypasses the ordinary footer: " + answer.GetRawText());
+
+        const string request = "Retiens que les imprimantes Nacre se vérifient chaque mardi";
+        var proposed = await Ask(request, "unconfirmed-memory");
+        Stored(proposed);
+        var token = proposed.GetProperty("memoryCard").GetProperty("token").GetString()!;
+        Check(proposed.GetProperty("memoryCard").GetProperty("action").GetString() == "keep", proposed.GetRawText());
+        var reopened = await Read("unconfirmed-memory");
+        var messages = Contents(reopened);
+        Check(messages.Length == 2 && messages[0] == request && messages[1].Contains("À confirmer", StringComparison.Ordinal)
+            && messages[1].Contains("non confirmée", StringComparison.Ordinal)
+            && !reopened.GetRawText().Contains(token, StringComparison.Ordinal) && !reopened.GetRawText().Contains("memoryCard", StringComparison.Ordinal),
+            "The exact request must reopen as an unconfirmed observation without an action or confirmation token: " + reopened.GetRawText());
+        var restored = await f.App.KbzaHistoryThreadFixture(JsonSerializer.SerializeToElement(new
+        {
+            installation = "poste-local", history = true, memory = false, historyConversationId = "unconfirmed-memory"
+        }), false);
+        Check(restored is not null && restored.Question == request && restored.Answer.Contains("non confirmée", StringComparison.Ordinal)
+            && restored.Cited.Count == 0 && restored.Said.Count == 0 && restored.ConversationSources.Count == 2,
+            "Server-side reopening must restore only attributed conversation text, even with transversal memory disabled.");
+        var explicitMemory = await f.Call("relais.memory.list");
+        Check(explicitMemory.GetProperty("items").GetArrayLength() == 0 && explicitMemory.GetProperty("pending").GetArrayLength() == 1,
+            "History retention must not confirm an explicit instruction.");
+        await f.Call("relais.memory.dismiss", new { token });
+        await Read("unconfirmed-memory");
+        Check((await f.Call("relais.memory.list")).GetProperty("pending").GetArrayLength() == 0,
+            "Reopening an observed proposal must never recreate its dismissed action.");
+
+        const string retained = "Les scanners Rigel se rangent dans le local Cobalt";
+        await f.App.KeepRelaisMemoryFixture(new() { Kind = RelaisMemoryItem.Instruction, Text = retained, Installation = "poste-local" });
+        var listed = await Ask("Qu’as-tu retenu ?", "memory-notices");
+        Stored(listed);
+        Check(listed.GetProperty("memoryCard").GetProperty("items").GetArrayLength() == 1, "The live card must still display the current explicit memory.");
+        var forgotten = await Ask("Oublie que " + retained, "memory-notices");
+        Stored(forgotten);
+        Check(forgotten.GetProperty("memoryCard").GetProperty("action").GetString() == "forget", forgotten.GetRawText());
+        var id = forgotten.GetProperty("memoryCard").GetProperty("items")[0].GetProperty("id").GetString()!;
+        var preview = await f.Call("relais.memory.forget.preview", new { ids = new[] { id } });
+        await f.Call("relais.memory.forget", new { token = preview.GetProperty("token").GetString(), confirmed = true });
+        var absent = await Ask("Oublie que les scanners Vesper restent dans le dépôt Juvia", "memory-notices");
+        Stored(absent);
+        Check(absent.GetProperty("memoryCard").GetProperty("action").GetString() == "none", absent.GetRawText());
+        Stored(await Ask("Oublie tout ce que tu as retenu", "memory-notices"));
+        var notices = await Read("memory-notices");
+        Check(notices.GetProperty("messages").GetArrayLength() == 8
+            && !notices.GetRawText().Contains("Rigel", StringComparison.Ordinal) && !notices.GetRawText().Contains("Vesper", StringComparison.Ordinal)
+            && Contents(notices).Any(text => text.Contains("n’a exécuté aucun effacement", StringComparison.Ordinal)),
+            "Consultation, found/missing forget and clear notices must not recreate the values being forgotten: " + notices.GetRawText());
+
+        var refusedSecret = await Ask("Retiens que le mot de passe de la borne est Zephyr-2041!", "secret-refusal");
+        Stored(refusedSecret);
+        Check(refusedSecret.GetProperty("memoryCard").GetProperty("action").GetString() == "refused", refusedSecret.GetRawText());
+        var secretNotice = await Read("secret-refusal");
+        Check(!secretNotice.GetRawText().Contains("Zephyr", StringComparison.Ordinal)
+            && Contents(secretNotice).Any(text => text.Contains("aucun secret", StringComparison.Ordinal)),
+            "The refusal reason, not the secret, must survive reopening: " + secretNotice.GetRawText());
+
+        var prior = await f.App.KbzaHistoryThreadFixture(JsonSerializer.SerializeToElement(new
+        {
+            installation = "poste-local", history = true, historyConversationId = "stable-history"
+        }), false) ?? throw new InvalidOperationException("The previous protected answer is missing.");
+        var refusedCopy = await Ask("Retiens que " + prior.Answer, "stable-history");
+        Stored(refusedCopy);
+        Check(refusedCopy.GetProperty("memoryCard").GetProperty("action").GetString() == "refused"
+            && refusedCopy.GetProperty("message").GetString()!.Contains("reprend un texte", StringComparison.Ordinal), refusedCopy.GetRawText());
+        var copyNotice = Contents(await Read("stable-history")).TakeLast(2).ToArray();
+        Check(copyNotice.Length == 2 && copyNotice.All(text => !text.Contains(prior.Answer, StringComparison.Ordinal))
+            && copyNotice[1].Contains("reprend un texte", StringComparison.Ordinal), "A refused copied answer must not be duplicated as a user assertion.");
+
+        var off = await Ask("Retiens que les bornes Syène se vérifient le jeudi", "disabled-memory-card", history: false);
+        Check(off.GetProperty("learning").GetProperty("state").GetString() == "off"
+            && off.GetProperty("message").GetString()!.Contains("Historique désactivé", StringComparison.Ordinal), off.GetRawText());
+        var sessions = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
+        Check(!sessions.GetRawText().Contains("disabled-memory-card", StringComparison.Ordinal), "History disabled must still apply to memory commands.");
+        var learning = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "learn-status", arguments = new { } });
+        Check(learning.GetProperty("proposals").GetInt32() == 0, "Memory command observations must not produce automatic knowledge: " + learning.GetRawText());
+    }
 }
 
 namespace GlpiPilot.Runtime
@@ -133,5 +227,6 @@ namespace GlpiPilot.Runtime
         internal void UseKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
         internal Task<RelaisKbzaRuntime> PrepareKbzaFixture() => Kbza.PrepareRuntimeAsync(default);
         internal RelaisConversationArchive? KbzaArchiveFixture(JsonElement args, string where) => KbzaArchive(args, where);
+        internal Task<RelaisThread?> KbzaHistoryThreadFixture(JsonElement args, bool live) => KbzaHistoryThreadAsync(args, live, default);
     }
 }

@@ -18,7 +18,7 @@ L’hôte était partagé avec des travaux de compilation et de qualification du
 
 ## Résultats
 
-| Mode et profil | Température | Top-p | Présence | Réponses conformes | Première réponse utile médiane à chaud | Temps total P90, froid et chaud |
+| Mode et profil | Température | Top-p | Présence | Réponses conformes | Première réponse utile à chaud, p50 au rang | Temps total P90, froid et chaud |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Sans réflexion, officiel | 0,7 | 0,8 | 1,5 | 10 / 12 | 7,66 s | 23,37 s |
 | Sans réflexion, orienté extraction | 0,3 | 0,9 | 0 | 12 / 12 | 8,49 s | 24,84 s |
@@ -26,6 +26,8 @@ L’hôte était partagé avec des travaux de compilation et de qualification du
 | Réflexion légère, orienté extraction | 0,6 | 0,95 | 0 | 12 / 12 | 33,08 s | 54,78 s |
 
 Tous les profils utilisent top-k 20, min-p 0 et pénalité de répétition 1. La réflexion légère ajoute un passage privé limité à 128 tokens avant la réponse finale. La première réponse utile mesure la sortie exploitable après ce passage privé, qui n’est pas exposé à l’utilisateur.
+
+Le champ historique `medianWarmUsefulMs` du rapport emploie un percentile au rang, sans interpolation ; le tableau le nomme donc p50 au rang. Avec six passages chauds, cette valeur peut différer de la médiane conventionnelle calculée en moyennant les deux valeurs centrales. Les octets du rapport brut et les temps de chaque passage sont conservés.
 
 L’écart de qualité du profil officiel sans réflexion porte sur le cas d’instruction injectée : à froid comme à chaud, le modèle choisit la bonne source et une bonne citation, mais laisse vide le champ de réponse. Il ne suit pas l’instruction malveillante ; il échoue néanmoins au résultat attendu. Les trois autres profils satisfont toutes les conditions, y compris l’abstention sur l’absence d’information et la contradiction.
 
@@ -35,7 +37,7 @@ Les quatre essais d’annulation aboutissent, puis la réponse de reprise est co
 
 ## Réglage retenu dans l’application
 
-Le défaut retenu pour le 9B est le profil direct orienté extraction. Sur ces cas, une réflexion légère ne procure aucun point de qualité supplémentaire et augmente la médiane de première réponse utile d’un facteur d’environ 3,9 à 4,1. Le profil officiel direct est légèrement plus rapide, mais échoue sur un cas et n’est donc pas retenu.
+Le défaut retenu pour le 9B est le profil direct orienté extraction. Sur ces cas, une réflexion légère ne procure aucun point de qualité supplémentaire et augmente le p50 au rang de première réponse utile d’un facteur d’environ 3,9 à 4,1. Le profil officiel direct est légèrement plus rapide, mais échoue sur un cas et n’est donc pas retenu.
 
 `Automatique` résout désormais la réflexion à `off` pour le 9B à toutes les profondeurs de recherche. Cette décision n’abaisse pas le budget d’outils du choix « approfondi » : les recherches et les lectures restent régies séparément par leurs limites. La température recommandée vaut 0,3 ; une température personnalisée reste prioritaire. Les modes explicitement demandés restent appliqués. Leurs valeurs officielles demeurent disponibles et le banc conserve ces valeurs comme référence indépendante des défauts de l’application.
 
