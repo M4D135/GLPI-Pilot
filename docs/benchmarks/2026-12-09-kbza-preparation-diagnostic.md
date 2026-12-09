@@ -169,6 +169,73 @@ Ces contrôles n’établissent pas le gain Windows : seule la prochaine qualifi
 des packs pourra confirmer que leur préparation termine dans le délai prévu.
 
 
+## Mesure de la copie optimisée et contrats Windows
+
+Le [diagnostic 48282348488, tentative 1](https://github.com/M4D135/kbza/actions/runs/48282348488)
+réussit sur `62df4363fc789d285746614bc8f7820b26bcaa5c`, workflow
+`a759bdcce802a6f7eef94d6aa25746e374836380`. Les 7 243 fichiers et
+1 326 195 114 octets sont vérifiés. La préparation interne termine en
+**22 315 ms**, et le statut avec son événement prêt sont confirmés en
+**23 162 ms**. La sortie normale du processus, la déconnexion, la conservation
+des logs et la suppression de la fixture sont confirmées.
+
+Le pilote de mesure et le bridge sont identiques à ceux du diagnostic précédent,
+avec le même WebView2 installé 158.0.4370.45. Les deux exécutions mesurent
+33 161 puis 22 315 ms : c’est une baisse ponctuelle de 10 846 ms (32,7 %),
+sans garantie de gain identique sur un autre poste ou dans le pack complet.
+L’EXE mesuré a le SHA-256
+`8d1f404922ceb468e5ec40638c5a0101ef798ec1b0a2c25f0e390fc91d9f4258`.
+L’[artefact 16272909225](https://github.com/M4D135/kbza/actions/runs/48282348488/artifacts/16272909225),
+9 894 octets, correspond au digest GitHub recalculé :
+`b4757ba1969fc6c06102cc766f482c0b6af5f76e70abd65f53ac55ed4cbe7629`.
+
+Les quatre contrôles de copie sont également exécutés sous Windows par le
+[run 48283464634, tentative 1](https://github.com/M4D135/kbza/actions/runs/48283464634),
+workflow `1017602accf733593623fd4ec44472b79c099073`, sur le même source
+`62df4363`. Windows 10.0.26100 et le SDK effectif 10.0.404 sont consignés.
+Le journal contient exactement **4/4 réussites**, avec code de sortie 0.
+Les empreintes du helper et des trois fichiers de test concordent avec
+`git show` au SHA exact ; l’empreinte stdout/stderr concorde avec le reçu.
+
+L’[artefact des contrats 16272333068](https://github.com/M4D135/kbza/actions/runs/48283464634/artifacts/16272333068)
+fait 1 792 octets ; son digest vérifié est
+`f9e68b826cbccd916242d96dc04420a3d1c86b0666e36f2933afdab102aa295d`.
+Ces contrôles couvrent les octets exacts, le refus d’une source altérée,
+la préservation d’une destination existante et la préannulation sans création.
+Ils ne contiennent pas de source KBZA privée et ne qualifient pas les ZIP.
+
+
+### La qualification complète optimisée ne passe pas encore
+
+Le [run 48282330422, tentative 1](https://github.com/M4D135/kbza/actions/runs/48282330422)
+porte le même source applicatif `62df4363fc789d285746614bc8f7820b26bcaa5c`,
+workflow `cdc8c86fb56dd77e73192df94edc565058abaea6`. Le contrôle du vrai
+PROD atteint encore la limite de 180 secondes. Le snapshot à l'échec situe la
+préparation en phase `copy`, état **`running`**, à 180 623 ms :
+4 974 / 7 243 fichiers et 811 970 984 octets copiés et vérifiés.
+`runtimeReady` est faux, `taskStatus=WaitingForActivation`, sans type d'erreur
+ni erreur de notification. Ce snapshot n'est pas terminal : le harnais expire
+avant qu'une fin de la tâche soit observée.
+
+Le premier statut est servi en 89 ms et la lecture diagnostique finale en 57 ms ;
+les opérations d'interface continuent. Aucun événement `kbza-ready` n'est
+observé dans le relevé, sans événement abandonné. Les budgets cumulés KBZA et
+interactions ne sont pas épuisés. Les neuf étapes autonomes restent vertes,
+avec dix-huit empreintes de journaux vérifiées ; leur préparation de 71,180 s
+inclut une compilation et ne qualifie pas le démarrage natif.
+
+Les neuf premières assertions natives passent, puis les échanges persistés et
+le redémarrage ne sont pas atteints. PROD-LIGHT, le reçu final et la conservation
+des ZIP de distribution sont sautés. L'[artefact de preuves 16273323293](https://github.com/M4D135/kbza/actions/runs/48282330422/artifacts/16273323293)
+fait 23 701 octets, digest vérifié
+`c384a3804cd77a309156794066cb3e1de33da571162214e78783568f13786338`.
+
+Le diagnostic ciblé à 23,162 s et les quatre contrats Windows ne résolvent donc
+pas l'écart avec ce pack. Aucune cause environnementale, version WebView2 ou
+protection antivirus n'est déduite de ces seules mesures ; leur comparaison
+reste nécessaire avant une nouvelle correction.
+
+
 ## Vérifications complémentaires
 
 Le filtre du profil Utilisateur omettait `relais.kbza.ready`, alors que son
@@ -193,6 +260,42 @@ y compris le premier import ; aucune trace de timeout documentaire n’est émis
 L’expiration précédente n’est pas reproduite et sa cause n’est pas attribuée à
 une modification du traitement documentaire.
 
-**Le coût de la copie est mesuré dans le dernier pack PROD. La version optimisée
-doit encore réussir les deux parcours natifs et l’inspection des ZIP originaux.**
+### Harnais public : scénario de longueur rendu déterministe
+
+Sur `62df4363`, les [cinq jobs d’interface 48282306368](https://github.com/M4D135/GLPI-Pilot/actions/runs/48282306368)
+réussissent, avec 76/76 contrôles de résolution et cinq scénarios documentaires.
+Le [job chatbot initial](https://github.com/M4D135/GLPI-Pilot/actions/runs/48282306339/job/148227804607)
+réussit les 82 contrôles maîtres et les 134 assertions de génération, puis
+échoue à 20/21 dans le harnais : le fake `sans-fin` reçoit `Frozen` au lieu
+d’`Incomplete`, alors que le même cas passe dans le job d’interface.
+
+Ce contrôle de longueur attendait 251 fragments de six caractères, séparés par
+des réveils de cinq millisecondes, pour dépasser sa limite de 1 500 caractères.
+Le garde d’absence de progrès pouvait donc intervenir avant le dépassement de
+longueur. Le journal ne permet pas d’attribuer la pause au producteur, au lecteur
+ou à l’ordonnancement. Il n’y a pas deux échéances fixes identiques ; l’attente
+d’annulation de 800 ms vient après le verdict.
+
+Une seule relance du job, [tentative 2](https://github.com/M4D135/GLPI-Pilot/actions/runs/48282306339/attempts/2),
+réussit sur le **même SHA 62df4363** : 82/82 contrôles maîtres, 21/21 harnais,
+3/3 harnais Utilisateur, 10/10 mémoire/runtime, pagination 180 000 titres,
+interfaces et contrats de pack. L’échec de la première tentative est conservé ;
+la fixture corrigée n’est pas incluse dans cette seconde tentative.
+
+La fixture de longueur utilise ensuite `trop-long` : un seul fragment de
+2 000 caractères, requête laissée ouverte jusqu’au vrai `session/cancel`,
+puis `End("cancelled")`. Le garde local fixe toujours l’unique verdict attendu
+`Incomplete` ; aucune fin distante `max_tokens` ne peut le simuler. Le scénario
+`sans-fin` reste présent pour la limite de durée totale. Les délais et le code
+productif ne changent pas.
+
+La compilation et le protocole stdin/stdout du nouveau fake sont vérifiés
+localement : fragment unique exact, pas de fin avant annulation, un seul arrêt
+reçu et sortie 0. Le harnais local complet n’est pas compté comme réussi :
+les pipes nommés sont refusés par cet environnement avant le nouveau cas.
+L’intégration de cette fixture reste à vérifier dans sa CI Windows.
+
+
+**La version optimisée échoue encore dans la copie du vrai pack PROD.
+Les deux parcours natifs et l’inspection des ZIP originaux restent requis.**
 Ni les observations partielles ni les succès des composants ne leur sont attribués.

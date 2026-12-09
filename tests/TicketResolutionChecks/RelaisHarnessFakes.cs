@@ -247,6 +247,12 @@ internal static class RelaisHarnessFakes
                     case "rafale": for (int i = 0; i < 500 && !cancelled.IsCancellationRequested; i++) Say("Encore. "); End(); break;
                     case "sourd": Say("Je continue"); await Task.Delay(Timeout.Infinite, CancellationToken.None); break;
                     case "lent": await Task.Delay(400, CancellationToken.None); Say("Réponse tardive."); End(); break;
+                    case "trop-long":
+                        // One fragment exercises the length guard without depending on fragment scheduling.
+                        Update(session, new { sessionUpdate = "agent_message_chunk", content = new { type = "text", text = new string('x', 2000) } });
+                        await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default);
+                        End("cancelled");
+                        break;
                     case "sans-fin": for (int i = 0; i < 4000 && !cancelled.IsCancellationRequested; i++) { Say("encore"); await Task.Delay(5, CancellationToken.None); } End("cancelled"); break;
                     case "invalide":
                         Update(session, new { sessionUpdate = "tool_call", toolCallId = "c1", title = "relais_chercher_tickets", status = "pending", rawInput = new { } });

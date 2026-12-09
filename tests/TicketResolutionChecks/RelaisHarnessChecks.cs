@@ -227,7 +227,7 @@ internal static class RelaisHarnessChecks
         Require((await Stops("metadonnees", RelaisHarnessStop.Silent)).FirstWordMs == 0, "les fragments vides et les métadonnées ne sont pas un premier mot");
         await Stops("metadonnees-figees", RelaisHarnessStop.Frozen);
         Require((await Stops("outil-statut", RelaisHarnessStop.Silent)).Calls == 1, "un statut d’outil répété ne crée ni progrès ni nouvel appel");
-        await Stops("sans-fin", RelaisHarnessStop.Incomplete);
+        await Stops("trop-long", RelaisHarnessStop.Incomplete);
         await Stops("sourd", RelaisHarnessStop.Frozen);
         await Stops("meurt", RelaisHarnessStop.Component);
         await Stops("enorme", RelaisHarnessStop.Component);
