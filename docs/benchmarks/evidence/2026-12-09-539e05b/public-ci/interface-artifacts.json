@@ -1,0 +1,100 @@
+{
+  "artifacts": [
+    {
+      "id": 16291266751,
+      "name": "assistant-components-48311179181-1",
+      "size_in_bytes": 1394014,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16291266751",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16291266751/zip",
+      "expired": false,
+      "created_at": "2026-12-09T13:29:19Z",
+      "expires_at": "2026-12-23T13:29:17Z",
+      "updated_at": "2026-12-09T13:29:19Z",
+      "digest": "sha256:7e88b21299370383c44bc6f785924c3d44ac1b90d6e745adf2e017a8ebfa5cc9",
+      "workflow_run": {
+        "id": 48311179181,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "feat/chat-context-index-memory-5.8.0",
+        "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c"
+      }
+    },
+    {
+      "id": 16290885668,
+      "name": "model-downloads-48311179181-1",
+      "size_in_bytes": 2876,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290885668",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290885668/zip",
+      "expired": false,
+      "created_at": "2026-12-09T13:24:21Z",
+      "expires_at": "2026-12-23T13:24:21Z",
+      "updated_at": "2026-12-09T13:24:21Z",
+      "digest": "sha256:9ce02a5ded794b0dda9f5dca68a87d2e2bf472eb2da722267802fe899a58cf10",
+      "workflow_run": {
+        "id": 48311179181,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "feat/chat-context-index-memory-5.8.0",
+        "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c"
+      }
+    },
+    {
+      "id": 16290430344,
+      "name": "ticket-create-48311179181-1",
+      "size_in_bytes": 1023,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290430344",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290430344/zip",
+      "expired": false,
+      "created_at": "2026-12-09T13:22:21Z",
+      "expires_at": "2026-12-23T13:22:21Z",
+      "updated_at": "2026-12-09T13:22:21Z",
+      "digest": "sha256:bb428a2ee4f154ae5ef4d592bbdb5b53ccf14a53c00895b7a5b030f2094c0700",
+      "workflow_run": {
+        "id": 48311179181,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "feat/chat-context-index-memory-5.8.0",
+        "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c"
+      }
+    },
+    {
+      "id": 16290400735,
+      "name": "interface-pr-true-48311179181-1",
+      "size_in_bytes": 11525496,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290400735",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290400735/zip",
+      "expired": false,
+      "created_at": "2026-12-09T13:25:29Z",
+      "expires_at": "2026-12-23T13:25:28Z",
+      "updated_at": "2026-12-09T13:25:29Z",
+      "digest": "sha256:75632f2e8ae0b8a457ba8b7a292db08321f724019de22f3effd01e68eefedb8e",
+      "workflow_run": {
+        "id": 48311179181,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "feat/chat-context-index-memory-5.8.0",
+        "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c"
+      }
+    },
+    {
+      "id": 16290065857,
+      "name": "interface-pr-false-48311179181-1",
+      "size_in_bytes": 11481583,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290065857",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16290065857/zip",
+      "expired": false,
+      "created_at": "2026-12-09T13:24:42Z",
+      "expires_at": "2026-12-23T13:24:40Z",
+      "updated_at": "2026-12-09T13:24:42Z",
+      "digest": "sha256:da0c6850e04b52389d1e9083e18c38a753c677cf36d8147bd132449c16d66e86",
+      "workflow_run": {
+        "id": 48311179181,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "feat/chat-context-index-memory-5.8.0",
+        "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c"
+      }
+    }
+  ],
+  "digestProvenance": "GitHub API supplied; artifact archive bytes not downloaded or independently hashed."
+}

@@ -1,0 +1,506 @@
+﻿2026-12-09T13:30:03.1970814Z Current runner version: '2.338.2'
+2026-12-09T13:30:03.1998746Z ##[group]Runner Image Provisioner
+2026-12-09T13:30:03.1999643Z Hosted Compute Agent
+2026-12-09T13:30:03.2000240Z Version: 20261111.635
+2026-12-09T13:30:03.2000908Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T13:30:03.2001761Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T13:30:03.2002462Z Worker ID: {e2f2fc2e-07a9-4062-99df-8d9833c53e29}
+2026-12-09T13:30:03.2003205Z Region: centralus
+2026-12-09T13:30:03.2003769Z Cloud: Azure
+2026-12-09T13:30:03.2004316Z ##[endgroup]
+2026-12-09T13:30:03.2005891Z ##[group]Operating System
+2026-12-09T13:30:03.2006577Z Microsoft Windows Server 2025
+2026-12-09T13:30:03.2007264Z 10.0.26100
+2026-12-09T13:30:03.2007814Z Datacenter
+2026-12-09T13:30:03.2008345Z ##[endgroup]
+2026-12-09T13:30:03.2008921Z ##[group]Runner Image
+2026-12-09T13:30:03.2009557Z Image: windows-2025-vs2026
+2026-12-09T13:30:03.2010202Z Version: 20261129.326.1
+2026-12-09T13:30:03.2012094Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T13:30:03.2014181Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T13:30:03.2015750Z ##[endgroup]
+2026-12-09T13:30:03.2017027Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T13:30:03.2018865Z Contents: read
+2026-12-09T13:30:03.2019526Z Metadata: read
+2026-12-09T13:30:03.2020088Z ##[endgroup]
+2026-12-09T13:30:03.2022925Z Secret source: Actions
+2026-12-09T13:30:03.2023927Z Cache mode: write
+2026-12-09T13:30:03.2024679Z Prepare workflow directory
+2026-12-09T13:30:03.2361212Z Prepare all required actions
+2026-12-09T13:30:03.2420231Z Getting action download info
+2026-12-09T13:30:03.6122750Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-09T13:30:03.7147572Z Download action repository 'actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68' (SHA:a98b56852c35b8e3190ac28c8c2271da59106c68)
+2026-12-09T13:30:04.1993366Z Download action repository 'actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c' (SHA:e797f83bcb11b83ae66e0230d6156d7c80228e7c)
+2026-12-09T13:30:04.3466508Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-09T13:30:04.6108580Z Complete job name: user-opencode
+2026-12-09T13:30:04.7521314Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-09T13:30:04.7522417Z with:
+2026-12-09T13:30:04.7522725Z   fetch-depth: 0
+2026-12-09T13:30:04.7523041Z   persist-credentials: false
+2026-12-09T13:30:04.7523413Z   repository: M4D135/GLPI-Pilot
+2026-12-09T13:30:04.7526683Z   token: ***
+2026-12-09T13:30:04.7526994Z   ssh-strict: true
+2026-12-09T13:30:04.7527313Z   ssh-user: git
+2026-12-09T13:30:04.7527606Z   clean: true
+2026-12-09T13:30:04.7527935Z   sparse-checkout-cone-mode: true
+2026-12-09T13:30:04.7528373Z   fetch-tags: false
+2026-12-09T13:30:04.7528684Z   show-progress: true
+2026-12-09T13:30:04.7528991Z   lfs: false
+2026-12-09T13:30:04.7529274Z   submodules: false
+2026-12-09T13:30:04.7529592Z   set-safe-directory: true
+2026-12-09T13:30:04.7529954Z   allow-unsafe-pr-checkout: false
+2026-12-09T13:30:04.7530476Z env:
+2026-12-09T13:30:04.7530844Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:30:04.7531387Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:30:04.7531806Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:30:04.7532158Z   DOTNET_NOLOGO: 1
+2026-12-09T13:30:04.7532463Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:30:04.7532783Z ##[endgroup]
+2026-12-09T13:30:04.8781964Z Syncing repository: M4D135/GLPI-Pilot
+2026-12-09T13:30:04.8783438Z ##[group]Getting Git version info
+2026-12-09T13:30:04.8784334Z Working directory is 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:30:04.9316521Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:30:05.3050878Z git version 2.56.1.windows.1
+2026-12-09T13:30:05.3101870Z ##[endgroup]
+2026-12-09T13:30:05.3114270Z Temporarily overriding HOME='D:\a\_temp\40128b5f-9c22-4a1f-8113-bbabe2db71d2' before making global git config changes
+2026-12-09T13:30:05.3115991Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:30:05.3122525Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:30:05.4077335Z Deleting the contents of 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:30:05.4081445Z ##[group]Determining repository object format
+2026-12-09T13:30:05.4083438Z ##[endgroup]
+2026-12-09T13:30:05.4084444Z ##[group]Initializing the repository
+2026-12-09T13:30:05.4091258Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:30:05.5839285Z Initialized empty Git repository in D:/a/GLPI-Pilot/GLPI-Pilot/.git/
+2026-12-09T13:30:05.5885919Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:30:05.6469119Z ##[endgroup]
+2026-12-09T13:30:05.6470671Z ##[group]Disabling automatic garbage collection
+2026-12-09T13:30:05.6476440Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T13:30:05.6788972Z ##[endgroup]
+2026-12-09T13:30:05.6790391Z ##[group]Setting up auth
+2026-12-09T13:30:05.6791486Z Removing SSH command configuration
+2026-12-09T13:30:05.6797258Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:30:05.7112776Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:30:07.1229884Z Removing HTTP extra header
+2026-12-09T13:30:07.1239510Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:30:07.1567672Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:30:07.6244852Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:30:07.6248067Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:30:07.6574507Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:30:08.1357252Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T13:30:08.1696647Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:08.2039414Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:08.2428203Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:08.2772427Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:08.3186998Z ##[endgroup]
+2026-12-09T13:30:08.3187530Z ##[group]Fetching the repository
+2026-12-09T13:30:08.3191062Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-12-09T13:30:10.2859232Z From https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:30:10.2860349Z  * [new branch]      assistant/repondre   -> origin/assistant/repondre
+2026-12-09T13:30:10.2861026Z  * [new branch]      feat/assistant-central-5.7.0 -> origin/feat/assistant-central-5.7.0
+2026-12-09T13:30:10.2862039Z  * [new branch]      feat/chat-context-index-memory-5.8.0 -> origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:30:10.2862781Z  * [new branch]      fix/model-downloads-20261207 -> origin/fix/model-downloads-20261207
+2026-12-09T13:30:10.2863416Z  * [new branch]      fix/startup-filter-5.6.2 -> origin/fix/startup-filter-5.6.2
+2026-12-09T13:30:10.2864022Z  * [new branch]      integration/5.6.0    -> origin/integration/5.6.0
+2026-12-09T13:30:10.2864461Z  * [new branch]      main                 -> origin/main
+2026-12-09T13:30:10.2864926Z  * [new branch]      master               -> origin/master
+2026-12-09T13:30:10.2865494Z  * [new branch]      ops/glpi-shared-sync-timing-20261117 -> origin/ops/glpi-shared-sync-timing-20261117
+2026-12-09T13:30:10.2866165Z  * [new branch]      qualification-4.0.13 -> origin/qualification-4.0.13
+2026-12-09T13:30:10.2866617Z  * [new branch]      release/v5.4.1       -> origin/release/v5.4.1
+2026-12-09T13:30:10.2867046Z  * [new branch]      release/v5.5.0       -> origin/release/v5.5.0
+2026-12-09T13:30:10.2867570Z  * [new branch]      test/user-opencode-22ede42 -> origin/test/user-opencode-22ede42
+2026-12-09T13:30:10.2868068Z  * [new tag]         v4.0.19              -> v4.0.19
+2026-12-09T13:30:10.2868454Z  * [new tag]         v5.6.0               -> v5.6.0
+2026-12-09T13:30:10.2869203Z  * [new tag]         v5.6.1               -> v5.6.1
+2026-12-09T13:30:10.2869564Z  * [new tag]         v5.6.2               -> v5.6.2
+2026-12-09T13:30:10.2869921Z  * [new tag]         v5.7.0               -> v5.7.0
+2026-12-09T13:30:10.2914341Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/test/user-opencode-22ede42
+2026-12-09T13:30:10.3293134Z   origin/test/user-opencode-22ede42
+2026-12-09T13:30:10.3339134Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/test/user-opencode-22ede42
+2026-12-09T13:30:10.3674105Z e30eab07236e3a57a415f5001286c63deaa17023
+2026-12-09T13:30:10.3710999Z ##[endgroup]
+2026-12-09T13:30:10.3711443Z ##[group]Determining the checkout info
+2026-12-09T13:30:10.3713531Z ##[endgroup]
+2026-12-09T13:30:10.3720844Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T13:30:10.4193859Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T13:30:10.4519185Z ##[group]Checking out the ref
+2026-12-09T13:30:10.4526883Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B test/user-opencode-22ede42 refs/remotes/origin/test/user-opencode-22ede42
+2026-12-09T13:30:10.9217754Z Switched to a new branch 'test/user-opencode-22ede42'
+2026-12-09T13:30:10.9234763Z branch 'test/user-opencode-22ede42' set up to track 'origin/test/user-opencode-22ede42'.
+2026-12-09T13:30:10.9315841Z ##[endgroup]
+2026-12-09T13:30:10.9753274Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T13:30:11.0050718Z e30eab07236e3a57a415f5001286c63deaa17023
+2026-12-09T13:30:11.0093379Z ##[group]Removing auth
+2026-12-09T13:30:11.0093715Z Removing SSH command configuration
+2026-12-09T13:30:11.0101149Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:30:11.0437583Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:30:11.5475351Z Removing HTTP extra header
+2026-12-09T13:30:11.5484537Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:30:11.5822419Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:30:12.0716724Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:30:12.0723702Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:30:12.1007649Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:30:12.1008210Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:30:12.1008623Z includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:30:12.1008988Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:30:12.1050108Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:30:12.1333630Z D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:12.1375501Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D\:\\a\\_temp\\git\-credentials\-582eaeaf\-4bd9\-407c\-bfa4\-bfaf1e926377\.config
+2026-12-09T13:30:12.1715201Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:30:12.2104972Z D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:12.2149810Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-582eaeaf\-4bd9\-407c\-bfa4\-bfaf1e926377\.config
+2026-12-09T13:30:12.2596285Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:30:12.2941852Z /github/runner_temp/git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:12.2992349Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-582eaeaf\-4bd9\-407c\-bfa4\-bfaf1e926377\.config
+2026-12-09T13:30:12.3336251Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:30:12.3623127Z /github/runner_temp/git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config
+2026-12-09T13:30:12.3674226Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-582eaeaf\-4bd9\-407c\-bfa4\-bfaf1e926377\.config
+2026-12-09T13:30:12.4021512Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:30:12.8778358Z Removing credentials config 'D:\a\_temp\git-credentials-582eaeaf-4bd9-407c-bfa4-bfaf1e926377.config'
+2026-12-09T13:30:12.8788587Z ##[endgroup]
+2026-12-09T13:30:12.9134712Z ##[group]Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+2026-12-09T13:30:12.9135078Z with:
+2026-12-09T13:30:12.9135244Z   dotnet-version: 10.0.404
+2026-12-09T13:30:12.9135430Z   architecture: x64
+2026-12-09T13:30:12.9135593Z   cache: false
+2026-12-09T13:30:12.9135736Z env:
+2026-12-09T13:30:12.9135946Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:30:12.9136221Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:30:12.9136442Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:30:12.9136635Z   DOTNET_NOLOGO: 1
+2026-12-09T13:30:12.9136796Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:30:12.9136961Z ##[endgroup]
+2026-12-09T13:30:13.1342191Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Runtime dotnet -Channel LTS
+2026-12-09T13:30:15.6407014Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip size is 36983775 bytes.
+2026-12-09T13:30:15.6409534Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:30:15.6432428Z dotnet-install: Extracting the archive.
+2026-12-09T13:30:17.0557232Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:30:17.0560431Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:30:17.0566059Z dotnet-install: Installed version is 10.0.16
+2026-12-09T13:30:17.0570811Z dotnet-install: Installation finished
+2026-12-09T13:30:17.1655390Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Version 10.0.404
+2026-12-09T13:30:17.7435528Z dotnet-install: .NET Core SDK with version '10.0.404' is already installed.
+2026-12-09T13:30:17.8385062Z ##[group]Run actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+2026-12-09T13:30:17.8385432Z with:
+2026-12-09T13:30:17.8385597Z   python-version: 3.12
+2026-12-09T13:30:17.8385780Z   check-latest: false
+2026-12-09T13:30:17.8387818Z   token: ***
+2026-12-09T13:30:17.8387988Z   update-environment: true
+2026-12-09T13:30:17.8388190Z   allow-prereleases: false
+2026-12-09T13:30:17.8388369Z   freethreaded: false
+2026-12-09T13:30:17.8388527Z env:
+2026-12-09T13:30:17.8388725Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:30:17.8388997Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:30:17.8389240Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:30:17.8389423Z   DOTNET_NOLOGO: 1
+2026-12-09T13:30:17.8389576Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:30:17.8389765Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:30:17.8389958Z ##[endgroup]
+2026-12-09T13:30:17.9762520Z ##[group]Installed versions
+2026-12-09T13:30:17.9958185Z (node:9028) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T13:30:17.9958758Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T13:30:17.9959830Z Successfully set up CPython (3.12.10)
+2026-12-09T13:30:17.9960237Z ##[endgroup]
+2026-12-09T13:30:18.0223347Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:30:18.0223774Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:30:18.0224115Z [36;1m$evidence = Join-Path $env:GITHUB_WORKSPACE 'artifacts/chatbot-58-user-real'[0m
+2026-12-09T13:30:18.0224676Z [36;1m$profile = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-UserReal22ede42'[0m
+2026-12-09T13:30:18.0225180Z [36;1mNew-Item -ItemType Directory -Path $evidence, $profile -Force | Out-Null[0m
+2026-12-09T13:30:18.0225534Z [36;1m"USER_REAL_EVIDENCE=$evidence" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0226212Z [36;1m"GLPI_PILOT_TEST_ROOT=$profile" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0226479Z [36;1m"TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0226724Z [36;1m"TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0226964Z [36;1m$driver = (git rev-parse HEAD).Trim()[0m
+2026-12-09T13:30:18.0227429Z [36;1mif ($LASTEXITCODE -or $driver -ne $env:GITHUB_SHA) { throw 'The driver checkout does not match the workflow SHA.' }[0m
+2026-12-09T13:30:18.0227826Z [36;1m$app = $env:APP_SOURCE_COMMIT[0m
+2026-12-09T13:30:18.0228065Z [36;1m$appTree = (git rev-parse "${app}^{tree}").Trim()[0m
+2026-12-09T13:30:18.0228583Z [36;1mif ($LASTEXITCODE -or $appTree -ne 'b2704d3b79c5de803c75afb3c05580d8b536e347') { throw 'The pinned application tree is unavailable or different.' }[0m
+2026-12-09T13:30:18.0229774Z [36;1m$sourceTree = (git rev-parse "${app}:src").Trim()[0m
+2026-12-09T13:30:18.0230125Z [36;1mif ($LASTEXITCODE) { throw 'Cannot resolve the pinned application source tree.' }[0m
+2026-12-09T13:30:18.0230493Z [36;1m$driverSourceTree = (git rev-parse 'HEAD:src').Trim()[0m
+2026-12-09T13:30:18.0230921Z [36;1mif ($LASTEXITCODE -or $driverSourceTree -ne $sourceTree) { throw 'Application sources differ from 22ede42.' }[0m
+2026-12-09T13:30:18.0231593Z [36;1m$allowed = @('.github/workflows/chatbot-58-user-real.yml', 'tests/RelaisLiveChecks/Program.cs', 'tests/RelaisLiveChecks/UserHarnessRealChecks.cs')[0m
+2026-12-09T13:30:18.0232109Z [36;1m$changed = @(git diff --name-only $app $driver)[0m
+2026-12-09T13:30:18.0232599Z [36;1mif ($LASTEXITCODE -or @($changed | Where-Object { $_ -notin $allowed }).Count) { throw 'The driver changed files outside its three allowed paths.' }[0m
+2026-12-09T13:30:18.0233312Z [36;1mgit diff --exit-code $app $driver -- src build-tools tests/RelaisLiveChecks/RelaisLiveChecks.csproj tests/TicketResolutionChecks[0m
+2026-12-09T13:30:18.0233906Z [36;1mif ($LASTEXITCODE) { throw 'The application, pinned staging tools or installation checks changed.' }[0m
+2026-12-09T13:30:18.0234279Z [36;1m$sdk = (dotnet --version).Trim()[0m
+2026-12-09T13:30:18.0234575Z [36;1mif ($LASTEXITCODE -or $sdk -ne '10.0.404') { throw 'Unexpected .NET SDK.' }[0m
+2026-12-09T13:30:18.0235271Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1[0m
+2026-12-09T13:30:18.0235941Z [36;1mif (-not $browser) { throw 'An installed Chromium browser is required.' }[0m
+2026-12-09T13:30:18.0236272Z [36;1m"GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0236587Z [36;1m[ordered]@{[0m
+2026-12-09T13:30:18.0236928Z [36;1m  schema = 'glpi-user-real-context/1'; appSourceCommit = $app; appSourceTree = $appTree[0m
+2026-12-09T13:30:18.0237277Z [36;1m  scenario = $env:USER_REAL_SCENARIO[0m
+2026-12-09T13:30:18.0237663Z [36;1m  srcTree = $sourceTree; driverSrcTree = $driverSourceTree; driverCommit = $driver; changedFiles = $changed[0m
+2026-12-09T13:30:18.0238297Z [36;1m  driverSourceSha256 = (Get-FileHash 'tests/RelaisLiveChecks/UserHarnessRealChecks.cs' -Algorithm SHA256).Hash.ToLowerInvariant()[0m
+2026-12-09T13:30:18.0238946Z [36;1m  entryPointSha256 = (Get-FileHash 'tests/RelaisLiveChecks/Program.cs' -Algorithm SHA256).Hash.ToLowerInvariant()[0m
+2026-12-09T13:30:18.0240775Z [36;1m  workflowSha256 = (Get-FileHash '.github/workflows/chatbot-58-user-real.yml' -Algorithm SHA256).Hash.ToLowerInvariant()[0m
+2026-12-09T13:30:18.0241347Z [36;1m  run = $env:GITHUB_RUN_ID; attempt = $env:GITHUB_RUN_ATTEMPT; sdk = $sdk[0m
+2026-12-09T13:30:18.0241800Z [36;1m  os = [Environment]::OSVersion.VersionString; logicalProcessors = [Environment]::ProcessorCount[0m
+2026-12-09T13:30:18.0242307Z [36;1m  physicalMemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory[0m
+2026-12-09T13:30:18.0242747Z [36;1m  browserVersion = (Get-Item -LiteralPath $browser).VersionInfo.FileVersion[0m
+2026-12-09T13:30:18.0243166Z [36;1m  syntheticOnly = $true; privateKbzaIncluded = $false; chatWeightsUploaded = $false[0m
+2026-12-09T13:30:18.0243906Z [36;1m  scope = 'Normal application warm.first/warm.complete, read-only finally join and native work observed, then two real User questions; no cold-path, native EXE, private history or full pack qualification.'[0m
+2026-12-09T13:30:18.0244693Z [36;1m} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'context.json') -Encoding utf8[0m
+2026-12-09T13:30:18.0245159Z [36;1mforeach ($project in @('RelaisLiveChecks', 'TicketResolutionChecks')) {[0m
+2026-12-09T13:30:18.0245660Z [36;1m  dotnet build "tests/$project/$project.csproj" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 |[0m
+2026-12-09T13:30:18.0246582Z [36;1m    Tee-Object -FilePath (Join-Path $evidence "$project-build.log")[0m
+2026-12-09T13:30:18.0246915Z [36;1m  if ($LASTEXITCODE) { throw "Build failed: $project" }[0m
+2026-12-09T13:30:18.0247154Z [36;1m}[0m
+2026-12-09T13:30:18.0247394Z [36;1m$bin = (Resolve-Path 'tests/RelaisLiveChecks/bin/Release/net10.0').Path[0m
+2026-12-09T13:30:18.0247702Z [36;1m"USER_REAL_BIN=$bin" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0248017Z [36;1m"USER_REAL_DRIVER=$(Join-Path $bin 'RelaisLiveChecks.dll')" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0248598Z [36;1m"USER_REAL_TICKETS=$((Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path)" >> $env:GITHUB_ENV[0m
+2026-12-09T13:30:18.0761512Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:30:18.0761841Z env:
+2026-12-09T13:30:18.0762062Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:30:18.0762362Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:30:18.0762587Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:30:18.0762768Z   DOTNET_NOLOGO: 1
+2026-12-09T13:30:18.0762925Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:30:18.0763111Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:30:18.0763375Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:30:18.0763752Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-09T13:30:18.0764118Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:30:18.0764438Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:30:18.0764765Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:30:18.0765011Z ##[endgroup]
+2026-12-09T13:30:27.1002982Z   Determining projects to restore...
+2026-12-09T13:30:40.3045624Z   Restored D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\RelaisLiveChecks.csproj (in 12.22 sec).
+2026-12-09T13:31:06.0450010Z   RelaisLiveChecks -> D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+2026-12-09T13:31:06.0569302Z 
+2026-12-09T13:31:06.0572619Z Build succeeded.
+2026-12-09T13:31:06.0615501Z     0 Warning(s)
+2026-12-09T13:31:06.0616641Z     0 Error(s)
+2026-12-09T13:31:06.0617016Z 
+2026-12-09T13:31:06.0617993Z Time Elapsed 00:00:45.40
+2026-12-09T13:31:06.7437205Z   Determining projects to restore...
+2026-12-09T13:31:07.1791346Z   Restored D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\TicketResolutionChecks.csproj (in 202 ms).
+2026-12-09T13:31:20.4480395Z   TicketResolutionChecks -> D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+2026-12-09T13:31:20.4649073Z 
+2026-12-09T13:31:20.4653715Z Build succeeded.
+2026-12-09T13:31:20.4656350Z     0 Warning(s)
+2026-12-09T13:31:20.4658705Z     0 Error(s)
+2026-12-09T13:31:20.4660745Z 
+2026-12-09T13:31:20.4662116Z Time Elapsed 00:00:14.13
+2026-12-09T13:31:20.5280444Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:31:20.5280832Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:31:20.5281146Z [36;1m$support = Join-Path $env:RUNNER_TEMP 'user-real-public-support'[0m
+2026-12-09T13:31:20.5281502Z [36;1m$cache = Join-Path $env:RUNNER_TEMP 'user-real-pinned-inputs'[0m
+2026-12-09T13:31:20.5281945Z [36;1mpython build-tools/knowledge_pack.py stage --download --cache "$cache" --output "$support" 2>&1 |[0m
+2026-12-09T13:31:20.5282439Z [36;1m  Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'support-stage.log')[0m
+2026-12-09T13:31:20.5282853Z [36;1mif ($LASTEXITCODE) { throw 'Pinned public support staging failed.' }[0m
+2026-12-09T13:31:20.5283354Z [36;1mpython build-tools/relais_pack.py runtime --download --cache "$cache" --output (Join-Path $support 'wad/relais') 2>&1 |[0m
+2026-12-09T13:31:20.5283861Z [36;1m  Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'runtime-stage.log')[0m
+2026-12-09T13:31:20.5284516Z [36;1mif ($LASTEXITCODE) { throw 'Pinned Windows runtime staging failed.' }[0m
+2026-12-09T13:31:20.5284873Z [36;1m$destination = Join-Path $env:USER_REAL_BIN 'wad'[0m
+2026-12-09T13:31:20.5285281Z [36;1mif (Test-Path -LiteralPath $destination) { throw 'The driver support destination must be fresh.' }[0m
+2026-12-09T13:31:20.5285769Z [36;1mCopy-Item -LiteralPath (Join-Path $support 'wad') -Destination $destination -Recurse[0m
+2026-12-09T13:31:20.5286236Z [36;1mpython build-tools/knowledge_pack.py verify "$env:USER_REAL_BIN" --application 2>&1 |[0m
+2026-12-09T13:31:20.5286678Z [36;1m  Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'support-verify.log')[0m
+2026-12-09T13:31:20.5287119Z [36;1mif ($LASTEXITCODE) { throw 'The support staged beside the driver failed verification.' }[0m
+2026-12-09T13:31:20.5287520Z [36;1m$manifest = Join-Path $destination 'knowledge/manifest.json'[0m
+2026-12-09T13:31:20.5287899Z [36;1m$inventory = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json[0m
+2026-12-09T13:31:20.5288583Z [36;1mif ($inventory.components.kbza.included -ne $false -or (Test-Path -LiteralPath (Join-Path $destination 'components/kbza'))) { throw 'No private KBZA component may enter this diagnostic.' }[0m
+2026-12-09T13:31:20.5289336Z [36;1mCopy-Item -LiteralPath $manifest -Destination (Join-Path $env:USER_REAL_EVIDENCE 'support-manifest.json')[0m
+2026-12-09T13:31:20.5289954Z [36;1mCopy-Item -LiteralPath 'build-tools/relais/runtime.sha256' -Destination (Join-Path $env:USER_REAL_EVIDENCE 'runtime-sha256.txt')[0m
+2026-12-09T13:31:20.5290422Z [36;1m$pack = Join-Path $destination 'relais'[0m
+2026-12-09T13:31:20.5290677Z [36;1m"USER_REAL_PACK=$pack" >> $env:GITHUB_ENV[0m
+2026-12-09T13:31:20.5291084Z [36;1m"USER_REAL_COMPONENT=$(Join-Path $destination 'components/opencode-2.4.2/opencode.exe')" >> $env:GITHUB_ENV[0m
+2026-12-09T13:31:20.5291542Z [36;1mdotnet "$env:USER_REAL_TICKETS" --relais-llama-abi "$pack" 2>&1 |[0m
+2026-12-09T13:31:20.5291919Z [36;1m  Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'llama-abi.log')[0m
+2026-12-09T13:31:20.5292340Z [36;1mif ($LASTEXITCODE) { throw 'The native Windows ABI check failed.' }[0m
+2026-12-09T13:31:20.5351775Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:31:20.5352071Z env:
+2026-12-09T13:31:20.5352293Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:31:20.5352579Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:31:20.5352811Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:31:20.5353007Z   DOTNET_NOLOGO: 1
+2026-12-09T13:31:20.5353176Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:31:20.5353374Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:31:20.5353649Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:20.5354007Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-09T13:31:20.5354361Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:20.5356905Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:20.5357315Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:20.5357688Z   USER_REAL_EVIDENCE: D:\a\GLPI-Pilot\GLPI-Pilot\artifacts\chatbot-58-user-real
+2026-12-09T13:31:20.5358071Z   GLPI_PILOT_TEST_ROOT: D:\a\_temp\GLPI-Pilot-Checks-UserReal22ede42
+2026-12-09T13:31:20.5358345Z   TEMP: D:\a\_temp
+2026-12-09T13:31:20.5358506Z   TMP: D:\a\_temp
+2026-12-09T13:31:20.5358762Z   GLPI_TEST_CHROMIUM: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+2026-12-09T13:31:20.5359170Z   USER_REAL_BIN: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0
+2026-12-09T13:31:20.5359642Z   USER_REAL_DRIVER: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+2026-12-09T13:31:20.5360223Z   USER_REAL_TICKETS: D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+2026-12-09T13:31:20.5360817Z ##[endgroup]
+2026-12-09T13:31:28.8086744Z {"schema": "glpi-knowledge-pack/1", "files": 7, "complete": false, "kbzaWindowsQualified": false, "publicationAllowed": true, "containsChatWeights": false, "containsUserData": false}
+2026-12-09T13:31:31.9609652Z Generated 7 French intents at D:\a\_temp\user-real-public-support\wad\tmp3o38__pg\runtime\decision
+2026-12-09T13:31:33.0830290Z {"schema": "glpi-knowledge-pack/1", "files": 7, "complete": false, "kbzaWindowsQualified": false, "publicationAllowed": true, "containsChatWeights": false, "containsUserData": false}
+2026-12-09T13:31:33.3032348Z ABI de llama.dll (b13077) : llama_model_params 80 octets (80 écrits), llama_context_params 176 octets (176 écrits), valeurs par défaut attendues dans les deux lectures, 51 exports liés.
+2026-12-09T13:31:33.3397221Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:31:33.3397605Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:31:33.3398000Z [36;1mdotnet "$env:USER_REAL_TICKETS" --relais-install-check "$env:USER_REAL_PACK" qwen3.5-9b 2>&1 |[0m
+2026-12-09T13:31:33.3398524Z [36;1m  Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE '9b-download.log')[0m
+2026-12-09T13:31:33.3398969Z [36;1mif ($LASTEXITCODE) { throw 'The catalogue download or weight verification failed.' }[0m
+2026-12-09T13:31:33.3399423Z [36;1m$weights = Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models/qwen3.5-9b-q4_k_m.gguf'[0m
+2026-12-09T13:31:33.3399849Z [36;1m$bge = Join-Path $env:USER_REAL_BIN 'wad/knowledge/embeddings/bge-m3-q4_k_m.gguf'[0m
+2026-12-09T13:31:33.3400217Z [36;1m$server = Join-Path $env:USER_REAL_PACK 'bin/llama-server.exe'[0m
+2026-12-09T13:31:33.3400726Z [36;1m$engineLine = @(Get-Content 'build-tools/relais/runtime.sha256' | Where-Object { $_ -match '  bin/llama-server\.exe$' })[0m
+2026-12-09T13:31:33.3401255Z [36;1mif ($engineLine.Count -ne 1) { throw 'The pinned llama-server digest is not unique.' }[0m
+2026-12-09T13:31:33.3401576Z [36;1m$inputs = @([0m
+2026-12-09T13:31:33.3402017Z [36;1m  @{ name = 'qwen3.5-9b'; path = $weights; expected = '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'; bytes = 5680522464L },[0m
+2026-12-09T13:31:33.3402697Z [36;1m  @{ name = 'bge-m3'; path = $bge; expected = '6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06'; bytes = 437778496L },[0m
+2026-12-09T13:31:33.3403422Z [36;1m  @{ name = 'opencode-2.4.2'; path = $env:USER_REAL_COMPONENT; expected = 'b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6'; bytes = 278504840L },[0m
+2026-12-09T13:31:33.3404148Z [36;1m  @{ name = 'llama-server-b13077'; path = $server; expected = $engineLine[0].Split(' ')[0]; bytes = (Get-Item -LiteralPath $server).Length }[0m
+2026-12-09T13:31:33.3404557Z [36;1m)[0m
+2026-12-09T13:31:33.3404739Z [36;1m$verified = @($inputs | ForEach-Object {[0m
+2026-12-09T13:31:33.3404987Z [36;1m  $file = Get-Item -LiteralPath $_.path[0m
+2026-12-09T13:31:33.3405349Z [36;1m  $hash = (Get-FileHash -LiteralPath $_.path -Algorithm SHA256).Hash.ToLowerInvariant()[0m
+2026-12-09T13:31:33.3405841Z [36;1m  if ($file.Length -ne $_.bytes -or $hash -ne $_.expected) { throw "Input identity mismatch: $($_.name)" }[0m
+2026-12-09T13:31:33.3406258Z [36;1m  [ordered]@{ name = $_.name; bytes = $file.Length; sha256 = $hash }[0m
+2026-12-09T13:31:33.3406519Z [36;1m})[0m
+2026-12-09T13:31:33.3406950Z [36;1mif (Get-ChildItem -LiteralPath $env:USER_REAL_PACK -Recurse -Filter '*.gguf' -File) { throw 'Chat weights must stay outside the application support.' }[0m
+2026-12-09T13:31:33.3407417Z [36;1m[ordered]@{[0m
+2026-12-09T13:31:33.3407773Z [36;1m  schema = 'glpi-user-real-inputs/1'; appSourceCommit = $env:APP_SOURCE_COMMIT; driverCommit = $env:GITHUB_SHA[0m
+2026-12-09T13:31:33.3408416Z [36;1m  inputs = $verified; driverAssemblySha256 = (Get-FileHash -LiteralPath $env:USER_REAL_DRIVER -Algorithm SHA256).Hash.ToLowerInvariant()[0m
+2026-12-09T13:31:33.3409069Z [36;1m} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'inputs.json') -Encoding utf8[0m
+2026-12-09T13:31:33.3467967Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:31:33.3468264Z env:
+2026-12-09T13:31:33.3468494Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:31:33.3468779Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:31:33.3469017Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:31:33.3469216Z   DOTNET_NOLOGO: 1
+2026-12-09T13:31:33.3469384Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:31:33.3469579Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:31:33.3469864Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:33.3470231Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-09T13:31:33.3472061Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:33.3472410Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:33.3472745Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:31:33.3473092Z   USER_REAL_EVIDENCE: D:\a\GLPI-Pilot\GLPI-Pilot\artifacts\chatbot-58-user-real
+2026-12-09T13:31:33.3473464Z   GLPI_PILOT_TEST_ROOT: D:\a\_temp\GLPI-Pilot-Checks-UserReal22ede42
+2026-12-09T13:31:33.3473730Z   TEMP: D:\a\_temp
+2026-12-09T13:31:33.3473887Z   TMP: D:\a\_temp
+2026-12-09T13:31:33.3474153Z   GLPI_TEST_CHROMIUM: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+2026-12-09T13:31:33.3474552Z   USER_REAL_BIN: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0
+2026-12-09T13:31:33.3475025Z   USER_REAL_DRIVER: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+2026-12-09T13:31:33.3475594Z   USER_REAL_TICKETS: D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+2026-12-09T13:31:33.3476127Z   USER_REAL_PACK: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\relais
+2026-12-09T13:31:33.3477019Z   USER_REAL_COMPONENT: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\components\opencode-2.4.2\opencode.exe
+2026-12-09T13:31:33.3477450Z ##[endgroup]
+2026-12-09T13:31:33.7278783Z MODEL_DOWNLOAD model=qwen3.5-9b expected_bytes=5680522464 started
+2026-12-09T13:33:36.5621038Z MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=285217032 expected_bytes=5680522464 percent=5 elapsed_s=122.8
+2026-12-09T13:35:25.5116940Z MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=570429704 expected_bytes=5680522464 percent=10 elapsed_s=231.8
+2026-12-09T13:37:15.8392015Z MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=855642376 expected_bytes=5680522464 percent=15 elapsed_s=342.1
+2026-12-09T13:39:21.2601467Z MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1136660744 expected_bytes=5680522464 percent=20 elapsed_s=467.5
+2026-12-09T13:41:29.2354992Z MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1421873416 expected_bytes=5680522464 percent=25 elapsed_s=595.5
+2026-12-09T13:41:33.4025670Z ##[error]The action 'Install and attest the real 9B weights in the isolated profile' has timed out after 10 minutes.
+2026-12-09T13:41:33.5886836Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:41:33.5887380Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:41:33.5887719Z [36;1mif (-not $env:USER_REAL_EVIDENCE) { exit 0 }[0m
+2026-12-09T13:41:33.5888055Z [36;1m$programs = @()[0m
+2026-12-09T13:41:33.5888428Z [36;1mif ($env:USER_REAL_COMPONENT) { $programs += $env:USER_REAL_COMPONENT }[0m
+2026-12-09T13:41:33.5892258Z [36;1mif ($env:USER_REAL_PACK) { $programs += (Join-Path $env:USER_REAL_PACK 'bin/llama-server.exe'), (Join-Path $env:USER_REAL_PACK 'bin/llama-completion.exe') }[0m
+2026-12-09T13:41:33.5893054Z [36;1m$left = @(Get-CimInstance Win32_Process | Where-Object {[0m
+2026-12-09T13:41:33.5893727Z [36;1m  ($_.ExecutablePath -and $_.ExecutablePath -in $programs) -or[0m
+2026-12-09T13:41:33.5894244Z [36;1m  ($_.CommandLine -and $_.CommandLine -match '--relais-llama-worker|--relais-mcp' -and[0m
+2026-12-09T13:41:33.5896814Z [36;1m    (($env:USER_REAL_DRIVER -and $_.CommandLine.Contains($env:USER_REAL_DRIVER)) -or[0m
+2026-12-09T13:41:33.5897312Z [36;1m     ($env:USER_REAL_TICKETS -and $_.CommandLine.Contains($env:USER_REAL_TICKETS))))[0m
+2026-12-09T13:41:33.5897679Z [36;1m})[0m
+2026-12-09T13:41:33.5898008Z [36;1m[ordered]@{ schema = 'glpi-user-real-cleanup/1'; clean = $left.Count -eq 0;[0m
+2026-12-09T13:41:33.5898491Z [36;1m  processes = @($left | Select-Object Name, ProcessId) } | ConvertTo-Json -Depth 4 |[0m
+2026-12-09T13:41:33.5899236Z [36;1m  Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'cleanup.json') -Encoding utf8[0m
+2026-12-09T13:41:33.5899933Z [36;1mif ($left.Count) {[0m
+2026-12-09T13:41:33.5900546Z [36;1m  $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }[0m
+2026-12-09T13:41:33.5901275Z [36;1m  throw 'Owned qualification processes remained after the driver; forced cleanup is not a pass.'[0m
+2026-12-09T13:41:33.5901706Z [36;1m}[0m
+2026-12-09T13:41:33.5902191Z [36;1mif (Get-ChildItem -LiteralPath $env:USER_REAL_EVIDENCE -Recurse -File | Where-Object { $_.Extension -notin '.log', '.json', '.txt' }) {[0m
+2026-12-09T13:41:33.5902828Z [36;1m  throw 'Only synthetic logs and JSON or text evidence may be retained.'[0m
+2026-12-09T13:41:33.5903190Z [36;1m}[0m
+2026-12-09T13:41:33.6027728Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:41:33.6028125Z env:
+2026-12-09T13:41:33.6028421Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:41:33.6028776Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:41:33.6029076Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:41:33.6029335Z   DOTNET_NOLOGO: 1
+2026-12-09T13:41:33.6029572Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:41:33.6029833Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:41:33.6030503Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:33.6031128Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-09T13:41:33.6031913Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:33.6032469Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:33.6032948Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:33.6033400Z   USER_REAL_EVIDENCE: D:\a\GLPI-Pilot\GLPI-Pilot\artifacts\chatbot-58-user-real
+2026-12-09T13:41:33.6033848Z   GLPI_PILOT_TEST_ROOT: D:\a\_temp\GLPI-Pilot-Checks-UserReal22ede42
+2026-12-09T13:41:33.6034188Z   TEMP: D:\a\_temp
+2026-12-09T13:41:33.6034417Z   TMP: D:\a\_temp
+2026-12-09T13:41:33.6034782Z   GLPI_TEST_CHROMIUM: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+2026-12-09T13:41:33.6035253Z   USER_REAL_BIN: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0
+2026-12-09T13:41:33.6035791Z   USER_REAL_DRIVER: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+2026-12-09T13:41:33.6038581Z   USER_REAL_TICKETS: D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+2026-12-09T13:41:33.6039373Z   USER_REAL_PACK: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\relais
+2026-12-09T13:41:33.6040025Z   USER_REAL_COMPONENT: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\components\opencode-2.4.2\opencode.exe
+2026-12-09T13:41:33.6040557Z ##[endgroup]
+2026-12-09T13:41:34.6031298Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-09T13:41:34.6031756Z with:
+2026-12-09T13:41:34.6032114Z   name: chatbot-58-user-real-warm-48312943928-1
+2026-12-09T13:41:34.6032898Z   path: artifacts/chatbot-58-user-real/*.json
+artifacts/chatbot-58-user-real/*.log
+artifacts/chatbot-58-user-real/*.txt
+
+2026-12-09T13:41:34.6033471Z   if-no-files-found: warn
+2026-12-09T13:41:34.6033945Z   retention-days: 14
+2026-12-09T13:41:34.6034173Z   compression-level: 6
+2026-12-09T13:41:34.6034395Z   overwrite: false
+2026-12-09T13:41:34.6034621Z   include-hidden-files: false
+2026-12-09T13:41:34.6034863Z   archive: true
+2026-12-09T13:41:34.6035069Z env:
+2026-12-09T13:41:34.6035327Z   APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+2026-12-09T13:41:34.6035668Z   USER_REAL_SCENARIO: application-prewarmed
+2026-12-09T13:41:34.6035956Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:41:34.6036201Z   DOTNET_NOLOGO: 1
+2026-12-09T13:41:34.6036516Z   GLPI_PILOT_TEST_MODE: 1
+2026-12-09T13:41:34.6036726Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:41:34.6036986Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:34.6037376Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-12-09T13:41:34.6037768Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:34.6038276Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:34.6038673Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-12-09T13:41:34.6039076Z   USER_REAL_EVIDENCE: D:\a\GLPI-Pilot\GLPI-Pilot\artifacts\chatbot-58-user-real
+2026-12-09T13:41:34.6039489Z   GLPI_PILOT_TEST_ROOT: D:\a\_temp\GLPI-Pilot-Checks-UserReal22ede42
+2026-12-09T13:41:34.6039804Z   TEMP: D:\a\_temp
+2026-12-09T13:41:34.6040022Z   TMP: D:\a\_temp
+2026-12-09T13:41:34.6040343Z   GLPI_TEST_CHROMIUM: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+2026-12-09T13:41:34.6040814Z   USER_REAL_BIN: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0
+2026-12-09T13:41:34.6041349Z   USER_REAL_DRIVER: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+2026-12-09T13:41:34.6041997Z   USER_REAL_TICKETS: D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+2026-12-09T13:41:34.6042575Z   USER_REAL_PACK: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\relais
+2026-12-09T13:41:34.6043177Z   USER_REAL_COMPONENT: D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\wad\components\opencode-2.4.2\opencode.exe
+2026-12-09T13:41:34.6043644Z ##[endgroup]
+2026-12-09T13:41:34.9698970Z With the provided path, there will be 11 files uploaded
+2026-12-09T13:41:34.9703242Z Artifact name is valid!
+2026-12-09T13:41:34.9704256Z Root directory input is valid!
+2026-12-09T13:41:35.2361920Z Uploading artifact: chatbot-58-user-real-warm-48312943928-1.zip
+2026-12-09T13:41:35.2393477Z Beginning upload of artifact content to blob storage
+2026-12-09T13:41:35.4577255Z Uploaded bytes 6241
+2026-12-09T13:41:35.5040858Z Finished uploading artifact content to blob storage!
+2026-12-09T13:41:35.5041654Z SHA256 digest of uploaded artifact is 7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971
+2026-12-09T13:41:35.5042127Z Finalizing artifact upload
+2026-12-09T13:41:35.9673576Z Artifact chatbot-58-user-real-warm-48312943928-1 successfully finalized. Artifact ID 16291444513
+2026-12-09T13:41:35.9674651Z Artifact chatbot-58-user-real-warm-48312943928-1 has been successfully uploaded! Final size is 6241 bytes. Artifact ID is 16291444513
+2026-12-09T13:41:35.9680914Z Artifact download URL: https://github.com/M4D135/GLPI-Pilot/actions/runs/48312943928/artifacts/16291444513
+2026-12-09T13:41:36.1344098Z Post job cleanup.
+2026-12-09T13:41:36.4725221Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:41:36.5023340Z git version 2.56.1.windows.1
+2026-12-09T13:41:36.5083742Z Temporarily overriding HOME='D:\a\_temp\ab619bcf-aba2-4cbd-ba10-f1195d12e8b1' before making global git config changes
+2026-12-09T13:41:36.5084526Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:41:36.5092797Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:41:36.5441323Z Removing SSH command configuration
+2026-12-09T13:41:36.5455426Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:41:36.5822809Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:41:37.0852415Z Removing HTTP extra header
+2026-12-09T13:41:37.0862487Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:41:37.1197701Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:41:37.6076345Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:41:37.6088556Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:41:37.6426440Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:41:38.1568821Z Cleaning up orphan processes

@@ -1,0 +1,544 @@
+{
+  "schema": "glpi-home-busy-motion-browser/1",
+  "syntheticApi": true,
+  "nativeExe": false,
+  "cpuMeasurement": false,
+  "fixturePattern": "tests/ErgonomicsChecks/run.cjs + hypermotion.cjs",
+  "checks": [
+    {
+      "label": "All five Home decoration families exist in the production DOM/CSS",
+      "passed": true
+    },
+    {
+      "label": "Home decorative animation clocks advance before busy",
+      "passed": true
+    },
+    {
+      "label": "Busy pauses every selected CSSAnimation and freezes its currentTime for 200 ms",
+      "passed": true
+    },
+    {
+      "label": "The operation progress element remains visible and indeterminate while decorations are paused",
+      "passed": true
+    },
+    {
+      "label": "The topbar progress animation keeps advancing and its rendered background position changes",
+      "passed": true
+    },
+    {
+      "label": "Home decorative animation clocks resume after busy clears",
+      "passed": true
+    },
+    {
+      "label": "Resume keeps the original Home DOM nodes and CSSAnimation instances",
+      "passed": true
+    },
+    {
+      "label": "Resume continues from the paused clock instead of restarting decoration animations",
+      "passed": true
+    },
+    {
+      "label": "Production modules raise no page errors and make no external requests",
+      "passed": true
+    }
+  ],
+  "observations": {
+    "before": {
+      "first": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 116.67200000111477,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ],
+      "last": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 316.6700000011148,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ]
+    },
+    "busy": {
+      "first": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ],
+      "last": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "paused",
+          "pending": false,
+          "currentTime": 399.9720000011148,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ],
+      "progressFirst": {
+        "playState": "running",
+        "currentTime": 83.36600000000006,
+        "backgroundPosition": "158.885% 0px",
+        "progressVisible": true,
+        "progressIndeterminate": true,
+        "label": "Traitement en cours…"
+      },
+      "progressLast": {
+        "playState": "running",
+        "currentTime": 283.36400000000003,
+        "backgroundPosition": "132.218% 0px",
+        "progressVisible": true,
+        "progressIndeterminate": true,
+        "label": "Traitement en cours…"
+      }
+    },
+    "after": {
+      "first": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 416.5760000028763,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ],
+      "last": [
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 0,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 1,
+          "name": "domenia-float-b",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-orb",
+          "index": 2,
+          "name": "domenia-float-a",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading .domenia-glow-ring",
+          "index": 0,
+          "name": "domenia-ring",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-overview-heading",
+          "index": 0,
+          "name": "hyper-focus-breathe",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] > .domenia-widget-light",
+          "index": 0,
+          "name": "domenia-widget-light",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        },
+        {
+          "selector": ".home-counter[data-metric-known=true] .home-counter-emblem > .icon",
+          "index": 0,
+          "name": "domenia-widget-icon",
+          "playState": "running",
+          "pending": false,
+          "currentTime": 616.6420000028764,
+          "connected": true,
+          "sameAnimation": true
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "file": "web/index.html",
+      "bytes": 2641,
+      "sha256Recomputed": "6b0efc0f0651986cc598f6babe4a40ed7561a6b22fb8506874851f29dbd8cf73"
+    },
+    {
+      "file": "web/css/home.css",
+      "bytes": 4503,
+      "sha256Recomputed": "c617225b3ed8b64d03d224cd3d787662117166cc19ea5a193c51ac85f7d7561e"
+    },
+    {
+      "file": "web/css/domenia.css",
+      "bytes": 42067,
+      "sha256Recomputed": "b31ea1c4798e67ea6c3d18726f18a6e52344b2eff33c1b0a98987032f201f663"
+    },
+    {
+      "file": "web/css/hypermotion.css",
+      "bytes": 19797,
+      "sha256Recomputed": "d2d4ad87581260dca23f6261e9eb1c7ac85f3ba0c657d2131cd620ade14c99d1"
+    },
+    {
+      "file": "web/js/domenia-motion.js",
+      "bytes": 14863,
+      "sha256Recomputed": "4a038070cec97c01332b12bb1d7a380076e16ce539787cf1a96bb51f7136384f"
+    },
+    {
+      "file": "web/js/pages/home-workspace.js",
+      "bytes": 24397,
+      "sha256Recomputed": "c13bf262d8daca3d63be4c3fb3e88b2aef1b63694d6eabe21361434c857ce6e9"
+    }
+  ],
+  "browserExecutable": "/workspace/scratch/380a2e2466d4/chromium/chrome-headless-shell-linux64/chrome-headless-shell",
+  "browserVersion": "151.0.7922.34",
+  "syntheticApiCalls": [
+    "cache.state",
+    "workplace.day.get",
+    "alerts.get",
+    "workplace.overview",
+    "calendar.summary",
+    "dashboard.business.bootstrap"
+  ],
+  "passed": true
+}

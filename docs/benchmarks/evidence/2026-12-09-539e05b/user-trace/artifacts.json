@@ -1,0 +1,25 @@
+{
+  "total_count": 1,
+  "artifacts": [
+    {
+      "id": 16291444513,
+      "node_id": "MDg6QXJ0aWZhY3QxNjI5MTQ0NDUxMw==",
+      "name": "chatbot-58-user-real-warm-48312943928-1",
+      "size_in_bytes": 6241,
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16291444513",
+      "archive_download_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/artifacts/16291444513/zip",
+      "expired": false,
+      "digest": "sha256:7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971",
+      "created_at": "2026-12-09T13:41:35Z",
+      "updated_at": "2026-12-09T13:41:35Z",
+      "expires_at": "2026-12-23T13:41:34Z",
+      "workflow_run": {
+        "id": 48312943928,
+        "repository_id": 1450720743,
+        "head_repository_id": 1450720743,
+        "head_branch": "test/user-opencode-22ede42",
+        "head_sha": "e30eab07236e3a57a415f5001286c63deaa17023"
+      }
+    }
+  ]
+}

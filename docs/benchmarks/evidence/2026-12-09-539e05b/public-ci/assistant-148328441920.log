@@ -1,0 +1,473 @@
+﻿2026-12-09T13:20:28.1212608Z Current runner version: '2.338.2'
+2026-12-09T13:20:28.1246854Z ##[group]Runner Image Provisioner
+2026-12-09T13:20:28.1248042Z Hosted Compute Agent
+2026-12-09T13:20:28.1248860Z Version: 20261111.635
+2026-12-09T13:20:28.1249830Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T13:20:28.1250948Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T13:20:28.1251998Z Worker ID: {7a7b10ec-69f5-4b79-8517-2081d9db1e53}
+2026-12-09T13:20:28.1253050Z Region: westus
+2026-12-09T13:20:28.1253774Z Cloud: Azure
+2026-12-09T13:20:28.1254563Z ##[endgroup]
+2026-12-09T13:20:28.1256467Z ##[group]Operating System
+2026-12-09T13:20:28.1257406Z Microsoft Windows Server 2025
+2026-12-09T13:20:28.1258302Z 10.0.26100
+2026-12-09T13:20:28.1259013Z Datacenter
+2026-12-09T13:20:28.1259753Z ##[endgroup]
+2026-12-09T13:20:28.1260503Z ##[group]Runner Image
+2026-12-09T13:20:28.1261380Z Image: windows-2025-vs2026
+2026-12-09T13:20:28.1262255Z Version: 20261129.326.1
+2026-12-09T13:20:28.1264541Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T13:20:28.1267743Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T13:20:28.1269343Z ##[endgroup]
+2026-12-09T13:20:28.1270945Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T13:20:28.1273309Z Contents: read
+2026-12-09T13:20:28.1274138Z Metadata: read
+2026-12-09T13:20:28.1274908Z ##[endgroup]
+2026-12-09T13:20:28.1277610Z Secret source: Actions
+2026-12-09T13:20:28.1279037Z Cache mode: write
+2026-12-09T13:20:28.1280034Z Prepare workflow directory
+2026-12-09T13:20:28.1769318Z Prepare all required actions
+2026-12-09T13:20:28.1843456Z Getting action download info
+2026-12-09T13:20:28.6079889Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-09T13:20:28.7513978Z Download action repository 'actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68' (SHA:a98b56852c35b8e3190ac28c8c2271da59106c68)
+2026-12-09T13:20:29.2861658Z Complete job name: Assistant · BGE et OpenCode dans la conversation
+2026-12-09T13:20:29.4619383Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-09T13:20:29.4621058Z with:
+2026-12-09T13:20:29.4621660Z   persist-credentials: false
+2026-12-09T13:20:29.4622356Z   repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:29.4627929Z   token: ***
+2026-12-09T13:20:29.4628543Z   ssh-strict: true
+2026-12-09T13:20:29.4629100Z   ssh-user: git
+2026-12-09T13:20:29.4629622Z   clean: true
+2026-12-09T13:20:29.4630185Z   sparse-checkout-cone-mode: true
+2026-12-09T13:20:29.4630859Z   fetch-depth: 1
+2026-12-09T13:20:29.4631400Z   fetch-tags: false
+2026-12-09T13:20:29.4631968Z   show-progress: true
+2026-12-09T13:20:29.4632552Z   lfs: false
+2026-12-09T13:20:29.4633062Z   submodules: false
+2026-12-09T13:20:29.4633655Z   set-safe-directory: true
+2026-12-09T13:20:29.4634314Z   allow-unsafe-pr-checkout: false
+2026-12-09T13:20:29.4635273Z ##[endgroup]
+2026-12-09T13:20:29.6290785Z Syncing repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:29.6293471Z ##[group]Getting Git version info
+2026-12-09T13:20:29.6294343Z Working directory is 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:29.7237075Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:20:30.0243140Z git version 2.56.1.windows.1
+2026-12-09T13:20:30.0301969Z ##[endgroup]
+2026-12-09T13:20:30.0319249Z Temporarily overriding HOME='D:\a\_temp\eaae13ae-513d-492f-bc63-3ddc7bb885a5' before making global git config changes
+2026-12-09T13:20:30.0321254Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:20:30.0330290Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:30.1057607Z Deleting the contents of 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:30.1063643Z ##[group]Determining repository object format
+2026-12-09T13:20:30.1066284Z ##[endgroup]
+2026-12-09T13:20:30.1070294Z ##[group]Initializing the repository
+2026-12-09T13:20:30.1076348Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:30.1962138Z Initialized empty Git repository in D:/a/GLPI-Pilot/GLPI-Pilot/.git/
+2026-12-09T13:20:30.2027632Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:30.2741865Z ##[endgroup]
+2026-12-09T13:20:30.2744119Z ##[group]Disabling automatic garbage collection
+2026-12-09T13:20:30.2753673Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T13:20:30.3231522Z ##[endgroup]
+2026-12-09T13:20:30.3234029Z ##[group]Setting up auth
+2026-12-09T13:20:30.3236709Z Removing SSH command configuration
+2026-12-09T13:20:30.3246387Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:30.3671917Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:31.8418025Z Removing HTTP extra header
+2026-12-09T13:20:31.8429601Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:31.8844726Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:32.5131846Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:32.5143871Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:32.5562255Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:33.1712583Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T13:20:33.2139380Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:33.2574651Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:33.3062175Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:33.3505698Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:33.3977982Z ##[endgroup]
+2026-12-09T13:20:33.3979144Z ##[group]Fetching the repository
+2026-12-09T13:20:33.3996776Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +539e05b9e80674e4bf9351914b2cd83c7504560c:refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:35.8902911Z From https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:35.8906141Z  * [new ref]         539e05b9e80674e4bf9351914b2cd83c7504560c -> origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:35.8964004Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:35.9416722Z   origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:35.9477576Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:35.9913727Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:35.9955884Z ##[endgroup]
+2026-12-09T13:20:35.9957447Z ##[group]Determining the checkout info
+2026-12-09T13:20:35.9958107Z ##[endgroup]
+2026-12-09T13:20:35.9968440Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T13:20:36.0572206Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T13:20:36.0994671Z ##[group]Checking out the ref
+2026-12-09T13:20:36.1006461Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B feat/chat-context-index-memory-5.8.0 refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:36.7755117Z Switched to a new branch 'feat/chat-context-index-memory-5.8.0'
+2026-12-09T13:20:36.7782046Z branch 'feat/chat-context-index-memory-5.8.0' set up to track 'origin/feat/chat-context-index-memory-5.8.0'.
+2026-12-09T13:20:36.7873718Z ##[endgroup]
+2026-12-09T13:20:36.8440940Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T13:20:36.8882202Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:36.8936629Z ##[group]Removing auth
+2026-12-09T13:20:36.8937179Z Removing SSH command configuration
+2026-12-09T13:20:36.8947254Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:36.9427723Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:37.5859177Z Removing HTTP extra header
+2026-12-09T13:20:37.5870934Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:37.6306222Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:38.2449310Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:38.2458700Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:38.2834720Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:38.2835969Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:38.2837397Z includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:38.2838167Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:38.2888987Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:38.3263869Z D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:38.3384616Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D\:\\a\\_temp\\git\-credentials\-3fb84ab9\-8720\-4acc\-a767\-13ffa4de3433\.config
+2026-12-09T13:20:38.3815026Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:38.4185076Z D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:38.4237363Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-3fb84ab9\-8720\-4acc\-a767\-13ffa4de3433\.config
+2026-12-09T13:20:38.4653166Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:38.5030578Z /github/runner_temp/git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:38.5092721Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-3fb84ab9\-8720\-4acc\-a767\-13ffa4de3433\.config
+2026-12-09T13:20:38.5522930Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:38.5888536Z /github/runner_temp/git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config
+2026-12-09T13:20:38.5940198Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-3fb84ab9\-8720\-4acc\-a767\-13ffa4de3433\.config
+2026-12-09T13:20:38.6367280Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:39.2078999Z Removing credentials config 'D:\a\_temp\git-credentials-3fb84ab9-8720-4acc-a767-13ffa4de3433.config'
+2026-12-09T13:20:39.2091462Z ##[endgroup]
+2026-12-09T13:20:39.2557245Z ##[group]Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+2026-12-09T13:20:39.2558245Z with:
+2026-12-09T13:20:39.2558491Z   dotnet-version: 10.0.402
+2026-12-09T13:20:39.2558798Z   architecture: x64
+2026-12-09T13:20:39.2559048Z   cache: false
+2026-12-09T13:20:39.2559282Z ##[endgroup]
+2026-12-09T13:20:39.5996908Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Runtime dotnet -Channel LTS
+2026-12-09T13:20:41.5403240Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip size is 36983775 bytes.
+2026-12-09T13:20:41.5408842Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:41.5439240Z dotnet-install: Extracting the archive.
+2026-12-09T13:20:42.6276584Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:20:42.6284451Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:20:42.6291543Z dotnet-install: Installed version is 10.0.16
+2026-12-09T13:20:42.6302132Z dotnet-install: Installation finished
+2026-12-09T13:20:42.8121018Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Version 10.0.402
+2026-12-09T13:20:47.5615728Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.402/dotnet-sdk-10.0.402-win-x64.zip size is 300755826 bytes.
+2026-12-09T13:20:47.5620060Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:47.5650783Z dotnet-install: Extracting the archive.
+2026-12-09T13:21:09.1176036Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:21:09.1183783Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:21:09.1190086Z dotnet-install: Installed version is 10.0.402
+2026-12-09T13:21:09.1196090Z dotnet-install: Installation finished
+2026-12-09T13:21:09.1982609Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:21:09.1983192Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:21:09.1983901Z [36;1mNew-Item -ItemType Directory -Path artifacts/assistant-components -Force | Out-Null[0m
+2026-12-09T13:21:09.1985410Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1[0m
+2026-12-09T13:21:09.1986976Z [36;1mif (-not $browser) { throw 'No Chromium browser on the runner.' }[0m
+2026-12-09T13:21:09.1987542Z [36;1m$env:GLPI_TEST_CHROMIUM = $browser[0m
+2026-12-09T13:21:09.1988644Z [36;1mdotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win 2>&1 | Tee-Object 'artifacts/assistant-components/search-and-tools.log'[0m
+2026-12-09T13:21:09.1990009Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'Échec des recherches BGE ou du composant OpenCode.' }[0m
+2026-12-09T13:21:09.1991765Z [36;1mdotnet run --project tests/RelaisLiveChecks -c Release -p:PlaywrightPlatform=win -- --only-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-routing.log'[0m
+2026-12-09T13:21:09.1993281Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'Échec des parcours OpenCode en direct ou sur la bibliothèque.' }[0m
+2026-12-09T13:21:09.1994933Z [36;1mdotnet run --no-build --project tests/RelaisLiveChecks -c Release -- --only-user-harness 2>&1 | Tee-Object 'artifacts/assistant-components/assistant-user-routing.log'[0m
+2026-12-09T13:21:09.1996545Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'Échec du parcours OpenCode Utilisateur, de ses sources publiques ou de leur révocation.' }[0m
+2026-12-09T13:21:09.1998237Z [36;1mdotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-background-only 2>&1 | Tee-Object 'artifacts/assistant-components/background-pause.log'[0m
+2026-12-09T13:21:09.1999781Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'La préparation BGE doit laisser la priorité aux questions.' }[0m
+2026-12-09T13:21:09.2001168Z [36;1mdotnet run --no-build --project tests/RuntimeSessionChecks -c Release -- --documents-only 2>&1 | Tee-Object 'artifacts/assistant-components/documents-runtime.log'[0m
+2026-12-09T13:21:09.2002581Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'La préparation des documents, sa reprise ou ses droits ont échoué.' }[0m
+2026-12-09T13:21:09.2444060Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:21:09.2444592Z env:
+2026-12-09T13:21:09.2444868Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:21:09.2445235Z ##[endgroup]
+2026-12-09T13:21:53.2080375Z PASS Documents locaux · extraction, stockage et index vérifiables
+2026-12-09T13:21:53.2187597Z PASS Documents locaux · analyse LLM vérifiée et bornée
+2026-12-09T13:21:54.3319535Z PASS Documents locaux · recherche, citations, OpenCode, droits et rapport sans contenu privé
+2026-12-09T13:21:54.4272002Z PASS Assistant approfondi · configuration, environnement, dossier et message du composant
+2026-12-09T13:21:54.9386700Z PASS Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier
+2026-12-09T13:21:54.9404545Z PASS Assistant approfondi · lignes du protocole, entières, coupées ou trop longues
+2026-12-09T13:21:55.1621851Z PASS Assistant approfondi · mesures du moteur strictement numériques et bornées
+2026-12-09T13:21:55.2200228Z PASS Assistant approfondi · outils : protocole, bornes, appel interrompu
+2026-12-09T13:21:55.9526973Z PASS Assistant approfondi · outils : tube privé, jeton, session, relais perdu
+2026-12-09T13:21:55.9602841Z PASS Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application
+2026-12-09T13:21:55.9712236Z PASS Assistant approfondi · outils : aperçus sans enregistrement, sorties bornées, étapes visibles
+2026-12-09T13:21:55.9889343Z PASS Utilisateur · lecture d’aide obligatoire, droits et sources distinctes
+2026-12-09T13:21:59.4367279Z PASS Utilisateur · hôte OpenCode, profils, capacités et révocation
+2026-12-09T13:22:14.1712406Z PASS Assistant approfondi · outils sur la bibliothèque inventée : chercher, lire, compter, autre installation
+2026-12-09T13:22:14.3475293Z PASS Assistant approfondi · composant épinglé : téléchargement, empreinte, reprise, archive importée, retrait
+2026-12-09T13:22:15.7021334Z PASS Assistant approfondi · réponses, outils, reprise et arrêt complet
+2026-12-09T13:22:18.4105291Z PASS Assistant approfondi · tout ce que le composant demande de plus est refusé
+2026-12-09T13:22:46.3841786Z PASS Assistant approfondi · chaque panne mesurée arrête la question et la suivante répond
+2026-12-09T13:23:15.1553882Z PASS Assistant approfondi · démarrages manqués du composant et du moteur
+2026-12-09T13:23:23.6995639Z PASS Assistant approfondi · une seule copie du modèle : moteur prêté, repris, refusé pendant une installation
+2026-12-09T13:23:32.2871434Z PASS Assistant approfondi · bouton Arrêter, repos, préchauffage, fin de l’application
+2026-12-09T13:23:32.4435239Z PASS Relais local · catalogue, reprise, empreinte, conservation des fichiers et sortie JSON
+2026-12-09T13:23:32.4522962Z PASS Relais local · modèle conseillé selon la mémoire du poste, génération Qwen, délai des modèles lents et Bonsaï épinglé
+2026-12-09T13:23:33.0708108Z PASS Relais local · progression du téléchargement, connexion figée reprenable et annulation
+2026-12-09T13:23:33.1351931Z PASS Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI
+2026-12-09T13:23:46.0746866Z PASS Banc d’essai · questions tirées de l’historique : éligibilité, répartition, déterminisme et rapport sans titre ni numéro
+2026-12-09T13:23:46.1552759Z PASS Assistant · lecture du message : genres rectifiés, suites, textes illisibles
+2026-12-09T13:23:46.2321337Z PASS Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier
+2026-12-09T13:23:47.1735027Z TRACE réponse : written · Renouvelez le certificat depuis la console [1]. Sinon réinstallez le client VPN [2], puis attendez 15 minutes. · sources 5103/0,5101/1,5102/1 · points e93269,e93269 · étapes Recherche « mon vpn est refusé VPN refusé (certificat, client) » : 8 tickets résolus par les mots. | Lecture de 3 tickets résolus et de 1 fiche intégrée. | Réponse écrite en 0,0 s. | Sources revérifiées dans la bibliothèque juste avant la réponse.
+2026-12-09T13:23:48.4829456Z PASS Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés
+2026-12-09T13:23:48.5607962Z TRACE réponse publiée : written · Videz la file, puis relancez le service [1]. · sources 6001/0 · points e93269 · étapes Recherche « imprimante Atlas bloquée Imprimante Atlas bloquée » : 1 ticket résolu par les mots. | Lecture de 1 ticket résolu. | Réponse écrite en 0,0 s. | Sources revérifiées dans la bibliothèque juste avant la réponse.
+2026-12-09T13:23:51.1092054Z PASS Assistant · solutions publiées seules, et sans modèle de langage
+2026-12-09T13:23:51.5956803Z PASS Mémoire · secrets refusés, phrases qui en parlent acceptées
+2026-12-09T13:23:52.1496980Z PASS Mémoire · « retiens que », « chez nous, X veut dire Y », « oublie » reconnus sans modèle
+2026-12-09T13:23:52.1549096Z PASS Mémoire · les mots de la personne, jamais ceux d’un ticket ni d’une réponse
+2026-12-09T13:24:05.4507071Z PASS Mémoire · source, date, version courante seule, espaces séparés, fichier chiffré sans index
+2026-12-09T13:24:06.7516179Z PASS Mémoire · oubli en deux temps, aucun octet restant, aucun retour, remise à zéro
+2026-12-09T13:24:10.6805784Z PASS Mémoire · effets sur la recherche, consignes affichées, portée, injection, parcours identique sans souvenir
+2026-12-09T13:24:11.5699136Z PASS Mémoire · hors des sauvegardes et de la bibliothèque
+2026-12-09T13:24:11.7026425Z PASS Relais local · sélection FTS de solutions confirmées par installation et repli documentaire
+2026-12-09T13:24:14.0131999Z PASS Relais local · tous les candidats FTS sont évalués avant de garder les trois plus pertinents
+2026-12-09T13:24:14.0436883Z PASS Recherche par le sens · octets signés, proximité gardée, fusion des rangs et de leurs poids
+2026-12-09T13:24:15.7480062Z PASS Recherche par le sens · table créée dans une bibliothèque existante, vecteurs périmés, solutions publiées, ticket supprimé, hors des exports
+2026-12-09T13:24:18.2138115Z PASS Recherche par le sens · lecture en arrière-plan interrompue par une question, reprise ensuite, sans poids ni moteur
+2026-12-09T13:24:19.7870075Z PASS Recherche par le sens · usage réel par question, outils OpenCode, index partiel, replis et annulation
+2026-12-09T13:24:21.2185891Z PASS Fiches intégrées · retrouvées par les mots et par le sens, jamais mêlées aux tickets
+2026-12-09T13:24:37.9750865Z TRACE recherche · mots seuls (1er/3/5) · proche 93/97/100 % · paraphrase 25/41/56 % · parle 79/93/95 % · precise 79/97/100 %
+2026-12-09T13:24:37.9752855Z PASS Recherche · plein texte seul sur la bibliothèque inventée : 288 tickets, 192 questions
+2026-12-09T13:24:37.9790601Z PASS Assistant · clôture apprise des données : texte répété sur des sujets différents ou sans action, correctif d’une famille gardé
+2026-12-09T13:24:38.5854344Z TRACE problème de vpn : sources · 2 solutions documentées, tirées de 3 tickets résolus. · sources 5103,5101,5102 · semblables 5106,5105,5104 · suggestions 
+2026-12-09T13:24:38.5869920Z PASS Assistant · « problème de vpn » cite les deux vraies solutions, jamais la clôture générique, et liste les tickets sans solution
+2026-12-09T13:24:39.1225391Z TRACE VPN lent : undocumented · Aucune solution documentée : 1 ticket en parle sans expliquer la résolution. · sources  · semblables 5104 · suggestions Solutions documentées pour « VPN » · 3 tickets
+2026-12-09T13:24:39.1524765Z PASS Assistant · clôture seule : aucune solution documentée, tickets listés, recherche plus large proposée
+2026-12-09T13:24:39.6638953Z TRACE connexion impossible : clarify · La question recouvre plusieurs sujets (6 tickets). Lequel est concerné ? · sources  · semblables  · suggestions Messagerie · 2 tickets | VPN · 2 tickets | Wi-Fi · 2 tickets | Toutes les solutions
+2026-12-09T13:24:39.6778161Z TRACE VPN après connexion impossible : sources · 2 solutions documentées, tirées de 3 tickets résolus. · sources 5103,5101,5102 · semblables 5106,5105,5104 · suggestions 
+2026-12-09T13:24:39.7058223Z TRACE redémarrer après problème de vpn : sources · Une solution documentée, tirée de 2 tickets résolus. · sources 5101,5102 · semblables  · suggestions  / seul : sources · 2 solutions documentées, tirées de 3 tickets résolus. · sources 5101,5102,5301 · semblables  · suggestions 
+2026-12-09T13:24:39.7318960Z PASS Assistant · question vague : sujets tirés des catégories, puis relance qui affine la recherche
+2026-12-09T13:24:39.9407549Z PASS Relais local · extrait du cache dans la fenêtre lue en direct, espaces reformattés et texte disparu
+2026-12-09T13:24:40.5565884Z TRACE salut : chat/salutation · Bonjour ! Décrivez le problème avec vos mots : l’appareil ou le logiciel, ce qui s’affiche, depuis quand. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5596870Z TRACE Bonjour : chat/salutation · Bonjour ! Dites-moi ce qui ne va pas, avec l’appareil ou le logiciel et ce qui s’affiche, et je cherche comment cela a déjà été réglé. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5630540Z TRACE merci : chat/salutation · Je vous en prie. Je reste là si un autre problème se présente. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5664616Z TRACE ça va ? : chat/salutation · Tout fonctionne de mon côté, merci. Quel problème rencontrez-vous ? Indiquez l’appareil ou le logiciel, le message affiché et depuis quand. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5693117Z TRACE ok : chat/salutation · Entendu. Pour une autre question, décrivez le problème : l’appareil ou le logiciel, le message affiché, depuis quand. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5725570Z TRACE tu fais quoi ? : chat/salutation · Je cherche dans les tickets résolus les solutions déjà appliquées au problème décrit, et je cite chaque ticket utilisé. Décrivez le problème : l’appareil ou le logiciel, le message affiché, depuis quand. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5758991Z TRACE Merci beaucoup, bonne journée ! : chat/salutation · Au revoir. Revenez décrire le problème si besoin. · sources  · semblables  · étapes Message de politesse : réponse directe, sans consulter les tickets.
+2026-12-09T13:24:40.5926887Z TRACE salut, mon vpn ne marche plus : sources/ · 2 solutions documentées, tirées de 3 tickets résolus. · sources 5103,5101,5102 · semblables 5106,5105,5104 · étapes Recherche de « vpn » dans les tickets résolus ou clos, par les mots : 6 tickets candidats. | Lecture complète de 6 tickets : titre, catégorie, description, suivis, tâches et solution. | 3 tickets avec une solution documentée, 3 tickets sans solution documentée (clôture répétée ou sans action). | 2 solutions distinctes retenues, citées mot pour mot. | Sans modèle local : les solutions sont citées telles quelles. | Citations revérifiées dans la bibliothèque juste avant la réponse.
+2026-12-09T13:24:40.6148798Z TRACE ça ne marche pas : describe/describe · Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand. · sources  · semblables  · étapes Message sans appareil, logiciel ni symptôme précis : les tickets ne sont pas consultés. · VPN · 6 tickets | Poste de travail · 4 tickets | Messagerie · 3 tickets | Impression · 2 tickets
+2026-12-09T13:24:40.6188779Z TRACE j’ai un problème : describe/describe · Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand. · sources  · semblables  · étapes Message sans appareil, logiciel ni symptôme précis : les tickets ne sont pas consultés. · VPN · 6 tickets | Poste de travail · 4 tickets | Messagerie · 3 tickets | Impression · 2 tickets
+2026-12-09T13:24:40.6225605Z TRACE ça bug : describe/describe · Décrivez le problème pour que je cherche une solution : l’appareil ou le logiciel concerné, le message affiché, depuis quand. · sources  · semblables  · étapes Message sans appareil, logiciel ni symptôme précis : les tickets ne sont pas consultés. · VPN · 6 tickets | Poste de travail · 4 tickets | Messagerie · 3 tickets | Impression · 2 tickets
+2026-12-09T13:24:40.6319546Z TRACE ma webcam ne marche plus : empty/ · Aucun ticket résolu ou clos des fiches conservées ne correspond à « webcam ». Précisez l’appareil ou le logiciel, le message affiché ou le code d’erreur. · sources  · semblables  · étapes Recherche de « webcam » dans les tickets résolus ou clos, par les mots : 1 ticket candidat. | Lecture complète de 1 ticket : titre, catégorie, description, suivis, tâches et solution. | 1 ticket écarté : ni le titre ni le passage cité ne nomment « webcam ».
+2026-12-09T13:24:40.6364720Z TRACE explique l’étape 2 : chat/suite · Pour expliquer la réponse précédente, il faut le modèle local : activez-le dans Réglages › Assistant. Vous pouvez aussi reformuler la question avec l’appareil, le logiciel ou le message d’erreur. · sources  · semblables  · étapes Question sur la réponse précédente : les tickets ne sont pas consultés de nouveau.
+2026-12-09T13:24:40.6391517Z TRACE c’est quoi un galet ? : chat/suite · Pour expliquer la réponse précédente, il faut le modèle local : activez-le dans Réglages › Assistant. Vous pouvez aussi reformuler la question avec l’appareil, le logiciel ou le message d’erreur. · sources  · semblables  · étapes Question sur la réponse précédente : les tickets ne sont pas consultés de nouveau.
+2026-12-09T13:24:40.6419634Z TRACE et si ça ne marche pas ? : chat/suite · Pour expliquer la réponse précédente, il faut le modèle local : activez-le dans Réglages › Assistant. Vous pouvez aussi reformuler la question avec l’appareil, le logiciel ou le message d’erreur. · sources  · semblables  · étapes Question sur la réponse précédente : les tickets ne sont pas consultés de nouveau.
+2026-12-09T13:24:40.6438508Z TRACE pourquoi ? : chat/suite · Pour expliquer la réponse précédente, il faut le modèle local : activez-le dans Réglages › Assistant. Vous pouvez aussi reformuler la question avec l’appareil, le logiciel ou le message d’erreur. · sources  · semblables  · étapes Question sur la réponse précédente : les tickets ne sont pas consultés de nouveau.
+2026-12-09T13:24:40.7033288Z PASS Assistant · salut, bonjour, merci, ça va, ok, tu fais quoi : conversation sans recherche ni source ; demande vide, rien de proche et question sur la réponse, sans modèle
+2026-12-09T13:24:42.1632392Z PASS Assistant · mots répétés par presque tous les tickets appris des données, jamais cherchés
+2026-12-09T13:24:42.7433245Z TRACE certificat vpn expiré : sources/ · 3 solutions documentées, tirées de 3 tickets résolus. · sources 5103,5802,5801 · semblables  · étapes Recherche de « certificat vpn expiré » dans les tickets résolus ou clos, par les mots : 8 tickets candidats. | Lecture complète de 8 tickets : titre, catégorie, description, suivis, tâches et solution. | 5 tickets écartés : ni le titre ni le passage cité ne nomment « certificat vpn expiré ». | 3 tickets avec une solution documentée, 0 tickets sans solution documentée (clôture répétée ou sans action). | 3 solutions distinctes retenues, citées mot pour mot. | Sans modèle local : les solutions sont citées telles quelles. | Citations revérifiées dans la bibliothèque juste avant la réponse.
+2026-12-09T13:24:42.7440867Z PASS Assistant · la solution, puis le passage, qui nomme le sujet est citée quand le titre ne le nomme pas
+2026-12-09T13:24:42.9772207Z PASS Relais local · visibilité du fragment et séparation des audiences
+2026-12-09T13:24:43.1085097Z PASS Relais local · paraphrase française, sujet demandé et code de diagnostic
+2026-12-09T13:24:43.1086784Z PASS Relais local · citations exactes, espaces reformattés, citations ambiguës ou inventées
+2026-12-09T13:24:43.1340238Z PASS Agent Relais · citation à espaces près, tranche exacte affichée, citations ambiguës ou inventées refusées
+2026-12-09T13:24:43.1664509Z PASS Harnais Relais · budgets, observations, reprises uniques, boucle, échecs récupérables ou non et annulation
+2026-12-09T13:24:43.1677626Z PASS Moteur Relais · une sortie au-delà de 64 Kio est signalée comme trop longue
+2026-12-09T13:24:43.1768768Z PASS Moteur Relais · le banc lit seulement les nombres des lignes de mesure de llama.cpp, et seulement pendant sa question
+2026-12-09T13:24:43.1837359Z PASS Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui
+2026-12-09T13:24:43.1976193Z PASS Moteur résident · grammaires synchronisées avec les schémas, suffixes des gabarits et structures llama.cpp
+2026-12-09T13:24:43.3768606Z Canaux du moteur résident : AccessAllowed BuiltinAdministratorsSid, AccessAllowed LocalSystemSid, AccessAllowed session de connexion du compte ; aucun autre compte.
+2026-12-09T13:24:43.8134988Z PASS Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation
+2026-12-09T13:24:49.0516179Z PASS Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court
+2026-12-09T13:24:50.3251804Z PASS Moteur résident · textes de l’assistant : texte qui s’écrit, annulation en cours, données sans jeton spécial, tête lue d’avance, vecteurs, repli sur le processus court
+2026-12-09T13:24:50.4318537Z PASS Relais local · retrait des preuves devenues obsolètes pendant la recherche
+2026-12-09T13:24:50.6432800Z PASS Shared title terms lead the ranking and category-only or one-word automatic suggestions are refused
+2026-12-09T13:24:50.9683518Z PASS Resolved complete confirmed predecessors stay in the source installation and exclude the source ticket
+2026-12-09T13:24:51.1543102Z PASS Distinctive alphanumeric error codes survive token selection without becoming ticket identifiers
+2026-12-09T13:24:51.3259218Z PASS A stale source uses only its conserved index title and cannot reuse old detail symptoms
+2026-12-09T13:24:51.4257713Z PASS An insufficient title explains the limitation while an explicit one-term search remains local and useful
+2026-12-09T13:24:51.5273695Z PASS Solution citations retain their exact text, C1, hash, section and original validated URL
+2026-12-09T13:24:51.7019783Z TRACE resolved citations: Historique synthétique: solution=True | Titre de la fiche GLPI: solution=False | Colonnes de l’index GLPI: solution=False | Index GLPI: solution=False
+2026-12-09T13:24:51.7052973Z PASS Resolved-only search keeps the original solution visible ahead of repeated index and detail titles
+2026-12-09T13:24:51.7949453Z PASS Evidence within collected content can justify a match and is distinguished from title overlap
+2026-12-09T13:24:56.6942393Z PASS Large result sets are explicitly bounded and the resolution read cannot mutate tickets or outbox
+2026-12-09T13:24:56.7484196Z PASS Cancellation and oversized manual queries stop before any search output is produced
+2026-12-09T13:24:56.8156266Z 76/76 ticket resolution checks passed.
+2026-12-09T13:25:26.1871502Z PASS OpenCode answer · OpenCode orchestre les trois modèles ; le 2B conserve ses réponses par extraction
+2026-12-09T13:25:30.3663493Z PASS OpenCode answer · le parcours du 2B cite la solution complète sans demander au modèle de la réécrire
+2026-12-09T13:25:42.6132830Z PASS OpenCode answer · cherché et lu dans GLPI, cité, étapes visibles, source ouverte
+2026-12-09T13:25:46.4983982Z PASS OpenCode answer · comptes de GLPI, « mes » sans identité, ticket nommé par la personne
+2026-12-09T13:25:54.2966068Z PASS OpenCode answer · une action n’est préparée que si la personne l’a demandée, sur ce ticket, avec cette valeur
+2026-12-09T13:26:21.9771926Z PASS OpenCode answer · OpenCode utilisé en rapide, équilibré et approfondi ; désactivation respectée ; usage réel par question
+2026-12-09T13:26:38.3710960Z PASS OpenCode answer · échecs dits, parcours habituel, moteur préparé de nouveau, refus de GLPI, périmètre changé
+2026-12-09T13:26:54.9401471Z PASS OpenCode answer · fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel, fiche rouverte
+2026-12-09T13:27:06.4969964Z PASS OpenCode answer · suspendu après trois échecs, et dit
+2026-12-09T13:27:09.6404585Z PASS OpenCode answer · arrêt par la personne, état, fermeture sans processus ni dossier restant
+2026-12-09T13:27:15.0509840Z PASS FAQ · une session self-service attestée est obligatoire
+2026-12-09T13:27:15.6152651Z PASS FAQ · menu sans FAQ, aucune tentative de lecture
+2026-12-09T13:27:20.3397708Z PASS FAQ · trois ouvertures maximum et seuls les articles publiés sont cités
+2026-12-09T13:27:20.3400710Z PASS FAQ · contenu de la fiche, onglets et filtre initial conservés
+2026-12-09T13:27:20.9704248Z PASS FAQ · aucune source inventée pour negative
+2026-12-09T13:27:21.5963439Z PASS FAQ · aucune source inventée pour unpublished
+2026-12-09T13:27:22.1812381Z PASS FAQ · aucune source inventée pour mismatch
+2026-12-09T13:27:22.5970799Z PASS FAQ · aucune source inventée pour empty
+2026-12-09T13:27:22.5972649Z PASS FAQ · aucune fiche lue pour empty
+2026-12-09T13:27:22.9542145Z PASS FAQ · aucune source inventée pour ignored
+2026-12-09T13:27:22.9544756Z PASS FAQ · aucune fiche lue pour ignored
+2026-12-09T13:27:23.1092891Z PASS FAQ · aucune source inventée pour forbidden
+2026-12-09T13:27:23.1099357Z PASS FAQ · aucune fiche lue pour forbidden
+2026-12-09T13:27:23.4649415Z PASS FAQ · changement de profil en ouvrant l’article refusé
+2026-12-09T13:27:23.4653836Z PASS FAQ · un autre compte impose une nouvelle connexion
+2026-12-09T13:27:23.4658606Z PASS FAQ · onglet initial préservé en fin de session
+2026-12-09T13:27:26.3190096Z PASS FAQ · la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé
+2026-12-09T13:27:26.3193637Z PASS FAQ · réponse sans modèle ni brouillon et aucun appel métier en écriture ou aux tickets
+2026-12-09T13:27:28.0206756Z PASS FAQ · avec le modèle local, seules les cartes de FAQ vérifiées étayent la réponse protégée
+2026-12-09T13:27:30.0456244Z PASS FAQ · avec un modèle qui cite, la FAQ publiée est citée telle quelle, sans fiche incertaine
+2026-12-09T13:27:30.6701749Z PASS FAQ · sans article utile, un brouillon à transmettre et aucun conseil général
+2026-12-09T13:27:33.0585214Z PASS User help · sans modèle ni OpenCode : les FAQ affichées portent leurs vrais reçus et restent rappelables
+2026-12-09T13:27:34.2063303Z PASS User help · sans modèle : les anciens passages sont masqués dès que la publication est retirée
+2026-12-09T13:27:34.2080462Z PASS User help · ancien reçu utilisateur S1 sans provenance : masqué, sans effacement du message
+2026-12-09T13:27:35.4473762Z PASS User help · modèle ordinaire : la FAQ déjà retirée est effacée avant le prompt de compréhension et ne peut pas être racontée à nouveau
+2026-12-09T13:27:39.7960129Z PASS User help · FAQ retirée pendant la compréhension : même le raccourci de reprise des étapes refuse l’ancien passage
+2026-12-09T13:27:44.4299997Z PASS User help · FAQ retirée pendant la rédaction ordinaire : dépendances précédentes et sources écrites sont refusées avant affichage
+2026-12-09T13:27:46.5565036Z PASS User help · FAQ longue : la carte affichée et le reçu portent le même extrait complet, titre public de plus de 300 caractères admis
+2026-12-09T13:27:46.5758286Z PASS User help · la lecture ne peut pas précéder la recherche
+2026-12-09T13:27:47.2732646Z PASS User help · recherche FAQ native : titres publics, encore aucune preuve
+2026-12-09T13:27:48.4971781Z PASS User help · A1 relu et publication revérifiée après lecture
+2026-12-09T13:27:49.1322779Z PASS User help · le vrai chemin de capture conserve un reçu FAQ typé, réadmis par lecture native
+2026-12-09T13:27:49.1348638Z PASS User help · reçu absent, type inconnu, autre identité/installation ou empreinte falsifiée : refus avant lecture
+2026-12-09T13:27:50.4761014Z PASS User help · retrait de publication : ni réponse en cours ni historique réadmis
+2026-12-09T13:27:51.0938091Z PASS User help · ancien A1 révoqué : contexte effacé avant le prochain prompt
+2026-12-09T13:27:51.0943865Z PASS User help · nouveau sujet explicite : l’ancien texte sans fil ni citations ne devient pas un contexte orphelin
+2026-12-09T13:27:51.6932707Z PASS User help · contexte A1 encore publié : reçu conservé comme dépendance du prochain tour
+2026-12-09T13:27:52.4423992Z PASS User help · ancien A1 retiré pendant la génération suivante : réponse et contexte refusés
+2026-12-09T13:27:52.6953518Z PASS User help · fiche intégrée : identité, clé et passage exact requis pour le rappel
+2026-12-09T13:27:57.4673525Z PASS User help · solution publique corroborée : passage autorisé sans titre ni diagnostic privé
+2026-12-09T13:28:01.5116561Z PASS User help · solution publique : relecture finale et reçu durable réadmis par ID exact
+2026-12-09T13:28:05.6500290Z PASS User help · visibilité de solution retirée : ni boîte d’outils ni historique ne la restituent
+2026-12-09T13:28:05.6539334Z PASS User help · historique : aucun accès par un repère non trouvé
+2026-12-09T13:28:06.8171159Z PASS User help · historique propre : lecture, date, rôle et correction conservés
+2026-12-09T13:28:07.2305498Z PASS User help · le vrai délégué de rappel appelle exclusivement publicOnly:true
+2026-12-09T13:28:07.6358850Z PASS User help · correction ou oubli de l’historique pendant la réponse : admission refusée
+2026-12-09T13:28:17.8335684Z PASS User help · chat Utilisateur : OpenCode recherche et lit réellement A1, reçu privé absent des cartes
+2026-12-09T13:28:21.3735097Z PASS User help · la révocation attend la lecture A1 effectivement terminée
+2026-12-09T13:28:25.7737788Z PASS User help · publication retirée pendant la génération : réponse non admise et repli explicite sans ancienne source
+2026-12-09T13:28:26.0427343Z PASS User help · changement serveur sans navigation du portail conservé : faq masqué
+2026-12-09T13:28:26.2822919Z PASS User help · changement serveur sans navigation du portail conservé : sheet masqué
+2026-12-09T13:28:26.5113760Z PASS User help · changement serveur sans navigation du portail conservé : solution masqué
+2026-12-09T13:28:26.6565918Z PASS User help · un reçu utilisateur ne devient pas un droit du profil technique
+2026-12-09T13:28:26.6567273Z PASS User help · changement de profil : anciennes capacités utilisateur inutilisables
+2026-12-09T13:28:26.6569106Z PASS FAQ · les outils Utilisateur et reçus n’ouvrent aucune route arbitraire et n’effectuent aucune écriture
+2026-12-09T13:28:26.6890144Z 22 contrôles FAQ terminés.
+2026-12-09T13:28:43.9507567Z PASS Relais meaning: the first question holds a delayed index wake until the last foreground pause ends
+2026-12-09T13:28:44.0278661Z TRACE runtime progress {"message":"Pr\u00E9paration de la copie isol\u00E9e","elapsedMilliseconds":0}
+2026-12-09T13:28:44.9210981Z TRACE runtime progress {"message":"Index local pr\u00E9par\u00E9","elapsedMilliseconds":912}
+2026-12-09T13:28:45.0219372Z TRACE runtime progress {"message":"Espace d\u2019\u00E9quipe pr\u00E9par\u00E9","elapsedMilliseconds":1012}
+2026-12-09T13:28:45.0358503Z TRACE runtime progress {"message":"Contenus fictifs pr\u00E9par\u00E9s","elapsedMilliseconds":1026}
+2026-12-09T13:28:46.0306689Z TRACE runtime progress {"message":"Fiches fictives enregistr\u00E9es","elapsedMilliseconds":2021}
+2026-12-09T13:28:46.6605976Z TRACE runtime progress {"message":"Planning fictif enregistr\u00E9","elapsedMilliseconds":2651}
+2026-12-09T13:28:46.9396347Z TRACE runtime progress {"message":"Tourn\u00E9es et notes fictives enregistr\u00E9es","elapsedMilliseconds":2930}
+2026-12-09T13:28:47.1556192Z TRACE runtime progress {"message":"Archive locale pr\u00E9par\u00E9e","elapsedMilliseconds":3146}
+2026-12-09T13:28:47.1563042Z TRACE runtime progress {"message":"Copie isol\u00E9e pr\u00EAte","elapsedMilliseconds":3147}
+2026-12-09T13:28:47.1755987Z TRACE runtime progress {"message":"Pr\u00E9paration de la copie isol\u00E9e","elapsedMilliseconds":0}
+2026-12-09T13:28:47.4913672Z TRACE runtime progress {"message":"Index local pr\u00E9par\u00E9","elapsedMilliseconds":315}
+2026-12-09T13:28:47.5946200Z TRACE runtime progress {"message":"Espace d\u2019\u00E9quipe pr\u00E9par\u00E9","elapsedMilliseconds":418}
+2026-12-09T13:28:47.5968656Z TRACE runtime progress {"message":"Contenus fictifs pr\u00E9par\u00E9s","elapsedMilliseconds":421}
+2026-12-09T13:28:48.3230977Z TRACE runtime progress {"message":"Fiches fictives enregistr\u00E9es","elapsedMilliseconds":1147}
+2026-12-09T13:28:48.8097838Z TRACE runtime progress {"message":"Planning fictif enregistr\u00E9","elapsedMilliseconds":1634}
+2026-12-09T13:28:48.8730695Z TRACE runtime progress {"message":"Tourn\u00E9es et notes fictives enregistr\u00E9es","elapsedMilliseconds":1697}
+2026-12-09T13:28:48.9452552Z TRACE runtime progress {"message":"Archive locale pr\u00E9par\u00E9e","elapsedMilliseconds":1754}
+2026-12-09T13:28:48.9454243Z TRACE runtime progress {"message":"Copie isol\u00E9e pr\u00EAte","elapsedMilliseconds":1759}
+2026-12-09T13:28:48.9564750Z TRACE runtime progress {"message":"Pr\u00E9paration de la copie isol\u00E9e","elapsedMilliseconds":0}
+2026-12-09T13:28:49.0953645Z PASS Relais meaning: simulation holds the normal index across replacement and cancellation until every pause ends
+2026-12-09T13:28:49.1189184Z TRACE runtime progress {"message":"Pr\u00E9paration de la copie isol\u00E9e","elapsedMilliseconds":0}
+2026-12-09T13:28:49.4085332Z TRACE runtime progress {"message":"Index local pr\u00E9par\u00E9","elapsedMilliseconds":289}
+2026-12-09T13:28:49.5067738Z TRACE runtime progress {"message":"Espace d\u2019\u00E9quipe pr\u00E9par\u00E9","elapsedMilliseconds":387}
+2026-12-09T13:28:49.5092022Z TRACE runtime progress {"message":"Contenus fictifs pr\u00E9par\u00E9s","elapsedMilliseconds":390}
+2026-12-09T13:28:50.1532328Z TRACE runtime progress {"message":"Fiches fictives enregistr\u00E9es","elapsedMilliseconds":1034}
+2026-12-09T13:28:50.6157374Z TRACE runtime progress {"message":"Planning fictif enregistr\u00E9","elapsedMilliseconds":1496}
+2026-12-09T13:28:50.6631915Z TRACE runtime progress {"message":"Tourn\u00E9es et notes fictives enregistr\u00E9es","elapsedMilliseconds":1544}
+2026-12-09T13:28:50.7221883Z TRACE runtime progress {"message":"Archive locale pr\u00E9par\u00E9e","elapsedMilliseconds":1603}
+2026-12-09T13:28:50.7223631Z TRACE runtime progress {"message":"Copie isol\u00E9e pr\u00EAte","elapsedMilliseconds":1603}
+2026-12-09T13:28:50.7286132Z PASS Relais meaning: closing a simulation releases its pause without restarting the normal index
+2026-12-09T13:28:50.7287335Z 3/3 Runtime session isolation and shutdown checks passed.
+2026-12-09T13:28:56.8343611Z PASS Relais documents: explicit import analyzes every passage then indexes original text and opens its sources
+2026-12-09T13:28:57.6519903Z PASS Relais documents: a question cancels background inference and nested pauses defer its automatic resume
+2026-12-09T13:28:58.1187221Z PASS Relais documents: cancellation preserves complete analysis and embedding batches for a real resume
+2026-12-09T13:28:59.5649153Z PASS Relais documents: invalid analysis keeps originals searchable and a later preparation repairs it
+2026-12-09T13:28:59.5976748Z PASS Relais documents: the user profile cannot read, import or change private workstation documents
+2026-12-09T13:28:59.5978070Z 5/5 Runtime session isolation and shutdown checks passed.
+2026-12-09T13:29:00.0639123Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:29:00.0639866Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:29:00.0641157Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1[0m
+2026-12-09T13:29:00.0642586Z [36;1mif (-not $browser) { throw 'No Chromium browser on the runner.' }[0m
+2026-12-09T13:29:00.0643222Z [36;1m$env:GLPI_TEST_CHROMIUM = $browser[0m
+2026-12-09T13:29:00.0644298Z [36;1m$driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'[0m
+2026-12-09T13:29:00.0645433Z [36;1m$env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'[0m
+2026-12-09T13:29:00.0646255Z [36;1m$env:GLPI_TEST_SCREENSHOTS = Join-Path $PWD 'artifacts/assistant-components'[0m
+2026-12-09T13:29:00.0647449Z [36;1m# Profile assertions run inside relais-ui.cjs in the model-downloads job; its helper is not a standalone script.[0m
+2026-12-09T13:29:00.0648427Z [36;1mforeach ($script in @('relais-harness-ui', 'relais-documents-ui')) {[0m
+2026-12-09T13:29:00.0649550Z [36;1m  & (Join-Path $driver 'node/win32_x64/node.exe') "tests/TicketResolutionChecks/$script.cjs" 2>&1 | Tee-Object "artifacts/assistant-components/$script.log"[0m
+2026-12-09T13:29:00.0650747Z [36;1m  if ($LASTEXITCODE -ne 0) { throw "Échec des écrans de l’assistant : $script" }[0m
+2026-12-09T13:29:00.0651350Z [36;1m}[0m
+2026-12-09T13:29:00.0732944Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:29:00.0733471Z env:
+2026-12-09T13:29:00.0733841Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:29:00.0734194Z ##[endgroup]
+2026-12-09T13:29:05.0412813Z PASS Interface OpenCode et BGE · carte des réglages, téléchargement, activation, suspension, retrait, repli dit avant la réponse, en direct et hors connexion.
+2026-12-09T13:29:14.5222561Z PASS Documents de l’assistant · cinq formats, import/erreurs, préparation/arrêt, exclusion/retrait, texte sûr, pagination et localisations, citations live/local, documents seuls et séparation du profil Utilisateur.
+2026-12-09T13:29:14.8634092Z Prepare all required actions
+2026-12-09T13:29:14.8635032Z Getting action download info
+2026-12-09T13:29:15.2481040Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-09T13:29:15.3581557Z ##[group]Run ./.github/actions/retain-evidence
+2026-12-09T13:29:15.3582091Z with:
+2026-12-09T13:29:15.3582476Z   name: assistant-components-48311179181-1
+2026-12-09T13:29:15.3583031Z   path: artifacts/assistant-components/
+2026-12-09T13:29:15.3583499Z env:
+2026-12-09T13:29:15.3583864Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:29:15.3584588Z ##[endgroup]
+2026-12-09T13:29:15.3693693Z ##[start-action display=Run python build-tools/retain-ci.py;id=__self.__run]
+2026-12-09T13:29:15.3950101Z ##[group]Run python build-tools/retain-ci.py
+2026-12-09T13:29:15.3950583Z [36;1mpython build-tools/retain-ci.py[0m
+2026-12-09T13:29:15.4030831Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:29:15.4031407Z env:
+2026-12-09T13:29:15.4031750Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:29:15.4032247Z   GLPI_RETAIN_PATH: artifacts/assistant-components/
+2026-12-09T13:29:15.4032823Z   GLPI_RETAIN_NAME: assistant-components-48311179181-1
+2026-12-09T13:29:15.4033300Z ##[endgroup]
+2026-12-09T13:29:17.3243063Z GLPI_CI_EVIDENCE {"attempt":1,"bytes":1386886,"commit":"539e05b9e80674e4bf9351914b2cd83c7504560c","job":"assistant-components","name":"assistant-components-48311179181-1.zip","repository":"M4D135/GLPI-Pilot","run":48311179181,"sha256":"b9450278233456547dc8da36f95138e8d22d2b4d7513584177d010e8a9d13a3c"}
+2026-12-09T13:29:17.4482389Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=2078]
+2026-12-09T13:29:17.4487694Z ##[start-action display=Run python3 build-tools/retain-ci.py;id=__self.__run_2]
+2026-12-09T13:29:17.4495956Z ##[end-action id=__self.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-09T13:29:17.4499336Z ##[start-action display=Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9;id=__self.__actions_upload-artifact]
+2026-12-09T13:29:17.4687665Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-09T13:29:17.4688231Z with:
+2026-12-09T13:29:17.4688553Z   name: assistant-components-48311179181-1
+2026-12-09T13:29:17.4689013Z   path: artifacts/assistant-components/
+2026-12-09T13:29:17.4689420Z   if-no-files-found: warn
+2026-12-09T13:29:17.4690090Z   retention-days: 14
+2026-12-09T13:29:17.4690375Z   compression-level: 6
+2026-12-09T13:29:17.4690923Z   overwrite: false
+2026-12-09T13:29:17.4691293Z   include-hidden-files: false
+2026-12-09T13:29:17.4691655Z   archive: true
+2026-12-09T13:29:17.4691950Z env:
+2026-12-09T13:29:17.4692257Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:29:17.4692647Z ##[endgroup]
+2026-12-09T13:29:17.6724351Z With the provided path, there will be 15 files uploaded
+2026-12-09T13:29:17.6731683Z Artifact name is valid!
+2026-12-09T13:29:17.6733167Z Root directory input is valid!
+2026-12-09T13:29:18.0945427Z Uploading artifact: assistant-components-48311179181-1.zip
+2026-12-09T13:29:18.0989270Z Beginning upload of artifact content to blob storage
+2026-12-09T13:29:18.9387300Z Uploaded bytes 1394014
+2026-12-09T13:29:19.0099554Z Finished uploading artifact content to blob storage!
+2026-12-09T13:29:19.0101496Z SHA256 digest of uploaded artifact is 7e88b21299370383c44bc6f785924c3d44ac1b90d6e745adf2e017a8ebfa5cc9
+2026-12-09T13:29:19.0103825Z Finalizing artifact upload
+2026-12-09T13:29:19.5943605Z Artifact assistant-components-48311179181-1 successfully finalized. Artifact ID 16291266751
+2026-12-09T13:29:19.5946179Z Artifact assistant-components-48311179181-1 has been successfully uploaded! Final size is 1394014 bytes. Artifact ID is 16291266751
+2026-12-09T13:29:19.5954222Z Artifact download URL: https://github.com/M4D135/GLPI-Pilot/actions/runs/48311179181/artifacts/16291266751
+2026-12-09T13:29:19.6137385Z ##[end-action id=__self.__actions_upload-artifact;outcome=success;conclusion=success;duration_ms=2163]
+2026-12-09T13:29:19.6381110Z Post job cleanup.
+2026-12-09T13:29:19.8247713Z Post job cleanup.
+2026-12-09T13:29:20.0434344Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:29:20.0849280Z git version 2.56.1.windows.1
+2026-12-09T13:29:20.0930915Z Temporarily overriding HOME='D:\a\_temp\84e0684d-0522-41c1-8b39-e9a30a4e1b7d' before making global git config changes
+2026-12-09T13:29:20.0933934Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:29:20.0943768Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:29:20.1385059Z Removing SSH command configuration
+2026-12-09T13:29:20.1398618Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:29:20.1849070Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:29:20.8397595Z Removing HTTP extra header
+2026-12-09T13:29:20.8410023Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:29:20.8851634Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:29:21.5398494Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:29:21.5411590Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:29:21.5837650Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:29:22.2434690Z Cleaning up orphan processes
+2026-12-09T13:29:22.2750946Z Terminate orphan process: pid (1412) (VBCSCompiler)
+2026-12-09T13:29:22.2819526Z Terminate orphan process: pid (508) (conhost)
+

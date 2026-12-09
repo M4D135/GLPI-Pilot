@@ -1,0 +1,30 @@
+{
+  "id": 48311179181,
+  "name": "Interface - contrôle court des PR",
+  "head_branch": "feat/chat-context-index-memory-5.8.0",
+  "head_sha": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "path": ".github/workflows/interface-pr-check.yml",
+  "run_number": 134,
+  "event": "push",
+  "status": "completed",
+  "conclusion": "success",
+  "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48311179181",
+  "created_at": "2026-12-09T13:20:24Z",
+  "updated_at": "2026-12-09T13:29:24Z",
+  "run_attempt": 1,
+  "run_started_at": "2026-12-09T13:20:24Z",
+  "head_commit": {
+    "id": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "tree_id": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+    "message": "fix(kbza): prioritize foreground history and pause busy Home motion\n\nPause the normal index and document work throughout foreground KBZA calls, preserving nested pauses and releasing them on error or cancellation. Keep background KBZA projections independent.\n\nPause Home decorations while an operation runs and retain the progress indicator. Record the failed 22ede42 native and User diagnostics without changing production deadlines or qualification gates.",
+    "timestamp": "2026-12-09T13:20:15Z",
+    "author": {
+      "name": "M4D135",
+      "email": "ciantemar@me.com"
+    },
+    "committer": {
+      "name": "M4D135",
+      "email": "ciantemar@me.com"
+    }
+  }
+}

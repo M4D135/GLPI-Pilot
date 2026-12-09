@@ -1,0 +1,296 @@
+﻿2026-12-09T13:20:27.2093338Z Current runner version: '2.338.2'
+2026-12-09T13:20:27.2114935Z ##[group]Runner Image Provisioner
+2026-12-09T13:20:27.2115587Z Hosted Compute Agent
+2026-12-09T13:20:27.2116428Z Version: 20261111.635
+2026-12-09T13:20:27.2116900Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T13:20:27.2117418Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T13:20:27.2117934Z Worker ID: {865e9349-ae67-4527-963e-6f9041147699}
+2026-12-09T13:20:27.2118523Z Region: eastus
+2026-12-09T13:20:27.2118945Z Cloud: Azure
+2026-12-09T13:20:27.2119335Z ##[endgroup]
+2026-12-09T13:20:27.2120399Z ##[group]Operating System
+2026-12-09T13:20:27.2120898Z Microsoft Windows Server 2025
+2026-12-09T13:20:27.2121375Z 10.0.26100
+2026-12-09T13:20:27.2121746Z Datacenter
+2026-12-09T13:20:27.2122176Z ##[endgroup]
+2026-12-09T13:20:27.2122565Z ##[group]Runner Image
+2026-12-09T13:20:27.2123056Z Image: windows-2025-vs2026
+2026-12-09T13:20:27.2123490Z Version: 20261129.326.1
+2026-12-09T13:20:27.2124684Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T13:20:27.2126005Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T13:20:27.2126748Z ##[endgroup]
+2026-12-09T13:20:27.2127574Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T13:20:27.2129042Z Contents: read
+2026-12-09T13:20:27.2129489Z Metadata: read
+2026-12-09T13:20:27.2129916Z ##[endgroup]
+2026-12-09T13:20:27.2131582Z Secret source: Actions
+2026-12-09T13:20:27.2132211Z Cache mode: write
+2026-12-09T13:20:27.2132839Z Prepare workflow directory
+2026-12-09T13:20:27.2501256Z Prepare all required actions
+2026-12-09T13:20:27.2562353Z Getting action download info
+2026-12-09T13:20:27.5018688Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-09T13:20:27.6006991Z Download action repository 'actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68' (SHA:a98b56852c35b8e3190ac28c8c2271da59106c68)
+2026-12-09T13:20:27.9525902Z Complete job name: Création GLPI · reçu et redirection native
+2026-12-09T13:20:28.0879401Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-09T13:20:28.0880660Z with:
+2026-12-09T13:20:28.0880981Z   persist-credentials: false
+2026-12-09T13:20:28.0881376Z   repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.0884433Z   token: ***
+2026-12-09T13:20:28.0884734Z   ssh-strict: true
+2026-12-09T13:20:28.0885042Z   ssh-user: git
+2026-12-09T13:20:28.0885336Z   clean: true
+2026-12-09T13:20:28.0885648Z   sparse-checkout-cone-mode: true
+2026-12-09T13:20:28.0886027Z   fetch-depth: 1
+2026-12-09T13:20:28.0886341Z   fetch-tags: false
+2026-12-09T13:20:28.0886658Z   show-progress: true
+2026-12-09T13:20:28.0886968Z   lfs: false
+2026-12-09T13:20:28.0887251Z   submodules: false
+2026-12-09T13:20:28.0887564Z   set-safe-directory: true
+2026-12-09T13:20:28.0887917Z   allow-unsafe-pr-checkout: false
+2026-12-09T13:20:28.0888476Z env:
+2026-12-09T13:20:28.0888793Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:20:28.0889149Z   DOTNET_NOLOGO: 1
+2026-12-09T13:20:28.0889490Z ##[endgroup]
+2026-12-09T13:20:28.2107128Z Syncing repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.2108399Z ##[group]Getting Git version info
+2026-12-09T13:20:28.2108871Z Working directory is 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.2791356Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:20:28.5682548Z git version 2.56.1.windows.1
+2026-12-09T13:20:28.5721988Z ##[endgroup]
+2026-12-09T13:20:28.5737420Z Temporarily overriding HOME='D:\a\_temp\0def3a44-21f4-4d03-95cf-948ec9244414' before making global git config changes
+2026-12-09T13:20:28.5739123Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:20:28.5747082Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.6353549Z Deleting the contents of 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.6357950Z ##[group]Determining repository object format
+2026-12-09T13:20:28.6359559Z ##[endgroup]
+2026-12-09T13:20:28.6360800Z ##[group]Initializing the repository
+2026-12-09T13:20:28.6367192Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.7108854Z Initialized empty Git repository in D:/a/GLPI-Pilot/GLPI-Pilot/.git/
+2026-12-09T13:20:28.7146060Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:28.7691648Z ##[endgroup]
+2026-12-09T13:20:28.7692372Z ##[group]Disabling automatic garbage collection
+2026-12-09T13:20:28.7698339Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T13:20:28.7985616Z ##[endgroup]
+2026-12-09T13:20:28.7986438Z ##[group]Setting up auth
+2026-12-09T13:20:28.7986938Z Removing SSH command configuration
+2026-12-09T13:20:28.7994533Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:28.8318872Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:30.1127288Z Removing HTTP extra header
+2026-12-09T13:20:30.1135024Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:30.1425116Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:30.6249118Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:30.6257369Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:30.6563945Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:31.1207886Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T13:20:31.1552225Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:31.1861178Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:31.2200388Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:31.2495379Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:31.2782647Z ##[endgroup]
+2026-12-09T13:20:31.2782975Z ##[group]Fetching the repository
+2026-12-09T13:20:31.2792158Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +539e05b9e80674e4bf9351914b2cd83c7504560c:refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.1267059Z From https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:33.1269560Z  * [new ref]         539e05b9e80674e4bf9351914b2cd83c7504560c -> origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.1305592Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.1632039Z   origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.1664730Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.1965308Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:33.1992449Z ##[endgroup]
+2026-12-09T13:20:33.1992882Z ##[group]Determining the checkout info
+2026-12-09T13:20:33.1994005Z ##[endgroup]
+2026-12-09T13:20:33.2005229Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T13:20:33.2417261Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T13:20:33.2703802Z ##[group]Checking out the ref
+2026-12-09T13:20:33.2710756Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B feat/chat-context-index-memory-5.8.0 refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.7446021Z Switched to a new branch 'feat/chat-context-index-memory-5.8.0'
+2026-12-09T13:20:33.7458476Z branch 'feat/chat-context-index-memory-5.8.0' set up to track 'origin/feat/chat-context-index-memory-5.8.0'.
+2026-12-09T13:20:33.7519828Z ##[endgroup]
+2026-12-09T13:20:33.7851465Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T13:20:33.8118965Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:33.8150370Z ##[group]Removing auth
+2026-12-09T13:20:33.8150956Z Removing SSH command configuration
+2026-12-09T13:20:33.8157916Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:33.8452474Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:34.2923653Z Removing HTTP extra header
+2026-12-09T13:20:34.2933825Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:34.3228476Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:34.7661131Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:34.7670488Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:34.7942211Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:34.7942821Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:34.7943707Z includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:34.7944138Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:34.7975782Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:34.8235996Z D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:34.8268857Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D\:\\a\\_temp\\git\-credentials\-48bdc7e9\-611c\-4991\-8936\-88fbe028c298\.config
+2026-12-09T13:20:34.8571305Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:34.8834316Z D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:34.8869370Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-48bdc7e9\-611c\-4991\-8936\-88fbe028c298\.config
+2026-12-09T13:20:34.9165629Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:34.9426514Z /github/runner_temp/git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:34.9463007Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-48bdc7e9\-611c\-4991\-8936\-88fbe028c298\.config
+2026-12-09T13:20:34.9757569Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:35.0012164Z /github/runner_temp/git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config
+2026-12-09T13:20:35.0043645Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-48bdc7e9\-611c\-4991\-8936\-88fbe028c298\.config
+2026-12-09T13:20:35.0342701Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:35.4986831Z Removing credentials config 'D:\a\_temp\git-credentials-48bdc7e9-611c-4991-8936-88fbe028c298.config'
+2026-12-09T13:20:35.4997415Z ##[endgroup]
+2026-12-09T13:20:35.5306704Z ##[group]Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+2026-12-09T13:20:35.5307055Z with:
+2026-12-09T13:20:35.5307208Z   dotnet-version: 10.0.402
+2026-12-09T13:20:35.5307382Z   architecture: x64
+2026-12-09T13:20:35.5307533Z   cache: false
+2026-12-09T13:20:35.5307667Z env:
+2026-12-09T13:20:35.5307814Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:20:35.5307991Z   DOTNET_NOLOGO: 1
+2026-12-09T13:20:35.5308136Z ##[endgroup]
+2026-12-09T13:20:35.7323105Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Runtime dotnet -Channel LTS
+2026-12-09T13:20:37.6398569Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip size is 36983775 bytes.
+2026-12-09T13:20:37.6400846Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:37.6420751Z dotnet-install: Extracting the archive.
+2026-12-09T13:20:38.5949244Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:20:38.5952756Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:20:38.5957323Z dotnet-install: Installed version is 10.0.16
+2026-12-09T13:20:38.5962631Z dotnet-install: Installation finished
+2026-12-09T13:20:38.6999129Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Version 10.0.402
+2026-12-09T13:20:53.9562294Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.402/dotnet-sdk-10.0.402-win-x64.zip size is 300755826 bytes.
+2026-12-09T13:20:53.9565687Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:53.9585365Z dotnet-install: Extracting the archive.
+2026-12-09T13:21:07.7673086Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:21:07.7675324Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:21:07.7679662Z dotnet-install: Installed version is 10.0.402
+2026-12-09T13:21:07.7683773Z dotnet-install: Installation finished
+2026-12-09T13:21:07.8258086Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:21:07.8258479Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:21:07.8259051Z [36;1mNew-Item -ItemType Directory -Path artifacts/ticket-create -Force | Out-Null[0m
+2026-12-09T13:21:07.8259762Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1[0m
+2026-12-09T13:21:07.8260392Z [36;1mif (-not $browser) { throw 'No Chromium browser on the runner.' }[0m
+2026-12-09T13:21:07.8260688Z [36;1m$env:GLPI_TEST_CHROMIUM = $browser[0m
+2026-12-09T13:21:07.8260899Z [36;1m$env:GLPI_PILOT_TEST_MODE = '1'[0m
+2026-12-09T13:21:07.8261258Z [36;1m$env:GLPI_PILOT_TEST_ROOT = Join-Path ([IO.Path]::GetTempPath()) 'GLPI-Pilot-Checks-TicketCreate'[0m
+2026-12-09T13:21:07.8261726Z [36;1mNew-Item -ItemType Directory -Path $env:GLPI_PILOT_TEST_ROOT -Force | Out-Null[0m
+2026-12-09T13:21:07.8262453Z [36;1mdotnet run --project tests/RelaisLiveChecks/RelaisLiveChecks.csproj -c Release -p:PlaywrightPlatform=win -- --only-create 2>&1 | Tee-Object artifacts/ticket-create/checks.log[0m
+2026-12-09T13:21:07.8263248Z [36;1mif ($LASTEXITCODE -ne 0) { throw 'Native ticket creation and receipt checks failed.' }[0m
+2026-12-09T13:21:07.8642141Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:21:07.8642425Z env:
+2026-12-09T13:21:07.8642589Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:21:07.8642770Z   DOTNET_NOLOGO: 1
+2026-12-09T13:21:07.8642937Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:21:07.8643133Z ##[endgroup]
+2026-12-09T13:21:54.4598088Z PASS create · lecture seule et aperçu des données métier sans jeton natif
+2026-12-09T13:21:54.4599508Z PASS create · confirmation explicite obligatoire
+2026-12-09T13:21:54.9527743Z PASS create · création centrale relue avec numéro et URL
+2026-12-09T13:21:54.9569126Z PASS create · vrai POST natif avec texte littéral, choix, bouton et accents
+2026-12-09T13:21:54.9837501Z PASS create · jeton consommé après succès
+2026-12-09T13:21:55.1708893Z PASS create · annulation sans envoi
+2026-12-09T13:21:55.3702086Z PASS create · droit retiré après l’aperçu
+2026-12-09T13:21:55.6604530Z PASS create · changement d’identité serveur malgré l’onglet initial inchangé
+2026-12-09T13:21:55.9424327Z PASS create · valeur du formulaire modifiée depuis l’aperçu
+2026-12-09T13:21:56.0705532Z PASS create · périmètre étranger à la conversation
+2026-12-09T13:21:56.0707993Z PASS create · aucun envoi après refus de droit, de cible ou de valeur
+2026-12-09T13:21:59.1709858Z PASS create · formulaire refusé existing
+2026-12-09T13:22:02.3656443Z PASS create · formulaire refusé update
+2026-12-09T13:22:05.4503784Z PASS create · formulaire refusé csrf
+2026-12-09T13:22:08.5483775Z PASS create · formulaire refusé alien
+2026-12-09T13:22:08.6548891Z PASS create · formulaire refusé mandatory
+2026-12-09T13:22:08.7597027Z PASS create · formulaire refusé promoted
+2026-12-09T13:22:09.2103898Z PASS create · formulaire simplifié et injection GLPI authentifiée
+2026-12-09T13:22:09.2106068Z PASS create · formulaire simplifié multipart, bouton et champs cachés natifs conservés
+2026-12-09T13:22:09.7107909Z PASS create · notice native après redirection vers la même URL
+2026-12-09T13:22:13.0833176Z PASS create · aucun faux reçu après une réponse wrong
+2026-12-09T13:22:13.0835202Z PASS create · aucun nouvel envoi après wrong
+2026-12-09T13:22:16.3325984Z PASS create · aucun faux reçu après une réponse unknown
+2026-12-09T13:22:16.3327337Z PASS create · aucun nouvel envoi après unknown
+2026-12-09T13:22:17.0826188Z PASS create · aucun faux reçu après une réponse forbidden
+2026-12-09T13:22:17.0828501Z PASS create · aucun nouvel envoi après forbidden
+2026-12-09T13:22:17.0829917Z PASS create · six soumissions explicites uniques et nettoyage de tous les aperçus
+2026-12-09T13:22:17.1564404Z PASS create · bridge refuse une autre installation
+2026-12-09T13:22:17.1575984Z PASS create · bridge refuse une conversation périmée
+2026-12-09T13:22:17.2770761Z PASS create · changer d’audience invalide l’aperçu précédent
+2026-12-09T13:22:17.4921051Z PASS create · l’identité du formulaire doit égaler celle attestée au portail Utilisateur
+2026-12-09T13:22:17.5782713Z PASS create · clé opaque étrangère refusée
+2026-12-09T13:22:17.5783369Z PASS create · URL technique refusée dans le profil Utilisateur
+2026-12-09T13:22:17.5816636Z PASS create · bootstrap Utilisateur sans détails GLPI ni journal
+2026-12-09T13:22:17.6787576Z PASS create · brouillon Utilisateur sans URL de formulaire, identifiant d’entité ni envoi
+2026-12-09T13:22:17.9780439Z PASS create · confirmation du bridge Utilisateur jusqu’à la fiche GLPI prouvée
+2026-12-09T13:22:17.9781172Z PASS create · bridge Utilisateur refuse la réutilisation
+2026-12-09T13:22:18.0903390Z PASS create · annulation depuis le bridge Utilisateur
+2026-12-09T13:22:18.1200169Z 38 contrôles de création GLPI terminés.
+2026-12-09T13:22:18.8843374Z PASS create · reçu relu malgré la navigation native concurrente, POST unique et nettoyage complet
+2026-12-09T13:22:18.8844246Z 1/1 contrôles de navigation native concurrente après création réussis.
+2026-12-09T13:22:19.2540340Z Prepare all required actions
+2026-12-09T13:22:19.2540890Z Getting action download info
+2026-12-09T13:22:19.4700398Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-09T13:22:19.6062272Z ##[group]Run ./.github/actions/retain-evidence
+2026-12-09T13:22:19.6062504Z with:
+2026-12-09T13:22:19.6062665Z   name: ticket-create-48311179181-1
+2026-12-09T13:22:19.6062876Z   path: artifacts/ticket-create/
+2026-12-09T13:22:19.6063059Z env:
+2026-12-09T13:22:19.6063208Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:22:19.6063396Z   DOTNET_NOLOGO: 1
+2026-12-09T13:22:19.6063582Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:22:19.6063778Z ##[endgroup]
+2026-12-09T13:22:19.6112175Z ##[start-action display=Run python build-tools/retain-ci.py;id=__self.__run]
+2026-12-09T13:22:19.6231223Z ##[group]Run python build-tools/retain-ci.py
+2026-12-09T13:22:19.6231534Z [36;1mpython build-tools/retain-ci.py[0m
+2026-12-09T13:22:19.6292366Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:22:19.6292637Z env:
+2026-12-09T13:22:19.6292800Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:22:19.6292985Z   DOTNET_NOLOGO: 1
+2026-12-09T13:22:19.6293153Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:22:19.6293377Z   GLPI_RETAIN_PATH: artifacts/ticket-create/
+2026-12-09T13:22:19.6293620Z   GLPI_RETAIN_NAME: ticket-create-48311179181-1
+2026-12-09T13:22:19.6293834Z ##[endgroup]
+2026-12-09T13:22:21.1775886Z GLPI_CI_EVIDENCE {"attempt":1,"bytes":1045,"commit":"539e05b9e80674e4bf9351914b2cd83c7504560c","job":"ticket-create","name":"ticket-create-48311179181-1.zip","repository":"M4D135/GLPI-Pilot","run":48311179181,"sha256":"54a13ef1004c8d821bbdcc2d49b1ebcc89941e5c59b744a2a338f65ae5d43ebe"}
+2026-12-09T13:22:21.2694415Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=1658]
+2026-12-09T13:22:21.2698886Z ##[start-action display=Run python3 build-tools/retain-ci.py;id=__self.__run_2]
+2026-12-09T13:22:21.2703134Z ##[end-action id=__self.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-09T13:22:21.2704876Z ##[start-action display=Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9;id=__self.__actions_upload-artifact]
+2026-12-09T13:22:21.2844950Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-09T13:22:21.2845248Z with:
+2026-12-09T13:22:21.2845404Z   name: ticket-create-48311179181-1
+2026-12-09T13:22:21.2845610Z   path: artifacts/ticket-create/
+2026-12-09T13:22:21.2845810Z   if-no-files-found: warn
+2026-12-09T13:22:21.2845983Z   retention-days: 14
+2026-12-09T13:22:21.2846144Z   compression-level: 6
+2026-12-09T13:22:21.2846305Z   overwrite: false
+2026-12-09T13:22:21.2846464Z   include-hidden-files: false
+2026-12-09T13:22:21.2846643Z   archive: true
+2026-12-09T13:22:21.2846782Z env:
+2026-12-09T13:22:21.2846927Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:22:21.2847257Z   DOTNET_NOLOGO: 1
+2026-12-09T13:22:21.2847425Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:22:21.2847619Z ##[endgroup]
+2026-12-09T13:22:21.4309586Z With the provided path, there will be 1 file uploaded
+2026-12-09T13:22:21.4313685Z Artifact name is valid!
+2026-12-09T13:22:21.4314967Z Root directory input is valid!
+2026-12-09T13:22:21.6002583Z Uploading artifact: ticket-create-48311179181-1.zip
+2026-12-09T13:22:21.6032689Z Beginning upload of artifact content to blob storage
+2026-12-09T13:22:21.6657804Z Uploaded bytes 1023
+2026-12-09T13:22:21.6817585Z Finished uploading artifact content to blob storage!
+2026-12-09T13:22:21.6818391Z SHA256 digest of uploaded artifact is bb428a2ee4f154ae5ef4d592bbdb5b53ccf14a53c00895b7a5b030f2094c0700
+2026-12-09T13:22:21.6819182Z Finalizing artifact upload
+2026-12-09T13:22:22.0345399Z Artifact ticket-create-48311179181-1 successfully finalized. Artifact ID 16290430344
+2026-12-09T13:22:22.0348351Z Artifact ticket-create-48311179181-1 has been successfully uploaded! Final size is 1023 bytes. Artifact ID is 16290430344
+2026-12-09T13:22:22.0352522Z Artifact download URL: https://github.com/M4D135/GLPI-Pilot/actions/runs/48311179181/artifacts/16290430344
+2026-12-09T13:22:22.0475264Z ##[end-action id=__self.__actions_upload-artifact;outcome=success;conclusion=success;duration_ms=776]
+2026-12-09T13:22:22.0631467Z Post job cleanup.
+2026-12-09T13:22:22.2017865Z Post job cleanup.
+2026-12-09T13:22:22.3606870Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:22:22.3911015Z git version 2.56.1.windows.1
+2026-12-09T13:22:22.3977068Z Temporarily overriding HOME='D:\a\_temp\9e647900-1028-4145-a207-b0a9c4b5204a' before making global git config changes
+2026-12-09T13:22:22.3978234Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:22:22.3988534Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:22:22.4302543Z Removing SSH command configuration
+2026-12-09T13:22:22.4312576Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:22:22.4626542Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:22:22.8947263Z Removing HTTP extra header
+2026-12-09T13:22:22.8955671Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:22:22.9251546Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:22:23.3706301Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:22:23.3715916Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:22:23.4008232Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:22:23.8598814Z Cleaning up orphan processes
+2026-12-09T13:22:23.8828963Z Terminate orphan process: pid (1464) (VBCSCompiler)
+2026-12-09T13:22:23.8876897Z Terminate orphan process: pid (1060) (conhost)
+

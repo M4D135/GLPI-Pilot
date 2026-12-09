@@ -1,0 +1,89 @@
+{
+  "schema": "glpi-public-ci-evidence/1",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "sourceTree": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+  "runs": [
+    {
+      "id": 48311178834,
+      "name": "Chatbot 5.8 · contrats et interface Windows",
+      "attempt": 1,
+      "conclusion": "success",
+      "url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48311178834",
+      "jobs": 1
+    },
+    {
+      "id": 48311179181,
+      "name": "Interface - contrôle court des PR",
+      "attempt": 1,
+      "conclusion": "success",
+      "url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48311179181",
+      "jobs": 5
+    }
+  ],
+  "counts": {
+    "chatbot": {
+      "master": 82,
+      "generationShardBenchmarkAssertions": 134,
+      "harness": 21,
+      "userHarness": 3,
+      "memoryRuntime": 10,
+      "documentComponentGroups": 3,
+      "packPythonDiscovered": 92,
+      "packPythonSkipped": 1,
+      "probePythonDiscovered": 10,
+      "probePythonSkipped": 5
+    },
+    "interfaceAssistant": {
+      "ticketResolution": 76,
+      "backgroundPause": 3,
+      "documentRuntime": 5
+    },
+    "interfaceEachAdminProfile": {
+      "navigation": 43,
+      "commandPalette": 15,
+      "continuousMotion": 34,
+      "ticketLibrary": 22
+    },
+    "models": {
+      "download": 3,
+      "modelRuntime": 2,
+      "pagePolicy": 24,
+      "libraryAcquisition": 19
+    },
+    "creation": {
+      "nativeNavigationAfterCreate": 1
+    }
+  },
+  "targetedEvidence": [
+    {
+      "file": "chatbot-148328441001.log",
+      "text": "PASS Assistant approfondi · chaque panne mesurée arrête la question et la suivante répond"
+    },
+    {
+      "file": "chatbot-148328441001.log",
+      "text": "PASS 180000 active/resolved/closed titles completed without a hidden row ceiling"
+    },
+    {
+      "file": "assistant-148328441920.log",
+      "text": "PASS Relais meaning: simulation holds the normal index across replacement and cancellation until every pause ends"
+    },
+    {
+      "file": "assistant-148328441920.log",
+      "text": "PASS Relais meaning: closing a simulation releases its pause without restarting the normal index"
+    },
+    {
+      "file": "assistant-148328441920.log",
+      "text": "PASS Relais documents: explicit import analyzes every passage then indexes original text and opens its sources"
+    }
+  ],
+  "artifactArchiveBytesDownloaded": false,
+  "artifactDigestProvenance": "GitHub API supplied only; not independently recomputed.",
+  "localLogFormat": "GitHub decoded job logs, saved as UTF-8 with LF line endings.",
+  "limitations": [
+    "Public contract/interface jobs do not qualify private KBZA, real 9B/OpenCode answers, Windows BGE performance, or distributable PROD/PROD-LIGHT packs.",
+    "Chatbot log contains an auxiliary Chromium check SKIP because GLPI_TEST_CHROMIUM was not set for that invocation; dedicated UI suites executed later in the job and in Interface.",
+    "Python discovered counts include the explicitly reported skips.",
+    "The targeted 9-check Home busy pause experiment was run separately before this candidate; these CI continuous-motion summaries are not a repeat of that dedicated experiment.",
+    "No retry, remote change or candidate edit performed by this monitoring task."
+  ]
+}

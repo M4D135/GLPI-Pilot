@@ -1,0 +1,47 @@
+{
+  "schema": "glpi-user-application-prewarm-preparation-failure/1",
+  "appSourceCommit": "22ede4261822513b9a16ff70dc913fe04f31260c",
+  "driverCommit": "e30eab07236e3a57a415f5001286c63deaa17023",
+  "driverTree": "e630b10b5035cd9f2158afe9766f2a5336522c2b",
+  "runId": 48312943928,
+  "runAttempt": 1,
+  "runUrl": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48312943928",
+  "jobId": 148334676807,
+  "conclusion": "failure",
+  "productionAppSourcesChangedByDriver": false,
+  "preparation": {
+    "step": 7,
+    "conclusion": "failure",
+    "reason": "9B model download timed out after 10 minutes",
+    "startedAt": "2026-12-09T13:31:33Z",
+    "completedAt": "2026-12-09T13:41:33Z",
+    "lastProgress": {
+      "utc": "2026-12-09T13:41:29.2354992Z",
+      "receivedBytes": 1421873416,
+      "expectedBytes": 5680522464,
+      "percent": 25,
+      "elapsedSeconds": 595.5
+    },
+    "modelComplete": false,
+    "modelHashAttestationCompleted": false
+  },
+  "warmObserverExecuted": false,
+  "questionsExecuted": 0,
+  "questionsStepConclusion": "skipped",
+  "cleanupStepConclusion": "success",
+  "evidenceUploadConclusion": "success",
+  "artifact": {
+    "id": 16291444513,
+    "bytes": 6241,
+    "digest": "sha256:7f56218a5fab56641f5063691a76bf508730bc591c088f229e0d13919c8e6971",
+    "apiAndUploadLogDigestMatch": true,
+    "originalBytesLocallyInspected": false,
+    "digestIndependentlyRecomputed": false
+  },
+  "limitations": [
+    "The new warm observer and the two questions were not executed.",
+    "The source remains 22ede42, not a native 539e05b pack.",
+    "The local environment was unavailable before artifact extraction.",
+    "No retry and no product deadline change."
+  ]
+}

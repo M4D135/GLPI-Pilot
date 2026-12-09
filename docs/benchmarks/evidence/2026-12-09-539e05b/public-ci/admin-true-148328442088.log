@@ -1,0 +1,370 @@
+﻿2026-12-09T13:20:27.2251160Z Current runner version: '2.338.2'
+2026-12-09T13:20:27.2288923Z ##[group]Runner Image Provisioner
+2026-12-09T13:20:27.2290269Z Hosted Compute Agent
+2026-12-09T13:20:27.2291153Z Version: 20261111.635
+2026-12-09T13:20:27.2292101Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T13:20:27.2293428Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T13:20:27.2294576Z Worker ID: {07fba9b6-22d6-4e96-ab2f-4f51abadcaa4}
+2026-12-09T13:20:27.2296158Z Region: eastus
+2026-12-09T13:20:27.2297074Z Cloud: Azure
+2026-12-09T13:20:27.2297876Z ##[endgroup]
+2026-12-09T13:20:27.2300027Z ##[group]Operating System
+2026-12-09T13:20:27.2301075Z Microsoft Windows Server 2025
+2026-12-09T13:20:27.2301982Z 10.0.26100
+2026-12-09T13:20:27.2302797Z Datacenter
+2026-12-09T13:20:27.2303587Z ##[endgroup]
+2026-12-09T13:20:27.2304376Z ##[group]Runner Image
+2026-12-09T13:20:27.2305294Z Image: windows-2025-vs2026
+2026-12-09T13:20:27.2306307Z Version: 20261129.326.1
+2026-12-09T13:20:27.2308865Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T13:20:27.2312106Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T13:20:27.2314075Z ##[endgroup]
+2026-12-09T13:20:27.2316574Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T13:20:27.2319290Z Contents: read
+2026-12-09T13:20:27.2320262Z Metadata: read
+2026-12-09T13:20:27.2321233Z ##[endgroup]
+2026-12-09T13:20:27.2324265Z Secret source: Actions
+2026-12-09T13:20:27.2325739Z Cache mode: write
+2026-12-09T13:20:27.2326868Z Prepare workflow directory
+2026-12-09T13:20:27.2788846Z Prepare all required actions
+2026-12-09T13:20:27.2858398Z Getting action download info
+2026-12-09T13:20:27.5350168Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-09T13:20:27.6616860Z Download action repository 'actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68' (SHA:a98b56852c35b8e3190ac28c8c2271da59106c68)
+2026-12-09T13:20:28.0198253Z Complete job name: Interface · Admin=true
+2026-12-09T13:20:28.1761495Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-09T13:20:28.1762780Z with:
+2026-12-09T13:20:28.1763263Z   persist-credentials: false
+2026-12-09T13:20:28.1763866Z   repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.1768440Z   token: ***
+2026-12-09T13:20:28.1768909Z   ssh-strict: true
+2026-12-09T13:20:28.1769360Z   ssh-user: git
+2026-12-09T13:20:28.1769782Z   clean: true
+2026-12-09T13:20:28.1770243Z   sparse-checkout-cone-mode: true
+2026-12-09T13:20:28.1770771Z   fetch-depth: 1
+2026-12-09T13:20:28.1771193Z   fetch-tags: false
+2026-12-09T13:20:28.1771631Z   show-progress: true
+2026-12-09T13:20:28.1772074Z   lfs: false
+2026-12-09T13:20:28.1772489Z   submodules: false
+2026-12-09T13:20:28.1772952Z   set-safe-directory: true
+2026-12-09T13:20:28.1773459Z   allow-unsafe-pr-checkout: false
+2026-12-09T13:20:28.1774261Z ##[endgroup]
+2026-12-09T13:20:28.3376791Z Syncing repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.3380771Z ##[group]Getting Git version info
+2026-12-09T13:20:28.3381564Z Working directory is 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.4354498Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:20:28.7218835Z git version 2.56.1.windows.1
+2026-12-09T13:20:28.7268226Z ##[endgroup]
+2026-12-09T13:20:28.7283998Z Temporarily overriding HOME='D:\a\_temp\c8a97920-29e8-4364-833b-017902ad486f' before making global git config changes
+2026-12-09T13:20:28.7286292Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:20:28.7294231Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.7945457Z Deleting the contents of 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.7951250Z ##[group]Determining repository object format
+2026-12-09T13:20:28.7953102Z ##[endgroup]
+2026-12-09T13:20:28.7957468Z ##[group]Initializing the repository
+2026-12-09T13:20:28.7962567Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.8819776Z Initialized empty Git repository in D:/a/GLPI-Pilot/GLPI-Pilot/.git/
+2026-12-09T13:20:28.8867135Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:28.9509806Z ##[endgroup]
+2026-12-09T13:20:28.9511473Z ##[group]Disabling automatic garbage collection
+2026-12-09T13:20:28.9518550Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T13:20:28.9895591Z ##[endgroup]
+2026-12-09T13:20:28.9898961Z ##[group]Setting up auth
+2026-12-09T13:20:28.9900997Z Removing SSH command configuration
+2026-12-09T13:20:28.9908450Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:29.0286542Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:30.3582875Z Removing HTTP extra header
+2026-12-09T13:20:30.3592208Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:30.3966211Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:30.9582046Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:30.9592747Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:30.9969870Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:31.5338169Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T13:20:31.5721354Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:31.6192870Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:31.6638547Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:31.7023726Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:31.7441396Z ##[endgroup]
+2026-12-09T13:20:31.7442052Z ##[group]Fetching the repository
+2026-12-09T13:20:31.7454522Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +539e05b9e80674e4bf9351914b2cd83c7504560c:refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.6403126Z From https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:33.6405024Z  * [new ref]         539e05b9e80674e4bf9351914b2cd83c7504560c -> origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.6453296Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.6862750Z   origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.6917148Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.7297501Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:33.7330512Z ##[endgroup]
+2026-12-09T13:20:33.7330974Z ##[group]Determining the checkout info
+2026-12-09T13:20:33.7332485Z ##[endgroup]
+2026-12-09T13:20:33.7340889Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T13:20:33.7850278Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T13:20:33.8237844Z ##[group]Checking out the ref
+2026-12-09T13:20:33.8247261Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B feat/chat-context-index-memory-5.8.0 refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:34.4108803Z Switched to a new branch 'feat/chat-context-index-memory-5.8.0'
+2026-12-09T13:20:34.4131854Z branch 'feat/chat-context-index-memory-5.8.0' set up to track 'origin/feat/chat-context-index-memory-5.8.0'.
+2026-12-09T13:20:34.4210586Z ##[endgroup]
+2026-12-09T13:20:34.4843985Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T13:20:34.5387779Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:34.5431108Z ##[group]Removing auth
+2026-12-09T13:20:34.5431589Z Removing SSH command configuration
+2026-12-09T13:20:34.5439704Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:34.5825083Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:35.1379285Z Removing HTTP extra header
+2026-12-09T13:20:35.1388897Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:35.1763311Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:35.7277589Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:35.7284742Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:35.7626311Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:35.7627004Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:35.7627936Z includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:35.7628455Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:35.7674744Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:35.8053441Z D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:35.8096632Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D\:\\a\\_temp\\git\-credentials\-6543be78\-50c8\-4c0a\-b534\-901095931171\.config
+2026-12-09T13:20:35.8491684Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:35.8824618Z D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:35.8865841Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-6543be78\-50c8\-4c0a\-b534\-901095931171\.config
+2026-12-09T13:20:35.9241480Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:35.9573979Z /github/runner_temp/git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:35.9613977Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-6543be78\-50c8\-4c0a\-b534\-901095931171\.config
+2026-12-09T13:20:36.0057098Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:36.0458830Z /github/runner_temp/git-credentials-6543be78-50c8-4c0a-b534-901095931171.config
+2026-12-09T13:20:36.0501974Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-6543be78\-50c8\-4c0a\-b534\-901095931171\.config
+2026-12-09T13:20:36.0880595Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:36.6759886Z Removing credentials config 'D:\a\_temp\git-credentials-6543be78-50c8-4c0a-b534-901095931171.config'
+2026-12-09T13:20:36.6772567Z ##[endgroup]
+2026-12-09T13:20:36.7168069Z ##[group]Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+2026-12-09T13:20:36.7168529Z with:
+2026-12-09T13:20:36.7168714Z   dotnet-version: 10.0.402
+2026-12-09T13:20:36.7168939Z   architecture: x64
+2026-12-09T13:20:36.7169129Z   cache: false
+2026-12-09T13:20:36.7169302Z ##[endgroup]
+2026-12-09T13:20:36.9942952Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Runtime dotnet -Channel LTS
+2026-12-09T13:20:38.9771361Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip size is 36983775 bytes.
+2026-12-09T13:20:38.9774659Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:38.9805245Z dotnet-install: Extracting the archive.
+2026-12-09T13:20:39.8898151Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:20:39.8903893Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:20:39.8909821Z dotnet-install: Installed version is 10.0.16
+2026-12-09T13:20:39.8917022Z dotnet-install: Installation finished
+2026-12-09T13:20:40.0515269Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Version 10.0.402
+2026-12-09T13:20:45.6766715Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.402/dotnet-sdk-10.0.402-win-x64.zip size is 300755826 bytes.
+2026-12-09T13:20:45.6773359Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:45.6797356Z dotnet-install: Extracting the archive.
+2026-12-09T13:21:06.3073512Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:21:06.3079022Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:21:06.3085143Z dotnet-install: Installed version is 10.0.402
+2026-12-09T13:21:06.3090615Z dotnet-install: Installation finished
+2026-12-09T13:21:06.3791305Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-12-09T13:21:06.3791746Z [36;1m$ErrorActionPreference = 'Stop'[0m
+2026-12-09T13:21:06.3792214Z [36;1mNew-Item -ItemType Directory -Path artifacts/interface-pr -Force | Out-Null[0m
+2026-12-09T13:21:06.3793196Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1[0m
+2026-12-09T13:21:06.3794302Z [36;1mif (-not $browser) { throw 'No Chromium browser on the runner.' }[0m
+2026-12-09T13:21:06.3794685Z [36;1m$env:GLPI_TEST_CHROMIUM = $browser[0m
+2026-12-09T13:21:06.3795158Z [36;1mforeach ($suite in @('--navigation-only', '--palette-only', '--motion-only', '--library-only')) {[0m
+2026-12-09T13:21:06.3796339Z [36;1m  dotnet run --project tests/WebViewChecks/WebViewChecks.csproj -c Release -p:PlaywrightPlatform=win -p:PilotAdmin=true -- $suite --screenshots "artifacts/interface-pr/$suite" 2>&1 | Tee-Object "artifacts/interface-pr/$suite.log"[0m
+2026-12-09T13:21:06.3797711Z [36;1m  if ($LASTEXITCODE -ne 0) { throw "Interface regression: $suite" }[0m
+2026-12-09T13:21:06.3798064Z [36;1m}[0m
+2026-12-09T13:21:06.4231217Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:21:06.4231611Z env:
+2026-12-09T13:21:06.4231810Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:21:06.4232066Z ##[endgroup]
+2026-12-09T13:22:06.5432158Z PASS: The real home shell starts while a calendar reply is pending; an unknown calendar count stays unavailable.
+2026-12-09T13:22:07.4973293Z PASS: Settings opens before the first home calendar reply is delivered.
+2026-12-09T13:22:07.5967542Z PASS: The late successful calendar reply cannot repaint the departed home page.
+2026-12-09T13:22:10.1125530Z PASS: Five workspaces, the Assistant among them, and two utility destinations replace the old screen inventory, with legible labels and descriptions that fit without overlapping; no legacy group or local-view tab remains.
+2026-12-09T13:22:11.2860619Z PASS: The home workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:12.1183516Z PASS: The records workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:12.4799001Z PASS: The interventions workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:12.6412029Z PASS: The pilot workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:13.5593796Z PASS: The relais workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:13.9093849Z PASS: The data workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:14.2559771Z PASS: The settings workspace opens through its real main action with an accurate breadcrumb and no page failure.
+2026-12-09T13:22:14.6496698Z PASS: Accueil directly integrates the personal queue, active alerts and today's tours, with a direct map action.
+2026-12-09T13:22:16.3215260Z PASS: Customization controls the seven spaces themselves and protects Accueil/Réglages without exposing old screens as choices.
+2026-12-09T13:22:17.4750054Z PASS: Space visibility, favorites and keyboard order persist in C# without resetting unrelated appearance or table preferences.
+2026-12-09T13:22:21.2007545Z PASS: The saved order survives a fresh frontend load, and a hidden space remains accessible from the real command palette.
+2026-12-09T13:22:22.2238068Z PASS: Cancelling a draft reset preserves the saved seven-space arrangement exactly.
+2026-12-09T13:22:23.9213579Z PASS: A real pointer drag reorders a workspace once, without dropping or duplicating a destination.
+2026-12-09T13:22:24.8703920Z PASS: Reset restores the seven main spaces while retaining optional-tool choices and all nonnavigation preferences.
+2026-12-09T13:22:24.9459767Z PASS: A real legacy settings update migrates old favorites and grouping into the six former destinations, with the Assistant shown after them, without hiding Pilotage because one old query tool was hidden.
+2026-12-09T13:22:24.9824594Z PASS: Every legacy deep link maps to a new space without losing revision, row selection, ticket identity, team scope or composition parameters.
+2026-12-09T13:22:25.2133110Z PASS: A native legacy day link opens the new integrated Accueil instead of reviving an old page.
+2026-12-09T13:22:32.1756024Z PASS: A native ticket deep link reaches the exact simulated occurrence in the unified Tickets panel and highlights its single main space.
+2026-12-09T13:22:33.8211175Z PASS: Réglages opens the same seven-space customization controls as the permanent sidebar action.
+2026-12-09T13:22:33.9781521Z PASS: Réglages opens on Apparence with the eleven sections of its rail, a single visible section, its sliding marker and the four state tiles.
+2026-12-09T13:22:35.2027902Z PASS: A rail entry shows its own section in place of the previous one, here the history settings inline instead of a separate panel.
+2026-12-09T13:22:35.2091181Z PASS: The slash key focuses the search of the settings outside text fields.
+2026-12-09T13:22:35.2705591Z PASS: The search of the settings ignores accents and finds a setting by the words of its description.
+2026-12-09T13:22:36.4513116Z PASS: Choosing a found setting opens its section, lights the setting up and gives it the focus.
+2026-12-09T13:22:38.5541661Z PASS: Changing section keeps a value typed and not yet applied in another section.
+2026-12-09T13:22:38.9437532Z PASS: Actualiser rebuilds Réglages on the section it was showing.
+2026-12-09T13:22:39.2273914Z PASS: A new visit of Réglages opens on Apparence.
+2026-12-09T13:22:39.6014859Z PASS: As agreed for Domenia, Pesto, FILPRO and GLPI, the unfolded menu ends with a labelled Replier le menu row pinned at the very bottom of the rail, without a second fold control in the top bar.
+2026-12-09T13:22:39.8967783Z PASS: Folding turns the bottom row into a centred 32 px icon alone, offering Déplier le menu.
+2026-12-09T13:22:39.9027665Z PASS: The folded rail keeps the seven named navigation controls as icons (visible: 7).
+2026-12-09T13:22:39.9041934Z PASS: The folded choice is saved in the settings of the running C# application (the isolated demonstration profile at this point).
+2026-12-09T13:22:40.6898543Z PASS: Hovering a folded rail icon shows its label beside the rail, as in Domenia and Pesto.
+2026-12-09T13:22:41.2704012Z PASS: Leaving focus mode brings back the saved folded rail instead of unfolding it.
+2026-12-09T13:22:44.0467356Z PASS: The folded menu is restored after a reload, with its unfold control still at the bottom of the rail.
+2026-12-09T13:22:44.1844371Z PASS: Ctrl+B unfolds the menu as in Domenia and Pesto and saves the expanded state.
+2026-12-09T13:22:45.0977011Z PASS: The navigation action exits focus mode and restores access to all main spaces.
+2026-12-09T13:22:45.2711320Z PASS: The compact drawer traps keyboard focus, closes with Escape and returns focus to its launcher.
+2026-12-09T13:22:45.4270127Z PASS: At a narrow width the six-space editor keeps keyboard focus after reordering and fits the viewport.
+2026-12-09T13:22:46.1206806Z PASS: The redesigned shell, migration and real navigation journeys produce no unauthorized request or browser error.
+2026-12-09T13:22:46.5131262Z 43/43 navigation WebView checks passed.
+2026-12-09T13:22:54.4228286Z PASS: The singleton combobox exposes all screens, the Assistant among them, explicit actions and local test import without silently searching the cache on opening.
+2026-12-09T13:22:54.4372984Z PASS: Up wraps from the first command to the final command.
+2026-12-09T13:22:54.4591357Z PASS: Down wraps back to the first command while accessible selection remains on the focused combobox.
+2026-12-09T13:22:54.4844636Z PASS: Repeated Ctrl K closes the sole palette and restores its triggering control.
+2026-12-09T13:22:54.8246623Z PASS: Screen lookup ignores French accents without changing the stored ticket values.
+2026-12-09T13:22:55.0397771Z PASS: Enter executes the selected screen command and closes the palette.
+2026-12-09T13:22:55.1526039Z PASS: Ctrl K leaves a modal editor and its focus intact instead of stacking another dialog.
+2026-12-09T13:22:56.0417591Z PASS: The exact ticket ID leads the bounded results and equal IDs remain visibly qualified by their installations.
+2026-12-09T13:22:56.9009774Z PASS: The cached ticket reader keeps literal HTML and C1 characters and leaves the loaded report unchanged.
+2026-12-09T13:22:56.9420222Z PASS: Closing the cached reader preserves the original screen, unsaved input, focused element and reading position.
+2026-12-09T13:22:57.5031829Z PASS: A late genuine local-search response cannot replace the newer query, including a single-digit ticket number.
+2026-12-09T13:22:57.6676783Z PASS: An index-only ticket remains explicitly without collected content instead of displaying a fabricated empty detail.
+2026-12-09T13:22:58.3415882Z PASS: The explicit installation filter applies to an exact numeric lookup with leading zeroes.
+2026-12-09T13:22:58.7745801Z PASS: Opening the full library carries the entered query and installation as explicit filters.
+2026-12-09T13:22:59.9549468Z PASS: The compact reduced-motion palette remains usable under the strict CSP without network reads, background capture, synchronization or report replacement.
+2026-12-09T13:23:00.3253811Z 15/15 command palette WebView checks passed.
+2026-12-09T13:23:10.4627575Z MOTION FRESH HOME: {"$id":"1","samples":[{"$id":"2","time":4459.100000000035,"clock":1499.95899999998,"state":"running","pending":false,"geometry":"[\u0022matrix(1.00155, 0, 0, 1.00155, -0.621949, 0.518291)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"},{"$id":"3","time":4847.800000000047,"clock":1883.2929999999806,"state":"running","pending":false,"geometry":"[\u0022matrix(1.00255, 0, 0, 1.00255, -1.01909, 0.849244)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"},{"$id":"4","time":5481.700000000012,"clock":2516.49299999998,"state":"running","pending":false,"geometry":"[\u0022matrix(1.00487, 0, 0, 1.00487, -1.94832, 1.6236)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"}],"stable":true,"moving":true,"frozen":false}
+2026-12-09T13:23:10.4680413Z PASS: A fresh normal profile visibly animates the Home header without data or Expressives opt-in, while its three unknown ticket values remain unknown.
+2026-12-09T13:23:10.4702179Z PASS: Home cards arrive in a measured spatial cascade and settle into their final, stable hit-test rectangles.
+2026-12-09T13:23:10.8294945Z PASS: Moving the real mouse moves the visible halo and header reflection without intercepting the underlying controls.
+2026-12-09T13:23:12.0150727Z MOTION REPAIRED HOME: {"$id":"1","samples":[{"$id":"2","time":7151.200000000012,"clock":83.35699999999858,"state":"running","pending":false,"geometry":"[\u0022matrix(1, 0, 0, 1, -0.00168981, 0.00140817)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"},{"$id":"3","time":7532,"clock":466.6569999999988,"state":"running","pending":false,"geometry":"[\u0022matrix(1.00014, 0, 0, 1.00014, -0.054717, 0.0455975)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"},{"$id":"4","time":8156.400000000023,"clock":1083.256999999998,"state":"running","pending":false,"geometry":"[\u0022matrix(1.00078, 0, 0, 1.00078, -0.311686, 0.259739)\u0022,\u0022none\u0022,\u0022none\u0022,\u00220.5\u0022,null]","visible":true,"content":"[[\u0022Activit\u00E9\u0022,291,171,130.38,28.8],[\u0022Aucun relev\u00E9 charg\u00E9\u0022,291,209.8,130.38,18]]"}],"stable":true,"moving":true,"frozen":false}
+2026-12-09T13:23:12.0184329Z PASS: Replacing a live Home header's children repairs each missing decoration once and resumes visible movement without replaying the host entrance.
+2026-12-09T13:23:13.5623988Z PASS: Settings explains Windows' reduced-motion pause and shows a complete, genuinely stationary preview before any choice is made.
+2026-12-09T13:23:16.8045827Z PASS: One explicit Settings choice starts the real preview's clocks, geometry and pixels despite Windows reduction and saves that choice in the local profile.
+2026-12-09T13:23:22.2297585Z PASS: Reloading retains the expressive choice and exactly one live set of Home decorations while Windows remains reduced.
+2026-12-09T13:23:24.1318168Z PASS: The Reduce choice in Settings stops actual movement immediately and records an explicit reduced profile, distinct from following Windows.
+2026-12-09T13:23:27.5483556Z MOTION SYSTEM RESUMED: {"$id":"1","samples":[{"$id":"2","time":9290.899999999965,"clock":1116.677999999972,"state":"running","pending":false,"geometry":"[\u0022matrix(1, 0, 0, 1, 6.13713, -1.61931)\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations actives \u00B7 pr\u00E9f\u00E9rence Windows suivie.\u0022,600,109.95,302,44.78]]"},{"$id":"3","time":9648.700000000012,"clock":1466.5459999999707,"state":"running","pending":false,"geometry":"[\u0022matrix(1, 0, 0, 1, 11.5965, -2.9371)\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations actives \u00B7 pr\u00E9f\u00E9rence Windows suivie.\u0022,600,109.95,302,44.78]]"},{"$id":"4","time":10323.5,"clock":2149.9459999999717,"state":"running","pending":false,"geometry":"[\u0022matrix(1, 0, 0, 1, 15.9967, -3.99921)\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations actives \u00B7 pr\u00E9f\u00E9rence Windows suivie.\u0022,600,109.95,302,44.78]]"}],"stable":true,"moving":true,"frozen":false}
+2026-12-09T13:23:27.5512911Z PASS: Following Windows restores the system policy and resumes the same preview when that media preference changes, without another saved choice.
+2026-12-09T13:23:29.3062829Z PASS: The first real navigation click during the Home entrance reaches Data without losing its button hit target.
+2026-12-09T13:23:30.7852302Z PASS: The first real click during a Settings form entrance checks its checkbox without moving its hit rectangle or applying the draft.
+2026-12-09T13:23:31.0060353Z PASS: The Settings preview reports the applied preference while an unapplied dropdown change remains a draft.
+2026-12-09T13:23:32.3014329Z MOTION SETTINGS APPLIED: {"active":"false","persisted":true,"observation":{"$id":"1","samples":[{"$id":"2","time":14054.5,"clock":null,"state":"none","pending":false,"geometry":"[\u0022none\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations r\u00E9duites dans ce profil.\u0022,600,130.44,302,22.39]]"},{"$id":"3","time":14418.899999999965,"clock":null,"state":"none","pending":false,"geometry":"[\u0022none\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations r\u00E9duites dans ce profil.\u0022,600,130.44,302,22.39]]"},{"$id":"4","time":15069,"clock":null,"state":"none","pending":false,"geometry":"[\u0022none\u0022,\u0022none\u0022,\u0022none\u0022,\u00221\u0022,\u0022[object SVGMatrix]\u0022]","visible":true,"content":"[[\u0022Animations r\u00E9duites dans ce profil.\u0022,600,130.44,302,22.39]]"}],"stable":true,"moving":false,"frozen":true}}
+2026-12-09T13:23:32.3053542Z PASS: Applying Settings updates the real inline preview and persists its stationary state.
+2026-12-09T13:23:35.3519178Z MOTION REAL PARETO: {"$id":"1","drawn":true,"stable":true,"labels":["12","8","4"],"threshold":"6 4","clean":true,"firstOffset":356.7,"lastOffset":0,"samples":51}
+2026-12-09T13:23:35.3529734Z PASS: The real 24-ticket Pareto curve draws progressively once while its 12/8/4 values, data points and dashed 80-percent threshold remain exact.
+2026-12-09T13:23:35.8636353Z PASS: Returning to an existing chart does not erase and redraw its already-readable data curve.
+2026-12-09T13:23:36.7525797Z PASS: The real Pilotage header retains exactly one decoration set after repeated redraws, the visible page heading is reconciled too, and the whole path has no browser error or external request.
+2026-12-09T13:23:48.4615535Z MOTION light: {"$id":"1","moving":true,"frozen":false,"stable":true,"samples":[{"$id":"2","time":6711.600000000035,"scrollTop":299,"targets":[{"$id":"3","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2249.887999999955,"infinite":true,"geometry":"[\u0022matrix(-0.204123, 0.978945, -0.978945, -0.204123, 0, 0)\u0022,\u00221\u0022,[-0.10020573236554849,0.4805731440044004,-0.4805731440044004,-0.10020573236554849,655.8706829626382,628.2769593981012]]"},{"$id":"4","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2249.887999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 15.9475, -3.98734)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1401.8733281222258,285.1336323239587]]"},{"$id":"5","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2249.887999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 0.40224, -0.357288)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1004.8537132767113,638.6132406250997]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"6","time":7067.300000000047,"scrollTop":299,"targets":[{"$id":"7","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2599.921999999955,"infinite":true,"geometry":"[\u0022matrix(-0.394484, 0.918903, -0.918903, -0.394484, 0, 0)\u0022,\u00221\u0022,[-0.19365589643233694,0.4510976937584342,-0.4510976937584342,-0.19365589643233694,663.0144207978,637.4359592339447]]"},{"$id":"8","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2599.921999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 14.3984, -3.61341)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1400.8171093247154,285.38858181780034]]"},{"$id":"9","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2599.921999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, -6.59844, 14.9775)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1001.4170157345859,646.141244576194]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"10","time":7617.600000000035,"scrollTop":299,"targets":[{"$id":"11","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":3149.821999999955,"infinite":true,"geometry":"[\u0022matrix(-0.65909, 0.752064, -0.752064, -0.65909, 0, 0)\u0022,\u00221\u0022,[-0.3235534678789752,0.36919492000930765,-0.36919492000930765,-0.3235534678789752,670.4066156842314,654.2694421346243]]"},{"$id":"12","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":3149.821999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 7.42722, -1.93071)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1396.0640161470933,286.5358801429922]]"},{"$id":"13","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":3149.821999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 3.40356, -6.93161)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1006.327088507739,635.3858471176841]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"}]}
+2026-12-09T13:23:48.4733965Z PASS: light: real sun, cloud and rain clocks advance, SVG matrices and rendered pixels change continuously, while values, card geometry and toolbar alignment stay stable.
+2026-12-09T13:23:48.8502722Z WEATHER TRAVEL light: {"$id":"1","readable":true,"result":[{"$id":"2","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=sun] .pilot-weather-rays","pixels":21.0406308994914,"cycle":11000,"readable":true},{"$id":"3","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=rain] .pilot-weather-cloud-near","pixels":14.645226001264025,"cycle":5200,"readable":true},{"$id":"4","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=rain] .pilot-weather-rain-particle","pixels":12.411847796986256,"cycle":1050,"readable":true}]}
+2026-12-09T13:23:48.8509025Z PASS: light: even the small cards give sun-ray tips, cloud layers and falling drops a visible 8–9 pixel minimum travel at a readable continuous pace.
+2026-12-09T13:23:49.2606168Z PASS: light: widget decoration is confined to a two-pixel edge reflection with no oval or rotating emblem ring and cannot intercept figures or controls.
+2026-12-09T13:23:52.0084371Z MOTION dark: {"$id":"1","moving":true,"frozen":false,"stable":true,"samples":[{"$id":"2","time":10243.700000000012,"scrollTop":299,"targets":[{"$id":"3","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":5366.48799999994,"infinite":true,"geometry":"[\u0022matrix(-0.915129, -0.403162, 0.403162, -0.915129, 0, 0)\u0022,\u00221\u0022,[-0.44924506147585563,-0.19791566455625678,0.19791566455625678,-0.44924506147585563,647.3121524264669,715.4421593307922]]"},{"$id":"4","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":5783.087999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, -3.85089, 0.791594)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1388.374394048344,288.39199576594615]]"},{"$id":"5","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":5366.48799999994,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 1.07024, -1.82053)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1005.1816405556418,637.8949237151579]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"6","time":10607.900000000023,"scrollTop":299,"targets":[{"$id":"7","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":5733.121999999939,"infinite":true,"geometry":"[\u0022matrix(-0.81132, -0.584602, 0.584602, -0.81132, 0, 0)\u0022,\u00221\u0022,[-0.3982843535641075,-0.2869866011562406,0.2869866011562406,-0.3982843535641075,636.8975263977402,720.3211448453249]]"},{"$id":"8","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":6149.721999999954,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 3.02945, -0.869177)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1393.0655316114426,287.25965225967497]]"},{"$id":"9","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":5733.121999999939,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, -6.26244, 14.2415)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1001.5819611722773,645.7799354553222]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"10","time":11162.100000000035,"scrollTop":299,"targets":[{"$id":"11","selector":"[data-weather-scene=sun] .pilot-weather-rays","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":6283.12199999994,"infinite":true,"geometry":"[\u0022matrix(-0.590959, -0.806702, 0.806702, -0.590959, 0, 0)\u0022,\u00221\u0022,[-0.2901071928803638,-0.3960171109639904,0.3960171109639904,-0.2901071928803638,619.7526273640202,723.7591941947674]]"},{"$id":"12","selector":"[data-weather-scene=watch] .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":6699.721999999955,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 12.0109, -3.03712)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,1399.189271146601,285.78150820732117]]"},{"$id":"13","selector":"[data-weather-scene=rain] .pilot-weather-rain-particle","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":6283.12199999994,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 3.73756, -7.66323)\u0022,\u00220.95\u0022,[0.4909090909090909,0,0,0.4909090909090909,1006.49105219841,635.0266887578097]]"}],"cards":"[[270,238.63,1290,324],[270,578.63,419.33,324],[705.33,578.63,419.33,324],[1140.66,578.63,419.33,324],[270,918.63,419.33,324],[705.33,918.63,419.33,324],[1140.66,918.63,419.33,324],[270,1258.63,419.33,324],[705.33,1258.63,419.33,324],[1140.66,1258.63,419.33,324],[270,1598.63,419.33,324],[705.33,1598.63,419.33,324],[1140.66,1598.63,419.33,324],[270,1938.63,419.33,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"}]}
+2026-12-09T13:23:52.0132867Z PASS: dark: real sun, cloud and rain clocks advance, SVG matrices and rendered pixels change continuously, while values, card geometry and toolbar alignment stay stable.
+2026-12-09T13:23:52.3404033Z WEATHER TRAVEL dark: {"$id":"1","readable":true,"result":[{"$id":"2","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=sun] .pilot-weather-rays","pixels":21.0406308994914,"cycle":11000,"readable":true},{"$id":"3","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=rain] .pilot-weather-cloud-near","pixels":14.645226001264025,"cycle":5200,"readable":true},{"$id":"4","selector":".business-weather-card:not(.business-weather-hero) [data-weather-scene=rain] .pilot-weather-rain-particle","pixels":12.411847796986256,"cycle":1050,"readable":true}]}
+2026-12-09T13:23:52.3409639Z PASS: dark: even the small cards give sun-ray tips, cloud layers and falling drops a visible 8–9 pixel minimum travel at a readable continuous pace.
+2026-12-09T13:23:52.6462987Z PASS: dark: widget decoration is confined to a two-pixel edge reflection with no oval or rotating emblem ring and cannot intercept figures or controls.
+2026-12-09T13:23:53.7771519Z PASS: Changing the app preference stops actual weather movement immediately without replacing measured values or shifting cards.
+2026-12-09T13:23:53.7794323Z PASS: Reduced motion also stops every new halo, sparkle, distant droplet and ripple, while the complete weather drawing remains present.
+2026-12-09T13:23:55.0248926Z PASS: Re-enabling expressive motion resumes the existing weather scenes without navigation or a reload.
+2026-12-09T13:23:56.1939617Z PASS: System-following mode stops the real scene under the Windows reduced-motion media preference.
+2026-12-09T13:24:00.5129715Z PASS: Choosing Expressives in the real Settings screen persists the opt-out and animates SVG scenes even while Windows still requests reduced motion.
+2026-12-09T13:24:01.6265956Z PASS: High contrast leaves complete, readable static weather illustrations without a running decorative loop.
+2026-12-09T13:24:02.9773987Z PASS: Windows forced colors stops every weather loop without hiding the state illustration or changing the measured ticket count.
+2026-12-09T13:24:05.8402438Z PASS: A real home indicator animates its emblem while its number, label and card rectangle stay fixed.
+2026-12-09T13:24:08.2546853Z PASS: The thin edge reflection visibly changes position when active, freezes with reduced motion or offscreen, and resumes on return without replacing the card.
+2026-12-09T13:24:11.5976511Z PASS: At a narrow width the same weather controls wrap into aligned rows without overlap, overflow or a stretched group summary.
+2026-12-09T13:24:13.8154120Z MOTION OFFSCREEN: {"$id":"1","moving":false,"frozen":true,"stable":true,"samples":[{"$id":"2","time":31842.100000000035,"scrollTop":18805,"targets":[{"$id":"3","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":false,"paused":true,"state":"paused","pending":false,"cssState":"paused","clock":2066.6319999999914,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 15.0884, -3.77996)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,415.28754212639546,-18123.631221045147]]"}],"cards":"[[16,-18170.28,558,324],[16,-17830.28,558,324],[16,-17490.28,558,324],[16,-17150.28,558,324],[16,-16810.28,558,324],[16,-16470.28,558,324],[16,-16130.28,558,324],[16,-15790.28,558,324],[16,-15450.28,558,324],[16,-15110.28,558,324],[16,-14770.28,558,324],[16,-14430.28,558,324],[16,-14090.28,558,324],[16,-13750.28,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"4","time":32203.900000000023,"scrollTop":18805,"targets":[{"$id":"5","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":false,"paused":true,"state":"paused","pending":false,"cssState":"paused","clock":2066.6319999999914,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 15.0884, -3.77996)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,415.28754212639546,-18123.631221045147]]"}],"cards":"[[16,-18170.28,558,324],[16,-17830.28,558,324],[16,-17490.28,558,324],[16,-17150.28,558,324],[16,-16810.28,558,324],[16,-16470.28,558,324],[16,-16130.28,558,324],[16,-15790.28,558,324],[16,-15450.28,558,324],[16,-15110.28,558,324],[16,-14770.28,558,324],[16,-14430.28,558,324],[16,-14090.28,558,324],[16,-13750.28,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"6","time":32753.800000000047,"scrollTop":18805,"targets":[{"$id":"7","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":false,"paused":true,"state":"paused","pending":false,"cssState":"paused","clock":2066.6319999999914,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 15.0884, -3.77996)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,415.28754212639546,-18123.631221045147]]"}],"cards":"[[16,-18170.28,558,324],[16,-17830.28,558,324],[16,-17490.28,558,324],[16,-17150.28,558,324],[16,-16810.28,558,324],[16,-16470.28,558,324],[16,-16130.28,558,324],[16,-15790.28,558,324],[16,-15450.28,558,324],[16,-15110.28,558,324],[16,-14770.28,558,324],[16,-14430.28,558,324],[16,-14090.28,558,324],[16,-13750.28,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"}]}
+2026-12-09T13:24:13.8199162Z MOTION RETURNED: {"$id":"1","moving":true,"frozen":false,"stable":true,"samples":[{"$id":"2","time":32928.40000000002,"scrollTop":485,"targets":[{"$id":"3","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2149.953999999987,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 14.5475, -3.64939)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,414.9187380617315,196.45780065926638]]"}],"cards":"[[16,149.72,558,324],[16,489.72,558,324],[16,829.72,558,324],[16,1169.72,558,324],[16,1509.72,558,324],[16,1849.72,558,324],[16,2189.72,558,324],[16,2529.72,558,324],[16,2869.72,558,324],[16,3209.72,558,324],[16,3549.72,558,324],[16,3889.72,558,324],[16,4229.72,558,324],[16,4569.72,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"4","time":33288.600000000035,"scrollTop":485,"targets":[{"$id":"5","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":2516.5559999999873,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 10.6141, -2.69995)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,412.2368840737776,197.10514481501144]]"}],"cards":"[[16,149.72,558,324],[16,489.72,558,324],[16,829.72,558,324],[16,1169.72,558,324],[16,1509.72,558,324],[16,1849.72,558,324],[16,2189.72,558,324],[16,2529.72,558,324],[16,2869.72,558,324],[16,3209.72,558,324],[16,3549.72,558,324],[16,3889.72,558,324],[16,4229.72,558,324],[16,4569.72,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"},{"$id":"6","time":33838.30000000005,"scrollTop":485,"targets":[{"$id":"7","selector":".business-weather-hero .pilot-weather-cloud-near","visible":true,"inViewport":true,"paused":false,"state":"running","pending":false,"cssState":"running","clock":3066.6559999999877,"infinite":true,"geometry":"[\u0022matrix(1, 0, 0, 1, 0.987522, -0.376298)\u0022,\u00221\u0022,[0.6818181818181818,0,0,0.6818181818181818,405.67331049929965,198.68945561755785]]"}],"cards":"[[16,149.72,558,324],[16,489.72,558,324],[16,829.72,558,324],[16,1169.72,558,324],[16,1509.72,558,324],[16,1849.72,558,324],[16,2189.72,558,324],[16,2529.72,558,324],[16,2869.72,558,324],[16,3209.72,558,324],[16,3549.72,558,324],[16,3889.72,558,324],[16,4229.72,558,324],[16,4569.72,558,324]]","values":"[\u0022168\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002221\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u002228\u0022,\u0022168\u0022,\u002256\u0022,\u0022112\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u002242\u0022,\u00220\u0022,\u00220\u0022,\u00220\u0022,\u002242\u0022,\u0022140\u0022,\u00220\u0022,\u002286,058\u0022,\u0022152,858\u0022,\u00220\u0022,\u00220\u0022]"}]}
+2026-12-09T13:24:13.8220694Z PASS: Scrolling a real weather card out of view pauses its clocks and geometry, and returning it to view resumes the same scene.
+2026-12-09T13:24:16.0718451Z PASS: The real ticket rows and values stay fixed on the sober workspace background, with no decorative background, external request or browser error.
+2026-12-09T13:24:56.6946486Z 34/34 continuous motion WebView checks passed.
+2026-12-09T13:25:05.4515027Z PASS: The local-store panel exposes three tickets and their conflict, disables unconfigured synchronization, and never renders an absent automatic status as a null placeholder.
+2026-12-09T13:25:06.3125448Z PASS: Resolution searches only the collected resolved tickets and presents the exact solution as literal text with its source section and observation date.
+2026-12-09T13:25:07.0666704Z PASS: The conserved ticket reader displays exact content and the original validated GLPI reference without interpreting markup.
+2026-12-09T13:25:07.5072855Z PASS: Opening a library citation reaches the real validated host operation with the corresponding ticket URL.
+2026-12-09T13:25:09.6087599Z PASS: A note entered from a library ticket persists through the actual shared-workspace operation with its ticket link and literal content.
+2026-12-09T13:25:10.1709924Z PASS: An obsolete team editor cannot overwrite a newer contribution and retains its unsaved text for the user to review.
+2026-12-09T13:25:12.8074374Z PASS: Opening or editing an existing long contribution fetches its full document rather than the truncated list preview, with markup preserved as text.
+2026-12-09T13:25:13.8353987Z PASS: The corpus export writes a versioned manifest, complete tickets and source-linked RAG chunks retaining the exact collected solution.
+2026-12-09T13:25:14.6691960Z PASS: The local cache folder selector uses the native host result without changing the active library before settings are saved.
+2026-12-09T13:25:14.6796624Z PASS: Sharing is optional and the default local mode requires no server, account or network connection.
+2026-12-09T13:25:15.0895608Z PASS: The shared-folder picker fills the selected path without activating sharing or asking for PostgreSQL credentials.
+2026-12-09T13:25:15.7889184Z PASS: Testing shared-folder access leaves the active configuration unchanged.
+2026-12-09T13:25:18.2224944Z PASS: Saving and synchronizing the folder mode delivers the real intervention to another workstation replica, keeps SQLite local, and refreshes the manual status without a null placeholder.
+2026-12-09T13:25:19.5389865Z PASS: A real cross-workstation conflict is compared field by field, source markup remains inert text, and absent optional summary messages produce no null placeholder.
+2026-12-09T13:25:19.6775150Z PASS: The shared-business export retains the full incoming configuration, beyond its paged screen preview.
+2026-12-09T13:25:20.8560812Z PASS: An explicit version choice applies the reviewed configuration, clears its conflict and queues the guarded decision for the other workstations.
+2026-12-09T13:25:21.3520079Z PASS: Connection settings persist through C# while a session-only password is cleared from the form, omitted from public state, and never written as a saved secret.
+2026-12-09T13:25:22.4305122Z PASS: Saving an empty password field preserves the existing session secret until the explicit forget operation removes it.
+2026-12-09T13:25:23.7956024Z PASS: Opening the local cache enters the classic ticket search and exposes its complete retained index.
+2026-12-09T13:25:24.9370640Z PASS: The local library can populate a real analytical source while retaining its non-certified collection status.
+2026-12-09T13:25:24.9546392Z PASS: The analytical projection preserves original French priority and technician columns and computes the expected nonzero indicators from the cached index.
+2026-12-09T13:25:25.3415779Z PASS: The library fits a compact viewport and runs with the real strict CSP without browser errors or external network requests.
+2026-12-09T13:25:25.8215932Z 22/22 ticket library WebView checks passed.
+2026-12-09T13:25:25.9348385Z Prepare all required actions
+2026-12-09T13:25:25.9349315Z Getting action download info
+2026-12-09T13:25:26.1485781Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-09T13:25:26.2605608Z ##[group]Run ./.github/actions/retain-evidence
+2026-12-09T13:25:26.2605987Z with:
+2026-12-09T13:25:26.2606251Z   name: interface-pr-true-48311179181-1
+2026-12-09T13:25:26.2606571Z   path: artifacts/interface-pr/
+2026-12-09T13:25:26.2640434Z env:
+2026-12-09T13:25:26.2640746Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:25:26.2641063Z ##[endgroup]
+2026-12-09T13:25:26.2704481Z ##[start-action display=Run python build-tools/retain-ci.py;id=__self.__run]
+2026-12-09T13:25:26.2868503Z ##[group]Run python build-tools/retain-ci.py
+2026-12-09T13:25:26.2868891Z [36;1mpython build-tools/retain-ci.py[0m
+2026-12-09T13:25:26.2949859Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:25:26.2950299Z env:
+2026-12-09T13:25:26.2950552Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:25:26.2950889Z   GLPI_RETAIN_PATH: artifacts/interface-pr/
+2026-12-09T13:25:26.2951281Z   GLPI_RETAIN_NAME: interface-pr-true-48311179181-1
+2026-12-09T13:25:26.2951635Z ##[endgroup]
+2026-12-09T13:25:28.4521987Z GLPI_CI_EVIDENCE {"attempt":1,"bytes":11495253,"commit":"539e05b9e80674e4bf9351914b2cd83c7504560c","job":"interface","name":"interface-pr-true-48311179181-1.zip","repository":"M4D135/GLPI-Pilot","run":48311179181,"sha256":"e9b0882cab63fd81ea2639c18e91fbef6e3c2555ce3d306f0c7d163fa8555134"}
+2026-12-09T13:25:28.5689037Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=2298]
+2026-12-09T13:25:28.5693607Z ##[start-action display=Run python3 build-tools/retain-ci.py;id=__self.__run_2]
+2026-12-09T13:25:28.5699661Z ##[end-action id=__self.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-09T13:25:28.5702548Z ##[start-action display=Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9;id=__self.__actions_upload-artifact]
+2026-12-09T13:25:28.5868040Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-09T13:25:28.5868428Z with:
+2026-12-09T13:25:28.5868619Z   name: interface-pr-true-48311179181-1
+2026-12-09T13:25:28.5868885Z   path: artifacts/interface-pr/
+2026-12-09T13:25:28.5869113Z   if-no-files-found: warn
+2026-12-09T13:25:28.5869314Z   retention-days: 14
+2026-12-09T13:25:28.5869516Z   compression-level: 6
+2026-12-09T13:25:28.5869705Z   overwrite: false
+2026-12-09T13:25:28.5869887Z   include-hidden-files: false
+2026-12-09T13:25:28.5870094Z   archive: true
+2026-12-09T13:25:28.5870255Z env:
+2026-12-09T13:25:28.5870425Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:25:28.5870654Z ##[endgroup]
+2026-12-09T13:25:28.7795367Z With the provided path, there will be 45 files uploaded
+2026-12-09T13:25:28.7800658Z Artifact name is valid!
+2026-12-09T13:25:28.7802100Z Root directory input is valid!
+2026-12-09T13:25:28.9754351Z Uploading artifact: interface-pr-true-48311179181-1.zip
+2026-12-09T13:25:28.9798349Z Beginning upload of artifact content to blob storage
+2026-12-09T13:25:29.5639519Z Uploaded bytes 8388608
+2026-12-09T13:25:29.7127870Z Uploaded bytes 11525496
+2026-12-09T13:25:29.7285725Z Finished uploading artifact content to blob storage!
+2026-12-09T13:25:29.7288178Z SHA256 digest of uploaded artifact is 75632f2e8ae0b8a457ba8b7a292db08321f724019de22f3effd01e68eefedb8e
+2026-12-09T13:25:29.7289520Z Finalizing artifact upload
+2026-12-09T13:25:30.0945266Z Artifact interface-pr-true-48311179181-1 successfully finalized. Artifact ID 16290400735
+2026-12-09T13:25:30.0946467Z Artifact interface-pr-true-48311179181-1 has been successfully uploaded! Final size is 11525496 bytes. Artifact ID is 16290400735
+2026-12-09T13:25:30.0954188Z Artifact download URL: https://github.com/M4D135/GLPI-Pilot/actions/runs/48311179181/artifacts/16290400735
+2026-12-09T13:25:30.1121999Z ##[end-action id=__self.__actions_upload-artifact;outcome=success;conclusion=success;duration_ms=1541]
+2026-12-09T13:25:30.1327124Z Post job cleanup.
+2026-12-09T13:25:30.3045479Z Post job cleanup.
+2026-12-09T13:25:30.5060435Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:25:30.5405456Z git version 2.56.1.windows.1
+2026-12-09T13:25:30.5477751Z Temporarily overriding HOME='D:\a\_temp\2f1a7506-7344-469d-b3b2-632266868e19' before making global git config changes
+2026-12-09T13:25:30.5478880Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:25:30.5488242Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:25:30.5870087Z Removing SSH command configuration
+2026-12-09T13:25:30.5885768Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:25:30.6282453Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:25:31.2189701Z Removing HTTP extra header
+2026-12-09T13:25:31.2199776Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:25:31.2578188Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:25:31.8130852Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:25:31.8142001Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:25:31.8508637Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:25:32.4288557Z Cleaning up orphan processes
+2026-12-09T13:25:32.4547464Z Terminate orphan process: pid (3224) (VBCSCompiler)
+2026-12-09T13:25:32.4624639Z Terminate orphan process: pid (1096) (conhost)
+

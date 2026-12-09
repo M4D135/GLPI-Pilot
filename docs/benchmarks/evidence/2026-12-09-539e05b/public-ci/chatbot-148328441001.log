@@ -1,0 +1,487 @@
+﻿2026-12-09T13:20:27.2284875Z Current runner version: '2.338.2'
+2026-12-09T13:20:27.2314557Z ##[group]Runner Image Provisioner
+2026-12-09T13:20:27.2315805Z Hosted Compute Agent
+2026-12-09T13:20:27.2316608Z Version: 20261111.635
+2026-12-09T13:20:27.2317631Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T13:20:27.2318806Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T13:20:27.2319979Z Worker ID: {a743bea0-d94d-4b3d-89d6-78cdff9fa25d}
+2026-12-09T13:20:27.2321304Z Region: eastus
+2026-12-09T13:20:27.2321798Z Cloud: Azure
+2026-12-09T13:20:27.2322347Z ##[endgroup]
+2026-12-09T13:20:27.2323822Z ##[group]Operating System
+2026-12-09T13:20:27.2324494Z Microsoft Windows Server 2025
+2026-12-09T13:20:27.2325071Z 10.0.26100
+2026-12-09T13:20:27.2325553Z Datacenter
+2026-12-09T13:20:27.2326067Z ##[endgroup]
+2026-12-09T13:20:27.2326550Z ##[group]Runner Image
+2026-12-09T13:20:27.2327087Z Image: windows-2025-vs2026
+2026-12-09T13:20:27.2327647Z Version: 20261129.326.1
+2026-12-09T13:20:27.2329065Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T13:20:27.2330641Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T13:20:27.2331565Z ##[endgroup]
+2026-12-09T13:20:27.2332610Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T13:20:27.2334403Z Contents: read
+2026-12-09T13:20:27.2335009Z Metadata: read
+2026-12-09T13:20:27.2335542Z ##[endgroup]
+2026-12-09T13:20:27.2337503Z Secret source: Actions
+2026-12-09T13:20:27.2338392Z Cache mode: write
+2026-12-09T13:20:27.2339099Z Prepare workflow directory
+2026-12-09T13:20:27.2816416Z Prepare all required actions
+2026-12-09T13:20:27.2886562Z Getting action download info
+2026-12-09T13:20:27.5414955Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-09T13:20:27.6791691Z Download action repository 'actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68' (SHA:a98b56852c35b8e3190ac28c8c2271da59106c68)
+2026-12-09T13:20:28.0594230Z Complete job name: Chatbot, historique et index · Windows
+2026-12-09T13:20:28.2267283Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-09T13:20:28.2268466Z with:
+2026-12-09T13:20:28.2268873Z   persist-credentials: false
+2026-12-09T13:20:28.2269446Z   repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.2274503Z   token: ***
+2026-12-09T13:20:28.2275003Z   ssh-strict: true
+2026-12-09T13:20:28.2275489Z   ssh-user: git
+2026-12-09T13:20:28.2275952Z   clean: true
+2026-12-09T13:20:28.2276450Z   sparse-checkout-cone-mode: true
+2026-12-09T13:20:28.2277045Z   fetch-depth: 1
+2026-12-09T13:20:28.2277527Z   fetch-tags: false
+2026-12-09T13:20:28.2278022Z   show-progress: true
+2026-12-09T13:20:28.2278530Z   lfs: false
+2026-12-09T13:20:28.2278996Z   submodules: false
+2026-12-09T13:20:28.2279486Z   set-safe-directory: true
+2026-12-09T13:20:28.2279946Z   allow-unsafe-pr-checkout: false
+2026-12-09T13:20:28.2280762Z env:
+2026-12-09T13:20:28.2281160Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:20:28.2281631Z   DOTNET_NOLOGO: 1
+2026-12-09T13:20:28.2282049Z ##[endgroup]
+2026-12-09T13:20:28.3802999Z Syncing repository: M4D135/GLPI-Pilot
+2026-12-09T13:20:28.3804649Z ##[group]Getting Git version info
+2026-12-09T13:20:28.3805273Z Working directory is 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.4707703Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:20:28.8068963Z git version 2.56.1.windows.1
+2026-12-09T13:20:28.8120838Z ##[endgroup]
+2026-12-09T13:20:28.8138285Z Temporarily overriding HOME='D:\a\_temp\ce992bfb-b985-4498-bb49-f3f99cd93efd' before making global git config changes
+2026-12-09T13:20:28.8140194Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:20:28.8147898Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.8856185Z Deleting the contents of 'D:\a\GLPI-Pilot\GLPI-Pilot'
+2026-12-09T13:20:28.8861626Z ##[group]Determining repository object format
+2026-12-09T13:20:28.8863558Z ##[endgroup]
+2026-12-09T13:20:28.8866264Z ##[group]Initializing the repository
+2026-12-09T13:20:28.8874617Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:20:28.9855525Z Initialized empty Git repository in D:/a/GLPI-Pilot/GLPI-Pilot/.git/
+2026-12-09T13:20:28.9901840Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:29.0579194Z ##[endgroup]
+2026-12-09T13:20:29.0580781Z ##[group]Disabling automatic garbage collection
+2026-12-09T13:20:29.0587282Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T13:20:29.0953826Z ##[endgroup]
+2026-12-09T13:20:29.0956705Z ##[group]Setting up auth
+2026-12-09T13:20:29.0958443Z Removing SSH command configuration
+2026-12-09T13:20:29.0966475Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:29.1339925Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:30.6437747Z Removing HTTP extra header
+2026-12-09T13:20:30.6447399Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:30.6815339Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:31.2528860Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:31.2537784Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:31.2910364Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:31.8356920Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T13:20:31.8737834Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:31.9112384Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:31.9529059Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:31.9949032Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:32.0352521Z ##[endgroup]
+2026-12-09T13:20:32.0353176Z ##[group]Fetching the repository
+2026-12-09T13:20:32.0364553Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +539e05b9e80674e4bf9351914b2cd83c7504560c:refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.9376468Z From https://github.com/M4D135/GLPI-Pilot
+2026-12-09T13:20:33.9423564Z  * [new ref]         539e05b9e80674e4bf9351914b2cd83c7504560c -> origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.9434592Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.9842203Z   origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:33.9881889Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:34.0257401Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:34.0287731Z ##[endgroup]
+2026-12-09T13:20:34.0288115Z ##[group]Determining the checkout info
+2026-12-09T13:20:34.0289381Z ##[endgroup]
+2026-12-09T13:20:34.0297104Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T13:20:34.0800585Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T13:20:34.1166542Z ##[group]Checking out the ref
+2026-12-09T13:20:34.1177750Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B feat/chat-context-index-memory-5.8.0 refs/remotes/origin/feat/chat-context-index-memory-5.8.0
+2026-12-09T13:20:34.7049607Z Switched to a new branch 'feat/chat-context-index-memory-5.8.0'
+2026-12-09T13:20:34.7076244Z branch 'feat/chat-context-index-memory-5.8.0' set up to track 'origin/feat/chat-context-index-memory-5.8.0'.
+2026-12-09T13:20:34.7155353Z ##[endgroup]
+2026-12-09T13:20:34.7627488Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T13:20:34.7980885Z 539e05b9e80674e4bf9351914b2cd83c7504560c
+2026-12-09T13:20:34.8021430Z ##[group]Removing auth
+2026-12-09T13:20:34.8021833Z Removing SSH command configuration
+2026-12-09T13:20:34.8029800Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:20:34.8399695Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:20:35.4043609Z Removing HTTP extra header
+2026-12-09T13:20:35.4052168Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:20:35.4424471Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:20:36.0167816Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:20:36.0175537Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:20:36.0513652Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:36.0514365Z includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:36.0515840Z includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:36.0516506Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:36.0554296Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path
+2026-12-09T13:20:36.0898052Z D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:36.0942954Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git.path D\:\\a\\_temp\\git\-credentials\-3c173a55\-8cee\-469e\-a6ef\-acdcb8c53fa5\.config
+2026-12-09T13:20:36.1333931Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path
+2026-12-09T13:20:36.1665538Z D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:36.1706404Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/GLPI-Pilot/GLPI-Pilot/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-3c173a55\-8cee\-469e\-a6ef\-acdcb8c53fa5\.config
+2026-12-09T13:20:36.2074767Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-09T13:20:36.2405892Z /github/runner_temp/git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:36.2445792Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-3c173a55\-8cee\-469e\-a6ef\-acdcb8c53fa5\.config
+2026-12-09T13:20:36.2811674Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-09T13:20:36.3131393Z /github/runner_temp/git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config
+2026-12-09T13:20:36.3175366Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-3c173a55\-8cee\-469e\-a6ef\-acdcb8c53fa5\.config
+2026-12-09T13:20:36.3553657Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:20:36.8803219Z Removing credentials config 'D:\a\_temp\git-credentials-3c173a55-8cee-469e-a6ef-acdcb8c53fa5.config'
+2026-12-09T13:20:36.8815681Z ##[endgroup]
+2026-12-09T13:20:36.9206860Z ##[group]Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+2026-12-09T13:20:36.9207311Z with:
+2026-12-09T13:20:36.9207495Z   dotnet-version: 10.0.404
+2026-12-09T13:20:36.9207714Z   architecture: x64
+2026-12-09T13:20:36.9207899Z   cache: false
+2026-12-09T13:20:36.9208069Z env:
+2026-12-09T13:20:36.9208242Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:20:36.9208463Z   DOTNET_NOLOGO: 1
+2026-12-09T13:20:36.9208636Z ##[endgroup]
+2026-12-09T13:20:37.2174597Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Runtime dotnet -Channel LTS
+2026-12-09T13:20:39.4351503Z dotnet-install: Downloaded file https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip size is 36983775 bytes.
+2026-12-09T13:20:39.4355564Z dotnet-install: Either downloaded or local package size can not be measured. One of them may be corrupted.
+2026-12-09T13:20:39.4382123Z dotnet-install: Extracting the archive.
+2026-12-09T13:20:40.3548074Z dotnet-install: Note that the script does not ensure your Windows version is supported during the installation.
+2026-12-09T13:20:40.3553807Z dotnet-install: To check the list of supported versions, go to https://learn.microsoft.com/dotnet/core/install/windows#supported-versions
+2026-12-09T13:20:40.3560385Z dotnet-install: Installed version is 10.0.16
+2026-12-09T13:20:40.3566562Z dotnet-install: Installation finished
+2026-12-09T13:20:40.5102392Z [command]"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo -Sta -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command & 'D:\a\_actions\actions\setup-dotnet\a98b56852c35b8e3190ac28c8c2271da59106c68\externals\install-dotnet.ps1' -Architecture x64 -SkipNonVersionedFiles -Version 10.0.404
+2026-12-09T13:20:41.4125132Z dotnet-install: .NET Core SDK with version '10.0.404' is already installed.
+2026-12-09T13:20:41.5208820Z ##[group]Run New-Item -ItemType Directory -Path artifacts/chatbot-58 -Force | Out-Null
+2026-12-09T13:20:41.5209580Z [36;1mNew-Item -ItemType Directory -Path artifacts/chatbot-58 -Force | Out-Null[0m
+2026-12-09T13:20:41.5210560Z [36;1m"Commit: $env:GITHUB_SHA`nRun: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT`nQualification des contrats et de l’interface ; aucun pack KBZA privé ni modèle génératif dans ce job." |[0m
+2026-12-09T13:20:41.5211389Z [36;1m  Set-Content artifacts/chatbot-58/context.log[0m
+2026-12-09T13:20:41.5212116Z [36;1mdotnet build src/GlpiPilot/GlpiPilot.csproj -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 | Tee-Object artifacts/chatbot-58/build.log[0m
+2026-12-09T13:20:41.5212903Z [36;1mif ($LASTEXITCODE) { throw 'Le vrai hôte Windows ne compile pas.' }[0m
+2026-12-09T13:20:41.5722943Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:20:41.5723526Z env:
+2026-12-09T13:20:41.5723749Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:20:41.5723993Z   DOTNET_NOLOGO: 1
+2026-12-09T13:20:41.5724199Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:20:41.5724449Z ##[endgroup]
+2026-12-09T13:20:46.7432727Z   Determining projects to restore...
+2026-12-09T13:21:07.9302715Z   Restored D:\a\GLPI-Pilot\GLPI-Pilot\src\GlpiPilot\GlpiPilot.csproj (in 20.56 sec).
+2026-12-09T13:22:59.4317697Z   GlpiPilot -> D:\a\GLPI-Pilot\GLPI-Pilot\src\GlpiPilot\bin\Release\net10.0-windows\win-x64\GLPI-Pilot.dll
+2026-12-09T13:22:59.5134242Z 
+2026-12-09T13:22:59.5136458Z Build succeeded.
+2026-12-09T13:22:59.5807212Z     0 Warning(s)
+2026-12-09T13:22:59.5817168Z     0 Error(s)
+2026-12-09T13:22:59.5878592Z 
+2026-12-09T13:22:59.5897114Z Time Elapsed 00:02:15.37
+2026-12-09T13:22:59.8108582Z ##[group]Run foreach ($project in @('ChatbotMasterChecks', 'RelaisGenerationChecks')) {
+2026-12-09T13:22:59.8109783Z [36;1mforeach ($project in @('ChatbotMasterChecks', 'RelaisGenerationChecks')) {[0m
+2026-12-09T13:22:59.8111114Z [36;1m  dotnet run --project "tests/$project" -c Release -p:PlaywrightPlatform=win 2>&1 | Tee-Object "artifacts/chatbot-58/$project.log"[0m
+2026-12-09T13:22:59.8112686Z [36;1m  if ($LASTEXITCODE) { throw "Échec de $project." }[0m
+2026-12-09T13:22:59.8113204Z [36;1m}[0m
+2026-12-09T13:22:59.8114265Z [36;1mdotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -- --harnais 2>&1 | Tee-Object artifacts/chatbot-58/harness.log[0m
+2026-12-09T13:22:59.8115745Z [36;1mif ($LASTEXITCODE) { throw 'Le harnais Windows ne satisfait pas ses contrats.' }[0m
+2026-12-09T13:22:59.8117241Z [36;1mdotnet run --no-build --project tests/TicketResolutionChecks -c Release -- --user-harness 2>&1 | Tee-Object artifacts/chatbot-58/user-harness.log[0m
+2026-12-09T13:22:59.8118756Z [36;1mif ($LASTEXITCODE) { throw 'Le parcours Utilisateur ne satisfait pas ses contrats OpenCode.' }[0m
+2026-12-09T13:22:59.8121428Z [36;1mdotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-memory-only 2>&1 | Tee-Object artifacts/chatbot-58/memory.log[0m
+2026-12-09T13:22:59.8122952Z [36;1mif ($LASTEXITCODE) { throw 'La mémoire existante a régressé.' }[0m
+2026-12-09T13:22:59.8334612Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:22:59.8335182Z env:
+2026-12-09T13:22:59.8335502Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:22:59.8335963Z   DOTNET_NOLOGO: 1
+2026-12-09T13:22:59.8336294Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:22:59.8336699Z ##[endgroup]
+2026-12-09T13:23:16.8935642Z PASS policy defaults create no file and contain two distinct strict chat profiles
+2026-12-09T13:23:16.8939762Z PASS policy normalization preserves multiline French content while bounding controls
+2026-12-09T13:23:16.8942759Z PASS policy rejects zero revision
+2026-12-09T13:23:16.8945959Z PASS policy rejects missing technical profile
+2026-12-09T13:23:16.8950749Z PASS policy rejects missing user profile
+2026-12-09T13:23:16.8954689Z PASS policy rejects empty chat name
+2026-12-09T13:23:16.8955575Z PASS policy rejects main context limit
+2026-12-09T13:23:16.8966321Z PASS policy rejects profile context limit
+2026-12-09T13:23:16.8971449Z PASS policy rejects rules limit
+2026-12-09T13:23:16.8972142Z PASS policy rejects NUL control character
+2026-12-09T13:23:16.9318175Z PASS snapshot selects exactly one audience and rejects forged audience labels
+2026-12-09T13:23:17.3098105Z PASS policy saves atomically with a checked next revision and no temporary file
+2026-12-09T13:23:17.3343757Z PASS stale or invalid policy writes leave the previous bytes and revision intact
+2026-12-09T13:23:17.5726994Z PASS two concurrent edits from one revision admit one writer and preserve its whole configuration
+2026-12-09T13:23:17.5913241Z PASS corrupt or oversized policy files fail visibly rather than replacing rules with defaults
+2026-12-09T13:23:17.5916645Z PASS nested AsyncLocal scopes restore exactly and disposal is idempotent
+2026-12-09T13:23:17.6158188Z PASS parallel chat turns never exchange their context through AsyncLocal
+2026-12-09T13:23:17.6160592Z PASS configured instructions are appended once and retain mandatory evidence and action boundaries
+2026-12-09T13:23:17.8355106Z PASS turn snapshot remains frozen after an operator saves a later policy
+2026-12-09T13:23:17.8556002Z PASS evidence gate: exact original passage with its citation
+2026-12-09T13:23:17.8598688Z PASS evidence gate: empty wording
+2026-12-09T13:23:17.8654985Z PASS evidence gate: no evidence
+2026-12-09T13:23:17.8710086Z PASS evidence gate: missing citation
+2026-12-09T13:23:17.8753880Z PASS evidence gate: zero citation
+2026-12-09T13:23:17.8779990Z PASS evidence gate: out-of-range citation
+2026-12-09T13:23:17.8837832Z PASS evidence gate: one unsupported factual paragraph
+2026-12-09T13:23:17.8882475Z PASS evidence gate: invented precise port
+2026-12-09T13:23:17.8925606Z PASS evidence gate: precise value present only in an uncited source
+2026-12-09T13:23:17.8969043Z PASS evidence gate: contradiction of an observed failure
+2026-12-09T13:23:17.9006648Z PASS evidence gate: unsupported imperative built from shared words
+2026-12-09T13:23:17.9023395Z PASS evidence gate: unsupported imperative hidden in a short heading
+2026-12-09T13:23:17.9074136Z PASS evidence gate: opposite negation despite identical vocabulary
+2026-12-09T13:23:17.9119444Z PASS evidence gate: uncertainty removed from an original sentence
+2026-12-09T13:23:17.9292489Z PASS evidence gate: conditional prerequisite removed from a procedure
+2026-12-09T13:23:17.9387724Z PASS strict Compose with no sources abstains without a writer call or a visible draft
+2026-12-09T13:23:17.9427281Z PASS strict Compose with all sources rejected never falls through to General
+2026-12-09T13:23:18.0687792Z PASS strict Compose returns an admitted answer only after the writer finishes
+2026-12-09T13:23:18.1029352Z PASS strict Compose replaces an invented value with source references and never shows the rejected draft
+2026-12-09T13:23:18.1048131Z PASS question and previous model answer do not authorize a new precise value
+2026-12-09T13:23:18.1068258Z PASS strict Compose preserves the selected original source after citation renumbering
+2026-12-09T13:23:18.1563122Z PASS strict casual conversation uses fixed courtesy and unknown answers without a model
+2026-12-09T13:23:18.1618049Z PASS live protocol keeps the whole original condition and rejects invented prose beside a genuine quote
+2026-12-09T13:23:18.2065463Z PASS an unread title is a discoverable lead but cannot be cited as evidence
+2026-12-09T13:23:18.2105996Z PASS lire_ticket upgrades a found title to verified content before it becomes citable
+2026-12-09T13:23:18.2119437Z PASS a model cannot read an arbitrary ticket id it has neither found nor been given
+2026-12-09T13:23:18.2124212Z PASS OpenCode without a read source yields strict unknown, including recalled propositions
+2026-12-09T13:23:18.2128869Z PASS OpenCode invented numeric output is replaced by the exact read passage
+2026-12-09T13:23:18.2132810Z PASS OpenCode unsupported outcome is replaced by the exact failed result
+2026-12-09T13:23:18.2135559Z PASS a verified native ticket count replaces all generated wording including an invented solved status
+2026-12-09T13:23:19.7787594Z PASS without a model, source retrieval cites original documents and excludes invented analysis
+2026-12-09T13:23:19.7846874Z PASS private document text never enters the public deterministic answer
+2026-12-09T13:23:19.8316293Z PASS disabling a source invalidates its old thread, direct read and lexical retrieval
+2026-12-09T13:23:20.0256531Z PASS explicit document replacement serves the current original and invalidates the old hash
+2026-12-09T13:23:20.1297387Z PASS removed documents cannot return through an existing vector after the store reopens
+2026-12-09T13:23:20.6704964Z PASS memory scope separates technician, individual end users and GLPI installations without a model
+2026-12-09T13:23:20.7136689Z PASS a memory correction supersedes the old text without changing its original audience
+2026-12-09T13:23:20.8207567Z PASS a no-model recall omits a ticket-bound memory when its authorization is withdrawn
+2026-12-09T13:23:20.9381728Z PASS forgetting a corrected memory removes its whole history and prevents vector resurrection after reopen
+2026-12-09T13:23:20.9459054Z PASS conversation reads require a previously found opaque reference
+2026-12-09T13:23:20.9486281Z PASS an old assistant suggestion is quoted with date and attribution instead of becoming a current fact
+2026-12-09T13:23:20.9515442Z PASS history remains readable only while its scope, revision and original hash remain current
+2026-12-09T13:23:20.9540109Z PASS history intent recognizes explicit French recall without diverting an ordinary ticket question
+2026-12-09T13:23:20.9565879Z PASS unavailable history abstains without manufacturing a remembered exchange
+2026-12-09T13:23:20.9583759Z PASS an empty history search never reads an arbitrary conversation
+2026-12-09T13:23:20.9664723Z PASS without a model history search reads the anchored neighboring correction and revalidates every original
+2026-12-09T13:23:20.9681405Z PASS history retrieval bounds both initial matches and neighboring reads without declaring the archive exhausted
+2026-12-09T13:23:20.9685579Z PASS a revoked conversation never reaches points, thread or response text after final revalidation
+2026-12-09T13:23:20.9689385Z PASS history search failure abstains without reusing partial evidence
+2026-12-09T13:23:20.9692744Z PASS history read failure abstains without reusing partial evidence
+2026-12-09T13:23:20.9694866Z PASS history current failure abstains without reusing partial evidence
+2026-12-09T13:23:20.9708249Z PASS history cancellation propagates instead of returning an apparently completed empty answer
+2026-12-09T13:23:21.1426232Z PASS runtime administrator saves both profiles with a server revision and one change event
+2026-12-09T13:23:21.1449211Z PASS runtime rejects invalid and stale edits before changing configuration or application revision
+2026-12-09T13:23:21.2145262Z PASS runtime context comes from the saved server profile, ignoring forged chat fields
+2026-12-09T13:23:21.6445227Z PASS in-flight runtime turn retains one policy revision while the next turn reads the new file
+2026-12-09T13:23:21.6757969Z PASS changing to user chat exposes only its selected context and no technical profile
+2026-12-09T13:23:21.6805702Z PASS direct user bridge calls cannot alter either profile or read the technical title index
+2026-12-09T13:23:21.6845478Z PASS a user turn without a proven GLPI account is refused before answering
+2026-12-09T13:23:21.6932095Z PASS user answer preprompt is selected server-side even when a client forges technical scope
+2026-12-09T13:23:21.7023600Z PASS locking a session denies context reads and a turn before its answer delegate executes
+2026-12-09T13:23:21.7193450Z PASS returning to technical profile restores its private context from server storage
+2026-12-09T13:23:22.2819684Z PASS cache chat remains usable without models, tickets or documents for courtesy and explicit insufficiency
+2026-12-09T13:23:22.2991960Z 82/82 chatbot master checks passed.
+2026-12-09T13:23:33.6586216Z 134 generation / shard / benchmark assertions passed.
+2026-12-09T13:23:45.0010403Z PASS Documents locaux · extraction, stockage et index vérifiables
+2026-12-09T13:23:45.0180764Z PASS Documents locaux · analyse LLM vérifiée et bornée
+2026-12-09T13:23:46.1550081Z PASS Documents locaux · recherche, citations, OpenCode, droits et rapport sans contenu privé
+2026-12-09T13:23:46.2678465Z PASS Assistant approfondi · configuration, environnement, dossier et message du composant
+2026-12-09T13:23:47.0300307Z PASS Assistant approfondi · texte affiché : états inventés, numéros inventés, valeurs à vérifier
+2026-12-09T13:23:47.0347163Z PASS Assistant approfondi · lignes du protocole, entières, coupées ou trop longues
+2026-12-09T13:23:47.3144156Z PASS Assistant approfondi · mesures du moteur strictement numériques et bornées
+2026-12-09T13:23:47.3868981Z PASS Assistant approfondi · outils : protocole, bornes, appel interrompu
+2026-12-09T13:23:48.1160593Z PASS Assistant approfondi · outils : tube privé, jeton, session, relais perdu
+2026-12-09T13:23:48.1218883Z PASS Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application
+2026-12-09T13:23:48.1320804Z PASS Assistant approfondi · outils : aperçus sans enregistrement, sorties bornées, étapes visibles
+2026-12-09T13:23:48.1540486Z PASS Utilisateur · lecture d’aide obligatoire, droits et sources distinctes
+2026-12-09T13:23:51.4766176Z PASS Utilisateur · hôte OpenCode, profils, capacités et révocation
+2026-12-09T13:24:14.5386516Z PASS Assistant approfondi · outils sur la bibliothèque inventée : chercher, lire, compter, autre installation
+2026-12-09T13:24:14.6995765Z PASS Assistant approfondi · composant épinglé : téléchargement, empreinte, reprise, archive importée, retrait
+2026-12-09T13:24:16.7704487Z PASS Assistant approfondi · réponses, outils, reprise et arrêt complet
+2026-12-09T13:24:19.3725865Z PASS Assistant approfondi · tout ce que le composant demande de plus est refusé
+2026-12-09T13:24:43.3780826Z PASS Assistant approfondi · chaque panne mesurée arrête la question et la suivante répond
+2026-12-09T13:25:11.9431879Z PASS Assistant approfondi · démarrages manqués du composant et du moteur
+2026-12-09T13:25:20.5094866Z PASS Assistant approfondi · une seule copie du modèle : moteur prêté, repris, refusé pendant une installation
+2026-12-09T13:25:29.1151723Z PASS Assistant approfondi · bouton Arrêter, repos, préchauffage, fin de l’application
+2026-12-09T13:25:29.1152702Z 21/21 harness checks passed.
+2026-12-09T13:25:30.1822521Z PASS Utilisateur · catalogue MCP et refus des appels non annoncés
+2026-12-09T13:25:30.2619030Z PASS Utilisateur · lecture d’aide obligatoire, droits et sources distinctes
+2026-12-09T13:25:32.6548801Z PASS Utilisateur · hôte OpenCode, profils, capacités et révocation
+2026-12-09T13:25:32.6551079Z 3/3 user harness checks passed.
+2026-12-09T13:25:45.4955966Z SKIP Chromium checks: set GLPI_TEST_CHROMIUM to a local test browser.
+2026-12-09T13:25:51.4123369Z PASS Relais memory: a sentence makes a card, and nothing is kept nor written without its click
+2026-12-09T13:25:56.8734197Z PASS Relais memory: a card shows one installation, and no ticket that is not seen
+2026-12-09T13:25:59.4246596Z PASS Relais memory: secrets, copied texts and unknown origins are refused with their reason
+2026-12-09T13:26:00.9337485Z PASS Relais memory: what is kept shows above the answer, widens, moves up or leaves out, with the same words given to the model
+2026-12-09T13:26:07.4125137Z PASS Relais memory: corrected, forgotten in two steps, never back, and everything cleared removes the file
+2026-12-09T13:26:14.7184403Z PASS Relais memory: what waits for a confirmation is shown and leaves with the rest, and stays sealed while the session is locked
+2026-12-09T13:26:19.4902396Z PASS Relais memory: another account and a damaged file are said in words, and never stop a question
+2026-12-09T13:26:20.4083810Z PASS Relais memory: an end user has a space of their own, without ticket, account nor export
+2026-12-09T13:26:21.2039818Z PASS Relais memory: a locked session, the test bench and the exports never see it
+2026-12-09T13:26:21.4636169Z PASS Relais memory: without a cipher it does not exist, and a question is asked exactly as before
+2026-12-09T13:26:21.4638104Z 10/10 Runtime session isolation and shutdown checks passed.
+2026-12-09T13:26:21.5742049Z ##[group]Run $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |
+2026-12-09T13:26:21.5743187Z [36;1m$browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |[0m
+2026-12-09T13:26:21.5744008Z [36;1m  Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1[0m
+2026-12-09T13:26:21.5744853Z [36;1mif (-not $browser) { throw 'Navigateur Chromium de test absent.' }[0m
+2026-12-09T13:26:21.5745293Z [36;1m$env:GLPI_TEST_CHROMIUM = $browser[0m
+2026-12-09T13:26:21.5746057Z [36;1mdotnet run --project tests/TicketSearchIndexChecks -c Release -p:PlaywrightPlatform=win -- --browser 2>&1 | Tee-Object artifacts/chatbot-58/ticket-index.log[0m
+2026-12-09T13:26:21.5746996Z [36;1mif ($LASTEXITCODE) { throw "La collecte complète ou la reprise de l’index a échoué." }[0m
+2026-12-09T13:26:21.5747802Z [36;1m$driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'[0m
+2026-12-09T13:26:21.5748422Z [36;1m$env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'[0m
+2026-12-09T13:26:21.5748894Z [36;1m$node = Join-Path $driver 'node/win32_x64/node.exe'[0m
+2026-12-09T13:26:21.5749669Z [36;1mforeach ($test in @('relais-conversations-ui.cjs', 'assistant-kbza-clear-ui.cjs', 'relais-ui.cjs', 'relais-documents-ui.cjs', 'relais-harness-ui.cjs')) {[0m
+2026-12-09T13:26:21.5750609Z [36;1m  & $node "tests/TicketResolutionChecks/$test" 2>&1 | Tee-Object "artifacts/chatbot-58/$test.log"[0m
+2026-12-09T13:26:21.5751624Z [36;1m  if ($LASTEXITCODE) { throw "Échec interface $test." }[0m
+2026-12-09T13:26:21.5751987Z [36;1m}[0m
+2026-12-09T13:26:21.5875458Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:26:21.5876149Z env:
+2026-12-09T13:26:21.5876540Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:26:21.5877008Z   DOTNET_NOLOGO: 1
+2026-12-09T13:26:21.5877395Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:26:21.5877873Z ##[endgroup]
+2026-12-09T13:26:33.2205927Z PASS all statuses is the explicit index default
+2026-12-09T13:26:33.2319177Z PASS invalid date range
+2026-12-09T13:26:33.2321728Z PASS unknown status rejected
+2026-12-09T13:26:33.7415412Z PASS partial count cannot become complete
+2026-12-09T13:26:33.7449130Z PASS foreign account/profile/entity cannot append
+2026-12-09T13:26:33.7480025Z PASS wrong checkpoint rejected
+2026-12-09T13:26:33.7552151Z PASS non-monotonic identities roll back the entire page
+2026-12-09T13:26:33.7649252Z PASS no partial page is committed after a failed append
+2026-12-09T13:26:50.0947394Z PASS 70000 titles and next offset survive a database reopen
+2026-12-09T13:27:17.4239699Z PASS 180000 active/resolved/closed titles completed without a hidden row ceiling
+2026-12-09T13:27:17.6830117Z PASS closed last ticket searchable by ID
+2026-12-09T13:27:18.1518375Z PASS FTS finds closed titles and marks every hit index-only
+2026-12-09T13:27:18.8715873Z PASS table metadata is searchable without detailed ticket content
+2026-12-09T13:27:18.8772617Z PASS mass title index produces no detailed documents or replication outbox
+2026-12-09T13:27:18.8802408Z PASS FTS refuses another live GLPI scope
+2026-12-09T13:27:18.9252755Z PASS BGE vector bound to exact title hash
+2026-12-09T13:27:18.9533410Z PASS replayed vector does not double-count progress
+2026-12-09T13:27:18.9553756Z PASS next BGE batch starts at the first missing title
+2026-12-09T13:27:18.9661352Z PASS BGE coverage is explicit and returns actual prepared titles only
+2026-12-09T13:27:18.9680188Z PASS stale title vector cannot be attached
+2026-12-09T13:27:18.9702835Z PASS BGE refuses another live GLPI scope
+2026-12-09T13:27:19.0649151Z PASS refresh reuses exact scoped title vectors while preserving the previous completed generation
+2026-12-09T13:27:19.2978589Z PASS filter generation never mixes old rows into the new index
+2026-12-09T13:27:19.3302066Z PASS capacity above one million fails explicitly, never reports complete
+2026-12-09T13:27:19.4184405Z PASS verified empty result has an exact complete state
+2026-12-09T13:27:19.7308650Z PASS background start releases operation semaphore; completed page visible while next page waits
+2026-12-09T13:27:20.0372478Z PASS chat pause cancels the browser step and blocks another native page
+2026-12-09T13:27:20.3043123Z PASS a pre-completion database snapshot never reports the worker as already stopped
+2026-12-09T13:27:20.3092214Z PASS after chat pause, exact title index resumes and completes without a language model
+2026-12-09T13:27:20.3248792Z PASS user chatbot profile cannot access the technical title index
+2026-12-09T13:27:26.3969065Z PASS native page-size choice capped and verified at 1000, not offered 2000
+2026-12-09T13:27:26.3970296Z PASS title, all statuses, native dropdowns and inclusive dates sent together to GLPI
+2026-12-09T13:27:26.3972310Z PASS closed ticket and all native table columns captured
+2026-12-09T13:27:27.9551645Z PASS ignored native filter refuses a continuation
+2026-12-09T13:27:29.6253941Z PASS shifted page boundary refuses an unsafe resume
+2026-12-09T13:27:31.6875288Z PASS saved boundary verified then next distinct native page resumed
+2026-12-09T13:27:33.0956861Z PASS wrong native offset rejected
+2026-12-09T13:27:36.6749893Z PASS short final native page and first/last verification prove exact coverage
+2026-12-09T13:27:36.7087200Z PASS complete list index opens zero ticket details and closes its temporary tabs
+2026-12-09T13:27:36.9188509Z PASS fresh GLPI scope matches durable title index after browser page cleanup
+2026-12-09T13:27:37.1296067Z PASS fresh account change invalidates index even while original tab is stale
+2026-12-09T13:27:37.3409303Z PASS another GLPI account cannot resume the previous index
+2026-12-09T13:27:37.8671988Z PASS native zero-ticket result remains exact
+2026-12-09T13:27:38.1735475Z PASS native page above bounded capacity refused
+2026-12-09T13:27:39.0389874Z PASS 180000-ticket native total accepted with a single bounded page and no detail fan-out
+2026-12-09T13:27:39.5800144Z PASS cancelling an unanswered native list request closes its page and releases the reader
+2026-12-09T13:27:45.1006958Z PASS unanswered native pager command stops at its deadline without resending or waiting indefinitely
+2026-12-09T13:27:45.5033625Z PASS UI explicit all-status filters, 180000 progress, immutable running scope and resumable pause
+2026-12-09T13:27:47.7377338Z PASS conversation history UI: scope, hybrid search, exact hit80/100, before/after cursors, bidirectional Unicode fragments, guarded restoration, rename, blocked/delete, stale response, source card.
+2026-12-09T13:27:50.3860862Z PASS KBZA space-clear UI: explicit plan/consent, exact scope, six counts, cancellation, stale plans, interrupted recovery, late scope response, blocked-thread separation.
+2026-12-09T13:28:09.9351083Z PASS Mémoire de l’assistant · rappel au-dessus de la réponse, retours, retenir, cartes, oubli en deux temps, direct, écran des réglages, thèmes et clavier.
+2026-12-09T13:28:14.1777829Z PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, historique sans LLM ouvert/continué/effacé, citation C1, KBZA, banc d’essai, profils.
+2026-12-09T13:28:22.1679888Z PASS Documents de l’assistant · cinq formats, import/erreurs, préparation/arrêt, exclusion/retrait, texte sûr, pagination et localisations, citations live/local, documents seuls et séparation du profil Utilisateur.
+2026-12-09T13:28:25.6120362Z PASS Interface OpenCode et BGE · carte des réglages, téléchargement, activation, suspension, retrait, repli dit avant la réponse, en direct et hors connexion.
+2026-12-09T13:28:25.9713601Z ##[group]Run python -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py' 2>&1 | Tee-Object artifacts/chatbot-58/pack-contracts.log
+2026-12-09T13:28:25.9715456Z [36;1mpython -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py' 2>&1 | Tee-Object artifacts/chatbot-58/pack-contracts.log[0m
+2026-12-09T13:28:25.9716817Z [36;1mif ($LASTEXITCODE) { throw 'Le contrôle des packs a échoué.' }[0m
+2026-12-09T13:28:25.9718006Z [36;1mpython tools/kbza/windows/test_probe.py 2>&1 | Tee-Object artifacts/chatbot-58/probe-contracts.log[0m
+2026-12-09T13:28:25.9719167Z [36;1mif ($LASTEXITCODE) { throw 'Le protocole du probe a échoué.' }[0m
+2026-12-09T13:28:25.9797246Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:28:25.9797662Z env:
+2026-12-09T13:28:25.9798273Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:28:25.9798792Z   DOTNET_NOLOGO: 1
+2026-12-09T13:28:25.9799254Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:28:25.9799667Z ##[endgroup]
+2026-12-09T13:28:29.8987647Z [31;1m........................................s...................................................[0m
+2026-12-09T13:28:29.8997464Z [31;1m----------------------------------------------------------------------[0m
+2026-12-09T13:28:29.9198516Z [31;1mRan 92 tests in 1.245s[0m
+2026-12-09T13:28:29.9213416Z [31;1m[0m
+2026-12-09T13:28:29.9221781Z [31;1mOK (skipped=1)[0m
+2026-12-09T13:28:30.2359526Z [31;1m.s...sss.s[0m
+2026-12-09T13:28:30.2367203Z [31;1m----------------------------------------------------------------------[0m
+2026-12-09T13:28:30.2375524Z [31;1mRan 10 tests in 0.092s[0m
+2026-12-09T13:28:30.2383161Z [31;1m[0m
+2026-12-09T13:28:30.2392993Z [31;1mOK (skipped=5)[0m
+2026-12-09T13:28:30.3427696Z Prepare all required actions
+2026-12-09T13:28:30.3428700Z Getting action download info
+2026-12-09T13:28:30.5847988Z Download action repository 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-09T13:28:30.6932588Z ##[group]Run ./.github/actions/retain-evidence
+2026-12-09T13:28:30.6932975Z with:
+2026-12-09T13:28:30.6933223Z   name: chatbot-58-48311178834-1
+2026-12-09T13:28:30.6933530Z   path: artifacts/chatbot-58/
+2026-12-09T13:28:30.6933795Z env:
+2026-12-09T13:28:30.6934031Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:28:30.6934303Z   DOTNET_NOLOGO: 1
+2026-12-09T13:28:30.6934528Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:28:30.6934811Z ##[endgroup]
+2026-12-09T13:28:30.6995955Z ##[start-action display=Run python build-tools/retain-ci.py;id=__self.__run]
+2026-12-09T13:28:30.7155370Z ##[group]Run python build-tools/retain-ci.py
+2026-12-09T13:28:30.7155857Z [36;1mpython build-tools/retain-ci.py[0m
+2026-12-09T13:28:30.7224840Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-09T13:28:30.7225242Z env:
+2026-12-09T13:28:30.7225518Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:28:30.7225813Z   DOTNET_NOLOGO: 1
+2026-12-09T13:28:30.7226083Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:28:30.7226414Z   GLPI_RETAIN_PATH: artifacts/chatbot-58/
+2026-12-09T13:28:30.7226754Z   GLPI_RETAIN_NAME: chatbot-58-48311178834-1
+2026-12-09T13:28:30.7227069Z ##[endgroup]
+2026-12-09T13:28:31.1025246Z GLPI_CI_EVIDENCE {"attempt":1,"bytes":8559,"commit":"539e05b9e80674e4bf9351914b2cd83c7504560c","job":"contracts","name":"chatbot-58-48311178834-1.zip","repository":"M4D135/GLPI-Pilot","run":48311178834,"sha256":"f6b8f850f74bd38360ae17f6471bb4d45c458fc37167c03cc1d6e796c6f25634"}
+2026-12-09T13:28:31.2112538Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=511]
+2026-12-09T13:28:31.2117270Z ##[start-action display=Run python3 build-tools/retain-ci.py;id=__self.__run_2]
+2026-12-09T13:28:31.2123480Z ##[end-action id=__self.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-09T13:28:31.2125750Z ##[start-action display=Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9;id=__self.__actions_upload-artifact]
+2026-12-09T13:28:31.2286198Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-09T13:28:31.2286579Z with:
+2026-12-09T13:28:31.2286757Z   name: chatbot-58-48311178834-1
+2026-12-09T13:28:31.2286988Z   path: artifacts/chatbot-58/
+2026-12-09T13:28:31.2287218Z   if-no-files-found: warn
+2026-12-09T13:28:31.2287426Z   retention-days: 14
+2026-12-09T13:28:31.2287621Z   compression-level: 6
+2026-12-09T13:28:31.2287813Z   overwrite: false
+2026-12-09T13:28:31.2288004Z   include-hidden-files: false
+2026-12-09T13:28:31.2288213Z   archive: true
+2026-12-09T13:28:31.2288385Z env:
+2026-12-09T13:28:31.2288557Z   DOTNET_CLI_TELEMETRY_OPTOUT: 1
+2026-12-09T13:28:31.2288942Z   DOTNET_NOLOGO: 1
+2026-12-09T13:28:31.2289149Z   DOTNET_ROOT: C:\Program Files\dotnet
+2026-12-09T13:28:31.2289388Z ##[endgroup]
+2026-12-09T13:28:31.4057229Z With the provided path, there will be 15 files uploaded
+2026-12-09T13:28:31.4062416Z Artifact name is valid!
+2026-12-09T13:28:31.4064090Z Root directory input is valid!
+2026-12-09T13:28:31.6141158Z Uploading artifact: chatbot-58-48311178834-1.zip
+2026-12-09T13:28:31.6181487Z Beginning upload of artifact content to blob storage
+2026-12-09T13:28:31.7189050Z Uploaded bytes 8478
+2026-12-09T13:28:31.7337823Z Finished uploading artifact content to blob storage!
+2026-12-09T13:28:31.7339652Z SHA256 digest of uploaded artifact is eaa4083e06c5e93412b61e0427a23820111f0d53e5e6f6838e90b6a99b73c5e8
+2026-12-09T13:28:31.7340498Z Finalizing artifact upload
+2026-12-09T13:28:32.0973477Z Artifact chatbot-58-48311178834-1 successfully finalized. Artifact ID 16291321053
+2026-12-09T13:28:32.0976813Z Artifact chatbot-58-48311178834-1 has been successfully uploaded! Final size is 8478 bytes. Artifact ID is 16291321053
+2026-12-09T13:28:32.0982474Z Artifact download URL: https://github.com/M4D135/GLPI-Pilot/actions/runs/48311178834/artifacts/16291321053
+2026-12-09T13:28:32.1121395Z ##[end-action id=__self.__actions_upload-artifact;outcome=success;conclusion=success;duration_ms=899]
+2026-12-09T13:28:32.1318377Z Post job cleanup.
+2026-12-09T13:28:32.3039983Z Post job cleanup.
+2026-12-09T13:28:32.5158837Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T13:28:32.5513059Z git version 2.56.1.windows.1
+2026-12-09T13:28:32.5592927Z Temporarily overriding HOME='D:\a\_temp\509c3a09-e542-496b-a6a6-e9ec174af8ff' before making global git config changes
+2026-12-09T13:28:32.5594873Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T13:28:32.5605941Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\GLPI-Pilot\GLPI-Pilot
+2026-12-09T13:28:32.5972158Z Removing SSH command configuration
+2026-12-09T13:28:32.5982966Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T13:28:32.6430584Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T13:28:33.2346377Z Removing HTTP extra header
+2026-12-09T13:28:33.2356095Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T13:28:33.2719906Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T13:28:33.8378710Z Removing includeIf entries pointing to credentials config files
+2026-12-09T13:28:33.8391276Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T13:28:33.8759890Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T13:28:34.4508198Z Cleaning up orphan processes
+2026-12-09T13:28:34.4778457Z Terminate orphan process: pid (7568) (VBCSCompiler)
+2026-12-09T13:28:34.4865862Z Terminate orphan process: pid (4904) (conhost)
+
