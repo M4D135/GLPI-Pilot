@@ -1,0 +1,567 @@
+{
+  "schema": "glpi-delivery-final-analysis/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "passed": true,
+  "scope": "Qualified original PROD and PROD-LIGHT files physically downloaded, canonically verified, and linked to this successful run, immutable receipt, final qualification, storage index and captured release API metadata.",
+  "sourceTree": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+  "publicationScope": "private_evaluation",
+  "containsUserData": false,
+  "containsChatWeights": false,
+  "canonicalVerification": {
+    "report": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/independent-pack-verification.json",
+      "bytes": 986,
+      "sha256": "b4e96a9965cc5eb17265565ec8ea19b728eceb1121dc899fe8ca474b8664bfde"
+    },
+    "matchesRunPackReportExactly": true,
+    "exitCode": 0,
+    "exitCodeEvidence": "Parent reports successful canonical verify-release-packs.py execution on these physical original ZIPs.",
+    "packsVerified": 2,
+    "internalFileHashesVerified": [
+      {
+        "distribution": "PROD",
+        "count": 8207
+      },
+      {
+        "distribution": "PROD-LIGHT",
+        "count": 7881
+      }
+    ],
+    "executedBinariesByStructuralVerifier": false,
+    "fullArchiveAndMemberHashesNotRepeatedByChild": true,
+    "verifierSources": [
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/glpi-app/build-tools/verify-release-packs.py",
+        "bytes": 13514,
+        "sha256": "57a7ff145145dd845adb70bdec3f9372130c4af09405c6d53c5be2a6fbf4e369"
+      },
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/glpi-app/build-tools/knowledge_pack.py",
+        "bytes": 21768,
+        "sha256": "cd7bab8fc1a7871f4d14f4d5f6829e87b8f13583b4447e7db017b05395e5300c"
+      },
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/glpi-app/tools/kbza/stage.py",
+        "bytes": 9896,
+        "sha256": "892c0661c2322eae8df14bc11f551ee732e6fe682e8402ef9b1d1459112f4466"
+      }
+    ]
+  },
+  "githubObservation": {
+    "metadata": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/github-delivery-metadata.json",
+      "bytes": 4458,
+      "sha256": "10f01f1e0c94de6f7d87c9ceda84df902e27b82a7ff9c421a5c480c35f8b8e2f"
+    },
+    "observedUtc": "2026-12-09 21:47:37 UTC",
+    "run": {
+      "id": 48408502609,
+      "status": "completed",
+      "conclusion": "success",
+      "head_sha": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+      "run_attempt": 1,
+      "created_at": "2026-12-09T21:23:08Z",
+      "updated_at": "2026-12-09T21:45:15Z",
+      "html_url": "https://github.com/M4D135/glpi-kbza-qualification/actions/runs/48408502609"
+    },
+    "releaseId": 475842315,
+    "releaseTag": "glpi-58-evaluation-48408502609-1",
+    "targetCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "draft": true,
+    "publishedAt": null,
+    "assetCount": 9,
+    "releaseUrl": "https://github.com/M4D135/glpi-kbza-qualification/releases/tag/untagged-60cdc98b76d3d6173cff"
+  },
+  "storageIndex": {
+    "file": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/storage-index-48408502609-1.json",
+      "bytes": 3372,
+      "sha256": "b0dfc58fa6f43dde07bd02d78d611b0c477a0ce954e888e297fa1bc0e452e8a8"
+    },
+    "assetId": 857392539,
+    "apiDigest": "sha256:b0dfc58fa6f43dde07bd02d78d611b0c477a0ce954e888e297fa1bc0e452e8a8",
+    "assetEntries": 8,
+    "apiAssets": 9,
+    "selfOmissionExpected": true,
+    "usesActionsArtifactStorage": false,
+    "allLedgerRecordsMatchApiAssets": true
+  },
+  "evidenceBindings": {
+    "receipt": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/proofs/artifacts/kbza-proof/private-delivery.json",
+      "bytes": 2850,
+      "sha256": "96c33a24bf7cfa3735a24f1959b0030228537d5b1c640ef6fe011d65588e301e"
+    },
+    "context": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/proofs/artifacts/evaluation-context.json",
+      "bytes": 1060,
+      "sha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14"
+    },
+    "qualification": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/proofs/artifacts/kbza-proof/qualification.json",
+      "bytes": 13754,
+      "sha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911"
+    },
+    "runPackReport": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/proofs/artifacts/kbza-proof/packs.json",
+      "bytes": 1017,
+      "sha256": "91ee70c6ef4b0a65aa4294faadabc31bc5f06a979bca437ec2f3623dedbd4409"
+    },
+    "externalChecksums": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/original-packs/SHA256SUMS.txt",
+      "bytes": 214,
+      "sha256": "b34fa3123020690fa2c3847593d3f6857225ee5f1877feb98189123c46975976"
+    },
+    "qualifiedLightManifest": {
+      "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/qualified-light/evidence-manifest.json",
+      "bytes": 1954,
+      "sha256": "7592fb3b85e745674532793186c85ec1be2d3c04b3f6e79536f0bdead2b4900d"
+    },
+    "qualifiedLightFilesVerified": [
+      {
+        "path": "artifacts/evaluation-context.json",
+        "sha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+        "bytes": 1060
+      },
+      {
+        "path": "artifacts/kbza-proof/packs.json",
+        "sha256": "91ee70c6ef4b0a65aa4294faadabc31bc5f06a979bca437ec2f3623dedbd4409",
+        "bytes": 1017
+      },
+      {
+        "path": "artifacts/kbza-proof/private-delivery.json",
+        "sha256": "96c33a24bf7cfa3735a24f1959b0030228537d5b1c640ef6fe011d65588e301e",
+        "bytes": 2850
+      },
+      {
+        "path": "artifacts/kbza-proof/qualification.json",
+        "sha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911",
+        "bytes": 13754
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview-light/native-webview.log",
+        "sha256": "4ae786b81ea577d5840eb8dfb781eaa5612197938dd9dcfb96d5fd8690e5b385",
+        "bytes": 316151
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/native-webview.log",
+        "sha256": "06422a7a778b18596259aaf708d8cf0955433943cd252a0ab482cb5265df4e41",
+        "bytes": 315816
+      },
+      {
+        "path": "artifacts/windows-ci/logs/windows-startup-checks-light.log",
+        "sha256": "1741a26438f13b6857376fa09044b089f0fa5dadb0adab1b28db659fe3d57a08",
+        "bytes": 316240
+      },
+      {
+        "path": "artifacts/windows-ci/logs/windows-startup-checks.log",
+        "sha256": "f707936bdc32ef138b3eebdd6accbe81c3307f3d220544d9034d82e9fbbecc3c",
+        "bytes": 315905
+      },
+      {
+        "path": "artifacts/windows-ci/release/SHA256SUMS.txt",
+        "sha256": "b34fa3123020690fa2c3847593d3f6857225ee5f1877feb98189123c46975976",
+        "bytes": 214
+      }
+    ],
+    "qualifiedStageCopiesIdentical": true,
+    "priorAnalysesUnmodified": [
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/qualification-analysis.json",
+        "sha256": "48a7e678b24282fb7bc7b6f3bb6ba008f44a2be989668bfa7f6a04c91df60067"
+      },
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/receipt-analysis.json",
+        "sha256": "99e3322c8bfd40023d0b4d846236498c1dc1822a9eaeca3efb645682cbf347bd"
+      },
+      {
+        "path": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/light-native-analysis.json",
+        "sha256": "42675199b38b0f8d8cf62f2ee72964e9359e24d24426edf13e33b04b1ab5dff0"
+      }
+    ]
+  },
+  "physicalPacks": [
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "distribution": "PROD",
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/original-packs/GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "bytes": 2006548651,
+      "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "sha256VerificationSource": "Parent completed the canonical verifier over this physical file; child closes links without repeating the multi-gigabyte hash scan.",
+      "canonicalReportSha256": "b4e96a9965cc5eb17265565ec8ea19b728eceb1121dc899fe8ca474b8664bfde",
+      "mtimeUtc": "2026-12-09T21:47:20.245492+00:00",
+      "mtimeNs": 1796852840245492083,
+      "device": 65040,
+      "inode": 274178,
+      "unchangedDuringSmallMemberRead": true,
+      "notModifiedSinceCanonicalReport": true,
+      "assetId": 857385364,
+      "releaseId": 475842315,
+      "apiDigest": "sha256:36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "manifestFiles": 8207,
+      "archiveFiles": 8208,
+      "executable": {
+        "member": "GLPI-Pilot.exe",
+        "bytes": 56690245,
+        "sha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "actualBytesHashSource": "Canonical full member verification; also matched version.json, receipt and internal SHA256SUMS."
+      },
+      "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+      "physicalMetadataMembersRead": {
+        "wad/version.json": {
+          "bytes": 902,
+          "sha256": "19a15a937210ce50bd0d889e217f6769778080388d4b01989584701b5f955389"
+        },
+        "wad/knowledge/manifest.json": {
+          "bytes": 1270022,
+          "sha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa"
+        },
+        "wad/components/kbza/component.json": {
+          "bytes": 437,
+          "sha256": "372a679e355ecf39381bf40fcf4f273bd31fbb2aea436950f0105d657c63ed10"
+        },
+        "wad/components/kbza/qualification-manifest.json": {
+          "bytes": 952295,
+          "sha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33"
+        },
+        "wad/components/kbza/upstream/upstream.json": {
+          "bytes": 28726,
+          "sha256": "740f6d23de3552a059a745793312837a48a9db39296e54f6b5c702c5694b2fd3"
+        },
+        "wad/SHA256SUMS.txt": {
+          "bytes": 1105568,
+          "sha256": "4ee100843df508d1e8cfffd7c111f56bacb18a0b518f91fa130932fd759dff6a"
+        }
+      },
+      "physicalVersion": {
+        "application": "GLPI Pilot",
+        "version": "5.8.0",
+        "target": "win-x64",
+        "sdk": "10.0.404",
+        "playwright": "1.63.0",
+        "date": "2026-12-09",
+        "self_contained": true,
+        "ui": "webview2",
+        "webview2_sdk": "1.0.4258.31",
+        "webview2_runtime": "154.0.4258.62",
+        "webview2_runtime_sha256": "e8f55a4bde27c7f82512402b56a58539b5ec8928be4e500e077b6f66c9ef4668",
+        "webview2_loader": "bundled-native-x64",
+        "distribution": "PROD",
+        "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "executable_sha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "operator_profiles": [
+          "admin",
+          "tech",
+          "user"
+        ],
+        "knowledge_pack": "glpi-knowledge-pack/1",
+        "knowledge_manifest_sha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+        "contains_chat_weights": false,
+        "publication_scope": "private_evaluation"
+      },
+      "physicalKbzaMetadata": {
+        "boundedKbzaSearch": false,
+        "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329",
+        "containsChatWeights": false,
+        "containsUserData": false,
+        "distribution": "private_evaluation",
+        "included": true,
+        "publicationLicense": "not_granted_by_upstream",
+        "qualificationSha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911",
+        "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+        "schema": "glpi-kbza-stage/1",
+        "sourceFiles": 134,
+        "upstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+        "windowsQualified": true
+      },
+      "physicalComponent": {
+        "schema": "glpi-kbza-component/1",
+        "upstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+        "productVersion": "0.1.0a101",
+        "sourceFiles": 134,
+        "containsUserData": false,
+        "containsChatWeights": false,
+        "runtimeIncluded": false,
+        "distribution": "private_evaluation",
+        "publicationLicense": "not_granted_by_upstream",
+        "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329"
+      },
+      "bge": {
+        "bytes": 437778496,
+        "path": "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf",
+        "purpose": "embeddings",
+        "repository": "gpustack/bge-m3-GGUF",
+        "revision": "2d48f1737679ad900d5c26c5aad5410e9c70fdca",
+        "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06"
+      },
+      "opencode": {
+        "archiveSha256": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "bytes": 278504840,
+        "path": "wad/components/opencode-2.4.2/opencode.exe",
+        "sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6",
+        "version": "2.4.2"
+      },
+      "ggufMembers": [
+        "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf"
+      ]
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "distribution": "PROD-LIGHT",
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/original-packs/GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "bytes": 1551787636,
+      "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "sha256VerificationSource": "Parent completed the canonical verifier over this physical file; child closes links without repeating the multi-gigabyte hash scan.",
+      "canonicalReportSha256": "b4e96a9965cc5eb17265565ec8ea19b728eceb1121dc899fe8ca474b8664bfde",
+      "mtimeUtc": "2026-12-09T21:47:21.189478+00:00",
+      "mtimeNs": 1796852841189478195,
+      "device": 65040,
+      "inode": 274179,
+      "unchangedDuringSmallMemberRead": true,
+      "notModifiedSinceCanonicalReport": true,
+      "assetId": 857389166,
+      "releaseId": 475842315,
+      "apiDigest": "sha256:26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "manifestFiles": 7881,
+      "archiveFiles": 7882,
+      "executable": {
+        "member": "GLPI-Pilot.exe",
+        "bytes": 56690245,
+        "sha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "actualBytesHashSource": "Canonical full member verification; also matched version.json, receipt and internal SHA256SUMS."
+      },
+      "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+      "physicalMetadataMembersRead": {
+        "wad/version.json": {
+          "bytes": 832,
+          "sha256": "436c14df4bf158643eb47a7b76273b6750035648232a335975bbbdfd4e64362f"
+        },
+        "wad/knowledge/manifest.json": {
+          "bytes": 1270022,
+          "sha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa"
+        },
+        "wad/components/kbza/component.json": {
+          "bytes": 437,
+          "sha256": "372a679e355ecf39381bf40fcf4f273bd31fbb2aea436950f0105d657c63ed10"
+        },
+        "wad/components/kbza/qualification-manifest.json": {
+          "bytes": 952295,
+          "sha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33"
+        },
+        "wad/components/kbza/upstream/upstream.json": {
+          "bytes": 28726,
+          "sha256": "740f6d23de3552a059a745793312837a48a9db39296e54f6b5c702c5694b2fd3"
+        },
+        "wad/SHA256SUMS.txt": {
+          "bytes": 1067277,
+          "sha256": "6040ab4b10b10fe3bdba76ccc049429348eaacdece9f385afadf2e8b89d34bdf"
+        }
+      },
+      "physicalVersion": {
+        "application": "GLPI Pilot",
+        "version": "5.8.0",
+        "target": "win-x64",
+        "sdk": "10.0.404",
+        "playwright": "1.63.0",
+        "date": "2026-12-09",
+        "self_contained": true,
+        "ui": "webview2",
+        "webview2_sdk": "1.0.4258.31",
+        "webview2_runtime": "",
+        "webview2_runtime_sha256": "",
+        "webview2_loader": "evergreen-installed",
+        "distribution": "PROD-LIGHT",
+        "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "executable_sha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "operator_profiles": [
+          "admin",
+          "tech",
+          "user"
+        ],
+        "knowledge_pack": "glpi-knowledge-pack/1",
+        "knowledge_manifest_sha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+        "contains_chat_weights": false,
+        "publication_scope": "private_evaluation"
+      },
+      "physicalKbzaMetadata": {
+        "boundedKbzaSearch": false,
+        "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329",
+        "containsChatWeights": false,
+        "containsUserData": false,
+        "distribution": "private_evaluation",
+        "included": true,
+        "publicationLicense": "not_granted_by_upstream",
+        "qualificationSha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911",
+        "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+        "schema": "glpi-kbza-stage/1",
+        "sourceFiles": 134,
+        "upstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+        "windowsQualified": true
+      },
+      "physicalComponent": {
+        "schema": "glpi-kbza-component/1",
+        "upstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+        "productVersion": "0.1.0a101",
+        "sourceFiles": 134,
+        "containsUserData": false,
+        "containsChatWeights": false,
+        "runtimeIncluded": false,
+        "distribution": "private_evaluation",
+        "publicationLicense": "not_granted_by_upstream",
+        "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329"
+      },
+      "bge": {
+        "bytes": 437778496,
+        "path": "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf",
+        "purpose": "embeddings",
+        "repository": "gpustack/bge-m3-GGUF",
+        "revision": "2d48f1737679ad900d5c26c5aad5410e9c70fdca",
+        "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06"
+      },
+      "opencode": {
+        "archiveSha256": "f91dad3466d573dca1c359f1a9ba65801c4c4412a8ad619f2dc730db9f31c2db",
+        "bytes": 278504840,
+        "path": "wad/components/opencode-2.4.2/opencode.exe",
+        "sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6",
+        "version": "2.4.2"
+      },
+      "ggufMembers": [
+        "wad/knowledge/embeddings/bge-m3-q4_k_m.gguf"
+      ]
+    }
+  ],
+  "physicalAssetLinks": [
+    {
+      "name": "evaluation-context.json",
+      "assetId": 857320077,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/proofs/artifacts/evaluation-context.json",
+      "bytes": 1060,
+      "sha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+      "hashMethod": "child direct SHA256 of identical preserved context bytes",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "glpi-58-native-light-48408502609-1.zip",
+      "assetId": 857383963,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/glpi-58-native-light-48408502609-1.zip",
+      "bytes": 82518,
+      "sha256": "e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "glpi-58-native-prod-48408502609-1.zip",
+      "assetId": 857373958,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/glpi-58-native-prod-48408502609-1.zip",
+      "bytes": 84845,
+      "sha256": "2a2dd689cbd83a943c15e75d2a1dfece0fb45670c377339184df8fdc6089400f",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "glpi-58-proofs-48408502609-1.zip",
+      "assetId": 857384746,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/glpi-58-proofs-48408502609-1.zip",
+      "bytes": 3036001,
+      "sha256": "183c36c5af7afc8599637ef9fb13b531c98c0b97fcf40f8d66d54bd098fed440",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "glpi-58-qualified-light-48408502609-1.zip",
+      "assetId": 857388758,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/glpi-58-qualified-light-48408502609-1.zip",
+      "bytes": 112537,
+      "sha256": "b9294a4a9b1e9098e9b9b36f76c60e43b8989986a780311e752cec7961fc70ff",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "glpi-58-qualified-prod-48408502609-1.zip",
+      "assetId": 857384978,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/glpi-58-qualified-prod-48408502609-1.zip",
+      "bytes": 112537,
+      "sha256": "14a97534966904e25e02d3e4de931f997baa1a021aefd7ca0ef2b44c4354a2bb",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "assetId": 857389166,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/original-packs/GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "bytes": 1551787636,
+      "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "hashMethod": "parent canonical full original ZIP verification",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "assetId": 857385364,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/original-packs/GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "bytes": 2006548651,
+      "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "hashMethod": "parent canonical full original ZIP verification",
+      "apiState": "uploaded",
+      "indexListsAsset": true
+    },
+    {
+      "name": "storage-index-48408502609-1.json",
+      "assetId": 857392539,
+      "absolutePath": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/storage-index-48408502609-1.json",
+      "bytes": 3372,
+      "sha256": "b0dfc58fa6f43dde07bd02d78d611b0c477a0ce954e888e297fa1bc0e452e8a8",
+      "hashMethod": "child direct SHA256 of small downloaded asset",
+      "apiState": "uploaded",
+      "indexListsAsset": false
+    }
+  ],
+  "nativeResults": {
+    "PROD": {
+      "executed": true,
+      "passed": 94,
+      "summarySha256": "f707936bdc32ef138b3eebdd6accbe81c3307f3d220544d9034d82e9fbbecc3c",
+      "detailSha256": "06422a7a778b18596259aaf708d8cf0955433943cd252a0ab482cb5265df4e41"
+    },
+    "PROD-LIGHT": {
+      "executed": true,
+      "passed": 94,
+      "summarySha256": "1741a26438f13b6857376fa09044b089f0fa5dadb0adab1b28db659fe3d57a08",
+      "detailSha256": "4ae786b81ea577d5840eb8dfb781eaa5612197938dd9dcfb96d5fd8690e5b385"
+    }
+  },
+  "qualificationResults": {
+    "windowsQualified": true,
+    "journalChecks": {
+      "captureRecallAfterRestart": true,
+      "conversationScopes": true,
+      "correctionAndConsolidation": true,
+      "forgetNoResurrection": true,
+      "vectorProjection": true,
+      "crossAccountAcl": true,
+      "dependenciesClosed": true,
+      "cancellation": true
+    },
+    "verifiedSteps": 9,
+    "verifiedLogHashes": 18,
+    "qualificationHashBoundInsideBothPhysicalPacks": true
+  },
+  "materialLimitations": {
+    "boundedKbzaSearch": false,
+    "publicRedistributionGrantedByUpstream": false,
+    "backgroundSimulationPause": "Separate existing CI contracts; this delivery analysis does not infer a CPU-pause guarantee from telemetry.",
+    "nativeConversationInteraction": "Production bridge inside the actual packaged WebView host; not every conversation-history/consolidation UI click is exercised.",
+    "repositoryFinalVisibility": "Outside this artifact-chain analysis; the parent handles the authorized return to private."
+  },
+  "pendingArtifactIntegrityChecks": []
+}

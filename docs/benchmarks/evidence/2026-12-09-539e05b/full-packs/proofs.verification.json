@@ -1,0 +1,17 @@
+{
+  "schema": "glpi-stage-evidence/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "kind": "proofs",
+  "archive": "glpi-58-proofs-48408502609-1.zip",
+  "bytes": 3036001,
+  "sha256": "183c36c5af7afc8599637ef9fb13b531c98c0b97fcf40f8d66d54bd098fed440",
+  "checkedEntries": 88,
+  "crcChecked": true,
+  "manifestCoverageComplete": true,
+  "checkedFileHashes": 87,
+  "passed": true
+}

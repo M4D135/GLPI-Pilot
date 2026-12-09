@@ -1,0 +1,348 @@
+{
+  "schema": "glpi-kbza-windows-qualification/1",
+  "platform": "cygwin",
+  "manifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "kbzaCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+  "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329",
+  "qualification": "passed",
+  "windowsQualified": true,
+  "capabilities": {
+    "runtimePrimitives": true,
+    "budgetPrimitives": false,
+    "boundedKbzaSearch": false
+  },
+  "journalChecks": {
+    "captureRecallAfterRestart": true,
+    "conversationScopes": true,
+    "correctionAndConsolidation": true,
+    "forgetNoResurrection": true,
+    "vectorProjection": true,
+    "crossAccountAcl": true,
+    "dependenciesClosed": true,
+    "cancellation": true
+  },
+  "steps": {
+    "prepare": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:24:50.3163366+00:00",
+      "stdout": "prepare.stdout.log",
+      "stderr": "prepare.stderr.log",
+      "stdoutSha256": "4eae49cd02c55a33cea4be5268f69fe3bd9113b45414f49982e00454b5b5e6b4",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 44702.0
+    },
+    "convert-paths": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:25:35.0705717+00:00",
+      "stdout": "convert-paths.stdout.log",
+      "stderr": "convert-paths.stderr.log",
+      "stdoutSha256": "088e89c9dbb953b3796461ecf5f820135f4b89ba7de5d365c744177f24c91aea",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 175.1
+    },
+    "runtime-probe": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:25:35.2655983+00:00",
+      "stdout": "runtime-probe.stdout.log",
+      "stderr": "runtime-probe.stderr.log",
+      "stdoutSha256": "1d16ed26dae203163b9097d2c7f35ee68763873420b9c8aca8de48ebab5b5431",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 17739.2
+    },
+    "dependency-closure": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:25:53.0192367+00:00",
+      "stdout": "dependency-closure.stdout.log",
+      "stderr": "dependency-closure.stderr.log",
+      "stdoutSha256": "4d495449f28ff560d23b4a5fe28e5ee8481835be096e8d2ab97de202670a5671",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 39116.1
+    },
+    "bridge-conformance": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:26:32.1423441+00:00",
+      "stdout": "bridge-conformance.stdout.log",
+      "stderr": "bridge-conformance.stderr.log",
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "4209161319f8a9cd8a4e84588d351433d78815a47086899ace3ca2dea5387391",
+      "durationMs": 12165.1
+    },
+    "runtime-integration": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:26:44.3268096+00:00",
+      "stdout": "runtime-integration.stdout.log",
+      "stderr": "runtime-integration.stderr.log",
+      "stdoutSha256": "8e6375bf14548179f2b52f754e07a557fdc3f71a83226ca797033eb4b75db45f",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 83647.7
+    },
+    "real-bge-and-cancellation": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:28:07.9959501+00:00",
+      "stdout": "real-bge-and-cancellation.stdout.log",
+      "stderr": "real-bge-and-cancellation.stderr.log",
+      "stdoutSha256": "2e210fd5e780ed9ed5a7433d799ebbb218bf94d1b71514b2629a09ca3a170319",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 26721.6
+    },
+    "second-account-acl": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:28:35.0222025+00:00",
+      "stdout": "second-account-acl.stdout.log",
+      "stderr": "second-account-acl.stderr.log",
+      "stdoutSha256": "ef875d35fb56764752210b0dbdd39b155932b9e92df9b0d631154fabd00598ac",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 3928.3
+    },
+    "final-component-verification": {
+      "executed": true,
+      "exitCode": 0,
+      "timedOut": false,
+      "startedUtc": "2026-12-09T21:28:38.9783332+00:00",
+      "stdout": "final-component-verification.stdout.log",
+      "stderr": "final-component-verification.stderr.log",
+      "stdoutSha256": "2306eaf5b43fcaa2f620eeb8d88e4d46b2a162bd1058643fad9b9f48b8cac2b7",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "durationMs": 14378.4
+    }
+  },
+  "containsUserData": false,
+  "containsChatWeights": false,
+  "publicationLicense": "not_granted_by_upstream",
+  "notQualified": [
+    "upstream_bounded_search_budget",
+    "public_redistribution"
+  ],
+  "orchestratorSha256": "960c8ae349338c99e7739da325514fd8414c5e9204158cda81a8ac6244c9b053",
+  "bgeSha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+  "runtimeProbe": {
+    "schema": 1,
+    "platform": "cygwin",
+    "pythonVersion": "3.12.12",
+    "manifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+    "checks": {
+      "pinnedFiles": {
+        "ok": true,
+        "verified": 7243
+      },
+      "privateStorage": {
+        "ok": true,
+        "privateDirectory0700": true,
+        "privateFile0600": true,
+        "nofollowAncestors": true,
+        "exclusiveFlock": true,
+        "sqliteWalFts5": true,
+        "privateGitCommit": true,
+        "cleanup": {
+          "ok": true
+        }
+      },
+      "sqliteFileCreation": {
+        "diagnosticOnly": true,
+        "inheritedUmask": "0022",
+        "cases": [
+          {
+            "case": "default-inherited",
+            "umask": "0022",
+            "vfs": "default",
+            "database": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "rollback": {
+              "regular": true,
+              "mode": "0700",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "observed": true
+          },
+          {
+            "case": "default-077",
+            "umask": "0077",
+            "vfs": "default",
+            "database": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "rollback": {
+              "regular": true,
+              "mode": "0700",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "observed": true
+          },
+          {
+            "case": "unix-inherited",
+            "umask": "0022",
+            "vfs": "unix",
+            "database": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "rollback": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "observed": true
+          },
+          {
+            "case": "unix-077",
+            "umask": "0077",
+            "vfs": "unix",
+            "database": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "rollback": {
+              "regular": true,
+              "mode": "0600",
+              "ownerMatches": true,
+              "links": 1
+            },
+            "observed": true
+          }
+        ],
+        "defaultVfs": "win32",
+        "unixVfsRegistered": true,
+        "cleanup": {
+          "ok": true
+        }
+      },
+      "socketpairPassFds": {
+        "ok": true
+      },
+      "sigalrm": {
+        "ok": true,
+        "returnCode": -14,
+        "elapsedMs": 777
+      },
+      "committedAllocation": {
+        "ok": false,
+        "baselineVirtualBytes": 20709376,
+        "requestedSoftLimitBytes": 87818240,
+        "budgetGrowthBytes": 67108864,
+        "experiment": "committed",
+        "limitRoundTrip": false,
+        "reason": "getrlimit_disagrees_with_requested_limit",
+        "restoredOriginalLimits": false
+      },
+      "virtualReservation": {
+        "ok": false,
+        "baselineVirtualBytes": 20709376,
+        "requestedSoftLimitBytes": 87818240,
+        "budgetGrowthBytes": 67108864,
+        "experiment": "virtual",
+        "limitRoundTrip": false,
+        "reason": "getrlimit_disagrees_with_requested_limit",
+        "restoredOriginalLimits": false
+      },
+      "forkExecLimits": {
+        "ok": false,
+        "phase": "child-probe",
+        "reason": "ValueError"
+      }
+    },
+    "capabilities": {
+      "runtimePrimitives": true,
+      "budgetPrimitives": false,
+      "boundedKbzaSearch": false
+    },
+    "qualification": "runtime_probe_only",
+    "notQualified": [
+      "actual_kbza_journal_capture_recall_restart_forget",
+      "actual_kbza_search_budget",
+      "windows_acl_access_by_another_account",
+      "complete_package_dependency_closure"
+    ],
+    "boundedSearchBlocker": "upstream_cygwin_path_and_actual_journal_budget_not_qualified"
+  },
+  "probeSha256": "595555f8b6b31f605b816c31ceedf545043f8c16d3f93e12be1916c96c382246",
+  "bridgeTests": [
+    "test_assistant_claim_never_becomes_a_learned_fact",
+    "test_consolidated_source_is_not_silently_deleted_through_history",
+    "test_consolidation_real_plan_apply_is_source_bound_and_idempotent",
+    "test_consolidation_refuses_false_quote_assistant_fact_and_stale_plan",
+    "test_correction_invalidates_existing_derived_copies_and_source_revalidation",
+    "test_correction_keeps_original_and_links_exact_replacement",
+    "test_exact_conversation_and_topic_survive_reopening_without_llm",
+    "test_explicit_space_erasure_clears_consolidations_vectors_backups_without_other_scope_or_resurrection",
+    "test_forget_cascades_into_later_conversation_copies_without_resurrection",
+    "test_forget_purges_managed_backups_before_claiming_complete",
+    "test_forget_removes_original_title_learning_and_native_vectors",
+    "test_help_correction_preserves_receipt_and_invalidates_existing_copies",
+    "test_help_forgetting_removes_private_receipts_and_dependent_copies",
+    "test_help_receipts_keep_legacy_shapes_bounds_and_retry_integrity",
+    "test_help_rights_revalidate_proposals_consolidations_and_cited_conversations",
+    "test_help_source_secrets_refuse_capture_before_any_durable_write",
+    "test_history_anchor_and_previous_pages_retrieve_late_hit_without_loading_whole_thread",
+    "test_history_anchor_large_predecessor_and_backwards_fragments_keep_codepoint_boundaries",
+    "test_history_lists_renames_reads_paginates_and_searches",
+    "test_history_read_masks_revoked_sources",
+    "test_history_without_learning_stays_excluded_from_later_extraction",
+    "test_host_revocation_withholds_both_event_and_derived_proposal",
+    "test_interrupted_space_erasure_stays_fenced_until_explicit_resumption",
+    "test_long_conversation_delete_is_one_verified_plan_not_fifty_message_truncation",
+    "test_native_rebuild_retains_originals_and_recalls",
+    "test_native_turn_retry_is_idempotent_and_conflicting_replay_refused",
+    "test_production_entry_initializes_before_real_journal_capture",
+    "test_real_kbza_segmented_vectors_recall_without_chat_model",
+    "test_real_private_backup_verification_trace_and_vector_storage_status",
+    "test_revocation_hides_canonical_review_cards_plans_and_raw_read_alias",
+    "test_secret_filter_redacts_before_identifier_and_storage",
+    "test_technical_user_identity_and_installation_spaces_are_disjoint",
+    "test_unrelated_question_abstains_and_external_imports_stay_disabled",
+    "test_whole_conversation_delete_forgets_derivatives_and_cannot_reopen_capture",
+    "test_window_current_and_recall_preserve_correction_warning",
+    "test_real_sqlite_api_selects_existing_unix_vfs_before_first_connection",
+    "test_vfs_initialization_refuses_failed_or_missing_native_contract"
+  ],
+  "runtimeTests": [
+    "KBZA: scopes preserve legacy technical ownership and separate proven users and installations",
+    "KBZA: actual isolated Python pipe captures and reopens exact history without a model",
+    "KBZA: runtime keeps a stable history id across ephemeral chats and distinguishes history from learning",
+    "KBZA: archive tools revalidate exact sources and user profile cannot read technical history"
+  ],
+  "fixtureCleanup": {
+    "state": "owned_fixtures_removed",
+    "entries": 0,
+    "checked": true,
+    "ownedPrefix": "GLPI-Pilot-Checks-Session-"
+  },
+  "runtimeCleanup": {
+    "state": "removed",
+    "relativeRoot": "private-data-runtime/438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+    "ownerVerified": true,
+    "manifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+    "syntheticJournalPreserved": true,
+    "reportsPreserved": true
+  },
+  "completedUtc": "2026-12-09T21:28:54.1810944+00:00"
+}

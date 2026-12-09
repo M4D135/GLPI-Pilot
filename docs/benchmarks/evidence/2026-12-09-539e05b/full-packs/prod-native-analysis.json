@@ -1,0 +1,2254 @@
+{
+  "schema": "glpi-native-evidence-analysis/1",
+  "edition": "PROD",
+  "nativeVerdict": "passed",
+  "scope": "Native PROD evidence from run 48408502609 attempt 1 only; this analysis is not the final two-edition delivery receipt.",
+  "input": {
+    "directory": "native-prod",
+    "archiveName": "glpi-58-native-prod-48408502609-1.zip",
+    "archiveAssetId": 857373958,
+    "archiveBytes": 84845,
+    "archiveSha256": "2a2dd689cbd83a943c15e75d2a1dfece0fb45670c377339184df8fdc6089400f",
+    "archiveIntegritySource": "Independently reopened original ZIP; CRC, exact inventory, 20 manifest hashes and extracted-byte equality rechecked.",
+    "archiveMemberCount": 21,
+    "crcPassed": true,
+    "exactArchiveInventory": true,
+    "allManifestFileHashesPassed": true,
+    "extractedFilesEqualOriginal": true,
+    "allEntriesUtf8Text": true,
+    "evidenceManifestSha256": "3c89f054863dd3e6a9620fcee589b030a969fb02dc39b76a5be9b4e33e7c581f",
+    "manifestFileCount": 20,
+    "nativeLogSha256": "06422a7a778b18596259aaf708d8cf0955433943cd252a0ab482cb5265df4e41",
+    "startupLogSha256": "f707936bdc32ef138b3eebdd6accbe81c3307f3d220544d9034d82e9fbbecc3c",
+    "resourceLogSha256": "42e2aebe6a85b5ced745a457b6925174702573d605660017d37e12c1515f5d37",
+    "nativeAndStartupLogsEqualExceptSummary": true
+  },
+  "executionContext": {
+    "schema": "glpi-temporary-evaluation-context/1",
+    "repository": "M4D135/glpi-kbza-qualification",
+    "runId": "48408502609",
+    "runAttempt": "1",
+    "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "kbzaSnapshotCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "kbzaUpstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+    "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+    "repositoryVisibilityAtTrigger": "public",
+    "temporaryEvaluation": true,
+    "packagePublicationScope": "private_evaluation",
+    "syntheticDataOnly": true,
+    "runnerLabel": "windows-2025",
+    "runnerOs": "Windows",
+    "runnerArchitecture": "X64",
+    "logicalProcessors": 4,
+    "visibleMemoryBytes": 17174360064,
+    "processorNames": [
+      "Intel(R) Xeon(R) 6973P-C"
+    ],
+    "operatingSystem": "Microsoft Windows Server 2025 Datacenter",
+    "operatingSystemVersion": "10.0.26100",
+    "observedUtc": "2026-12-09T21:23:32.9594730+00:00"
+  },
+  "packProvenance": {
+    "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+    "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+    "size": 2006548651,
+    "version": "5.8.0",
+    "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "distribution": "PROD",
+    "manifest_files": 8207,
+    "source_files": 0,
+    "executables": [
+      "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3"
+    ]
+  },
+  "summary": {
+    "passCount": 94,
+    "failCount": 0,
+    "startupSummary": {
+      "line": 517,
+      "passed": 94,
+      "text": "94/94 native Windows WebView checks passed; isolated profile, no GLPI session accessed."
+    },
+    "finalTiming": {
+      "utc": "2026-12-09T21:39:32.6058722+00:00",
+      "phase": "fixture",
+      "state": "finished",
+      "detail": "passed",
+      "wallMs": 190474,
+      "interactionMs": 99808,
+      "kbzaMs": 53511,
+      "faultInjectionMs": 771,
+      "durationMs": null,
+      "interactionDeadlineReached": false,
+      "kbzaDeadlineReached": false,
+      "budgets": {
+        "preparationSeconds": 180,
+        "kbzaSeconds": 300,
+        "kbzaPreparationSeconds": 180,
+        "kbzaOperationSeconds": 20,
+        "interactionSeconds": 420,
+        "interactionAndFaultSeconds": 480,
+        "cleanupSeconds": 60
+      },
+      "line": 516
+    },
+    "allTimingsUseExpectedBudgets": true,
+    "anyInteractionDeadlineReached": false,
+    "anyKbzaDeadlineReached": false
+  },
+  "kbzaAndNativeAssertions": {
+    "requiredCompleteComponent": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        4
+      ],
+      "assertion": "A 5.8 or later native pack includes the complete KBZA component required for its normal-profile proof."
+    },
+    "normalTechnicianOutsideSimulation": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        26,
+        94
+      ],
+      "assertion": "The KBZA proof runs in the normal isolated Technician profile, outside demonstration and file simulation."
+    },
+    "coldRuntimeReadyWithoutChatModel": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        29
+      ],
+      "assertion": "The real packaged EXE prepares its private KBZA runtime and receives a ready journal status without a chat model."
+    },
+    "samePrivateScopeAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        98
+      ],
+      "assertion": "The restarted EXE reopens the exact same private local conversation scope."
+    },
+    "noInstalledChatModel": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        33
+      ],
+      "assertion": "The native conversation proof has no installed chat model."
+    },
+    "exactTwoEventsPerTurnWithoutLearningOrOrchestration": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        36,
+        46
+      ],
+      "assertion": "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration."
+    },
+    "completeRestorableConversationWindows": {
+      "passed": true,
+      "expectedOccurrences": 3,
+      "observedOccurrences": 3,
+      "logLines": [
+        39,
+        49,
+        101
+      ],
+      "assertion": "The native journal returns the requested conversation as a complete, restorable window."
+    },
+    "exactInitialUserAssistantExchange": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        40
+      ],
+      "assertion": "A real deterministic chat exchange is conserved as its exact user and assistant messages in KBZA."
+    },
+    "continuationAppendsTwoWithoutDuplicates": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        50
+      ],
+      "assertion": "Continuing the same stable conversation appends two messages and preserves the original exchange without duplication."
+    },
+    "persistedRuntimeReadyAfterRealExeRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        97
+      ],
+      "assertion": "After a real EXE restart, the persisted private KBZA runtime answers its journal status without a chat model."
+    },
+    "fourExactMessagesAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        102
+      ],
+      "assertion": "After process restart, all four original conversation messages retain their exact content, identity, date, order and revision."
+    },
+    "searchBeforeAndAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        43,
+        105
+      ],
+      "assertion": "The real KBZA search finds the exact retained user message and its stable conversation identity."
+    },
+    "actualVisibleNativeWindow": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        18
+      ],
+      "assertion": "The actual packaged EXE owns a visible, nonzero Windows window after the WebView handshake."
+    },
+    "simulationExitRestoresOriginalAppearance": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        288
+      ],
+      "assertion": "Leaving the native simulation restores the original appearance before further preferences are persisted."
+    },
+    "originalProductionZipUnchanged": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        512
+      ],
+      "assertion": "The original validated production ZIP remains unchanged."
+    }
+  },
+  "confirmedPinnedHarnessSemantics": {
+    "source": "tests/WindowsStartupChecks/Program.Kbza.cs at 539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "status": {
+      "schema": "glpi-kbza/1",
+      "state": "ready",
+      "installed": true,
+      "available": true,
+      "private": true,
+      "network": "not_used",
+      "conversation_model_required": false,
+      "installation": "poste-local",
+      "capabilities.history": true
+    },
+    "syntheticQuestions": [
+      "Bonjour",
+      "Merci"
+    ],
+    "messagesAfterContinuation": 4,
+    "preservedFields": [
+      "id",
+      "sequence",
+      "role",
+      "content",
+      "at",
+      "reference.revision",
+      "reference.sha256"
+    ],
+    "searchQuery": "Bonjour",
+    "searchRequiredMatch": [
+      "same conversation id",
+      "first user-message id",
+      "role user",
+      "exact excerpt Bonjour",
+      "complete true"
+    ],
+    "sourceSha256": "da460974689ebff50e13cda123822f736c97e55527b5b77c59ec7df6dd7d8a91",
+    "worktreeMatchesPinnedBlob": true
+  },
+  "timings": {
+    "budgets": {
+      "preparationSeconds": 180,
+      "kbzaSeconds": 300,
+      "kbzaPreparationSeconds": 180,
+      "kbzaOperationSeconds": 20,
+      "interactionSeconds": 420,
+      "interactionAndFaultSeconds": 480,
+      "cleanupSeconds": 60
+    },
+    "fixtureWallMs": 190474,
+    "preparation": [
+      {
+        "line": 8,
+        "utc": "2026-12-09T21:36:54.6039085+00:00",
+        "phase": "preparation",
+        "detail": "",
+        "durationMs": 32448,
+        "wallMs": 32473,
+        "interactionMs": null,
+        "kbzaMs": 0
+      }
+    ],
+    "extraction": [
+      {
+        "line": 3,
+        "utc": "2026-12-09T21:36:52.7852811+00:00",
+        "phase": "extract",
+        "detail": "",
+        "durationMs": 30587,
+        "wallMs": 30655,
+        "interactionMs": null,
+        "kbzaMs": 0
+      }
+    ],
+    "archiveHashes": [
+      {
+        "line": 7,
+        "utc": "2026-12-09T21:36:54.6021162+00:00",
+        "phase": "archive-hash",
+        "detail": "before native launch",
+        "durationMs": 1787,
+        "wallMs": 32472,
+        "interactionMs": null,
+        "kbzaMs": 0
+      },
+      {
+        "line": 513,
+        "utc": "2026-12-09T21:39:27.9032723+00:00",
+        "phase": "archive-hash",
+        "detail": "after native interactions",
+        "durationMs": 1725,
+        "wallMs": 185772,
+        "interactionMs": 99786,
+        "kbzaMs": 53511
+      }
+    ],
+    "kbzaPhases": [
+      {
+        "line": 52,
+        "utc": "2026-12-09T21:37:38.7594020+00:00",
+        "phase": "kbza-native",
+        "detail": "cold normal-profile runtime and conversation",
+        "durationMs": 38770,
+        "wallMs": 76629,
+        "interactionMs": 5384,
+        "kbzaMs": 38771
+      },
+      {
+        "line": 107,
+        "utc": "2026-12-09T21:38:01.8501189+00:00",
+        "phase": "kbza-native",
+        "detail": "persisted runtime and conversation",
+        "durationMs": 14740,
+        "wallMs": 99719,
+        "interactionMs": 13733,
+        "kbzaMs": 53511
+      }
+    ],
+    "kbzaRuntimeReadyIncludingJournal": [
+      {
+        "line": 28,
+        "utc": "2026-12-09T21:37:22.6922257+00:00",
+        "phase": "kbza-runtime-ready",
+        "detail": "production preparation <=180 seconds; journal calls <=20 seconds",
+        "durationMs": 22663,
+        "wallMs": 60562,
+        "interactionMs": 5384,
+        "kbzaMs": 22704
+      },
+      {
+        "line": 96,
+        "utc": "2026-12-09T21:37:55.6002736+00:00",
+        "phase": "kbza-runtime-ready",
+        "detail": "production preparation <=180 seconds; journal calls <=20 seconds",
+        "durationMs": 8480,
+        "wallMs": 93469,
+        "interactionMs": 13733,
+        "kbzaMs": 47261
+      }
+    ],
+    "kbzaCalls": [
+      {
+        "line": 25,
+        "utc": "2026-12-09T21:37:00.0264640+00:00",
+        "phase": "kbza-operation",
+        "detail": "session.get",
+        "durationMs": 37,
+        "wallMs": 37896,
+        "interactionMs": 5384,
+        "kbzaMs": 38
+      },
+      {
+        "line": 32,
+        "utc": "2026-12-09T21:37:22.7766219+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.status",
+        "durationMs": 83,
+        "wallMs": 60646,
+        "interactionMs": 5384,
+        "kbzaMs": 22788
+      },
+      {
+        "line": 35,
+        "utc": "2026-12-09T21:37:25.9087467+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.ask",
+        "durationMs": 3130,
+        "wallMs": 63778,
+        "interactionMs": 5384,
+        "kbzaMs": 25920
+      },
+      {
+        "line": 38,
+        "utc": "2026-12-09T21:37:28.2726672+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 2351,
+        "wallMs": 66142,
+        "interactionMs": 5384,
+        "kbzaMs": 28284
+      },
+      {
+        "line": 42,
+        "utc": "2026-12-09T21:37:31.5851594+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 3282,
+        "wallMs": 69454,
+        "interactionMs": 5384,
+        "kbzaMs": 31596
+      },
+      {
+        "line": 45,
+        "utc": "2026-12-09T21:37:36.3722615+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.ask",
+        "durationMs": 4784,
+        "wallMs": 74242,
+        "interactionMs": 5384,
+        "kbzaMs": 36383
+      },
+      {
+        "line": 48,
+        "utc": "2026-12-09T21:37:38.7243515+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 2351,
+        "wallMs": 76594,
+        "interactionMs": 5384,
+        "kbzaMs": 38735
+      },
+      {
+        "line": 93,
+        "utc": "2026-12-09T21:37:47.1200513+00:00",
+        "phase": "kbza-operation",
+        "detail": "session.get",
+        "durationMs": 10,
+        "wallMs": 84989,
+        "interactionMs": 13733,
+        "kbzaMs": 38781
+      },
+      {
+        "line": 100,
+        "utc": "2026-12-09T21:37:57.5757789+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 1975,
+        "wallMs": 95445,
+        "interactionMs": 13733,
+        "kbzaMs": 49237
+      },
+      {
+        "line": 104,
+        "utc": "2026-12-09T21:38:01.8442169+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 4267,
+        "wallMs": 99713,
+        "interactionMs": 13733,
+        "kbzaMs": 53505
+      }
+    ],
+    "kbzaSearches": [
+      {
+        "launch": "first",
+        "action": "glpi-conversation-search",
+        "query": "Bonjour",
+        "assertionLine": 43,
+        "timingLine": 42,
+        "endUtc": "2026-12-09T21:37:31.5851594+00:00",
+        "durationMs": 3282,
+        "bridgeHandlerMs": 3253,
+        "outsideHandlerMs": 29,
+        "bridgeSnapshotLine": 51,
+        "withinOperationBudget": true,
+        "literalMatchOnly": true
+      },
+      {
+        "launch": "restart",
+        "action": "glpi-conversation-search",
+        "query": "Bonjour",
+        "assertionLine": 105,
+        "timingLine": 104,
+        "endUtc": "2026-12-09T21:38:01.8442169+00:00",
+        "durationMs": 4267,
+        "bridgeHandlerMs": 4258,
+        "outsideHandlerMs": 9,
+        "bridgeSnapshotLine": 106,
+        "withinOperationBudget": true,
+        "literalMatchOnly": true
+      }
+    ],
+    "observedKbzaBridgeHandlers": [
+      {
+        "utc": "2026-12-09T21:36:59.999Z",
+        "name": "session.get",
+        "durationMs": 1,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:00.107Z",
+        "name": "relais.kbza.status",
+        "durationMs": 74,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:22.677Z",
+        "name": "relais.kbza.status",
+        "durationMs": 3247,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:22.769Z",
+        "name": "library.relais.status",
+        "durationMs": 56,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:25.901Z",
+        "name": "library.relais.ask",
+        "durationMs": 3103,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:28.265Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 2335,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:31.570Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 3253,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:36.362Z",
+        "name": "library.relais.ask",
+        "durationMs": 4768,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:38.716Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 2338,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:37:47.114Z",
+        "name": "session.get",
+        "durationMs": 1,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:37:47.149Z",
+        "name": "relais.kbza.status",
+        "durationMs": 22,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:37:55.588Z",
+        "name": "relais.kbza.status",
+        "durationMs": 2437,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:37:57.570Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 1966,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:38:01.837Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 4258,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      }
+    ],
+    "uiCounterMs": 99808,
+    "faultInjectionMs": 771,
+    "uiActiveExcludingFaultMs": 99037,
+    "cleanup": [
+      {
+        "line": 515,
+        "utc": "2026-12-09T21:39:32.6058190+00:00",
+        "phase": "cleanup",
+        "detail": "",
+        "durationMs": 4680,
+        "wallMs": 190474,
+        "interactionMs": 99808,
+        "kbzaMs": 53511
+      }
+    ],
+    "phaseBudgetChecks": {
+      "preparation": {
+        "observedMs": 32448,
+        "limitMs": 180000,
+        "remainingMs": 147552,
+        "withinLimit": true
+      },
+      "kbzaShared": {
+        "observedMs": 53511,
+        "limitMs": 300000,
+        "remainingMs": 246489,
+        "withinLimit": true
+      },
+      "interactionsExcludingFaultInjection": {
+        "observedMs": 99037,
+        "limitMs": 420000,
+        "remainingMs": 320963,
+        "withinLimit": true
+      },
+      "interactionsIncludingFaultInjection": {
+        "observedMs": 99808,
+        "limitMs": 480000,
+        "remainingMs": 380192,
+        "withinLimit": true
+      },
+      "cleanup": {
+        "observedMs": 4680,
+        "limitMs": 60000,
+        "remainingMs": 55320,
+        "withinLimit": true
+      },
+      "longestObservedKbzaBridgeHandler": {
+        "observedMs": 4768,
+        "limitMs": 20000,
+        "remainingMs": 15232,
+        "withinLimit": true
+      },
+      "longestObservedKbzaCall": {
+        "observedMs": 4784,
+        "limitMs": 20000,
+        "remainingMs": 15216,
+        "withinLimit": true
+      }
+    },
+    "notes": [
+      "Nested phase durations must not be summed as independent budgets.",
+      "kbza-runtime-ready includes readiness wait and status calls, not isolated copying time.",
+      "The fixture wall time is distinct from the surrounding workflow step and resource observer duration.",
+      "The same interactive budget is resumed after KBZA phases and real EXE restarts; it is not reset."
+    ]
+  },
+  "routes": {
+    "count": 48,
+    "minMs": 151,
+    "medianMs": 695.5,
+    "p95NearestRankMs": 1901,
+    "maxMs": 8213,
+    "sumMs": 43130,
+    "uniqueRoutes": 29,
+    "quantileMethod": "Nearest rank ceil(0.95 * count), 1-based; median is standard midpoint median.",
+    "slowestFive": [
+      {
+        "line": 186,
+        "utc": "2026-12-09T21:38:23.6318158+00:00",
+        "phase": "route",
+        "detail": "technicians",
+        "durationMs": 8213,
+        "wallMs": 121501,
+        "interactionMs": 35515,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 191,
+        "utc": "2026-12-09T21:38:26.1495525+00:00",
+        "phase": "route",
+        "detail": "planning",
+        "durationMs": 2496,
+        "wallMs": 124018,
+        "interactionMs": 38033,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 196,
+        "utc": "2026-12-09T21:38:28.0648692+00:00",
+        "phase": "route",
+        "detail": "assistant",
+        "durationMs": 1901,
+        "wallMs": 125934,
+        "interactionMs": 39948,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 181,
+        "utc": "2026-12-09T21:38:15.4153243+00:00",
+        "phase": "route",
+        "detail": "history",
+        "durationMs": 1422,
+        "wallMs": 113284,
+        "interactionMs": 27299,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 246,
+        "utc": "2026-12-09T21:38:38.2505758+00:00",
+        "phase": "route",
+        "detail": "pilot-sites",
+        "durationMs": 1360,
+        "wallMs": 136119,
+        "interactionMs": 50134,
+        "kbzaMs": 53511
+      }
+    ],
+    "observations": [
+      {
+        "line": 112,
+        "utc": "2026-12-09T21:38:02.7338733+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 880,
+        "wallMs": 100603,
+        "interactionMs": 14617,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 118,
+        "utc": "2026-12-09T21:38:03.6524005+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 848,
+        "wallMs": 101521,
+        "interactionMs": 15536,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 125,
+        "utc": "2026-12-09T21:38:04.3004225+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 166,
+        "wallMs": 102170,
+        "interactionMs": 16184,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 130,
+        "utc": "2026-12-09T21:38:04.6771746+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 249,
+        "wallMs": 102546,
+        "interactionMs": 16560,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 136,
+        "utc": "2026-12-09T21:38:08.8208826+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 248,
+        "wallMs": 106690,
+        "interactionMs": 20704,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 141,
+        "utc": "2026-12-09T21:38:10.2804462+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 321,
+        "wallMs": 108150,
+        "interactionMs": 22164,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 146,
+        "utc": "2026-12-09T21:38:10.6679579+00:00",
+        "phase": "route",
+        "detail": "records",
+        "durationMs": 383,
+        "wallMs": 108537,
+        "interactionMs": 22551,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 151,
+        "utc": "2026-12-09T21:38:11.0810479+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 407,
+        "wallMs": 108950,
+        "interactionMs": 22964,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 156,
+        "utc": "2026-12-09T21:38:11.6698367+00:00",
+        "phase": "route",
+        "detail": "pilot",
+        "durationMs": 583,
+        "wallMs": 109539,
+        "interactionMs": 23553,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 161,
+        "utc": "2026-12-09T21:38:12.3394610+00:00",
+        "phase": "route",
+        "detail": "relais",
+        "durationMs": 664,
+        "wallMs": 110209,
+        "interactionMs": 24223,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 166,
+        "utc": "2026-12-09T21:38:12.5630118+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 219,
+        "wallMs": 110432,
+        "interactionMs": 24446,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 171,
+        "utc": "2026-12-09T21:38:12.7981081+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 232,
+        "wallMs": 110667,
+        "interactionMs": 24681,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 176,
+        "utc": "2026-12-09T21:38:13.9856976+00:00",
+        "phase": "route",
+        "detail": "queries",
+        "durationMs": 1180,
+        "wallMs": 111855,
+        "interactionMs": 25869,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 181,
+        "utc": "2026-12-09T21:38:15.4153243+00:00",
+        "phase": "route",
+        "detail": "history",
+        "durationMs": 1422,
+        "wallMs": 113284,
+        "interactionMs": 27299,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 186,
+        "utc": "2026-12-09T21:38:23.6318158+00:00",
+        "phase": "route",
+        "detail": "technicians",
+        "durationMs": 8213,
+        "wallMs": 121501,
+        "interactionMs": 35515,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 191,
+        "utc": "2026-12-09T21:38:26.1495525+00:00",
+        "phase": "route",
+        "detail": "planning",
+        "durationMs": 2496,
+        "wallMs": 124018,
+        "interactionMs": 38033,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 196,
+        "utc": "2026-12-09T21:38:28.0648692+00:00",
+        "phase": "route",
+        "detail": "assistant",
+        "durationMs": 1901,
+        "wallMs": 125934,
+        "interactionMs": 39948,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 201,
+        "utc": "2026-12-09T21:38:29.3564418+00:00",
+        "phase": "route",
+        "detail": "sources",
+        "durationMs": 1288,
+        "wallMs": 127225,
+        "interactionMs": 41240,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 206,
+        "utc": "2026-12-09T21:38:30.2449065+00:00",
+        "phase": "route",
+        "detail": "collect",
+        "durationMs": 885,
+        "wallMs": 128114,
+        "interactionMs": 42128,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 211,
+        "utc": "2026-12-09T21:38:30.7926399+00:00",
+        "phase": "route",
+        "detail": "library",
+        "durationMs": 544,
+        "wallMs": 128662,
+        "interactionMs": 42676,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 216,
+        "utc": "2026-12-09T21:38:31.6954875+00:00",
+        "phase": "route",
+        "detail": "quality",
+        "durationMs": 899,
+        "wallMs": 129564,
+        "interactionMs": 43579,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 221,
+        "utc": "2026-12-09T21:38:32.8530641+00:00",
+        "phase": "route",
+        "detail": "mapping",
+        "durationMs": 1153,
+        "wallMs": 130722,
+        "interactionMs": 44736,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 226,
+        "utc": "2026-12-09T21:38:33.7623216+00:00",
+        "phase": "route",
+        "detail": "enrichment",
+        "durationMs": 903,
+        "wallMs": 131631,
+        "interactionMs": 45645,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 231,
+        "utc": "2026-12-09T21:38:34.9023132+00:00",
+        "phase": "route",
+        "detail": "terrain-map",
+        "durationMs": 1137,
+        "wallMs": 132771,
+        "interactionMs": 46785,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 236,
+        "utc": "2026-12-09T21:38:35.6335714+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 727,
+        "wallMs": 133502,
+        "interactionMs": 47517,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 241,
+        "utc": "2026-12-09T21:38:36.8863011+00:00",
+        "phase": "route",
+        "detail": "terrain-review",
+        "durationMs": 1243,
+        "wallMs": 134755,
+        "interactionMs": 48769,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 246,
+        "utc": "2026-12-09T21:38:38.2505758+00:00",
+        "phase": "route",
+        "detail": "pilot-sites",
+        "durationMs": 1360,
+        "wallMs": 136119,
+        "interactionMs": 50134,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 251,
+        "utc": "2026-12-09T21:38:39.5729368+00:00",
+        "phase": "route",
+        "detail": "populations",
+        "durationMs": 1319,
+        "wallMs": 137442,
+        "interactionMs": 51456,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 256,
+        "utc": "2026-12-09T21:38:40.6152370+00:00",
+        "phase": "route",
+        "detail": "tours",
+        "durationMs": 1038,
+        "wallMs": 138484,
+        "interactionMs": 52498,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 261,
+        "utc": "2026-12-09T21:38:41.1304390+00:00",
+        "phase": "route",
+        "detail": "automation",
+        "durationMs": 512,
+        "wallMs": 138999,
+        "interactionMs": 53013,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 266,
+        "utc": "2026-12-09T21:38:42.4234776+00:00",
+        "phase": "route",
+        "detail": "updates",
+        "durationMs": 1289,
+        "wallMs": 140292,
+        "interactionMs": 54306,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 271,
+        "utc": "2026-12-09T21:38:43.4688394+00:00",
+        "phase": "route",
+        "detail": "help",
+        "durationMs": 1042,
+        "wallMs": 141338,
+        "interactionMs": 55352,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 276,
+        "utc": "2026-12-09T21:38:44.2092842+00:00",
+        "phase": "route",
+        "detail": "operations",
+        "durationMs": 737,
+        "wallMs": 142078,
+        "interactionMs": 56092,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 281,
+        "utc": "2026-12-09T21:38:45.5408462+00:00",
+        "phase": "route",
+        "detail": "pilot-settings",
+        "durationMs": 1327,
+        "wallMs": 143410,
+        "interactionMs": 57424,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 287,
+        "utc": "2026-12-09T21:38:46.5441693+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 999,
+        "wallMs": 144413,
+        "interactionMs": 58427,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 295,
+        "utc": "2026-12-09T21:38:47.5779628+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 223,
+        "wallMs": 145447,
+        "interactionMs": 59461,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 304,
+        "utc": "2026-12-09T21:38:50.7326248+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 204,
+        "wallMs": 148601,
+        "interactionMs": 62616,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 310,
+        "utc": "2026-12-09T21:38:51.4971990+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 431,
+        "wallMs": 149366,
+        "interactionMs": 63380,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 331,
+        "utc": "2026-12-09T21:38:54.6110759+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 151,
+        "wallMs": 152480,
+        "interactionMs": 66494,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 346,
+        "utc": "2026-12-09T21:38:55.6877100+00:00",
+        "phase": "route",
+        "detail": "pilot",
+        "durationMs": 449,
+        "wallMs": 153556,
+        "interactionMs": 67571,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 385,
+        "utc": "2026-12-09T21:39:01.9793081+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 880,
+        "wallMs": 159848,
+        "interactionMs": 73862,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 401,
+        "utc": "2026-12-09T21:39:04.9014746+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 351,
+        "wallMs": 162770,
+        "interactionMs": 76784,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 408,
+        "utc": "2026-12-09T21:39:05.9079118+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 214,
+        "wallMs": 163777,
+        "interactionMs": 77791,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 418,
+        "utc": "2026-12-09T21:39:07.1164567+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 179,
+        "wallMs": 164985,
+        "interactionMs": 78999,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 429,
+        "utc": "2026-12-09T21:39:11.2381130+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 252,
+        "wallMs": 169107,
+        "interactionMs": 83121,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 435,
+        "utc": "2026-12-09T21:39:11.9500739+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 411,
+        "wallMs": 169819,
+        "interactionMs": 83833,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 456,
+        "utc": "2026-12-09T21:39:15.0537508+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 166,
+        "wallMs": 172922,
+        "interactionMs": 86937,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 462,
+        "utc": "2026-12-09T21:39:15.4621543+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 405,
+        "wallMs": 173331,
+        "interactionMs": 87345,
+        "kbzaMs": 53511
+      }
+    ]
+  },
+  "operationTelemetry": {
+    "snapshotCount": 57,
+    "availableSnapshots": 49,
+    "eventCount": 1048,
+    "droppedReported": 0,
+    "availableSnapshotsWithActiveOperations": 0,
+    "unavailableSnapshots": [
+      {
+        "line": 407,
+        "route": "data"
+      },
+      {
+        "line": 417,
+        "route": "data"
+      },
+      {
+        "line": 428,
+        "route": "home"
+      },
+      {
+        "line": 434,
+        "route": "interventions"
+      },
+      {
+        "line": 455,
+        "route": "home"
+      },
+      {
+        "line": 461,
+        "route": "settings"
+      },
+      {
+        "line": 465,
+        "route": "before normal close"
+      },
+      {
+        "line": 477,
+        "route": "before normal close"
+      }
+    ],
+    "unavailableTimingMarkers": [
+      {
+        "line": 492,
+        "utc": "2026-12-09T21:39:22.7878249+00:00",
+        "phase": "bridge-operations",
+        "state": "snapshot-unavailable",
+        "detail": "before normal close: PlaywrightException"
+      }
+    ],
+    "notes": [
+      "Unavailable snapshots limit operation telemetry; no inference of global idleness is made.",
+      "A dead page after intentional crash injection can prevent an operation snapshot without changing the native verdict.",
+      "Operation events start after native semaphore admission; they do not split Cygwin startup, source hashing and embedding callback waits."
+    ]
+  },
+  "simulation": {
+    "observedEvents": [
+      {
+        "utc": "2026-12-09T21:38:04.993Z",
+        "name": "app.demo",
+        "busy": true,
+        "durationMs": null,
+        "processId": 8248,
+        "snapshotLine": 135
+      },
+      {
+        "utc": "2026-12-09T21:38:07.143Z",
+        "name": "app.demo",
+        "busy": false,
+        "durationMs": 2150,
+        "processId": 8248,
+        "snapshotLine": 135
+      },
+      {
+        "utc": "2026-12-09T21:38:47.074Z",
+        "name": "records.test.exit",
+        "busy": true,
+        "durationMs": null,
+        "processId": 8248,
+        "snapshotLine": 294
+      },
+      {
+        "utc": "2026-12-09T21:38:47.122Z",
+        "name": "records.test.exit",
+        "busy": false,
+        "durationMs": 48,
+        "processId": 8248,
+        "snapshotLine": 294
+      }
+    ],
+    "nativeExitAssertionPassed": true,
+    "dedicatedBackgroundPauseAssertionInThisNativeHarness": false,
+    "pauseContractTests": "Separate public CI RuntimeSessionChecks/RelaisMeaningChecks.cs; not rerun by this workflow --kbza-only qualification."
+  },
+  "faultsAndUi": {
+    "faultInjections": [
+      {
+        "line": 488,
+        "utc": "2026-12-09T21:39:22.6783544+00:00",
+        "phase": "fault-injection",
+        "detail": "Page.crash",
+        "durationMs": 238,
+        "wallMs": 180547,
+        "interactionMs": 94561,
+        "kbzaMs": 53511
+      },
+      {
+        "line": 504,
+        "utc": "2026-12-09T21:39:25.9845388+00:00",
+        "phase": "fault-injection",
+        "detail": "Browser.crash",
+        "durationMs": 533,
+        "wallMs": 183853,
+        "interactionMs": 97867,
+        "kbzaMs": 53511
+      }
+    ],
+    "incidentLogSha256": "8171deed79bb6e79e0c92b076d3be865b3da933ff5a5b010c1169e3f77e9f870",
+    "expectedProfileOrSimulationRefusals": [
+      "21:36:59 Interface · admin.local.preview · Cette commande nécessite le profil Administrateur de GLPI-AIPilot.",
+      "21:38:12 Interface · relais.documents.status · Déverrouillez le poste et fermez la démonstration pour gérer les documents.",
+      "21:38:12 Interface · relais.kbza.operation · La mémoire réelle du poste n’est pas utilisée dans la démonstration.",
+      "21:39:16 Interface · library.get · Cette opération nécessite le profil Technicien ou Administrateur.",
+      "21:39:16 Interface · admin.local.preview · Cette opération nécessite le profil Technicien ou Administrateur.",
+      "21:39:16 Interface · relais.agent.open · Cette opération nécessite le profil Technicien ou Administrateur.",
+      "21:39:16 Interface · relais.agent.install · Cette opération nécessite le profil Technicien ou Administrateur."
+    ],
+    "injectedCrashLogEntries": [
+      "21:39:22 Incident du moteur d’affichage : RenderProcessExited · Crashed · code -2147483645",
+      "21:39:22 Affichage interrompu : RenderProcessExited · Crashed · code -2147483645",
+      "21:39:25 Incident du moteur d’affichage : BrowserProcessExited · Unexpected · code -2147483645",
+      "21:39:25 Affichage interrompu : BrowserProcessExited · Unexpected · code -2147483645"
+    ],
+    "crashAssertions": [
+      {
+        "line": 490,
+        "passed": true,
+        "text": "RenderProcessExited leaves a visible native diagnostic after the real embedded process crashes."
+      },
+      {
+        "line": 493,
+        "passed": true,
+        "text": "RenderProcessExited permits a standard bounded native close without awaiting the dead page."
+      },
+      {
+        "line": 495,
+        "passed": true,
+        "text": "RenderProcessExited preserves the exact saved synthetic settings."
+      },
+      {
+        "line": 506,
+        "passed": true,
+        "text": "BrowserProcessExited leaves a visible native diagnostic after the real embedded process crashes."
+      },
+      {
+        "line": 508,
+        "passed": true,
+        "text": "BrowserProcessExited permits a standard bounded native close without awaiting the dead page."
+      },
+      {
+        "line": 510,
+        "passed": true,
+        "text": "BrowserProcessExited preserves the exact saved synthetic settings."
+      }
+    ],
+    "noUnhandledJavaScriptAssertion": {
+      "line": 368,
+      "passed": true,
+      "text": "Native screen navigation and controls produce no unhandled JavaScript errors."
+    },
+    "geometry": {
+      "$id": "1",
+      "width": 895,
+      "height": 619,
+      "scale": 1.100000023841858,
+      "zoom": "110 %",
+      "dialog": {
+        "$id": "2",
+        "left": 29.251569747924805,
+        "right": 865.2795848846436,
+        "top": 32.23788070678711,
+        "bottom": 592.3626976013184
+      },
+      "close": {
+        "$id": "3",
+        "left": 755.8984375,
+        "right": 842.5136489868164,
+        "top": 49.044029235839844,
+        "bottom": 84.83123397827148
+      },
+      "reachable": true
+    },
+    "pdf": {
+      "export": {
+        "$id": "1",
+        "format": "pdf",
+        "path": "D:\\a\\glpi-kbza-qualification\\glpi-kbza-qualification\\glpi\\artifacts\\windows-ci\\logs\\native-webview\\presentation-native-16x9.pdf"
+      },
+      "assertions": [
+        {
+          "line": 357,
+          "passed": true,
+          "text": "The native Save dialog confirms a completed PDF export instead of cancelling it."
+        },
+        {
+          "line": 359,
+          "passed": true,
+          "text": "The completed native PDF export exists and is nonempty at the confirmed output path."
+        },
+        {
+          "line": 360,
+          "passed": true,
+          "text": "The packaged Windows WebView2 print host writes exactly two genuine PDF pages for the two composed slides."
+        },
+        {
+          "line": 361,
+          "passed": true,
+          "text": "Every native PDF MediaBox is 320 by 180 mm in landscape, without A4 resizing or extra continuation pages."
+        }
+      ]
+    },
+    "startupLogs": [
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213655298-8204.log",
+        "pid": 8204,
+        "readyMs": 2904,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "bed74656d92252dd198a562fa637f4258fe7923bf6d9590cf99e1822d7971df2"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213745416-8248.log",
+        "pid": 8248,
+        "readyMs": 1595,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "6430646b06c5e71f976a0afaf2b119c3d7e7ebb027e887359deb5bfe1a2b5a87"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213857354-5680.log",
+        "pid": 5680,
+        "readyMs": null,
+        "singleInstanceActivationOnly": true,
+        "normalStopLogged": false,
+        "applicationVersion58": true,
+        "sha256": "98713053616bb6494bf52df172b3c2c9622980b6e60ac1a71deda8cf2ab6c05f"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213859037-8572.log",
+        "pid": 8572,
+        "readyMs": 1901,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "29cf814f8fc679b06600750eb37d6a804059776801262dc6457482f04dec3a85"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213902541-7344.log",
+        "pid": 7344,
+        "readyMs": 1868,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "fab7283c6f97bbff7eed18c1a224e25aa820f2081dfda1a4b42f2fd4046629d9"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213916863-9812.log",
+        "pid": 9812,
+        "readyMs": 1248,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "baea28555281f1879961d613ef85efab1a9cd3d729b6a2937b4d957ca7bb8c46"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213920350-2560.log",
+        "pid": 2560,
+        "readyMs": 1895,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "9acc4848c064edd560352dfe446924aec16b8345bd02fac658cc5abcfd81c902"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/demarrage-20261209-213923249-9396.log",
+        "pid": 9396,
+        "readyMs": 1933,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "35332a4e14b4cdcf11f88fe3e394816d31bcd9bbd029a042af176efc7080f1fa"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/deployment-startup/demarrage-20261209-213739547-10016.log",
+        "pid": 10016,
+        "readyMs": 2237,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "e9bd5f6721d3ba675ffb1f7cde0b7df0c25b4fb725facd273797321b343a7764"
+      },
+      {
+        "path": "artifacts/windows-ci/logs/native-webview/deployment-startup/demarrage-20261209-213743288-5360.log",
+        "pid": 5360,
+        "readyMs": 1536,
+        "singleInstanceActivationOnly": false,
+        "normalStopLogged": true,
+        "applicationVersion58": true,
+        "sha256": "e14b7523772569b0487bc74d7081f054e24336422bfb697a9fbe51eb786001f0"
+      }
+    ]
+  },
+  "resources": {
+    "startUtc": "2026-12-09T21:36:10.2689697+00:00",
+    "stopUtc": "2026-12-09T21:39:35.6799666+00:00",
+    "observationMs": 205410,
+    "sampleCount": 41,
+    "nominalIntervalMs": 5000,
+    "processSampleCount": 41,
+    "failureCounts": {},
+    "failures": [],
+    "minimumFreePhysicalBytes": 11927764992,
+    "maximumFreePhysicalBytes": 14026272768,
+    "minimumAvailableVolumeBytes": {
+      "C:\\": 22207582208,
+      "D:\\": 218075123712
+    },
+    "cpuMethod": "Difference of cpuTicks100ns divided by timestamp100ns difference for the same (pid, processStartCounter) in consecutive samples. Machine percent additionally divided by 4 logical processors. No rate from first sighting; no joined PID reuse or gaps.",
+    "cpuIntervals": 410,
+    "invalidCpuIntervals": 0,
+    "invalidIntervals": [],
+    "cpuByProcessName": {
+      "GLPI-Pilot": {
+        "processIntervals": 36,
+        "observedCpuSeconds": 65.8281,
+        "maxOneProcessOneCorePercent": 175.7428,
+        "maxOneProcessMachinePercent": 43.9357
+      },
+      "MsMpEng": {
+        "processIntervals": 40,
+        "observedCpuSeconds": 0.0,
+        "maxOneProcessOneCorePercent": 0.0,
+        "maxOneProcessMachinePercent": 0.0
+      },
+      "System": {
+        "processIntervals": 40,
+        "observedCpuSeconds": 15.9219,
+        "maxOneProcessOneCorePercent": 25.0802,
+        "maxOneProcessMachinePercent": 6.27
+      },
+      "TiWorker": {
+        "processIntervals": 24,
+        "observedCpuSeconds": 1.4844,
+        "maxOneProcessOneCorePercent": 29.6888,
+        "maxOneProcessMachinePercent": 7.4222
+      },
+      "TrustedInstaller": {
+        "processIntervals": 24,
+        "observedCpuSeconds": 0.0469,
+        "maxOneProcessOneCorePercent": 0.9375,
+        "maxOneProcessMachinePercent": 0.2344
+      },
+      "VBCSCompiler": {
+        "processIntervals": 40,
+        "observedCpuSeconds": 0.25,
+        "maxOneProcessOneCorePercent": 4.2385,
+        "maxOneProcessMachinePercent": 1.0596
+      },
+      "WindowsStartupChecks": {
+        "processIntervals": 37,
+        "observedCpuSeconds": 20.5938,
+        "maxOneProcessOneCorePercent": 69.0763,
+        "maxOneProcessMachinePercent": 17.2691
+      },
+      "msedgewebview2": {
+        "processIntervals": 139,
+        "observedCpuSeconds": 147.0625,
+        "maxOneProcessOneCorePercent": 101.1258,
+        "maxOneProcessMachinePercent": 25.2815
+      },
+      "node": {
+        "processIntervals": 30,
+        "observedCpuSeconds": 6.3594,
+        "maxOneProcessOneCorePercent": 12.5163,
+        "maxOneProcessMachinePercent": 3.1291
+      }
+    },
+    "ioMethod": "Differences of raw cumulative I/O byte/operation counters over the same adjacent PID instance intervals; per-second peaks use that interval duration.",
+    "ioByProcessName": {
+      "GLPI-Pilot": {
+        "observedReadBytes": 4080853927,
+        "observedWriteBytes": 1548333512,
+        "observedReadOperations": 103946,
+        "observedWriteOperations": 119128,
+        "maxOneProcessReadBytesPerSecond": 276647041.34,
+        "maxOneProcessWriteBytesPerSecond": 138333100.76
+      },
+      "MsMpEng": {
+        "observedReadBytes": 0,
+        "observedWriteBytes": 0,
+        "observedReadOperations": 0,
+        "observedWriteOperations": 0,
+        "maxOneProcessReadBytesPerSecond": 0.0,
+        "maxOneProcessWriteBytesPerSecond": 0.0
+      },
+      "System": {
+        "observedReadBytes": 2560,
+        "observedWriteBytes": 7003568,
+        "observedReadOperations": 5,
+        "observedWriteOperations": 365,
+        "maxOneProcessReadBytesPerSecond": 409.43,
+        "maxOneProcessWriteBytesPerSecond": 247999.05
+      },
+      "TiWorker": {
+        "observedReadBytes": 5903500,
+        "observedWriteBytes": 4327919,
+        "observedReadOperations": 204,
+        "observedWriteOperations": 2392,
+        "maxOneProcessReadBytesPerSecond": 1180751.41,
+        "maxOneProcessWriteBytesPerSecond": 865621.49
+      },
+      "TrustedInstaller": {
+        "observedReadBytes": 0,
+        "observedWriteBytes": 0,
+        "observedReadOperations": 0,
+        "observedWriteOperations": 0,
+        "maxOneProcessReadBytesPerSecond": 0.0,
+        "maxOneProcessWriteBytesPerSecond": 0.0
+      },
+      "VBCSCompiler": {
+        "observedReadBytes": 0,
+        "observedWriteBytes": 0,
+        "observedReadOperations": 0,
+        "observedWriteOperations": 0,
+        "maxOneProcessReadBytesPerSecond": 0.0,
+        "maxOneProcessWriteBytesPerSecond": 0.0
+      },
+      "WindowsStartupChecks": {
+        "observedReadBytes": 5315992125,
+        "observedWriteBytes": 2439706399,
+        "observedReadOperations": 21975,
+        "observedWriteOperations": 32370,
+        "maxOneProcessReadBytesPerSecond": 458757094.19,
+        "maxOneProcessWriteBytesPerSecond": 155223340.78
+      },
+      "msedgewebview2": {
+        "observedReadBytes": 279734410,
+        "observedWriteBytes": 270018293,
+        "observedReadOperations": 48498,
+        "observedWriteOperations": 46255,
+        "maxOneProcessReadBytesPerSecond": 3012446.5,
+        "maxOneProcessWriteBytesPerSecond": 3012535.96
+      },
+      "node": {
+        "observedReadBytes": 557786,
+        "observedWriteBytes": 1967423,
+        "observedReadOperations": 2882,
+        "observedWriteOperations": 3192,
+        "maxOneProcessReadBytesPerSecond": 9158.71,
+        "maxOneProcessWriteBytesPerSecond": 98167.37
+      }
+    },
+    "diskPeaks": {
+      "C:": {
+        "maxReadBytesPerSecond": 15182695,
+        "maxWriteBytesPerSecond": 177584585,
+        "maxQueueLength": 28
+      },
+      "D:": {
+        "maxReadBytesPerSecond": 0,
+        "maxWriteBytesPerSecond": 0,
+        "maxQueueLength": 0
+      },
+      "_Total": {
+        "maxReadBytesPerSecond": 15182695,
+        "maxWriteBytesPerSecond": 177584585,
+        "maxQueueLength": 28
+      }
+    },
+    "simulationInterior": {
+      "startUtc": "2026-12-09T21:38:07.143000+00:00",
+      "endUtc": "2026-12-09T21:38:47.074000+00:00",
+      "durationMs": 39931,
+      "cpuByProcessName": {
+        "GLPI-Pilot": {
+          "processIntervals": 14,
+          "observedCpuSeconds": 9.8906,
+          "maxOneProcessOneCorePercent": 59.7221,
+          "maxOneProcessMachinePercent": 14.9305
+        },
+        "MsMpEng": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0,
+          "maxOneProcessOneCorePercent": 0.0,
+          "maxOneProcessMachinePercent": 0.0
+        },
+        "System": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 2.9219,
+          "maxOneProcessOneCorePercent": 13.758,
+          "maxOneProcessMachinePercent": 3.4395
+        },
+        "TiWorker": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0,
+          "maxOneProcessOneCorePercent": 0.0,
+          "maxOneProcessMachinePercent": 0.0
+        },
+        "TrustedInstaller": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0,
+          "maxOneProcessOneCorePercent": 0.0,
+          "maxOneProcessMachinePercent": 0.0
+        },
+        "VBCSCompiler": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0156,
+          "maxOneProcessOneCorePercent": 0.3128,
+          "maxOneProcessMachinePercent": 0.0782
+        },
+        "WindowsStartupChecks": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.875,
+          "maxOneProcessOneCorePercent": 3.1268,
+          "maxOneProcessMachinePercent": 0.7817
+        },
+        "msedgewebview2": {
+          "processIntervals": 42,
+          "observedCpuSeconds": 50.1406,
+          "maxOneProcessOneCorePercent": 98.8073,
+          "maxOneProcessMachinePercent": 24.7018
+        },
+        "node": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 2.375,
+          "maxOneProcessOneCorePercent": 9.0712,
+          "maxOneProcessMachinePercent": 2.2678
+        }
+      }
+    },
+    "limitations": [
+      "Five-second sampling misses short-lived processes and partial lifetimes; observed CPU seconds and I/O counts are not complete process totals.",
+      "Process counters do not identify a GLPI-Pilot process as BGE, UI host or another role.",
+      "Only intervals fully contained between app.demo completion and records.test.exit beginning contribute to simulationInterior.",
+      "This observation describes this public 4-vCPU Intel Xeon runner only; it is not a causal comparison with another run or machine."
+    ]
+  },
+  "allAssertions": [
+    {
+      "line": 4,
+      "passed": true,
+      "text": "A 5.8 or later native pack includes the complete KBZA component required for its normal-profile proof."
+    },
+    {
+      "line": 16,
+      "passed": true,
+      "text": "An existing native profile receives a deployment offer while its exact settings remain unchanged before any choice."
+    },
+    {
+      "line": 17,
+      "passed": true,
+      "text": "The actual keep-settings button closes the deployment offer and records its file hash and application version without applying it."
+    },
+    {
+      "line": 18,
+      "passed": true,
+      "text": "The actual packaged EXE owns a visible, nonzero Windows window after the WebView handshake."
+    },
+    {
+      "line": 19,
+      "passed": true,
+      "text": "The technician view loads the local application brand at its original sidebar size."
+    },
+    {
+      "line": 20,
+      "passed": true,
+      "text": "The seven common workspaces, the Assistant among them, and the empty-source home load in the pack's WebView2 runtime (fixed or installed) without the old screen inventory or local-view tabs."
+    },
+    {
+      "line": 21,
+      "passed": true,
+      "text": "Startup readiness is recorded after bootstrap and first web paint."
+    },
+    {
+      "line": 22,
+      "passed": true,
+      "text": "On an elevated CI account with no workstation assignment the launcher starts in Technician, lists its three available views and rejects direct administrative maintenance."
+    },
+    {
+      "line": 26,
+      "passed": true,
+      "text": "The KBZA proof runs in the normal isolated Technician profile, outside demonstration and file simulation."
+    },
+    {
+      "line": 29,
+      "passed": true,
+      "text": "The real packaged EXE prepares its private KBZA runtime and receives a ready journal status without a chat model."
+    },
+    {
+      "line": 30,
+      "passed": true,
+      "text": "The normal profile establishes the private local conversation scope through the production host."
+    },
+    {
+      "line": 33,
+      "passed": true,
+      "text": "The native conversation proof has no installed chat model."
+    },
+    {
+      "line": 36,
+      "passed": true,
+      "text": "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration."
+    },
+    {
+      "line": 39,
+      "passed": true,
+      "text": "The native journal returns the requested conversation as a complete, restorable window."
+    },
+    {
+      "line": 40,
+      "passed": true,
+      "text": "A real deterministic chat exchange is conserved as its exact user and assistant messages in KBZA."
+    },
+    {
+      "line": 43,
+      "passed": true,
+      "text": "The real KBZA search finds the exact retained user message and its stable conversation identity."
+    },
+    {
+      "line": 46,
+      "passed": true,
+      "text": "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration."
+    },
+    {
+      "line": 49,
+      "passed": true,
+      "text": "The native journal returns the requested conversation as a complete, restorable window."
+    },
+    {
+      "line": 50,
+      "passed": true,
+      "text": "Continuing the same stable conversation appends two messages and preserves the original exchange without duplication."
+    },
+    {
+      "line": 55,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 57,
+      "passed": true,
+      "text": "Without the optional sites CSV, startup, read-only navigation inspection and shutdown preserve the exact synthetic settings bytes."
+    },
+    {
+      "line": 65,
+      "passed": true,
+      "text": "A fresh Standard Windows process applies the wad deployment file before bootstrap, native zoom and first rendered preferences; it gains no administration capability."
+    },
+    {
+      "line": 66,
+      "passed": true,
+      "text": "The real first-start path persists the complete profile plus network-update and trust options and records its application in the startup log."
+    },
+    {
+      "line": 69,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 77,
+      "passed": true,
+      "text": "A subsequent native launch preserves locally edited preferences and does not reapply the still-present deployment seed."
+    },
+    {
+      "line": 80,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 82,
+      "passed": true,
+      "text": "Deployment startup and normal closes preserve the supplied sidecar and the user's later settings bytes."
+    },
+    {
+      "line": 90,
+      "passed": true,
+      "text": "Keeping the existing profile suppresses the same deployment file/version offer in a new native process."
+    },
+    {
+      "line": 94,
+      "passed": true,
+      "text": "The KBZA proof runs in the normal isolated Technician profile, outside demonstration and file simulation."
+    },
+    {
+      "line": 97,
+      "passed": true,
+      "text": "After a real EXE restart, the persisted private KBZA runtime answers its journal status without a chat model."
+    },
+    {
+      "line": 98,
+      "passed": true,
+      "text": "The restarted EXE reopens the exact same private local conversation scope."
+    },
+    {
+      "line": 101,
+      "passed": true,
+      "text": "The native journal returns the requested conversation as a complete, restorable window."
+    },
+    {
+      "line": 102,
+      "passed": true,
+      "text": "After process restart, all four original conversation messages retain their exact content, identity, date, order and revision."
+    },
+    {
+      "line": 105,
+      "passed": true,
+      "text": "The real KBZA search finds the exact retained user message and its stable conversation identity."
+    },
+    {
+      "line": 113,
+      "passed": true,
+      "text": "The real startup merges the optional synthetic CSV, persists its hash and aliases, preserves the existing site, and exposes both sites in the interface."
+    },
+    {
+      "line": 119,
+      "passed": true,
+      "text": "The interface zoom changes native WebView2 scaling rather than just a displayed number."
+    },
+    {
+      "line": 120,
+      "passed": true,
+      "text": "Ctrl 0 restores the actual web viewport to 100 percent."
+    },
+    {
+      "line": 131,
+      "passed": true,
+      "text": "The native pack computes and renders the real C# dashboard from synthetic records."
+    },
+    {
+      "line": 282,
+      "passed": true,
+      "text": "All seven workspaces, the integrated planning, map and tours, and every contextual analysis, source, library, ticket-data, terrain and configuration tool open inside the real Windows WebView2 host."
+    },
+    {
+      "line": 288,
+      "passed": true,
+      "text": "Leaving the native simulation restores the original appearance before further preferences are persisted."
+    },
+    {
+      "line": 296,
+      "passed": true,
+      "text": "Native Standard collection menu exposes the idle action and keeps advanced controls collapsed."
+    },
+    {
+      "line": 297,
+      "passed": true,
+      "text": "Native Standard opening the menu and rejecting a stale control do not start any GLPI navigation."
+    },
+    {
+      "line": 298,
+      "passed": true,
+      "text": "Native Standard rhythm edits persist through the packaged C# bridge without enabling automatic collection."
+    },
+    {
+      "line": 299,
+      "passed": true,
+      "text": "Native Standard reopening collection restores the saved rhythm rather than the initial form defaults."
+    },
+    {
+      "line": 311,
+      "passed": true,
+      "text": "Native Standard compact material rows keep details collapsed without hiding quantity controls."
+    },
+    {
+      "line": 312,
+      "passed": true,
+      "text": "Native Standard terrain controls persist material and notes through the packaged C# bridge, not a browser API fixture."
+    },
+    {
+      "line": 313,
+      "passed": true,
+      "text": "Native Standard preview contains the actual selected preparation and its saved material."
+    },
+    {
+      "line": 323,
+      "passed": true,
+      "text": "Native Standard export uses the genuine Windows Save dialog and writes the selected HTML sheets."
+    },
+    {
+      "line": 325,
+      "passed": true,
+      "text": "Native Standard cancellation passes a scalar identifier through Playwright and persists the exact intervention state."
+    },
+    {
+      "line": 326,
+      "passed": true,
+      "text": "Native Standard preparation refresh follows a real calendar cancellation without deleting the recorded sheet."
+    },
+    {
+      "line": 347,
+      "passed": true,
+      "text": "The native Windows host imports a real synthetic CSV and prepares two composed 16:9 pages through the production C# report and presentation renderer."
+    },
+    {
+      "line": 357,
+      "passed": true,
+      "text": "The native Save dialog confirms a completed PDF export instead of cancelling it."
+    },
+    {
+      "line": 358,
+      "passed": true,
+      "text": "The native Save dialog retains the exact requested fixture output path."
+    },
+    {
+      "line": 359,
+      "passed": true,
+      "text": "The completed native PDF export exists and is nonempty at the confirmed output path."
+    },
+    {
+      "line": 360,
+      "passed": true,
+      "text": "The packaged Windows WebView2 print host writes exactly two genuine PDF pages for the two composed slides."
+    },
+    {
+      "line": 361,
+      "passed": true,
+      "text": "Every native PDF MediaBox is 320 by 180 mm in landscape, without A4 resizing or extra continuation pages."
+    },
+    {
+      "line": 365,
+      "passed": true,
+      "text": "A second launch signals the existing instance and exits successfully."
+    },
+    {
+      "line": 366,
+      "passed": true,
+      "text": "The first window is restored after the same-user activation signal."
+    },
+    {
+      "line": 367,
+      "passed": true,
+      "text": "The native window remains usable at compact dimensions."
+    },
+    {
+      "line": 368,
+      "passed": true,
+      "text": "Native screen navigation and controls produce no unhandled JavaScript errors."
+    },
+    {
+      "line": 371,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 373,
+      "passed": true,
+      "text": "User zoom persists while the configured source is preserved."
+    },
+    {
+      "line": 380,
+      "passed": true,
+      "text": "The stored 110 percent zoom is restored in a new Windows process."
+    },
+    {
+      "line": 386,
+      "passed": true,
+      "text": "A new native process reuses the same profile and preserves the renamed site, changed aliases and deleted site without reimporting the still-present CSV."
+    },
+    {
+      "line": 389,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 402,
+      "passed": true,
+      "text": "The packaged Admin host loads the same local application brand."
+    },
+    {
+      "line": 403,
+      "passed": true,
+      "text": "The same executable in the Administrator view prepares a local database maintenance preview without applying a reset."
+    },
+    {
+      "line": 409,
+      "passed": true,
+      "text": "The real Admin connection panel exposes its maintenance controls."
+    },
+    {
+      "line": 410,
+      "passed": true,
+      "text": "The real Admin connection panel and its close command stay inside the viewport at the restored 110 percent zoom."
+    },
+    {
+      "line": 411,
+      "passed": true,
+      "text": "The packaged Admin sharing and common-data summaries omit absent optional messages without displaying null placeholders."
+    },
+    {
+      "line": 419,
+      "passed": true,
+      "text": "Native Admin restores the four-row PDF input as a file cache and refuses real collection without any GLPI request."
+    },
+    {
+      "line": 420,
+      "passed": true,
+      "text": "Native Admin explicitly closes the file source through the visible control without starting collection."
+    },
+    {
+      "line": 421,
+      "passed": true,
+      "text": "Native Admin collection menu exposes the idle action and keeps advanced controls collapsed."
+    },
+    {
+      "line": 422,
+      "passed": true,
+      "text": "Native Admin opening the menu and rejecting a stale control do not start any GLPI navigation."
+    },
+    {
+      "line": 423,
+      "passed": true,
+      "text": "Native Admin rhythm edits persist through the packaged C# bridge without enabling automatic collection."
+    },
+    {
+      "line": 424,
+      "passed": true,
+      "text": "Native Admin reopening collection restores the saved rhythm rather than the initial form defaults."
+    },
+    {
+      "line": 436,
+      "passed": true,
+      "text": "Native Admin compact material rows keep details collapsed without hiding quantity controls."
+    },
+    {
+      "line": 437,
+      "passed": true,
+      "text": "Native Admin terrain controls persist material and notes through the packaged C# bridge, not a browser API fixture."
+    },
+    {
+      "line": 438,
+      "passed": true,
+      "text": "Native Admin preview contains the actual selected preparation and its saved material."
+    },
+    {
+      "line": 448,
+      "passed": true,
+      "text": "Native Admin export uses the genuine Windows Save dialog and writes the selected HTML sheets."
+    },
+    {
+      "line": 450,
+      "passed": true,
+      "text": "Native Admin cancellation passes a scalar identifier through Playwright and persists the exact intervention state."
+    },
+    {
+      "line": 451,
+      "passed": true,
+      "text": "Native Admin preparation refresh follows a real calendar cancellation without deleting the recorded sheet."
+    },
+    {
+      "line": 463,
+      "passed": true,
+      "text": "The User view opens only assistance and restricts bootstrap, library, maintenance, model installation and direct source navigation in the native bridge."
+    },
+    {
+      "line": 466,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 474,
+      "passed": true,
+      "text": "A new process restores the chosen User view and its conversation-only interface."
+    },
+    {
+      "line": 475,
+      "passed": true,
+      "text": "Returning to Technician restores workspaces and ordinary library access in the same launcher."
+    },
+    {
+      "line": 478,
+      "passed": true,
+      "text": "The native close handshake flushes the page and exits with code zero."
+    },
+    {
+      "line": 490,
+      "passed": true,
+      "text": "RenderProcessExited leaves a visible native diagnostic after the real embedded process crashes."
+    },
+    {
+      "line": 493,
+      "passed": true,
+      "text": "RenderProcessExited permits a standard bounded native close without awaiting the dead page."
+    },
+    {
+      "line": 495,
+      "passed": true,
+      "text": "RenderProcessExited preserves the exact saved synthetic settings."
+    },
+    {
+      "line": 506,
+      "passed": true,
+      "text": "BrowserProcessExited leaves a visible native diagnostic after the real embedded process crashes."
+    },
+    {
+      "line": 508,
+      "passed": true,
+      "text": "BrowserProcessExited permits a standard bounded native close without awaiting the dead page."
+    },
+    {
+      "line": 510,
+      "passed": true,
+      "text": "BrowserProcessExited preserves the exact saved synthetic settings."
+    },
+    {
+      "line": 512,
+      "passed": true,
+      "text": "The original validated production ZIP remains unchanged."
+    }
+  ],
+  "limitations": [
+    "This stage archive does not contain qualification.json or final private-delivery.json; two-edition admission requires later proofs.",
+    "Pack byte hashes are the runner-verified values in packs.json; this stage analysis does not reopen distribution ZIPs locally.",
+    "The structural packs.json executed_binaries=false does not negate the separate observed native PROD execution; it describes the structural verifier only.",
+    "The native conversation checks call the production bridge from WebView2; they do not click the complete conversation-list/reopen/search/consolidation UI sequence.",
+    "The literal Bonjour search does not independently establish a semantic BGE search; real BGE evidence is separate.",
+    "No background BGE CPU-pause assertion is present in this native harness; simulation pause contracts belong to separate CI tests.",
+    "No private repository return, release publication, complete delivery or outcome for PROD-LIGHT is concluded by this PROD-only analysis.",
+    "No personal user data or real GLPI session is used by this isolated synthetic fixture."
+  ]
+}

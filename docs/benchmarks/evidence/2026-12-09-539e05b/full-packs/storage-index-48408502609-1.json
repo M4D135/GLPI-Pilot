@@ -1,0 +1,86 @@
+{
+  "schema": "glpi-draft-release-storage/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "releaseId": 475842315,
+  "releaseTag": "glpi-58-evaluation-48408502609-1",
+  "draft": true,
+  "usesActionsArtifactStorage": false,
+  "assets": [
+    {
+      "name": "evaluation-context.json",
+      "bytes": 1060,
+      "sha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+      "assetId": 857320077,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857320077",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "glpi-58-native-prod-48408502609-1.zip",
+      "bytes": 84845,
+      "sha256": "2a2dd689cbd83a943c15e75d2a1dfece0fb45670c377339184df8fdc6089400f",
+      "assetId": 857373958,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857373958",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "glpi-58-native-light-48408502609-1.zip",
+      "bytes": 82518,
+      "sha256": "e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+      "assetId": 857383963,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857383963",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "glpi-58-proofs-48408502609-1.zip",
+      "bytes": 3036001,
+      "sha256": "183c36c5af7afc8599637ef9fb13b531c98c0b97fcf40f8d66d54bd098fed440",
+      "assetId": 857384746,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857384746",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "glpi-58-qualified-prod-48408502609-1.zip",
+      "bytes": 112537,
+      "sha256": "14a97534966904e25e02d3e4de931f997baa1a021aefd7ca0ef2b44c4354a2bb",
+      "assetId": 857384978,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857384978",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "bytes": 2006548651,
+      "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "assetId": 857385364,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857385364",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "glpi-58-qualified-light-48408502609-1.zip",
+      "bytes": 112537,
+      "sha256": "b9294a4a9b1e9098e9b9b36f76c60e43b8989986a780311e752cec7961fc70ff",
+      "assetId": 857388758,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857388758",
+      "releaseId": 475842315,
+      "draft": true
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "bytes": 1551787636,
+      "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "assetId": 857389166,
+      "apiUrl": "https://api.github.com/repos/M4D135/glpi-kbza-qualification/releases/assets/857389166",
+      "releaseId": 475842315,
+      "draft": true
+    }
+  ]
+}

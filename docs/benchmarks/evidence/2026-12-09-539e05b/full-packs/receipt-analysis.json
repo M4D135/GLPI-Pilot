@@ -1,0 +1,289 @@
+{
+  "schema": "glpi-delivery-receipt-analysis/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "verdict": "available_metadata_links_verified",
+  "originalPacksIndependentlyVerifiedByThisUtility": false,
+  "receiptSha256": "96c33a24bf7cfa3735a24f1959b0030228537d5b1c640ef6fe011d65588e301e",
+  "receipt": {
+    "schema": "glpi-private-delivery/1",
+    "version": "5.8.0",
+    "publicationScope": "private_evaluation",
+    "repository": "M4D135/glpi-kbza-qualification",
+    "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "sourceTree": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+    "executionContext": {
+      "name": "evaluation-context.json",
+      "sha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+      "repositoryVisibilityAtTrigger": "public",
+      "temporaryEvaluation": true,
+      "kbzaSnapshotCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709"
+    },
+    "runId": "48408502609",
+    "runAttempt": "1",
+    "runUrl": "https://github.com/M4D135/glpi-kbza-qualification/actions/runs/48408502609",
+    "completedUtc": "2026-12-09T21:42:50.5011647+00:00",
+    "containsUserData": false,
+    "containsChatWeights": false,
+    "qualification": {
+      "name": "qualification.json",
+      "sha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911",
+      "windowsQualified": true,
+      "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+      "kbzaCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+      "bridgeSha256": "77ebb04750764decea6252da02acdea8cb137c6b7d132e7b51d4b81a9320b329",
+      "boundedKbzaSearch": false
+    },
+    "packReport": {
+      "name": "packs.json",
+      "sha256": "91ee70c6ef4b0a65aa4294faadabc31bc5f06a979bca437ec2f3623dedbd4409",
+      "executedBinaries": false
+    },
+    "checksums": {
+      "name": "SHA256SUMS.txt",
+      "sha256": "b34fa3123020690fa2c3847593d3f6857225ee5f1877feb98189123c46975976"
+    },
+    "packs": [
+      {
+        "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+        "distribution": "PROD",
+        "bytes": 2006548651,
+        "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+        "executableSha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+        "publicationScope": "private_evaluation"
+      },
+      {
+        "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+        "distribution": "PROD-LIGHT",
+        "bytes": 1551787636,
+        "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+        "executableSha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+        "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+        "publicationScope": "private_evaluation"
+      }
+    ],
+    "native": {
+      "PROD": {
+        "executed": true,
+        "passed": 94,
+        "summary": "windows-startup-checks.log",
+        "summarySha256": "f707936bdc32ef138b3eebdd6accbe81c3307f3d220544d9034d82e9fbbecc3c",
+        "detail": "native-webview/native-webview.log",
+        "detailSha256": "06422a7a778b18596259aaf708d8cf0955433943cd252a0ab482cb5265df4e41"
+      },
+      "PROD-LIGHT": {
+        "executed": true,
+        "passed": 94,
+        "summary": "windows-startup-checks-light.log",
+        "summarySha256": "1741a26438f13b6857376fa09044b089f0fa5dadb0adab1b28db659fe3d57a08",
+        "detail": "native-webview-light/native-webview.log",
+        "detailSha256": "4ae786b81ea577d5840eb8dfb781eaa5612197938dd9dcfb96d5fd8690e5b385"
+      }
+    }
+  },
+  "contextSha256": "da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+  "qualificationSha256": "186b79d6fe6ffed87d02db7a91d30da65d2f3e07f5430c49bd1342a009e2f911",
+  "packReportSha256": "91ee70c6ef4b0a65aa4294faadabc31bc5f06a979bca437ec2f3623dedbd4409",
+  "checksumsSha256": "b34fa3123020690fa2c3847593d3f6857225ee5f1877feb98189123c46975976",
+  "packs": [
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "distribution": "PROD",
+      "bytes": 2006548651,
+      "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "executableSha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+      "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+      "publicationScope": "private_evaluation",
+      "packReportMatches": true,
+      "externalChecksumMatches": true
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "distribution": "PROD-LIGHT",
+      "bytes": 1551787636,
+      "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "executableSha256": "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3",
+      "knowledgeManifestSha256": "d38e62d359a9469ed5f58b23832509c61e10ba9d4d0da9e33a28e125d9e544aa",
+      "publicationScope": "private_evaluation",
+      "packReportMatches": true,
+      "externalChecksumMatches": true
+    }
+  ],
+  "native": {
+    "PROD": {
+      "passed": 94,
+      "summarySha256": "f707936bdc32ef138b3eebdd6accbe81c3307f3d220544d9034d82e9fbbecc3c",
+      "detailSha256": "06422a7a778b18596259aaf708d8cf0955433943cd252a0ab482cb5265df4e41",
+      "finalTiming": {
+        "utc": "2026-12-09T21:39:32.6058722+00:00",
+        "phase": "fixture",
+        "state": "finished",
+        "detail": "passed",
+        "wallMs": 190474,
+        "interactionMs": 99808,
+        "kbzaMs": 53511,
+        "faultInjectionMs": 771,
+        "durationMs": null,
+        "interactionDeadlineReached": false,
+        "kbzaDeadlineReached": false,
+        "budgets": {
+          "preparationSeconds": 180,
+          "kbzaSeconds": 300,
+          "kbzaPreparationSeconds": 180,
+          "kbzaOperationSeconds": 20,
+          "interactionSeconds": 420,
+          "interactionAndFaultSeconds": 480,
+          "cleanupSeconds": 60
+        }
+      }
+    },
+    "PROD-LIGHT": {
+      "passed": 94,
+      "summarySha256": "1741a26438f13b6857376fa09044b089f0fa5dadb0adab1b28db659fe3d57a08",
+      "detailSha256": "4ae786b81ea577d5840eb8dfb781eaa5612197938dd9dcfb96d5fd8690e5b385",
+      "finalTiming": {
+        "utc": "2026-12-09T21:42:33.7184617+00:00",
+        "phase": "fixture",
+        "state": "finished",
+        "detail": "passed",
+        "wallMs": 164182,
+        "interactionMs": 94845,
+        "kbzaMs": 43788,
+        "faultInjectionMs": 420,
+        "durationMs": null,
+        "interactionDeadlineReached": false,
+        "kbzaDeadlineReached": false,
+        "budgets": {
+          "preparationSeconds": 180,
+          "kbzaSeconds": 300,
+          "kbzaPreparationSeconds": 180,
+          "kbzaOperationSeconds": 20,
+          "interactionSeconds": 420,
+          "interactionAndFaultSeconds": 480,
+          "cleanupSeconds": 60
+        }
+      }
+    }
+  },
+  "pendingChecksOutsideThisUtility": [
+    "Original downloaded ZIP byte hashes, CRC and internal canonical inventory require the separate original-pack verification.",
+    "Current release asset identities/digests and draft state require comparison with the final storage index and live asset metadata."
+  ],
+  "evidenceManifests": [
+    {
+      "path": "native-light/evidence-manifest.json",
+      "kind": "native-light",
+      "sha256": "c0d5c73ec397be7c62b19b659f684ccbfcf348ea70864302975b4e6b2ae1ebf3",
+      "verifiedFiles": 20
+    },
+    {
+      "path": "native-prod/evidence-manifest.json",
+      "kind": "native-prod",
+      "sha256": "3c89f054863dd3e6a9620fcee589b030a969fb02dc39b76a5be9b4e33e7c581f",
+      "verifiedFiles": 20
+    },
+    {
+      "path": "proofs/evidence-manifest.json",
+      "kind": "proofs",
+      "sha256": "2dcf71b82685f2d564317b9e218fc09eaebd2f8834c371cd74f12417e4ee83ea",
+      "verifiedFiles": 87
+    },
+    {
+      "path": "qualified-prod/evidence-manifest.json",
+      "kind": "qualified-prod",
+      "sha256": "d845e92e9c8bd1f07bb01fe7d25bc48082b13266a45cda28450274328b8451ba",
+      "verifiedFiles": 9
+    }
+  ],
+  "downloadIntegrityReferences": [
+    {
+      "report": "native-light.verification.json",
+      "reportSha256": "3b67d1d18d2bb87f270c2ab5a98faded1beeafef4e96a0f04c32add1e4893dd7",
+      "verification": {
+        "schema": "glpi-stage-evidence/1",
+        "repository": "M4D135/glpi-kbza-qualification",
+        "runId": "48408502609",
+        "runAttempt": "1",
+        "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+        "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "kind": "native-light",
+        "archive": "glpi-58-native-light-48408502609-1.zip",
+        "bytes": 82518,
+        "sha256": "e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+        "checkedEntries": 21,
+        "crcChecked": true,
+        "manifestCoverageComplete": true,
+        "checkedFileHashes": 20,
+        "passed": true
+      }
+    },
+    {
+      "report": "native-prod.verification.json",
+      "reportSha256": "3013ec6a4a7aed9c4a1f99405fe1462ab2aed0b1bf1ea8645e50b3c585696be7",
+      "verification": {
+        "schema": "glpi-stage-evidence/1",
+        "repository": "M4D135/glpi-kbza-qualification",
+        "runId": "48408502609",
+        "runAttempt": "1",
+        "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+        "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "kind": "native-prod",
+        "archive": "glpi-58-native-prod-48408502609-1.zip",
+        "bytes": 84845,
+        "sha256": "2a2dd689cbd83a943c15e75d2a1dfece0fb45670c377339184df8fdc6089400f",
+        "checkedEntries": 21,
+        "crcChecked": true,
+        "manifestCoverageComplete": true,
+        "checkedFileHashes": 20,
+        "passed": true
+      }
+    },
+    {
+      "report": "proofs.verification.json",
+      "reportSha256": "bed7a087ec45c5df0df4a6996cf359a839a337bbc4332345c43ff121aee9037e",
+      "verification": {
+        "schema": "glpi-stage-evidence/1",
+        "repository": "M4D135/glpi-kbza-qualification",
+        "runId": "48408502609",
+        "runAttempt": "1",
+        "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+        "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "kind": "proofs",
+        "archive": "glpi-58-proofs-48408502609-1.zip",
+        "bytes": 3036001,
+        "sha256": "183c36c5af7afc8599637ef9fb13b531c98c0b97fcf40f8d66d54bd098fed440",
+        "checkedEntries": 88,
+        "crcChecked": true,
+        "manifestCoverageComplete": true,
+        "checkedFileHashes": 87,
+        "passed": true
+      }
+    },
+    {
+      "report": "qualified-prod.verification.json",
+      "reportSha256": "a2d73c467277f510d88a94eb0551685b664feb136e4828cec89a9f2f74167b04",
+      "verification": {
+        "schema": "glpi-stage-evidence/1",
+        "repository": "M4D135/glpi-kbza-qualification",
+        "runId": "48408502609",
+        "runAttempt": "1",
+        "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+        "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+        "kind": "qualified-prod",
+        "archive": "glpi-58-qualified-prod-48408502609-1.zip",
+        "bytes": 112537,
+        "sha256": "14a97534966904e25e02d3e4de931f997baa1a021aefd7ca0ef2b44c4354a2bb",
+        "checkedEntries": 10,
+        "crcChecked": true,
+        "manifestCoverageComplete": true,
+        "checkedFileHashes": 9,
+        "passed": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "glpi-temporary-evaluation-context/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "kbzaSnapshotCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "kbzaUpstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+  "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "repositoryVisibilityAtTrigger": "public",
+  "temporaryEvaluation": true,
+  "packagePublicationScope": "private_evaluation",
+  "syntheticDataOnly": true,
+  "runnerLabel": "windows-2025",
+  "runnerOs": "Windows",
+  "runnerArchitecture": "X64",
+  "logicalProcessors": 4,
+  "visibleMemoryBytes": 17174360064,
+  "processorNames": [
+    "Intel(R) Xeon(R) 6973P-C"
+  ],
+  "operatingSystem": "Microsoft Windows Server 2025 Datacenter",
+  "operatingSystemVersion": "10.0.26100",
+  "observedUtc": "2026-12-09T21:23:32.9594730+00:00"
+}

@@ -1,0 +1,95 @@
+{
+  "observedUtc": "2026-12-09 21:47:37 UTC",
+  "release": {
+    "id": 475842315,
+    "tag_name": "glpi-58-evaluation-48408502609-1",
+    "target_commitish": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "draft": true,
+    "published_at": null,
+    "html_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/tag/untagged-60cdc98b76d3d6173cff",
+    "assets": [
+      {
+        "id": 857320077,
+        "name": "evaluation-context.json",
+        "size": 1060,
+        "digest": "sha256:da1d0b97496cbf9eaa3bdd275a51c5a678ae0ba6fb7d521f9e10b5edc6280e14",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/evaluation-context.json"
+      },
+      {
+        "id": 857383963,
+        "name": "glpi-58-native-light-48408502609-1.zip",
+        "size": 82518,
+        "digest": "sha256:e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/glpi-58-native-light-48408502609-1.zip"
+      },
+      {
+        "id": 857373958,
+        "name": "glpi-58-native-prod-48408502609-1.zip",
+        "size": 84845,
+        "digest": "sha256:2a2dd689cbd83a943c15e75d2a1dfece0fb45670c377339184df8fdc6089400f",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/glpi-58-native-prod-48408502609-1.zip"
+      },
+      {
+        "id": 857384746,
+        "name": "glpi-58-proofs-48408502609-1.zip",
+        "size": 3036001,
+        "digest": "sha256:183c36c5af7afc8599637ef9fb13b531c98c0b97fcf40f8d66d54bd098fed440",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/glpi-58-proofs-48408502609-1.zip"
+      },
+      {
+        "id": 857388758,
+        "name": "glpi-58-qualified-light-48408502609-1.zip",
+        "size": 112537,
+        "digest": "sha256:b9294a4a9b1e9098e9b9b36f76c60e43b8989986a780311e752cec7961fc70ff",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/glpi-58-qualified-light-48408502609-1.zip"
+      },
+      {
+        "id": 857384978,
+        "name": "glpi-58-qualified-prod-48408502609-1.zip",
+        "size": 112537,
+        "digest": "sha256:14a97534966904e25e02d3e4de931f997baa1a021aefd7ca0ef2b44c4354a2bb",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/glpi-58-qualified-prod-48408502609-1.zip"
+      },
+      {
+        "id": 857389166,
+        "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+        "size": 1551787636,
+        "digest": "sha256:26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip"
+      },
+      {
+        "id": 857385364,
+        "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+        "size": 2006548651,
+        "digest": "sha256:36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/GLPI-Pilot_5.8.0_PROD_Windows-x64.zip"
+      },
+      {
+        "id": 857392539,
+        "name": "storage-index-48408502609-1.json",
+        "size": 3372,
+        "digest": "sha256:b0dfc58fa6f43dde07bd02d78d611b0c477a0ce954e888e297fa1bc0e452e8a8",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/M4D135/glpi-kbza-qualification/releases/download/untagged-60cdc98b76d3d6173cff/storage-index-48408502609-1.json"
+      }
+    ]
+  },
+  "run": {
+    "id": 48408502609,
+    "status": "completed",
+    "conclusion": "success",
+    "head_sha": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "run_attempt": 1,
+    "created_at": "2026-12-09T21:23:08Z",
+    "updated_at": "2026-12-09T21:45:15Z",
+    "html_url": "https://github.com/M4D135/glpi-kbza-qualification/actions/runs/48408502609"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema": "glpi-stage-evidence/1",
+  "repository": "M4D135/glpi-kbza-qualification",
+  "runId": "48408502609",
+  "runAttempt": "1",
+  "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+  "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "kind": "native-light",
+  "archive": "glpi-58-native-light-48408502609-1.zip",
+  "bytes": 82518,
+  "sha256": "e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+  "checkedEntries": 21,
+  "crcChecked": true,
+  "manifestCoverageComplete": true,
+  "checkedFileHashes": 20,
+  "passed": true
+}

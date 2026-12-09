@@ -1,0 +1,1396 @@
+{
+  "schema": "glpi-native-evidence-analysis/1",
+  "edition": "PROD-LIGHT",
+  "nativeVerdict": "passed",
+  "scope": "Native PROD-LIGHT evidence for run 48408502609; companion qualification and receipt analyses verify final metadata. Original ZIP bytes are independently handled by the parent.",
+  "input": {
+    "directory": "/workspace/scratch/glpi-resume-20261209/evidence/run-48408502609/native-light",
+    "archiveName": "glpi-58-native-light-48408502609-1.zip",
+    "archiveBytes": 82518,
+    "archiveSha256": "e5bb9fdc6a77c652bebc528c8becc90a1a23825080e305e2e549fe0a1e43fc74",
+    "archiveIntegritySource": "Parent verified original SHA256, ZIP CRC and complete manifest inventory; this agent additionally checked captured manifest file hashes during the paired receipt analysis.",
+    "downloadVerificationFile": "native-light.verification.json",
+    "downloadVerificationSha256": "3b67d1d18d2bb87f270c2ab5a98faded1beeafef4e96a0f04c32add1e4893dd7",
+    "evidenceManifestSha256": "c0d5c73ec397be7c62b19b659f684ccbfcf348ea70864302975b4e6b2ae1ebf3",
+    "manifestFileCount": 20,
+    "archiveMemberCount": 21,
+    "nativeLogSha256": "4ae786b81ea577d5840eb8dfb781eaa5612197938dd9dcfb96d5fd8690e5b385",
+    "startupLogSha256": "1741a26438f13b6857376fa09044b089f0fa5dadb0adab1b28db659fe3d57a08",
+    "resourceLogSha256": "c6acfc5e23e2f7a3aa7971e31142762379b5db2708efb8d460fa50d7d627b353"
+  },
+  "executionContext": {
+    "schema": "glpi-temporary-evaluation-context/1",
+    "repository": "M4D135/glpi-kbza-qualification",
+    "runId": "48408502609",
+    "runAttempt": "1",
+    "workflowCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "sourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "kbzaSnapshotCommit": "3fa855441da8ae83d9d7c6d1d6e8b0f11e112709",
+    "kbzaUpstreamCommit": "01dd0682aec02d75b2daf6be92910b8eada50c0e",
+    "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+    "repositoryVisibilityAtTrigger": "public",
+    "temporaryEvaluation": true,
+    "packagePublicationScope": "private_evaluation",
+    "syntheticDataOnly": true,
+    "runnerLabel": "windows-2025",
+    "runnerOs": "Windows",
+    "runnerArchitecture": "X64",
+    "logicalProcessors": 4,
+    "visibleMemoryBytes": 17174360064,
+    "processorNames": [
+      "Intel(R) Xeon(R) 6973P-C"
+    ],
+    "operatingSystem": "Microsoft Windows Server 2025 Datacenter",
+    "operatingSystemVersion": "10.0.26100",
+    "observedUtc": "2026-12-09T21:23:32.9594730+00:00"
+  },
+  "packProvenance": {
+    "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+    "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+    "size": 1551787636,
+    "version": "5.8.0",
+    "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "distribution": "PROD-LIGHT",
+    "manifest_files": 7881,
+    "source_files": 0,
+    "executables": [
+      "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3"
+    ]
+  },
+  "summary": {
+    "passCount": 94,
+    "failCount": 0,
+    "startupSummary": {
+      "line": 517,
+      "passed": 94,
+      "text": "94/94 native Windows WebView checks passed; isolated profile, no GLPI session accessed."
+    },
+    "finalTiming": {
+      "utc": "2026-12-09T21:42:33.7184617+00:00",
+      "phase": "fixture",
+      "state": "finished",
+      "detail": "passed",
+      "wallMs": 164182,
+      "interactionMs": 94845,
+      "kbzaMs": 43788,
+      "faultInjectionMs": 420,
+      "durationMs": null,
+      "interactionDeadlineReached": false,
+      "kbzaDeadlineReached": false,
+      "budgets": {
+        "preparationSeconds": 180,
+        "kbzaSeconds": 300,
+        "kbzaPreparationSeconds": 180,
+        "kbzaOperationSeconds": 20,
+        "interactionSeconds": 420,
+        "interactionAndFaultSeconds": 480,
+        "cleanupSeconds": 60
+      },
+      "line": 516
+    },
+    "allTimingsUseExpectedBudgets": true,
+    "anyInteractionDeadlineReached": false,
+    "anyKbzaDeadlineReached": false
+  },
+  "kbzaAndNativeAssertions": {
+    "requiredCompleteComponent": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        4
+      ],
+      "assertion": "A 5.8 or later native pack includes the complete KBZA component required for its normal-profile proof."
+    },
+    "normalTechnicianOutsideSimulation": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        26,
+        94
+      ],
+      "assertion": "The KBZA proof runs in the normal isolated Technician profile, outside demonstration and file simulation."
+    },
+    "coldRuntimeReadyWithoutChatModel": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        29
+      ],
+      "assertion": "The real packaged EXE prepares its private KBZA runtime and receives a ready journal status without a chat model."
+    },
+    "samePrivateScopeAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        98
+      ],
+      "assertion": "The restarted EXE reopens the exact same private local conversation scope."
+    },
+    "noInstalledChatModel": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        33
+      ],
+      "assertion": "The native conversation proof has no installed chat model."
+    },
+    "exactTwoEventsPerTurnWithoutLearningOrOrchestration": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        36,
+        46
+      ],
+      "assertion": "The production chat confirms exactly two stored events, no learning proposals, no ticket sources and no LLM orchestration."
+    },
+    "completeRestorableConversationWindows": {
+      "passed": true,
+      "expectedOccurrences": 3,
+      "observedOccurrences": 3,
+      "logLines": [
+        39,
+        49,
+        101
+      ],
+      "assertion": "The native journal returns the requested conversation as a complete, restorable window."
+    },
+    "exactInitialUserAssistantExchange": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        40
+      ],
+      "assertion": "A real deterministic chat exchange is conserved as its exact user and assistant messages in KBZA."
+    },
+    "continuationAppendsTwoWithoutDuplicates": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        50
+      ],
+      "assertion": "Continuing the same stable conversation appends two messages and preserves the original exchange without duplication."
+    },
+    "persistedRuntimeReadyAfterRealExeRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        97
+      ],
+      "assertion": "After a real EXE restart, the persisted private KBZA runtime answers its journal status without a chat model."
+    },
+    "fourExactMessagesAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        102
+      ],
+      "assertion": "After process restart, all four original conversation messages retain their exact content, identity, date, order and revision."
+    },
+    "searchBeforeAndAfterRestart": {
+      "passed": true,
+      "expectedOccurrences": 2,
+      "observedOccurrences": 2,
+      "logLines": [
+        43,
+        105
+      ],
+      "assertion": "The real KBZA search finds the exact retained user message and its stable conversation identity."
+    },
+    "actualVisibleNativeWindow": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        18
+      ],
+      "assertion": "The actual packaged EXE owns a visible, nonzero Windows window after the WebView handshake."
+    },
+    "simulationExitRestoresOriginalAppearance": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        288
+      ],
+      "assertion": "Leaving the native simulation restores the original appearance before further preferences are persisted."
+    },
+    "originalProductionZipUnchanged": {
+      "passed": true,
+      "expectedOccurrences": 1,
+      "observedOccurrences": 1,
+      "logLines": [
+        512
+      ],
+      "assertion": "The original validated production ZIP remains unchanged."
+    }
+  },
+  "confirmedPinnedHarnessSemantics": {
+    "source": "tests/WindowsStartupChecks/Program.Kbza.cs at 539e05b9e80674e4bf9351914b2cd83c7504560c",
+    "status": {
+      "schema": "glpi-kbza/1",
+      "state": "ready",
+      "installed": true,
+      "available": true,
+      "private": true,
+      "network": "not_used",
+      "conversation_model_required": false,
+      "installation": "poste-local",
+      "capabilities.history": true
+    },
+    "syntheticQuestions": [
+      "Bonjour",
+      "Merci"
+    ],
+    "messagesAfterContinuation": 4,
+    "preservedFields": [
+      "id",
+      "sequence",
+      "role",
+      "content",
+      "at",
+      "reference.revision",
+      "reference.sha256"
+    ],
+    "searchQuery": "Bonjour",
+    "searchRequiredMatch": [
+      "same conversation id",
+      "first user-message id",
+      "role user",
+      "exact excerpt Bonjour",
+      "complete true"
+    ]
+  },
+  "timings": {
+    "budgets": {
+      "preparationSeconds": 180,
+      "kbzaSeconds": 300,
+      "kbzaPreparationSeconds": 180,
+      "kbzaOperationSeconds": 20,
+      "interactionSeconds": 420,
+      "interactionAndFaultSeconds": 480,
+      "cleanupSeconds": 60
+    },
+    "fixtureWallMs": 164182,
+    "preparation": [
+      {
+        "line": 8,
+        "utc": "2026-12-09T21:40:11.0098655+00:00",
+        "phase": "preparation",
+        "detail": "",
+        "durationMs": 21449,
+        "wallMs": 21475,
+        "interactionMs": null,
+        "kbzaMs": 0
+      }
+    ],
+    "extraction": [
+      {
+        "line": 3,
+        "utc": "2026-12-09T21:40:09.6697446+00:00",
+        "phase": "extract",
+        "detail": "",
+        "durationMs": 20067,
+        "wallMs": 20135,
+        "interactionMs": null,
+        "kbzaMs": 0
+      }
+    ],
+    "archiveHashes": [
+      {
+        "line": 7,
+        "utc": "2026-12-09T21:40:11.0055033+00:00",
+        "phase": "archive-hash",
+        "detail": "before native launch",
+        "durationMs": 1316,
+        "wallMs": 21470,
+        "interactionMs": null,
+        "kbzaMs": 0
+      },
+      {
+        "line": 513,
+        "utc": "2026-12-09T21:42:29.6241682+00:00",
+        "phase": "archive-hash",
+        "detail": "after native interactions",
+        "durationMs": 1229,
+        "wallMs": 160088,
+        "interactionMs": 94824,
+        "kbzaMs": 43788
+      }
+    ],
+    "kbzaPhases": [
+      {
+        "line": 52,
+        "utc": "2026-12-09T21:40:48.2899237+00:00",
+        "phase": "kbza-native",
+        "detail": "cold normal-profile runtime and conversation",
+        "durationMs": 29563,
+        "wallMs": 58755,
+        "interactionMs": 7715,
+        "kbzaMs": 29563
+      },
+      {
+        "line": 107,
+        "utc": "2026-12-09T21:41:10.1118632+00:00",
+        "phase": "kbza-native",
+        "detail": "persisted runtime and conversation",
+        "durationMs": 14224,
+        "wallMs": 80576,
+        "interactionMs": 15312,
+        "kbzaMs": 43788
+      }
+    ],
+    "kbzaRuntimeReadyIncludingJournal": [
+      {
+        "line": 28,
+        "utc": "2026-12-09T21:40:32.9771561+00:00",
+        "phase": "kbza-runtime-ready",
+        "detail": "production preparation <=180 seconds; journal calls <=20 seconds",
+        "durationMs": 14220,
+        "wallMs": 43442,
+        "interactionMs": 7715,
+        "kbzaMs": 14251
+      },
+      {
+        "line": 96,
+        "utc": "2026-12-09T21:41:03.8523252+00:00",
+        "phase": "kbza-runtime-ready",
+        "detail": "production preparation <=180 seconds; journal calls <=20 seconds",
+        "durationMs": 7957,
+        "wallMs": 74317,
+        "interactionMs": 15312,
+        "kbzaMs": 37529
+      }
+    ],
+    "kbzaCalls": [
+      {
+        "line": 25,
+        "utc": "2026-12-09T21:40:18.7528592+00:00",
+        "phase": "kbza-operation",
+        "detail": "session.get",
+        "durationMs": 26,
+        "wallMs": 29218,
+        "interactionMs": 7715,
+        "kbzaMs": 26
+      },
+      {
+        "line": 32,
+        "utc": "2026-12-09T21:40:33.0356563+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.status",
+        "durationMs": 58,
+        "wallMs": 43500,
+        "interactionMs": 7715,
+        "kbzaMs": 14309
+      },
+      {
+        "line": 35,
+        "utc": "2026-12-09T21:40:35.8546745+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.ask",
+        "durationMs": 2817,
+        "wallMs": 46319,
+        "interactionMs": 7715,
+        "kbzaMs": 17128
+      },
+      {
+        "line": 38,
+        "utc": "2026-12-09T21:40:38.0892784+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 2231,
+        "wallMs": 48554,
+        "interactionMs": 7715,
+        "kbzaMs": 19363
+      },
+      {
+        "line": 42,
+        "utc": "2026-12-09T21:40:41.3963516+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 3285,
+        "wallMs": 51861,
+        "interactionMs": 7715,
+        "kbzaMs": 22670
+      },
+      {
+        "line": 45,
+        "utc": "2026-12-09T21:40:46.0761457+00:00",
+        "phase": "kbza-operation",
+        "detail": "library.relais.ask",
+        "durationMs": 4674,
+        "wallMs": 56541,
+        "interactionMs": 7715,
+        "kbzaMs": 27349
+      },
+      {
+        "line": 48,
+        "utc": "2026-12-09T21:40:48.2688651+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 2192,
+        "wallMs": 58733,
+        "interactionMs": 7715,
+        "kbzaMs": 29542
+      },
+      {
+        "line": 93,
+        "utc": "2026-12-09T21:40:55.8949287+00:00",
+        "phase": "kbza-operation",
+        "detail": "session.get",
+        "durationMs": 7,
+        "wallMs": 66359,
+        "interactionMs": 15312,
+        "kbzaMs": 29571
+      },
+      {
+        "line": 100,
+        "utc": "2026-12-09T21:41:05.9602104+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 2107,
+        "wallMs": 76425,
+        "interactionMs": 15312,
+        "kbzaMs": 39636
+      },
+      {
+        "line": 104,
+        "utc": "2026-12-09T21:41:10.1075961+00:00",
+        "phase": "kbza-operation",
+        "detail": "relais.kbza.operation",
+        "durationMs": 4146,
+        "wallMs": 80572,
+        "interactionMs": 15312,
+        "kbzaMs": 43784
+      }
+    ],
+    "observedKbzaBridgeHandlers": [
+      {
+        "utc": "2026-12-09T21:40:18.737Z",
+        "name": "session.get",
+        "durationMs": 1,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:18.824Z",
+        "name": "relais.kbza.status",
+        "durationMs": 63,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:32.966Z",
+        "name": "relais.kbza.status",
+        "durationMs": 2591,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:33.030Z",
+        "name": "library.relais.status",
+        "durationMs": 44,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:35.846Z",
+        "name": "library.relais.ask",
+        "durationMs": 2805,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:38.082Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 2220,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:41.387Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 3253,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:46.068Z",
+        "name": "library.relais.ask",
+        "durationMs": 4660,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:48.246Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 2166,
+        "route": "KBZA normal first launch",
+        "snapshotLine": 51
+      },
+      {
+        "utc": "2026-12-09T21:40:55.891Z",
+        "name": "session.get",
+        "durationMs": 1,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:40:55.927Z",
+        "name": "relais.kbza.status",
+        "durationMs": 30,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:41:03.836Z",
+        "name": "relais.kbza.status",
+        "durationMs": 2392,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:41:05.953Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 2098,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      },
+      {
+        "utc": "2026-12-09T21:41:10.104Z",
+        "name": "relais.kbza.operation",
+        "durationMs": 4141,
+        "route": "KBZA normal restart",
+        "snapshotLine": 106
+      }
+    ],
+    "uiCounterMs": 94845,
+    "faultInjectionMs": 420,
+    "uiActiveExcludingFaultMs": 94425,
+    "cleanup": [
+      {
+        "line": 515,
+        "utc": "2026-12-09T21:42:33.7184003+00:00",
+        "phase": "cleanup",
+        "detail": "",
+        "durationMs": 4073,
+        "wallMs": 164182,
+        "interactionMs": 94845,
+        "kbzaMs": 43788
+      }
+    ],
+    "phaseBudgetChecks": {
+      "preparation": {
+        "observedMs": 21449,
+        "limitMs": 180000,
+        "remainingMs": 158551,
+        "withinLimit": true
+      },
+      "kbzaShared": {
+        "observedMs": 43788,
+        "limitMs": 300000,
+        "remainingMs": 256212,
+        "withinLimit": true
+      },
+      "interactionsExcludingFaultInjection": {
+        "observedMs": 94425,
+        "limitMs": 420000,
+        "remainingMs": 325575,
+        "withinLimit": true
+      },
+      "interactionsIncludingFaultInjection": {
+        "observedMs": 94845,
+        "limitMs": 480000,
+        "remainingMs": 385155,
+        "withinLimit": true
+      },
+      "cleanup": {
+        "observedMs": 4073,
+        "limitMs": 60000,
+        "remainingMs": 55927,
+        "withinLimit": true
+      },
+      "longestObservedKbzaBridgeHandler": {
+        "observedMs": 4660,
+        "limitMs": 20000,
+        "remainingMs": 15340,
+        "withinLimit": true
+      }
+    },
+    "notes": [
+      "Nested phase durations must not be summed as independent budgets.",
+      "kbza-runtime-ready includes waiting for production readiness and the status call; it is not an isolated measurement of copying time.",
+      "The native fixture wall time is distinct from the surrounding workflow step and resource observer duration."
+    ]
+  },
+  "routes": {
+    "count": 48,
+    "uniqueRoutes": 29,
+    "minMs": 134,
+    "medianMs": 576.0,
+    "p95NearestRankMs": 1835,
+    "maxMs": 7924,
+    "sumMs": 41269,
+    "quantileMethod": "nearest rank ceil(0.95 * n)",
+    "slowestFive": [
+      {
+        "line": 186,
+        "utc": "2026-12-09T21:41:31.5837208+00:00",
+        "phase": "route",
+        "detail": "technicians",
+        "durationMs": 7924,
+        "wallMs": 102048,
+        "interactionMs": 36784,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 196,
+        "utc": "2026-12-09T21:41:34.9313650+00:00",
+        "phase": "route",
+        "detail": "assistant",
+        "durationMs": 1903,
+        "wallMs": 105396,
+        "interactionMs": 40132,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 181,
+        "utc": "2026-12-09T21:41:23.6558548+00:00",
+        "phase": "route",
+        "detail": "history",
+        "durationMs": 1835,
+        "wallMs": 94120,
+        "interactionMs": 28856,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 201,
+        "utc": "2026-12-09T21:41:36.3811197+00:00",
+        "phase": "route",
+        "detail": "sources",
+        "durationMs": 1446,
+        "wallMs": 106845,
+        "interactionMs": 41581,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 191,
+        "utc": "2026-12-09T21:41:33.0242325+00:00",
+        "phase": "route",
+        "detail": "planning",
+        "durationMs": 1436,
+        "wallMs": 103489,
+        "interactionMs": 38225,
+        "kbzaMs": 43788
+      }
+    ],
+    "observations": [
+      {
+        "line": 112,
+        "utc": "2026-12-09T21:41:10.8662094+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 751,
+        "wallMs": 81331,
+        "interactionMs": 16067,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 118,
+        "utc": "2026-12-09T21:41:11.7503119+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 829,
+        "wallMs": 82215,
+        "interactionMs": 16951,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 125,
+        "utc": "2026-12-09T21:41:12.4205962+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 161,
+        "wallMs": 82885,
+        "interactionMs": 17621,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 130,
+        "utc": "2026-12-09T21:41:12.7728293+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 241,
+        "wallMs": 83237,
+        "interactionMs": 17973,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 136,
+        "utc": "2026-12-09T21:41:16.8741176+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 269,
+        "wallMs": 87339,
+        "interactionMs": 22075,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 141,
+        "utc": "2026-12-09T21:41:18.4398332+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 283,
+        "wallMs": 88904,
+        "interactionMs": 23640,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 146,
+        "utc": "2026-12-09T21:41:18.7770959+00:00",
+        "phase": "route",
+        "detail": "records",
+        "durationMs": 333,
+        "wallMs": 89242,
+        "interactionMs": 23977,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 151,
+        "utc": "2026-12-09T21:41:19.2008987+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 417,
+        "wallMs": 89665,
+        "interactionMs": 24401,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 156,
+        "utc": "2026-12-09T21:41:19.8456891+00:00",
+        "phase": "route",
+        "detail": "pilot",
+        "durationMs": 641,
+        "wallMs": 90310,
+        "interactionMs": 25046,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 161,
+        "utc": "2026-12-09T21:41:20.3998107+00:00",
+        "phase": "route",
+        "detail": "relais",
+        "durationMs": 545,
+        "wallMs": 90864,
+        "interactionMs": 25600,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 166,
+        "utc": "2026-12-09T21:41:20.5368218+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 134,
+        "wallMs": 91001,
+        "interactionMs": 25737,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 171,
+        "utc": "2026-12-09T21:41:20.7042476+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 164,
+        "wallMs": 91169,
+        "interactionMs": 25905,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 176,
+        "utc": "2026-12-09T21:41:21.8083579+00:00",
+        "phase": "route",
+        "detail": "queries",
+        "durationMs": 1079,
+        "wallMs": 92273,
+        "interactionMs": 27009,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 181,
+        "utc": "2026-12-09T21:41:23.6558548+00:00",
+        "phase": "route",
+        "detail": "history",
+        "durationMs": 1835,
+        "wallMs": 94120,
+        "interactionMs": 28856,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 186,
+        "utc": "2026-12-09T21:41:31.5837208+00:00",
+        "phase": "route",
+        "detail": "technicians",
+        "durationMs": 7924,
+        "wallMs": 102048,
+        "interactionMs": 36784,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 191,
+        "utc": "2026-12-09T21:41:33.0242325+00:00",
+        "phase": "route",
+        "detail": "planning",
+        "durationMs": 1436,
+        "wallMs": 103489,
+        "interactionMs": 38225,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 196,
+        "utc": "2026-12-09T21:41:34.9313650+00:00",
+        "phase": "route",
+        "detail": "assistant",
+        "durationMs": 1903,
+        "wallMs": 105396,
+        "interactionMs": 40132,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 201,
+        "utc": "2026-12-09T21:41:36.3811197+00:00",
+        "phase": "route",
+        "detail": "sources",
+        "durationMs": 1446,
+        "wallMs": 106845,
+        "interactionMs": 41581,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 206,
+        "utc": "2026-12-09T21:41:36.7998541+00:00",
+        "phase": "route",
+        "detail": "collect",
+        "durationMs": 416,
+        "wallMs": 107264,
+        "interactionMs": 42000,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 211,
+        "utc": "2026-12-09T21:41:37.3375154+00:00",
+        "phase": "route",
+        "detail": "library",
+        "durationMs": 534,
+        "wallMs": 107802,
+        "interactionMs": 42538,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 216,
+        "utc": "2026-12-09T21:41:38.2911611+00:00",
+        "phase": "route",
+        "detail": "quality",
+        "durationMs": 949,
+        "wallMs": 108755,
+        "interactionMs": 43491,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 221,
+        "utc": "2026-12-09T21:41:39.4742573+00:00",
+        "phase": "route",
+        "detail": "mapping",
+        "durationMs": 1180,
+        "wallMs": 109939,
+        "interactionMs": 44675,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 226,
+        "utc": "2026-12-09T21:41:40.4499776+00:00",
+        "phase": "route",
+        "detail": "enrichment",
+        "durationMs": 970,
+        "wallMs": 110914,
+        "interactionMs": 45650,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 231,
+        "utc": "2026-12-09T21:41:41.7792417+00:00",
+        "phase": "route",
+        "detail": "terrain-map",
+        "durationMs": 1326,
+        "wallMs": 112244,
+        "interactionMs": 46979,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 236,
+        "utc": "2026-12-09T21:41:42.3902723+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 607,
+        "wallMs": 112855,
+        "interactionMs": 47591,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 241,
+        "utc": "2026-12-09T21:41:43.7319646+00:00",
+        "phase": "route",
+        "detail": "terrain-review",
+        "durationMs": 1338,
+        "wallMs": 114196,
+        "interactionMs": 48932,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 246,
+        "utc": "2026-12-09T21:41:45.1698490+00:00",
+        "phase": "route",
+        "detail": "pilot-sites",
+        "durationMs": 1435,
+        "wallMs": 115634,
+        "interactionMs": 50370,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 251,
+        "utc": "2026-12-09T21:41:46.5691372+00:00",
+        "phase": "route",
+        "detail": "populations",
+        "durationMs": 1394,
+        "wallMs": 117033,
+        "interactionMs": 51769,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 256,
+        "utc": "2026-12-09T21:41:47.4735263+00:00",
+        "phase": "route",
+        "detail": "tours",
+        "durationMs": 900,
+        "wallMs": 117938,
+        "interactionMs": 52674,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 261,
+        "utc": "2026-12-09T21:41:47.9546740+00:00",
+        "phase": "route",
+        "detail": "automation",
+        "durationMs": 478,
+        "wallMs": 118419,
+        "interactionMs": 53155,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 266,
+        "utc": "2026-12-09T21:41:49.1815641+00:00",
+        "phase": "route",
+        "detail": "updates",
+        "durationMs": 1223,
+        "wallMs": 119646,
+        "interactionMs": 54382,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 271,
+        "utc": "2026-12-09T21:41:50.3354910+00:00",
+        "phase": "route",
+        "detail": "help",
+        "durationMs": 1149,
+        "wallMs": 120800,
+        "interactionMs": 55536,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 276,
+        "utc": "2026-12-09T21:41:51.5474533+00:00",
+        "phase": "route",
+        "detail": "operations",
+        "durationMs": 1209,
+        "wallMs": 122012,
+        "interactionMs": 56748,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 281,
+        "utc": "2026-12-09T21:41:52.6281797+00:00",
+        "phase": "route",
+        "detail": "pilot-settings",
+        "durationMs": 1077,
+        "wallMs": 123092,
+        "interactionMs": 57828,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 287,
+        "utc": "2026-12-09T21:41:53.5116299+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 880,
+        "wallMs": 123976,
+        "interactionMs": 58712,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 295,
+        "utc": "2026-12-09T21:41:54.5261576+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 221,
+        "wallMs": 124990,
+        "interactionMs": 59726,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 304,
+        "utc": "2026-12-09T21:41:57.2272716+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 168,
+        "wallMs": 127691,
+        "interactionMs": 62427,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 310,
+        "utc": "2026-12-09T21:41:58.0584442+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 357,
+        "wallMs": 128523,
+        "interactionMs": 63259,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 331,
+        "utc": "2026-12-09T21:42:00.6034038+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 192,
+        "wallMs": 131068,
+        "interactionMs": 65803,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 346,
+        "utc": "2026-12-09T21:42:01.6705867+00:00",
+        "phase": "route",
+        "detail": "pilot",
+        "durationMs": 433,
+        "wallMs": 132135,
+        "interactionMs": 66871,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 385,
+        "utc": "2026-12-09T21:42:07.1547998+00:00",
+        "phase": "route",
+        "detail": "terrain-reference",
+        "durationMs": 810,
+        "wallMs": 137619,
+        "interactionMs": 72355,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 401,
+        "utc": "2026-12-09T21:42:09.7360930+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 260,
+        "wallMs": 140200,
+        "interactionMs": 74936,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 408,
+        "utc": "2026-12-09T21:42:10.5877178+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 201,
+        "wallMs": 141052,
+        "interactionMs": 75788,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 418,
+        "utc": "2026-12-09T21:42:11.7803555+00:00",
+        "phase": "route",
+        "detail": "data",
+        "durationMs": 186,
+        "wallMs": 142244,
+        "interactionMs": 76980,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 429,
+        "utc": "2026-12-09T21:42:15.5480358+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 186,
+        "wallMs": 146012,
+        "interactionMs": 80748,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 435,
+        "utc": "2026-12-09T21:42:16.2499524+00:00",
+        "phase": "route",
+        "detail": "interventions",
+        "durationMs": 421,
+        "wallMs": 146714,
+        "interactionMs": 81450,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 456,
+        "utc": "2026-12-09T21:42:18.9876533+00:00",
+        "phase": "route",
+        "detail": "home",
+        "durationMs": 157,
+        "wallMs": 149452,
+        "interactionMs": 84188,
+        "kbzaMs": 43788
+      },
+      {
+        "line": 462,
+        "utc": "2026-12-09T21:42:19.2118974+00:00",
+        "phase": "route",
+        "detail": "settings",
+        "durationMs": 221,
+        "wallMs": 149676,
+        "interactionMs": 84412,
+        "kbzaMs": 43788
+      }
+    ]
+  },
+  "operationTelemetry": {
+    "snapshotCount": 57,
+    "availableSnapshots": 49,
+    "eventCount": 1050,
+    "droppedReported": 0,
+    "availableSnapshotsWithActiveOperations": 1,
+    "unavailableSnapshots": [
+      {
+        "line": 407,
+        "route": "data"
+      },
+      {
+        "line": 417,
+        "route": "data"
+      },
+      {
+        "line": 428,
+        "route": "home"
+      },
+      {
+        "line": 434,
+        "route": "interventions"
+      },
+      {
+        "line": 455,
+        "route": "home"
+      },
+      {
+        "line": 461,
+        "route": "settings"
+      },
+      {
+        "line": 465,
+        "route": "before normal close"
+      },
+      {
+        "line": 477,
+        "route": "before normal close"
+      }
+    ],
+    "unavailableTimingMarkers": [
+      {
+        "line": 492,
+        "utc": "2026-12-09T21:42:25.7228858+00:00",
+        "phase": "bridge-operations",
+        "state": "snapshot-unavailable",
+        "detail": "before normal close: PlaywrightException"
+      }
+    ],
+    "notes": [
+      "Unavailable snapshots limit operation telemetry; no inference of global idleness is made.",
+      "A dead page after intentional crash injection can prevent an operation snapshot without changing the native verdict."
+    ]
+  },
+  "simulation": {
+    "observedEvents": [
+      {
+        "utc": "2026-12-09T21:41:13.105Z",
+        "name": "app.demo",
+        "busy": true,
+        "durationMs": null,
+        "processId": 2472,
+        "snapshotLine": 135
+      },
+      {
+        "utc": "2026-12-09T21:41:15.279Z",
+        "name": "app.demo",
+        "busy": false,
+        "durationMs": 2175,
+        "processId": 2472,
+        "snapshotLine": 135
+      },
+      {
+        "utc": "2026-12-09T21:41:54.033Z",
+        "name": "records.test.exit",
+        "busy": true,
+        "durationMs": null,
+        "processId": 2472,
+        "snapshotLine": 294
+      },
+      {
+        "utc": "2026-12-09T21:41:54.086Z",
+        "name": "records.test.exit",
+        "busy": false,
+        "durationMs": 52,
+        "processId": 2472,
+        "snapshotLine": 294
+      }
+    ],
+    "nativeExitAssertionPassed": true,
+    "dedicatedBackgroundPauseAssertionInThisNativeHarness": false,
+    "pauseContractTests": "Separate public CI RuntimeSessionChecks/RelaisMeaningChecks.cs; not rerun by this workflow --kbza-only qualification."
+  },
+  "resources": {
+    "startUtc": "2026-12-09T21:39:40.9907549+00:00",
+    "stopUtc": "2026-12-09T21:42:36.2016015+00:00",
+    "observationMs": 175209,
+    "sampleCount": 35,
+    "nominalIntervalMs": 5000,
+    "processSampleCount": 35,
+    "failureCounts": {},
+    "failures": [],
+    "minimumFreePhysicalBytes": 11940798464,
+    "maximumFreePhysicalBytes": 14041321472,
+    "minimumAvailableVolumeBytes": {
+      "C:\\": 23271030784,
+      "D:\\": 218072674304
+    },
+    "cpuMethod": "Difference of cpuTicks100ns divided by timestamp100ns difference for the same (pid, processStartCounter) in consecutive samples. Machine percent additionally divided by 4 logical processors. No rate from first sighting; no joined PID reuse or gaps.",
+    "cpuIntervals": 312,
+    "invalidCpuIntervals": 0,
+    "cpuByProcessName": {
+      "GLPI-Pilot": {
+        "processIntervals": 31,
+        "observedCpuSeconds": 55.0,
+        "maxOneProcessOneCorePercent": 156.1761,
+        "maxOneProcessMachinePercent": 39.044
+      },
+      "MsMpEng": {
+        "processIntervals": 34,
+        "observedCpuSeconds": 0.0,
+        "maxOneProcessOneCorePercent": 0.0,
+        "maxOneProcessMachinePercent": 0.0
+      },
+      "System": {
+        "processIntervals": 34,
+        "observedCpuSeconds": 6.1406,
+        "maxOneProcessOneCorePercent": 10.9178,
+        "maxOneProcessMachinePercent": 2.7295
+      },
+      "VBCSCompiler": {
+        "processIntervals": 34,
+        "observedCpuSeconds": 0.0938,
+        "maxOneProcessOneCorePercent": 0.6216,
+        "maxOneProcessMachinePercent": 0.1554
+      },
+      "WindowsStartupChecks": {
+        "processIntervals": 32,
+        "observedCpuSeconds": 17.8906,
+        "maxOneProcessOneCorePercent": 63.211,
+        "maxOneProcessMachinePercent": 15.8027
+      },
+      "msedgewebview2": {
+        "processIntervals": 120,
+        "observedCpuSeconds": 138.9062,
+        "maxOneProcessOneCorePercent": 100.4136,
+        "maxOneProcessMachinePercent": 25.1034
+      },
+      "node": {
+        "processIntervals": 27,
+        "observedCpuSeconds": 6.1562,
+        "maxOneProcessOneCorePercent": 12.7754,
+        "maxOneProcessMachinePercent": 3.1939
+      }
+    },
+    "simulationInterior": {
+      "startUtc": "2026-12-09T21:41:15.279000+00:00",
+      "endUtc": "2026-12-09T21:41:54.033000+00:00",
+      "durationMs": 38754,
+      "cpuByProcessName": {
+        "GLPI-Pilot": {
+          "processIntervals": 14,
+          "observedCpuSeconds": 11.2969,
+          "maxOneProcessOneCorePercent": 60.2755,
+          "maxOneProcessMachinePercent": 15.0689
+        },
+        "MsMpEng": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0,
+          "maxOneProcessOneCorePercent": 0.0,
+          "maxOneProcessMachinePercent": 0.0
+        },
+        "System": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.7344,
+          "maxOneProcessOneCorePercent": 3.1191,
+          "maxOneProcessMachinePercent": 0.7798
+        },
+        "VBCSCompiler": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.0156,
+          "maxOneProcessOneCorePercent": 0.312,
+          "maxOneProcessMachinePercent": 0.078
+        },
+        "WindowsStartupChecks": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 0.9531,
+          "maxOneProcessOneCorePercent": 6.5585,
+          "maxOneProcessMachinePercent": 1.6396
+        },
+        "msedgewebview2": {
+          "processIntervals": 42,
+          "observedCpuSeconds": 55.4844,
+          "maxOneProcessOneCorePercent": 99.7105,
+          "maxOneProcessMachinePercent": 24.9276
+        },
+        "node": {
+          "processIntervals": 7,
+          "observedCpuSeconds": 2.3594,
+          "maxOneProcessOneCorePercent": 12.7754,
+          "maxOneProcessMachinePercent": 3.1939
+        }
+      }
+    },
+    "limitations": [
+      "Five-second sampling misses short-lived processes and partial lifetimes; observed CPU seconds are not complete process totals.",
+      "Process counters do not identify a GLPI-Pilot process as BGE, UI host or another role.",
+      "This observation describes only this public 4-vCPU runner; it establishes no causal comparison with a prior private 2-vCPU/8-GB run."
+    ]
+  },
+  "limitations": [
+    "See companion qualification-analysis.json and receipt-analysis.json for the final qualification and metadata links of this same run. This native analysis does not independently verify the downloaded original ZIP bytes.",
+    "The native conversation checks call the production bridge from WebView2; they do not click the complete conversation-list/reopen/search/consolidation UI sequence.",
+    "The literal Bonjour search does not independently establish a semantic BGE search; real BGE evidence is separate.",
+    "No background BGE CPU-pause assertion is present in this native harness; simulation pause contracts belong to separate CI tests.",
+    "No causal claim is made about prior slower private runs or differing runner hardware."
+  ]
+}

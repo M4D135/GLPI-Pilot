@@ -1,0 +1,31 @@
+{
+  "packs": [
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD_Windows-x64.zip",
+      "sha256": "36b88d40eea2689d5ebdfaa94b2192f86157a77755ca3580c01ed52d64f6e753",
+      "size": 2006548651,
+      "version": "5.8.0",
+      "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+      "distribution": "PROD",
+      "manifest_files": 8207,
+      "source_files": 0,
+      "executables": [
+        "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3"
+      ]
+    },
+    {
+      "name": "GLPI-Pilot_5.8.0_PROD-LIGHT_Windows-x64.zip",
+      "sha256": "26f7e76efe4230a66cd4bcda36369f548dd55b6588b23120dbb2b200fb4ab7d7",
+      "size": 1551787636,
+      "version": "5.8.0",
+      "source_commit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+      "distribution": "PROD-LIGHT",
+      "manifest_files": 7881,
+      "source_files": 0,
+      "executables": [
+        "66d05af6d9cc394f1c5aa6ccaf09082f06b1b9c07bcae6727988d5e19442c1a3"
+      ]
+    }
+  ],
+  "executed_binaries": false
+}
