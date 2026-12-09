@@ -19,6 +19,8 @@ param(
     [ValidateSet('BclChecks', 'BrowserChecks', 'LibraryAcquisitionChecks', 'WebViewChecks', 'BuildPack', 'PackStartup', 'PreparePackStartup', 'PackStartupProd', 'PackStartupLight', 'UpdateStartup')]
     [string]$Stage,
     [string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'artifacts/windows-ci'),
+    # A private qualification repository may check out an exact public application commit.
+    [string]$SourceCommit = $env:GITHUB_SHA,
     # La reconstruction DEV (environ 10 min et 9 Go écrits) n'est plus dans la qualification : elle prouve que les
     # sources exportées se reconstruisent, pas que le pack publié démarre. Le workflow manuel dev-rebuild.yml la lance.
     [switch]$IncludeDevRebuild
@@ -354,7 +356,7 @@ function Assert-PackContents {
             $metadata.PSObject.Properties.Name -contains 'admin_executable_sha256') { throw "$Edition must declare the three operator profiles for a single executable." }
         $expectedLoader = if ($Edition -eq 'PROD-LIGHT') { 'evergreen-installed' } else { 'bundled-native-x64' }
         if ($metadata.webview2_loader -ne $expectedLoader -or ($Edition -eq 'PROD-LIGHT') -ne [string]::IsNullOrEmpty($metadata.webview2_runtime)) { throw "$Edition metadata does not declare its WebView2 loader." }
-        if ($env:GITHUB_SHA -and $metadata.source_commit -ne $env:GITHUB_SHA) { throw "$Edition is not associated with the current source commit." }
+        if ($SourceCommit -and $metadata.source_commit -ne $SourceCommit) { throw "$Edition is not associated with the current source commit." }
         Write-Host "PASS: $Edition root, required files and all $($seen.Count) SHA-256 entries verified. EXE_SHA256=$exeHash"
         return $exeHash
     }

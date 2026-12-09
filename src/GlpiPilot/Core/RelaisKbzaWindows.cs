@@ -65,7 +65,7 @@ internal static class RelaisKbzaWindows
         PrivateDirectory(dataRoot, sid);
         var target = Path.Combine(parent, approved);
         using var locked = await LockAsync(Path.Combine(parent, "prepare.lock"), token).ConfigureAwait(false);
-        if (!await CurrentAsync(target, entries, token).ConfigureAwait(false))
+        if (!await CurrentAsync(target, entries, approved, sid.Value, token).ConfigureAwait(false))
         {
             var stage = Path.Combine(parent, "preparation-" + Guid.NewGuid().ToString("N"));
             PrivateDirectory(stage, sid);
@@ -115,6 +115,8 @@ internal static class RelaisKbzaWindows
             + "fd=os.open('/kbza-home',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW); os.close(fd); print('private_mount_ready')";
         if ((await RunAsync(runtimePython, ["-I", "-B", "-c", initialize], target, token).ConfigureAwait(false)).Trim() != "private_mount_ready")
             throw new InvalidDataException("Le runtime n’a pas confirmé les protections privées de la mémoire.");
+        await File.WriteAllTextAsync(Path.Combine(target, ".glpi-private-runtime.json"), JsonSerializer.Serialize(new {
+            schema = 1, manifestSha256 = approved, userSid = sid.Value, mountFile = "etc/fstab.d/" + account }), new UTF8Encoding(false), token).ConfigureAwait(false);
         return new(runtimePython, runtimeCygpath, target, approved);
     }
 
@@ -145,10 +147,17 @@ internal static class RelaisKbzaWindows
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("Un lien de fichiers ne peut pas remplacer un dossier privé KBZA.");
     }
+    private static void RefuseAncestorLinks(string path)
+    {
+        for (var current = Path.GetFullPath(path); current.Length > 0; current = Path.GetDirectoryName(current) ?? "")
+            if (File.Exists(current) || Directory.Exists(current)) RefuseLink(current);
+    }
     [SupportedOSPlatform("windows")]
     private static void PrivateDirectory(string path, SecurityIdentifier sid)
     {
-        Directory.CreateDirectory(path); RefuseLink(path);
+        RefuseAncestorLinks(path);
+        Directory.CreateDirectory(path);
+        RefuseAncestorLinks(path);
         var acl = new DirectorySecurity();
         acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         acl.SetOwner(sid);
@@ -171,15 +180,42 @@ internal static class RelaisKbzaWindows
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
         return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)).ToLowerInvariant();
     }
-    private static async Task<bool> CurrentAsync(string root, IReadOnlyList<Entry> entries, CancellationToken ct)
+    private static async Task<bool> CurrentAsync(string root, IReadOnlyList<Entry> entries, string manifestHash, string sid, CancellationToken ct)
     {
         if (!Directory.Exists(root)) return false;
-        RefuseLink(root);
+        RefuseAncestorLinks(root);
+        var expected = entries.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var receipt = Path.Combine(root, ".glpi-private-runtime.json");
+        if (File.Exists(receipt))
+        {
+            RefuseLink(receipt);
+            if (new FileInfo(receipt).Length > 4096) return false;
+            try
+            {
+                using var stamp = JsonDocument.Parse(await File.ReadAllTextAsync(receipt, ct).ConfigureAwait(false));
+                if (stamp.RootElement.GetProperty("schema").GetInt32() != 1 || stamp.RootElement.GetProperty("manifestSha256").GetString() != manifestHash
+                    || stamp.RootElement.GetProperty("userSid").GetString() != sid) return false;
+                var mount = stamp.RootElement.GetProperty("mountFile").GetString() ?? "";
+                if (!mount.StartsWith("etc/fstab.d/", StringComparison.Ordinal) || mount["etc/fstab.d/".Length..].IndexOfAny(['/', '\\']) >= 0) return false;
+                _ = Relative(root, mount);
+                expected.Add(mount); expected.Add(".glpi-private-runtime.json");
+            }
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or InvalidDataException)
+            { return false; }
+        }
+        var directories = new Stack<string>(); directories.Push(root);
+        while (directories.TryPop(out var directory))
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                ct.ThrowIfCancellationRequested(); RefuseLink(entry);
+                if (Directory.Exists(entry)) directories.Push(entry);
+                else if (!expected.Contains(Path.GetRelativePath(root, entry).Replace('\\', '/'))) return false;
+            }
         foreach (var entry in entries)
         {
             var target = Relative(root, entry.Path);
             if (!File.Exists(target)) return false;
-            RefuseLink(target);
+            target = CheckedFile(root, entry.Path);
             if (await HashAsync(target, ct).ConfigureAwait(false) != entry.Sha256) return false;
         }
         return true;
@@ -192,19 +228,33 @@ internal static class RelaisKbzaWindows
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase)
-            || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
+            || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase) || key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1"; start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0"; start.Environment["GIT_NO_LAZY_FETCH"] = "1";
         start.Environment["PATH"] = Path.Combine(root, "bin") + Path.PathSeparator + Environment.GetFolderPath(Environment.SpecialFolder.System);
         using var process = Process.Start(start) ?? throw new IOException("Le runtime privé KBZA n’a pas démarré.");
         using var killed = timeout.Token.Register(() => { try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { } });
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-        var result = new StringBuilder(); var buffer = new char[512]; int count;
-        while ((count = await process.StandardOutput.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+        try
         {
-            result.Append(buffer, 0, count);
-            if (result.Length > 8192) throw new InvalidDataException("Réponse de préparation KBZA trop volumineuse.");
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+            var result = new StringBuilder(); var buffer = new char[512]; int count;
+            while ((count = await process.StandardOutput.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+            {
+                result.Append(buffer, 0, count);
+                if (result.Length > 8192) throw new InvalidDataException("Réponse de préparation KBZA trop volumineuse.");
+            }
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); await errors.ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidOperationException("La préparation du runtime privé KBZA n’a pas été confirmée.");
+            return result.ToString();
         }
-        await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); await errors.ConfigureAwait(false);
-        if (process.ExitCode != 0) throw new InvalidOperationException("La préparation du runtime privé KBZA n’a pas été confirmée.");
-        return result.ToString();
+        finally
+        {
+            try
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
+        }
     }
 }

@@ -115,7 +115,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         {
             throw new InvalidDataException("Le dialogue du composant KBZA n’est pas conforme au protocole attendu.", error);
         }
-        finally { Stop(process); }
+        finally { await StopAndJoinAsync(process).ConfigureAwait(false); }
     }
 
     internal Task<RelaisKbzaRuntime> PrepareRuntimeAsync(CancellationToken ct) => RuntimeAsync(ct);
@@ -133,6 +133,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             { throw new TimeoutException("La préparation privée de KBZA a atteint son délai. Les conversations existantes sont conservées."); }
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or FormatException)
+            { throw new InvalidDataException("Le manifeste du runtime privé KBZA est illisible. Vérifiez le pack pour réessayer.", error); }
             finally { _preparation.Release(); }
         }
         var file = Path.Combine(Root, "runtime.json");
@@ -166,8 +168,13 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false, true), StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("PYTHON", StringComparison.OrdinalIgnoreCase)
-                     || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
+                     || key.StartsWith("KBZA", StringComparison.OrdinalIgnoreCase) || key.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray()) start.Environment.Remove(key);
         start.Environment["KBZA_OFFLINE"] = "1";
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1"; start.Environment["GIT_CONFIG_GLOBAL"] = "/dev/null";
+        start.Environment["GIT_TERMINAL_PROMPT"] = "0"; start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        start.Environment["GIT_CONFIG_COUNT"] = "2";
+        start.Environment["GIT_CONFIG_KEY_0"] = "core.hooksPath"; start.Environment["GIT_CONFIG_VALUE_0"] = "/dev/null";
+        start.Environment["GIT_CONFIG_KEY_1"] = "core.fsmonitor"; start.Environment["GIT_CONFIG_VALUE_1"] = "false";
         var binary = runtimeRoot.Length > 0 ? Path.Combine(runtimeRoot, "bin") : Path.Combine(Root, "cygwin", "bin");
         if (Directory.Exists(binary)) start.Environment["PATH"] = binary + Path.PathSeparator + Environment.GetFolderPath(Environment.SpecialFolder.System);
         return start;
@@ -181,14 +188,18 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         foreach (var path in paths) start.ArgumentList.Add(path);
         using var process = Process.Start(start) ?? throw new IOException("La conversion des chemins KBZA a échoué.");
         using var kill = ct.Register(() => Stop(process));
-        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
-        var converted = new List<string>();
-        for (int i = 0; i < paths.Length; i++) converted.Add(await ReadLineAsync(process.StandardOutput, ct).ConfigureAwait(false));
-        await process.WaitForExitAsync(ct).ConfigureAwait(false);
-        await errors.ConfigureAwait(false);
-        if (process.ExitCode != 0 || converted.Any(path => !path.StartsWith('/') || path.Contains('\0')))
-            throw new IOException("Les chemins privés KBZA ne sont pas reconnus par le runtime.");
-        return [.. converted];
+        try
+        {
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, ct);
+            var converted = new List<string>();
+            for (int i = 0; i < paths.Length; i++) converted.Add(await ReadLineAsync(process.StandardOutput, ct).ConfigureAwait(false));
+            await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            await errors.ConfigureAwait(false);
+            if (process.ExitCode != 0 || converted.Any(path => !path.StartsWith('/') || path.Contains('\0')))
+                throw new IOException("Les chemins privés KBZA ne sont pas reconnus par le runtime.");
+            return [.. converted];
+        }
+        finally { await StopAndJoinAsync(process).ConfigureAwait(false); }
     }
 
     private static async Task WriteAsync(Process process, object value, CancellationToken ct)
@@ -218,6 +229,13 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     {
         try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+    }
+
+    private static async Task StopAndJoinAsync(Process process)
+    {
+        Stop(process);
+        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or TimeoutException) { }
     }
 
     private static string KnownError(string code) => code switch

@@ -248,7 +248,7 @@ internal static class RelaisMemoryRuntimeChecks
             // Without a GLPI account that is known, this space does not exist: a question is asked, and refused, as without a memory.
             foreach (var (operation, args) in new (string, object)[] { ("relais.memory.list", new { }), ("relais.memory.save", new { confirmed = true, source = "live", kind = RelaisMemoryItem.Instruction, text = "Une phrase" }), ("relais.memory.clear.preview", new { }) })
                 await Refuse(() => f.Call(operation, args), "Reconnectez-vous");
-            await Refuse(() => f.Call("relais.agent.ask", new { question = "Retiens que mon badge est au bureau douze", memory = true }), "source GLPI en ligne");
+            await Refuse(() => f.Call("relais.agent.ask", new { question = "Retiens que mon badge est au bureau douze", memory = true }), "Reconnectez-vous");
             f.App.UseRelaisIdentityFixture("compte-un");
             Require((await f.Call("relais.memory.list")).GetProperty("total").GetInt32() == 0, "What a technician kept must not be shown to an end user.");
             foreach (var operation in new[] { "relais.memory.export", "library.relais.ask" }) await Refuse(() => f.Call(operation), "profil");

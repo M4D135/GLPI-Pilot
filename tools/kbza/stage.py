@@ -166,4 +166,5 @@ if __name__ == "__main__":
     options = dict(runtime_manifest_sha256=args.runtime_manifest_sha256, qualification_path=args.qualification,
                    require_windows_qualified=args.require_windows_qualified)
     result = stage(args.component, args.destination, **options) if args.destination else verify(args.component, **options)
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps({**{key: value for key, value in result.items() if key != "files"},
+                      "verifiedFiles": len(result["files"])}, ensure_ascii=False))

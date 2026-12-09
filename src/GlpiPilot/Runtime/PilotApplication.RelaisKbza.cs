@@ -12,6 +12,7 @@ public sealed partial class PilotApplication
     private RelaisKbza? RelaisKbzaTest { get; set; }
     private RelaisKbza Kbza => RelaisKbzaTest ?? (_relaisKbza ??= new(Path.Combine(AppContext.BaseDirectory, "wad", "components", "kbza"), DataPath("kbza")));
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _kbzaProjections = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Task, byte> _kbzaProjectionWorkers = new();
     private readonly AsyncLocal<List<KbzaSource>?> _kbzaObserved = new();
     private readonly object _kbzaPreparationGate = new();
     private Task? _kbzaPreparation;
@@ -198,12 +199,23 @@ public sealed partial class PilotApplication
                     || texts.ValueKind != JsonValueKind.Array || texts.GetArrayLength() is 0 or > 32) throw new InvalidDataException("Lot BGE KBZA invalide.");
                 var values = texts.EnumerateArray().Select(value => value.GetString() ?? "").ToArray();
                 if (values.Sum(value => value.Length) > 256 * 1024) throw new InvalidDataException("Lot BGE KBZA trop volumineux.");
-                var vectors = RelaisTestVectors is { } test ? await test(values, step).ConfigureAwait(false)
-                    : await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, values, step, background).ConfigureAwait(false);
-                Current();
-                if (vectors is null || vectors.Length != values.Length || vectors.Any(vector => vector.Length != 1024))
-                    throw new InvalidDataException("BGE n’a pas confirmé les vecteurs de la mémoire.");
-                return new { profile = RelaisKbza.VectorProfile, vectors = vectors.Select(Convert.ToBase64String).ToArray() };
+                var meaning = background ? null : RelaisMeaningForTurn;
+                meaning?.Starting();
+                try
+                {
+                    var vectors = RelaisTestVectors is { } test ? await test(values, step).ConfigureAwait(false)
+                        : await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, values, step, background).ConfigureAwait(false);
+                    Current();
+                    if (vectors is null || vectors.Length != values.Length || vectors.Any(vector => vector.Length != 1024))
+                        throw new InvalidDataException("BGE n’a pas confirmé les vecteurs de la mémoire.");
+                    meaning?.Prepared(values.Length);
+                    return new { profile = RelaisKbza.VectorProfile, vectors = vectors.Select(Convert.ToBase64String).ToArray() };
+                }
+                catch
+                {
+                    meaning?.Unavailable("La préparation BGE de la mémoire n’a pas été confirmée.", pending: true);
+                    throw;
+                }
             }
             if (name == "visible")
             {
@@ -225,6 +237,8 @@ public sealed partial class PilotApplication
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
         }, ct, background ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20)).ConfigureAwait(false);
         Current();
+        if (!background && result["vectorComparison"]?.GetValue<bool>() == true)
+            RelaisMeaningForTurn?.Memory((result["comparedIds"]?.AsArray() ?? []).Select(value => value?.GetValue<string>() ?? "").Where(value => value.Length > 0));
         return result;
     }
 
@@ -373,6 +387,8 @@ public sealed partial class PilotApplication
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var expectedSpace = RelaisMemorySpace();
         if (!_kbzaProjections.TryAdd(scope.Id, cancellation)) { cancellation.Dispose(); return; }
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _kbzaProjectionWorkers.TryAdd(completion.Task, 0);
         _ = Task.Run(async () =>
         {
             try
@@ -383,12 +399,26 @@ public sealed partial class PilotApplication
                 if (!SessionLocked && RelaisMemorySpace() == expectedSpace) await KbzaCallAsync(scope, "engine-run", new { operation_id = "glpi-background-" + Guid.NewGuid().ToString("N") }, live, new("", ""), cancellation.Token, background: true).ConfigureAwait(false);
             }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is OperationCanceledException or TimeoutException) { }
-            finally { _kbzaProjections.TryRemove(scope.Id, out _); cancellation.Dispose(); }
+            finally
+            {
+                _kbzaProjections.TryRemove(scope.Id, out _); cancellation.Dispose();
+                completion.TrySetResult(); _kbzaProjectionWorkers.TryRemove(completion.Task, out _);
+            }
         });
     }
 
     private void CloseKbza()
     {
         foreach (var step in _kbzaProjections.Values) try { step.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private async Task StopKbzaAsync()
+    {
+        CloseKbza();
+        Task? preparation;
+        lock (_kbzaPreparationGate) preparation = _kbzaPreparation;
+        var workers = _kbzaProjectionWorkers.Keys.ToList();
+        if (preparation is not null) workers.Add(preparation);
+        await Task.WhenAll(workers).ConfigureAwait(false);
     }
 }

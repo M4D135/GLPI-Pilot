@@ -98,3 +98,35 @@ Le probe produit toujours `boundedKbzaSearch:false`. Pour admettre cette capacit
 ## Qualifications encore nécessaires avant livraison
 
 Le JSON liste explicitement ce qu’il ne certifie pas : fonctionnement réel du journal KBZA, capture puis rappel après redémarrage, oubli définitif sans résurrection par l’index vectoriel, refus d’accès par un autre compte Windows, et fermeture complète des dépendances du paquet. L’inventaire des DLL, de la bibliothèque standard, des modules SQLite, des exécutables auxiliaires Git et de leurs licences/sources correspondantes appartient au constructeur du bundle. Les conditions de redistribution de Cygwin sont publiées sur sa [page de licence](https://cygwin.com/licensing.html) ; l’autorisation du paquet privé KBZA est une condition distincte.
+
+## Exécution complète sur un runner Windows privé
+
+`Invoke-Qualification.ps1` relie ces preuves aux vrais tests du pont, du runtime C# et de BGE. Il s’exécute avec **PowerShell 7.4 ou ultérieur, 64 bits, sur un runner Windows administrateur jetable**. Le SDK .NET 10 et tous les paquets d’entrée doivent déjà être disponibles. Aucun modèle de chat n’est lancé et le script ne télécharge aucun composant.
+
+```powershell
+pwsh -NoProfile -File tools/kbza/windows/Invoke-Qualification.ps1 `
+  -ComponentRoot C:\qualification\kbza `
+  -SourceRoot C:\qualification\kbza\upstream `
+  -InferenceRoot C:\qualification\application\wad\relais `
+  -OutputDirectory C:\qualification\resultat-nouveau
+```
+
+`ComponentRoot` est le composant canonique vérifié : pont, 134 fichiers upstream, notice, reçu, manifeste et sous-dossier `cygwin`. `SourceRoot` peut désigner son sous-dossier `upstream`, dont la notice se trouve dans le parent, ou le checkout source épinglé contenant `product/NOTICE`. `InferenceRoot` est le dossier `wad/relais` des binaires Windows d’inférence ; le BGE épinglé doit être présent dans `wad/knowledge/embeddings/bge-m3-q4_k_m.gguf`. Le dossier de sortie doit être **nouveau**, hors des entrées. Des anciens résultats PASS ne sont jamais repris.
+
+Le manifeste runtime admis pour cette construction porte le SHA256 `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`. Le script lance d’abord `RuntimeSessionChecks --kbza-windows-prepare` pour utiliser exactement la copie privée, le montage et les ACL préparés par l’application. Il utilise les chemins Python/cygpath de ce reçu, convertit les chemins avec ce même `cygpath`, et place les fichiers temporaires POSIX dans `/kbza-home/tmp`, protégé en `0700`. Les processus Cygwin ne reçoivent que le `bin` du runtime et le `System32` Windows dans leur `PATH`.
+
+| Preuve | Exécution et admission |
+| --- | --- |
+| Primitives POSIX | `probe_runtime.py` avec le Python épinglé ; `runtimePrimitives` doit être vrai. Le résultat des limites virtuelles reste distinct. |
+| Dépendances | `check_dependencies.py` vérifie les paquets, sources correspondantes et imports PE dans les emplacements admis. |
+| Journal, corrections, oubli | `test_bridge.py` sous Cygwin ; chaque test attendu doit avoir réellement produit `ok`, sans test sauté. |
+| Intégration de l’application | `RuntimeSessionChecks --kbza-only` sous Windows, avec `GLPI_KBZA_PACK` ; les quatre cas KBZA doivent passer. |
+| BGE et annulation | `KbzaWindowsChecks` génère de vrais vecteurs BGE, rouvre le journal, rappelle les sources, annule un appel et vérifie la reprise ainsi que l’arrêt des enfants Python. |
+| ACL entre comptes | Un compte Windows standard temporaire lit et écrit un témoin autorisé, puis doit être refusé pour la liste, la lecture et l’écriture des données privées, la lecture du vrai journal et celle du runtime privé. |
+| Composant exact | Le vérificateur `tools/kbza/stage.py` relit l’inventaire complet et le rapport agrégé avant l’admission finale. |
+
+Le compte de l’essai ACL est créé avec un mot de passe aléatoire transmis directement comme `SecureString`, sans mot de passe dans une ligne de commande ou un journal. Il n’est membre d’aucun groupe administrateur. Le script tente systématiquement de le retirer, ainsi que son dossier témoin, et exige cette suppression avant de valider le contrôle. Cette étape utilise les interfaces Microsoft documentées pour [créer un compte local](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.localaccounts/new-localuser?view=powershell-5.1) et [démarrer un processus avec une identité et un mot de passe sécurisé](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.processstartinfo.password?view=net-10.0). Elle ne modifie pas les ACL du dossier privé pour obtenir un succès.
+
+Le rapport final se trouve dans `OutputDirectory/qualification.json`. Les preuves brutes figurent dans `probe.json`, `dependencies.json`, `bge.json`, `acl.json` et les fichiers `*.stdout.log`/`*.stderr.log`. Chaque commande exécutée a un code de sortie, une durée, une limite et les SHA256 de ses journaux. Le script arrête l’arbre de processus après un dépassement de délai. Prévoir un délai global de **35 minutes** sur le runner pour les copies privées, les compilations et les contrôles ; le temps dépend du disque et du processeur.
+
+En cas d’échec, le code de sortie est `1`, `windowsQualified` reste faux et le rapport agrégé ne peut pas être admis par `stage.py`. Les preuves partielles restent consultables. `boundedKbzaSearch` reste faux même après réussite complète : ce protocole qualifie le parcours capture/rappel utilisé, pas le worker upstream à budget virtuel encore indisponible sous Cygwin. La réussite ne change pas non plus la notice de redistribution privée du noyau.

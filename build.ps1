@@ -6,6 +6,7 @@ param(
     [string]$RuntimePath = '',
     [string[]]$NuGetOfflineSource = @(),
     [string]$DotNetPath = '',
+    [string]$SourceCommit = $env:GITHUB_SHA,
     [string]$RelaisInputsDirectory = '',
     [string]$RelaisRuntimePack = '',
     [string]$KnowledgePackDirectory = '',
@@ -35,7 +36,7 @@ $NuGetOfflineSource = @($NuGetOfflineSource | ForEach-Object {
     if ($_ -match '^[a-zA-Z][a-zA-Z0-9+.-]*://' -or -not (Test-Path -LiteralPath $_ -PathType Container)) { throw ('Source NuGet locale invalide : ' + $_) }
     [IO.Path]::GetFullPath($_)
 })
-$sourceProvenance = Resolve-GlpiBuildProvenance -SourceRoot $PSScriptRoot
+$sourceProvenance = Resolve-GlpiBuildProvenance -SourceRoot $PSScriptRoot -ExpectedCommit $SourceCommit
 Write-Host ('Verified source provenance: ' + $sourceProvenance.Origin + ' ' + $sourceProvenance.Commit)
 $runtime = Test-WebView2Runtime $RuntimePath
 $project = Join-Path $PSScriptRoot 'src/GlpiPilot/GlpiPilot.csproj'

@@ -152,7 +152,7 @@ class NoReranker:
         raise ValueError("reranker_not_configured")
 
 
-def bge_connector(journal, home, encoder):
+def bge_connector(journal, home, encoder, audit=None):
     # Reuse the actual KBZA journal validation, segmented SQLite vectors,
     # binary-signature candidate scan and reciprocal-rank lexical fusion.
     from conversation_backends import E5Connector
@@ -162,6 +162,14 @@ def bge_connector(journal, home, encoder):
             profile = super().profile()
             return {**profile, "backend": "glpi_bge_m3", "model_revision": VECTOR_PROFILE,
                     "profile_version": VECTOR_PROFILE + "/1200chars-overlap200"}
+
+        def search(self, payload):
+            result = super().search(payload)
+            if audit is not None:
+                audit({"vectorsScanned": result.get("search_metrics", {}).get("vectors_scanned", 0),
+                    "embeddingCompleted": result.get("embedding_inference", {}).get("completed") is True,
+                    "comparedIds": [row["id"] for row in result.get("results", []) if "e5" in row.get("channel", "")]})
+            return result
 
     return GlpiBgeConnector(journal, home=home, encoder=encoder, reranker=NoReranker(), embedding="bge-m3")
 
@@ -179,6 +187,7 @@ class GlpiAdapter:
         self.private = self.home / ".kbza/workbench" / scope
         self._scope, self.wire, self.embeddings = scope, wire, embeddings
         self.encoder = HostEncoder(wire, embeddings)
+        self.last_search = {}
 
     def scope(self):
         return self._scope
@@ -190,7 +199,7 @@ class GlpiAdapter:
             raise ValueError("glpi_scope_changed")
 
     def conversation_connector(self, journal):
-        return bge_connector(journal, self.home, self.encoder)
+        return bge_connector(journal, self.home, self.encoder, lambda report: setattr(self, "last_search", report))
 
     def conversation_storage(self, journal):
         from conversation_storage import VectorStorage
@@ -404,6 +413,7 @@ class Bridge:
 
     def recall(self, args):
         self.configure()
+        self.adapter.last_search = {}
         query = text(args.get("query"), 2000)
         packet = self._engine().context(query, max_chars=8000, limit=6)
         candidates, records = [], []
@@ -438,6 +448,8 @@ class Bridge:
         return {"schema": SCHEMA, "sources": kept, "withheld": len(records) - len(kept),
                 "backend": packet.get("backend"), "warnings": packet.get("warnings", []),
                 "revisionGraph": packet.get("revision_graph", self._revision_graph()),
+                "vectorComparison": self.adapter.last_search.get("embeddingCompleted", False) and self.adapter.last_search.get("vectorsScanned", 0) > 0,
+                "comparedIds": [row["id"] for row in kept if row["id"] in self.adapter.last_search.get("comparedIds", [])],
                 "truth": "not_assessed", "network": "not_used"}
 
     def _visible_records(self, records):
@@ -535,7 +547,8 @@ class Bridge:
             if len(matches) >= limit:
                 break
         return {"matches": matches, "backend": found["backend"], "withheld": found["withheld"],
-            "hasMore": False, "coverage": "bounded", "truth": "not_assessed"}
+            "hasMore": False, "coverage": "bounded", "truth": "not_assessed",
+            "vectorComparison": found["vectorComparison"], "comparedIds": found["comparedIds"]}
 
     def conversation_window(self, args):
         if set(args) not in ({"event"}, {"conversation"}):

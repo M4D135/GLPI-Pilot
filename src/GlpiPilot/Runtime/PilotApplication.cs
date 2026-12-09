@@ -411,6 +411,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         lock (_relaisBackground) _relaisIndex?.Close();
         await StopDocumentJobAsync().ConfigureAwait(false);
         await StopTicketSearchIndexAsync().ConfigureAwait(false);
+        await StopKbzaAsync().ConfigureAwait(false);
         await CloseRelaisHarnessAsync().ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
         Task? relaisInstall;

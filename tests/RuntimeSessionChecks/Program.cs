@@ -355,7 +355,9 @@ foreach (var test in tests)
 {
     // Both retry cases perform two complete captures with independent cancellation
     // deadlines. Their sequential waits must fit without outliving a timed-out test.
-    var timeout = test.Name is LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.TargetedRetryCase
+    var timeout = OperatingSystem.IsWindows() && test.Name.StartsWith("KBZA:", StringComparison.Ordinal)
+        ? TimeSpan.FromMinutes(5)
+        : test.Name is LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.TargetedRetryCase
         ? LibraryCaptureRuntimeChecks.CaptureTimeout * 2 : TimeSpan.FromSeconds(45);
     try { await test.Run().WaitAsync(timeout); Console.WriteLine("PASS " + test.Name); }
     catch (Exception error) { failures++; Console.WriteLine("FAIL " + test.Name + "\n" + error); }

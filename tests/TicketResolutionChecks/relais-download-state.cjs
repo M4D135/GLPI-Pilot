@@ -33,7 +33,10 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     './relais-components.js': { assistantComponents: () => ({ node: el('div', {}), update() {} }) },
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
-    '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {} } };
+    './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
+    './relais-chat-context.js': { relaisChatContextCard: () => ({ node: el('section', {}), load() {} }) },
+    '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {},
+      readGenerationPreference: () => ({ thinking: 'auto', temperature: null }), saveGenerationPreference() {} } };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
   const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
   await module.link(async name => {
@@ -88,8 +91,8 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   pending.pop()(); await settle(); pending.shift()(); await settle();
   assert.equal(findButton('Télécharger Recherche par le sens (0,4 Go)')?.disabled, false);
   assert.ok(card.textContent.includes('Recherche par le sens interrompue.'), 'The older success must not erase the next download’s failure.');
-  assert.ok(panel.cards[1].textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure belongs to the BGE card.');
-  assert.ok(!panel.cards[0].textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure must not look like a model failure.');
+  assert.ok(panel.cards.find(node => node.dataset.setting === 'assistant-meaning').textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure belongs to the BGE card.');
+  assert.ok(!panel.cards.find(node => node.dataset.setting === 'assistant-model').textContent.includes('Recherche par le sens interrompue.'), 'A semantic-download failure must not look like a model failure.');
   report('installed', '2b'); report('installed', 'sens');
   pending.pop()(); await settle(); pending.shift()(); await settle();
   assert.ok(findButton('Vérifier ou réparer Recherche par le sens'), 'An older read must not undo the newer installed state.');
