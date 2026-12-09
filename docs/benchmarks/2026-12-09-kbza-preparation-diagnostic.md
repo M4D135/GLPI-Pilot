@@ -93,6 +93,82 @@ opérations, dans une collecte totale de 200 secondes ; l’acceptation reste li
 explicite du seul pilote. Un arbre de processus ou un nettoyage non confirmé
 laisse le verdict en échec.
 
+## Second diagnostic : préparation native réussie
+
+Le [run privé 48276679668, tentative 1](https://github.com/M4D135/kbza/actions/runs/48276679668)
+réussit sur l’application `b6d2bdae8ff80d2135a71c3d744651b2a3255273`, depuis le
+workflow `ddeecff8cf255d418ba2f4c347ef4362ae43eb9d`. Le runtime atteint
+`ready` en **33 161 ms** ; le statut et son signal sont reçus en **35 016 ms**,
+dans la fenêtre initiale de 180 secondes. Les **7 243 fichiers** et
+**1 326 195 114 octets** sont copiés et vérifiés. Les états de tâche et de
+préparation sont terminaux, sans type d’erreur ni erreur de notification.
+
+Le vrai EXE quitte normalement avec le code **0**, sans arrêt forcé. CDP est
+déconnecté, les journaux sont conservés et la fixture est supprimée après
+vérification de son propriétaire. Le rapport confirme `bootstrapPassed:true`,
+`cleanup:true` et `passed:true`, tout en conservant `releasePackQualified:false`.
+L’EXE mesuré porte le SHA-256
+`123320afea508ac32a3864f08abcaf2e27a942c1a8e0564247337678c675a6f1`.
+Le journal confirme WebView2 installé **158.0.4370.45**. PROD conserve son runtime
+fixe **154.0.4258.62**, inchangé entre `d0cd8cd` et `b6d2bda` ; son propre parcours
+natif reste nécessaire.
+
+L’[artefact 16270339428](https://github.com/M4D135/kbza/actions/runs/48276679668/artifacts/16270339428)
+porte le SHA-256 recalculé
+`38dabf136d703d6d831606f30ecafbed2436f44c2c46ebc8603afd9854846c0a`.
+Ce résultat confirme la préparation du runtime dans l’hôte isolé ; il ne teste
+pas la conservation/reprise des conversations et ne remplace pas les deux
+parcours natifs exigés dans les ZIP originaux.
+
+
+## Pack PROD b6d2bdae : timeout mesuré pendant la copie
+
+Le [run privé 48276699961, tentative 1](https://github.com/M4D135/kbza/actions/runs/48276699961)
+teste l’application `b6d2bdae8ff80d2135a71c3d744651b2a3255273` depuis le workflow
+`87289639339625fe455065612f5b2c398cf6a3ad`. La qualification autonome, l’assemblage
+et les contrôles structurels des deux ZIP réussissent. Le vrai EXE PROD échoue
+ensuite avant de pouvoir conserver ou relire une conversation.
+
+Le snapshot final établit un **timeout productif dans la phase de copie** :
+`state:timeout`, `phase:copy`, **5 148 / 7 243 fichiers**,
+**1 237 631 266 octets** et **182 257 ms**, nettoyage de la préparation compris.
+La tâche indique `TimeoutException`, le préparateur `TaskCanceledException`,
+et le runtime n’est pas prêt. Le délai de préparation reste fixé à 180 secondes.
+
+Pendant cette copie, les opérations de l’interface continuent de répondre.
+L’événement `ready:false` est bien enregistré et la lecture diagnostique est
+servie en une milliseconde. Les budgets globaux ne sont pas épuisés :
+183,167 secondes pour le scénario KBZA, 17,295 secondes d’interactions et
+3,404 secondes de nettoyage du harnais. La preuve situe le coût dans la copie ;
+elle n’isole pas la raison de son ralentissement par rapport au diagnostic
+minimal, ni un effet causal de la version WebView2.
+
+L’[artefact 16272590710](https://github.com/M4D135/kbza/actions/runs/48276699961/artifacts/16272590710)
+fait 23 840 octets et son SHA-256 recalculé correspond au digest GitHub :
+`3f780a63b7e4cf3143642c474d4cf413d95a00d298175ea00a4e5465c46c9c83`.
+Les neuf étapes autonomes réussissent et les dix-huit empreintes de leurs
+journaux concordent. Les échanges natifs, le redémarrage avec reprise,
+PROD-LIGHT et le reçu de livraison ne sont pas validés ; aucun ZIP n’est conservé
+comme livrable par ce run.
+
+### Réduction du travail de copie, qualification encore requise
+
+La préparation calcule désormais l’empreinte source pendant le flux de copie,
+puis relit indépendamment la destination pour vérifier sa propre empreinte.
+Elle supprime ainsi une lecture complète de chaque source. Au maximum quatre
+fichiers sont traités à la fois ; les workers sont joints avant publication
+ou suppression du stage. Le verrou, le manifeste épinglé, les contrôles de liens,
+les ACL NTFS et la création exclusive restent en place. Une annulation est
+revérifiée avant le déplacement atomique du stage. La limite de 180 secondes
+et toutes les assertions natives restent inchangées.
+
+Quatre contrôles portables ciblés passent : copie multibloc et fichier vide
+exacts, source altérée refusée, destination existante préservée et préannulation
+sans création. La revue indépendante confirme la jonction et les deux empreintes.
+Ces contrôles n’établissent pas le gain Windows : seule la prochaine qualification
+des packs pourra confirmer que leur préparation termine dans le délai prévu.
+
+
 ## Vérifications complémentaires
 
 Le filtre du profil Utilisateur omettait `relais.kbza.ready`, alors que son
@@ -109,6 +185,14 @@ quatre autres jobs passent. La prochaine exécution conservera, en cas de récid
 l’état du travail, ses compteurs et ses motifs de pause avant disposition. Aucune
 limite ni assertion n’est modifiée ; la cause de cette expiration reste inconnue.
 
-**La cause de l’échec natif initial et la réussite des packs corrigés restent à
-établir.** Ni les observations partielles ni les succès des composants ne leur
-sont attribués.
+Sur `b6d2bdae`, les [contrats et interfaces du chatbot 48276662431](https://github.com/M4D135/GLPI-Pilot/actions/runs/48276662431)
+et les [cinq jobs d’interface 48276662448](https://github.com/M4D135/GLPI-Pilot/actions/runs/48276662448)
+réussissent à leur première tentative. Le contrat Utilisateur fait partie des
+82/82 contrôles du protocole maître. Les cinq scénarios documentaires passent,
+y compris le premier import ; aucune trace de timeout documentaire n’est émise.
+L’expiration précédente n’est pas reproduite et sa cause n’est pas attribuée à
+une modification du traitement documentaire.
+
+**Le coût de la copie est mesuré dans le dernier pack PROD. La version optimisée
+doit encore réussir les deux parcours natifs et l’inspection des ZIP originaux.**
+Ni les observations partielles ni les succès des composants ne leur sont attribués.

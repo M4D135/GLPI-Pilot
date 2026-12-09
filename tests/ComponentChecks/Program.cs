@@ -24,6 +24,8 @@ var checks = new List<(string Name, Action Run)>
     ("Diagnostic : le pilote du pack est disponible sans ZIP séparé", CheckBundledDriverStatus),
     ("Diagnostic : un pilote incomplet reste signalé, les autres ZIP sont facultatifs", CheckMissingPayloadStatus)
 };
+var copyChecks = KbzaFileCopyChecks.Create(temporary);
+if (args is ["--kbza-copy-only"]) checks.Clear();
 
 int failures = 0;
 try
@@ -33,7 +35,13 @@ try
         try { check.Run(); Console.WriteLine("PASS " + check.Name); }
         catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + "\n" + ex); }
     }
-    Console.WriteLine($"{checks.Count - failures}/{checks.Count} vérifications de composants réussies.");
+    foreach (var check in copyChecks)
+    {
+        try { await check.Run(); Console.WriteLine("PASS " + check.Name); }
+        catch (Exception ex) { failures++; Console.Error.WriteLine("FAIL " + check.Name + "\n" + ex); }
+    }
+    var total = checks.Count + copyChecks.Count;
+    Console.WriteLine($"{total - failures}/{total} vérifications de composants réussies.");
 }
 finally { try { Directory.Delete(temporary, true); } catch (IOException) { } }
 return failures == 0 ? 0 : 1;

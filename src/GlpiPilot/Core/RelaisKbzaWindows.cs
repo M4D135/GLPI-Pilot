@@ -76,25 +76,17 @@ internal static class RelaisKbzaWindows
             PrivateDirectory(stage, sid);
             try
             {
-                foreach (var entry in entries)
+                await Parallel.ForEachAsync(entries, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (entry, copyToken) =>
                 {
-                    token.ThrowIfCancellationRequested();
+                    copyToken.ThrowIfCancellationRequested();
                     var from = CheckedFile(source, entry.Path);
-                    if (await HashAsync(from, token).ConfigureAwait(false) != entry.Sha256)
-                        throw new InvalidDataException("Un fichier du runtime KBZA a été modifié dans le pack.");
                     var to = Relative(stage, entry.Path);
                     Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                    long copiedBytes;
-                    await using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                    await using (var output = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
-                    {
-                        await input.CopyToAsync(output, token).ConfigureAwait(false);
-                        copiedBytes = output.Position;
-                    }
-                    if (await HashAsync(to, token).ConfigureAwait(false) != entry.Sha256)
-                        throw new InvalidDataException("La copie privée du runtime KBZA n’est pas conforme.");
+                    var copiedBytes = await RelaisKbzaFileCopy.CopyVerifiedAsync(from, to, entry.Sha256, copyToken).ConfigureAwait(false);
                     progress.FileCompleted(copiedBytes);
-                }
+                }).ConfigureAwait(false);
+                // All workers have finished before either publication or stage cleanup.
+                token.ThrowIfCancellationRequested();
                 if (Directory.Exists(target))
                 {
                     RefuseLink(target);
