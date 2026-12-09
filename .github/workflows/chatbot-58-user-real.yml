@@ -1,4 +1,4 @@
-name: Chatbot 5.8 - prewarmed User OpenCode at 22ede42
+name: Chatbot 5.8 - application-prewarmed User OpenCode at 22ede42
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
     env:
       APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
-      USER_REAL_SCENARIO: prewarmed
+      USER_REAL_SCENARIO: application-prewarmed
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       GLPI_PILOT_TEST_MODE: '1'
@@ -81,7 +81,7 @@ jobs:
             physicalMemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
             browserVersion = (Get-Item -LiteralPath $browser).VersionInfo.FileVersion
             syntheticOnly = $true; privateKbzaIncluded = $false; chatWeightsUploaded = $false
-            scope = 'Observed native prefill through relais.warm, then two real application User questions; no cold-path, native EXE, private history or full pack qualification.'
+            scope = 'Normal application warm.first/warm.complete, read-only finally join and native work observed, then two real User questions; no cold-path, native EXE, private history or full pack qualification.'
           } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'context.json') -Encoding utf8
           foreach ($project in @('RelaisLiveChecks', 'TicketResolutionChecks')) {
             dotnet build "tests/$project/$project.csproj" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 |
@@ -154,7 +154,7 @@ jobs:
             inputs = $verified; driverAssemblySha256 = (Get-FileHash -LiteralPath $env:USER_REAL_DRIVER -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'inputs.json') -Encoding utf8
 
-      - name: Observe real prefill then run two User questions with unchanged limits
+      - name: Observe normal application warm-up then run two User questions
         id: questions
         timeout-minutes: 8
         run: |
@@ -165,16 +165,16 @@ jobs:
           if ($driverExit) { throw "The real User diagnostic failed with exit code $driverExit." }
           $report = Get-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'user-real.json') -Raw | ConvertFrom-Json
           if ($report.schema -ne 'glpi-user-opencode-real/1' -or $report.passed -ne $true -or
-              $report.scenario -ne $env:USER_REAL_SCENARIO -or $report.scenario -ne 'prewarmed' -or
-              $report.warm.requested -ne $true -or $report.warm.prefillWithGenerationObserved -ne $true -or
-              $report.warm.group.prompt.tokens -le 0 -or $report.warm.group.generate.tokens -le 0 -or
-              $report.warm.group.prompt.instance -ne $report.warm.group.generate.instance -or
-              $report.warm.group.prompt.instance -ne $report.warm.group.total.instance -or
-              $report.warm.group.prompt.slot -ne $report.warm.group.generate.slot -or
-              $report.warm.group.prompt.slot -ne $report.warm.group.total.slot -or
-              $report.warm.group.prompt.task -ne $report.warm.group.generate.task -or
-              $report.warm.group.prompt.task -ne $report.warm.group.total.task -or
-              $report.warm.group.total.phase -ne 'Total' -or $report.warm.elapsedMs -le 0 -or
+              $report.scenario -ne $env:USER_REAL_SCENARIO -or $report.scenario -ne 'application-prewarmed' -or
+              $report.warm.requested -ne $true -or $report.warm.normalCompletionObserved -ne $true -or
+              $null -ne $report.warm.failure -or
+              $report.warm.realEngineWorkObserved -ne $true -or $report.warm.liveProcessesObserved -ne $true -or
+              $report.warm.join.warmingCleared -ne $true -or $report.warm.join.semaphoreAvailable -ne 1 -or $report.warm.join.readOnly -ne $true -or
+              $report.warm.outcome.question -ne 0 -or $report.warm.outcome.trace.phase -notin @('warm.first', 'warm.complete') -or
+              $report.warm.observer.observedProperty -ne 'RelaisHarness.Trace' -or $report.warm.observer.productionHost -ne $true -or
+              $report.warm.observer.launchUnchanged -ne $true -or $report.warm.observer.limitsUnchanged -ne $true -or
+              $report.warm.observer.otherFieldsUnchanged -ne $true -or $report.warm.observer.noFakeFactories -ne $true -or
+              $report.warm.elapsedMs -le 0 -or
               $report.appSourceCommit -ne $env:APP_SOURCE_COMMIT -or $report.driverCommit -ne $env:GITHUB_SHA -or
               $report.questions.Count -ne 2 -or @($report.questions | Where-Object { $_.passed -ne $true }).Count -or
               $report.usesFakeEngine -ne $false -or $report.usesFakeComponent -ne $false -or $report.privateKbzaIncluded -ne $false -or

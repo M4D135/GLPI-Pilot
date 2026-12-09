@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -19,12 +20,7 @@ internal static class UserHarnessRealChecks
     private sealed record Article(string Id, string Title, string Answer);
     private sealed record OwnedProcess(int Id, long StartedUtcTicks, string Name);
     private sealed record EngineObservation(int Question, double ElapsedMs, RelaisHarnessEngineMeasure Measure);
-    private sealed record WarmProof(int Instance, int Slot, int Task, RelaisHarnessEngineMeasure Prompt,
-        RelaisHarnessEngineMeasure Generate, RelaisHarnessEngineMeasure Total, double ObservedAtMs);
-    private sealed class WarmGroup
-    {
-        internal RelaisHarnessEngineMeasure? Prompt, Generate;
-    }
+    private sealed record HarnessObservation(int Question, double ElapsedMs, RelaisHarnessTrace Trace);
     private static readonly Article[] Articles =
     [
         new("1", "Imprimante USB inactive", "Rebranchez le câble USB. L’imprimante peut ensuite être réessayée."),
@@ -38,9 +34,8 @@ internal static class UserHarnessRealChecks
         var failures = new List<string>();
         var rows = new List<object>();
         var measurements = new ConcurrentQueue<EngineObservation>();
-        var warmGroups = new Dictionary<(int Instance, int Slot, int Task), WarmGroup>();
-        var warmGate = new TaskCompletionSource<WarmProof>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var warmLock = new object();
+        var harnessMeasurements = new ConcurrentQueue<HarnessObservation>();
+        var warmGate = new TaskCompletionSource<HarnessObservation>(TaskCreationOptions.RunContinuationsAsynchronously);
         int observingWarm = 0;
         var warmLimits = RelaisHarnessLimits.Default;
         // A separate observation budget assembled from the existing startup, prefill and cancellation ceilings.
@@ -48,7 +43,13 @@ internal static class UserHarnessRealChecks
         var warmBudget = warmLimits.Engine + warmLimits.Component + warmLimits.Tools + warmLimits.ForQuestion("balanced").Turn + warmLimits.Cancel;
         var warmClock = new Stopwatch();
         DateTimeOffset? warmStartedAt = null;
-        WarmProof? warmProof = null;
+        double warmStartElapsedMs = 0;
+        HarnessObservation? warmOutcome = null;
+        HarnessObservation? warmFailure = null;
+        object? warmObserverProof = null;
+        object? warmJoin = null;
+        PilotApplication.RealUserBenchTraceScope? warmObserver = null;
+        bool warmComplete = false, warmEngineWorkObserved = false, warmProcessesAlive = false;
         var owned = new Dictionary<int, OwnedProcess>();
         var requests = new List<string>();
         var articleReads = new Dictionary<string, int>();
@@ -66,21 +67,8 @@ internal static class UserHarnessRealChecks
         {
             foreach (var process in MatchingProcesses(programs)) owned[process.Id] = process;
         }
-        using var engineObserver = RelaisHarnessServer.Observe(measure =>
-        {
-            var observed = new EngineObservation(Volatile.Read(ref questionNumber), clock.Elapsed.TotalMilliseconds, measure);
-            measurements.Enqueue(observed);
-            if (observed.Question != 0 || Volatile.Read(ref observingWarm) != 1 || measure.Slot < 0 || measure.Task < 0) return;
-            lock (warmLock)
-            {
-                var key = (measure.Instance, measure.Slot, measure.Task);
-                if (!warmGroups.TryGetValue(key, out var group)) warmGroups[key] = group = new();
-                if (measure.Phase == RelaisHarnessEnginePhase.Prompt && measure.Tokens > 0) group.Prompt = measure;
-                if (measure.Phase == RelaisHarnessEnginePhase.Generate && measure.Tokens > 0) group.Generate = measure;
-                if (measure.Phase == RelaisHarnessEnginePhase.Total && group.Prompt is { } prompt && group.Generate is { } generated)
-                    warmGate.TrySetResult(new(measure.Instance, measure.Slot, measure.Task, prompt, generated, measure, observed.ElapsedMs));
-            }
-        });
+        using var engineObserver = RelaisHarnessServer.Observe(measure => measurements.Enqueue(
+            new(Volatile.Read(ref questionNumber), clock.Elapsed.TotalMilliseconds, measure)));
         await using var context = await browser.NewContextAsync();
         string previous = "";
         await context.RouteAsync("**/*", async route =>
@@ -144,19 +132,65 @@ internal static class UserHarnessRealChecks
 
             if (prewarm)
             {
+                // Attach to the real production host before it can begin its background warm-up.
+                // Reflection changes only its existing diagnostic callback; the launch and limits remain identical.
+                warmObserver = app.RealUserBenchObserveHarness(trace =>
+                {
+                    var observed = new HarnessObservation(Volatile.Read(ref questionNumber), clock.Elapsed.TotalMilliseconds, trace);
+                    harnessMeasurements.Enqueue(observed);
+                    if (trace.Phase is "warm.timeout" or "warm.failed" or "warm.interrupted")
+                        Interlocked.CompareExchange(ref warmFailure, observed, null);
+                    if (observed.Question == 0 && Volatile.Read(ref observingWarm) == 1
+                        && trace.Phase is "warm.first" or "warm.complete" or "warm.timeout" or "warm.failed" or "warm.interrupted")
+                        warmGate.TrySetResult(observed);
+                }, out warmObserverProof);
                 warmStartedAt = DateTimeOffset.UtcNow;
+                warmStartElapsedMs = clock.Elapsed.TotalMilliseconds;
                 warmClock.Start(); Volatile.Write(ref observingWarm, 1);
                 try
                 {
+                    TimeSpan Remaining()
+                    {
+                        var left = warmBudget - warmClock.Elapsed;
+                        return left > TimeSpan.Zero ? left : throw new TimeoutException(
+                            $"The application warm-up observation budget expired after {warmOutcome?.Trace.Phase ?? "no terminal phase"}.");
+                    }
+                    void NoWarmFailure()
+                    {
+                        if (Volatile.Read(ref warmFailure) is { } failed)
+                            throw new InvalidDataException($"The application's warm-up ended with {failed.Trace.Phase} (stop={failed.Trace.Stop}).");
+                    }
                     // The same public operation as the assistant page. It returns before its background task finishes.
                     await Call("relais.warm", new { useModel = true });
-                    warmProof = await warmGate.Task.WaitAsync(warmBudget);
-                    Require(app.RealUserBenchWarmProcesses(), "The observed prefill left no live application component and engine.");
-                    Console.WriteLine($"USER_REAL_WARM elapsed_ms={warmClock.ElapsedMilliseconds} instance={warmProof.Instance} slot={warmProof.Slot} task={warmProof.Task} prompt_tokens={warmProof.Prompt.Tokens} generated_tokens={warmProof.Generate.Tokens}");
+                    warmOutcome = await warmGate.Task.WaitAsync(Remaining());
+                    Require(warmOutcome.Trace.Phase is "warm.first" or "warm.complete",
+                        $"The application's warm-up ended with {warmOutcome.Trace.Phase} (stop={warmOutcome.Trace.Stop}).");
+                    // warm.first/complete precedes EndAsync and the finally. Only observe the production fields:
+                    // never acquire its semaphore, cancel its token, extend its limits or move questionNumber yet.
+                    while (!warmObserver.Joined)
+                    {
+                        NoWarmFailure();
+                        await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(50, Remaining().TotalMilliseconds)));
+                    }
+                    NoWarmFailure();
+                    _ = Remaining();
+                    warmJoin = new { warmingCleared = true, semaphoreAvailable = 1, readOnly = true,
+                        elapsedMs = warmClock.Elapsed.TotalMilliseconds, observedAtMs = clock.Elapsed.TotalMilliseconds };
+                    warmEngineWorkObserved = measurements.Any(observed => observed.Question == 0 && observed.ElapsedMs >= warmStartElapsedMs
+                        && observed.Measure.Instance > 0 && observed.Measure.Slot >= 0 && observed.Measure.Task >= 0 && observed.Measure.Tokens > 0
+                        && observed.Measure.Phase is RelaisHarnessEnginePhase.PromptProgress or RelaisHarnessEnginePhase.GenerationProgress
+                            or RelaisHarnessEnginePhase.Prompt or RelaisHarnessEnginePhase.Generate or RelaisHarnessEnginePhase.Total);
+                    Require(warmEngineWorkObserved, "The application reported a normal warm-up without an observed native work measurement.");
+                    warmProcessesAlive = app.RealUserBenchWarmProcesses(warmObserver);
+                    Require(warmProcessesAlive, "The application's normal warm-up left no live component and engine.");
+                    _ = Remaining();
+                    warmComplete = true;
+                    Console.WriteLine($"USER_REAL_WARM elapsed_ms={warmClock.ElapsedMilliseconds} phase={warmOutcome.Trace.Phase} native_work={warmEngineWorkObserved} live_processes={warmProcessesAlive}");
                 }
                 finally { Volatile.Write(ref observingWarm, 0); warmClock.Stop(); }
-                // Native Prompt/Generate/Total prove prefill with generated output, not completion of WarmAsync's finally.
-                // AskAsync itself cancels any remaining optional work and joins its semaphore while retaining the engine.
+                // WarmAsync normally stops at its first text/tool call and cancels the remaining generation.
+                // Its own success phase is the completion signal; rounded PromptProgress=1 is not exact completion.
+                // The read-only join above establishes that this cancellation/finally ended before the first question.
             }
 
             foreach (var (question, article) in new[]
@@ -210,6 +244,12 @@ internal static class UserHarnessRealChecks
             if (app is not null)
                 try { await app.DisposeAsync(); }
                 catch (Exception error) { failures.Add("application cleanup: " + error); }
+            try { warmObserver?.Dispose(); }
+            catch (Exception error) { failures.Add("warm observer cleanup: " + error); }
+            // A normal first output can still be followed by a failed cancellation/join in WarmAsync's finally.
+            // The observer remains attached through application disposal, so that cannot become a false success.
+            if (warmFailure is { } failedWarm && !failures.Any(error => error.Contains(failedWarm.Trace.Phase, StringComparison.Ordinal)))
+                failures.Add($"application warm-up: {failedWarm.Trace.Phase} (stop={failedWarm.Trace.Stop})");
             var cleanup = Stopwatch.StartNew();
             while ((MatchingProcesses(programs).Length > 0 || owned.Values.Any(StillRunning)) && cleanup.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(100);
             var left = MatchingProcesses(programs);
@@ -222,14 +262,16 @@ internal static class UserHarnessRealChecks
             {
                 schema = "glpi-user-opencode-real/1", appSourceCommit = Environment.GetEnvironmentVariable("APP_SOURCE_COMMIT"),
                 driverCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), syntheticOnly = true, privateKbzaIncluded = false,
-                scenario = prewarm ? "prewarmed" : "cold",
+                scenario = prewarm ? "application-prewarmed" : "cold",
                 warm = new { requested = prewarm, operation = prewarm ? "relais.warm" : "", startedAt = warmStartedAt,
-                    observationBudgetMs = warmBudget.TotalMilliseconds, elapsedMs = warmClock.Elapsed.TotalMilliseconds,
-                    prefillWithGenerationObserved = warmProof is not null, group = warmProof,
-                    measures = measurements.Where(observed => observed.Question == 0).ToArray() },
+                    startElapsedMs = warmStartElapsedMs, observationBudgetMs = warmBudget.TotalMilliseconds, elapsedMs = warmClock.Elapsed.TotalMilliseconds,
+                    normalCompletionObserved = warmComplete && warmFailure is null, realEngineWorkObserved = warmEngineWorkObserved, liveProcessesObserved = warmProcessesAlive,
+                    outcome = warmOutcome, failure = warmFailure, join = warmJoin, observer = warmObserverProof,
+                    measures = measurements.Where(observed => observed.Question == 0).ToArray(),
+                    hostTrace = harnessMeasurements.Where(observed => observed.Question == 0).ToArray() },
                 usesFakeEngine = false, usesFakeComponent = false, applicationPath = "relais.agent.ask -> AnswerRelaisUserHarnessAsync",
                 modelId = RelaisModelCatalog.BalancedId, reasoning = "fast", maxTools = 2, turnSeconds = 60, generation,
-                questions = rows, engineMeasures = measurements.ToArray(), processesObserved = owned.Values.ToArray(),
+                questions = rows, engineMeasures = measurements.ToArray(), harnessMeasures = harnessMeasurements.ToArray(), processesObserved = owned.Values.ToArray(),
                 permissions = new { technicalOperationDenied = accessDenied, unauthorizedRequests = unexpected, unpublishedArticleReads = privateReads },
                 cleanup = new { clean, remainingProcesses = left, observedProcessesStillRunning = observedLeft, workingDirectories = folders }, failures, passed
             };
@@ -278,6 +320,96 @@ namespace GlpiPilot.Runtime
         internal bool RealUserBenchUsesProduction() => OperatorView().Active == "user" && RelaisOnline && !IsTestMode
             && RelaisTestModel is null && RelaisTestHarness is null && RelaisTestDecision is null && RelaisTestVectors is null
             && RelaisHarnessReady(RelaisModelCatalog.BalancedId);
-        internal bool RealUserBenchWarmProcesses() => RealUserBenchUsesProduction() && _relaisHarness is { Warm: true };
+        internal bool RealUserBenchWarmProcesses(RealUserBenchTraceScope observation) =>
+            RealUserBenchUsesProduction() && observation.IsFor(_relaisHarness) && _relaisHarness is { Warm: true };
+
+        internal RealUserBenchTraceScope RealUserBenchObserveHarness(Action<RelaisHarnessTrace> observer, out object proof)
+        {
+            lock (_relaisHarnessGate)
+            {
+                if (!RealUserBenchUsesProduction()) throw new InvalidOperationException("The warm observer requires the production application path.");
+                var host = RelaisHarnessHost();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                var trace = typeof(RelaisHarness).GetProperty(nameof(RelaisHarness.Trace), flags)
+                    ?? throw new MissingMemberException("RelaisHarness.Trace is unavailable.");
+                var fields = typeof(RelaisHarness).GetFields(flags);
+                var callback = fields.Single(field => field.FieldType == typeof(Action<RelaisHarnessTrace>));
+                var launch = fields.Single(field => field.FieldType == typeof(Func<RelaisHarnessLaunch>));
+                var limits = fields.Single(field => field.FieldType == typeof(RelaisHarnessLimits));
+                var before = fields.Where(field => field != callback).Select(field => (Field: field, Value: field.GetValue(host))).ToArray();
+                var launchBefore = launch.GetValue(host);
+                var limitsBefore = limits.GetValue(host);
+                var previous = (Action<RelaisHarnessTrace>?)trace.GetValue(host);
+                var scope = new RealUserBenchTraceScope(host, trace, previous, observer);
+                var applied = scope.Applied;
+                try
+                {
+                    // Trace is init-only in the production source. Its existing setter is used only to attach this observer.
+                    trace.SetValue(host, applied);
+                    bool launchUnchanged = ReferenceEquals(launchBefore, launch.GetValue(host));
+                    bool limitsUnchanged = ReferenceEquals(limitsBefore, limits.GetValue(host));
+                    bool otherFieldsUnchanged = before.All(item => item.Field.FieldType.IsValueType
+                        ? Equals(item.Value, item.Field.GetValue(host)) : ReferenceEquals(item.Value, item.Field.GetValue(host)));
+                    bool productionHost = ReferenceEquals(host, RelaisHarnessHost());
+                    bool noFakeFactories = RelaisTestModel is null && RelaisTestHarness is null && RelaisTestDecision is null && RelaisTestVectors is null;
+                    if (!ReferenceEquals(trace.GetValue(host), applied) || !productionHost || !launchUnchanged || !limitsUnchanged || !otherFieldsUnchanged || !noFakeFactories)
+                        throw new InvalidDataException("Attaching the warm observer changed production state outside Trace.");
+                    proof = new { observedProperty = "RelaisHarness.Trace", attachment = "reflection-on-production-host", productionHost,
+                        launchUnchanged, limitsUnchanged, otherFieldsUnchanged, noFakeFactories,
+                        completionFieldsReadOnly = new[] { "warming", "one.CurrentCount" } };
+                    return scope;
+                }
+                catch { trace.SetValue(host, previous); throw; }
+            }
+        }
+
+        internal sealed class RealUserBenchTraceScope : IDisposable
+        {
+            private readonly object gate = new();
+            private readonly RelaisHarness host;
+            private readonly PropertyInfo property;
+            private readonly Action<RelaisHarnessTrace>? previous;
+            private readonly Action<RelaisHarnessTrace> observer;
+            private readonly FieldInfo warming;
+            private readonly SemaphoreSlim one;
+            private bool disposed;
+            internal Action<RelaisHarnessTrace> Applied { get; }
+
+            internal RealUserBenchTraceScope(RelaisHarness host, PropertyInfo property,
+                Action<RelaisHarnessTrace>? previous, Action<RelaisHarnessTrace> observer)
+            {
+                this.host = host; this.property = property; this.previous = previous; this.observer = observer;
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                warming = typeof(RelaisHarness).GetField("warming", flags)
+                    ?? throw new MissingMemberException("RelaisHarness.warming is unavailable.");
+                one = typeof(RelaisHarness).GetField("one", flags)?.GetValue(host) as SemaphoreSlim
+                    ?? throw new MissingMemberException("RelaisHarness.one is unavailable.");
+                Applied = OnTrace;
+            }
+
+            internal bool IsFor(RelaisHarness? candidate) => ReferenceEquals(host, candidate);
+            internal bool Joined => warming.GetValue(host) is null && one.CurrentCount == 1;
+
+            private void OnTrace(RelaisHarnessTrace trace)
+            {
+                lock (gate)
+                {
+                    if (disposed) return;
+                    try { previous?.Invoke(trace); }
+                    finally { observer(trace); }
+                }
+            }
+
+            public void Dispose()
+            {
+                lock (gate)
+                {
+                    if (disposed) return;
+                    if (!ReferenceEquals(property.GetValue(host), Applied)) throw new InvalidDataException("The warm observer changed before cleanup.");
+                    property.SetValue(host, previous);
+                    disposed = true;
+                }
+            }
+        }
     }
 }
