@@ -149,7 +149,10 @@ internal static class RelaisMcpChecks
         var steps = new List<string>();
         var tools = new RelaisHarnessFakes.Tools(RelaisHarnessFakes.Recalling, new("que disent le 77 et le 99999 ?", []));
         Task<RelaisToolOutput> Run(string name, string json) => tools.RunAsync(name, Json(json), call => steps.Add(call.Step), default);
-        Require(RelaisToolbox.Names.SequenceEqual([RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare, RelaisTools.SearchDocuments, RelaisTools.ReadDocument]), "sept outils bornés, dont la recherche et la lecture des documents importés");
+        var expectedTools = new[] { RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare,
+            RelaisTools.SearchDocuments, RelaisTools.ReadDocument, RelaisTools.SearchConversations, RelaisTools.ReadConversation };
+        Require(RelaisToolbox.Names.Count == expectedTools.Length && RelaisToolbox.Names.ToHashSet(StringComparer.Ordinal).SetEquals(expectedTools),
+            "outils autorisés exactement, dont chercher_conversations et lire_conversation, sans doublon ni outil supplémentaire");
         // A ticket is read when a search showed it or the person named it, and what was refused is not kept as an answer.
         var strict = new RelaisHarnessFakes.Tools();
         Task<RelaisToolOutput> Read(string ticket) => strict.RunAsync(RelaisTools.Read, Json("{\"ticket\":\"" + ticket + "\"}"), _ => { }, default);

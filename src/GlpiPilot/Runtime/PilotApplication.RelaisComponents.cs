@@ -17,7 +17,8 @@ public sealed partial class PilotApplication
         private readonly Dictionary<string, RelaisComponent> components = new(StringComparer.Ordinal)
         {
             ["opencode"] = new("skipped", "OpenCode n’a pas été sollicité pour cette question."),
-            ["meaning"] = new("skipped", "BGE-M3 n’a pas été sollicité pour cette question.")
+            ["meaning"] = new("skipped", "BGE-M3 n’a pas été sollicité pour cette question."),
+            ["kbza"] = new("skipped", "KBZA n’a pas été sollicité pour cette question.")
         };
         private bool closed;
         internal RelaisMeaningRun Meaning { get; } = new();

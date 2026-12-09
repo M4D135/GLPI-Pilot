@@ -6,8 +6,8 @@ using System.Text.Json;
 
 namespace GlpiPilot.Core;
 
-/// <summary>The optional component of the assistant: one executable from one published archive, pinned by its size and its SHA-256. It is
-/// downloaded when the person asks for it, never with the application, and it answers nothing before it is turned on.</summary>
+/// <summary>The orchestrator bundled with the complete application, or installed separately in older packs. Both origins use the same
+/// pinned executable. A deliberate disable remains effective after restarting or updating the application.</summary>
 internal static class RelaisHarnessComponent
 {
     internal const string Version = "2.4.2";
@@ -28,9 +28,13 @@ internal static class RelaisHarnessComponent
 
     internal static string Root => Path.Combine(AppPaths.DataRoot, "Relais", "assistant");
     private static string Installed => Path.Combine(Root, "opencode-" + Version);
-    internal static string ExecutablePath => Path.Combine(Installed, Executable);
-    private static string ReceiptPath => Path.Combine(Installed, "recu.json");
+    internal static string BundledDirectory => Path.Combine(AppContext.BaseDirectory, "wad", "components", "opencode-" + Version);
+    private static string ActiveDirectory => File.Exists(Path.Combine(Installed, Executable)) || File.Exists(Path.Combine(Installed, "recu.json"))
+        ? Installed : Directory.Exists(BundledDirectory) ? BundledDirectory : Installed;
+    internal static string ExecutablePath => Path.Combine(ActiveDirectory, Executable);
+    private static string ReceiptPath => Path.Combine(ActiveDirectory, "recu.json");
     private static string EnabledPath => Path.Combine(Root, "actif");
+    private static string DisabledPath => Path.Combine(Root, "desactive");
     /// <summary>The folder its processes run in, apart from its files.</summary>
     internal static string RunFolder => Path.Combine(Root, "marche");
     /// <summary>The component exists for this workstation, and the application knows what it must be.</summary>
@@ -39,8 +43,9 @@ internal static class RelaisHarnessComponent
 
     /// <summary>It is there, as it was when it was verified. Its content is verified again before its first start of each session.</summary>
     internal static bool IsInstalled => Read() is { } receipt && new FileInfo(ExecutablePath) is { Exists: true } file && file.Length == receipt.Bytes;
-    /// <summary>Off until the person turns it on.</summary>
-    internal static bool Enabled => Accepted() == Version;
+    internal static bool Bundled => ActiveDirectory == BundledDirectory && IsInstalled;
+    /// <summary>The complete pack enables its pinned component by default. A local opt-out always wins.</summary>
+    internal static bool Enabled => !File.Exists(DisabledPath) && (Accepted() == Version || !File.Exists(EnabledPath) && Bundled);
     // The version the person turned on: another one asks again.
     private static string Accepted()
     {
@@ -64,9 +69,20 @@ internal static class RelaisHarnessComponent
 
     internal static void Enable(bool on)
     {
-        if (!on) { if (File.Exists(EnabledPath)) File.Delete(EnabledPath); return; }
+        if (!on)
+        {
+            if (File.Exists(EnabledPath)) File.Delete(EnabledPath);
+            if (Directory.Exists(BundledDirectory))
+            {
+                Directory.CreateDirectory(Root); UpdateService.EnsureNoLinks(DisabledPath); File.WriteAllText(DisabledPath, "off");
+            }
+            return;
+        }
         if (!Available || !IsInstalled) throw new InvalidOperationException("Installez d’abord le composant.");
+        Directory.CreateDirectory(Root);
         UpdateService.EnsureNoLinks(EnabledPath);
+        UpdateService.EnsureNoLinks(DisabledPath);
+        if (File.Exists(DisabledPath)) File.Delete(DisabledPath);
         File.WriteAllText(EnabledPath, Version);
     }
 
@@ -159,6 +175,7 @@ internal static class RelaisHarnessComponent
     /// <summary>Everything it put on this workstation, once its processes are stopped.</summary>
     internal static void Remove()
     {
+        if (Bundled) { Enable(false); return; }
         if (!Directory.Exists(Root)) return;
         UpdateService.EnsureNoLinks(Root);
         using (RelaisModelCatalog.LockComponent(Root))
@@ -168,6 +185,8 @@ internal static class RelaisHarnessComponent
             foreach (var directory in Directory.EnumerateDirectories(Root)) if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0) Directory.Delete(directory, recursive: true);
             foreach (var file in Directory.EnumerateFiles(Root)) if (!file.EndsWith(".lock", StringComparison.Ordinal)) File.Delete(file);
         }
+        // Removing a managed override must not silently reactivate the bundled copy.
+        if (Directory.Exists(BundledDirectory)) Enable(false);
     }
 }
 

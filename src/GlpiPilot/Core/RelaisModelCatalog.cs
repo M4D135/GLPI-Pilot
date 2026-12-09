@@ -15,7 +15,7 @@ internal sealed record RelaisModelOption(string Id, string Name, long DownloadBy
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
 /// before every answer, for a reasoning model whose thinking stays off.</summary>
-internal enum RelaisPromptStyle { Gguf, Thinking, Direct }
+internal enum RelaisPromptStyle { Gguf, Thinking, Direct, Qwen4 }
 
 internal sealed record RelaisModelFile(string Id, string Name, string Source, string Repository, string Revision, string RemoteFile,
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,
@@ -23,6 +23,11 @@ internal sealed record RelaisModelFile(string Id, string Name, string Source, st
 {
     /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
     internal string? Release { get; init; }
+    /// <summary>Split GGUFs are one model. The first file contains metadata only in the official Qwen4 export.</summary>
+    internal IReadOnlyList<RelaisModelFile> AdditionalFiles { get; init; } = [];
+    internal bool MetadataOnly { get; init; }
+    internal IReadOnlyList<RelaisModelFile> Files => [this, .. AdditionalFiles];
+    internal long DownloadBytes => checked(Bytes + AdditionalFiles.Sum(part => part.Bytes));
     internal string DownloadUrl => Release ?? $"https://huggingface.co/{Repository}/resolve/{Revision}/{RemoteFile}";
     // A slow model takes minutes per answer on a laptop processor: only its generations get the longer limit.
     internal TimeSpan GenerationLimit => TimeSpan.FromMinutes(Slow ? 12 : 4);
@@ -39,9 +44,32 @@ internal static partial class RelaisModelCatalog
     internal const string ExpertId = "qwen3.8-27b";
     internal const string BonsaiId = "bonsai-2.5-27b";
     internal const string MeaningId = "bge-m3";
-    // The Qwen 3.5 models are the fast range. The two 27B of Qwen 3.8 take minutes per answer on a processor.
+    internal const string Qwen4Id = "qwen4-35b-a3b";
+    internal static readonly string[] ChatIds = [FastId, BalancedId, Qwen4Id];
+    internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
+    internal static string SelectionNotice(string modelId) => IsCurrent(modelId) ? "" :
+        "Votre ancien modèle est conservé et reste utilisable. Choisissez l’un des trois modèles du catalogue pour le remplacer.";
+    // Three current chat models. Older entries remain readable/installable for compatibility; no user weights are deleted.
+    // Qwen4 is the official text-only ggml-org conversion. PLE tensors are lazy-loaded, but its working set still needs measurement.
     private static readonly RelaisModelFile[] Models =
     [
+        new(Qwen4Id, "Qwen4-35B-A3B · Q2_K", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
+            "Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf", "qwen4-35b-a3b-q2_k-00001-of-00003.gguf", 10948256,
+            "6461af7b5ba3b888925e85cfbd15834705e30e69234c528963170b1ee051efd1",
+            "Qwen4 officiel, avec réglage natif de l’effort de réflexion. Trois fichiers, 27,9 Go sur le disque ; mémoire estimée et performances Windows à qualifier. Réservé aux postes disposant de beaucoup de mémoire libre.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
+        {
+            MetadataOnly = true,
+            AdditionalFiles =
+            [
+                new(Qwen4Id, "Qwen4 · partie 2/3", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
+                    "Qwen4-35B-A3B-Q2_K-00002-of-00003.gguf", "qwen4-35b-a3b-q2_k-00002-of-00003.gguf", 23459811904,
+                    "71b83f6501e5356adffa7ae5c4dbb485018e2c47b9c1784b44d903cc31af174f", "", "Qwen 4", RelaisPromptStyle.Qwen4),
+                new(Qwen4Id, "Qwen4 · partie 3/3", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
+                    "Qwen4-35B-A3B-Q2_K-00003-of-00003.gguf", "qwen4-35b-a3b-q2_k-00003-of-00003.gguf", 4393913760,
+                    "92caba995e51efe9f9ccca4752f14d4cf753d893e7ed57d5d171483f66a86f8f", "", "Qwen 4", RelaisPromptStyle.Qwen4)
+            ]
+        },
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             "Qwen3.5-2B-Q4_K_M.gguf", "qwen3.5-2b-q4_k_m.gguf", 1280835840, "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
             "Rapide, pour les petits postes. Il comprend la question et l’application cherche ; les étapes des tickets sont citées telles quelles, car il invente trop quand il rédige.", "Qwen 3.5", RelaisPromptStyle.Thinking, Quotes: true),
@@ -89,11 +117,14 @@ internal static partial class RelaisModelCatalog
     internal static RelaisModelFile Language(string id) => Models.FirstOrDefault(model => model.Id == id)
         ?? throw new InvalidDataException("Modèle absent du catalogue Relais.");
 
+    internal static RelaisModelFile? LanguageForWeights(string path) => Models.FirstOrDefault(model =>
+        string.Equals(Path.GetFileName(path), model.FileName, StringComparison.OrdinalIgnoreCase));
+
     internal static string? WeightsPath(string root, RelaisModelFile model)
     {
         foreach (var path in WeightsCandidates(root, model))
         {
-            if (LooksLikeWeights(path, model)) return Path.GetFullPath(path);
+            if (model.Files.All(part => LooksLikeWeights(Path.Combine(Path.GetDirectoryName(path)!, part.FileName), part))) return Path.GetFullPath(path);
         }
         return null;
     }
@@ -106,7 +137,7 @@ internal static partial class RelaisModelCatalog
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
         [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [PortableId] = 41 * Gibibyte / 10, [DistilledId] = 41 * Gibibyte / 10,
-        [BalancedId] = 82 * Gibibyte / 10, [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
+        [BalancedId] = 82 * Gibibyte / 10, [Qwen4Id] = 24 * Gibibyte, [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
 
@@ -123,10 +154,10 @@ internal static partial class RelaisModelCatalog
 
     // What a workstation is advised, from the most capable. The 9B leaves too little to a workstation of less than 24 GB, which
     // announces a little less than that. The others stay an explicit choice: the two 27B take minutes per answer on a laptop processor.
-    private static readonly string[] Advised = [BalancedId, PortableId, FastId];
+    private static readonly string[] Advised = [BalancedId, FastId];
     private const long LargeMemory = 23 * Gibibyte;
     // What answers without a valid choice, among what is installed: the most capable first, the slow ones last.
-    private static readonly string[] Preferred = [BalancedId, PortableId, DefaultId, FastId, DistilledId, BonsaiId, ExpertId];
+    private static readonly string[] Preferred = [BalancedId, FastId, Qwen4Id, PortableId, DefaultId, DistilledId, BonsaiId, ExpertId];
 
     /// <summary>The most capable model this workstation runs. A tight model is only advised while it fits
     /// in the free memory.</summary>
@@ -160,7 +191,7 @@ internal static partial class RelaisModelCatalog
     {
         bool engine = File.Exists(ExecutablePath(packRoot));
         var recommended = RecommendedId(memory);
-        return Models.Select(model => new RelaisModelOption(model.Id, model.Name, model.Bytes, WeightsPath(packRoot, model) is not null,
+        return ChatIds.Select(Language).Select(model => new RelaisModelOption(model.Id, model.Name, model.DownloadBytes, WeightsPath(packRoot, model) is not null,
             engine, model.Id == recommended, "https://huggingface.co/" + model.Source, $"https://huggingface.co/{model.Repository}/blob/{model.Revision}/{model.RemoteFile}", model.Description,
             MemoryNeeds[model.Id], Fit(MemoryNeeds[model.Id], memory.Total), FitNote(MemoryNeeds[model.Id], memory),
             // The free memory of the moment does not cover the model, whatever the installed memory allows.
@@ -187,7 +218,7 @@ internal static partial class RelaisModelCatalog
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return Preferred.FirstOrDefault(id => WeightsPath(root, Language(id)) is not null) ?? DefaultId;
+        return Preferred.FirstOrDefault(id => WeightsPath(root, Language(id)) is not null) ?? FastId;
     }
 
     internal static void Select(string packRoot, string modelId)
@@ -211,17 +242,54 @@ internal static partial class RelaisModelCatalog
         if (!File.Exists(ExecutablePath(packRoot))) throw new InvalidOperationException("Installez le moteur llama.cpp du pack Relais avant les poids.");
         var target = Path.Combine(directory, model.FileName);
         using var lease = LockDirectory(directory, target);
-        if (await ExistingModelAsync(packRoot, target, model, ct).ConfigureAwait(false)) return;
+        var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var part in model.Files)
+        {
+            var existing = Path.Combine(directory, part.FileName);
+            if (File.Exists(existing) && await MatchesAsync(existing, part, ct).ConfigureAwait(false)) verified.Add(part.FileName);
+        }
+        if (verified.Count == model.Files.Count) { received?.Report(model.DownloadBytes); return; }
+        foreach (var bundled in BundledWeightsDirectories(packRoot, model))
+            if (await CompleteDirectoryAsync(bundled, model, ct).ConfigureAwait(false)) { received?.Report(model.DownloadBytes); return; }
+        var remaining = model.Files.Where(part => !verified.Contains(part.FileName))
+            .Sum(part => Math.Max(0, part.Bytes - PartialBytes(Path.Combine(directory, part.FileName) + ".partial", part.Bytes)));
+        if (new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace < remaining)
+            throw new IOException("Espace disque insuffisant pour les fichiers du modèle sélectionné.");
+        var prepared = new List<(string Partial, string Target)>();
+        long completed = 0;
+        foreach (var part in model.Files)
+        {
+            var destination = Path.Combine(directory, part.FileName);
+            // Verify every part of this directory; never assemble a model from different installations.
+            if (verified.Contains(part.FileName))
+            { completed += part.Bytes; received?.Report(completed); continue; }
+            var offset = completed;
+            var partial = await PrepareFileAsync(destination, part, http, ct, received is null ? null : new BytesProgress(value => received.Report(offset + value))).ConfigureAwait(false);
+            prepared.Add((partial, destination));
+            completed += part.Bytes;
+        }
+        ct.ThrowIfCancellationRequested();
+        // Metadata is published last, after all companion files passed their complete SHA-256 checks.
+        foreach (var (partial, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(partial, destination);
+    }
 
-        // A cancelled or interrupted request leaves one resumable staging file.
-        // No part of it is discoverable as an installed model before the final hash.
+    private sealed class BytesProgress(Action<long> report) : IProgress<long> { public void Report(long value) => report(value); }
+
+    private static long PartialBytes(string path, long maximum)
+    {
+        UpdateService.EnsureNoLinks(path);
+        return File.Exists(path) && new FileInfo(path).Length <= maximum ? new FileInfo(path).Length : 0;
+    }
+
+    private static async Task<string> PrepareFileAsync(string target, RelaisModelFile model, HttpClient http, CancellationToken ct, IProgress<long>? received)
+    {
+        // A cancelled or interrupted request leaves each verified/resumable staging file in place.
         var partial = target + ".partial";
         UpdateService.EnsureNoLinks(partial);
         await using (var file = new FileStream(partial, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 131072, useAsync: true))
         {
             if (file.Length > model.Bytes) file.SetLength(0);
             if (file.Length < model.Bytes) await DownloadAsync(file, model, http, ct, received).ConfigureAwait(false);
-            // Everything arrived during an earlier attempt: say so before the long SHA-256 pass.
             else received?.Report(model.Bytes);
             await file.FlushAsync(ct).ConfigureAwait(false);
             file.Flush(flushToDisk: true);
@@ -231,8 +299,7 @@ internal static partial class RelaisModelCatalog
             File.Delete(partial);
             throw new InvalidDataException("La taille ou l’empreinte SHA-256 du téléchargement est incorrecte.");
         }
-        ct.ThrowIfCancellationRequested();
-        PublishWeights(partial, target);
+        return partial;
     }
 
     private static FileStream LockDirectory(string directory, string target)
@@ -248,12 +315,17 @@ internal static partial class RelaisModelCatalog
     private static async Task<bool> ExistingModelAsync(string packRoot, string target, RelaisModelFile model, CancellationToken ct)
     {
         // A bad file in an old application folder must not hide a valid user model or prevent its repair.
-        foreach (var existing in new[] { target, Path.Combine(packRoot, "models", model.FileName) }.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (!File.Exists(existing)) continue;
-            if (await MatchesAsync(existing, model, ct).ConfigureAwait(false)) return true;
-        }
+        foreach (var directory in new[] { Path.GetDirectoryName(target)! }.Concat(BundledWeightsDirectories(packRoot, model)).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (await CompleteDirectoryAsync(directory, model, ct).ConfigureAwait(false)) return true;
         return false;
+    }
+
+    private static async Task<bool> CompleteDirectoryAsync(string directory, RelaisModelFile model, CancellationToken ct)
+    {
+        if (!model.Files.All(part => File.Exists(Path.Combine(directory, part.FileName)))) return false;
+        foreach (var part in model.Files)
+            if (!await MatchesAsync(Path.Combine(directory, part.FileName), part, ct).ConfigureAwait(false)) return false;
+        return true;
     }
 
     private static async Task<bool> MatchesAsync(string path, RelaisModelFile model, CancellationToken ct)

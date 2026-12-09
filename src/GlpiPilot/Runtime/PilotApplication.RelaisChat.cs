@@ -1,0 +1,111 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+public sealed partial class PilotApplication
+{
+    private static string RelaisChatFile => Path.Combine(AppPaths.DataRoot, RelaisChatPolicy.FileName);
+    // Only the server can restore a durable conversation. No actions, browser state or rights are rehydrated.
+    private readonly AsyncLocal<RelaisThread?> _relaisHistoryThread = new();
+    private RelaisChatSnapshot CurrentRelaisChat() => RelaisChatPolicy.Snapshot(RelaisChatPolicy.Load(RelaisChatFile), ConversationOnly ? "user" : "technical");
+
+    private void RegisterRelaisChatOperations()
+    {
+        Register("relais.chat.status", (_, _) =>
+        {
+            if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour lire le contexte du chat.");
+            var configuration = RelaisChatPolicy.Load(RelaisChatFile);
+            var active = RelaisChatPolicy.Snapshot(configuration, ConversationOnly ? "user" : "technical");
+            // The user chat never receives the private technical profile, even through a direct bridge call.
+            return Task.FromResult<object?>(new { active, canConfigure = !ConversationOnly && !IsTestMode,
+                configuration = ConversationOnly ? null : configuration,
+                limits = new { main = RelaisChatPolicy.MainLimit, context = RelaisChatPolicy.ContextLimit, rules = RelaisChatPolicy.RulesLimit, name = RelaisChatPolicy.NameLimit } });
+        });
+        Register("relais.chat.save", async (args, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (ConversationOnly) throw new InvalidOperationException("La configuration des deux chats nécessite le profil Technicien ou Administrateur.");
+            if (!args.TryGetProperty("configuration", out var raw) || raw.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("La configuration des chats est absente.");
+            var value = raw.Deserialize<RelaisChatConfiguration>(Json) ?? throw new InvalidDataException("La configuration des chats est vide.");
+            // Validate before stopping a component. An invalid edit must not interrupt a valid configuration.
+            RelaisChatPolicy.Checked(value);
+            ct.ThrowIfCancellationRequested();
+            var saved = RelaisChatPolicy.Save(RelaisChatFile, value, value.Revision);
+            lock (_relaisBackground) _relaisWarming?.Cancel();
+            _relaisChats.Clear(); _relaisActionProof = null;
+            Revision++; InvalidatePreparedActions();
+            await StopRelaisHarnessAsync(ct).ConfigureAwait(false);
+            var active = RelaisChatPolicy.Snapshot(saved, "technical");
+            Publish("relais.chat.changed", new { revision = saved.Revision, audience = active.Audience, name = active.Name });
+            return new { configuration = saved, active };
+        });
+        Register("relais.generation.status", (args, _) =>
+        {
+            var modelId = RelaisChatModelId(args);
+            return Task.FromResult<object?>(new { modelId, generation = RelaisGenerationSettings.Describe(modelId, RelaisGenerationOf(args), RelaisReasoningOf(args)) });
+        });
+    }
+
+    private string RelaisChatModelId(JsonElement args) => ConversationOnly
+        ? RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory)
+        : Text(args, "modelId", 80, RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory));
+
+    private string RelaisReasoningOf(JsonElement args)
+    {
+        var value = ConversationOnly ? "fast" : Text(args, "reasoning", 16, "balanced");
+        return value is "fast" or "balanced" or "deep" ? value : throw new InvalidDataException("Mode de recherche inconnu.");
+    }
+
+    private static RelaisGenerationChoice RelaisGenerationOf(JsonElement args)
+    {
+        double? temperature = null;
+        if (args.TryGetProperty("temperature", out var value) && value.ValueKind != JsonValueKind.Null)
+        {
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number))
+                throw new InvalidDataException("La température doit être un nombre compris entre 0 et 2, ou automatique.");
+            temperature = number;
+        }
+        return RelaisGenerationSettings.Create(Text(args, "thinking", 16, "auto"), temperature);
+    }
+
+    private async Task<object?> AskWithChatPolicyAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
+    {
+        if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour utiliser le chat.");
+        var snapshot = CurrentRelaisChat();
+        var choice = RelaisGenerationOf(args);
+        var reasoning = RelaisReasoningOf(args);
+        using var policy = RelaisChatPolicy.Use(snapshot);
+        using var generation = RelaisGenerationSettings.Use(choice, reasoning);
+        // A foreground question cancels and drains the current native index page before it uses GLPI.
+        using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
+        object? answer;
+        string historyNotice = "";
+        var revision = Revision;
+        var memorySpace = RelaisMemorySpace();
+        var previousThread = _relaisHistoryThread.Value;
+        try
+        {
+            try { _relaisHistoryThread.Value = await KbzaHistoryThreadAsync(args, live, ct).ConfigureAwait(false); }
+            catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace()) throw;
+                _relaisHistoryThread.Value = null;
+                historyNotice = "Historique KBZA temporairement indisponible : la question actuelle est poursuivie sans reprise des anciens échanges.";
+            }
+            if (SessionLocked || revision != Revision || memorySpace != RelaisMemorySpace())
+                throw new InvalidOperationException("L’identité ou les droits ont changé pendant la reprise de la conversation.");
+            answer = await AskWithMemoryAsync(args, live, ask, ct).ConfigureAwait(false);
+        }
+        finally { _relaisHistoryThread.Value = previousThread; }
+        if (JsonSerializer.SerializeToNode(answer, RelaisJson) is not JsonObject node) return answer;
+        node["chat"] = JsonSerializer.SerializeToNode(new { snapshot.Name, snapshot.Audience, snapshot.Revision }, RelaisJson);
+        node["generation"] = JsonSerializer.SerializeToNode(RelaisGenerationSettings.Describe(RelaisChatModelId(args), choice, reasoning), RelaisJson);
+        if (historyNotice.Length > 0) node["historyNotice"] = historyNotice;
+        return node;
+    }
+}

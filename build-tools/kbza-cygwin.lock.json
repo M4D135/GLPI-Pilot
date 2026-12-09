@@ -1,0 +1,1987 @@
+{
+  "aliases": {
+    "perl5_044": "perl_base"
+  },
+  "archives": {
+    "noarch/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-noarch.tar.zst": {
+      "bytes": 927382,
+      "path": "noarch/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-noarch.tar.zst",
+      "sha256": "45027ece5f0300a9656f8ed4fcd58a25f2926f79eca625b86b3d2ff64ea2af23",
+      "sha512": "b00a1236b5728a6722a14b6aa4c99560e51fee3b60c216f1634d294fb454ea935c2bbe9e208b16dc9b063dd2a2bfbb8e906f80a07526b1b05e7543bac87b1310"
+    },
+    "noarch/release/crypto-policies/crypto-policies-20190218-1-src.tar.xz": {
+      "bytes": 35588,
+      "path": "noarch/release/crypto-policies/crypto-policies-20190218-1-src.tar.xz",
+      "sha256": "a7f6ff60282409c7c23a567e236403533e98defe0008722e7f684712d42211e9",
+      "sha512": "5c8b2319692abd3c0019f8bd53e31a86d663d42e4c1ac08579c918f410bd26fc84f6af72db34fee4f7b568f17f4bf1a695a03943d757094bbf590671e29cb8dd"
+    },
+    "noarch/release/crypto-policies/crypto-policies-20190218-1.tar.xz": {
+      "bytes": 14032,
+      "path": "noarch/release/crypto-policies/crypto-policies-20190218-1.tar.xz",
+      "sha256": "93eb8471f08a036452fd50b9a402f549f86f4cc650694f53608ae42ff8c7fff4",
+      "sha512": "44d50ff08528df786eeb26ec1d312445ec92d77ecc9f448a3b741f7647e187f11eabdc0b38f8ab8de803e21d2e610f67eb44de7554f3fa83f6e8172e609b0054"
+    },
+    "noarch/release/perl-Error/perl-Error-0.17031-1-noarch.tar.zst": {
+      "bytes": 32654,
+      "path": "noarch/release/perl-Error/perl-Error-0.17031-1-noarch.tar.zst",
+      "sha256": "b6e2f954e5baab4c097845f4fcfdbd6137a22adca118d459421a93cb3f0b4dd4",
+      "sha512": "ad22eab510b325aa62bd3720dab0c93e57e1b1197f91130258dfbe7bba7417ce9615ba122686c110e56e1d723c5f360e16a90b2ee8bdd501fe499e3ad1a38023"
+    },
+    "noarch/release/publicsuffix-list/publicsuffix-list-dafsa/publicsuffix-list-dafsa-20260724-1-noarch.tar.xz": {
+      "bytes": 52696,
+      "path": "noarch/release/publicsuffix-list/publicsuffix-list-dafsa/publicsuffix-list-dafsa-20260724-1-noarch.tar.xz",
+      "sha256": "34c4cb290cebf2508fadba6123338a7ea56cf6a9ac9d8ba6b183202b532e0005",
+      "sha512": "283f77ab69512f8530f98ada3045c8b809077b2b8837dc270e3f4d12c5ff497f42bd90d43e5afac19a31bf7c2ee2fc244d89086378ce4f4773605c34acf34f0b"
+    },
+    "noarch/release/tzdata/tzdata-2026f-1-noarch.tar.xz": {
+      "bytes": 186144,
+      "path": "noarch/release/tzdata/tzdata-2026f-1-noarch.tar.xz",
+      "sha256": "71d05c7e4098bc3a3ec001f79f460b868d8f34014d96c42addead79bcf815fde",
+      "sha512": "581e9a9f9310081ec8357c3038b6822fdf68a4f96a89c0b64b5c74cae12fb1961b4ea3cbdf47754f5cf82e1cf31c532f3a7a81d66f82a6463b8fa9fd746dfa79"
+    },
+    "src/release/attr/attr-2.5.2-2-src.tar.xz": {
+      "bytes": 69476,
+      "path": "src/release/attr/attr-2.5.2-2-src.tar.xz",
+      "sha256": "8646c24a86b3eeb40c16a73f890eaa8319b5871ff9b600f9f9db9ed4812e24bf",
+      "sha512": "83ea7fe61d77ccf771d2ecceeed37543dfff4b381e2b08c180e91cce396336a2b8e97e404cf9b0062cdff4ff35678d1b8902d611c5c074019f172718179e3a18"
+    },
+    "src/release/brotli/brotli-1.2.1-1-src.tar.xz": {
+      "bytes": 646740,
+      "path": "src/release/brotli/brotli-1.2.1-1-src.tar.xz",
+      "sha256": "db93549cfa9eb247883e00ea34a01623b83ac79607ab8922c9b865b704f508a5",
+      "sha512": "7a83a62aabfb6e4ab40b24159f5ab08ad8c14fa5277507eefa33d0728bc14b080995888d9eb70bebd2ebaf12407f6ef7e61bf0082aa442ad5914772ca21399b0"
+    },
+    "src/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-src.tar.zst": {
+      "bytes": 581723,
+      "path": "src/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-src.tar.zst",
+      "sha256": "1fe82abe7c8888a313ce0437a39be52f42354d8975a46a79d0bfeae981e723e7",
+      "sha512": "d6875e1d88dcf6491b14ca97ecae84959285dc08ebce917155791147031e04e43e1e46fbb53e06f2e404e2c60371d7af86765fd34baaa096646e8513f0f4b935"
+    },
+    "src/release/curl/curl-8.23.0-1-src.tar.xz": {
+      "bytes": 9925884,
+      "path": "src/release/curl/curl-8.23.0-1-src.tar.xz",
+      "sha256": "c6cc8b97ffffb6f9d13c07b8e1ba4fc3c43921eb6ef5ef3001d6c3aa36e30052",
+      "sha512": "78658bc0412293279a97957a4fb3f6659de53422b0305be9aa399943420095e51535be2f48a5259bdde5b038b487f7030cd8ae38bf043b4273e6f26e71953d6a"
+    },
+    "src/release/cygrunsrv/cygrunsrv-1.65-1-src.tar.xz": {
+      "bytes": 51980,
+      "path": "src/release/cygrunsrv/cygrunsrv-1.65-1-src.tar.xz",
+      "sha256": "4801912ff34a900507536b384254e7acc30d9f1a26f6a8e24bf1520124163fca",
+      "sha512": "65e51c6f213bd4a0d935c708bc38641c2060e2ae5ec4d3d4097ee0d9ed7c0c7b2703ab44823529d308d4fe254c9b0c0c5b381ecb18284da0a0947d28889582fd"
+    },
+    "src/release/cygwin/cygwin-3.6.12-1-src.tar.xz": {
+      "bytes": 9318356,
+      "path": "src/release/cygwin/cygwin-3.6.12-1-src.tar.xz",
+      "sha256": "a7568019f048f95a61243b0ab389357947851a33ec50d7f6e8d8542aaee00150",
+      "sha512": "9d70312a931f06d1158e7e913a23fb4aec4bb5fce6c5b55caf274a6d63905248625beaf1391f2d4518fbf5099523fdab2aa26834651856f4693fbf8862027889"
+    },
+    "src/release/diffutils/diffutils-3.12-2-src.tar.xz": {
+      "bytes": 1944556,
+      "path": "src/release/diffutils/diffutils-3.12-2-src.tar.xz",
+      "sha256": "0cda33cf9b2c890619a2515a62b8900ce12da3cd7a937157ccbc101effe1fb14",
+      "sha512": "a3811e28596972138ba256fd31bc24e63c8120894d93bc1b7fc6885885df1a5165b5ac81db97d01fff01f6aed2a7c27ef78e535bef1c792f4068e82fcd06362d"
+    },
+    "src/release/expat/expat-2.10.0-1-src.tar.xz": {
+      "bytes": 697848,
+      "path": "src/release/expat/expat-2.10.0-1-src.tar.xz",
+      "sha256": "327df0be62dac61578fc9c6dd9303841f42647dbec97df1ac6039fbab924c993",
+      "sha512": "85bb7ecf9c7b71a155790a8bcc6e3ed3dd3b64a9a6a1e12a37b8e2e5c447fbff7b8a727ff1fa42da74a9d6813be91a538ac1975ed1d473ddce301dca25284b4c"
+    },
+    "src/release/gawk/gawk-5.4.0-1-src.tar.xz": {
+      "bytes": 4661040,
+      "path": "src/release/gawk/gawk-5.4.0-1-src.tar.xz",
+      "sha256": "1bfd21df1780e5af0bfa5acfbb2ae41abd5033e4e34f06301c4dc41e4ba0a77c",
+      "sha512": "5c23e610288d88531bb906bc6cd16db784d404778bc7ca10a1575f80f346593fd5091cf6f2c5220fe98ba952a11325bd53fa548eef26bb6637f5ac99f99dde4b"
+    },
+    "src/release/gettext/gettext-0.26-2-src.tar.xz": {
+      "bytes": 9550008,
+      "path": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "sha256": "dfbccfe9d0543374c0019d1a7bf2d6603b23dd2e57a00fc0cf61f233ce958afc",
+      "sha512": "b48310232028a550bced238670ab290b0887c9f0477841822a3d468bff897eb7f4dc08a5d0975f5652e5c52cf32955ff9cb43d883f363d2250f6dcfc0fce83b4"
+    },
+    "src/release/less/less-710-1-src.tar.xz": {
+      "bytes": 923436,
+      "path": "src/release/less/less-710-1-src.tar.xz",
+      "sha256": "79d9d894ee31fe3884cd67b6af6fab136ae319d1404f2e648567c65537c4fe3d",
+      "sha512": "d9e4748f28689161b904e4acb82f28e562dc1d0b2b78103a3a1e5b824874d337d6ea092aa625b313d66603d8d5b16b63bafee013e303fee38936f943acf9bd4b"
+    },
+    "src/release/libedit/libedit-20251016-1-src.tar.xz": {
+      "bytes": 551648,
+      "path": "src/release/libedit/libedit-20251016-1-src.tar.xz",
+      "sha256": "f9e2fcb4ce2b23cc7d9cee4bfda15038af01f9b2032e23fbbd088b44e51379ad",
+      "sha512": "94828de5e9c90be56c56b198074a9a1cd13a0143b0a9708ca1d765c95b079e86261f326664b5eb955b43e9e0e4a0d9283074779f0e580fd74aabfeafdd2e53d4"
+    },
+    "src/release/libffi/libffi-3.8.0-1-src.tar.xz": {
+      "bytes": 1583092,
+      "path": "src/release/libffi/libffi-3.8.0-1-src.tar.xz",
+      "sha256": "959673aea034040d1294da1baad716e671b540875166bb0aff8185369d9913bf",
+      "sha512": "7d8b8250fc50b8a48387ee65b7c191c14b5965c5a089c5aeef2dfaa442f0132be6ed089044fd28bf4cbbd62919e53639245671e9c8c7c9225f4c880dcea33180"
+    },
+    "src/release/libfido2/libfido2-1.17.0-1-src.tar.xz": {
+      "bytes": 678280,
+      "path": "src/release/libfido2/libfido2-1.17.0-1-src.tar.xz",
+      "sha256": "299468ca7a0ada11991037ed40cf5bde4f609c32031fe09a6d173609353d5775",
+      "sha512": "08843931e3c0d95aa4bee6b4a4f4cea58b5ea491f7551d927bbd29d84d1da40b7ca7ef32cceee497561a6f59b3789d71a233b813cdda8a42f008ee52957b9a85"
+    },
+    "src/release/libiconv/libiconv-1.19-2-src.tar.xz": {
+      "bytes": 5086384,
+      "path": "src/release/libiconv/libiconv-1.19-2-src.tar.xz",
+      "sha256": "c8cfab83524251921a10a29293b583c034a8e5d7f165588adf1923e416dc1647",
+      "sha512": "62288f9458b6c5a9eec369900971e9c552747b03df0198fbe1749ca93f76bf3d3079109f115ec0f53b2dc2f72c0c8624e21fa439fc41b9a0be339465fce1c534"
+    },
+    "src/release/libpsl/libpsl-0.23.3-1-src.tar.xz": {
+      "bytes": 2130516,
+      "path": "src/release/libpsl/libpsl-0.23.3-1-src.tar.xz",
+      "sha256": "dddb100033de18dd72d582430aaf2475a2da9823e387340f6d0f9d69c2d10aaf",
+      "sha512": "54819ac75c011b8af1e69602d42861cf9e6d196a153b2796aa6819016c076d67731e7f08b8e4b2b212b46406ca874af7ac4ac5cba6e5a456c134e07c90f06688"
+    },
+    "src/release/libtasn1/libtasn1-4.21.0-1-src.tar.xz": {
+      "bytes": 1739292,
+      "path": "src/release/libtasn1/libtasn1-4.21.0-1-src.tar.xz",
+      "sha256": "eff949fff20ededa95fc7d44f105f1ec90a8779a97c59271a27a4c136229c963",
+      "sha512": "0ac7b0a5633f03c214ffcbafd0fe4e441da2dca0c7b9e7188e20ab673cb0ced8152134ace4d2be2130a6cac7265ce5fd3f413ef07cfe6cb0ef53916be2fab2c3"
+    },
+    "src/release/libunistring/libunistring-1.4.1-1-src.tar.xz": {
+      "bytes": 4747520,
+      "path": "src/release/libunistring/libunistring-1.4.1-1-src.tar.xz",
+      "sha256": "cefa60102c63dbe6adc3ba80778726b9a9afa8e7df1970bf639c6ffa1408c608",
+      "sha512": "105bacc7118918a80255089dcad8a5605a5e2769c5ce7b5077d036a4a872a007693dd024bb6c3a84eaa47e8b2db825eb39bccd344a9f7cf78ffb3d90ec459111"
+    },
+    "src/release/libxcrypt/libxcrypt-4.5.2-1-src.tar.xz": {
+      "bytes": 572544,
+      "path": "src/release/libxcrypt/libxcrypt-4.5.2-1-src.tar.xz",
+      "sha256": "72b9895b1289fef00ad97fc1440e7e17e7868ebac7ae93e3739740fd10e7d365",
+      "sha512": "febb2198032521ccad5df4c1311c99cb9fc8fe11b7a67ec5199a80614a96969836f9989a48797644cb11cd7b54933ff4deaa7ed1246e171f99fe52111a51accb"
+    },
+    "src/release/libxml2/libxml2-2.13.9-3-src.tar.xz": {
+      "bytes": 2430164,
+      "path": "src/release/libxml2/libxml2-2.13.9-3-src.tar.xz",
+      "sha256": "05f267e76f01163b7931ed778efbc62da4ce8f8658dc91d0c8d5af704c1ac42b",
+      "sha512": "947daf4069620854ae897a83f0f4ba6ead6d77fabeaf06b04eaf5e129ca58264e3812792f7e25af7fd4f5a3f7c32317b6828bde39fa85e2062739599c285211c"
+    },
+    "src/release/nghttp2/nghttp2-1.69.0-1-src.tar.xz": {
+      "bytes": 1701812,
+      "path": "src/release/nghttp2/nghttp2-1.69.0-1-src.tar.xz",
+      "sha256": "83581b1c23e8909ff6a6cbf4568d5c74280eec9d4facfd23290037ee8e6a61dd",
+      "sha512": "1b9f28492832231531c4bc2da689b8bd0e5efb1b2b9334f0be39bf61dea0173cf56e817c24f9a7d434d8de55912d1adafa8f5056eba5c9953eec0f47d23711cf"
+    },
+    "src/release/openldap/openldap-2.7.2-1-src.tar.zst": {
+      "bytes": 6473468,
+      "path": "src/release/openldap/openldap-2.7.2-1-src.tar.zst",
+      "sha256": "46e33d0b4c2c1f9504b1a61553d9616256199a207bbb457ed753984c752452f0",
+      "sha512": "f8190dd060d8a5ef5be8161d34937920a072d0b5728a938383e201c7bd13825fea139ae7e935bb998e7fe8b21acc5e22598df26fc7de75e583dcafd8a9c9918f"
+    },
+    "src/release/openssh/openssh-10.6p2-1-src.tar.zst": {
+      "bytes": 1926035,
+      "path": "src/release/openssh/openssh-10.6p2-1-src.tar.zst",
+      "sha256": "43889ec67ccc065553e79f3f1fab01990e28684c0adfdd422aa07b7cabe02413",
+      "sha512": "08c4888c4a79e909dbb0d1ea96a29b477c1896ec8c49df74da72c6a5a5309870a1995bd84bcf1c67385ae2ce9f6a93d32c95703301d167863c85c7d33f2367c0"
+    },
+    "src/release/openssl/openssl-3.5.10-1-src.tar.zst": {
+      "bytes": 53263593,
+      "path": "src/release/openssl/openssl-3.5.10-1-src.tar.zst",
+      "sha256": "e01a9b6af29818d6e7f39209950048ad1b32122734942b7b9eb29f2687afdda1",
+      "sha512": "463f6285fd30930baf40fccee260078a6fb977b69965903ceff4a00a07518630f2ed8b9ebbaa888cb8cc7fd70b6e0b9c567d77da4c2fbd3046190ed9b0102a35"
+    },
+    "src/release/p11-kit/p11-kit-0.26.6-1-src.tar.xz": {
+      "bytes": 1156080,
+      "path": "src/release/p11-kit/p11-kit-0.26.6-1-src.tar.xz",
+      "sha256": "1ba19bf6ed231fcba0d4a3cfd149449bd1566fc03b6fe6505297ba274871595b",
+      "sha512": "cf2f23a2bfbc1f4708944a7ac4a4a4b874d1a2f89f9abe35d61a15148216e446cb8228445126f5f0b277d65cced067894b08c4a6d0df9681a6497cba0ca01d46"
+    },
+    "src/release/pcre2/pcre2-10.49-1-src.tar.zst": {
+      "bytes": 2185865,
+      "path": "src/release/pcre2/pcre2-10.49-1-src.tar.zst",
+      "sha256": "1aa6bc263a5b9da33535181f0ef8f4783af97dec43dea1dc5ceeaed3f0589968",
+      "sha512": "d559a06956119d26a0c275169434f40ffdb9f443504fce7cca8403e96c249cb4821a87ead8cddffec062824e6a5ceb0d2d148e13882afff28c614f09f49876ec"
+    },
+    "src/release/perl-Error/perl-Error-0.17031-1-src.tar.zst": {
+      "bytes": 34537,
+      "path": "src/release/perl-Error/perl-Error-0.17031-1-src.tar.zst",
+      "sha256": "cb512dbe1fd2fb6011edae882b74f59e926561cc10e16fd46b7d17d165720e40",
+      "sha512": "d89f5a43a0fbffedaae0a0c87bb96f940663c3d6a7a89aaba2581a6fa0d39fa014160ec64498b47adf9ca8df6676a062328d33611dbd9d2d52ceb8ffac87cfbf"
+    },
+    "src/release/publicsuffix-list/publicsuffix-list-20260724-1-src.tar.xz": {
+      "bytes": 307496,
+      "path": "src/release/publicsuffix-list/publicsuffix-list-20260724-1-src.tar.xz",
+      "sha256": "4faee310a4785fcd3218f7c217300b5d7530be8ec89c578177f703c5fd93bbda",
+      "sha512": "dfe6986bd714fc9277714d6da85f6d6d7aca35a10f77892ac8cba2b32e1c65de2f15a7fde91916a748d97e3185b47a6eab993b122dbfe318605bc35e2e12c926"
+    },
+    "src/release/tzcode/tzcode-2026f-1-src.tar.xz": {
+      "bytes": 333788,
+      "path": "src/release/tzcode/tzcode-2026f-1-src.tar.xz",
+      "sha256": "e632bd9cc8b9d3deea5c9fff6ab8f3ff2cdcc1ecf7439d3eca3442d2932f9369",
+      "sha512": "1ae49dde5f8764d6240a394ea114896b167b2139b9f8257a8e78b3ca0c837632de570007c0b1c0b72d786b2303ad874eabaffd28e0b5043c3b988a47bbc5875b"
+    },
+    "src/release/tzdata/tzdata-2026f-1-src.tar.xz": {
+      "bytes": 490108,
+      "path": "src/release/tzdata/tzdata-2026f-1-src.tar.xz",
+      "sha256": "e415e8f9d7b847da05216b338086b05d9de887a7cb31490388016e60dc69bba1",
+      "sha512": "07f7434111722244a1d088b760f05346a276591339b7b10f9f2494da80afe2a5f0657a1cb8fc936c16c5ad5d06c75df54fcb7613f6e3f743d81a4cd0b5267488"
+    },
+    "src/release/xxhash/xxhash-0.8.4-1-src.tar.xz": {
+      "bytes": 1089768,
+      "path": "src/release/xxhash/xxhash-0.8.4-1-src.tar.xz",
+      "sha256": "37dc15271fe869c9cc5cf4ccffae83a23eaf1d307f1e7762c79e0c6f8d10eb44",
+      "sha512": "8d32016dbaef67dcc138e0f369110bf83c7d1477bc0f6b5063988c72b15e9e719868b0a875b790bc06d4875d2b70d13ca6bc9f1d663965e89190d92766b9fe87"
+    },
+    "src/release/xz/xz-5.8.5-1-src.tar.zst": {
+      "bytes": 1679310,
+      "path": "src/release/xz/xz-5.8.5-1-src.tar.zst",
+      "sha256": "89f4b92155c136f7b869695d86c93b94e6b448d40add7be478bd925aa6c60d4b",
+      "sha512": "e6aff320a401174a0d30aeaf98723e4867b89fb0350293fa6c2317caadc70f31abb45e2096d604d14c37291a695a56364b3565970617e57fc07980d58ac883ac"
+    },
+    "src/release/zlib/zlib-1.4-1-src.tar.zst": {
+      "bytes": 1322042,
+      "path": "src/release/zlib/zlib-1.4-1-src.tar.zst",
+      "sha256": "c9c99c65a44a37729e73251256f48b368530a25db5c41c9ad3e1f23898f1c1e7",
+      "sha512": "346253796d80bb47ab86d6c8ffd47fd139cf48dd2353e8a11d96e47fb655832475dc570d00fd95ed653fb9c738341c387cedb59a83530f71182e71d662b9b8f2"
+    },
+    "src/release/zstd/zstd-1.6.0-1-src.tar.zst": {
+      "bytes": 1983211,
+      "path": "src/release/zstd/zstd-1.6.0-1-src.tar.zst",
+      "sha256": "b33e5799177c3a922b1957cfa49a05a22f139297d9e7defdfc64bd979b963c1b",
+      "sha512": "a973704f3cd924714abe140dda0f3de1357922e996fab078b592846573dbbff946cb13a000c2936b2f556f14c4e9980965ded27e92bd07dbc5fc0434b114d028"
+    },
+    "x86_64/release/alternatives/alternatives-1.31-1-src.tar.xz": {
+      "bytes": 197288,
+      "path": "x86_64/release/alternatives/alternatives-1.31-1-src.tar.xz",
+      "sha256": "77efb55c63fa3d8d346c57c7d953f915e9a78b19818631d0eb56ee44fddc2adf",
+      "sha512": "90c77840c047960389308ca0e6c4a2256218bf40a7e327765a13b64467aacc5b90de0add211e7f3ee562b8794494a36a17d16f7d1bc0dc7fed49bef2817c198a"
+    },
+    "x86_64/release/alternatives/alternatives-1.31-1.tar.xz": {
+      "bytes": 123748,
+      "path": "x86_64/release/alternatives/alternatives-1.31-1.tar.xz",
+      "sha256": "7dc24594fb0d630fc53db8945e7a94fd5c031056943c17bb981c77ceb79d6c23",
+      "sha512": "94adf3376e7fcaf937594be718f54a99f2a2b66367eb2bb294b6fd4a933a9515954a9e9f309ed74cc62fbb353adb053d8500bbaf42994e4355f7180664afa62c"
+    },
+    "x86_64/release/attr/libattr1/libattr1-2.5.2-2-x86_64.tar.xz": {
+      "bytes": 6160,
+      "path": "x86_64/release/attr/libattr1/libattr1-2.5.2-2-x86_64.tar.xz",
+      "sha256": "aeba975424886ff2a520e02df22a22876ff3c1d3abb32810297646896667e19d",
+      "sha512": "345b8f84b9c4df2eeea5e211dbaff5e0382aaee788435e1f4cc69f546e1603bbb45e9baec02a37d935674fcd55fb782d924c3a1540d2f829bde4969c96945ce4"
+    },
+    "x86_64/release/bash/bash-5.2.21-1-src.tar.xz": {
+      "bytes": 10951680,
+      "path": "x86_64/release/bash/bash-5.2.21-1-src.tar.xz",
+      "sha256": "364d97aa62df7640b77098279e4607b1567fb8f9fd9841b4090dc0b97f0659c0",
+      "sha512": "b5c71e11f625de28282572bcadba337567119bbc97391eb9d16cafd0066089f8f3bf7b68f919245f64463304119f4297f7165141f5101a76a3cb853e4eb0ede1"
+    },
+    "x86_64/release/bash/bash-5.2.21-1.tar.xz": {
+      "bytes": 1650932,
+      "path": "x86_64/release/bash/bash-5.2.21-1.tar.xz",
+      "sha256": "df0326f2598f77dc443d9d75a798890a9477d4485d8ed10494311735442457f0",
+      "sha512": "c3a5594f1c248dd27a3b5aa10c31fb1651072eae878479d3d8cab09c28354ce4509a2fe230f176ad200a6484a561bc10c2dc9c74c4e9f03164190dac2e683d65"
+    },
+    "x86_64/release/binutils/binutils-2.47-1-src.tar.zst": {
+      "bytes": 31704694,
+      "path": "x86_64/release/binutils/binutils-2.47-1-src.tar.zst",
+      "sha256": "22afa06daa0567477e305d51c8925d96e789bfca393041876e5c179ec3925a2e",
+      "sha512": "458d0d98179a9dd26fcdd64f2787ba47858030fc97f6f2a54d191421565f688c0134e4f5531970f7bbd2d3e31d37a94233756a644c0ae96e05ec86d1a01653a1"
+    },
+    "x86_64/release/binutils/binutils-2.47-1-x86_64.tar.zst": {
+      "bytes": 9267975,
+      "path": "x86_64/release/binutils/binutils-2.47-1-x86_64.tar.zst",
+      "sha256": "ab103ab491e23ffd181cdef808661e1403aee40712001d7b935c2e6ce6a557e1",
+      "sha512": "25cf6a54f9a085e62d8cd0d37afa0d7b5e913e502d8d14c8bbe1cfffd2451dba5adee65602d57f158f03312bfcc3871fc40307e8096270acc888848f29738121"
+    },
+    "x86_64/release/brotli/libbrotlicommon1/libbrotlicommon1-1.2.1-1-x86_64.tar.xz": {
+      "bytes": 55328,
+      "path": "x86_64/release/brotli/libbrotlicommon1/libbrotlicommon1-1.2.1-1-x86_64.tar.xz",
+      "sha256": "fc441b71d393bc323e198285d575f5945e9c8802566f70768ab8245a1bb4a27b",
+      "sha512": "8883ed98c0682f1cabd5855dac730bd2c5c8298a3d945ae39803b1d1542063bbd299cd0d5b238a2a281e2c075b87711dd0f09f1e7386c55e21f152cbca76f3a6"
+    },
+    "x86_64/release/brotli/libbrotlidec1/libbrotlidec1-1.2.1-1-x86_64.tar.xz": {
+      "bytes": 20844,
+      "path": "x86_64/release/brotli/libbrotlidec1/libbrotlidec1-1.2.1-1-x86_64.tar.xz",
+      "sha256": "828c2caa2dc6d7184c5a7e5bde883b4e0c93a36b1b693c2354f0d14ef1fc9cff",
+      "sha512": "14d631ba1f23c2cfc3d8cd13d3bb72927f491eac1a66cca81b0fd8163edf02916d4936fe0d3f5fa246aa267aa1ba2e7feed17ee3882e9b9d52b1ce0a017ba9dc"
+    },
+    "x86_64/release/bzip2/bzip2-1.0.8-2-src.tar.xz": {
+      "bytes": 810856,
+      "path": "x86_64/release/bzip2/bzip2-1.0.8-2-src.tar.xz",
+      "sha256": "8a129beeef7643b27ef8a4abf0d981ca0a1d01f8ac09cb5b73324c1632de1f41",
+      "sha512": "9eab5b5ca9cf6bcd28d16c4c7dda92ef98466609473faec28f4dfb299459470ec5a5009e3e40b325b1c6ce87a91c48bb450dda6cc7df2c9b61422692c36e0ac1"
+    },
+    "x86_64/release/bzip2/libbz2_1/libbz2_1-1.0.8-2-x86_64.tar.xz": {
+      "bytes": 26884,
+      "path": "x86_64/release/bzip2/libbz2_1/libbz2_1-1.0.8-2-x86_64.tar.xz",
+      "sha256": "130fe0ab9354abd1592a89db073d70d16215cdb8ee139f19cf3baf4daac9f316",
+      "sha512": "d15d88e8e0fae69f7c4c3025515e748c273d758a0f470312162cec46c4cf0d340d2ef036e3a4f4d03b5edf4508b4927834ffa0f9aa45585a5f3bc3b3163ff675"
+    },
+    "x86_64/release/coreutils/coreutils-9.0-1-src.tar.xz": {
+      "bytes": 5634596,
+      "path": "x86_64/release/coreutils/coreutils-9.0-1-src.tar.xz",
+      "sha256": "1ee03cb2fdeaf31270fb3563b3cf73af1be96ff3f40102324f6cd2f8a6091919",
+      "sha512": "20ea749c3226568d4771bed23a65c93612cfb9c3f3a292e53e1ea2d0c1a155fe123d067a8ffcc4c0c35f113840f0841d9cc0b142423e9a31bde9e65b86762c46"
+    },
+    "x86_64/release/coreutils/coreutils-9.0-1.tar.xz": {
+      "bytes": 2767296,
+      "path": "x86_64/release/coreutils/coreutils-9.0-1.tar.xz",
+      "sha256": "eefad4be5746a2c028b786effe8e1219554541aa93fa97c6abeb794887f6dc0c",
+      "sha512": "530f47640d878f5953580f3556c492a93786191abe573322026b70206a46c7f17d05927784db3e7f2c044d1555f35941880316f7288b887eaec770a9eda4c687"
+    },
+    "x86_64/release/csih/csih-0.9.14-1-src.tar.xz": {
+      "bytes": 66468,
+      "path": "x86_64/release/csih/csih-0.9.14-1-src.tar.xz",
+      "sha256": "42fdea9fc59be4b8f38dd95d35a30400bb2285ff7ac1cde364cecf0be77f4265",
+      "sha512": "48b08e0b41a8e5bcadf36960d274539dab56a20bc2b0361f473533540b4b67812adcee02c31315de8eb319e8257308a79f3b39220a2f60dcbcd6edfb05eca187"
+    },
+    "x86_64/release/csih/csih-0.9.14-1.tar.xz": {
+      "bytes": 308428,
+      "path": "x86_64/release/csih/csih-0.9.14-1.tar.xz",
+      "sha256": "6d91cc6f8cf75c07996c46eafae14a0fe80d427aca738d1cf983dd97e8214612",
+      "sha512": "9fea1343d7f64b1751cb1bde1f6f6e6f6e22e6e9a235fb677e293d7f65da28a6ac576fd675d674a7cd8400b24fcbb186489a33fb40fb30da5a2edaca5fb8d20a"
+    },
+    "x86_64/release/curl/libcurl4/libcurl4-8.23.0-1-x86_64.tar.xz": {
+      "bytes": 368880,
+      "path": "x86_64/release/curl/libcurl4/libcurl4-8.23.0-1-x86_64.tar.xz",
+      "sha256": "075ff5fd3cacf7b6e3c95b4a957d6afbefbc9cfa3dc35374913d95ebd29fa665",
+      "sha512": "3de5f54fb286383c3a5f0e4cbc1d1b8b874054ab1292e98c342c1d2b2df6a2f9483094a197081f4b684ef8cb68c3d1ba1aa77f212ca0857d5831d5223150b3cf"
+    },
+    "x86_64/release/cygrunsrv/cygrunsrv-1.65-1-x86_64.tar.xz": {
+      "bytes": 69448,
+      "path": "x86_64/release/cygrunsrv/cygrunsrv-1.65-1-x86_64.tar.xz",
+      "sha256": "c4e4938ada9c3f729c59df535cc6f10a69f5bbbf63577b86e8609321c6fb00f0",
+      "sha512": "b69e08367f5cd9df55e5de82aff1249838b93f1662649715076c2f28107b478b2fc12142adbba0a2b4ca403af5073dd33fc555d75fccbc358a9e088236d61663"
+    },
+    "x86_64/release/cygutils/cygutils-1.4.17-4-src.tar.xz": {
+      "bytes": 384876,
+      "path": "x86_64/release/cygutils/cygutils-1.4.17-4-src.tar.xz",
+      "sha256": "2e74cdd59d79e7f3f72f8cc510c152492d813334d07200d2a0c0271958f48a2a",
+      "sha512": "601d41f3fcdaef978fb7097c060cc4c17217150144c5f973325ecb93a47b7329793469277e26eff0f7570e029227fcc45ec73633f69e6a25ae0703184c1e0b36"
+    },
+    "x86_64/release/cygutils/cygutils-1.4.17-4-x86_64.tar.xz": {
+      "bytes": 90580,
+      "path": "x86_64/release/cygutils/cygutils-1.4.17-4-x86_64.tar.xz",
+      "sha256": "ac5bf28a2ef63b311c9799cf04ff647c308026507778a7c330068caf84ef713d",
+      "sha512": "a9c63f8ac86e529fa8809c9637bb80651721003160726e2058c361687e5df6377c4cdbea2d023677b23e1d166bbce37d5a412f7d1135baf075ae2631fdeb77b2"
+    },
+    "x86_64/release/cygwin/cygwin-3.6.12-1-x86_64.tar.xz": {
+      "bytes": 1621132,
+      "path": "x86_64/release/cygwin/cygwin-3.6.12-1-x86_64.tar.xz",
+      "sha256": "b5115799f46d4b10864aaff7a8a1b5e3e7b1bce03727c774f94d678c8dd69275",
+      "sha512": "c2ceaed3f6fb6c52c30c3fc06fe0ace4b5d9c452dc0a20fd31ffbeb46fd3f98cdea82136ff2feb6d889cb56731336808925f93b85bd9315f5fd544848a2bc582"
+    },
+    "x86_64/release/cyrus-sasl/cyrus-sasl-2.1.27-1-src.tar.xz": {
+      "bytes": 3898108,
+      "path": "x86_64/release/cyrus-sasl/cyrus-sasl-2.1.27-1-src.tar.xz",
+      "sha256": "c5d720d5c80c5b9dfdf7f08fd562693b7f854853f8beae080128d61012a91a00",
+      "sha512": "d0d09974d464d746ab7624c46905bdddb5932265394fa08fb46010608144383a588ba8b1d28d08b0ec7be5a619ed42650797bfd066be7c87537b5997b9997fca"
+    },
+    "x86_64/release/cyrus-sasl/libsasl2_3/libsasl2_3-2.1.27-1.tar.xz": {
+      "bytes": 138480,
+      "path": "x86_64/release/cyrus-sasl/libsasl2_3/libsasl2_3-2.1.27-1.tar.xz",
+      "sha256": "0f98a05f75dbe15e6b9e38719c53fd0f1295a6880541b519b9fc8e77ba4dda55",
+      "sha512": "7cbb03e1752c7a36d79afb82b9b02f166404fcd9ef11d04650a5174c2092512d640322c613bbed606c973aa89e5283439cf6766f3b1a1b7fdd8ef4db90735ff4"
+    },
+    "x86_64/release/db/db-5.3.28-2-src.tar.xz": {
+      "bytes": 34327392,
+      "path": "x86_64/release/db/db-5.3.28-2-src.tar.xz",
+      "sha256": "b86ca1c6cc25d960512e0e115231ca2dc5ef842055094cc2013f5c8a754c14bb",
+      "sha512": "b4858dbb4ce01a7651a6b37b11951be2702da805e0f64e8a4d7620066e47fbcf739aee81b2c0c7a6fe17278eae04cf86c42d03f289b6f291f6f526ac76037b07"
+    },
+    "x86_64/release/db/libdb5.3/libdb5.3-5.3.28-2.tar.xz": {
+      "bytes": 883388,
+      "path": "x86_64/release/db/libdb5.3/libdb5.3-5.3.28-2.tar.xz",
+      "sha256": "f1e75316215f1ab30721935308470bd10a912a026ba986dcbbaab01c9a4e8e0e",
+      "sha512": "539c2781efe864563526826833a2b22750e4715067dfa438d5dc231d07d26258dc94757b0c2304600e806d8ab9de7af762f29c1d34d22f763be85ef48a3597a2"
+    },
+    "x86_64/release/diffutils/diffutils-3.12-2-x86_64.tar.xz": {
+      "bytes": 434136,
+      "path": "x86_64/release/diffutils/diffutils-3.12-2-x86_64.tar.xz",
+      "sha256": "15dea1e9de8b076038a381a4046d58d8f1a845e08edcba589baf90c0ac46862c",
+      "sha512": "68097cf116a14ad03509ca9e141e9a3c21e2cf2dcf9db494d483920b9a0fda0f5cf4bb58c3b37d153a430f42900b58870769dcf72fb9dc34fe5c1adde7f5f73d"
+    },
+    "x86_64/release/e2fsprogs/e2fsprogs-1.44.5-1-src.tar.xz": {
+      "bytes": 7600184,
+      "path": "x86_64/release/e2fsprogs/e2fsprogs-1.44.5-1-src.tar.xz",
+      "sha256": "f9fac4b4239e33190559d0453a8b273a558d13859614b18a6b3f4bf0313ae50d",
+      "sha512": "5976599e58ce1942f56c2e45d4e88415ae905a29a10451294647012d049951d4662e06c93492914c5c3d880097a834b8a5476464a302cf954a43393faf7fa6d4"
+    },
+    "x86_64/release/e2fsprogs/libcom_err2/libcom_err2-1.44.5-1.tar.xz": {
+      "bytes": 4132,
+      "path": "x86_64/release/e2fsprogs/libcom_err2/libcom_err2-1.44.5-1.tar.xz",
+      "sha256": "ce3d6826165e61142ba2ca45318e94bfb345a814983a614f7b0b452affe80817",
+      "sha512": "3344fbc09364d789e92a81af5ba1e830dd47cef3392a1ee389a2fd49a9cc56a63afc78bebefb92c025d8222e6e454c114d572f0f395e5e20ede2b2266b0fe709"
+    },
+    "x86_64/release/editrights/editrights-1.04-1-src.tar.xz": {
+      "bytes": 6460,
+      "path": "x86_64/release/editrights/editrights-1.04-1-src.tar.xz",
+      "sha256": "52f3d117e045e0556a5676daf29bbaca21a9b41d5e8d6488c2ff193a7cd989a4",
+      "sha512": "83198f35c862efa5166611c88c239d5afca616be321fba2f7daeb94535ba1d9da9e74df873c66a18660bc1855e2271ed3341ec46c426b991d0487c60d13dc77e"
+    },
+    "x86_64/release/editrights/editrights-1.04-1.tar.xz": {
+      "bytes": 7112,
+      "path": "x86_64/release/editrights/editrights-1.04-1.tar.xz",
+      "sha256": "46260ab16b330133fd5f9f224bdf228782274cf456ed083914fe1a815b7f0fb2",
+      "sha512": "aadc188201441ee1ff5710df0e5550c8ca5cb65421d025c5845921510560a2875c317d1f35b6ea8abbb5077172c0de7fc8f2f55ae95dc8d1e59d26c963c93aa7"
+    },
+    "x86_64/release/expat/libexpat1/libexpat1-2.10.0-1-x86_64.tar.xz": {
+      "bytes": 59464,
+      "path": "x86_64/release/expat/libexpat1/libexpat1-2.10.0-1-x86_64.tar.xz",
+      "sha256": "6486c6c775b77dcb71604dbe19d099f01f41f5dad6bc90c03ac47da8ee761a25",
+      "sha512": "741cdf1fcdc1b874399dd70b50f42296cd17a1e554e636c78b11a43ebee6bab6c7245baf143ab17327a674eb947ae04d8430e423107d8ae226ddae83e3546176"
+    },
+    "x86_64/release/gawk/gawk-5.4.0-1-x86_64.tar.xz": {
+      "bytes": 1496256,
+      "path": "x86_64/release/gawk/gawk-5.4.0-1-x86_64.tar.xz",
+      "sha256": "56cbeeff8e613014fc9091f28cfb1327db096c8f004cf0f69ff5cfb10550bc2a",
+      "sha512": "3604c99921d0cff387279aec1d3b332e8afcd2746b052304c0511221efdb6ae6d4a3117b36593e44adc43c67b6f6c4c48bccf6b686e2e1a5cac644c89613d829"
+    },
+    "x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst": {
+      "bytes": 91626118,
+      "path": "x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst",
+      "sha256": "c8b25799a0b8b33620661db6292ce72ef7264155466642f60a92e2c85b9cff1c",
+      "sha512": "a4fa4be6b610a7d868271027c17c46c5f64e1b125e0bec1d51d34cc47f53a670c95841ad4fdcb5aa236244e8b09e5dc194c64e788fc5011459ba2eb29a815299"
+    },
+    "x86_64/release/gcc/libgcc1/libgcc1-14.4.0-1-x86_64.tar.zst": {
+      "bytes": 59166,
+      "path": "x86_64/release/gcc/libgcc1/libgcc1-14.4.0-1-x86_64.tar.zst",
+      "sha256": "81df68770dd59e1e451d6bce1ba75c020339ce05cf262c6ea5e76aea233ef1f0",
+      "sha512": "5ac8a56e5eee285efcd6dbd05a473e795e181021d7194b8a98dfe2fa201a71f0abe2908e0b4c81490eb5ef472efaeac8e56a61a5f289eee4ad6e90e52a844ff8"
+    },
+    "x86_64/release/gcc/libgomp1/libgomp1-14.4.0-1-x86_64.tar.zst": {
+      "bytes": 112610,
+      "path": "x86_64/release/gcc/libgomp1/libgomp1-14.4.0-1-x86_64.tar.zst",
+      "sha256": "d9db3afeeaa28c5a7b4085ec7ff14e92088cf561f2538eeca0dca5b6e57c46cc",
+      "sha512": "dbc36b7182d25ca655f23105997a5d1f0d3e1a9e82dbf38928750dff00e1af411af1c9c6f2020d828dbb676e984a17444c8ff5cddfd0769f96ea6a85100ddb8d"
+    },
+    "x86_64/release/gcc/libstdc++6/libstdc++6-14.4.0-1-x86_64.tar.zst": {
+      "bytes": 651767,
+      "path": "x86_64/release/gcc/libstdc++6/libstdc++6-14.4.0-1-x86_64.tar.zst",
+      "sha256": "146d46ab5e842dddba46aa32869d408303315e6d0da4e304faafcd9fc20fb776",
+      "sha512": "3d86409193c952618eee7e2dea32bdeb97f22ee800e13cc46f98b5095d4d0b1b31ac4336dc5819abb2d553ad1c2151619e9f6f337dfe921ba80fda1323f6f4e3"
+    },
+    "x86_64/release/gdbm/gdbm-1.26-1-src.tar.xz": {
+      "bytes": 1228800,
+      "path": "x86_64/release/gdbm/gdbm-1.26-1-src.tar.xz",
+      "sha256": "a432b30ff6ad6098cad255d73b9656fc2438d3d6cef21c7a301d5b304ff8dffc",
+      "sha512": "ad0b21614bb22c3a6f4640a38f3c99c41f38797cb3987e31b0839ec9ea5047f01f60caab7d89fc66e4221da93aae2ce225cccb5b167fa781f28544d5f79d6f9f"
+    },
+    "x86_64/release/gdbm/libgdbm6/libgdbm6-1.26-1-x86_64.tar.xz": {
+      "bytes": 25436,
+      "path": "x86_64/release/gdbm/libgdbm6/libgdbm6-1.26-1-x86_64.tar.xz",
+      "sha256": "5c4a88387dce8cfc9d8fd413197cc88d0d83f72a3479edb9bf79f7359da6304e",
+      "sha512": "8ed666a5b978b40f8cfc69d270d47cd674a31eb41bac499f783137eedfde6aa02ba4346de3d5dc3184d9af10ec80f57730c7517a88732616f4c6e0ef637d4bce"
+    },
+    "x86_64/release/gdbm/libgdbm_compat4/libgdbm_compat4-1.26-1-x86_64.tar.xz": {
+      "bytes": 3892,
+      "path": "x86_64/release/gdbm/libgdbm_compat4/libgdbm_compat4-1.26-1-x86_64.tar.xz",
+      "sha256": "e3b7180b02cba4b6a9439df6786869bd0f5e90077c7ddf12fa82aef77ccb6352",
+      "sha512": "fd026dd74c495c1ee67b790269e77e8525ad78d52d4895923443feab55f7bb32dc07b115d490143c7e0277167d9cdbef5dad4707ecc7ca6df13a9f1a5184f8ca"
+    },
+    "x86_64/release/gettext/gettext-0.26-2-x86_64.tar.xz": {
+      "bytes": 1380256,
+      "path": "x86_64/release/gettext/gettext-0.26-2-x86_64.tar.xz",
+      "sha256": "c44b4ef23bba49924b8075c885e353566cfaaae664016bfeed93ac72a7b5d052",
+      "sha512": "cb5d602fc92e1cc7c6ca4eeec37022a28186809ff27aac03a6ede2c66cab5dad036843155fe1ec8e436ce80fb2b90298339df24dfe71875b353de32f0db6b36f"
+    },
+    "x86_64/release/gettext/gettext-devel/gettext-devel-0.26-2-x86_64.tar.xz": {
+      "bytes": 1388820,
+      "path": "x86_64/release/gettext/gettext-devel/gettext-devel-0.26-2-x86_64.tar.xz",
+      "sha256": "5013f253acad3626358f61b371979c880fa9e51314b55360a94184f1711c2f69",
+      "sha512": "f518dcc060239819991a1de15f364ca99ec9bcc78df3450ab0f60dc157f1270673383d8a787a12eccf69dbf3c16094cd964e84c1f50886a2e03796db48e8a026"
+    },
+    "x86_64/release/gettext/libintl-devel/libintl-devel-0.26-2-x86_64.tar.xz": {
+      "bytes": 287312,
+      "path": "x86_64/release/gettext/libintl-devel/libintl-devel-0.26-2-x86_64.tar.xz",
+      "sha256": "b10deb76fad2fd28ea8590b5ea87fa047f1fe6b351c76205019f337e1e340166",
+      "sha512": "c3d1677a96073d4d6cb244da5046abf069842a422a8f75f0dd1806648e3a61cb8686f9d1700e033e65551c4de2ca1971a70f6c2232d5171ff5ddf50a1cb86543"
+    },
+    "x86_64/release/gettext/libintl8/libintl8-0.26-2-x86_64.tar.xz": {
+      "bytes": 61224,
+      "path": "x86_64/release/gettext/libintl8/libintl8-0.26-2-x86_64.tar.xz",
+      "sha256": "742f610cc82e47136e29eba3c7b6ad122b06725ebe25bb8ff42f12ae1758b4a1",
+      "sha512": "0c3fd1d1ff836e2b0dbfb4e7396c3b0edc55d3c09fb053c8a512340b197ebb5e751a146e40c42caee96df2ea097a4755dc2cf2aebbab9a688dcd7767b5bb62e5"
+    },
+    "x86_64/release/gettext/libtextstyle0/libtextstyle0-0.26-2-x86_64.tar.xz": {
+      "bytes": 236780,
+      "path": "x86_64/release/gettext/libtextstyle0/libtextstyle0-0.26-2-x86_64.tar.xz",
+      "sha256": "34cd277b70e26b9c2676bce6640073718763b2280ca7333aac6161519f6d4b07",
+      "sha512": "fc4b9c316f3f6d014b7937ebd701be45321859000b8395e6299f1d38d505ba1ce4c485ac26e8d6deac16bf11dd7ae85d4c43282def47e4f2a2f6bc23a0307ac2"
+    },
+    "x86_64/release/git/git-2.51.0-1-src.tar.zst": {
+      "bytes": 11755852,
+      "path": "x86_64/release/git/git-2.51.0-1-src.tar.zst",
+      "sha256": "60649ff1b615fb40e26587808dc5f6c22676ab14651f61261f464b3f3b9486e0",
+      "sha512": "8f6e4059924cd83e764d5d6de529ae150403533395cf004b354c26e4053de97dc1dcdff38ff35d21cf2e926244147a0d5f75b64001f5e9d227d5a846906dac03"
+    },
+    "x86_64/release/git/git-2.51.0-1-x86_64.tar.zst": {
+      "bytes": 9710553,
+      "path": "x86_64/release/git/git-2.51.0-1-x86_64.tar.zst",
+      "sha256": "af5b9a71e451a3e95e82568682bb20d64a4673fbb4e79b86dcc9a032181046cd",
+      "sha512": "0927767d61bb2ebf24f642bcd39bda4d41ccbc0158f03d453d36fe564391356ec4589fb5e2c0dcf33d57a32e46ed1a27bbe9220ad6c6a1c747b99caaaa6eb5e3"
+    },
+    "x86_64/release/gmp/gmp-6.3.0-1-src.tar.zst": {
+      "bytes": 2095913,
+      "path": "x86_64/release/gmp/gmp-6.3.0-1-src.tar.zst",
+      "sha256": "8d4ad4ebc0375bb26bdd198e009f416e5924c158dfacb2465df5caeeb1eca869",
+      "sha512": "fb2d8d5106aef273c028e3b5772a7c1d11dcd8b82f69ce1e19c46f0fd3cfc34d49a2b76614527f0f98882efa369e7825bfb9232e746976b8e0cb35c6e38f2e8c"
+    },
+    "x86_64/release/gmp/libgmp10/libgmp10-6.3.0-1.tar.zst": {
+      "bytes": 254680,
+      "path": "x86_64/release/gmp/libgmp10/libgmp10-6.3.0-1.tar.zst",
+      "sha256": "ba3abde78a2c4838e97b70c1251ffb74038032dc40a54cd5a1285a441718b1e7",
+      "sha512": "947cd56e1945ddf180622b453f17e6655b4ee3e79fcc91238370a8826b88cd07c31d939f1ed7b87d91344d46fee90af2560105267a9207dcca800cba72459191"
+    },
+    "x86_64/release/grep/grep-3.12-1-src.tar.xz": {
+      "bytes": 1922824,
+      "path": "x86_64/release/grep/grep-3.12-1-src.tar.xz",
+      "sha256": "b979ef98aa74bbf4c647609edf63877590963280f32c5611ddbaf0ab574b9124",
+      "sha512": "0890bfdbe2ade72d1f9ddccfa3782af054ddbdd8a831446fb01e5e567491910dc64de10ed73668aabfe97ecd255af500ba1d3ee9ec1e8f94131916f93dcd5920"
+    },
+    "x86_64/release/grep/grep-3.12-1-x86_64.tar.xz": {
+      "bytes": 418788,
+      "path": "x86_64/release/grep/grep-3.12-1-x86_64.tar.xz",
+      "sha256": "0619e2d7654dc1e7ca580d2391498b27b4b295888bc94fefbbf1002494a8c86e",
+      "sha512": "2ba28b5d93c352bc3f3f0f232e2052e6651b71cc535841f4ff8cedb23e61e9e4c030d7d5516ed9c797074e1a59cbf3a56732ca678cb0e986e86dcbbf25955976"
+    },
+    "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz": {
+      "bytes": 9488172,
+      "path": "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz",
+      "sha256": "db1342c6d2a4411259a54386d3de9f17afd716a762dc6e39e61c73decc9e4acd",
+      "sha512": "388e966277d23f15e2687fdebc7a1d9f215780e26d9e69e9370a28e2ba499abf5335d5f6b89d2e44e702c993f49e1b44ee5af6552535d292fdd0f22609da09bd"
+    },
+    "x86_64/release/krb5/libgssapi_krb5_2/libgssapi_krb5_2-1.15.2-2.tar.xz": {
+      "bytes": 102828,
+      "path": "x86_64/release/krb5/libgssapi_krb5_2/libgssapi_krb5_2-1.15.2-2.tar.xz",
+      "sha256": "c15f980020ad00eaedeb8587ad67cd63fdfe375bd3c45d4a830dccbe2604d9fc",
+      "sha512": "0b9922b28f24f260bccb179c52354377173c1f0243420fb655154b4bd6da99af33b17c172dc46344d9fb38756abb0d8d449d5c7fba7f179dda7a3337c330224f"
+    },
+    "x86_64/release/krb5/libk5crypto3/libk5crypto3-1.15.2-2.tar.xz": {
+      "bytes": 73344,
+      "path": "x86_64/release/krb5/libk5crypto3/libk5crypto3-1.15.2-2.tar.xz",
+      "sha256": "32970af8cb53f602464dc2ccc03492214709939b9d104b5ba9208b9bb2294b61",
+      "sha512": "249808d087f1a1ac7a5b117aaf499e173c9e404b224b9d9ff5a5fa1d2ace8b7c1185100bfa33174a82cbc250f376671d48b7d93d11924b5c4b524897841e2967"
+    },
+    "x86_64/release/krb5/libkrb5_3/libkrb5_3-1.15.2-2.tar.xz": {
+      "bytes": 236076,
+      "path": "x86_64/release/krb5/libkrb5_3/libkrb5_3-1.15.2-2.tar.xz",
+      "sha256": "c7a3097f9b70f94d63b3423d77950f8133ea8cc09866cdd549da054d4a3a25ff",
+      "sha512": "639bb23f5bafc62fe6d36d44f1786445b949db5547dee66c73ec75c5d1d9d3444b8f326ffae811fb18fed3e85fead713362cf2c2488f880d3f5bc8ea087cee64"
+    },
+    "x86_64/release/krb5/libkrb5support0/libkrb5support0-1.15.2-2.tar.xz": {
+      "bytes": 14424,
+      "path": "x86_64/release/krb5/libkrb5support0/libkrb5support0-1.15.2-2.tar.xz",
+      "sha256": "b16c2fc9c30e3e8d08d4c03a971aaa1542dd3adb079c5481bae36f20517a20cc",
+      "sha512": "93162fc8430153b054c77c1dea7d9df6be8422922a9ee6fd923b46797c466200d78e80cb4e17387dd18ed1631a7828a57169fdc743c7b2a7a270259aa586113d"
+    },
+    "x86_64/release/less/less-710-1-x86_64.tar.xz": {
+      "bytes": 177064,
+      "path": "x86_64/release/less/less-710-1-x86_64.tar.xz",
+      "sha256": "5bcf52365246e723577c2fe7449666faa63955c72d22df7d0edc86d3dc81d404",
+      "sha512": "b46f37b63a6ba1db79c4e6100792c892c74040a7f547106d67409da1e183820fcbbd637413c1da1c8a62e7c66e82e577c099b8318dadf7eede26b5d410c70ed2"
+    },
+    "x86_64/release/libedit/libedit0/libedit0-20251016-1-x86_64.tar.xz": {
+      "bytes": 77960,
+      "path": "x86_64/release/libedit/libedit0/libedit0-20251016-1-x86_64.tar.xz",
+      "sha256": "be97ae2011c3d472d21d7b30e26dc1a8b8ce64fea7eff811ac3b77506061567a",
+      "sha512": "4c5afd4f494da552e3073dd9cd0a25b95d29065fb9b68ad3dfc2e2546a40e9f038821dd15bbece3f1d026276df798afc3a90dd09c1c9265df6fb262055781170"
+    },
+    "x86_64/release/libffi/libffi8/libffi8-3.8.0-1-x86_64.tar.xz": {
+      "bytes": 196924,
+      "path": "x86_64/release/libffi/libffi8/libffi8-3.8.0-1-x86_64.tar.xz",
+      "sha256": "3e833206d8a66988025b5326c6536d07b67e2e40fc70922166234d5598b43d02",
+      "sha512": "935a0567f740a314d70ecd4adc8c4cf5ad37c6fb43f2d26dee882d4fda71f08efb2646bee10cee6e2000f52e25cce87fa29ce07665ba6d22532e0daa76bc887c"
+    },
+    "x86_64/release/libfido2/libfido2-1.17.0-1-x86_64.tar.xz": {
+      "bytes": 102452,
+      "path": "x86_64/release/libfido2/libfido2-1.17.0-1-x86_64.tar.xz",
+      "sha256": "97d5a7b88ec2c0b9cf5e94793b7bfe30ac5c111d60c74dd5b324848272eebc09",
+      "sha512": "d6134d478fda6738038d59834210f9ee6ab33fc7acafc9c00f9e439090ddcb404c271056732556b74a81325006d429cacb6000321ec370a93f2b43fb2cd0d118"
+    },
+    "x86_64/release/libiconv/libiconv2/libiconv2-1.19-2-x86_64.tar.xz": {
+      "bytes": 555664,
+      "path": "x86_64/release/libiconv/libiconv2/libiconv2-1.19-2-x86_64.tar.xz",
+      "sha256": "c424218c7ef7d82a3481d5aa7f1f1dda8364524fb86b687871184647ec59fcbf",
+      "sha512": "a1b23e24e0a495e7163923bcf40a4b933403e0826cfc0d9bde785bc92c909b8c4fb94b1e6b2c0242f4328a723855e72ff3baab9f557ef855b7fe7a7d901b0943"
+    },
+    "x86_64/release/libidn2/libidn2-2.3.8-1-src.tar.xz": {
+      "bytes": 2157184,
+      "path": "x86_64/release/libidn2/libidn2-2.3.8-1-src.tar.xz",
+      "sha256": "e56fbabcec1baf6af32c5be609500414156eb64cc191ba0b961eea58e888ec93",
+      "sha512": "e6a23095763f1b75a7ef8029a03d1ea933433e4b7012ea4fa37a6961ecb20a1ad9050d0027620507018607deb3355ca9b06ce4c7e233781bb28f46876ed7795e"
+    },
+    "x86_64/release/libidn2/libidn2_0/libidn2_0-2.3.8-1.tar.xz": {
+      "bytes": 117676,
+      "path": "x86_64/release/libidn2/libidn2_0/libidn2_0-2.3.8-1.tar.xz",
+      "sha256": "23a3ee52643cf3dbcb4736b6158eb5417879b8e139b16c5f8be9d7e25836c5ef",
+      "sha512": "0ac5f0b8809e27fdff86ba7cbf344f6527b7337ad0cc00bbb6813ccfff39803e14aba7fbed17871c17d7e8993a80308bb5b95a24d5cb44c191ccc50e99be4974"
+    },
+    "x86_64/release/libpsl/libpsl5/libpsl5-0.23.3-1-x86_64.tar.xz": {
+      "bytes": 59816,
+      "path": "x86_64/release/libpsl/libpsl5/libpsl5-0.23.3-1-x86_64.tar.xz",
+      "sha256": "b85baa3f85a7c266674ed72108241293250a2374e4a9ccfa0f143aac12591cd3",
+      "sha512": "e0d990b0f423004a426f1b2eb288bd5323bcf2a91a34485f6da6939d1f757b344c1ba3ecd37d5c31f9158f50cb3c6af3b9ea805f5147030c2807e3217023866e"
+    },
+    "x86_64/release/libssh2/libssh2-1.11.0-1-src.tar.xz": {
+      "bytes": 1058764,
+      "path": "x86_64/release/libssh2/libssh2-1.11.0-1-src.tar.xz",
+      "sha256": "a5ef22a7cec30969e198421c81997b0c8a438d25caaca51136826b290095cdcb",
+      "sha512": "97a8f128483278a185b8877165822aad2b1f1eab39618e1b59b46997fe94433ca38b827077c4250e34af001c20b38f1684d9ae5acec43bfa4b6c427e12701324"
+    },
+    "x86_64/release/libssh2/libssh2_1/libssh2_1-1.11.0-1.tar.xz": {
+      "bytes": 186580,
+      "path": "x86_64/release/libssh2/libssh2_1/libssh2_1-1.11.0-1.tar.xz",
+      "sha256": "0a8a88fe94c929199221a52b5a665453437fd7027addd9a198546682f85753de",
+      "sha512": "6a4ad8255271c78671e1ceb7fcfe4f43eff900c90942ad0b8446070cd496f7297b1b8bf9a1ad79bd9f419ec2ee2a73761ef1b29956861265657354c75d656463"
+    },
+    "x86_64/release/libtasn1/libtasn1_6/libtasn1_6-4.21.0-1-x86_64.tar.xz": {
+      "bytes": 32072,
+      "path": "x86_64/release/libtasn1/libtasn1_6/libtasn1_6-4.21.0-1-x86_64.tar.xz",
+      "sha256": "b382cf24c6942ecd1c44e0f9505df021a92582d6ef2567446237cc156bff5827",
+      "sha512": "d28713b27d5d41408b29caed785e29380da4d8b4ccdc1c479ae13906e6765bedc6d6b9e6c1c22fd2111d678fcf1663187d3de27d7ad2e104cd48c38086189e36"
+    },
+    "x86_64/release/libunistring/libunistring5/libunistring5-1.4.1-1-x86_64.tar.xz": {
+      "bytes": 498220,
+      "path": "x86_64/release/libunistring/libunistring5/libunistring5-1.4.1-1-x86_64.tar.xz",
+      "sha256": "f90c81793e5abc40a3d70f0697ee32dd237fa8548097d577450325c9d76b7574",
+      "sha512": "cbd454f5068bfb9291d440a3b03b0c58437aa0342a199007d5cce6fa006b6b5ea4d3ba10c136fb0257ffb0d0199db73484275c632506e4ec31c81e1746667b80"
+    },
+    "x86_64/release/libxcrypt/libcrypt2/libcrypt2-4.5.2-1-x86_64.tar.xz": {
+      "bytes": 106104,
+      "path": "x86_64/release/libxcrypt/libcrypt2/libcrypt2-4.5.2-1-x86_64.tar.xz",
+      "sha256": "71bfbd6feb19a4803afb6f33908b4dbb46d1629dc850b1715cb69e87e07bc7a7",
+      "sha512": "7668d29aaebba8ca94e48e810d92108db72b067b2786cea8dcf4a049c29f20f0aeb8653a6e9524869c69e0b1df9d4d0ac499a052a86f0d44178e8a8167002c97"
+    },
+    "x86_64/release/libxml2/libxml2-2.13.9-3-x86_64.tar.xz": {
+      "bytes": 33024,
+      "path": "x86_64/release/libxml2/libxml2-2.13.9-3-x86_64.tar.xz",
+      "sha256": "2079dec9c9192b4e663a3d1206154867dc27cef0aa764d8acd524b5124d98af7",
+      "sha512": "a0638c334403dd7a87a2ab1ae31df81e5156a8940849706733264d5e095320a31a58d280762d8512536968b2e0fe6a81d9a2e4ce20968da70bc38f35f836b5db"
+    },
+    "x86_64/release/libxml2/libxml2_2/libxml2_2-2.13.9-3-x86_64.tar.xz": {
+      "bytes": 459544,
+      "path": "x86_64/release/libxml2/libxml2_2/libxml2_2-2.13.9-3-x86_64.tar.xz",
+      "sha256": "429101e291a640663e490159962cf9c2830d60b2676e30978a292890480584ef",
+      "sha512": "8978ce52fcd917fd498713b4ab6d73090f59a5bbc6bc623ca842b7e411e382b59dc96af679f1a76914ad5196cd23aa75e0b358bc1b2f8a9c5c041d8a3251cd61"
+    },
+    "x86_64/release/lz4/liblz4_1/liblz4_1-1.9.4-1.tar.xz": {
+      "bytes": 53296,
+      "path": "x86_64/release/lz4/liblz4_1/liblz4_1-1.9.4-1.tar.xz",
+      "sha256": "c662e8a7b2424e7da48f1ce01554a5548ad8e1af980cc9bd9e3d6e44dc32042e",
+      "sha512": "70e6b0f3af2c5e04089c955b46c13293ab935ee4683e4690da0cebfffba4ba91614004aede99dd804f54e4def93461159f55d151e7fbb647d1ca97ca29e619cc"
+    },
+    "x86_64/release/lz4/lz4-1.9.4-1-src.tar.xz": {
+      "bytes": 356588,
+      "path": "x86_64/release/lz4/lz4-1.9.4-1-src.tar.xz",
+      "sha256": "92b3bab79cb29584da779c3028c0ac0e926dda6a52006b245847a8a4ef2ec957",
+      "sha512": "6778ed42184c5f702ca8a2743a8df7384592b445e75c8ad778ba2b73c4bcc8cdcd2363bf370dd8816479d5f7476dce73929dd215822455f46e3a6fec54d8480a"
+    },
+    "x86_64/release/mpfr/libmpfr6/libmpfr6-4.2.2-1.tar.zst": {
+      "bytes": 284416,
+      "path": "x86_64/release/mpfr/libmpfr6/libmpfr6-4.2.2-1.tar.zst",
+      "sha256": "8128c35ca2079a083ab58956ab9a39a5885d3280d62182bf3ac2e9e7fff20f50",
+      "sha512": "8203dc61bf646041c71f7fece9fe59422ded96ac28dd24826ffb00a9607f274f3226673f9bee441f32b424a7e26c2f178281bd7836db26b0253d37da208d06a8"
+    },
+    "x86_64/release/mpfr/mpfr-4.2.2-1-src.tar.zst": {
+      "bytes": 1508481,
+      "path": "x86_64/release/mpfr/mpfr-4.2.2-1-src.tar.zst",
+      "sha256": "c2adb494187ae66f4821d08431e01b0396a1c84b1fd3422b331b71539c583d77",
+      "sha512": "60e5406de4b0416a1c56697327297ded22d4c45d069eb9e0ee3c8add7401cb7ba40748f80d5425935f787280f70cc9efee3a8bfdbed71f6e86ec89bbd6fcd115"
+    },
+    "x86_64/release/ncurses/libncursesw10/libncursesw10-6.5+20240427-1.tar.xz": {
+      "bytes": 393928,
+      "path": "x86_64/release/ncurses/libncursesw10/libncursesw10-6.5+20240427-1.tar.xz",
+      "sha256": "e829d7b4c2177c6a81a31bdaeb0523e5e5da4ea91078d9292e8d528ed34241e9",
+      "sha512": "08102f7a7083cb5663fecc46d819f2ece4123444a8f94c42300f03f7eebd40395f556c44b22ab58bf57321b44d9b8fb8b19358e535c7500d36e52d48b05dcca8"
+    },
+    "x86_64/release/ncurses/ncurses-6.5+20240427-1-src.tar.xz": {
+      "bytes": 3703872,
+      "path": "x86_64/release/ncurses/ncurses-6.5+20240427-1-src.tar.xz",
+      "sha256": "eb342b46105d874711eca7d0f347a71aea12a7460d46c74f2c95132c29bb92ca",
+      "sha512": "e16cffd412ae0b998553a162041b71a5fb20b89b36a1d2acc5de633a82430010de58439fddbd16bfba1679697659a43d3672b9a3f53e03353bd4ad22a7a8f09b"
+    },
+    "x86_64/release/ncurses/terminfo/terminfo-6.5+20240427-1.tar.xz": {
+      "bytes": 94760,
+      "path": "x86_64/release/ncurses/terminfo/terminfo-6.5+20240427-1.tar.xz",
+      "sha256": "2f55b9233fd027b2a63a1731b90a10c304b9fb94e206deddee90f2137d10f604",
+      "sha512": "128fb04f188bbf2af3060416193c9879a9cbbf7e5486febf851f35c3d9d00b9d61a0e2bf4be575d2308fd665a224ce5674485dcfd071125c3a8d199a4b88a042"
+    },
+    "x86_64/release/nghttp2/libnghttp2_14/libnghttp2_14-1.69.0-1-x86_64.tar.xz": {
+      "bytes": 86464,
+      "path": "x86_64/release/nghttp2/libnghttp2_14/libnghttp2_14-1.69.0-1-x86_64.tar.xz",
+      "sha256": "a33e5bfbf78e6e0bcf0b52dbc2ea9c3a5988f7e7b999d7b990dc48dd30c2ec3a",
+      "sha512": "614c20bfa3dcdd43bc115e861319d26ba3835e58afa004168b55de31db64860bb81b643bf931cd395d409451e0f1d7b2c8dab682c0699ba4574fb90ecdb2479d"
+    },
+    "x86_64/release/openldap/libopenldap2/libopenldap2-2.7.2-1-x86_64.tar.zst": {
+      "bytes": 157534,
+      "path": "x86_64/release/openldap/libopenldap2/libopenldap2-2.7.2-1-x86_64.tar.zst",
+      "sha256": "c635e3e5715138a91cec5f1fd4788da8096cc7a53922cd3b03540b1152ab15bc",
+      "sha512": "5e5eb0db25a910a3f0415b320d0c501b43d543b49440b92a8927a5f7d4989f57133b0f24446c836e7cfca48eb282510733dba44bb505577a5f695816191e88ea"
+    },
+    "x86_64/release/openldap/libopenldap2_4_2/libopenldap2_4_2-2.7.2-1-x86_64.tar.zst": {
+      "bytes": 157210,
+      "path": "x86_64/release/openldap/libopenldap2_4_2/libopenldap2_4_2-2.7.2-1-x86_64.tar.zst",
+      "sha256": "f93d2bf691dae843d3231bd4206d636bfa5a073c49d12b998ec356c3df7350fb",
+      "sha512": "2dd3ba4b44679e53c00c01f3136ae019388f8a7a30a9f40a3c80756fc90c0db4f03b4d472f6df0c151fb8781c1ed00a1937f4861b5b96297fdcf9c52a506405a"
+    },
+    "x86_64/release/openssh/openssh-10.6p2-1-x86_64.tar.zst": {
+      "bytes": 1347607,
+      "path": "x86_64/release/openssh/openssh-10.6p2-1-x86_64.tar.zst",
+      "sha256": "b27d3da91a87f91dd815e72ae03e5646b0cd2b87ea55689a9d5b2e01a389c5b3",
+      "sha512": "06c375aa1887c771c8e4a183ccb4587d8121705fd9636b4e012a6920eb76c12dd689f33e62cd21e2392d3c9a4dcac17e63f03d28c0598b12a7fda4b48e3f3215"
+    },
+    "x86_64/release/openssl/libssl1.1/libssl1.1-1.1.1w-1.tar.zst": {
+      "bytes": 1255182,
+      "path": "x86_64/release/openssl/libssl1.1/libssl1.1-1.1.1w-1.tar.zst",
+      "sha256": "ad3ee6468cedbff8af88b173b4ef1da3e4b9e9b69628bd471801e954bdf9aa00",
+      "sha512": "d03c5050e1cf5c8420824e5f825916f460ada86df695b0c8dd9eff7f1d94fe7131b35ed2c3d94972aad109610236f50c874a087bbf7bb1485807f59bddafa047"
+    },
+    "x86_64/release/openssl/libssl3/libssl3-3.5.10-1-x86_64.tar.zst": {
+      "bytes": 2103655,
+      "path": "x86_64/release/openssl/libssl3/libssl3-3.5.10-1-x86_64.tar.zst",
+      "sha256": "53a96336ef26cbc25b48a36d1f59cc8e98c040119606e9dae2167ecd2366dce3",
+      "sha512": "2894497025cad2709fdd7dfabb8c43750d144c9ab4396e58c857d2a5fa35367eb77773f504f2891dc1f699181f11665d4b0eb9158331ba7c2b25f95f6e170cf6"
+    },
+    "x86_64/release/openssl/openssl-1.1.1w-1-src.tar.zst": {
+      "bytes": 9896162,
+      "path": "x86_64/release/openssl/openssl-1.1.1w-1-src.tar.zst",
+      "sha256": "1dcbc0d532df48e203d57e2271eb1999f75a78d72fe1294e4d534955c12ea9d8",
+      "sha512": "88037310892947b17e44206cf19ff766f24f082c244f1dedd321991bc1fb3d97948547cf6ac1a6becd4752026166fbbcd624a9c802d4b473e07bd99e6d330123"
+    },
+    "x86_64/release/p11-kit/libp11-kit0/libp11-kit0-0.26.6-1-x86_64.tar.xz": {
+      "bytes": 386044,
+      "path": "x86_64/release/p11-kit/libp11-kit0/libp11-kit0-0.26.6-1-x86_64.tar.xz",
+      "sha256": "defdfd6d604884579a162a5e0bdf7aad6f1b31cb39160f704bd29c37838abc94",
+      "sha512": "4330ab3df8385566274b89f8d57c295dec699073d8946ce246fe766a6cd3e1060b718d4ccfe4e74094d85fb4d4d141041b546d04b18ea1a5ef75ead7caffaebc"
+    },
+    "x86_64/release/p11-kit/p11-kit-0.26.6-1-x86_64.tar.xz": {
+      "bytes": 183744,
+      "path": "x86_64/release/p11-kit/p11-kit-0.26.6-1-x86_64.tar.xz",
+      "sha256": "da2f6209dd324f4e141fdae15f3fb92ade7dd1e39a69b8f672da849d94ee466b",
+      "sha512": "9d01ffd7bdcb5e0c2a67d3579705508b3c5313135fbc3e26bef6e67ffe4d2f11e900ac4f3a4d966396fbc26913a5b0a3f68ffb5b83698e30ddc1ed8a706ec28d"
+    },
+    "x86_64/release/p11-kit/p11-kit-trust/p11-kit-trust-0.26.6-1-x86_64.tar.xz": {
+      "bytes": 110284,
+      "path": "x86_64/release/p11-kit/p11-kit-trust/p11-kit-trust-0.26.6-1-x86_64.tar.xz",
+      "sha256": "8ad788118efd005fd5597b31fad96e2698a55da89a255ed52870c5196a2959fd",
+      "sha512": "f4a29767859bad5e52e078364a654df8207268fb87f8613d3ceb6fac4a5a02162435f000781dbae5dff1d324afe039a407d85c753b980d436373b8a09d45762d"
+    },
+    "x86_64/release/pcre/libpcre1/libpcre1-8.45-1.tar.zst": {
+      "bytes": 166711,
+      "path": "x86_64/release/pcre/libpcre1/libpcre1-8.45-1.tar.zst",
+      "sha256": "0a22afdf768d61f6406848f680841a7f9fae096bc880a4cb1321596268d57603",
+      "sha512": "85c793ed3622a00b811773b94c45376882513e267b9f1d2a3efa0bc42ff86a4e4bebd8362a193d302e66ae9e5c9b93befc1bb1096c0fd397e2cd0f5632c808dd"
+    },
+    "x86_64/release/pcre/pcre-8.45-1-src.tar.zst": {
+      "bytes": 1580850,
+      "path": "x86_64/release/pcre/pcre-8.45-1-src.tar.zst",
+      "sha256": "b80aec8df037c03ad8bb9f4276b47a12f4550a27f2113bb1d858a34769b67d97",
+      "sha512": "adc2fbd4bc4b6adc1353c137525e8b56a02419237aa226912ee12e495b36ce06954975cf909cd0c8397d59b09172ba761a253bc68d31969e5b0bc85507ec77d2"
+    },
+    "x86_64/release/pcre2/libpcre2_8_0/libpcre2_8_0-10.49-1-x86_64.tar.zst": {
+      "bytes": 244195,
+      "path": "x86_64/release/pcre2/libpcre2_8_0/libpcre2_8_0-10.49-1-x86_64.tar.zst",
+      "sha256": "11461318ad3565ef909cd4a030ba40adde845c58010d947f0e7cd2d36b49cfca",
+      "sha512": "4093be5fdc2077d078865c1a553df6bc2fe5c02b4ea106e605c4d92dfd876c68ca894908539e86fdb089d60b376776a941f2645c21b2cad76027a335ac338bb0"
+    },
+    "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-src.tar.zst": {
+      "bytes": 85845,
+      "path": "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-src.tar.zst",
+      "sha256": "0a7e6a47b82eda23c36d00c3844ba02949a0c783ef24ea92c6ea6fe340716ad8",
+      "sha512": "0b3ae2a3336633fc02c0363a5d959233e4e8cda8eaea42bddf6ba194681f7a60fc13223359afe569fca32f817635ed93eb7f9d7feebd64458fa0c96c8c9c70b2"
+    },
+    "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-x86_64.tar.zst": {
+      "bytes": 21535,
+      "path": "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-x86_64.tar.zst",
+      "sha256": "7cc0b178aa8806be20cda3977fefc84cbecee1de538fcc4998bc8b5e7c7ac383",
+      "sha512": "fc43a0808d9ed2e0f72d7cad17adaf43999e9a3bc61a79732918d15f165f3ae524e2fd65c27210cd82186690d069aa3b912fbe1ba8e04c26e75bf877500415b3"
+    },
+    "x86_64/release/perl/perl-5.44.0-1-src.tar.zst": {
+      "bytes": 14927805,
+      "path": "x86_64/release/perl/perl-5.44.0-1-src.tar.zst",
+      "sha256": "7f1f1870257397563a85ed1099186d443dad4b8ff25d7a2afb55aa346605bcc9",
+      "sha512": "26be3a3db4ed18e20898825d4503189a0e1fa6b326800f5a9b26c4dfe5d2fa6c976f918d75565610a8e74877ac7c6e0e328808d34fc0c7b1205e7dc579fdaae6"
+    },
+    "x86_64/release/perl/perl_autorebase/perl_autorebase-5.44.0-1-x86_64.tar.zst": {
+      "bytes": 175,
+      "path": "x86_64/release/perl/perl_autorebase/perl_autorebase-5.44.0-1-x86_64.tar.zst",
+      "sha256": "33bdd796923d492bfc07a89059989d28062c4d18624bd9bdab683f2c2b0dad07",
+      "sha512": "55cd94604cfa3e2491df45e5a3715f32b2dee8298a656ca2da8de2eba4096329c595228a8c950760e9641b2c6097309571350c0ffe1c8d13759eb76ec841a4f8"
+    },
+    "x86_64/release/perl/perl_base/perl_base-5.44.0-1-x86_64.tar.zst": {
+      "bytes": 3772189,
+      "path": "x86_64/release/perl/perl_base/perl_base-5.44.0-1-x86_64.tar.zst",
+      "sha256": "b7f85bac3ec1f96d6c1a6ff41f37dae3654aecc29e5409ac7de3be23c7609d87",
+      "sha512": "3039e7a60c950cd682d8372f948ec83f7ebea27e9b425ab7406ed2eff0bebb80f7622423cf82b9ab07e34deb183bdf1b56fe129c8306bd2cfb04e7cd96beb992"
+    },
+    "x86_64/release/popt/libpopt-common/libpopt-common-1.19-1.tar.xz": {
+      "bytes": 18536,
+      "path": "x86_64/release/popt/libpopt-common/libpopt-common-1.19-1.tar.xz",
+      "sha256": "ee5da725da5c83a517f09e4ffd49183a26484e62a36e99be84d5c0a0a711f77f",
+      "sha512": "4d69e6d7e196cdb4caad558c5d7543f706a4c6d7053476be861be07672506e378084126f22903deab8113557f757d2a07578f4a790ae316a2ea50ba612148a43"
+    },
+    "x86_64/release/popt/libpopt0/libpopt0-1.19-1.tar.xz": {
+      "bytes": 18748,
+      "path": "x86_64/release/popt/libpopt0/libpopt0-1.19-1.tar.xz",
+      "sha256": "743756183b3aeab280b03fc6feb83832a109991290cb3ad7850e35021b0de4dd",
+      "sha512": "e820a7bac13cdd3bff07673ac54dcb80f342c6a32917035f218ef255bdb707d654ee6a1684242d7ce8439eebf050ade6566f27f5118896fbf8e0171173b5bfee"
+    },
+    "x86_64/release/popt/popt-1.19-1-src.tar.xz": {
+      "bytes": 598796,
+      "path": "x86_64/release/popt/popt-1.19-1-src.tar.xz",
+      "sha256": "7cd4fc89f81b9a40a3064e9a8c46f5ce10bfcca8f6bdc162175c7203c89b6bcb",
+      "sha512": "661590612d7c704bfe08d88edc125a459cf8a7407bcb7cfc8cbb700516d536e69fc94b7b301730015483372b744c795ef62ad6fb6305c061e7ab52b66b9c8ea4"
+    },
+    "x86_64/release/python3/python3-3.12.12-1-src.tar.xz": {
+      "bytes": 968,
+      "path": "x86_64/release/python3/python3-3.12.12-1-src.tar.xz",
+      "sha256": "b720179bec088d07b5a807a5fb417be992d06bd3d3cfb2811d72746d82a816de",
+      "sha512": "c6d9fdda6b95cf0ed514e98b156a955f8ee675e6e244dea05715cc4115b763347f92f202a4e35e0804535654289506b13ebad275d0eec3e28aa439c7dc7bbddf"
+    },
+    "x86_64/release/python3/python3-3.12.12-1-x86_64.tar.xz": {
+      "bytes": 248,
+      "path": "x86_64/release/python3/python3-3.12.12-1-x86_64.tar.xz",
+      "sha256": "7349cc3c3901c498c5577955ab2f624f44828a5931a5e5baeef0f8ad45dc3c64",
+      "sha512": "94792a46fa9c6c4cca2dc90e2439bc3f9f03cea8b1a6a78e0811313289664fa3c8568bfc60b2c549cfea5b0a92b1bd9881b34cc2b43d746c9630b76434b59092"
+    },
+    "x86_64/release/python312/python312-3.12.12-1-src.tar.xz": {
+      "bytes": 20806260,
+      "path": "x86_64/release/python312/python312-3.12.12-1-src.tar.xz",
+      "sha256": "9ac5e48737ba321fb76076c25df7179793d664572642326254970f2d392cf3a0",
+      "sha512": "50a898ac89f1ad2f99524aeade946d4343c6b7aa363039b77141c77a772741b1bd0729feaa42b4c0428a06867ff1a4c17a620d1347185160af1a15a391b2a08d"
+    },
+    "x86_64/release/python312/python312-3.12.12-1-x86_64.tar.xz": {
+      "bytes": 7361988,
+      "path": "x86_64/release/python312/python312-3.12.12-1-x86_64.tar.xz",
+      "sha256": "8398a88fbcb2fa12b9332214d54fc7923abb39e4c76eb1613b8adfc7eedc3c6c",
+      "sha512": "408dadd10018872eaf6f4c83dc7d81ed252bf49d2b7f3879b768283d011e03ce495e840f9421dd04cfa94f78256f0a9dd8352ca3766f3fc2efee35d2ab77dd8a"
+    },
+    "x86_64/release/readline/libreadline7/libreadline7-8.2-2.tar.xz": {
+      "bytes": 113340,
+      "path": "x86_64/release/readline/libreadline7/libreadline7-8.2-2.tar.xz",
+      "sha256": "17c1c1f9974fb568e149fecebd1dd292cd88e81f8f1954514ef02329585a9cb3",
+      "sha512": "1d27576cf49b056f35f90ad933e39c5d946bc271ddcd109daa98f95b97123b428256827889ff45ca8a76409cdb1afd0146e99c9b70150b302538356512acfe38"
+    },
+    "x86_64/release/readline/libreadline8/libreadline8-8.3-1-x86_64.tar.xz": {
+      "bytes": 120084,
+      "path": "x86_64/release/readline/libreadline8/libreadline8-8.3-1-x86_64.tar.xz",
+      "sha256": "d255fe1d84c55738b32cfbcd59fa8314eee58e7e25b688e066ffb08d76b4afac",
+      "sha512": "64142c5f305b9836c5be9a4271e4163d8b3e739a0451c0d152373eeb3338342f7cf5691e4437b8e6d0a8404c30ea7a21832e342e7a1ca3b5f3e8e3403051b96e"
+    },
+    "x86_64/release/readline/readline-8.2-2-src.tar.xz": {
+      "bytes": 3046308,
+      "path": "x86_64/release/readline/readline-8.2-2-src.tar.xz",
+      "sha256": "1aba1a832e90f0af6ac8906a0355265fb0bcf5589bc65e31d30818652a392137",
+      "sha512": "ebedad14bf205cb9f5df0f5e4742f737e98e6bad5539996c36840d1c86d603877e0c3e4f9d0c9df9081b4c820c9b8c3224dbe8b45b9e7f5c97bc7973a35b3da4"
+    },
+    "x86_64/release/readline/readline-8.3-1-src.tar.xz": {
+      "bytes": 3354620,
+      "path": "x86_64/release/readline/readline-8.3-1-src.tar.xz",
+      "sha256": "82d89cf3c979adea221b3edcb8a67b547077d31521270091b0665f04cdb3783f",
+      "sha512": "31710b8055e4df64d6fd256f76eb513df10366faf4ee5e7f97dc75b720186ee9883c843c48da796dce5600eba0ca424500e35db0435d5cf34ad9ce631fd352c8"
+    },
+    "x86_64/release/rsync/rsync-3.3.0-1-src.tar.xz": {
+      "bytes": 1230316,
+      "path": "x86_64/release/rsync/rsync-3.3.0-1-src.tar.xz",
+      "sha256": "dfbf1480ab9490edb8c253270730ff924db037349a816957b795b931fb8ed811",
+      "sha512": "70831c10251596dd209ec4832779ed3d73a2e88643b325ecb1a3292a1c680b9be2a2734a7c6d1ee715be3e9bcb7008e70855b9b1bee5a0fc916f520c14e3de2c"
+    },
+    "x86_64/release/rsync/rsync-3.3.0-1.tar.xz": {
+      "bytes": 1043220,
+      "path": "x86_64/release/rsync/rsync-3.3.0-1.tar.xz",
+      "sha256": "fe4ab625464a0024744f101e4fcd542c4b4d47573a575e13bfdb203af12365ad",
+      "sha512": "80d41800f7b2ddab272bcdbef4ad7708804d1bd64009d39643a22b67f13fed968bf2a73e1237dca72f828a7bae116773b138daa37370c9bae4059e6168a66712"
+    },
+    "x86_64/release/sed/sed-4.10-1-src.tar.xz": {
+      "bytes": 1737036,
+      "path": "x86_64/release/sed/sed-4.10-1-src.tar.xz",
+      "sha256": "ba279b74a64c7d2bbe1f11e34425c54786d488f69e8285c20d6d2228c62fda22",
+      "sha512": "0b327f8771e53f940b082c93667e480217264f9fa84cf7965e589b1b2dc531b279ee385f57377ec48481169e7f10bcd5ecae9fa44d5ea3c085014fd1d90a5dbd"
+    },
+    "x86_64/release/sed/sed-4.10-1-x86_64.tar.xz": {
+      "bytes": 359252,
+      "path": "x86_64/release/sed/sed-4.10-1-x86_64.tar.xz",
+      "sha256": "c4f2b45111eede670354d03733e5a884d74e3718d2afc3cde69f05a82e2b95ba",
+      "sha512": "da5475344a1693f90fb560773ccca48eaf13af0e6bbcada9dcea658862bf7f46043b2d7365de0e2e235fb9a874fe784ad83bc29eb2fdbf3207cd8ad5e127b8b9"
+    },
+    "x86_64/release/sqlite3/libsqlite3_0/libsqlite3_0-3.49.1-1.tar.xz": {
+      "bytes": 686212,
+      "path": "x86_64/release/sqlite3/libsqlite3_0/libsqlite3_0-3.49.1-1.tar.xz",
+      "sha256": "9b11efc02577fb1d81f911fce20dec445ea8bdb168ff0c1ac10c5129dc5983c0",
+      "sha512": "cd81686fe5778a94ab91e4aebdd2a229cb963318ce7b393e0a0299e29ed7648c24135733c1978cbebbb926813d7f994b9e38318ede12c72fe79ad404dbfdeaf2"
+    },
+    "x86_64/release/sqlite3/sqlite3-3.49.1-1-src.tar.xz": {
+      "bytes": 3508192,
+      "path": "x86_64/release/sqlite3/sqlite3-3.49.1-1-src.tar.xz",
+      "sha256": "7fb2ade1ce217846512963db80830a192aebd806b1df17725d29c4fb9efa7697",
+      "sha512": "6ab08f70e1d0415c161f0a435ceae191367f8c9c2ccd61d11daad251acb269f63d5bc1f6899dc3ce49028c65b55bf233c1fec89a137092e2dc7beaf3bdebdcaf"
+    },
+    "x86_64/release/tzcode/tzcode-2026f-1-x86_64.tar.xz": {
+      "bytes": 187836,
+      "path": "x86_64/release/tzcode/tzcode-2026f-1-x86_64.tar.xz",
+      "sha256": "fa8be120d7f4cb097321a116939693ed8e52329e9f42965d3c2b6732f777f071",
+      "sha512": "fa4bb1117c7faa0efc23a69a2576956c831943c71e4cbf593c992840e1770cbffbc4011cb0269e22d560f960ff2eb8bd86e5d54690f2901c4d860387cf102d5b"
+    },
+    "x86_64/release/util-linux/libuuid1/libuuid1-2.40.2-2.tar.xz": {
+      "bytes": 12532,
+      "path": "x86_64/release/util-linux/libuuid1/libuuid1-2.40.2-2.tar.xz",
+      "sha256": "8f6a8147388f37fba51f4d27b88d5d1ec97b09b2767309a27222d8b7361e10c2",
+      "sha512": "3ba0c5d5a401c88796077e9f45164532408882f2f5d9f0ab99b2fdf6eb915917250124cde3653a7c53b648866e091aa3baf3304d0b243337f0d4e254a7631f55"
+    },
+    "x86_64/release/util-linux/util-linux-2.40.2-2-src.tar.xz": {
+      "bytes": 8862568,
+      "path": "x86_64/release/util-linux/util-linux-2.40.2-2-src.tar.xz",
+      "sha256": "784566e3abf8443fcc02e3a2c8acd767204c190eca4187e166e8e091a43ab064",
+      "sha512": "55f519b022990db0d31cf4e36dee9c84226a71931ce5db213a5fd083974f645b0c0c4434da5cd8c468df9c9855134a9dbadf94b8d23f7104b450e7a211a25701"
+    },
+    "x86_64/release/xxhash/libxxhash0/libxxhash0-0.8.4-1-x86_64.tar.xz": {
+      "bytes": 12964,
+      "path": "x86_64/release/xxhash/libxxhash0/libxxhash0-0.8.4-1-x86_64.tar.xz",
+      "sha256": "4bfbe01952002a0dec48d2f1697964223a28207832f3d881c9a49560c58e0e1a",
+      "sha512": "47d4bc1695f8ba7b152e8e499d6b6982611f48c887e87213ca7153bd668a94749580a8b848b00b5a90b57307eee24ff00136beede7ffaf2803134b54d42f5671"
+    },
+    "x86_64/release/xz/liblzma5/liblzma5-5.8.5-1-x86_64.tar.zst": {
+      "bytes": 88777,
+      "path": "x86_64/release/xz/liblzma5/liblzma5-5.8.5-1-x86_64.tar.zst",
+      "sha256": "b603d8b29569d4acb391f3b4bc7669e5f0638d12cfebaeb963561564f5ebd50f",
+      "sha512": "a02fbfef502d0184d09104d2a5c158df9a61e3aea135523038c442f8d4b708d9948c310570bdbae4e48f0252dc427514a2afebfc5b037ce6d6aa3fe60d469a98"
+    },
+    "x86_64/release/zlib/zlib0/zlib0-1.4-1-x86_64.tar.zst": {
+      "bytes": 46925,
+      "path": "x86_64/release/zlib/zlib0/zlib0-1.4-1-x86_64.tar.zst",
+      "sha256": "fb33a779a58957e547dba0f423d41d7530b2920cd6563702eec9badd9db62ea0",
+      "sha512": "2aa35b5560283f6ace3f53af7df5feab55de5f3bed4edbb4ee8da9d2a498ff9c031b3276a8267cc963fe717f5ee25c6440ec42103b6cc92f7ecc387f9f0bb63c"
+    },
+    "x86_64/release/zstd/libzstd1/libzstd1-1.6.0-1-x86_64.tar.zst": {
+      "bytes": 258475,
+      "path": "x86_64/release/zstd/libzstd1/libzstd1-1.6.0-1-x86_64.tar.zst",
+      "sha256": "2b839957f5745e4777615076dbe584430680dc4db30128f3ecf35a87d75eab13",
+      "sha512": "3a29498017396777ca93f0f595cf44f912bbd6f4bba733e4f78870fae0893cdc2d22fa5b97ab980182010781499e20a6d19fa2bb8e647ff91f7e182f4fb6e844"
+    }
+  },
+  "mirrors": [
+    "https://mirrors.kernel.org/sourceware/cygwin/",
+    "https://ftp.fau.de/cygwin/",
+    "https://sourceware.org/pub/cygwin/"
+  ],
+  "packages": {
+    "alternatives": {
+      "dependencies": [
+        "cygwin",
+        "libintl8"
+      ],
+      "install": "x86_64/release/alternatives/alternatives-1.31-1.tar.xz",
+      "requires": "cygwin, libintl8",
+      "source": "x86_64/release/alternatives/alternatives-1.31-1-src.tar.xz",
+      "version": "1.31-1"
+    },
+    "bash": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "libintl8",
+        "libreadline7"
+      ],
+      "install": "x86_64/release/bash/bash-5.2.21-1.tar.xz",
+      "requires": "cygwin, libiconv2, libintl8, libreadline7",
+      "source": "x86_64/release/bash/bash-5.2.21-1-src.tar.xz",
+      "version": "5.2.21-1"
+    },
+    "binutils": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libintl8",
+        "libzstd1",
+        "zlib0"
+      ],
+      "install": "x86_64/release/binutils/binutils-2.47-1-x86_64.tar.zst",
+      "requires": "cygwin, libgcc1, libintl8, libzstd1, zlib0",
+      "source": "x86_64/release/binutils/binutils-2.47-1-src.tar.zst",
+      "version": "2.47-1"
+    },
+    "ca-certificates": {
+      "dependencies": [
+        "bash",
+        "p11-kit",
+        "p11-kit-trust"
+      ],
+      "install": "noarch/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-noarch.tar.zst",
+      "requires": "bash, p11-kit, p11-kit-trust",
+      "source": "src/release/ca-certificates/ca-certificates-2026.2.92_v9.0.319-1-src.tar.zst",
+      "version": "2026.2.92_v9.0.319-1"
+    },
+    "coreutils": {
+      "dependencies": [
+        "cygwin",
+        "libattr1",
+        "libgcc1",
+        "libgmp10",
+        "libiconv2",
+        "libintl8",
+        "tzcode"
+      ],
+      "install": "x86_64/release/coreutils/coreutils-9.0-1.tar.xz",
+      "requires": "cygwin, libattr1, libgcc1, libgmp10, libiconv2, libintl8, tzcode",
+      "source": "x86_64/release/coreutils/coreutils-9.0-1-src.tar.xz",
+      "version": "9.0-1"
+    },
+    "crypto-policies": {
+      "dependencies": [
+        "bash",
+        "coreutils"
+      ],
+      "install": "noarch/release/crypto-policies/crypto-policies-20190218-1.tar.xz",
+      "requires": "bash, coreutils",
+      "source": "noarch/release/crypto-policies/crypto-policies-20190218-1-src.tar.xz",
+      "version": "20190218-1"
+    },
+    "csih": {
+      "dependencies": [
+        "bash",
+        "coreutils",
+        "cygwin",
+        "diffutils",
+        "editrights",
+        "gawk",
+        "grep",
+        "sed"
+      ],
+      "install": "x86_64/release/csih/csih-0.9.14-1.tar.xz",
+      "requires": "bash, coreutils, cygwin, diffutils, editrights, gawk, grep, sed",
+      "source": "x86_64/release/csih/csih-0.9.14-1-src.tar.xz",
+      "version": "0.9.14-1"
+    },
+    "cygrunsrv": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/cygrunsrv/cygrunsrv-1.65-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/cygrunsrv/cygrunsrv-1.65-1-src.tar.xz",
+      "version": "1.65-1"
+    },
+    "cygutils": {
+      "dependencies": [
+        "cygwin",
+        "libpopt0"
+      ],
+      "install": "x86_64/release/cygutils/cygutils-1.4.17-4-x86_64.tar.xz",
+      "requires": "cygwin, libpopt0",
+      "source": "x86_64/release/cygutils/cygutils-1.4.17-4-src.tar.xz",
+      "version": "1.4.17-4"
+    },
+    "cygwin": {
+      "dependencies": [
+        "_windows",
+        "bash",
+        "libgcc1",
+        "libintl8",
+        "libzstd1",
+        "zlib0"
+      ],
+      "install": "x86_64/release/cygwin/cygwin-3.6.12-1-x86_64.tar.xz",
+      "requires": "_windows ( >= 6.3 ), bash, libgcc1, libintl8, libzstd1, zlib0",
+      "source": "src/release/cygwin/cygwin-3.6.12-1-src.tar.xz",
+      "version": "3.6.12-1"
+    },
+    "diffutils": {
+      "dependencies": [
+        "cygwin",
+        "libintl8"
+      ],
+      "install": "x86_64/release/diffutils/diffutils-3.12-2-x86_64.tar.xz",
+      "requires": "cygwin, libintl8",
+      "source": "src/release/diffutils/diffutils-3.12-2-src.tar.xz",
+      "version": "3.12-2"
+    },
+    "editrights": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/editrights/editrights-1.04-1.tar.xz",
+      "requires": "cygwin",
+      "source": "x86_64/release/editrights/editrights-1.04-1-src.tar.xz",
+      "version": "1.04-1"
+    },
+    "gawk": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "libgmp10",
+        "libintl8",
+        "libmpfr6",
+        "libreadline8"
+      ],
+      "install": "x86_64/release/gawk/gawk-5.4.0-1-x86_64.tar.xz",
+      "requires": "bash, cygwin, libgmp10, libintl8, libmpfr6, libreadline8",
+      "source": "src/release/gawk/gawk-5.4.0-1-src.tar.xz",
+      "version": "5.4.0-1"
+    },
+    "gettext": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "gettext-devel",
+        "libgomp1",
+        "libiconv2",
+        "libintl8",
+        "libstdc++6",
+        "libtextstyle0",
+        "libunistring5",
+        "libxml2",
+        "python3"
+      ],
+      "install": "x86_64/release/gettext/gettext-0.26-2-x86_64.tar.xz",
+      "requires": "bash, cygwin, gettext-devel, libgomp1, libiconv2, libintl8, libstdc++6, libtextstyle0, libunistring5, libxml2, python3",
+      "source": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "version": "0.26-2"
+    },
+    "gettext-devel": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "gettext",
+        "libattr1",
+        "libiconv2",
+        "libintl-devel",
+        "libintl8",
+        "libtextstyle0",
+        "libunistring5",
+        "libxml2"
+      ],
+      "install": "x86_64/release/gettext/gettext-devel/gettext-devel-0.26-2-x86_64.tar.xz",
+      "requires": "bash, cygwin, gettext, libattr1, libiconv2, libintl-devel, libintl8, libtextstyle0, libunistring5, libxml2",
+      "source": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "version": "0.26-2"
+    },
+    "git": {
+      "dependencies": [
+        "bash",
+        "cygutils",
+        "cygwin",
+        "gettext",
+        "less",
+        "libcurl4",
+        "libexpat1",
+        "libiconv2",
+        "libintl8",
+        "libpcre2_8_0",
+        "libssl3",
+        "openssh",
+        "perl-Error",
+        "perl-TermReadKey",
+        "perl_base",
+        "rsync",
+        "zlib0"
+      ],
+      "install": "x86_64/release/git/git-2.51.0-1-x86_64.tar.zst",
+      "requires": "bash, cygutils, cygwin, gettext, less, libcurl4, libexpat1, libiconv2, libintl8, libpcre2_8_0, libssl3, openssh, perl-Error, perl-TermReadKey, perl_base, rsync, zlib0",
+      "source": "x86_64/release/git/git-2.51.0-1-src.tar.zst",
+      "version": "2.51.0-1"
+    },
+    "grep": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "libintl8",
+        "libpcre2_8_0"
+      ],
+      "install": "x86_64/release/grep/grep-3.12-1-x86_64.tar.xz",
+      "requires": "bash, cygwin, libintl8, libpcre2_8_0",
+      "source": "x86_64/release/grep/grep-3.12-1-src.tar.xz",
+      "version": "3.12-1"
+    },
+    "less": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "libncursesw10",
+        "libpcre1"
+      ],
+      "install": "x86_64/release/less/less-710-1-x86_64.tar.xz",
+      "requires": "bash, cygwin, libncursesw10, libpcre1",
+      "source": "src/release/less/less-710-1-src.tar.xz",
+      "version": "710-1"
+    },
+    "libattr1": {
+      "dependencies": [
+        "cygwin",
+        "libintl8"
+      ],
+      "install": "x86_64/release/attr/libattr1/libattr1-2.5.2-2-x86_64.tar.xz",
+      "requires": "cygwin, libintl8",
+      "source": "src/release/attr/attr-2.5.2-2-src.tar.xz",
+      "version": "2.5.2-2"
+    },
+    "libbrotlicommon1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/brotli/libbrotlicommon1/libbrotlicommon1-1.2.1-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/brotli/brotli-1.2.1-1-src.tar.xz",
+      "version": "1.2.1-1"
+    },
+    "libbrotlidec1": {
+      "dependencies": [
+        "cygwin",
+        "libbrotlicommon1"
+      ],
+      "install": "x86_64/release/brotli/libbrotlidec1/libbrotlidec1-1.2.1-1-x86_64.tar.xz",
+      "requires": "cygwin, libbrotlicommon1",
+      "source": "src/release/brotli/brotli-1.2.1-1-src.tar.xz",
+      "version": "1.2.1-1"
+    },
+    "libbz2_1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/bzip2/libbz2_1/libbz2_1-1.0.8-2-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "x86_64/release/bzip2/bzip2-1.0.8-2-src.tar.xz",
+      "version": "1.0.8-2"
+    },
+    "libcom_err2": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1"
+      ],
+      "install": "x86_64/release/e2fsprogs/libcom_err2/libcom_err2-1.44.5-1.tar.xz",
+      "requires": "cygwin, libgcc1",
+      "source": "x86_64/release/e2fsprogs/e2fsprogs-1.44.5-1-src.tar.xz",
+      "version": "1.44.5-1"
+    },
+    "libcrypt2": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/libxcrypt/libcrypt2/libcrypt2-4.5.2-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/libxcrypt/libxcrypt-4.5.2-1-src.tar.xz",
+      "version": "4.5.2-1"
+    },
+    "libcurl4": {
+      "dependencies": [
+        "ca-certificates",
+        "cygwin",
+        "libbrotlidec1",
+        "libgcc1",
+        "libgssapi_krb5_2",
+        "libidn2_0",
+        "libnghttp2_14",
+        "libopenldap2",
+        "libpsl5",
+        "libssh2_1",
+        "libssl3",
+        "libzstd1",
+        "zlib0"
+      ],
+      "install": "x86_64/release/curl/libcurl4/libcurl4-8.23.0-1-x86_64.tar.xz",
+      "requires": "ca-certificates, cygwin, libbrotlidec1, libgcc1, libgssapi_krb5_2, libidn2_0, libnghttp2_14, libopenldap2, libpsl5, libssh2_1, libssl3, libzstd1, zlib0",
+      "source": "src/release/curl/curl-8.23.0-1-src.tar.xz",
+      "version": "8.23.0-1"
+    },
+    "libdb5.3": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libstdc++6"
+      ],
+      "install": "x86_64/release/db/libdb5.3/libdb5.3-5.3.28-2.tar.xz",
+      "requires": "cygwin, libgcc1, libstdc++6",
+      "source": "x86_64/release/db/db-5.3.28-2-src.tar.xz",
+      "version": "5.3.28-2"
+    },
+    "libedit0": {
+      "dependencies": [
+        "cygwin",
+        "libncursesw10"
+      ],
+      "install": "x86_64/release/libedit/libedit0/libedit0-20251016-1-x86_64.tar.xz",
+      "requires": "cygwin, libncursesw10",
+      "source": "src/release/libedit/libedit-20251016-1-src.tar.xz",
+      "version": "20251016-1"
+    },
+    "libexpat1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/expat/libexpat1/libexpat1-2.10.0-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/expat/expat-2.10.0-1-src.tar.xz",
+      "version": "2.10.0-1"
+    },
+    "libffi8": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/libffi/libffi8/libffi8-3.8.0-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/libffi/libffi-3.8.0-1-src.tar.xz",
+      "version": "3.8.0-1"
+    },
+    "libfido2": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libssl3",
+        "zlib0"
+      ],
+      "install": "x86_64/release/libfido2/libfido2-1.17.0-1-x86_64.tar.xz",
+      "requires": "cygwin, libgcc1, libssl3, zlib0",
+      "source": "src/release/libfido2/libfido2-1.17.0-1-src.tar.xz",
+      "version": "1.17.0-1"
+    },
+    "libgcc1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/gcc/libgcc1/libgcc1-14.4.0-1-x86_64.tar.zst",
+      "requires": "cygwin",
+      "source": "x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst",
+      "version": "14.4.0-1"
+    },
+    "libgdbm6": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libintl8"
+      ],
+      "install": "x86_64/release/gdbm/libgdbm6/libgdbm6-1.26-1-x86_64.tar.xz",
+      "requires": "cygwin, libgcc1, libintl8",
+      "source": "x86_64/release/gdbm/gdbm-1.26-1-src.tar.xz",
+      "version": "1.26-1"
+    },
+    "libgdbm_compat4": {
+      "dependencies": [
+        "cygwin",
+        "libgdbm6"
+      ],
+      "install": "x86_64/release/gdbm/libgdbm_compat4/libgdbm_compat4-1.26-1-x86_64.tar.xz",
+      "requires": "cygwin, libgdbm6",
+      "source": "x86_64/release/gdbm/gdbm-1.26-1-src.tar.xz",
+      "version": "1.26-1"
+    },
+    "libgmp10": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/gmp/libgmp10/libgmp10-6.3.0-1.tar.zst",
+      "requires": "cygwin",
+      "source": "x86_64/release/gmp/gmp-6.3.0-1-src.tar.zst",
+      "version": "6.3.0-1"
+    },
+    "libgomp1": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1"
+      ],
+      "install": "x86_64/release/gcc/libgomp1/libgomp1-14.4.0-1-x86_64.tar.zst",
+      "requires": "cygwin, libgcc1",
+      "source": "x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst",
+      "version": "14.4.0-1"
+    },
+    "libgssapi_krb5_2": {
+      "dependencies": [
+        "cygwin",
+        "libcom_err2",
+        "libintl8",
+        "libk5crypto3",
+        "libkrb5_3",
+        "libkrb5support0"
+      ],
+      "install": "x86_64/release/krb5/libgssapi_krb5_2/libgssapi_krb5_2-1.15.2-2.tar.xz",
+      "requires": "cygwin, libcom_err2, libintl8, libk5crypto3, libkrb5_3, libkrb5support0",
+      "source": "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz",
+      "version": "1.15.2-2"
+    },
+    "libiconv2": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/libiconv/libiconv2/libiconv2-1.19-2-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/libiconv/libiconv-1.19-2-src.tar.xz",
+      "version": "1.19-2"
+    },
+    "libidn2_0": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "libintl8"
+      ],
+      "install": "x86_64/release/libidn2/libidn2_0/libidn2_0-2.3.8-1.tar.xz",
+      "requires": "cygwin, libiconv2, libintl8",
+      "source": "x86_64/release/libidn2/libidn2-2.3.8-1-src.tar.xz",
+      "version": "2.3.8-1"
+    },
+    "libintl-devel": {
+      "dependencies": [
+        "libintl8"
+      ],
+      "install": "x86_64/release/gettext/libintl-devel/libintl-devel-0.26-2-x86_64.tar.xz",
+      "requires": "libintl8",
+      "source": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "version": "0.26-2"
+    },
+    "libintl8": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2"
+      ],
+      "install": "x86_64/release/gettext/libintl8/libintl8-0.26-2-x86_64.tar.xz",
+      "requires": "cygwin, libiconv2",
+      "source": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "version": "0.26-2"
+    },
+    "libk5crypto3": {
+      "dependencies": [
+        "cygwin",
+        "libintl8",
+        "libkrb5support0"
+      ],
+      "install": "x86_64/release/krb5/libk5crypto3/libk5crypto3-1.15.2-2.tar.xz",
+      "requires": "cygwin, libintl8, libkrb5support0",
+      "source": "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz",
+      "version": "1.15.2-2"
+    },
+    "libkrb5_3": {
+      "dependencies": [
+        "cygwin",
+        "libcom_err2",
+        "libintl8",
+        "libk5crypto3",
+        "libkrb5support0"
+      ],
+      "install": "x86_64/release/krb5/libkrb5_3/libkrb5_3-1.15.2-2.tar.xz",
+      "requires": "cygwin, libcom_err2, libintl8, libk5crypto3, libkrb5support0",
+      "source": "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz",
+      "version": "1.15.2-2"
+    },
+    "libkrb5support0": {
+      "dependencies": [
+        "cygwin",
+        "libintl8"
+      ],
+      "install": "x86_64/release/krb5/libkrb5support0/libkrb5support0-1.15.2-2.tar.xz",
+      "requires": "cygwin, libintl8",
+      "source": "x86_64/release/krb5/krb5-1.15.2-2-src.tar.xz",
+      "version": "1.15.2-2"
+    },
+    "liblz4_1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/lz4/liblz4_1/liblz4_1-1.9.4-1.tar.xz",
+      "requires": "cygwin",
+      "source": "x86_64/release/lz4/lz4-1.9.4-1-src.tar.xz",
+      "version": "1.9.4-1"
+    },
+    "liblzma5": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/xz/liblzma5/liblzma5-5.8.5-1-x86_64.tar.zst",
+      "requires": "cygwin",
+      "source": "src/release/xz/xz-5.8.5-1-src.tar.zst",
+      "version": "5.8.5-1"
+    },
+    "libmpfr6": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libgmp10"
+      ],
+      "install": "x86_64/release/mpfr/libmpfr6/libmpfr6-4.2.2-1.tar.zst",
+      "requires": "cygwin, libgcc1, libgmp10",
+      "source": "x86_64/release/mpfr/mpfr-4.2.2-1-src.tar.zst",
+      "version": "4.2.2-1"
+    },
+    "libncursesw10": {
+      "dependencies": [
+        "cygwin",
+        "terminfo"
+      ],
+      "install": "x86_64/release/ncurses/libncursesw10/libncursesw10-6.5+20240427-1.tar.xz",
+      "requires": "cygwin, terminfo",
+      "source": "x86_64/release/ncurses/ncurses-6.5+20240427-1-src.tar.xz",
+      "version": "6.5+20240427-1"
+    },
+    "libnghttp2_14": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/nghttp2/libnghttp2_14/libnghttp2_14-1.69.0-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/nghttp2/nghttp2-1.69.0-1-src.tar.xz",
+      "version": "1.69.0-1"
+    },
+    "libopenldap2": {
+      "dependencies": [
+        "cygwin",
+        "libsasl2_3",
+        "libssl3"
+      ],
+      "install": "x86_64/release/openldap/libopenldap2/libopenldap2-2.7.2-1-x86_64.tar.zst",
+      "requires": "cygwin, libsasl2_3, libssl3",
+      "source": "src/release/openldap/openldap-2.7.2-1-src.tar.zst",
+      "version": "2.7.2-1"
+    },
+    "libopenldap2_4_2": {
+      "dependencies": [
+        "cygwin",
+        "libopenldap2",
+        "libsasl2_3",
+        "libssl3"
+      ],
+      "install": "x86_64/release/openldap/libopenldap2_4_2/libopenldap2_4_2-2.7.2-1-x86_64.tar.zst",
+      "requires": "cygwin, libopenldap2, libsasl2_3, libssl3",
+      "source": "src/release/openldap/openldap-2.7.2-1-src.tar.zst",
+      "version": "2.7.2-1"
+    },
+    "libp11-kit0": {
+      "dependencies": [
+        "cygwin",
+        "libffi8",
+        "libgcc1",
+        "libintl8"
+      ],
+      "install": "x86_64/release/p11-kit/libp11-kit0/libp11-kit0-0.26.6-1-x86_64.tar.xz",
+      "requires": "cygwin, libffi8, libgcc1, libintl8",
+      "source": "src/release/p11-kit/p11-kit-0.26.6-1-src.tar.xz",
+      "version": "0.26.6-1"
+    },
+    "libpcre1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/pcre/libpcre1/libpcre1-8.45-1.tar.zst",
+      "requires": "cygwin",
+      "source": "x86_64/release/pcre/pcre-8.45-1-src.tar.zst",
+      "version": "8.45-1"
+    },
+    "libpcre2_8_0": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/pcre2/libpcre2_8_0/libpcre2_8_0-10.49-1-x86_64.tar.zst",
+      "requires": "cygwin",
+      "source": "src/release/pcre2/pcre2-10.49-1-src.tar.zst",
+      "version": "10.49-1"
+    },
+    "libpopt-common": {
+      "dependencies": [],
+      "install": "x86_64/release/popt/libpopt-common/libpopt-common-1.19-1.tar.xz",
+      "requires": "",
+      "source": "x86_64/release/popt/popt-1.19-1-src.tar.xz",
+      "version": "1.19-1"
+    },
+    "libpopt0": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "libintl8",
+        "libpopt-common"
+      ],
+      "install": "x86_64/release/popt/libpopt0/libpopt0-1.19-1.tar.xz",
+      "requires": "cygwin, libiconv2, libintl8, libpopt-common",
+      "source": "x86_64/release/popt/popt-1.19-1-src.tar.xz",
+      "version": "1.19-1"
+    },
+    "libpsl5": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "libidn2_0",
+        "libunistring5",
+        "publicsuffix-list-dafsa"
+      ],
+      "install": "x86_64/release/libpsl/libpsl5/libpsl5-0.23.3-1-x86_64.tar.xz",
+      "requires": "cygwin, libiconv2, libidn2_0, libunistring5, publicsuffix-list-dafsa",
+      "source": "src/release/libpsl/libpsl-0.23.3-1-src.tar.xz",
+      "version": "0.23.3-1"
+    },
+    "libreadline7": {
+      "dependencies": [
+        "cygwin",
+        "libncursesw10"
+      ],
+      "install": "x86_64/release/readline/libreadline7/libreadline7-8.2-2.tar.xz",
+      "requires": "cygwin, libncursesw10",
+      "source": "x86_64/release/readline/readline-8.2-2-src.tar.xz",
+      "version": "8.2-2"
+    },
+    "libreadline8": {
+      "dependencies": [
+        "cygwin",
+        "libncursesw10"
+      ],
+      "install": "x86_64/release/readline/libreadline8/libreadline8-8.3-1-x86_64.tar.xz",
+      "requires": "cygwin, libncursesw10",
+      "source": "x86_64/release/readline/readline-8.3-1-src.tar.xz",
+      "version": "8.3-1"
+    },
+    "libsasl2_3": {
+      "dependencies": [
+        "cygwin",
+        "libcrypt2",
+        "libdb5.3",
+        "libgssapi_krb5_2",
+        "libkrb5_3",
+        "libopenldap2_4_2",
+        "libssl1.1"
+      ],
+      "install": "x86_64/release/cyrus-sasl/libsasl2_3/libsasl2_3-2.1.27-1.tar.xz",
+      "requires": "cygwin, libcrypt2, libdb5.3, libgssapi_krb5_2, libkrb5_3, libopenldap2_4_2, libssl1.1",
+      "source": "x86_64/release/cyrus-sasl/cyrus-sasl-2.1.27-1-src.tar.xz",
+      "version": "2.1.27-1"
+    },
+    "libsqlite3_0": {
+      "dependencies": [],
+      "install": "x86_64/release/sqlite3/libsqlite3_0/libsqlite3_0-3.49.1-1.tar.xz",
+      "requires": "",
+      "source": "x86_64/release/sqlite3/sqlite3-3.49.1-1-src.tar.xz",
+      "version": "3.49.1-1"
+    },
+    "libssh2_1": {
+      "dependencies": [
+        "cygwin",
+        "libssl1.1",
+        "zlib0"
+      ],
+      "install": "x86_64/release/libssh2/libssh2_1/libssh2_1-1.11.0-1.tar.xz",
+      "requires": "cygwin, libssl1.1, zlib0",
+      "source": "x86_64/release/libssh2/libssh2-1.11.0-1-src.tar.xz",
+      "version": "1.11.0-1"
+    },
+    "libssl1.1": {
+      "dependencies": [
+        "ca-certificates",
+        "crypto-policies",
+        "cygwin",
+        "zlib0"
+      ],
+      "install": "x86_64/release/openssl/libssl1.1/libssl1.1-1.1.1w-1.tar.zst",
+      "requires": "ca-certificates, crypto-policies, cygwin, zlib0",
+      "source": "x86_64/release/openssl/openssl-1.1.1w-1-src.tar.zst",
+      "version": "1.1.1w-1"
+    },
+    "libssl3": {
+      "dependencies": [
+        "ca-certificates",
+        "crypto-policies",
+        "cygwin",
+        "zlib0"
+      ],
+      "install": "x86_64/release/openssl/libssl3/libssl3-3.5.10-1-x86_64.tar.zst",
+      "requires": "ca-certificates, crypto-policies, cygwin, zlib0",
+      "source": "src/release/openssl/openssl-3.5.10-1-src.tar.zst",
+      "version": "3.5.10-1"
+    },
+    "libstdc++6": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libiconv2",
+        "libintl8"
+      ],
+      "install": "x86_64/release/gcc/libstdc++6/libstdc++6-14.4.0-1-x86_64.tar.zst",
+      "requires": "cygwin, libgcc1, libiconv2, libintl8",
+      "source": "x86_64/release/gcc/gcc-14.4.0-1-src.tar.zst",
+      "version": "14.4.0-1"
+    },
+    "libtasn1_6": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/libtasn1/libtasn1_6/libtasn1_6-4.21.0-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/libtasn1/libtasn1-4.21.0-1-src.tar.xz",
+      "version": "4.21.0-1"
+    },
+    "libtextstyle0": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "libncursesw10"
+      ],
+      "install": "x86_64/release/gettext/libtextstyle0/libtextstyle0-0.26-2-x86_64.tar.xz",
+      "requires": "cygwin, libiconv2, libncursesw10",
+      "source": "src/release/gettext/gettext-0.26-2-src.tar.xz",
+      "version": "0.26-2"
+    },
+    "libunistring5": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2"
+      ],
+      "install": "x86_64/release/libunistring/libunistring5/libunistring5-1.4.1-1-x86_64.tar.xz",
+      "requires": "cygwin, libiconv2",
+      "source": "src/release/libunistring/libunistring-1.4.1-1-src.tar.xz",
+      "version": "1.4.1-1"
+    },
+    "libuuid1": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libintl8"
+      ],
+      "install": "x86_64/release/util-linux/libuuid1/libuuid1-2.40.2-2.tar.xz",
+      "requires": "cygwin, libgcc1, libintl8",
+      "source": "x86_64/release/util-linux/util-linux-2.40.2-2-src.tar.xz",
+      "version": "2.40.2-2"
+    },
+    "libxml2": {
+      "dependencies": [
+        "cygwin",
+        "libreadline8",
+        "libxml2_2"
+      ],
+      "install": "x86_64/release/libxml2/libxml2-2.13.9-3-x86_64.tar.xz",
+      "requires": "cygwin, libreadline8, libxml2_2",
+      "source": "src/release/libxml2/libxml2-2.13.9-3-src.tar.xz",
+      "version": "2.13.9-3"
+    },
+    "libxml2_2": {
+      "dependencies": [
+        "cygwin",
+        "libiconv2",
+        "liblzma5",
+        "zlib0"
+      ],
+      "install": "x86_64/release/libxml2/libxml2_2/libxml2_2-2.13.9-3-x86_64.tar.xz",
+      "requires": "cygwin, libiconv2, liblzma5, zlib0",
+      "source": "src/release/libxml2/libxml2-2.13.9-3-src.tar.xz",
+      "version": "2.13.9-3"
+    },
+    "libxxhash0": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/xxhash/libxxhash0/libxxhash0-0.8.4-1-x86_64.tar.xz",
+      "requires": "cygwin",
+      "source": "src/release/xxhash/xxhash-0.8.4-1-src.tar.xz",
+      "version": "0.8.4-1"
+    },
+    "libzstd1": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/zstd/libzstd1/libzstd1-1.6.0-1-x86_64.tar.zst",
+      "requires": "cygwin",
+      "source": "src/release/zstd/zstd-1.6.0-1-src.tar.zst",
+      "version": "1.6.0-1"
+    },
+    "openssh": {
+      "dependencies": [
+        "bash",
+        "csih",
+        "cygrunsrv",
+        "cygwin",
+        "diffutils",
+        "libcrypt2",
+        "libedit0",
+        "libfido2",
+        "libgcc1",
+        "libgssapi_krb5_2",
+        "libkrb5_3",
+        "libssl3",
+        "zlib0"
+      ],
+      "install": "x86_64/release/openssh/openssh-10.6p2-1-x86_64.tar.zst",
+      "requires": "bash, csih, cygrunsrv, cygwin, diffutils, libcrypt2, libedit0, libfido2, libgcc1, libgssapi_krb5_2, libkrb5_3, libssl3, zlib0",
+      "source": "src/release/openssh/openssh-10.6p2-1-src.tar.zst",
+      "version": "10.6p2-1"
+    },
+    "p11-kit": {
+      "dependencies": [
+        "cygwin",
+        "libintl8",
+        "libp11-kit0",
+        "libtasn1_6"
+      ],
+      "install": "x86_64/release/p11-kit/p11-kit-0.26.6-1-x86_64.tar.xz",
+      "requires": "cygwin, libintl8, libp11-kit0, libtasn1_6",
+      "source": "src/release/p11-kit/p11-kit-0.26.6-1-src.tar.xz",
+      "version": "0.26.6-1"
+    },
+    "p11-kit-trust": {
+      "dependencies": [
+        "cygwin",
+        "libgcc1",
+        "libintl8",
+        "libp11-kit0",
+        "libtasn1_6"
+      ],
+      "install": "x86_64/release/p11-kit/p11-kit-trust/p11-kit-trust-0.26.6-1-x86_64.tar.xz",
+      "requires": "cygwin, libgcc1, libintl8, libp11-kit0, libtasn1_6",
+      "source": "src/release/p11-kit/p11-kit-0.26.6-1-src.tar.xz",
+      "version": "0.26.6-1"
+    },
+    "perl-Error": {
+      "dependencies": [
+        "perl5_044",
+        "perl_base"
+      ],
+      "install": "noarch/release/perl-Error/perl-Error-0.17031-1-noarch.tar.zst",
+      "requires": "perl5_044, perl_base",
+      "source": "src/release/perl-Error/perl-Error-0.17031-1-src.tar.zst",
+      "version": "0.17031-1"
+    },
+    "perl-TermReadKey": {
+      "dependencies": [
+        "cygwin",
+        "perl5_044",
+        "perl_base"
+      ],
+      "install": "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-x86_64.tar.zst",
+      "requires": "cygwin, perl5_044, perl_base",
+      "source": "x86_64/release/perl-TermReadKey/perl-TermReadKey-2.380.0-1-src.tar.zst",
+      "version": "2.380.0-1"
+    },
+    "perl_autorebase": {
+      "dependencies": [
+        "perl5_044"
+      ],
+      "install": "x86_64/release/perl/perl_autorebase/perl_autorebase-5.44.0-1-x86_64.tar.zst",
+      "requires": "perl5_044",
+      "source": "x86_64/release/perl/perl-5.44.0-1-src.tar.zst",
+      "version": "5.44.0-1"
+    },
+    "perl_base": {
+      "dependencies": [
+        "cygwin",
+        "libcrypt2",
+        "libgcc1",
+        "perl_autorebase"
+      ],
+      "install": "x86_64/release/perl/perl_base/perl_base-5.44.0-1-x86_64.tar.zst",
+      "requires": "cygwin, libcrypt2, libgcc1, perl_autorebase",
+      "source": "x86_64/release/perl/perl-5.44.0-1-src.tar.zst",
+      "version": "5.44.0-1"
+    },
+    "publicsuffix-list-dafsa": {
+      "dependencies": [],
+      "install": "noarch/release/publicsuffix-list/publicsuffix-list-dafsa/publicsuffix-list-dafsa-20260724-1-noarch.tar.xz",
+      "requires": "",
+      "source": "src/release/publicsuffix-list/publicsuffix-list-20260724-1-src.tar.xz",
+      "version": "20260724-1"
+    },
+    "python3": {
+      "dependencies": [
+        "python312"
+      ],
+      "install": "x86_64/release/python3/python3-3.12.12-1-x86_64.tar.xz",
+      "requires": "python312",
+      "source": "x86_64/release/python3/python3-3.12.12-1-src.tar.xz",
+      "version": "3.12.12-1"
+    },
+    "python312": {
+      "dependencies": [
+        "alternatives",
+        "binutils",
+        "cygwin",
+        "libbz2_1",
+        "libcrypt2",
+        "libexpat1",
+        "libffi8",
+        "libgcc1",
+        "libgdbm6",
+        "libgdbm_compat4",
+        "libintl8",
+        "liblzma5",
+        "libncursesw10",
+        "libreadline8",
+        "libsqlite3_0",
+        "libssl3",
+        "libuuid1",
+        "zlib0"
+      ],
+      "install": "x86_64/release/python312/python312-3.12.12-1-x86_64.tar.xz",
+      "requires": "alternatives, binutils, cygwin, libbz2_1, libcrypt2, libexpat1, libffi8, libgcc1, libgdbm6, libgdbm_compat4, libintl8, liblzma5, libncursesw10, libreadline8, libsqlite3_0, libssl3, libuuid1, zlib0",
+      "source": "x86_64/release/python312/python312-3.12.12-1-src.tar.xz",
+      "version": "3.12.12-1"
+    },
+    "rsync": {
+      "dependencies": [
+        "bash",
+        "libiconv2",
+        "liblz4_1",
+        "libssl1.1",
+        "libxxhash0",
+        "libzstd1"
+      ],
+      "install": "x86_64/release/rsync/rsync-3.3.0-1.tar.xz",
+      "requires": "bash, libiconv2, liblz4_1, libssl1.1, libxxhash0, libzstd1",
+      "source": "x86_64/release/rsync/rsync-3.3.0-1-src.tar.xz",
+      "version": "3.3.0-1"
+    },
+    "sed": {
+      "dependencies": [
+        "cygwin",
+        "libattr1",
+        "libintl8"
+      ],
+      "install": "x86_64/release/sed/sed-4.10-1-x86_64.tar.xz",
+      "requires": "cygwin, libattr1, libintl8",
+      "source": "x86_64/release/sed/sed-4.10-1-src.tar.xz",
+      "version": "4.10-1"
+    },
+    "terminfo": {
+      "dependencies": [],
+      "install": "x86_64/release/ncurses/terminfo/terminfo-6.5+20240427-1.tar.xz",
+      "requires": "",
+      "source": "x86_64/release/ncurses/ncurses-6.5+20240427-1-src.tar.xz",
+      "version": "6.5+20240427-1"
+    },
+    "tzcode": {
+      "dependencies": [
+        "bash",
+        "cygwin",
+        "libintl8",
+        "tzdata"
+      ],
+      "install": "x86_64/release/tzcode/tzcode-2026f-1-x86_64.tar.xz",
+      "requires": "bash, cygwin, libintl8, tzdata",
+      "source": "src/release/tzcode/tzcode-2026f-1-src.tar.xz",
+      "version": "2026f-1"
+    },
+    "tzdata": {
+      "dependencies": [],
+      "install": "noarch/release/tzdata/tzdata-2026f-1-noarch.tar.xz",
+      "requires": "",
+      "source": "src/release/tzdata/tzdata-2026f-1-src.tar.xz",
+      "version": "2026f-1"
+    },
+    "zlib0": {
+      "dependencies": [
+        "cygwin"
+      ],
+      "install": "x86_64/release/zlib/zlib0/zlib0-1.4-1-x86_64.tar.zst",
+      "requires": "cygwin",
+      "source": "src/release/zlib/zlib-1.4-1-src.tar.zst",
+      "version": "1.4-1"
+    }
+  },
+  "provenance": {
+    "indexBytes": 3655432,
+    "indexSha256": "47c43f237da26aadde9c7e692f903ff8480320d9669f78da10075ea5921bd904",
+    "indexUrl": "https://sourceware.org/pub/cygwin/x86_64/setup.xz",
+    "keySha256": "9b7a0601b17571453e2e5fb2d8854412fefc8b7f0323ae4b4316242a23f415e1",
+    "keyUrl": "https://cygwin.com/key/pubring.asc",
+    "licensingSource": "https://cygwin.com/licensing.html",
+    "mirrorsSource": "https://cygwin.com/mirrors.html",
+    "signatureSha256": "7417122413bb9a9751e4e3cc485fe7905c641d045361a42a058900455fcb0978",
+    "signatureVerified": true,
+    "signedAt": "2026-12-08T17:55:49Z"
+  },
+  "qualification": {
+    "boundedKbzaSearch": false,
+    "method": "Official archives verified with SHA512 from the signed index, then SHA256 pinned; no Windows binaries executed.",
+    "windowsQualified": false
+  },
+  "roots": [
+    "python312",
+    "git"
+  ],
+  "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "schema": "glpi-cygwin-runtime-lock/1",
+  "signer": "56405CF6FCC81574682A5D561A698DE9E2E56300",
+  "system": {
+    "_windows": ">= 6.3 (Cygwin); GLPI pack requires supported Windows"
+  }
+}

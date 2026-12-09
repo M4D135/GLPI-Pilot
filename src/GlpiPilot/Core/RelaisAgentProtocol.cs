@@ -13,6 +13,7 @@ internal sealed record RelaisAgentMove(string Tool, string Text = "", string Tic
 internal sealed record RelaisAgentCitation(string Key, string Label, string Text, string TicketId, string Url, bool VerifiedSolution = false)
 {
     public RelaisDocumentSource? Document { get; init; }
+    public RelaisConversationSource? Conversation { get; init; }
 }
 internal sealed record RelaisAgentStep(string Tool, string Label);
 internal static class RelaisAgentProtocol
@@ -126,6 +127,8 @@ internal static class RelaisAgentProtocol
         // A model often reflows line breaks. Accept a unique whitespace-insensitive match, but show the exact source slice.
         var cited = source.Text.Contains(quote, StringComparison.Ordinal) ? quote : TicketLibraryRelaisAssistant.ResolveQuote(source.Text, quote);
         if (cited is null) return null;
+        // A genuine quote does not validate the prose placed before it. In strict mode only the whole original evidence is shown.
+        if (RelaisChatPolicy.StrictEvidence) return "Passage de la source lue :\n\n« " + source.Text + " » [" + key + "]";
         return answer + "\n\n« " + cited + " » [" + key + "]";
     }
 }

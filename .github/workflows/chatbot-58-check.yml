@@ -1,0 +1,77 @@
+name: Chatbot 5.8 · contrats et interface Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/chat-context-index-memory-5.8.0]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatbot-58-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Chatbot, historique et index · Windows
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - name: Préparer les preuves et compiler le vrai hôte Windows
+        run: |
+          New-Item -ItemType Directory -Path artifacts/chatbot-58 -Force | Out-Null
+          "Commit: $env:GITHUB_SHA`nRun: $env:GITHUB_RUN_ID / $env:GITHUB_RUN_ATTEMPT`nQualification des contrats et de l’interface ; aucun pack KBZA privé ni modèle génératif dans ce job." |
+            Set-Content artifacts/chatbot-58/context.log
+          dotnet build src/GlpiPilot/GlpiPilot.csproj -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 | Tee-Object artifacts/chatbot-58/build.log
+          if ($LASTEXITCODE) { throw 'Le vrai hôte Windows ne compile pas.' }
+      - name: Vérifier les sources, droits, historique, catalogue et harnais
+        run: |
+          foreach ($project in @('ChatbotMasterChecks', 'RelaisGenerationChecks')) {
+            dotnet run --project "tests/$project" -c Release -p:PlaywrightPlatform=win 2>&1 | Tee-Object "artifacts/chatbot-58/$project.log"
+            if ($LASTEXITCODE) { throw "Échec de $project." }
+          }
+          dotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -- --harnais 2>&1 | Tee-Object artifacts/chatbot-58/harness.log
+          if ($LASTEXITCODE) { throw 'Le harnais Windows ne satisfait pas ses contrats.' }
+          dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-memory-only 2>&1 | Tee-Object artifacts/chatbot-58/memory.log
+          if ($LASTEXITCODE) { throw 'La mémoire existante a régressé.' }
+      - name: Exercer la pagination de 180000 titres et les interfaces réelles
+        run: |
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') |
+            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'Navigateur Chromium de test absent.' }
+          $env:GLPI_TEST_CHROMIUM = $browser
+          dotnet run --project tests/TicketSearchIndexChecks -c Release -p:PlaywrightPlatform=win -- --browser 2>&1 | Tee-Object artifacts/chatbot-58/ticket-index.log
+          if ($LASTEXITCODE) { throw 'La collecte complète ou la reprise de l’index a échoué.' }
+          $driver = Join-Path $PWD 'tests/TicketResolutionChecks/bin/Release/net10.0/.playwright'
+          $env:GLPI_TEST_PLAYWRIGHT_MODULE = Join-Path $driver 'package'
+          $node = Join-Path $driver 'node/win32_x64/node.exe'
+          foreach ($test in @('relais-conversations-ui.cjs', 'relais-ui.cjs', 'relais-documents-ui.cjs', 'relais-harness-ui.cjs')) {
+            & $node "tests/TicketResolutionChecks/$test" 2>&1 | Tee-Object "artifacts/chatbot-58/$test.log"
+            if ($LASTEXITCODE) { throw "Échec interface $test." }
+          }
+      - name: Vérifier les contrats du pack sans données personnelles
+        run: |
+          python -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py' 2>&1 | Tee-Object artifacts/chatbot-58/pack-contracts.log
+          if ($LASTEXITCODE) { throw 'Le contrôle des packs a échoué.' }
+          python tools/kbza/windows/test_probe.py 2>&1 | Tee-Object artifacts/chatbot-58/probe-contracts.log
+          if ($LASTEXITCODE) { throw 'Le protocole du probe a échoué.' }
+      - name: Conserver les résultats synthétiques
+        if: always()
+        uses: ./.github/actions/retain-evidence
+        with:
+          name: chatbot-58-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/chatbot-58/

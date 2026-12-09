@@ -4,6 +4,7 @@ import { sharedOperationKinds, reviewSharedOperation } from './shared-operations
 import { openCachedTicketSearch, openLibraryTicket } from '../library-ticket.js';
 import { sharedBusinessKinds, renderSharedBusinessStatus, reviewSharedBusinessConflict } from './shared-business.js';
 import { collectionQuality, collectionResultLabel, collectionQualityCounts } from '../collection-quality.js';
+import { createTicketSearchIndex } from './library-search-index.js';
 
 const kinds = { comment: 'Commentaire', knowledge: 'Connaissance', assignment: 'Affectation', note: 'Note', configuration: 'Configuration partagée', statistics: 'Statistiques partagées', ...sharedOperationKinds, ...sharedBusinessKinds, 'calendar-intervention':'Intervention planifiée','calendar-resource':'Ressource du planning' };
 const states = { open: 'Ouvert', done: 'Terminé', draft: 'Brouillon', published: 'Publié' };
@@ -35,6 +36,8 @@ export async function renderLibrary(ctx) {
   const captureSummary = el('section', { class: 'card library-outcome library-capture-summary', hidden: true, 'aria-label': 'Dernière collecte conservée' });
   root.classList.add('ticket-library');
   root.replaceChildren(header, statistics, storage, relaisPanel, progress, captureSummary, outcome, tabs, content);
+  const searchIndex = !simulation && !offline && !isFileSource(ctx.state.session) ? createTicketSearchIndex(ctx, { compact: true }) : null;
+  if (searchIndex) header.after(searchIndex.element);
   if(simulation)root.prepend(simulationNotice(ctx.state.session,'La bibliothèque est alimentée par les tickets de simulation. Collectes, recherches, contributions et partage entre postes se déroulent dans cet espace isolé.'));
   const stopProgress = api.on('operation.progress', data => { if (busy && !disposed) progressDetail.textContent = text(data.message); });
   const stopLibrary = api.on('library.changed', () => { if (!busy && !disposed) void Promise.all([refreshModel(), refreshCapture()]).catch(error => { if (!disposed) showError(storage, error); }); });
@@ -570,7 +573,7 @@ export async function renderLibrary(ctx) {
   drawSummary(); await drawView();
   try { await refreshCapture(); } catch (error) { if (!signal?.aborted) showError(captureSummary, error); captureSummary.hidden = false; }
   if (ctx.params?.captureResult && !latestCapture) drawOutcome(ctx.params.captureResult);
-  return () => { disposed = true; searchVersion++; operation?.abort(); businessCleanup?.();businessController?.abort();clearInterval(syncRefresh);stopProgress(); stopLibrary(); signal?.removeEventListener('abort', abort); if (passwordInput) passwordInput.value = ''; };
+  return () => { disposed = true; searchVersion++; operation?.abort(); searchIndex?.dispose(); businessCleanup?.();businessController?.abort();clearInterval(syncRefresh);stopProgress(); stopLibrary(); signal?.removeEventListener('abort', abort); if (passwordInput) passwordInput.value = ''; };
 }
 
 export const pages = [{ id: 'library', title: 'Bibliothèque de tickets', group: 'Collecter', icon: 'layers', render: renderLibrary }];

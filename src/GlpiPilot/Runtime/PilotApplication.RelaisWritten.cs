@@ -19,12 +19,13 @@ public sealed partial class PilotApplication
     {
         public bool IsSheet => Source.Key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal);
         public bool IsDocument => Source.Document is not null;
+        public bool IsConversation => Source.Conversation is not null;
         /// <summary>The title of a ticket, for who may see it.</summary>
         public string Title { get; init; } = "";
         /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
         public string Told { get; init; } = "";
         /// <summary>What it is known by from one turn to the next: a ticket by its key in the library.</summary>
-        public string Key => Source.TicketId.Length > 0 ? RelaisTicketKey(Source.TicketId, Source.Url) : IsSheet || IsDocument ? Source.Key : Source.Url;
+        public string Key => Source.TicketId.Length > 0 ? RelaisTicketKey(Source.TicketId, Source.Url) : IsSheet || IsDocument || IsConversation ? Source.Key : Source.Url;
     }
     private static string RelaisTicketKey(string id, string url) => ObjectIdentity.Key(url, "Ticket", id);
 
@@ -103,7 +104,7 @@ public sealed partial class PilotApplication
         var (chat, reading, user, settings) = (turn.Chat, turn.Reading, turn.User, Settings.Copy());
         _relaisProbe?.Plans.Add(new("application", new("solutions", Text: reading.Search)));
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
-        var cited = turn.Asked is { Thread: not null, Failed: false } ? chat.Cited.Where(p => !p.IsSheet && !p.IsDocument).ToList() : [];
+        var cited = turn.Asked is { Thread: not null, Failed: false } ? chat.Cited.Where(p => !p.IsSheet && !p.IsDocument && !p.IsConversation).ToList() : [];
         var said = turn.Asked is { Failed: true, Thread: { } thread } ? thread.Said : [];
         var pieces = cited.Where(p => p.Unranked).Take(RelaisThresholds.Continued).ToList();
         bool Known(string key) => said.Contains(key) || RelaisRecall.Leaves(turn.Talk.Recall, key) || pieces.Any(p => p.Key == key);
@@ -159,9 +160,15 @@ public sealed partial class PilotApplication
             var terms = new[] { reading.Subject }.Concat(turn.Talk.Recall?.Widened ?? []).Append(reading.Search).Append(turn.Question).SelectMany(text => DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(text)))
                 .Select(term => term.Length > 4 ? term.TrimEnd('s', 'x') : term).Distinct(StringComparer.Ordinal).Take(RelaisTitleSearches).ToArray();
             var hits = new Dictionary<string, RelaisLiveHit>(StringComparer.Ordinal);
+            await Try(async () =>
+            {
+                foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct))
+                    if (!Known(hit.Key)) hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
+            });
             for (var i = 0; i < terms.Length && (i < 2 || hits.Count == 0); i++)
             {
-                var query = new RelaisLiveQuery(terms[i], StatusGroup: "closed");
+                if (hits.Count >= 12) break;
+                var query = new RelaisLiveQuery(terms[i]);
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
@@ -184,7 +191,7 @@ public sealed partial class PilotApplication
             if (vectors is not null) turn.Talk.Meaning.Tickets(named.Select(id => RelaisTicketKey(id, hits[id].Url)));
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
-            foreach (var hit in ranking.Take(RelaisThresholds.Tickets).Select(id => hits[id]))
+            foreach (var hit in ranking.Take(12).Select(id => hits[id]))
                 await Try(async () =>
                 {
                     if (pieces.Count + read.Count == RelaisThresholds.Tickets) return;
@@ -196,6 +203,17 @@ public sealed partial class PilotApplication
                     var solution = detail.Evidence.Where(e => e.IsSolution).Select(e => (e.Text, Words: TicketLibraryResolutionService.RelaisContentWords(e.Text)))
                         .Where(e => closures.Documents(e.Words, title)).OrderByDescending(e => e.Words.Count(words.Contains)).Select(e => e.Text).FirstOrDefault();
                     if (solution is not null) read.Add((RelaisTicketPiece(chat, detail, hit.Title, solution, RelaisTitle(hit.Id, hit.Title)), RelaisVectors.Text(hit.Title, "", detail.Problem, solution)));
+                    else
+                    {
+                        var observed = string.Join("\n", new[] { detail.Problem }.Concat(detail.Evidence.Where(item => !item.IsSolution).Select(item => item.Text))).Trim();
+                        if (observed.Length > 0)
+                        {
+                            var passage = RelaisVectors.Cut(observed, 1200);
+                            var source = CiteRelais(chat, RelaisTitle(hit.Id, hit.Title), passage, detail.Id, detail.Url, verifiedSolution: false);
+                            read.Add((new RelaisPiece("Éléments lus dans un ticket, sans résolution confirmée :\n" + passage, source)
+                                { Title = RelaisVectors.Flat(hit.Title), Told = "Passage du ticket « " + RelaisVectors.Flat(hit.Title) + " », résultat non confirmé" }, observed));
+                        }
+                    }
                 });
             // How close each one read is, as a kept ticket is.
             var closeness = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, read.Select(r => r.Text).ToArray(), ct);
@@ -271,7 +289,7 @@ public sealed partial class PilotApplication
         // The model may be wrong about what it left out: the person decides.
         var near = cited.Count > 0 || turn.User ? [] : found.Where(p => p.Source.TicketId.Length > 0 && p.Closeness >= RelaisThresholds.TicketNear)
             .Select(p => new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null)).ToList();
-        var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici ce qui a réglé des problèmes proches." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
+        var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici les passages vérifiés des sources trouvées." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + turn.Question + "\n" + asked.Thread?.Text;
         return AnsweredRelais(turn, cited, answer, reading.Search,
             (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search)),

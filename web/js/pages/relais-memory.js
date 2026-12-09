@@ -1,5 +1,6 @@
 import { el, icon, field, select } from '../ui.js';
 import { memoryFields, memoryLine, forget, longDate, plural } from '../assistant-memory.js';
+import { openKbzaMemory } from './assistant-kbza.js';
 
 /** The memory inside the conversation: the cards of « retiens », « oublie », the sentences above an answer, and the buttons under it.
  * <code>env</code> is the page shown now; <code>control</code> is the button of the thread that keeps its errors beside it. */
@@ -80,8 +81,8 @@ export function relaisMemory({ env, control }) {
   function notes(kept) {
     if (!kept?.length) return null;
     return el('aside', { class: 'assistant-memory-notes', 'aria-label': 'Mémoire' }, ...kept.map(item => {
-      const line = el('p', {}, icon('log'), el('span', {}, el('strong', { text: (item.kind === 'correction' ? 'Correction retenue le ' : item.kind === 'solution' ? 'Retour noté le ' : 'Consigne retenue le ')
-        + longDate(item.date) + ' : ' }), item.text, ' ', env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
+      const line = el('p', {}, icon('log'), el('span', {}, el('strong', { text: (item.kind === 'kbza' ? 'Souvenir KBZA du ' : item.kind === 'correction' ? 'Correction retenue le ' : item.kind === 'solution' ? 'Retour noté le ' : 'Consigne retenue le ')
+        + longDate(item.date) + ' : ' }), item.text, ' ', item.kind === 'kbza' ? null : env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
         { attributes: { class: 'assistant-link', 'aria-label': 'Oublier : ' + item.text } }) : settings()));
       return line;
     }));
@@ -124,5 +125,13 @@ export function relaisMemory({ env, control }) {
       solutions.length ? chip('Ça a marché', () => ask(true)) : null, solutions.length ? chip('Ça n’a pas marché', () => ask(false)) : null, chip('Retenir…', keep)), panel, note);
     return box;
   }
-  return { reply, notes, row };
+  function learning(report, place = {}) {
+    if (!report) return null;
+    return el('aside', { class: 'assistant-memory-learning', 'aria-label': 'Apprentissage de cet échange' },
+      el('p', { class: 'assistant-meta', text: report.message || (report.state === 'stored' ? 'Échange conservé dans KBZA.' : 'Cet échange n’a pas été conservé.') }),
+      report.state === 'stored' ? el('p', { class: 'assistant-meta', text: plural(report.events || 0, 'nouveau message', 'nouveaux messages') + ' · '
+        + plural(report.proposals || 0, 'proposition à vérifier', 'propositions à vérifier') + (report.projection === 'pending' ? ' · Préparation BGE en arrière-plan.' : '') }) : null,
+      control('Voir la mémoire KBZA', () => openKbzaMemory({ api: env.api, place }), { attributes: { class: 'assistant-link' } }));
+  }
+  return { reply, notes, row, learning };
 }

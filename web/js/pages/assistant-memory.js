@@ -1,6 +1,7 @@
 import { el, button, badge, dialog, field, input, select, toolbar } from '../ui.js';
 import { memoryFields, memoryLine, forget, longDate, plural, KINDS } from '../assistant-memory.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
+import { kbzaMemoryPanel } from './assistant-kbza.js';
 
 // Réglages › Assistant › Mémoire: see, search, correct, forget, export and erase what the assistant was asked to keep.
 const SHOWN = 30;
@@ -12,6 +13,9 @@ export function assistantMemoryPanel({ api, signal }) {
   const status = el('p', { class: 'help assistant-settings-status', role: 'status', tabIndex: -1 });
   const enabled = el('input', { type: 'checkbox', checked: readPreference('memory') === 'on' });
   enabled.addEventListener('change', () => { savePreference('memory', enabled.checked ? 'on' : 'off'); status.textContent = 'Préférence enregistrée sur ce poste.'; });
+  const learning = el('input', { type: 'checkbox', checked: readPreference('learning') === 'on' });
+  learning.addEventListener('change', () => { savePreference('learning', learning.checked ? 'on' : 'off'); status.textContent = learning.checked ? 'Les prochains échanges seront conservés dans le journal privé KBZA disponible pour cet espace.' : 'Les prochains échanges ne seront pas ajoutés au journal KBZA. La mémoire déjà conservée reste consultable.'; });
+  const kbza = kbzaMemoryPanel({ api, signal });
   const search = input('', { type: 'search', placeholder: 'Mot de la phrase, du sens ou de la source' });
   const kind = select([{ value: '', label: 'Tous les types' }, ...KINDS, { value: 'solution', label: 'Solutions' }], '');
   const filter = el('div', { class: 'assistant-memory-filter', hidden: true }, field('Chercher', search), field('Type', kind));
@@ -30,9 +34,10 @@ export function assistantMemoryPanel({ api, signal }) {
   }, { danger: true });
   for (const control of [search, kind]) control.addEventListener('input', () => { shown = SHOWN; draw(); });
   const element = el('div', { class: 'assistant-memory-settings' },
-    el('p', { class: 'help', text: 'Ce que l’assistant a retenu, sur demande : écrire « retiens que … », « chez nous, X veut dire Y » ou « oublie … » dans la conversation, ou utiliser les boutons sous une réponse. Rien n’est retenu sans un clic. Tout reste sur ce poste, chiffré par le compte Windows de la session, hors des exports et des sauvegardes.' }),
+    el('p', { class: 'help', text: 'Les consignes, le vocabulaire et les retours explicitement retenus se gèrent ici. Ils restent chiffrés par le compte Windows. Le journal KBZA conserve séparément les échanges quand l’apprentissage est activé ; ses propositions restent citées et vérifiables.' }),
     field('Utiliser la mémoire dans la conversation', enabled, 'Sans elle, les questions sont posées comme si rien n’était retenu ; ce qui est retenu reste ici.'),
-    locked, pending, filter, summary, list, toolbar(more, save, erase), status);
+    field('Apprendre de chaque conversation avec KBZA', learning, 'Conserver les messages et extraire des propositions issues de vos déclarations. Les réponses du modèle ne deviennent pas des faits établis.'),
+    kbza.element, el('h3', { text: 'Souvenirs explicitement retenus' }), locked, pending, filter, summary, list, toolbar(more, save, erase), status);
 
   function found() {
     const words = fold(search.value).split(/\s+/).filter(Boolean);
@@ -117,6 +122,7 @@ export function assistantMemoryPanel({ api, signal }) {
       state = { available: false, reason: error?.message || 'La mémoire n’a pas pu être lue.', items: [], pending: [] };
     }
     if (!signal.aborted) draw();
+    await kbza.load();
   }
   draw();
   return { element, load };

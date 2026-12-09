@@ -118,6 +118,7 @@ public sealed partial class PilotApplication
 
     private async Task<object?> CollectLibraryControlledAsync(JsonElement args, CancellationToken requestCancellation)
     {
+        if (TicketSearchIndexWorking) throw new InvalidOperationException("L’index des titres est en cours. Mettez-le en pause avant de lancer une collecte des fiches.");
         var mode = Text(args, "mode", 30, "incremental");
         if (mode is not ("incremental" or "all" or "retry" or "resume")) throw new InvalidDataException("Mode de collecte inconnu.");
         var settings = Settings.Copy(); _ = TargetUrlPolicy.Validate(settings.PortalUrl);
@@ -443,7 +444,7 @@ public sealed partial class PilotApplication
 
     private async Task<bool> AutomaticCollectionTickAsync(CancellationToken ct)
     {
-        if (IsTestMode || IsFileSource || IsCachedSource || IsHistorical || SessionLocked || EditorOpen || !_networkAvailable()
+        if (TicketSearchIndexWorking || IsTestMode || IsFileSource || IsCachedSource || IsHistorical || SessionLocked || EditorOpen || !_networkAvailable()
             || !Uri.TryCreate(Settings.PortalUrl, UriKind.Absolute, out var portal) || portal.Scheme is not ("http" or "https")) return false;
         var context = LibraryCaptureContext(Settings, LibrarySettings);
         var state = await TicketLibrary.CollectionStateAsync(context.Fingerprint, ct).ConfigureAwait(false);

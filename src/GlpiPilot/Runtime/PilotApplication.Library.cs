@@ -26,6 +26,7 @@ public sealed partial class PilotApplication
 
     private void RegisterLibraryOperations()
     {
+        RegisterTicketSearchIndexOperations();
         Register("library.get", (_, ct) => LibraryStateAsync(ct));
         Register("library.search", async (a, ct) => await TicketLibrary.SearchAsync(new()
         {

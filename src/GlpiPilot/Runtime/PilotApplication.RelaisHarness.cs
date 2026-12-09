@@ -88,7 +88,7 @@ public sealed partial class PilotApplication
         return new
         {
             available = RelaisHarnessComponent.Available && !IsSimulationInstance, name = RelaisHarnessComponent.Published.Name, downloadBytes = RelaisHarnessComponent.Published.Bytes, sourceUrl = RelaisHarnessComponent.SourceUrl,
-            installed = RelaisHarnessComponent.IsInstalled, enabled = RelaisHarnessComponent.Enabled, running = harness?.Running ?? false, suspended = harness?.Suspended ?? false,
+            installed = RelaisHarnessComponent.IsInstalled, bundled = RelaisHarnessComponent.Bundled, enabled = RelaisHarnessComponent.Enabled, running = harness?.Running ?? false, suspended = harness?.Suspended ?? false,
             engineInstalled = File.Exists(RelaisHarnessServer.ExecutablePath(RelaisModelCatalog.PackDirectory)), modelReady = RelaisHarnessWeights(modelId) is not null,
             install = job is null ? null : RelaisHarnessInstallView(job)
         };
@@ -118,7 +118,7 @@ public sealed partial class PilotApplication
 
     // Its engine reads the same weights as the usual one. A model that takes minutes per answer is not for a conversation with tools,
     // nor one whose answers the application quotes because it invents when it writes.
-    internal static bool RelaisHarnessFits(RelaisModelFile model) => !model.Slow && !model.Quotes;
+    internal static bool RelaisHarnessFits(RelaisModelFile model) => RelaisModelCatalog.ChatIds.Contains(model.Id) || !model.Quotes && !model.Slow;
 
     private static string? RelaisHarnessWeights(string modelId)
     {
@@ -185,7 +185,7 @@ public sealed partial class PilotApplication
             {
                 ReportRelaisComponent("opencode", "working", label, tools.Calls);
                 stage(label);
-            }, written, ct, reasoning).ConfigureAwait(false);
+            }, RelaisChatPolicy.StrictEvidence ? null : written, ct, reasoning).ConfigureAwait(false);
         }
         // It counts as a failure too: a component that changed is not read again at every question.
         catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
@@ -264,14 +264,16 @@ public sealed partial class PilotApplication
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted; probe.Figures = null; }
-        var pieces = used.Select(source => source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
+        var pieces = used.Select(source => source.Conversation is { } conversation ? new RelaisPiece(conversation.EvidenceText,
+                new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }
+            : source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
         return new
         {
-            conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document }).ToList(),
-            sources = pieces.Select(piece => piece.Source).ToList(), unverified = result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
-            similar = others.Select(ticket => new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
+            conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
+            sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
+            similar = others.Select(ticket => new RelaisTicketMention(RelaisTicketKey(ticket.Id, ticket.Url), new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
     }
@@ -285,9 +287,13 @@ public sealed partial class PilotApplication
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
             var asked = turn with { Question = question, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
+            var indexed = await HeldAsync(() => app.RelaisIndexedTitlesAsync(asked, question, ct), ct);
+            if (indexed.Count > 0) return indexed.Select(hit => new RelaisToolTicket(hit.Seed.Ticket.Id, hit.Seed.Ticket.Url, hit.Seed.Title,
+                hit.Seed.Category, hit.Seed.Status) { IndexOnly = true }).ToList();
             var found = (await HeldAsync(() => app.SearchRelaisPiecesAsync(asked, ct), ct)).Where(piece => piece.Source.TicketId.Length > 0).ToList();
             foreach (var piece in found) Pieces[piece.Source.TicketId] = piece;
-            return found.Select(piece => new RelaisToolTicket(piece.Source.TicketId, piece.Source.Url, piece.Title, Solution: piece.Source.Text)).ToList();
+            return found.Select(piece => new RelaisToolTicket(piece.Source.TicketId, piece.Source.Url, piece.Title,
+                Solution: piece.Source.VerifiedSolution ? piece.Source.Text : "", Problem: piece.Source.VerifiedSolution ? "" : piece.Source.Text)).ToList();
         }
 
         protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)

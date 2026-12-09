@@ -14,7 +14,7 @@ const natures = {
 const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
 const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
 
-export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () => true, documents = () => true }) {
+export function relaisBenchPanel({ api, signal, model, reasoning, generation = () => ({}), sheets = () => true, documents = () => true }) {
   const call = (name, args = {}, ct = signal) => api.call(name, args, { signal: ct });
   let questions = null, running = null, report = null;
   const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
@@ -80,7 +80,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning, sheets = () =>
     let started = null;
     try {
       const trial = tuning();
-      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
+      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), ...generation(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
         ...(sheets() ? {} : { sheets: false }), ...(documents() ? {} : { documents: false }),
         ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {

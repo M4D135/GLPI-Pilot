@@ -3,6 +3,16 @@ using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
 
+if (args.Length == 3 && args[0] == "--kbza-windows-prepare")
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("This command qualifies the production Windows bootstrap only.");
+    var component = new RelaisKbza(args[1], args[2]);
+    var prepared = await component.PrepareRuntimeAsync(default);
+    Console.WriteLine(JsonSerializer.Serialize(new { python = prepared.Python, cygpath = prepared.Cygpath,
+        runtimeRoot = prepared.RuntimeRoot, dataRoot = component.DataRoot, home = "/kbza-home", manifestSha256 = prepared.ManifestSha256 }));
+    return 0;
+}
+
 if (args.Length == 2 && args[0] == "--write-deployment-fixture")
 {
     DeploymentConfigurationChecks.WriteNativeFixture(args[1]);
@@ -289,6 +299,8 @@ Add("Busy events finish one operation before announcing the next", async f =>
 tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
+if (args.Contains("--kbza-only", StringComparer.Ordinal) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GLPI_KBZA_PACK")))
+    tests.AddRange(KbzaRuntimeChecks.Create());
 tests.AddRange(RelaisMeaningRuntimeChecks.Create());
 tests.AddRange(RelaisDocumentRuntimeChecks.Create());
 tests.AddRange(RelaisStatusChecks.Create());
@@ -333,6 +345,7 @@ if (args.Contains("--objects-only", StringComparer.Ordinal))
     tests = tests.Where(test => test.Name.StartsWith("Object archive:", StringComparison.Ordinal)).ToList();
 }
 if (args.Contains("--relais-memory-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais memory:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--kbza-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("KBZA:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-actions-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais actions:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-downloads-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais downloads:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-background-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais meaning:", StringComparison.Ordinal)).ToList();

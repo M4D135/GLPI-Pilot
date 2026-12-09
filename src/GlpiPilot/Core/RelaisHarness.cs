@@ -11,7 +11,7 @@ internal sealed record RelaisHarnessLimits
 {
     internal static readonly RelaisHarnessLimits Default = new();
     /// <summary>A whole question, once the engine and the component are started.</summary>
-    public TimeSpan Turn { get; init; } = TimeSpan.FromSeconds(90);
+    public TimeSpan Turn { get; init; } = TimeSpan.FromSeconds(180);
     /// <summary>Without a word, while the model writes; and before it writes, while it reads what it was given.</summary>
     public TimeSpan Frozen { get; init; } = TimeSpan.FromSeconds(20);
     public TimeSpan Reading { get; init; } = TimeSpan.FromSeconds(45);
@@ -23,18 +23,21 @@ internal sealed record RelaisHarnessLimits
     public TimeSpan Cancel { get; init; } = TimeSpan.FromSeconds(2);
     /// <summary>Without a question, after which the engine and the component are stopped.</summary>
     public TimeSpan Idle { get; init; } = TimeSpan.FromMinutes(5);
-    public int Calls { get; init; } = 4;
+    public int Calls { get; init; } = 8;
     /// <summary>Requests the component may make again after a failure of the engine: the next one ends the question.</summary>
     public int Retries { get; init; } = 1;
     public int Answer { get; init; } = 6000;
     /// <summary>Questions in a row that fail before no other is asked.</summary>
     public int Failures { get; init; } = 3;
 
-    // Reasoning changes the bound for this question, never the safeguards of a host used by another one. The established deep
-    // path retains its four-call, 90-second guard; the fast path stops sooner. Startup keeps its separate existing timeouts.
-    internal RelaisHarnessLimits ForQuestion(string reasoning) => reasoning == "fast"
-        ? this with { Calls = Math.Min(Calls, 2), Turn = Turn < TimeSpan.FromSeconds(60) ? Turn : TimeSpan.FromSeconds(60) }
-        : this;
+    // The host limits are ceilings. Every turn gets its own search budget; shorter test/operator limits always win.
+    internal RelaisHarnessLimits ForQuestion(string reasoning)
+    {
+        var (calls, seconds) = reasoning switch { "fast" => (2, 60), "deep" => (8, 180), _ => (4, 90) };
+        var time = TimeSpan.FromSeconds(seconds);
+        return this with { Calls = Math.Min(Calls, calls), Turn = Turn < time ? Turn : time };
+    }
+
 }
 
 /// <summary>Why a question ended without an answer.</summary>
@@ -112,13 +115,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     }
 
     /// <summary>One start of the component: its process, its folder, its tools and the protocol with it.</summary>
-    private sealed class Component(RelaisHarnessFolder folder, RelaisMcpHub hub, RelaisHarnessChild child, RelaisAcpClient acp, string names, int port) : IDisposable
+    private sealed class Component(RelaisHarnessFolder folder, RelaisMcpHub hub, RelaisHarnessChild child, RelaisAcpClient acp, string names, int port, string policy) : IDisposable
     {
         internal RelaisMcpHub Hub => hub;
         internal RelaisHarnessChild Child => child;
         internal RelaisAcpClient Acp => acp;
         internal string Work => folder.Work;
-        internal bool Serves(string tools, int enginePort) => child.Alive && !acp.Closed.IsCompleted && names == tools && port == enginePort;
+        internal bool Serves(string tools, int enginePort) => child.Alive && !acp.Closed.IsCompleted && names == tools && port == enginePort && policy == (RelaisChatPolicy.Current?.Fingerprint ?? "");
         /// <summary>The updates of the session being followed, in the order they came.</summary>
         internal Action<string, JsonElement>? Updated { get; set; }
         public void Dispose()
@@ -232,7 +235,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (prefill.IsCancellationRequested) { Report("warm.interrupted", clock); return; }
             if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) { Report("warm.failed", clock, stop: RelaisHarnessStop.Tools); return; }
             Report("warm.tools.ready", clock);
-            limit.CancelAfter(limits.Turn);
+            limit.CancelAfter(limits.ForQuestion("balanced").Turn);
             var session = await SessionAsync(current, limit.Token).ConfigureAwait(false);
             var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             current.Updated = (id, update) =>
@@ -276,7 +279,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     private async Task<Component> StartAsync(IReadOnlyList<string> names, Action<string> stage, Action engineReady, CancellationToken ct)
     {
         var asked = launch();
-        if (engine is null || engine.Weights != asked.Weights || !await engine.HealthyAsync(ct).ConfigureAwait(false))
+        if (engine is null || engine.Weights != asked.Weights || !engine.SameSettings(asked.Weights) || !await engine.HealthyAsync(ct).ConfigureAwait(false))
         {
             stage(Preparing);
             StopComponent();
@@ -298,7 +301,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         {
             folder = new(asked.Folder);
             hub = new(RelaisTools.Definitions(names.ToArray()));
-            await File.WriteAllTextAsync(folder.ConfigFile, RelaisHarnessConfig.Write(server.Port, RelaisHarnessServer.Context, asked.Relay.Count > 0 ? asked.Relay : RelaisMcpRelay.Command()), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(folder.ConfigFile, RelaisHarnessConfig.Write(server.Port, RelaisHarnessServer.Context, asked.Relay.Count > 0 ? asked.Relay : RelaisMcpRelay.Command(), sampling: server.Sampling), ct).ConfigureAwait(false);
             child = RelaisHarnessChild.Start(asked.Component, asked.ComponentArguments, folder.Work, folder.Environment(hub.Environment().Append(new(RelaisHarnessConfig.KeyVariable, server.Key))));
             hub.Only(child.Owns);
             Component? opened = null;
@@ -307,7 +310,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (method == "session/update" && parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("update", out var update))
                     Volatile.Read(ref opened)?.Updated?.Invoke(RelaisAcpClient.Text(parameters, "sessionId"), update);
             });
-            Volatile.Write(ref opened, new(folder, hub, child, acp, tools, server.Port));
+            Volatile.Write(ref opened, new(folder, hub, child, acp, tools, server.Port, RelaisChatPolicy.Current?.Fingerprint ?? ""));
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(limits.Component);
             try

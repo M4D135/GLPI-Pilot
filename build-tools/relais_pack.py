@@ -13,8 +13,8 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 RESOURCES = HERE / "relais"
 ASSETS = {
-    "llama": ("llama-b12921-bin-win-cpu-x64.zip", "https://github.com/ggml-org/llama.cpp/releases/download/b12921/llama-b12921-bin-win-cpu-x64.zip",
-              "808655544475b6902463826516d6a7095e1c6f5cf10f13407dc73396006a5687"),
+    "llama": ("llama-b13077-bin-win-cpu-x64.zip", "https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-win-cpu-x64.zip",
+              "19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26"),
     "openvino": ("openvino-windows.whl", "https://files.pythonhosted.org/packages/59/c0/0321a5bc8179b589a6f9fe401d72ec9e95912cdf62dec3a2e7b6f9f4d807/openvino-2026.3.0-22451-cp312-cp312-win_amd64.whl",
                  "865d2e7e947e544d67117cf79dc160241584ce2138dd5a878e91053ba4f50bf0"),
     "model": ("qwen3.5-2b-q4_k_m.gguf", "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",

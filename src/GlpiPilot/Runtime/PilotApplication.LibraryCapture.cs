@@ -142,6 +142,7 @@ public sealed partial class PilotApplication
     }
     private async Task<object?> AutomaticLibrarySyncAsync(JsonElement _, CancellationToken ct)
     {
+        await AutomaticTicketSearchIndexAsync(ct).ConfigureAwait(false);
         if (IsCachedSource || SessionLocked || EditorOpen || _nextLibrarySync is { } next && next > DateTimeOffset.UtcNow)
             return new { skipped = true };
         try

@@ -15,48 +15,56 @@ internal static partial class RelaisModelCatalog
     {
         ct.ThrowIfCancellationRequested();
         await using var file = File.OpenRead(path);
-        if (file.Length > catalog.Max(model => model.Bytes) + 128L * 1024 * 1024)
+        if (file.Length > catalog.Max(model => model.DownloadBytes) + 128L * 1024 * 1024)
             throw new InvalidDataException("La taille du pack dépasse celle du catalogue local.");
         CheckZipDirectory(file);
         using var archive = new ZipArchive(file, ZipArchiveMode.Read);
         if (archive.Entries.Count > 128) throw new InvalidDataException("Le pack contient trop d’entrées.");
         var candidates = archive.Entries.Where(entry => entry.FullName.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (candidates.Length != 1) throw new InvalidDataException("Choisissez un pack ZIP contenant exactement un fichier GGUF du catalogue.");
-        var entry = candidates[0];
-        var model = catalog.FirstOrDefault(m => entry.FullName.Equals(m.FileName, StringComparison.OrdinalIgnoreCase)
-            || entry.FullName.Equals("wad/relais/models/" + m.FileName, StringComparison.OrdinalIgnoreCase));
-        if (model is null || entry.Length != model.Bytes)
-            throw new InvalidDataException("Le chemin, le nom ou la taille des poids ne correspond pas au catalogue Relais.");
+        static bool Named(ZipArchiveEntry entry, RelaisModelFile part) => entry.FullName.Equals(part.FileName, StringComparison.OrdinalIgnoreCase)
+            || entry.FullName.Equals("wad/relais/models/" + part.FileName, StringComparison.OrdinalIgnoreCase);
+        var model = catalog.FirstOrDefault(m => m.Files.Count == candidates.Length
+            && m.Files.All(part => candidates.Count(entry => Named(entry, part) && entry.Length == part.Bytes) == 1));
+        if (model is null)
+            throw new InvalidDataException("Le pack doit contenir exactement tous les fichiers GGUF d’un modèle du catalogue, avec leurs noms et tailles publiés.");
 
         var target = Path.Combine(directory, model.FileName);
         using var lease = LockDirectory(directory, target);
         bool installed = await ExistingModelAsync(packRoot, target, model, ct).ConfigureAwait(false);
-        var temporary = target + "." + Guid.NewGuid().ToString("N") + ".import";
+        var prepared = new List<(string Temporary, string Target)>();
         try
         {
-            if (!installed && new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace < model.Bytes)
+            if (!installed && new DriveInfo(Path.GetPathRoot(target)!).AvailableFreeSpace < model.DownloadBytes)
                 throw new IOException("Espace disque insuffisant pour importer les poids sélectionnés.");
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using var compressed = entry.Open();
-            await using (var output = installed ? null : new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, useAsync: true))
+            // Every part is fully checked before any previously installed file can be replaced.
+            foreach (var part in model.Files)
             {
-                var buffer = new byte[131072]; long count = 0; int read;
-                while ((read = await compressed.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                var entry = candidates.Single(item => Named(item, part));
+                var destination = Path.Combine(directory, part.FileName);
+                var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".import";
+                prepared.Add((temporary, destination));
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                await using var compressed = entry.Open();
+                await using (var output = installed ? null : new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, useAsync: true))
                 {
-                    if (read > model.Bytes - count) throw new InvalidDataException("Le contenu du pack dépasse la taille publiée.");
-                    count += read;
-                    hash.AppendData(buffer, 0, read);
-                    if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    var buffer = new byte[131072]; long count = 0; int read;
+                    while ((read = await compressed.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    {
+                        if (read > part.Bytes - count) throw new InvalidDataException("Le contenu du pack dépasse la taille publiée.");
+                        count += read;
+                        hash.AppendData(buffer, 0, read);
+                        if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    }
+                    if (count != part.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(part.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Les poids du pack ne correspondent pas à l’empreinte publiée pour cette quantification.");
+                    if (output is not null) { await output.FlushAsync(ct).ConfigureAwait(false); output.Flush(flushToDisk: true); }
                 }
-                if (count != model.Bytes || !Convert.ToHexString(hash.GetHashAndReset()).Equals(model.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Les poids du pack ne correspondent pas à l’empreinte publiée pour cette quantification.");
-                if (output is not null) { await output.FlushAsync(ct).ConfigureAwait(false); output.Flush(flushToDisk: true); }
             }
             ct.ThrowIfCancellationRequested();
-            if (!installed) PublishWeights(temporary, target);
+            if (!installed) foreach (var (temporary, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(temporary, destination);
             return model.Id;
         }
-        finally { File.Delete(temporary); }
+        finally { foreach (var (temporary, _) in prepared) File.Delete(temporary); }
     }
 
     // ZipArchive materializes the central directory for Entries. Inspect its fixed-size

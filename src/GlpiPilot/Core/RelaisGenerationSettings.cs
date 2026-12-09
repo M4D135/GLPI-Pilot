@@ -1,0 +1,112 @@
+using System.Globalization;
+
+namespace GlpiPilot.Core;
+
+/// <summary>One conversation's generation choices. A null temperature uses the model's published text-task profile.
+/// Search depth is deliberately separate from model thinking. A turn captures both before it starts.</summary>
+internal sealed record RelaisGenerationChoice(string Thinking = "auto", double? Temperature = null);
+
+/// <summary>All sampling values are explicit: the CLI, native worker and OpenCode server use the same profile.</summary>
+internal sealed record RelaisSamplingProfile(string Thinking, double Temperature, double TopP, int TopK, double MinP,
+    double PresencePenalty, double RepeatPenalty, int ThoughtTokens, uint Seed = uint.MaxValue, bool Qwen4 = false)
+{
+    internal bool Thinks => Thinking != "off";
+    internal string Identity => string.Join("/", Thinking, Temperature.ToString("R", CultureInfo.InvariantCulture),
+        TopP.ToString("R", CultureInfo.InvariantCulture), TopK, MinP.ToString("R", CultureInfo.InvariantCulture),
+        PresencePenalty.ToString("R", CultureInfo.InvariantCulture), RepeatPenalty.ToString("R", CultureInfo.InvariantCulture), ThoughtTokens, Seed, Qwen4);
+}
+
+internal sealed record RelaisGenerationDescription(string Thinking, string EffectiveThinking, double? Temperature,
+    double EffectiveTemperature, bool RecommendedTemperature, bool NativeEffort, int ThoughtTokens, string DefaultStatus,
+    string SourceUrl, IReadOnlyList<string> Modes);
+
+internal static class RelaisGenerationSettings
+{
+    private sealed record Turn(RelaisGenerationChoice Choice, string Reasoning, RelaisSamplingProfile? Override);
+    private static readonly AsyncLocal<Turn?> Current = new();
+    internal static readonly string[] Modes = ["auto", "off", "low", "high", "xhigh"];
+
+    internal static RelaisGenerationChoice Create(string? thinking = null, double? temperature = null)
+    {
+        thinking = string.IsNullOrWhiteSpace(thinking) ? "auto" : thinking.Trim().ToLowerInvariant();
+        if (!Modes.Contains(thinking, StringComparer.Ordinal)) throw new ArgumentException("Mode de réflexion inconnu.", nameof(thinking));
+        if (temperature is { } value && (!double.IsFinite(value) || value is < 0 or > 2))
+            throw new ArgumentOutOfRangeException(nameof(temperature), "La température doit être comprise entre 0 et 2.");
+        return new(thinking, temperature);
+    }
+
+    /// <summary>Immutable request scope; parallel conversations never share a mutable temperature or reasoning choice.</summary>
+    internal static IDisposable Use(RelaisGenerationChoice settings, string reasoning = "balanced") =>
+        Open(new(Create(settings.Thinking, settings.Temperature), Reasoning(reasoning), null));
+
+    /// <summary>Explicit synthetic benchmark only. This never changes saved user preferences.</summary>
+    internal static IDisposable Measure(RelaisSamplingProfile profile, string reasoning = "balanced") =>
+        Open(new(Create(profile.Thinking, profile.Temperature), Reasoning(reasoning), profile));
+
+    private static IDisposable Open(Turn turn)
+    {
+        var previous = Current.Value;
+        Current.Value = turn;
+        return new Restore(() => Current.Value = previous);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        private Action? done = restore;
+        public void Dispose() => Interlocked.Exchange(ref done, null)?.Invoke();
+    }
+
+    private static string Reasoning(string? reasoning) => reasoning is "fast" or "deep" ? reasoning : "balanced";
+
+    /// <summary>Null keeps compatibility for callers which have not opened a generation scope.</summary>
+    internal static RelaisSamplingProfile? Capture(RelaisModelFile model) => Current.Value is { } turn
+        ? turn.Override ?? Resolve(model, turn.Choice, turn.Reasoning) : null;
+
+    internal static RelaisSamplingProfile Resolve(RelaisModelFile model, RelaisGenerationChoice settings, string reasoning = "balanced")
+    {
+        settings = Create(settings.Thinking, settings.Temperature);
+        // The 2B sweep did not qualify free writing. Its protected extraction path gets the measured low-temperature profile;
+        // automatic thinking stays off because the private draft cost four times as much without a better complete score.
+        var requested = model.Id == RelaisModelCatalog.FastId && settings.Thinking == "auto" ? settings with { Thinking = "off" } : settings;
+        var profile = Published(model, requested, reasoning);
+        return model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off"
+            ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
+    }
+
+    /// <summary>Published baseline, kept separate from measured application defaults so future sweeps still compare the original.</summary>
+    internal static RelaisSamplingProfile Published(RelaisModelFile model, RelaisGenerationChoice settings, string reasoning = "balanced")
+    {
+        settings = Create(settings.Thinking, settings.Temperature);
+        var thinking = settings.Thinking == "auto" ? Reasoning(reasoning) switch { "fast" => "off", "deep" => "high", _ => "low" } : settings.Thinking;
+        if (model.Style is RelaisPromptStyle.Gguf or RelaisPromptStyle.Direct) thinking = "off";
+        bool on = thinking != "off", qwen4 = model.Id == RelaisModelCatalog.Qwen4Id;
+        if (!RelaisModelCatalog.IsCurrent(model.Id))
+            return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });
+        // Published Qwen text profiles. These are provisional until the packaged Windows benchmark has measured them.
+        // Qwen3.5-2B differs from 9B in non-thinking text mode; Qwen4 removes the presence penalty in thinking mode.
+        double temperature = on ? 1 : model.Id == RelaisModelCatalog.FastId ? 1 : .7;
+        double topP = on ? .95 : model.Id == RelaisModelCatalog.FastId ? 1 : .8;
+        double presence = on && qwen4 ? 0 : !on && model.Id == RelaisModelCatalog.FastId ? 2 : 1.5;
+        int budget = thinking switch { "low" => 128, "high" => 512, "xhigh" => 1024, _ => 0 };
+        return new(thinking, settings.Temperature ?? temperature, topP, 20, 0, presence, 1, budget, Qwen4: qwen4);
+    }
+
+    internal static RelaisGenerationDescription Describe(string modelId, RelaisGenerationChoice settings, string reasoning = "balanced")
+    {
+        var model = RelaisModelCatalog.Language(modelId);
+        var profile = Resolve(model, settings, reasoning);
+        return new(settings.Thinking, profile.Thinking, settings.Temperature, profile.Temperature, settings.Temperature is null,
+            profile.Qwen4, profile.ThoughtTokens, model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off" ? "measured-extractive"
+                : RelaisModelCatalog.IsCurrent(model.Id) ? "official-provisional" : "legacy-compatibility", "https://huggingface.co/" + model.Source, Modes);
+    }
+
+    internal static void AddSamplingArguments(List<string> arguments, RelaisSamplingProfile? profile)
+    {
+        static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+        arguments.AddRange(["--temp", Number(profile?.Temperature ?? 0)]);
+        if (profile is null) return;
+        arguments.AddRange(["--samplers", "penalties;top_k;top_p;min_p;temperature", "--top-k", profile.TopK.ToString(CultureInfo.InvariantCulture), "--top-p", Number(profile.TopP),
+            "--min-p", Number(profile.MinP), "--presence-penalty", Number(profile.PresencePenalty),
+            "--repeat-penalty", Number(profile.RepeatPenalty), "--repeat-last-n", "64", "--seed", profile.Seed.ToString(CultureInfo.InvariantCulture)]);
+    }
+}

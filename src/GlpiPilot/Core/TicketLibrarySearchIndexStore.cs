@@ -1,0 +1,249 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace GlpiPilot.Core;
+
+public sealed partial class TicketLibraryStore
+{
+    private const string SearchIndexSchemaSql = """
+        CREATE TABLE IF NOT EXISTS ticket_search_index_runs (
+          run_id TEXT PRIMARY KEY, source_key TEXT NOT NULL, installation TEXT NOT NULL,
+          started_at TEXT NOT NULL, updated_at TEXT NOT NULL, state TEXT NOT NULL, state_json TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS ticket_search_index_source ON ticket_search_index_runs(source_key,started_at DESC,run_id);
+        CREATE TABLE IF NOT EXISTS ticket_search_index_rows (
+          row_id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES ticket_search_index_runs(run_id) ON DELETE CASCADE,
+          ordinal INTEGER NOT NULL, ticket_key TEXT NOT NULL, ticket_id TEXT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, metadata TEXT NOT NULL,
+          text_hash TEXT NOT NULL, seed_json TEXT NOT NULL, embedded INTEGER NOT NULL DEFAULT 0, UNIQUE(run_id,ticket_key), UNIQUE(run_id,ordinal));
+        CREATE INDEX IF NOT EXISTS ticket_search_index_run ON ticket_search_index_rows(run_id,ordinal);
+        CREATE INDEX IF NOT EXISTS ticket_search_index_missing ON ticket_search_index_rows(run_id,embedded,ordinal);
+        CREATE VIRTUAL TABLE IF NOT EXISTS ticket_search_index_fts USING fts5(title,category,metadata,
+          content='ticket_search_index_rows',content_rowid='row_id',tokenize='unicode61 remove_diacritics 2');
+        CREATE TRIGGER IF NOT EXISTS ticket_search_index_ai AFTER INSERT ON ticket_search_index_rows BEGIN
+          INSERT INTO ticket_search_index_fts(rowid,title,category,metadata) VALUES(new.row_id,new.title,new.category,new.metadata); END;
+        CREATE TRIGGER IF NOT EXISTS ticket_search_index_ad AFTER DELETE ON ticket_search_index_rows BEGIN
+          INSERT INTO ticket_search_index_fts(ticket_search_index_fts,rowid,title,category,metadata) VALUES('delete',old.row_id,old.title,old.category,old.metadata); END;
+        CREATE TABLE IF NOT EXISTS ticket_search_index_vectors (
+          scope TEXT NOT NULL,ticket_key TEXT NOT NULL,text_hash TEXT NOT NULL,model TEXT NOT NULL,vector BLOB NOT NULL,
+          PRIMARY KEY(scope,ticket_key,text_hash,model));
+        CREATE TABLE IF NOT EXISTS ticket_search_index_settings (source_key TEXT PRIMARY KEY, settings_json TEXT NOT NULL);
+        """;
+
+    private static void CheckSearchIndexIdentity(string value, string label, int maximum)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > maximum || value.Any(char.IsControl))
+            throw new InvalidDataException(label + " invalide.");
+    }
+    private static void CheckSearchIndexRun(string runId)
+    {
+        if (runId.Length != 32 || !Guid.TryParseExact(runId, "N", out _)) throw new InvalidDataException("Identifiant du passage d’index invalide.");
+    }
+    private static TicketSearchIndexState ReadSearchIndex(SqliteConnection c, SqliteTransaction? tx, string runId)
+    {
+        CheckSearchIndexRun(runId);
+        using var command = Command(c, tx, "SELECT state_json FROM ticket_search_index_runs WHERE run_id=$run", ("$run", runId));
+        return command.ExecuteScalar() is string json
+            ? JsonSerializer.Deserialize<TicketSearchIndexState>(json, TicketLibraryRules.Json) ?? throw new InvalidDataException("État d’index illisible.")
+            : throw new InvalidDataException("Ce passage d’index n’existe plus.");
+    }
+    private static void SaveSearchIndexState(SqliteConnection c, SqliteTransaction tx, TicketSearchIndexState state) =>
+        Execute(c, tx, "UPDATE ticket_search_index_runs SET state=$state,updated_at=$at,state_json=$json WHERE run_id=$run",
+            ("$state", state.State), ("$at", state.UpdatedAt!.Value.ToString("O", CultureInfo.InvariantCulture)),
+            ("$json", JsonSerializer.Serialize(state, TicketLibraryRules.Json)), ("$run", state.RunId));
+
+    public Task<TicketSearchIndexState> BeginSearchIndexAsync(string sourceKey, string installation, TicketSearchIndexFilter filter, CancellationToken ct = default)
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200); installation = ObjectIdentity.Installation(installation); filter = filter.Normalize();
+        return Run(c =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var state = new TicketSearchIndexState { RunId = Guid.NewGuid().ToString("N"), SourceKey = sourceKey, Installation = installation,
+                Filter = filter, State = "running", StartedAt = now, UpdatedAt = now, Message = "Lecture du tableau GLPI ; les détails seront consultés à la demande." };
+            using var tx = c.BeginTransaction();
+            // Keep the latest completed generation during a refresh, plus the new resumable generation.
+            Execute(c, tx, """
+                DELETE FROM ticket_search_index_runs WHERE source_key=$source AND run_id NOT IN
+                  (SELECT run_id FROM ticket_search_index_runs WHERE source_key=$source AND state='completed' ORDER BY started_at DESC,run_id DESC LIMIT 1)
+                """, ("$source", sourceKey));
+            Execute(c, tx, "INSERT INTO ticket_search_index_runs VALUES($run,$source,$installation,$at,$at,$state,$json)",
+                ("$run", state.RunId), ("$source", sourceKey), ("$installation", installation), ("$at", now.ToString("O", CultureInfo.InvariantCulture)),
+                ("$state", state.State), ("$json", JsonSerializer.Serialize(state, TicketLibraryRules.Json)));
+            ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
+        }, ct);
+    }
+
+    public Task<TicketSearchIndexState> ReadSearchIndexStateAsync(string sourceKey, CancellationToken ct = default)
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200);
+        return Run(c =>
+        {
+            using var command = Command(c, null, "SELECT run_id FROM ticket_search_index_runs WHERE source_key=$source ORDER BY started_at DESC,run_id DESC LIMIT 1", ("$source", sourceKey));
+            if (command.ExecuteScalar() is not string id) return new TicketSearchIndexState { SourceKey = sourceKey };
+            return EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, id));
+        }, ct);
+    }
+    public Task<TicketSearchIndexState> GetSearchIndexRunAsync(string runId, CancellationToken ct = default) =>
+        Run(c => EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, runId)), ct);
+
+    private static TicketSearchIndexState EnsureSearchIndexVectorModel(SqliteConnection c, TicketSearchIndexState state)
+    {
+        if (state.VectorModel == RelaisVectors.Model) return state;
+        using var tx = c.BeginTransaction();
+        Execute(c, tx, "UPDATE ticket_search_index_rows SET embedded=0 WHERE run_id=$run", ("$run", state.RunId));
+        state = state with { VectorModel = RelaisVectors.Model, Embedded = 0, UpdatedAt = DateTimeOffset.UtcNow };
+        SaveSearchIndexState(c, tx, state); tx.Commit(); return state;
+    }
+
+    public Task<TicketSearchIndexState> AppendSearchIndexPageAsync(string runId, TicketSearchIndexPage page, CancellationToken ct = default) => Run(c =>
+    {
+        CheckSearchIndexRun(runId); CheckSearchIndexIdentity(page.Scope, "Périmètre GLPI", 128);
+        if (page.Total is < 0 or > CaptureTicketLimit || page.Start < 0 || page.Start > page.Total || page.PageSize is < 1 or > 1000
+            || page.Rows.Count != Math.Min(page.PageSize, page.Total - page.Start))
+            throw new InvalidDataException("La page de l’index ne correspond pas au total et à la plage GLPI. La limite de capacité est d’un million de titres ; aucun dépassement n’est présenté comme complet.");
+        using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
+        if (state.State != "running" || page.Start != state.NextStart || state.Scope.Length > 0 && state.Scope != page.Scope
+            || state.Expected is int total && page.Total < total || state.PageSize > 0 && state.PageSize != page.PageSize)
+            throw new InvalidDataException("Le périmètre, le total ou le point de reprise de l’index a changé. Les titres déjà conservés restent disponibles.");
+        var previousId = state.LastTicketId.Length > 0 ? ulong.Parse(state.LastTicketId, CultureInfo.InvariantCulture) : 0;
+        using var insert = Command(c, tx, """
+            INSERT INTO ticket_search_index_rows(run_id,ordinal,ticket_key,ticket_id,title,category,metadata,text_hash,seed_json,embedded)
+            VALUES($run,$ordinal,$key,$id,$title,$category,$metadata,$hash,$seed,
+              EXISTS(SELECT 1 FROM ticket_search_index_vectors WHERE scope=$scope AND ticket_key=$key AND text_hash=$hash AND model=$model))
+            """, ("$run", runId), ("$ordinal", 0), ("$key", ""), ("$id", ""), ("$title", ""), ("$category", ""), ("$metadata", ""), ("$hash", ""), ("$seed", ""),
+            ("$scope", page.Scope), ("$model", RelaisVectors.Model));
+        var ordinal = page.Start;
+        foreach (var seed in page.Rows)
+        {
+            ct.ThrowIfCancellationRequested(); TicketLibraryRules.ValidateSeed(seed);
+            if (ObjectIdentity.Installation(seed.Ticket.Url) != state.Installation
+                || !ulong.TryParse(seed.Ticket.Id, out var id) || id <= previousId)
+                throw new InvalidDataException("L’index GLPI ne progresse pas par identifiants distincts et croissants dans la même installation.");
+            previousId = id;
+            var json = JsonSerializer.Serialize(seed, TicketLibraryRules.Json);
+            if (System.Text.Encoding.UTF8.GetByteCount(json) > 256 * 1024) throw new InvalidDataException("Une ligne du tableau dépasse 256 Kio ; elle n’a pas été tronquée ni comptée comme indexée.");
+            insert.Parameters["$ordinal"].Value = ordinal++; insert.Parameters["$key"].Value = TicketLibraryRules.Key(seed.Ticket);
+            insert.Parameters["$id"].Value = seed.Ticket.Id; insert.Parameters["$title"].Value = seed.Title; insert.Parameters["$category"].Value = seed.Category;
+            insert.Parameters["$metadata"].Value = string.Join(" ", seed.IndexValues.Count > 0 ? seed.IndexValues : seed.Fields.Values);
+            insert.Parameters["$hash"].Value = SearchIndexTextHash(seed); insert.Parameters["$seed"].Value = json; insert.ExecuteNonQuery();
+        }
+        state = state with { Scope = page.Scope, Expected = page.Total, Indexed = ordinal, NextStart = ordinal, LastStart = page.Start,
+            PageSize = page.PageSize, LastPageHash = page.Hash, FirstPageHash = state.Pages == 0 ? page.Hash : state.FirstPageHash,
+            FirstPageRows = state.Pages == 0 ? page.Rows.Count : state.FirstPageRows,
+            LastTicketId = page.Rows.Count > 0 ? page.Rows[^1].Ticket.Id : state.LastTicketId, Pages = state.Pages + 1,
+            Embedded = state.Embedded + checked((int)ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND embedded=1 AND ordinal >= $start",
+                ("$run", runId), ("$start", page.Start))),
+            UpdatedAt = DateTimeOffset.UtcNow, Message = $"{ordinal:N0} / {page.Total:N0} titres et lignes du tableau conservés ; aucun détail téléchargé." };
+        SaveSearchIndexState(c, tx, state); ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
+    }, ct);
+
+    public Task<TicketSearchIndexState> SetSearchIndexStateAsync(string runId, string status, string message, CancellationToken ct = default) => Run(c =>
+    {
+        if (status is not ("running" or "paused" or "stopped" or "attention" or "completed") || message.Length > 2000)
+            throw new InvalidDataException("État d’index invalide.");
+        using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
+        if (status == "completed" && (state.Scope.Length == 0 || state.Expected != state.Indexed || state.Pages == 0))
+            throw new InvalidDataException("La pagination complète de l’index n’est pas confirmée.");
+        state = state with { State = status, Message = message, UpdatedAt = DateTimeOffset.UtcNow };
+        SaveSearchIndexState(c, tx, state); ct.ThrowIfCancellationRequested(); tx.Commit(); return state;
+    }, ct);
+
+    public Task<TicketSearchIndexResults> SearchTicketIndexAsync(string runId, string expectedScope, string text, int limit = 30, int offset = 0, CancellationToken ct = default) => Run(c =>
+    {
+        var state = EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, runId));
+        if (state.Scope.Length == 0 || expectedScope != state.Scope) throw new InvalidOperationException("L’index de titres appartient à un autre périmètre GLPI.");
+        if (limit is < 1 or > 100 || offset is < 0 or > CaptureTicketLimit) throw new InvalidDataException("Page de recherche d’index invalide.");
+        var match = TicketLibrarySearch.MatchQuery(text); var numeric = TicketLibrarySearch.NumericIdentifier(text);
+        var fts = match.Length > 0 && numeric.Length == 0;
+        var from = " FROM ticket_search_index_rows r" + (fts ? " JOIN ticket_search_index_fts ON ticket_search_index_fts.rowid=r.row_id" : "");
+        var where = " WHERE r.run_id=$run" + (numeric.Length > 0 ? " AND r.ticket_id=$id" : fts ? " AND ticket_search_index_fts MATCH $match" : "");
+        var parameters = new (string Name, object? Value)[] { ("$run", runId), ("$id", numeric), ("$match", match), ("$limit", limit), ("$offset", offset) };
+        var total = ScalarLong(c, null, "SELECT COUNT(*)" + from + where, parameters);
+        using var command = Command(c, null, "SELECT r.ticket_key,r.seed_json,r.text_hash" + from + where + " ORDER BY "
+            + (fts ? "bm25(ticket_search_index_fts,5.0,2.0,1.0)," : "") + "r.ordinal DESC LIMIT $limit OFFSET $offset", parameters);
+        using var reader = command.ExecuteReader(); var items = new List<TicketSearchIndexHit>();
+        while (reader.Read()) { ct.ThrowIfCancellationRequested(); items.Add(SearchIndexHit(reader)); }
+        return new TicketSearchIndexResults(state, total, items);
+    }, ct);
+
+    public Task<IReadOnlyList<TicketSearchIndexHit>> MissingSearchIndexVectorsAsync(string runId, int limit = 8, CancellationToken ct = default) => Run<IReadOnlyList<TicketSearchIndexHit>>(c =>
+    {
+        if (limit is < 1 or > 32) throw new InvalidDataException("Lot BGE de l’index invalide.");
+        var state = EnsureSearchIndexVectorModel(c, ReadSearchIndex(c, null, runId));
+        using var command = Command(c, null, """
+            SELECT r.ticket_key,r.seed_json,r.text_hash FROM ticket_search_index_rows r
+            WHERE r.run_id=$run AND r.embedded=0
+            ORDER BY r.ordinal LIMIT $limit
+            """, ("$run", runId), ("$scope", state.Scope), ("$model", RelaisVectors.Model), ("$limit", limit));
+        using var reader = command.ExecuteReader(); var rows = new List<TicketSearchIndexHit>();
+        while (reader.Read()) { ct.ThrowIfCancellationRequested(); rows.Add(SearchIndexHit(reader)); }
+        return rows;
+    }, ct);
+
+    public Task<bool> SaveSearchIndexVectorAsync(string runId, string key, string textHash, float[] vector, CancellationToken ct = default)
+    {
+        if (vector.Length != 1024 || vector.Any(value => !float.IsFinite(value)) || vector.All(value => value == 0))
+            throw new InvalidDataException("Le vecteur BGE de l’index doit contenir 1 024 valeurs finies non nulles.");
+        return SaveSearchIndexVectorAsync(runId, key, textHash, RelaisVectors.Pack(vector), ct);
+    }
+    public Task<bool> SaveSearchIndexVectorAsync(string runId, string key, string textHash, byte[] vector, CancellationToken ct = default) => Run(c =>
+    {
+        if (vector.Length != 1024 || vector.All(value => value == 0)) throw new InvalidDataException("Le vecteur BGE de l’index est invalide.");
+        using var tx = c.BeginTransaction(); var state = ReadSearchIndex(c, tx, runId);
+        if (ScalarLong(c, tx, "SELECT COUNT(*) FROM ticket_search_index_rows WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash",
+                ("$run", runId), ("$key", key), ("$hash", textHash)) != 1) return false;
+        Execute(c, tx, "INSERT OR REPLACE INTO ticket_search_index_vectors VALUES($scope,$key,$hash,$model,$vector)",
+            ("$scope", state.Scope), ("$key", key), ("$hash", textHash), ("$model", RelaisVectors.Model), ("$vector", vector));
+        using var mark = Command(c, tx, "UPDATE ticket_search_index_rows SET embedded=1 WHERE run_id=$run AND ticket_key=$key AND text_hash=$hash AND embedded=0",
+            ("$run", runId), ("$key", key), ("$hash", textHash));
+        if (mark.ExecuteNonQuery() == 1) SaveSearchIndexState(c, tx, state with { Embedded = state.Embedded + 1, VectorModel = RelaisVectors.Model, UpdatedAt = DateTimeOffset.UtcNow });
+        ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+    }, ct);
+
+    public Task<(IReadOnlyList<TicketSearchIndexHit> Items, int Compared)> SearchTicketIndexMeaningAsync(string runId, string expectedScope, float[] query,
+        int limit = 30, CancellationToken ct = default)
+    {
+        if (query.Length != 1024 || query.Any(value => !float.IsFinite(value))) throw new InvalidDataException("Recherche BGE de l’index invalide.");
+        return SearchTicketIndexMeaningAsync(runId, expectedScope, RelaisVectors.Pack(query), limit, ct);
+    }
+    public Task<(IReadOnlyList<TicketSearchIndexHit> Items, int Compared)> SearchTicketIndexMeaningAsync(string runId, string expectedScope, byte[] query,
+        int limit = 30, CancellationToken ct = default) => Run<(IReadOnlyList<TicketSearchIndexHit>, int)>(c =>
+    {
+        if (query.Length != 1024 || query.All(value => value == 0) || limit is < 1 or > 100) throw new InvalidDataException("Recherche BGE de l’index invalide.");
+        var state = ReadSearchIndex(c, null, runId);
+        if (state.Scope.Length == 0 || state.Scope != expectedScope) throw new InvalidOperationException("L’index BGE appartient à un autre périmètre GLPI.");
+        using var command = Command(c, null, """
+            SELECT r.ticket_key,r.seed_json,r.text_hash,v.vector FROM ticket_search_index_rows r JOIN ticket_search_index_vectors v
+            ON v.scope=$scope AND v.ticket_key=r.ticket_key AND v.text_hash=r.text_hash AND v.model=$model WHERE r.run_id=$run
+            """, ("$scope", state.Scope), ("$model", RelaisVectors.Model), ("$run", runId));
+        using var reader = command.ExecuteReader(); var nearest = new PriorityQueue<TicketSearchIndexHit, double>(); var compared = 0;
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested(); var score = RelaisVectors.Cosine(query, (byte[])reader[3]); compared++;
+            if (score <= 0 || nearest.Count >= limit && nearest.TryPeek(out _, out var minimum) && score <= minimum) continue;
+            nearest.Enqueue(SearchIndexHit(reader) with { Score = score }, score); if (nearest.Count > limit) nearest.Dequeue();
+        }
+        return (nearest.UnorderedItems.Select(item => item.Element).OrderByDescending(item => item.Score).ThenBy(item => item.Key, StringComparer.Ordinal).ToArray(), compared);
+    }, ct);
+
+    public Task<TicketSearchIndexSchedule> ReadSearchIndexScheduleAsync(string sourceKey, CancellationToken ct = default) => Run(c =>
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200);
+        using var command = Command(c, null, "SELECT settings_json FROM ticket_search_index_settings WHERE source_key=$source", ("$source", sourceKey));
+        var result = command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<TicketSearchIndexSchedule>(json, TicketLibraryRules.Json) : null;
+        result?.Validate(); return result ?? new();
+    }, ct);
+
+    public Task<TicketSearchIndexSchedule> SaveSearchIndexScheduleAsync(string sourceKey, TicketSearchIndexSchedule settings, CancellationToken ct = default) => Run(c =>
+    {
+        CheckSearchIndexIdentity(sourceKey, "Source de l’index", 200); settings.Validate();
+        using var tx = c.BeginTransaction();
+        Execute(c, tx, "INSERT OR REPLACE INTO ticket_search_index_settings VALUES($source,$json)", ("$source", sourceKey),
+            ("$json", JsonSerializer.Serialize(settings, TicketLibraryRules.Json)));
+        ct.ThrowIfCancellationRequested(); tx.Commit(); return settings;
+    }, ct);
+
+    private static TicketSearchIndexHit SearchIndexHit(SqliteDataReader row) => new(row.GetString(0),
+        JsonSerializer.Deserialize<TicketLibrarySeed>(row.GetString(1), TicketLibraryRules.Json) ?? throw new InvalidDataException("Ligne d’index illisible."), row.GetString(2));
+    private static string SearchIndexTextHash(TicketLibrarySeed seed) => TicketActionService.Hash(RelaisVectors.Cut(RelaisVectors.Flat(seed.Title + ". " + seed.Category)));
+}

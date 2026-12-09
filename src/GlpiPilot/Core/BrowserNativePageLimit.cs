@@ -75,7 +75,7 @@ public sealed partial class BrowserService
             const current=number(select.value);if(current===null||!options.some(o=>o.value===select.value)||current!==limit)continue;
             // GLPI offers 9999999 as a bulk display choice. Never enable it
             // automatically; a large value already selected by the user stays.
-            const sizes=options.map(o=>Number(o.value)).filter(v=>v!==9999999).sort((a,b)=>a-b);
+            const sizes=options.map(o=>Number(o.value)).filter(v=>v!==9999999&&v<=(arg.maximumPageSize??Number.MAX_SAFE_INTEGER)).sort((a,b)=>a-b);
             const desired=current>=1000?current:(sizes.find(v=>v>=1000)??sizes[sizes.length-1]??current);
             let method='',action='',proof='';
             const onchange=(select.getAttribute('onchange')||'').trim();
@@ -146,7 +146,7 @@ public sealed partial class BrowserService
     }
 
     private async Task<NativeTicketPageLimitOutcome> PrepareNativeTicketPageLimitOnPageAsync(
-        IPage page, IFrame frame, Uri source, string selector, AppSettings settings, Action<LibraryIndexProgress> report, CancellationToken ct)
+        IPage page, IFrame frame, Uri source, string selector, AppSettings settings, Action<LibraryIndexProgress> report, CancellationToken ct, int maximumPageSize = int.MaxValue)
     {
         var attempted = false;
         NativeTicketPageLimitOutcome Finish(int? limit, bool changed, string message)
@@ -155,7 +155,7 @@ public sealed partial class BrowserService
             return Finish(null, false, "Réglage natif du nombre de tickets par page non reconnu ; poursuite avec la pagination disponible.");
         Task<NativeTicketPageLimitDom> Read() => ReadJsonAsync<NativeTicketPageLimitDom>(frame, NativeTicketPageLimitScript,
             new { origin = source.GetLeftPart(UriPartial.Authority), path = source.AbsolutePath,
-                detailPath = source.AbsolutePath.Replace("/front/ticket.php", "/front/ticket.form.php", StringComparison.Ordinal), selector }, ct);
+                detailPath = source.AbsolutePath.Replace("/front/ticket.php", "/front/ticket.form.php", StringComparison.Ordinal), selector, maximumPageSize }, ct);
         var before = await Read();
         if (!before.Ready || !before.DocumentReady || before.Start != 0 || before.Selector.Length == 0)
             return Finish(before.Ready ? before.Limit : null, false, before.Ready

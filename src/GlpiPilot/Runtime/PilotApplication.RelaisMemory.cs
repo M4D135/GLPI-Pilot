@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace GlpiPilot.Runtime;
 
 // The memory of the assistant: what a message asks to keep or to forget, the cards that confirm it, and what it does to a question of the
-// page. The test bench asks its questions without it. Nothing is kept without a click.
+// page. Explicit instructions keep their confirmation flow; KBZA separately captures conversations when learning is enabled.
 public sealed partial class PilotApplication
 {
     private static readonly TimeSpan RelaisSeenLife = TimeSpan.FromMinutes(5);
@@ -45,6 +45,7 @@ public sealed partial class PilotApplication
 
     private void RegisterRelaisMemoryOperations()
     {
+        RegisterRelaisKbzaOperations();
         // A file that is no memory any more says so in words.
         void Memory(string name, Func<JsonElement, CancellationToken, Task<object?>> run) => Register(name, (args, ct) => ReadableAsync(() => run(args, ct)));
         Memory("relais.memory.list", RelaisMemoryListAsync);
@@ -62,6 +63,7 @@ public sealed partial class PilotApplication
     /// <summary>Nothing of the memory stays open while the session is locked.</summary>
     private void CloseRelaisMemory()
     {
+        CloseKbza();
         _relaisMemory?.Close();
         _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
     }
@@ -91,7 +93,7 @@ public sealed partial class PilotApplication
     /// <summary>Answers a question with the memory: what speaks to it makes a card, anything else is asked with what is kept. A message may
     /// be asked as it is, whatever it looks like.</summary>
     private Task<object?> AskWithMemoryAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct) =>
-        AskWithComponentsAsync(args, () => AskWithMemoryCoreAsync(args, live, ask, ct));
+        AskWithComponentsAsync(args, () => AskWithKbzaAsync(args, live, (a, step) => AskWithMemoryCoreAsync(a, live, ask, step), ct));
 
     private async Task<object?> AskWithMemoryCoreAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
@@ -135,7 +137,8 @@ public sealed partial class PilotApplication
     private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight) => new(RelaisMemory)
     {
         Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn, Owner = owner,
-        Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync
+        Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync,
+        Episodes = (installation, published, question, ct) => KbzaRecallAsync(installation, published, question, owner, live, sight, ct)
     };
     private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>
         item.Ticket.Length == 0 || await TicketLibrary.GetAsync(item.Ticket, ct).ConfigureAwait(false) is { } kept && kept.Installation == item.Installation;
@@ -272,8 +275,9 @@ public sealed partial class PilotApplication
         try
         {
             var (items, unreadable) = await RelaisMemory.ReadAsync(ct).ConfigureAwait(false);
-            // A technician reviews both spaces, an end user their own.
-            var mine = items.Where(item => item.IsActive && (!RelaisPublic || IsMine(item, owner))).OrderByDescending(item => item.CreatedAt).ToList();
+            // Both profiles review only their own space. Historical technical
+            // notes keep the empty owner of the current Windows account.
+            var mine = items.Where(item => item.IsActive && IsMine(item, owner)).OrderByDescending(item => item.CreatedAt).ToList();
             return new
             {
                 available = true, reason = "", damaged = false, locked = await RelaisMemory.WritableAsync(ct).ConfigureAwait(false) ? "" : RelaisMemoryRules.Sealed, items = mine.Select(item => MemoryView(item, items)).ToList(),
@@ -387,9 +391,7 @@ public sealed partial class PilotApplication
         var id = Text(args, "id", 64);
         var owner = RelaisMemoryOwner();
         var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
-        var current = items.FirstOrDefault(item => item.Id == id && (!RelaisPublic || IsMine(item, owner))) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
-        // The words of an end user stay theirs: a technician may only forget them.
-        if (!IsMine(current, owner)) throw new RelaisMemoryRefusedException("Ce souvenir vient du profil Utilisateur : il s’oublie ici, et ne se corrige que dans ce profil.");
+        var current = items.FirstOrDefault(item => item.Id == id && IsMine(item, owner)) ?? throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
         RelaisMemoryItem Corrected(RelaisMemoryItem item) => item with
         {
             Text = Text(args, "text", 2000, item.Text), Term = Text(args, "term", 400, item.Term), Meaning = Text(args, "meaning", 400, item.Meaning), Works = Flag(args, "works", item.Works),
@@ -413,19 +415,26 @@ public sealed partial class PilotApplication
             ? list.EnumerateArray().Take(RelaisMemoryThresholds.Items).Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).ToList() : [];
         var owner = RelaisMemoryOwner();
         var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items;
-        if (ids.Any(id => !items.Any(item => item.Id == id && (!RelaisPublic || IsMine(item, owner))))) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
+        if (ids.Any(id => !items.Any(item => item.Id == id && IsMine(item, owner)))) throw new RelaisMemoryRefusedException(RelaisMemoryRules.Gone);
         var preview = await RelaisMemory.ForgetPreviewAsync(ids, ct).ConfigureAwait(false);
         var identities = preview.Items.Select(RelaisMemoryRules.Identity).ToHashSet(StringComparer.Ordinal);
         return PreviewView(preview, all: false, identities, Proposals().Where(p => identities.Contains(RelaisMemoryRules.Identity(ItemOf(p)))).ToList());
     }
 
-    // An end user empties their own space; a technician empties the file. What waits for a confirmation goes with it.
+    // Every profile empties its own known space. A damaged technical-only file
+    // retains the existing explicit repair flow; another known user's notes
+    // must never be included in the technical preview.
     private async Task<object?> RelaisMemoryClearPreviewAsync(JsonElement args, CancellationToken ct)
     {
         RequireRelaisMemory(args);
         var owner = RelaisMemoryOwner();
-        if (!RelaisPublic) return PreviewView(await RelaisMemory.ClearPreviewAsync(ct).ConfigureAwait(false), all: true, [], Proposals());
-        var mine = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => IsMine(item, owner)).Select(item => item.Id).ToList();
+        IReadOnlyList<RelaisMemoryItem> items;
+        try { items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items; }
+        catch (Exception error) when (!RelaisPublic && error is SqliteException or InvalidDataException)
+        { return PreviewView(await RelaisMemory.ClearPreviewAsync(ct).ConfigureAwait(false), all: true, [], MyProposals(owner)); }
+        if (!RelaisPublic && items.All(item => IsMine(item, owner)))
+            return PreviewView(await RelaisMemory.ClearPreviewAsync(ct).ConfigureAwait(false), all: true, [], MyProposals(owner));
+        var mine = items.Where(item => IsMine(item, owner)).Select(item => item.Id).ToList();
         return PreviewView(mine.Count == 0 ? new("", [], DateTimeOffset.UtcNow) : await RelaisMemory.ForgetPreviewAsync(mine, ct).ConfigureAwait(false), all: true, [], MyProposals(owner));
     }
     private object PreviewView(RelaisMemoryPreview preview, bool all, HashSet<string> identities, List<RelaisProposal> waiting)
@@ -446,7 +455,7 @@ public sealed partial class PilotApplication
         if (!_relaisErasures.TryRemove(Text(args, "token", 64), out var erasure) || erasure.ExpiresAt < DateTimeOffset.UtcNow || erasure.Space != RelaisMemorySpace())
             throw new RelaisMemoryRefusedException("L’aperçu n’est plus valable. Relancez la demande.");
         var forgotten = erasure.StoreToken.Length == 0 ? 0 : await RelaisMemory.ForgetAsync(erasure.StoreToken, ct).ConfigureAwait(false);
-        forgotten += erasure.All ? Withdraw(item => !RelaisPublic || IsMine(item, owner)) : Withdraw(item => erasure.Identities.Contains(RelaisMemoryRules.Identity(item)));
+        forgotten += erasure.All ? Withdraw(item => IsMine(item, owner)) : Withdraw(item => erasure.Identities.Contains(RelaisMemoryRules.Identity(item)));
         return new { forgotten };
     }
 
@@ -454,7 +463,7 @@ public sealed partial class PilotApplication
     {
         RequireRelaisMemory(args);
         var owner = RelaisMemoryOwner();
-        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => !RelaisPublic || IsMine(item, owner)).ToList();
+        var items = (await RelaisMemory.ReadAsync(ct).ConfigureAwait(false)).Items.Where(item => IsMine(item, owner)).ToList();
         if (items.Count == 0) throw new InvalidOperationException("Aucun souvenir à exporter.");
         var path = await Host.SaveFileAsync("Exporter la mémoire de l’assistant", "Texte (*.txt)|*.txt", "GLPI-AIPilot-memoire-" + DateTime.Now.ToString("yyyyMMdd") + ".txt");
         if (path is null) return new { saved = false, name = "" };
@@ -529,6 +538,8 @@ public sealed partial class PilotApplication
             return ObjectIdentity.Installation(Settings.PortalUrl);
         }
         var installation = Text(args, "installation", 3000);
+        if (installation.Length == 0 && !RelaisPublic) return RelaisKbzaScope.LocalInstallation;
+        if (installation == RelaisKbzaScope.LocalInstallation && !RelaisPublic) return installation;
         if (!(await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Contains(installation, StringComparer.Ordinal))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
         return installation;

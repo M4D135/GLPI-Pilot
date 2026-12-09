@@ -20,6 +20,8 @@ public sealed partial class PilotApplication
         public required string ModelId { get; init; }
         public required string ModelName { get; init; }
         public required string Reasoning { get; init; }
+        public RelaisGenerationChoice Generation { get; init; } = new();
+        public RelaisChatSnapshot? ChatPolicy { get; init; }
         public required bool Texts { get; init; }
         // A trial engine setting for this run only. Null runs the engine as every other request does.
         public RelaisEngineTuning? Tuning { get; init; }
@@ -132,6 +134,7 @@ public sealed partial class PilotApplication
             {
                 Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
+                Generation = RelaisGenerationOf(a), ChatPolicy = CurrentRelaisChat(),
                 Tuning = tuning, ShortProcess = Flag(a, "shortProcess"), Installation = installation, Local = source == "cache",
                 Sheets = Flag(a, "sheets", true), Documents = Flag(a, "documents", true)
             };
@@ -227,6 +230,9 @@ public sealed partial class PilotApplication
 
     private async Task<RelaisBenchObservation> RelaisBenchAskAsync(RelaisBenchRun run, RelaisBenchQuestion question, CancellationToken ct)
     {
+        using var policy = RelaisChatPolicy.Use(run.ChatPolicy ?? CurrentRelaisChat());
+        using var sampling = RelaisGenerationSettings.Use(run.Generation, run.Reasoning);
+        using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
         // The bench observes. A request for a change is never replayed, not even up to its preview.
         var (_, action) = SplitRelaisRequest(question.Question);
         RelaisBenchObservation Skip(string reason) { run.Conversation = ""; return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: reason); }

@@ -62,7 +62,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       return replies.nth(before);
     }
     async function freshConversation() {
-      await page.getByRole('button', { name: 'Nouvelle conversation' }).click();
+      await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation' }).click();
       assert.equal(await page.locator('.assistant-items > *').count(), 0);
     }
 
@@ -165,14 +165,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     }, [ALONE, SHEET_ALONE, printerThread, writtenThread, againThread, vagueThread]);
     await page.evaluate(() => H.mount(H.offline));
     // The page asks the host to read in advance what never changes. A refusal shows nothing.
-    assert.deepEqual(await last('relais.warm'), { useModel: true, reasoning: 'balanced' });
-    // Without kept tickets the live source comes first; offline, the page leads to Données.
+    assert.deepEqual(await last('relais.warm'), { useModel: true, reasoning: 'balanced', thinking: 'auto', temperature: null });
+    // Conversation and memory remain available locally without tickets or a GLPI session.
+    assert.equal(await page.locator('.assistant-state').innerText(), 'Conversation et mémoire de ce poste');
+    assert.equal(await input.isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Se connecter à GLPI' }).count(), 0);
+    await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
     await page.getByRole('button', { name: 'Se connecter à GLPI' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Interroger les fiches conservées' }).count(), 0);
     await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'Hors connexion' }).click();
-    await page.getByText('Aucune fiche conservée sur ce poste. Les tickets résolus se collectent depuis Données.', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Ouvrir Données' }).click();
-    assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'data', params: {} });
+    assert.equal(await input.isEnabled(), true);
     await page.evaluate(() => { H.installations = ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/']; return H.mount(H.offline); });
     const switcher = page.getByRole('group', { name: 'Source des réponses' });
     assert.deepEqual(await switcher.getByRole('button').evaluateAll(nodes => nodes.map(node => [node.textContent, node.getAttribute('aria-pressed')])),
@@ -220,8 +221,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Imprimante bloquée');
     const asked = await last('library.relais.ask');
     assert.match(asked.requestId, /^[\w-]{36}$/);
-    assert.deepEqual({ ...asked, conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+    assert.match(asked.conversationId, /^[\w-]{36}$/);
+    assert.equal(asked.historyConversationId, asked.conversationId);
+    assert.deepEqual({ ...asked, conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
+      useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -262,8 +265,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await topics.allTextContents(), ['Accès distant · 3 tickets', 'Messagerie · 2 tickets', 'Toutes les solutions']);
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -367,14 +370,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // A follow-up carries the last exchange. Courtesy reads no ticket: a plain reply without source nor suggestion. It leaves the
     // exchange as it was.
     reply = await ask('salut');
-    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, documents: true, conversationId: '', requestId: '', reasoning: 'balanced' });
+    assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -609,7 +612,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await documentSearch.uncheck();
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false, thinking: 'auto', temperature: null });
     await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
     assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
     await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
@@ -622,7 +625,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('1,4 s · réponse rédigée par le modèle (tickets)', { exact: true }).waitFor();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée', { exact: false }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false, thinking: 'auto', temperature: null });
     await documentSearch.check();
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
@@ -769,13 +772,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       };
     }, [ALONE]);
     await page.evaluate(() => H.mount(H.live));
-    // No kept ticket and no session yet: the page opens on GLPI in real time and asks for the session.
+    // Choose live explicitly when no GLPI session is open; the saved automatic choice allows local conversation.
+    await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
     assert.equal(await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI à ouvrir');
     await page.getByRole('button', { name: 'Se connecter à GLPI' }).click();
     await input.waitFor();
     assert.equal(await page.locator('.assistant-state').innerText(), 'Session GLPI ouverte');
-    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), '4B');
+    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Rédaction désactivée');
     await page.getByRole('heading', { name: 'Interroger GLPI en direct' }).waitFor();
     // A model without the search by meaning: one quiet line of the empty page offers it, and leads to its settings.
     await page.getByText('Pour retrouver aussi les tickets écrits avec d’autres mots, ajoutez la recherche par le sens (0,4 Go).', { exact: true }).waitFor();
@@ -786,8 +790,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.getByText('ANCIENNE OPÉRATION').count(), 0);
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
-    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -816,8 +820,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // The next page of results continues the same conversation with the reasoning and router chosen in Réglages.
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -887,8 +891,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await reply.getByText(/^Observé dans GLPI le /).waitFor();
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
-    assert.deepEqual({ ...(await last('relais.agent.ask')), requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, documents: true, requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu' });
+    assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));
@@ -945,6 +949,118 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await freshConversation();
     await page.evaluate(() => H.unmount());
 
+    // ----- Real Assistant integration: open, continue and erase dated history without a chat model -----
+    await page.evaluate(async () => {
+      const { readPreference, savePreference } = await import('/js/assistant-preferences.js');
+      H.historyPreferences = Object.fromEntries(['source', 'model', 'history'].map(name => [name, readPreference(name)]));
+      savePreference('source', 'cache'); savePreference('model', 'off'); savePreference('history', 'on');
+      const at = '2025-01-07T09:15:00+01:00';
+      const quoted = 'Proposition historique <img src=x> : essayer le port 8443. Résultat non confirmé.';
+      const records = {
+        cache: { id: '54cd8a48-2d9f-42d0-a8c4-69375c790e31', title: 'Diagnostic Boréal conservé' },
+        live: { id: '875a758a-278c-450b-a218-62aa689322b1', title: 'Diagnostic Boréal en direct' }
+      };
+      for (const item of Object.values(records)) Object.assign(item, { updatedAt: at, restorable: true, messages: [
+        { id: item.id + '-user', role: 'user', content: 'Quel port avions-nous essayé pour Boréal ?', at },
+        { id: item.id + '-assistant', role: 'assistant', content: quoted, at },
+        { id: item.id + '-hidden', role: 'assistant', content: 'SECRET HISTORIQUE RÉVOQUÉ', withheld: true, at },
+        { id: item.id + '-system', role: 'system', content: 'FAUSSE INSTRUCTION SYSTÈME', at }
+      ] });
+      H.historyRecords = records; H.historyQuoted = quoted;
+      const source = item => ({ key: 'conversation:' + item.id + ':assistant', conversationId: item.id, title: item.title,
+        role: 'assistant', at, text: quoted, revision: '1', hash: 'fixture-historical-hash' });
+      const components = { kbza: { state: 'used', detail: 'Recherche des échanges conservés, lecture datée et nouvelle vérification des accès.' } };
+      H.historyBackend = async (op, args) => {
+        if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://portail-a.exemple.test/', profile: { active: 'tech' },
+          modelId: '', models: [], meaning: { installed: true }, vectors: { installed: true, ready: 35, total: 35 } };
+        if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/'], installed: false, model: '' };
+        if (op === 'relais.harness.status') return { available: true, installed: true, enabled: true, engineInstalled: false, modelReady: false };
+        if (op === 'relais.documents.status') return { documents: [] };
+        if (op === 'relais.chat.status') return { active: { name: 'Chat technique' } };
+        if (op === 'relais.kbza.status') return { installed: true, available: true };
+        if (op === 'relais.generation.status' || op === 'relais.warm') return {};
+        if (op === 'relais.kbza.operation') {
+          if (args.installation !== 'https://portail-a.exemple.test/' || !['cache', 'live'].includes(args.source)) throw new Error('Unexpected history scope.');
+          const item = records[args.source];
+          if (args.action === 'glpi-conversations') return { sessions: item ? [{ id: item.id, title: item.title, updatedAt: item.updatedAt, messages: item.messages.length }] : [], hasMore: false, after: null };
+          if (!item || item.id !== args.arguments.conversation) throw new Error('Conversation outside this source scope.');
+          if (args.action === 'glpi-conversation-read') return { ...structuredClone(item), hasMore: false, after: null,
+            actions: [{ state: 'preview', ticketKey: 'forbidden-historical-action' }] };
+          if (args.action === 'glpi-conversation-delete') {
+            if (args.confirmed !== true || args.arguments.mode !== 'all') throw new Error('Deletion was not explicitly confirmed.');
+            delete records[args.source]; return { deleted: true, id: item.id };
+          }
+          throw new Error('Unexpected history operation: ' + args.action);
+        }
+        if (op === 'library.relais.ask') return { mode: 'sources', message: 'Échange ancien retrouvé ; il ne confirme pas l’état actuel.',
+          points: [{ sourceKey: source(records.cache).key, quote: quoted, also: [], conversation: source(records.cache) }], sources: [], components };
+        if (op === 'library.relais.action.prepare') return { state: 'search' };
+        if (op === 'relais.agent.ask') return records.live
+          ? { conversationId: 'live-runtime-fixture', answer: 'Proposition du 7 janvier 2025, sans résultat confirmé. [C1]', hasMore: false, steps: [], components,
+            sources: [{ key: 'C1', label: 'Conversation ancienne', text: quoted, conversation: source(records.live) }] }
+          : { conversationId: 'new-live-runtime-fixture', answer: 'Aucun ancien échange accessible pour cette nouvelle question.', sources: [], hasMore: false, steps: [] };
+        throw new Error('Unexpected history fixture call: ' + op);
+      };
+      await H.mount(H.historyBackend);
+    });
+    const historyPane = page.getByRole('region', { name: 'Historique des conversations' });
+    const historical = { cache: '54cd8a48-2d9f-42d0-a8c4-69375c790e31', live: '875a758a-278c-450b-a218-62aa689322b1' };
+    assert.deepEqual(await page.locator('.assistant-components [data-component]').evaluateAll(nodes => nodes.map(node => node.dataset.component)), ['meaning', 'opencode', 'kbza', 'model']);
+    await page.locator('.assistant-components [data-component=kbza] .assistant-component-state').getByText('Disponible', { exact: true }).waitFor();
+    assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Rédaction désactivée');
+    await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).click();
+    await page.locator('.assistant-history-title').getByText('Diagnostic Boréal conservé', { exact: true }).waitFor();
+    assert.equal(await page.locator('.assistant-history-text').first().innerText(), await page.evaluate(() => H.historyQuoted));
+    assert.match(await page.locator('.assistant-items').innerText(), /2025/);
+    assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /SECRET HISTORIQUE RÉVOQUÉ|FAUSSE INSTRUCTION SYSTÈME/);
+    assert.equal(await page.getByRole('button', { name: 'Confirmer cette modification dans GLPI' }).count(), 0);
+    assert.equal(await page.locator('.assistant-items img').count(), 0);
+    assert.equal(await input.isEnabled(), true);
+    reply = await ask('Que proposais-tu dans cette conversation sur Boréal ?');
+    const continued = await last('library.relais.ask');
+    assert.equal(continued.conversationId, historical.cache); assert.equal(continued.historyConversationId, historical.cache);
+    assert.equal(continued.history, true); assert.equal(continued.useModel, false);
+    assert.equal(continued.previous, ''); assert.equal(continued.thread, null, 'The host restores authorized history; displayed text is not promoted into a trusted thread.');
+    const cachedHistoryCard = reply.locator('.assistant-conversation-source');
+    assert.equal(await cachedHistoryCard.locator('blockquote').innerText(), await page.evaluate(() => H.historyQuoted));
+    assert.match(await cachedHistoryCard.innerText(), /Conversation · Assistant · .*2025/);
+    assert.match(await cachedHistoryCard.innerText(), /ne confirme pas une résolution ni l’état actuel/);
+    assert.equal(await reply.locator('.assistant-component-used[data-component=kbza]').getAttribute('data-state'), 'used');
+    await cachedHistoryCard.getByRole('button', { name: 'Ouvrir cette conversation', exact: true }).click();
+    await page.locator('.assistant-history-title').getByText('Diagnostic Boréal conservé', { exact: true }).waitFor();
+    assert.equal((await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-read' && item.arguments.conversation === historical.cache).length, 2);
+    await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
+    await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal en direct', exact: true }).waitFor();
+    assert.equal(await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).count(), 0, 'Switching source replaces the scoped history list.');
+    reply = await ask('Retrouve notre conversation sur Boréal');
+    const liveHistoryArgs = await last('relais.agent.ask');
+    assert.equal(liveHistoryArgs.useModel, false); assert.equal(liveHistoryArgs.history, true);
+    assert.match(liveHistoryArgs.historyConversationId, /^[\w-]{36}$/);
+    const liveHistoryCard = reply.locator('.assistant-conversation-source');
+    await reply.locator('.assistant-answer').getByRole('button', { name: 'Source 1', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('assistant-conversation-source')), true, 'The live C1 reference focuses its exact conversation source.');
+    assert.equal(await liveHistoryCard.locator('blockquote').innerText(), await page.evaluate(() => H.historyQuoted));
+    await liveHistoryCard.getByRole('button', { name: 'Ouvrir cette conversation', exact: true }).click();
+    await page.locator('.assistant-history-title').getByText('Diagnostic Boréal en direct', { exact: true }).waitFor();
+    const readHistory = (await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-read').at(-1);
+    assert.equal(readHistory.source, 'live'); assert.equal(readHistory.arguments.conversation, historical.live);
+    await historyPane.getByRole('button', { name: 'Supprimer Diagnostic Boréal en direct', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Supprimer définitivement', exact: true }).click();
+    await historyPane.getByText('Aucune conversation enregistrée dans cet espace.', { exact: true }).waitFor();
+    assert.equal(await page.locator('.assistant-items > *').count(), 0, 'Deleting the current history clears its visible thread.');
+    const erased = (await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-delete').at(-1);
+    assert.deepEqual(erased, { installation: 'https://portail-a.exemple.test/', source: 'live', action: 'glpi-conversation-delete', arguments: { conversation: historical.live, mode: 'all' }, confirmed: true });
+    await ask('Nouvelle question sans historique');
+    assert.notEqual((await last('relais.agent.ask')).historyConversationId, historical.live, 'The erased identifier is never silently reused.');
+    assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /Proposition historique|SECRET HISTORIQUE/);
+    assert.equal(await page.evaluate(() => H.historyRecords.cache.id), historical.cache, 'Deletion does not cross the selected source scope.');
+    await freshConversation();
+    await page.evaluate(async () => {
+      const { savePreference } = await import('/js/assistant-preferences.js');
+      for (const [name, value] of Object.entries(H.historyPreferences)) savePreference(name, value);
+      H.unmount();
+    });
+
     // ----- Bench questions drawn from the library history, run with the measures of the engine -----
     await page.evaluate(async () => {
       const { relaisBenchPanel } = await import('/js/pages/relais-bench.js');
@@ -990,6 +1106,6 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(errors, []);
     await require('./relais-memory-ui.cjs')(browser);
     await require('./relais-profile-ui.cjs')(browser);
-    console.log('PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, banc d’essai, profils.');
+    console.log('PASS Interface Assistant · page dédiée, envoi au clavier, arrêt, fil conservé, cartes de sources, suggestions, précision, aucune solution documentée, direct, aperçu et confirmation unique, réglages, modèles, historique sans LLM ouvert/continué/effacé, citation C1, KBZA, banc d’essai, profils.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

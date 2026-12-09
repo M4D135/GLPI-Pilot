@@ -1,0 +1,341 @@
+"""Synthetic host-conformance checks against the pinned real KBZA source pack.
+
+Run with GLPI_KBZA_SOURCE pointing to a prepared source-only pack. No real
+conversation, model weights, user home or network connection is used.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import glpi_bridge as bridge
+import prepare
+
+
+class Wire:
+    def __init__(self):
+        self.calls = []
+        self.visible = True
+
+    def request(self, action, args):
+        self.calls.append(action)
+        if action == "visible":
+            return [row["id"] for row in args["candidates"]] if self.visible else []
+        if action == "embed":
+            result = []
+            for value in args["texts"]:
+                # This verifies the actual vector storage/protocol, not BGE's
+                # semantic quality. The frozen two-topic encoder is explicit.
+                vector = bytearray(1024)
+                topic = 0 if any(word in value.casefold() for word in ("papier", "imprimante", "copieur")) else 1
+                vector[topic] = 127
+                result.append(base64.b64encode(vector).decode("ascii"))
+            return {"profile": bridge.VECTOR_PROFILE, "vectors": result}
+        raise AssertionError("Unexpected external callback: " + action)
+
+
+class HostConformance(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = os.environ.get("GLPI_KBZA_SOURCE")
+        if not root:
+            raise RuntimeError("GLPI_KBZA_SOURCE is required; do not report skipped KBZA checks as passing.")
+        cls.pack = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.pack.cleanup)
+        prepared = Path(cls.pack.name) / "component"
+        prepare.build(root, prepared)
+        cls.api = bridge.load_upstream(prepared / "upstream")
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.wire = Wire()
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire)
+        self.host = bridge.Bridge(self.adapter, self.api)
+
+    def capture(self, question="Je préfère lire les journaux du serveur avant de redémarrer les services.",
+                answer="Consultez les journaux puis vérifiez le résultat.", **changes):
+        payload = dict(conversation="c1", turn="t1", question=question, answer=answer,
+                       model="sans-modele", sources=[])
+        payload.update(changes)
+        return self.host.capture(payload)
+
+    def test_exact_conversation_and_topic_survive_reopening_without_llm(self):
+        result = self.capture()
+        self.assertEqual(result["receipt"]["stored"], 2)
+        reopened = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire), self.api)
+        packet = reopened.recall({"query": "journaux du serveur"})
+        self.assertEqual({row.get("role") for row in packet["sources"] if row["record_type"] == "event"}, {"user", "assistant"})
+        self.assertTrue(all(row["sha256"] and row["revision"] for row in packet["sources"]))
+        self.assertEqual(packet["truth"], "not_assessed")
+        self.assertNotIn("embed", self.wire.calls)
+        self.assertEqual(reopened.status()["learning"]["proposals"], 1)
+
+    def test_assistant_claim_never_becomes_a_learned_fact(self):
+        self.capture(question="Pourquoi la connexion réseau ne répond plus ?",
+                     answer="Nous avons décidé que le composant Imaginaire corrige définitivement cette panne.")
+        self.assertEqual(self.host.status()["learning"]["proposals"], 0)
+        page = self.host.journal.read("c1")
+        self.assertEqual(page["events"][1]["role"], "assistant")
+
+    def test_native_turn_retry_is_idempotent_and_conflicting_replay_refused(self):
+        self.capture()
+        again = self.capture()
+        self.assertEqual(again["receipt"]["duplicates"], 2)
+        self.assertEqual(self.host.journal.status()["event_count"], 2)
+        with self.assertRaisesRegex(ValueError, "event_id_conflict"):
+            self.capture(answer="Une autre réponse ne remplace jamais silencieusement l’original.")
+        self.assertEqual(self.host.journal.status()["event_count"], 2)
+
+    def test_secret_filter_redacts_before_identifier_and_storage(self):
+        synthetic = "ghp_" + "synthetic1" * 5
+        result = self.capture(question="Le jeton de test est " + synthetic + ".", answer="Je ne conserve aucun secret de connexion.")
+        self.assertTrue(result["redactions"])
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(synthetic.encode(), path.read_bytes())
+
+    def test_technical_user_identity_and_installation_spaces_are_disjoint(self):
+        self.capture()
+        for opaque_scope in ("2" * 64, "3" * 64, "4" * 64):
+            other = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, opaque_scope, self.wire), self.api)
+            self.assertEqual(other.journal.status()["event_count"], 0)
+            self.assertEqual(other.recall({"query": "journaux du serveur"})["sources"], [])
+
+    def test_host_revocation_withholds_both_event_and_derived_proposal(self):
+        self.capture(sources=[{"key": "ticket:fixture", "ticket": "fixture|Ticket|7", "document": ""}])
+        self.wire.visible = False
+        packet = self.host.recall({"query": "journaux du serveur"})
+        self.assertEqual(packet["sources"], [])
+        self.assertGreater(packet["withheld"], 0)
+
+    def test_real_kbza_segmented_vectors_recall_without_chat_model(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        kept = self.capture(question="Le papier reste coincé dans la file et ne sort plus.", answer="Vérifiez la file en attente.")
+        self.assertEqual(kept["projection"]["state"], "pending")
+        self.assertNotIn("embed", self.wire.calls)  # capture does not wait for inference
+        projection = self.host.operate({"action": "engine-run", "arguments": {"operation_id": "projection-1"}})
+        self.assertEqual(projection["state"], "complete")
+        result = self.host.recall({"query": "imprimante bloquée"})
+        self.assertEqual(result["backend"], "local_native")
+        self.assertTrue(any("papier" in row["text"] for row in result["sources"]))
+        self.assertIn("embed", self.wire.calls)
+        status = self.host.status()["engine"]["native_status"]
+        self.assertGreater(status["stored_vectors"], 0)
+        self.assertEqual(status["model_revision"], bridge.VECTOR_PROFILE)
+
+    def test_forget_removes_original_title_learning_and_native_vectors(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        exact = "Je préfère lire les journaux ZEBRAFIXTURE avant de redémarrer les services."
+        self.capture(question=exact, answer="Proposition temporaire.")
+        self.host.operate({"action": "engine-run", "arguments": {"operation_id": "projection-1"}})
+        event = self.host.journal.read("c1")["events"][0]
+        payload = {"id": "forget-1", "targets": [{"record_type": "event", "id": event["event_id"]}],
+                   "mode": "record", "reason": "Essai synthétique d’oubli explicite", "actor": "test"}
+        plan = self.host.operate({"action": "forget-plan", "arguments": {"payload": payload}})
+        self.assertEqual(plan["state"], "ready")
+        result = self.host.operate({"action": "forget-apply", "arguments": {"payload": payload, "revision": plan["revision"]}})
+        self.assertEqual(result["state"], "applied")
+        self.assertEqual(result["native_purge"]["state"], "done")
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"ZEBRAFIXTURE", path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "event_id_conflict"):
+            self.capture(question=exact, answer="Proposition temporaire.")
+
+    def test_correction_keeps_original_and_links_exact_replacement(self):
+        self.capture(question="Le serveur de test se nomme ALPHA.", answer="Nom déclaré par la personne.")
+        event = self.host.journal.read("c1")["events"][0]
+        target = {"record_type": "event", "id": event["event_id"], "revision": event["revision"], "sha256": event["sha256"]}
+        result = self.host.operate({"action": "glpi-correct", "arguments": {"id": "correct-1", "target": target,
+                                                   "text": "Le serveur de test se nomme BETA, et non ALPHA."}})
+        self.assertTrue(result)
+        self.assertEqual(self.host.journal.read("c1")["events"][0]["content"], "Le serveur de test se nomme ALPHA.")
+        relations = self.host.operate({"action": "revision-list", "arguments": {}})
+        self.assertEqual(relations["relations"][0]["relation"], "replaces")
+
+    def test_unrelated_question_abstains_and_external_imports_stay_disabled(self):
+        self.capture()
+        self.assertEqual(self.host.recall({"query": "cyclone pluvieux tropical"})["sources"], [])
+        for action in ("import-apply", "qwen-run", "hook-apply", "spark-learn-run"):
+            with self.assertRaisesRegex(ValueError, "external_capability_not_configured"):
+                self.host.operate({"action": action, "arguments": {}})
+
+    def test_history_without_learning_stays_excluded_from_later_extraction(self):
+        self.capture(learn=False)
+        self.assertEqual(self.host.journal.status()["event_count"], 2)
+        self.assertEqual(self.host.status()["learning"]["proposals"], 0)
+        self.capture(conversation="c2", turn="t2", question="Je préfère vérifier les paramètres du réseau avant chaque essai.")
+        self.host.operate({"action": "learn-run", "arguments": {"operation_id": "catchup"}})
+        items = self.host.operate({"action": "learn-review", "arguments": {}})["items"]
+        self.assertFalse(any("journaux du serveur" in item["text"] for item in items))
+        self.assertTrue(any("paramètres du réseau" in item["text"] for item in items))
+
+    def test_history_lists_renames_reads_paginates_and_searches(self):
+        self.capture(question="Pourquoi la file du copieur conserve le papier ?")
+        page = self.host.conversations({"limit": 20})
+        self.assertEqual(page["sessions"][0]["id"], "c1")
+        self.host.conversation_rename({"conversation": "c1", "title": "Copieur de test"})
+        read = self.host.conversation_read({"conversation": "c1", "limit": 1})
+        self.assertEqual(read["title"], "Copieur de test")
+        self.assertEqual(read["messages"][0]["role"], "user")
+        self.assertTrue(read["hasMore"])
+        rest = self.host.conversation_read({"conversation": "c1", "limit": 1, "after": read["after"]})
+        self.assertEqual(rest["messages"][0]["role"], "assistant")
+        self.assertFalse(rest["hasMore"])
+        self.assertEqual(self.host.conversation_search({"query": "copieur papier"})["matches"][0]["conversation"], "c1")
+        other = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "2" * 64, self.wire), self.api)
+        with self.assertRaisesRegex(ValueError, "conversation_cursor_wrong_scope"):
+            other.conversation_read({"conversation": "c1", "after": read["after"]})
+
+    def test_history_read_masks_revoked_sources(self):
+        self.capture(sources=[{"key": "d1", "ticket": "", "document": "fixture|old|passage|hash"}])
+        self.wire.visible = False
+        read = self.host.conversation_read({"conversation": "c1"})
+        self.assertTrue(all(item["withheld"] and not item["content"] for item in read["messages"]))
+
+    def test_whole_conversation_delete_forgets_derivatives_and_cannot_reopen_capture(self):
+        self.capture()
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertTrue(result["deleted"])
+        self.assertTrue(result["nativePurged"])
+        self.assertEqual(self.host.conversations({})["sessions"], [])
+        self.assertEqual(self.host.recall({"query": "journaux serveur"})["sources"], [])
+        with self.assertRaisesRegex(ValueError, "conversation_was_deleted"):
+            self.capture(turn="new", question="Nouveau contenu ne réanime pas la conversation supprimée.")
+
+    def draft(self, ident="plan-1"):
+        event = self.host.journal.read("c1")["events"][0]
+        return self.host.consolidation_draft({"conversation": "c1", "events": [event["event_id"]], "id": ident, "kind": "preference"})
+
+    def apply_draft(self, draft):
+        return self.host.operate({"action": "consolidation-apply", "arguments": {
+            "plan_id": draft["plan"]["id"], "revision": draft["plan"]["revision"], "items": draft["items"]}})
+
+    def test_consolidation_real_plan_apply_is_source_bound_and_idempotent(self):
+        self.capture()
+        draft = self.draft()
+        before = self.host.journal.status()["learning_count"]
+        self.assertEqual(draft["cancel"], "leave_plan_unapplied")
+        self.assertEqual(self.host.journal.status()["learning_count"], before)
+        result = self.apply_draft(draft)
+        self.assertTrue(result["originals_preserved"])
+        self.assertEqual(result["state"], "applied")
+        self.assertTrue(self.apply_draft(draft)["duplicate"])
+        view = self.host.operate({"action": "memory-views", "arguments": {"view": "preference"}})
+        self.assertTrue(view["cards"])
+        self.assertEqual(self.host.journal.status()["learning_count"], before + 1)
+
+    def test_consolidation_refuses_false_quote_assistant_fact_and_stale_plan(self):
+        self.capture()
+        draft = self.draft()
+        draft["items"][0]["sources"][0]["quote"] = "Z" * len(draft["items"][0]["sources"][0]["quote"])
+        with self.assertRaisesRegex(ValueError, "consolidation_quote_mismatch"):
+            self.apply_draft(draft)
+        assistant = self.host.journal.read("c1")["events"][1]
+        with self.assertRaisesRegex(ValueError, "bounded_user_messages"):
+            self.host.consolidation_draft({"conversation": "c1", "id": "assistant-fact", "events": [assistant["event_id"]], "kind": "knowledge"})
+        draft = self.draft("stale-plan")
+        self.capture(turn="t2", question="Une précision supplémentaire arrive après le plan.")
+        with self.assertRaisesRegex(ValueError, "consolidation_plan_stale"):
+            self.apply_draft(draft)
+
+    def test_consolidated_source_is_not_silently_deleted_through_history(self):
+        self.capture()
+        self.apply_draft(self.draft())
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertFalse(result["deleted"])
+        self.assertEqual(result["state"], "blocked")
+        self.assertTrue(self.host.journal.read("c1")["events"][0]["content"])
+
+    def test_real_private_backup_verification_trace_and_vector_storage_status(self):
+        self.capture()
+        result = self.host.operate({"action": "recovery-backup", "arguments": {"operation_id": "backup-1"}})
+        backup = result.get("backup_id") or result.get("backup", {}).get("backup_id")
+        self.assertIsNotNone(backup, result)
+        checked = self.host.operate({"action": "recovery-verify", "arguments": {"backup_id": backup}})
+        self.assertEqual(checked.get("state"), "verified", checked)
+        event = self.host.journal.read("c1")["events"][0]
+        trace = self.host.operate({"action": "trace", "arguments": {"event_id": event["event_id"]}})
+        self.assertEqual(trace["steps"][0]["state"], "present")
+        storage = self.host.operate({"action": "vector-storage-plan", "arguments": {"operation_id": "storage-1"}})
+        self.assertFalse(storage["can_apply"])
+        self.assertFalse(storage["migration_needed"])
+
+    def test_native_rebuild_retains_originals_and_recalls(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        self.capture(question="Le papier reste coincé dans le copieur.")
+        result = self.host.rebuild({"id": "rebuild-1"})
+        self.assertTrue(result["originals_preserved"])
+        self.assertTrue(self.host.recall({"query": "imprimante"})["sources"])
+
+    def test_forget_purges_managed_backups_before_claiming_complete(self):
+        self.capture(question="Je préfère lire les journaux FIRNBEISPIEL avant de relancer le poste.")
+        self.host.operate({"action": "recovery-backup", "arguments": {"operation_id": "before-forget"}})
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertTrue(result["deleted"] and result["nativePurged"])
+        self.assertEqual(self.host.operate({"action": "recovery-status", "arguments": {}})["backups"], [])
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"FIRNBEISPIEL", path.read_bytes())
+
+    def test_window_current_and_recall_preserve_correction_warning(self):
+        self.capture(question="Le serveur de test se nomme ALPHA.", answer="Le nom déclaré est ALPHA.")
+        event = self.host.journal.read("c1")["events"][0]
+        target = {"record_type": "event", "id": event["event_id"], "revision": event["revision"], "sha256": event["sha256"]}
+        self.host.correct({"id": "corr-window", "target": target, "text": "Le nom exact déclaré est BETA et remplace ALPHA."})
+        packet = self.host.recall({"query": "ALPHA BETA"})
+        self.assertTrue(any(row["correctionNotice"] for row in packet["sources"]), packet)
+        window = self.host.conversation_window({"event": event["event_id"]})
+        self.assertTrue(any("BETA" in row["excerpt"] for row in window["matches"]))
+        refs = [{"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"], "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]} for row in window["matches"]]
+        self.assertTrue(self.host.conversation_current({"references": refs})["current"])
+        self.wire.visible = False
+        self.assertFalse(self.host.conversation_current({"references": refs})["current"])
+
+    def derived(self, word="RUBINPROBE"):
+        self.capture(question="Pourquoi le copieur bloque le papier " + word + " ?", answer="Déclaration conservée pour cette expérience.")
+        row = self.host.conversation_search({"query": "copieur " + word})["matches"][0]
+        parent = {"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"],
+            "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]}
+        self.capture(conversation="derived", turn="d1", question="Retrouvons ce qui avait été proposé pour le copieur.",
+            answer="Le passage retrouvé disait : " + row["excerpt"], sources=[{"key": "conversation:" + row["message"], "ticket": "", "document": "", "conversation": bridge.canonical(parent)}])
+        return parent
+
+    def test_forget_cascades_into_later_conversation_copies_without_resurrection(self):
+        parent = self.derived()
+        self.host.operate({"action": "recovery-backup", "arguments": {"operation_id": "with-derived"}})
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertTrue(result["deleted"])
+        read = self.host.conversation_read({"conversation": "derived"})
+        self.assertTrue(all(item["withheld"] for item in read["messages"]))
+        self.assertEqual(self.host.conversation_search({"query": "RUBINPROBE"})["matches"], [])
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"RUBINPROBE", path.read_bytes())
+
+    def test_correction_invalidates_existing_derived_copies_and_source_revalidation(self):
+        parent = self.derived()
+        target = {key: parent[key] for key in ("id", "revision", "sha256")}
+        self.host.correct({"id": "correct-copied", "target": {"record_type": "event", **target},
+            "text": "Le blocage RUBINPROBE concernait un autre copieur."})
+        self.assertFalse(self.host.conversation_current({"references": [parent]})["current"])
+        self.assertTrue(all(item["withheld"] for item in self.host.conversation_read({"conversation": "derived"})["messages"]))
+
+    def test_long_conversation_delete_is_one_verified_plan_not_fifty_message_truncation(self):
+        for index in range(28):
+            self.capture(turn="long-" + str(index), question="Message synthétique de la conversation longue numéro " + str(index), learn=False)
+        self.assertEqual(self.host.journal.status()["event_count"], 56)
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertTrue(result["deleted"])
+        self.assertEqual(result["events"], 56)
+        self.assertTrue(all(row["content"] == "[oublié]" for row in self.host.journal.read("c1", limit=100)["events"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,13 +7,13 @@ using System.Text;
 
 namespace GlpiPilot.Core;
 
-/// <summary>llama.cpp b12921 through the llama.dll of the pack, driven as llama-completion drives one request of
+/// <summary>llama.cpp b13077 through the llama.dll of the pack, driven as llama-completion drives one request of
 /// <see cref="RelaisLocalModel"/>: same prompt, tokens, batches, greedy choice under the grammar, stop rules and printed bytes.
 /// A plain request keeps the prompt, the tokens and the greedy choice, and answers with what the model writes alone. The model of the
 /// search by meaning is loaded beside the language model when vectors are asked for, never instead of it.</summary>
 internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 {
-    // include/llama.h at b12921. The ABI check of the Windows CI compares their size and defaults with the shipped llama.dll.
+    // include/llama.h at b13077. The ABI check of the Windows CI compares their size and defaults with the shipped llama.dll.
     [StructLayout(LayoutKind.Sequential)]
     internal struct ModelParams
     {
@@ -77,6 +77,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr ChainInit(byte noPerf); // llama_sampler_chain_params is one bool
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void ChainAdd(IntPtr chain, IntPtr sampler);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr TopK(int k);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Probability(float p, nuint keep);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Temperature(float value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Distribution(uint seed);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Penalties(int vocabulary, int last, float repeat, float frequency, float presence);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Grammar(IntPtr vocab, [MarshalAs(UnmanagedType.LPUTF8Str)] string grammar, [MarshalAs(UnmanagedType.LPUTF8Str)] string root);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Apply(IntPtr sampler, ref TokenArray candidates);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void Accept(IntPtr sampler, int token);
@@ -99,7 +103,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_vocab_n_tokens", "llama_vocab_get_suppress_tokens", "llama_memory_clear", "llama_batch_ext_init", "llama_batch_ext_free", "llama_batch_ext_clear",
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
         "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
-        "llama_sampler_init_greedy", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
+        "llama_sampler_init_greedy", "llama_sampler_init_top_p", "llama_sampler_init_min_p", "llama_sampler_init_temp", "llama_sampler_init_dist", "llama_sampler_init_penalties", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
         "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
         "llama_get_embeddings_seq", "llama_model_n_embd"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
@@ -126,6 +130,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly ProcessFn _process; private readonly Logits _logitsOf, _vectorOf; private readonly Perf _perf; private readonly Count _vectorSize;
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
     private readonly Apply _apply; private readonly Accept _accept;
+    private readonly Probability _topP, _minP;
+    private readonly Temperature _temperature; private readonly Distribution _distribution; private readonly Penalties _penalties;
+    private int _legacyTopK = 40;
     private readonly PositionMax _positionMax; private readonly StateSize _stateSize; private readonly StateCopy _getState, _setState;
     private readonly AbortSet _setAbort;
     // Called by the CPU backend between the nodes of a graph, on the thread that decodes: a cancellation stops a long prompt read
@@ -172,6 +179,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _process = Function<ProcessFn>("llama_process"); _logitsOf = Function<Logits>("llama_get_logits_ith"); _perf = Function<Perf>("llama_perf_context");
         _chainInit = Function<ChainInit>("llama_sampler_chain_init"); _chainAdd = Function<ChainAdd>("llama_sampler_chain_add"); _topK = Function<TopK>("llama_sampler_init_top_k");
         _greedy = Function<Make>("llama_sampler_init_greedy");
+        _topP = Function<Probability>("llama_sampler_init_top_p"); _minP = Function<Probability>("llama_sampler_init_min_p");
+        _temperature = Function<Temperature>("llama_sampler_init_temp"); _distribution = Function<Distribution>("llama_sampler_init_dist");
+        _penalties = Function<Penalties>("llama_sampler_init_penalties");
         _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
         _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
         _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
@@ -214,6 +224,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         bool loaded = false, prepared = false;
         if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal)) { Unload(); LoadModel(request.Weights); loaded = true; }
         if (_refusal is not null) { Unload(); return new("unsupported", []); }
+        ConfigureSampling(request.Sampling);
         var settings = (request.Threads, request.BatchThreads, request.Batch, request.MicroBatch);
         if (_context == IntPtr.Zero || _settings != settings) { CreateContext(settings); prepared = true; }
         double loading = loaded || prepared ? clock.Elapsed.TotalMilliseconds : 0;
@@ -242,6 +253,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     public void Clear()
     {
         FreeGrammar();
+        // Penalty history contains request tokens too; only explicitly declared prefix snapshots may survive a turn.
+        if (_chain != IntPtr.Zero) { _freeSampler(_chain); _chain = IntPtr.Zero; }
         if (_context != IntPtr.Zero)
         {
             // An aborted decode leaves its tokens queued in the counters of llama.cpp, which llama_perf_context_reset keeps: the
@@ -327,14 +340,28 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _logits = new float[_vocabTokens];
         _candidates = new TokenData[_vocabTokens];
         _pinned = GCHandle.Alloc(_candidates, GCHandleType.Pinned);
-        _refusal = Sampling(out int topK);
+        _refusal = Sampling(out _legacyTopK);
         _suppressed(_vocab, out int suppressed);
         if (suppressed > 0) _refusal = "suppress";
-        // With --temp 0, common_sampler_init ends the chain with greedy. Only top_k reorders the candidates before it:
-        // penalties, DRY, typical, top-p, min-p, XTC and temperature keep the first maximum where it is.
+    }
+
+    private void ConfigureSampling(RelaisSamplingProfile? profile)
+    {
+        // Sampler state belongs to this request. Rebuild only this small chain; keep the loaded model and its prefix snapshots.
+        if (_chain != IntPtr.Zero) _freeSampler(_chain);
         _chain = _chainInit(1);
-        _chainAdd(_chain, _topK(topK));
-        _chainAdd(_chain, _greedy());
+        if (profile is null)
+        {
+            _chainAdd(_chain, _topK(_legacyTopK));
+            _chainAdd(_chain, _greedy());
+            return;
+        }
+        _chainAdd(_chain, _penalties(_vocabTokens, 64, (float)profile.RepeatPenalty, 0, (float)profile.PresencePenalty));
+        _chainAdd(_chain, _topK(profile.TopK));
+        _chainAdd(_chain, _topP((float)profile.TopP, 1));
+        _chainAdd(_chain, _minP((float)profile.MinP, 1));
+        _chainAdd(_chain, _temperature((float)profile.Temperature));
+        _chainAdd(_chain, profile.Temperature == 0 ? _greedy() : _distribution(profile.Seed));
     }
 
     // common_init_sampler_from_model applies these GGUF keys over the defaults of llama-completion. A key that changes the
@@ -380,7 +407,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private byte[]? Prompt(RelaisLlamaRequest request)
     {
         // The application's own template (with --jinja) renders ChatML, then the suffix of the reasoning mode.
-        if (request.Suffix is not null) return Encoding.UTF8.GetBytes(ChatMl(request.System, request.Prompt) + request.Suffix);
+        if (request.Suffix is not null) return Encoding.UTF8.GetBytes(
+            (request.ReasoningEffort is { } effort ? RelaisLocalModel.Qwen4Header(effort) : "") + ChatMl(request.System, request.Prompt) + request.Suffix);
         // Without --jinja, llama-completion formats the GGUF template with llama_chat_apply_template (common/chat.cpp).
         var template = _template(_model, IntPtr.Zero);
         var source = template == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(template);
@@ -431,6 +459,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         double first = 0;
         var history = new List<int>(prompt.Length + request.Tokens);
         history.AddRange(prompt.AsSpan(0, start)); // already in the working sequence
+        // The reused prefix was not decoded in this request, but it belongs to its penalty history too.
+        foreach (var token in prompt.AsSpan(0, start)) _accept(_chain, token);
         byte[]? stop = request.Stop is null ? null : Encoding.UTF8.GetBytes(request.Stop);
         int stopToken = stop is null ? -1 : Tokens(stop, special: false) is [var single] ? single : -1;
         var pending = new List<int>();
@@ -450,6 +480,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             if (sampled)
             {
                 int token = Sample();
+                _accept(_chain, token);
                 if (_grammar != IntPtr.Zero) _accept(_grammar, token);
                 history.Add(token); pending.Add(token); remaining--;
                 // Printed with LOG("%s"): a piece ends at its first NUL byte.
@@ -463,7 +494,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             else
                 while (consumed < prompt.Length)
                 {
-                    pending.Add(prompt[consumed]); history.Add(prompt[consumed]); consumed++;
+                    pending.Add(prompt[consumed]); history.Add(prompt[consumed]); _accept(_chain, prompt[consumed]); consumed++;
                     // llama-completion cuts its prompt every -b tokens from the first one: a resumed prompt keeps those cuts.
                     if (consumed % request.Batch == 0) break;
                 }

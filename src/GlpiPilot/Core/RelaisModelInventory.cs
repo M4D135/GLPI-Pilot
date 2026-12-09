@@ -12,8 +12,18 @@ internal static partial class RelaisModelCatalog
     private sealed record RejectedWeights(long Bytes, DateTime Written);
     private static readonly ConcurrentDictionary<string, RejectedWeights> Rejected = new(StringComparer.OrdinalIgnoreCase);
 
+    private static IEnumerable<string> BundledWeightsDirectories(string root, RelaisModelFile model)
+    {
+        // Knowledge embeddings belong to the complete application bundle, outside the strict inference runtime inventory.
+        // No language model is ever discovered here.
+        if (model.Id == MeaningId) yield return Path.GetFullPath(Path.Combine(root, "..", "knowledge", "embeddings"));
+        yield return Path.Combine(root, "models");
+    }
+
     private static IEnumerable<string> WeightsCandidates(string root, RelaisModelFile model) =>
-        new[] { Path.Combine(ManagedDirectory, model.FileName), Path.Combine(root, "models", model.FileName) }.Distinct(StringComparer.OrdinalIgnoreCase);
+        new[] { Path.Combine(ManagedDirectory, model.FileName) }
+            .Concat(BundledWeightsDirectories(root, model).Select(directory => Path.Combine(directory, model.FileName)))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     private static bool LooksLikeWeights(string path, RelaisModelFile model)
     {
@@ -33,7 +43,7 @@ internal static partial class RelaisModelCatalog
             var metadata = BinaryPrimitives.ReadUInt64LittleEndian(header[16..]);
             // Even the shortest tensor entry needs 24 bytes, a metadata entry 13. Leave room for both and their data.
             var available = (ulong)(file.Length - 24);
-            return tensors > 0 && metadata > 0 && tensors <= available / 24 && metadata <= (available - tensors * 24) / 13;
+            return (tensors > 0 || model.MetadataOnly && model.AdditionalFiles.Count > 0) && metadata > 0 && tensors <= available / 24 && metadata <= (available - tensors * 24) / 13;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
@@ -41,7 +51,7 @@ internal static partial class RelaisModelCatalog
     private static string WeightsIssue(string root, RelaisModelFile model)
     {
         if (WeightsPath(root, model) is not null) return "";
-        return WeightsCandidates(root, model).Any(File.Exists)
+        return WeightsCandidates(root, model).Any(path => model.Files.Any(part => File.Exists(Path.Combine(Path.GetDirectoryName(path)!, part.FileName))))
             ? "Un fichier de ce modèle est présent mais incomplet, illisible ou invalide. Réparez-le pour l’utiliser."
             : "";
     }

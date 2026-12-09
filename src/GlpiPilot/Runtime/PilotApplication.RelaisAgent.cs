@@ -93,7 +93,7 @@ public sealed partial class PilotApplication
             var id = RelaisModelCatalog.SelectedId(root);
             return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
                 canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
-                meaning = RelaisModelCatalog.MeaningOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState() });
+                meaning = RelaisModelCatalog.MeaningOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id) });
         });
         Register("relais.agent.connect", async (_, ct) =>
         {
@@ -156,7 +156,7 @@ public sealed partial class PilotApplication
             WakeRelaisIndex();
             return new { cancelled = false, modelId };
         });
-        Register("relais.agent.ask", (args, ct) => AskWithMemoryAsync(args, live: true, AskRelaisAgentAsync, ct));
+        Register("relais.agent.ask", (args, ct) => AskWithChatPolicyAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
         RegisterRelaisHarnessOperations();
         Register("relais.agent.open", async (a,ct) =>
@@ -208,7 +208,9 @@ public sealed partial class PilotApplication
         var model = new RelaisLocalModel(root, audience == "user" ? RelaisModelCatalog.SelectedId(root) : Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root)));
         foreach (var old in _relaisChats.Keys.Where(k => FindRelaisConversation(k) is null).ToArray()) _relaisChats.Remove(old);
         var chat = id.Length == 0 ? new RelaisConversation { Installation = ObjectIdentity.Installation(Settings.PortalUrl),
-            Profile = Settings.ActiveSourceId, Audience = audience, SupportIdentity = audience == "user" ? Browser.RequireRelaisSupportIdentity(Settings) : "", Revision = Revision } : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
+            Profile = Settings.ActiveSourceId, Audience = audience, SupportIdentity = audience == "user" ? Browser.RequireRelaisSupportIdentity(Settings) : "", Revision = Revision,
+            Thread = _relaisHistoryThread.Value, PreviousQuestion = _relaisHistoryThread.Value?.Question ?? "", PreviousAnswer = _relaisHistoryThread.Value?.Answer ?? "" }
+            : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
         var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
@@ -229,7 +231,7 @@ public sealed partial class PilotApplication
             steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = stage.Length > 0 ? stage : label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
         }
-        var modelReady = RelaisTestModel is not null || model.Installed;
+        var modelReady = Flag(args, "useModel", true) && (RelaisTestModel is not null || model.Installed);
         using var quiet = QuietRelais();
         var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
         DescribeRelaisHarnessUse(componentModel, modelReady);
@@ -238,6 +240,15 @@ public sealed partial class PilotApplication
         {
             await PrepareRelaisDocumentThreadAsync(new(chat, RelaisTalkOf(args, audience == "user" ? "user" : "live", model, null),
                 question, question, false, steps, Trace, Stage), ct);
+            if (!modelReady && requestedAction.Length == 0 && RelaisConversationEvidence.Requested(question))
+            {
+                var recalled = await RelaisConversationEvidence.SearchAsync(KbzaArchive(args, audience == "user" ? "user" : "live"), question, ct).ConfigureAwait(false);
+                if (FindRelaisConversation(chat.Id) is null) throw new InvalidOperationException("La session GLPI de la conversation a changé.");
+                chat.Thread = recalled.Thread; chat.PreviousQuestion = question; chat.PreviousAnswer = recalled.Message;
+                return new { conversationId = chat.Id, mode = "written", answer = recalled.Message, points = recalled.Points,
+                    sources = Array.Empty<RelaisAgentCitation>(), steps = recalled.Steps.Select(step => new RelaisAgentStep("history", step.Label)),
+                    recalled.StopReason, hasMore = false };
+            }
             if (NewTicketRequest.IsMatch(original))
             {
                 var draft = DraftFromRequest(original,chat.SupportIssue.Length > 0 ? chat.SupportIssue : chat.PreviousQuestion);
@@ -308,6 +319,7 @@ public sealed partial class PilotApplication
             if (!modelReady && audience != "user" && requestedAction.Length == 0 && !listed && shortcut is null or { Tool: "solutions" })
             {
                 var documentary = new RelaisTurn(chat, RelaisTalkOf(args, "live", model, null), typed, request, false, steps, Trace, Stage);
+                if (await AnswerRelaisTicketQuotesAsync(documentary, ct) is { } quotedTickets) return quotedTickets;
                 if (await AnswerRelaisDocumentQuotesAsync(documentary, ct) is { } quotedDocuments) return quotedDocuments;
                 Stage("");
             }
@@ -506,7 +518,7 @@ public sealed partial class PilotApplication
     private sealed class RelaisInstallJob(RelaisModelFile model, RelaisModelFile? next, CancellationTokenSource cancellation)
     {
         public string ModelId { get; } = model.Id;
-        public long Total { get; } = model.Bytes;
+        public long Total { get; } = model.DownloadBytes;
         /// <summary>What is downloaded after it.</summary>
         public RelaisModelFile? Next { get; } = next;
         public CancellationTokenSource Cancellation { get; } = cancellation;

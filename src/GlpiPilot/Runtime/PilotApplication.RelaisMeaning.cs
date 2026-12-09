@@ -43,6 +43,8 @@ public sealed partial class PilotApplication
         // The Assistant page opens: its first answer should not wait for what never changes.
         Register("relais.warm", (args, _) =>
         {
+            using var policy = RelaisChatPolicy.Use(CurrentRelaisChat());
+            using var generation = RelaisGenerationSettings.Use(RelaisGenerationOf(args), RelaisReasoningOf(args));
             if (Flag(args, "useModel", true) && !RelaisDocumentsPreparing)
             {
                 // The engine that will answer is the one that starts.
@@ -133,14 +135,15 @@ public sealed partial class PilotApplication
             // A scripted model is not one of the catalog.
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
-            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where)
+            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where)
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
         return talk;
     }
 
-    private static RelaisThread? RelaisThreadOf(JsonElement args)
+    private RelaisThread? RelaisThreadOf(JsonElement args)
     {
+        if (_relaisHistoryThread.Value is { } history) return history;
         if (!args.TryGetProperty("thread", out var thread) || thread.ValueKind != JsonValueKind.Object) return null;
         List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];

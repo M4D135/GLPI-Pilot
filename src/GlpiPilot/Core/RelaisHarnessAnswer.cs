@@ -18,6 +18,7 @@ internal static class RelaisHarnessAnswer
     /// count.</summary>
     internal static string Mark(RelaisToolbox tools, int cited, RelaisHarnessResult result)
     {
+        if (RelaisChatPolicy.StrictEvidence) return result.Claimed ? Claimed : "";
         var rests = cited > 0 || tools.Counted && OnlyCounts(result.Text, tools.Counts) ? "" : tools.Recalled.Count > 0 ? Remembered : tools.Counted ? CountOnly : Unsourced;
         return string.Join(' ', new[] { rests, result.Claimed ? Claimed : "" }.Where(part => part.Length > 0));
     }
@@ -55,13 +56,25 @@ internal static class RelaisHarnessAnswer
     }
 
     /// <summary>The tickets shown that the answer cites, in the order of its text, then the others.</summary>
-    internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null);
+    internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null, RelaisConversationSource? Conversation = null);
 
     internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
     {
         var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.SourceIds);
-        return (text, ids.Select(id => id.StartsWith('D') ? new Source(Document: tools.Documents.Single(document => document.Id == id).Source)
-            : new Source(Ticket: tools.Tickets.Single(ticket => ticket.Id == id))).ToList(), tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
+        var sources = ids.Select(id => id.StartsWith('C') ? new Source(Conversation: tools.Conversations.Single(conversation => conversation.Id == id).Source)
+            : id.StartsWith('D') ? new Source(Document: tools.Documents.Single(document => document.Id == id).Source)
+            : new Source(Ticket: tools.Tickets.Single(ticket => ticket.Id == id))).ToList();
+        if (RelaisChatPolicy.StrictEvidence)
+        {
+            var excerpts = sources.Select(source => source.Conversation?.EvidenceText ?? source.Document?.Excerpt ?? source.Ticket!.Solution).ToList();
+            for (var index = 0; index < excerpts.Count; index++)
+                if (excerpts[index].Length == 0) excerpts[index] = sources[index].Ticket?.Problem ?? "";
+            if (sources.Count == 0)
+                text = tools.Counted ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
+            else if (!RelaisEvidenceGate.Accept(text, excerpts))
+                text = "Voici les passages vérifiés des sources trouvées.\n\n" + string.Join("\n\n", excerpts.Select((excerpt, index) => "« " + Regex.Replace(excerpt, @"\[(\d{1,2})\]", "($1)", RegexOptions.CultureInvariant) + " » [" + (index + 1) + "]"));
+        }
+        return (text, sources, tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
     }
 
     internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
@@ -73,6 +86,11 @@ internal static class RelaisHarnessAnswer
         var points = new List<RelaisLocalPoint>();
         foreach (var piece in cited)
         {
+            if (piece.Conversation is { } conversation)
+            {
+                points.Add(new(conversation.Key, "", []) { Conversation = conversation });
+                continue;
+            }
             if (piece.Document is { } document)
             {
                 points.Add(new(document.Key, "", []) { Document = document });
@@ -87,7 +105,7 @@ internal static class RelaisHarnessAnswer
         }
         return new(cited.Count > 0 ? "written" : "advice", text, sources)
         {
-            Points = points, Unverified = result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
+            Points = points, Unverified = RelaisChatPolicy.StrictEvidence ? [] : result.Unverified, Mark = Mark(tools, cited.Count, result), Steps = steps,
             Similar = others.Select(t => new RelaisTicketMention(TicketLibraryRules.Key(Of(t)), Of(t), t.Title, t.Date)).ToList(), SimilarCount = others.Count,
             Thread = RelaisThread.After(thread, question, question, text, points.Select(point => point.SourceKey))
         };

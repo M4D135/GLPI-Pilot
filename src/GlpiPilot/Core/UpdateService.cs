@@ -74,8 +74,9 @@ public sealed record UpdateOutcome(string State, string Detail, string Version, 
 /// <summary>Verifies a complete pack before exposing any installation action. No extraction into the running installation.</summary>
 public static partial class UpdateService
 {
-    public const long MaximumArchiveBytes = 768L * 1024 * 1024, MaximumPayloadBytes = 2L * 1024 * 1024 * 1024, MaximumFileBytes = 768L * 1024 * 1024;
-    public const int MaximumFiles = 20000;
+    // The complete 5.8 knowledge runtime carries BGE and licensed KBZA runtime sources, but no chat model weights.
+    public const long MaximumArchiveBytes = 2L * 1024 * 1024 * 1024, MaximumPayloadBytes = 5L * 1024 * 1024 * 1024, MaximumFileBytes = 1024L * 1024 * 1024;
+    public const int MaximumFiles = 50000;
     public const string AdminExecutable = "GLPI-Pilot-Admin.exe";
     public const string DeploymentDefaultFileName = "GLPI-Pilot.deployment.json";
     public const string DeploymentDefaultRelativePath = "wad/" + DeploymentDefaultFileName;

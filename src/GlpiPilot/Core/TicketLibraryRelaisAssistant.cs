@@ -20,6 +20,7 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
 {
     public RelaisSheetSource? Sheet { get; init; }
     public RelaisDocumentSource? Document { get; init; }
+    public RelaisConversationSource? Conversation { get; init; }
 }
 public sealed record RelaisSheetSource(string Title, string Text);
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
@@ -69,6 +70,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     /// <summary>Explicitly imported local documents. Never provided to an end-user request.</summary>
     internal RelaisDocumentRecall? Documents { get; init; }
+    internal RelaisConversationArchive? Conversations { get; init; }
     internal IReadOnlyList<RelaisDocumentMatch> FoundDocuments { get; set; } = [];
     /// <summary>What the memory does to this question; null without it.</summary>
     internal RelaisRecall? Recall { get; init; }
@@ -270,8 +272,8 @@ public static class TicketLibraryRelaisAssistant
     {
         talk ??= new();
         talk.FoundDocuments = [];
-        if (string.IsNullOrWhiteSpace(installation) && (publicOnly || talk.Documents is null || !await talk.Documents.AnyAsync(ct).ConfigureAwait(false)))
-            throw new InvalidDataException("Choisissez une installation GLPI ou importez des documents locaux.");
+        if (string.IsNullOrWhiteSpace(installation) && publicOnly)
+            throw new InvalidDataException("L’installation GLPI de l’utilisateur n’est pas établie.");
         if (string.IsNullOrWhiteSpace(question) || question.Length > 600 || previous.Length > 600)
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
@@ -287,6 +289,8 @@ public static class TicketLibraryRelaisAssistant
                 talk.Written?.Invoke("");
             }
         }
+        if (RelaisConversationEvidence.Requested(question))
+            return await RelaisConversationEvidence.SearchAsync(talk.Conversations, question, ct).ConfigureAwait(false);
         var found = await FindAsync(store, installation, question, previous, publicOnly, broad, talk, steps, ct, progress).ConfigureAwait(false);
         if (!publicOnly && found.Mode is not ("chat" or "describe" or "changed") && talk.FoundDocuments.Count > 0)
         {

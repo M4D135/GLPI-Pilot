@@ -44,15 +44,15 @@ internal static class RelaisModelChecks
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         var options = RelaisModelCatalog.List(pack);
-        if (options.Count != 7 || options.Any(row => row.Installed || !row.EngineInstalled)
-            || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId) throw new Exception("État du catalogue vide incorrect.");
+        if (options.Count != 3 || options.Any(row => row.Installed || !row.EngineInstalled)
+            || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.FastId) throw new Exception("État du catalogue vide incorrect.");
         var fast = RelaisModelCatalog.Get(RelaisModelCatalog.FastId);
         var phantom = Path.Combine(directory, fast.FileName);
         using (var weights = File.Create(phantom)) weights.SetLength(fast.Bytes);
         try
         {
             var row = RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id);
-            if (row.Installed || row.Issue.Length == 0 || RelaisModelCatalog.SelectedId(pack) == fast.Id)
+            if (row.Installed || row.Issue.Length == 0 || RelaisModelCatalog.WeightsPath(pack, fast) is not null)
                 throw new Exception("Un fichier rempli de zéros à la bonne taille ne doit pas être annoncé installé.");
             WriteWeights(phantom, fast);
             if (RelaisModelCatalog.WeightsPath(pack, fast) != phantom) throw new Exception("Un en-tête GGUF plausible doit être lisible sans parcourir tous les poids.");
@@ -83,7 +83,7 @@ internal static class RelaisModelChecks
         WriteWeights(vectors, RelaisModelCatalog.Meaning);
         try
         {
-            if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DefaultId)
+            if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.FastId)
                 throw new Exception("La recherche par le sens est prise pour un modèle de langage.");
             try { RelaisModelCatalog.Select(pack, meaning.Id); throw new Exception("La recherche par le sens a été choisie pour écrire."); }
             catch (InvalidDataException) { }
@@ -224,27 +224,23 @@ internal static class RelaisModelChecks
         var pack = Path.Combine(root, "pack-advice");
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
-        // The 9B from 24 GB on, the 4B of Qwen 3.5 below, the 2B when it does not fit. The Qwen 3.8 Bonsai is the one for 16 GB: tight
-        // there, too large below, never advised, like the 27B for 32 GB.
-        foreach (var (total, available, fast, portable, balanced, bonsai, expert, advised) in new[]
+        // The current catalogue is exactly 2B / 9B / Qwen4. Old weights still exist in the compatibility inventory.
+        foreach (var (total, available, fast, balanced, qwen4, advised) in new[]
         {
-            (78 * gib / 10, 3 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.FastId),
-            (78 * gib / 10, 5 * gib, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.FastId),
-            (78 * gib / 10, 52 * gib / 10, "ok", "tight", "too-large", "too-large", "too-large", RelaisModelCatalog.PortableId),
-            (156 * gib / 10, 3 * gib, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.PortableId),
-            (156 * gib / 10, 101 * gib / 10, "ok", "ok", "tight", "tight", "too-large", RelaisModelCatalog.PortableId),
-            (229 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "tight", RelaisModelCatalog.PortableId),
-            (236 * gib / 10, 4 * gib, "ok", "ok", "ok", "ok", "tight", RelaisModelCatalog.BalancedId),
-            (316 * gib / 10, 20 * gib, "ok", "ok", "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
-            (0L, 0L, "unknown", "unknown", "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
+            (78 * gib / 10, 3 * gib, "ok", "too-large", "too-large", RelaisModelCatalog.FastId),
+            (156 * gib / 10, 101 * gib / 10, "ok", "tight", "too-large", RelaisModelCatalog.FastId),
+            (229 * gib / 10, 20 * gib, "ok", "ok", "too-large", RelaisModelCatalog.FastId),
+            (236 * gib / 10, 4 * gib, "ok", "ok", "too-large", RelaisModelCatalog.BalancedId),
+            (316 * gib / 10, 20 * gib, "ok", "ok", "too-large", RelaisModelCatalog.BalancedId),
+            (64 * gib, 50 * gib, "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
+            (0L, 0L, "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
         })
         {
             var options = RelaisModelCatalog.List(pack, (total, available)).ToDictionary(option => option.Id);
             string Fit(string id) => options[id].Fit;
-            if (Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.DefaultId) != portable || Fit(RelaisModelCatalog.PortableId) != portable
-                || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.BonsaiId) != bonsai || Fit(RelaisModelCatalog.ExpertId) != expert
+            if (options.Count != 3 || Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.Qwen4Id) != qwen4
                 || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
-                || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id) || option.MemoryBytes <= option.DownloadBytes
+                || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id)
                     || option.MemoryShort != (total > 0 && available < option.MemoryBytes + gib)))
                 throw new Exception($"Conseil de modèle incorrect pour {total / (double)gib:0.#} Gio dont {available / (double)gib:0.#} libres.");
         }
@@ -252,9 +248,7 @@ internal static class RelaisModelChecks
         var busy = RelaisModelCatalog.List(pack, (156 * gib / 10, 6 * gib)).ToDictionary(option => option.Id);
         if (!laptop[RelaisModelCatalog.BalancedId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
             || laptop[RelaisModelCatalog.FastId].FitNote != "Adapté à la mémoire de ce poste."
-            || laptop[RelaisModelCatalog.ExpertId].FitNote != "Trop lourd pour ce poste : 11,7 Gio nécessaires pour 15,6 Gio de RAM."
-            || !laptop[RelaisModelCatalog.BonsaiId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
-            || busy[RelaisModelCatalog.BonsaiId].FitNote != "7,4 Gio nécessaires, 6 Gio libres en ce moment. Fermez des applications avant de l’utiliser."
+            || !laptop[RelaisModelCatalog.Qwen4Id].MemoryEstimated || laptop[RelaisModelCatalog.Qwen4Id].Recommended
             || !busy[RelaisModelCatalog.BalancedId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
             || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
             throw new Exception("Explication du conseil de modèle incorrecte.");
@@ -281,9 +275,10 @@ internal static class RelaisModelChecks
             throw new Exception("Le modèle distillé ne dit pas son défaut.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
         {
-            bool slow = option.Id is RelaisModelCatalog.BonsaiId or RelaisModelCatalog.ExpertId;
+            bool slow = option.Id == RelaisModelCatalog.Qwen4Id;
             var generation = option.Id switch
             {
+                RelaisModelCatalog.Qwen4Id => "Qwen 4",
                 RelaisModelCatalog.DefaultId => "Qwen 3",
                 RelaisModelCatalog.FastId or RelaisModelCatalog.PortableId or RelaisModelCatalog.BalancedId => "Qwen 3.5",
                 RelaisModelCatalog.DistilledId => "Distillé de Qwen 3.8",

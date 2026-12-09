@@ -52,7 +52,7 @@ internal sealed class RelaisDecisionWorker : IDisposable
         if (string.Equals(Path.GetFileNameWithoutExtension(exe), "dotnet", StringComparison.OrdinalIgnoreCase))
             start.ArgumentList.Add(Path.GetFullPath(Environment.GetCommandLineArgs()[0]));
         using (var owner = Process.GetCurrentProcess())
-            start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{owner.StartTime.ToUniversalTime().Ticks}");
+            start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{RelaisWorkerLifetime.Stamp(owner)}");
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         var child = Process.Start(start) ?? throw new IOException("Le processus de décision n’a pas démarré.");
         var worker = new RelaisDecisionWorker(child);
@@ -144,13 +144,13 @@ internal sealed class RelaisDecisionWorker : IDisposable
         try
         {
             var owner = Process.GetProcessById(id);
-            if (owner.StartTime.ToUniversalTime().Ticks != born) { owner.Dispose(); return null; }
+            if (RelaisWorkerLifetime.Stamp(owner) != born) { owner.Dispose(); return null; }
             // A parent crash must also terminate a worker stuck inside a native driver.
             owner.Exited += (_, _) => Environment.Exit(0);
             owner.EnableRaisingEvents = true;
             return owner;
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { return null; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception or IOException) { return null; }
     }
 
     // The parent owns both anonymous pipes. Closing its input ends an idle worker even on an abrupt parent exit.

@@ -80,6 +80,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         {
             _sessionLocked = value;
             ReconsiderRelaisDocumentWork();
+            ReconsiderTicketSearchIndexWork();
             // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
             // generation runs.
             if (value) CloseRelaisMemory();
@@ -409,6 +410,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         await Task.WhenAll(pending).ConfigureAwait(false);
         lock (_relaisBackground) _relaisIndex?.Close();
         await StopDocumentJobAsync().ConfigureAwait(false);
+        await StopTicketSearchIndexAsync().ConfigureAwait(false);
         await CloseRelaisHarnessAsync().ConfigureAwait(false);
         // The cancelled model download keeps its resumable partial file. Wait for it to release that file.
         Task? relaisInstall;

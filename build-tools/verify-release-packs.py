@@ -13,6 +13,9 @@ import zipfile
 _spec = importlib.util.spec_from_file_location('relais_pack', pathlib.Path(__file__).with_name('relais_pack.py'))
 relais = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(relais)
+_knowledge_spec = importlib.util.spec_from_file_location('knowledge_pack', pathlib.Path(__file__).with_name('knowledge_pack.py'))
+knowledge = importlib.util.module_from_spec(_knowledge_spec)
+_knowledge_spec.loader.exec_module(knowledge)
 
 EDITIONS = ('PROD-LIGHT',)
 
@@ -46,12 +49,13 @@ def sums(text: str) -> dict[str, str]:
     return result
 
 
-def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> dict:
+def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str, *, kbza_runtime_manifest_sha256=None,
+                kbza_qualification=None, private_evaluation=False) -> dict:
     with path.open('rb') as stream:
         outer_digest = digest(stream)
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
-        if len(items) > 20000 or sum(item.file_size for item in items) > 12 * 1024**3:
+        if len(items) > 50000 or sum(item.file_size for item in items) > 5 * 1024**3:
             raise ValueError('Pack capacity exceeded')
         names, seen = set(), set()
         for item in items:
@@ -59,7 +63,7 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
             if name.casefold() in seen or stat.S_ISLNK(item.external_attr >> 16) or item.flag_bits & 1:
                 raise ValueError('Duplicate, symlink or encrypted ZIP entry')
             seen.add(name.casefold())
-            if item.file_size > 2 * 1024**3:
+            if item.file_size > 1024**3:
                 raise ValueError('Individual ZIP entry is too large')
             if not item.is_dir():
                 names.add(name)
@@ -85,8 +89,24 @@ def verify_pack(path: pathlib.Path, version: str, commit: str, edition: str) -> 
         if int(version.split('.')[0]) >= 5:
             expected_runtime = {'wad/relais/' + k: v for k, v in relais.runtime_hashes().items()}
             declared_runtime = {k: v for k, v in manifest.items() if k.startswith('wad/relais/')}
-            if declared_runtime != expected_runtime or any(name.lower().endswith('.gguf') for name in names):
+            allowed_weights = {knowledge.BGE_MEMBER} if tuple(map(int, version.split('.'))) >= (5, 8, 0) else set()
+            if declared_runtime != expected_runtime or any(name.lower().endswith('.gguf') and name not in allowed_weights for name in names):
                 raise ValueError('The Windows inference runtime or weightless application inventory differs from the release lock')
+        if tuple(map(int, version.split('.'))) >= (5, 8, 0):
+            if info.get('knowledge_pack') != knowledge.SCHEMA or info.get('contains_chat_weights') is not False:
+                raise ValueError('The complete knowledge pack must be declared without chat weights')
+            if info.get('knowledge_manifest_sha256') != manifest.get(knowledge.MANIFEST):
+                raise ValueError('The knowledge manifest identity differs from the packaged receipt')
+            if not private_evaluation and info.get('publication_scope') != 'public':
+                raise ValueError('A private evaluation pack cannot be promoted to a public release')
+            knowledge.verify(path, application=True, kbza_runtime_manifest_sha256=kbza_runtime_manifest_sha256,
+                             kbza_qualification=kbza_qualification, require_complete=True, require_windows_qualified=True,
+                             public_release=not private_evaluation)
+            required = {'wad/web/js/pages/relais-conversations.js', 'wad/web/js/pages/assistant-kbza.js',
+                        'wad/web/js/pages/relais-chat-context.js', 'wad/web/js/pages/relais-generation.js',
+                        'wad/web/js/pages/library-search-index.js', 'wad/docs/CHATBOT-QUALIFICATION.md'}
+            if not required <= names:
+                raise ValueError('Conversation, memory, model, ticket index or qualification modules are missing')
         # PROD and DEV carry the fixed WebView2 runtime; PROD-LIGHT relies on the runtime installed on Windows.
         bundled = any(name.startswith('wad/runtime/') for name in names)
         if edition == 'PROD-LIGHT':
@@ -159,12 +179,19 @@ def main() -> None:
     parser.add_argument('version')
     parser.add_argument('commit')
     parser.add_argument('--output', type=pathlib.Path)
+    parser.add_argument('--kbza-runtime-manifest-sha256')
+    parser.add_argument('--kbza-qualification', type=pathlib.Path)
+    parser.add_argument('--private-evaluation', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r'\d+\.\d+\.\d+', args.version) or not re.fullmatch(r'[0-9a-f]{40}', args.commit):
         parser.error('A release version and exact commit are required')
-    result = [verify_pack(args.directory / f'GLPI-Pilot_{args.version}_{edition}_Windows-x64.zip', args.version, args.commit, edition)
-              for edition in EDITIONS]
-    if int(args.version.split('.')[0]) >= 5:
+    complete_knowledge = tuple(map(int, args.version.split('.'))) >= (5, 8, 0)
+    editions = ('PROD', 'PROD-LIGHT') if complete_knowledge else EDITIONS
+    result = [verify_pack(args.directory / f'GLPI-Pilot_{args.version}_{edition}_Windows-x64.zip', args.version, args.commit, edition,
+                         kbza_runtime_manifest_sha256=args.kbza_runtime_manifest_sha256,
+                         kbza_qualification=args.kbza_qualification, private_evaluation=args.private_evaluation)
+              for edition in editions]
+    if int(args.version.split('.')[0]) >= 5 and not complete_knowledge:
         model = args.directory / relais.MODEL_ZIP
         result.append({'name': model.name, 'sha256': relais.verify_model(model), 'size': model.stat().st_size,
                        'distribution': 'RELAIS-QWEN3.5-2B', 'gguf_sha256': relais.ASSETS['model'][2]})

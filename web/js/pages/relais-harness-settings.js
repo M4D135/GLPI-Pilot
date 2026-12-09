@@ -1,5 +1,5 @@
 import { el, button, card, toolbar, badge, confirm, formatNumber } from '../ui.js';
-// OpenCode orchestrates supported questions with the local model. Off until the person turns it on.
+// The complete pack bundles and enables OpenCode. A deliberate opt-out remains available.
 const megabytes = bytes => formatNumber(bytes / 1e6, { maximumFractionDigits: 0 }) + ' Mo';
 
 export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
@@ -25,11 +25,11 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
       progress.hidden = true; actions.replaceChildren(); return;
     }
     state.replaceChildren(el('strong', { text: status.name }), suspended ? badge('Suspendu', 'warning') : on ? badge(status.engineInstalled && status.modelReady ? 'Prêt pour les questions' : 'Activé, à compléter', status.engineInstalled && status.modelReady ? 'success' : 'warning') : badge(status.installed ? 'Installé, désactivé' : 'Non installé'),
-      ...(status.running ? [badge('Moteur chargé', 'accent')] : []));
+      ...(status.bundled ? [badge('Inclus dans le pack')] : []), ...(status.running ? [badge('Moteur chargé', 'accent')] : []));
     help.textContent = (!status.installed ? ['Archive publiée par son éditeur (' + megabytes(status.downloadBytes) + ', licence MIT). Sa taille et son empreinte SHA-256 sont vérifiées avant l’installation.'] : [
       suspended ? 'Il a échoué plusieurs fois de suite : il ne sert plus jusqu’à sa relance.' : '',
       status.engineInstalled ? '' : 'Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.',
-      status.modelReady ? '' : 'Le modèle utilisé n’est pas compatible ou n’est pas installé : choisissez un modèle 4B ou 9B du catalogue.',
+      status.modelReady ? '' : 'Le modèle compatible n’est pas prêt : choisissez et installez un modèle de conversation adapté au poste dans le catalogue.',
       on && !suspended && status.engineInstalled && status.modelReady ? 'Prêt ne signifie pas déjà utilisé : chaque réponse indique ses recherches, ses lectures ou la raison pour laquelle le parcours habituel a répondu.' : '']).filter(Boolean).join(' ');
     help.hidden = !help.textContent; progress.hidden = !busy;
     if (busy) {
@@ -52,8 +52,8 @@ export function relaisHarnessCard({ api, signal, onChange = () => {} }) {
         await run('relais.harness.remove', {}, 'Le composant est retiré de ce poste.');
     });
     actions.replaceChildren(toolbar(...(!status.installed ? [button('Télécharger (' + megabytes(status.downloadBytes) + ')', download, { icon: 'download', primary: true }), importArchive]
-      : !on ? [turnOn('Activer'), remove]
-        : [...(suspended ? [turnOn('Relancer')] : []), button('Désactiver', () => run('relais.harness.enable', { on: false }, 'Le parcours habituel répond à toutes les questions.')), remove])));
+      : !on ? [turnOn('Activer'), ...(!status.bundled ? [remove] : [])]
+        : [...(suspended ? [turnOn('Relancer')] : []), button('Désactiver', () => run('relais.harness.enable', { on: false }, 'Le parcours habituel répond à toutes les questions.')), ...(!status.bundled ? [remove] : [])])));
   }
   async function download() {
     if (!await confirm('Télécharger ' + status.name + ' ?', 'Le téléchargement de ' + megabytes(status.downloadBytes) + ' se poursuit en arrière-plan. Interrompu, il reprend où il s’est arrêté. Le composant reste désactivé jusqu’à son activation.', 'Télécharger')) return;

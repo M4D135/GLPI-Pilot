@@ -38,7 +38,7 @@ try
     {
         if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
         var downloading = RelaisModelCatalog.Get(installId);
-        Console.WriteLine($"MODEL_DOWNLOAD model={downloading.Id} expected_bytes={downloading.Bytes} started");
+        Console.WriteLine($"MODEL_DOWNLOAD model={downloading.Id} expected_bytes={downloading.DownloadBytes} started");
         await RelaisModelCatalog.InstallAsync(installPack, installId, default, new ModelDownloadProgress(downloading));
         Console.WriteLine("Téléchargement vérifié " + RelaisModelCatalog.Get(installId).Name);
         return;
@@ -380,9 +380,9 @@ internal sealed class ModelDownloadProgress(RelaisModelFile model) : IProgress<l
     private int shown;
     public void Report(long bytes)
     {
-        int percent = Math.Clamp((int)(bytes * 100 / model.Bytes), 0, 100);
+        int percent = Math.Clamp((int)(bytes * 100 / model.DownloadBytes), 0, 100);
         if (percent < shown + 5 && percent != 100 || percent <= shown) return;
         shown = percent;
-        Console.WriteLine(FormattableString.Invariant($"MODEL_DOWNLOAD model={model.Id} received_bytes={bytes} expected_bytes={model.Bytes} percent={percent} elapsed_s={clock.Elapsed.TotalSeconds:F1}"));
+        Console.WriteLine(FormattableString.Invariant($"MODEL_DOWNLOAD model={model.Id} received_bytes={bytes} expected_bytes={model.DownloadBytes} percent={percent} elapsed_s={clock.Elapsed.TotalSeconds:F1}"));
     }
 }

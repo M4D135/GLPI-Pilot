@@ -17,7 +17,7 @@ internal sealed class RelaisToolException(string message) : Exception(message);
 
 /// <summary>One valid call. Dates are computed here from the period the model names.</summary>
 internal sealed record RelaisToolCall(string Tool, string Text = "", string Ticket = "", int Limit = 3, string Category = "", DateOnly? From = null, DateOnly? Until = null,
-    string By = "", bool Mine = false, string Document = "")
+    string By = "", bool Mine = false, string Document = "", string Conversation = "")
 {
     /// <summary>The step shown while it runs.</summary>
     internal string Step => Tool switch
@@ -28,6 +28,8 @@ internal sealed record RelaisToolCall(string Tool, string Text = "", string Tick
         RelaisTools.Recall => "Je regarde ce que vous avez demandé de retenir",
         RelaisTools.SearchDocuments => "Je cherche dans les documents locaux",
         RelaisTools.ReadDocument => "Je lis un passage de document local",
+        RelaisTools.SearchConversations => "Je cherche dans les conversations conservées",
+        RelaisTools.ReadConversation => "Je relis une conversation conservée",
         _ => "Je prépare un aperçu"
     };
 }
@@ -37,20 +39,23 @@ internal static class RelaisTools
 {
     internal const string Search = "chercher_tickets", Read = "lire_ticket", Count = "compter_tickets", Recall = "rappeler", Prepare = "preparer_action";
     internal const string SearchDocuments = "chercher_documents", ReadDocument = "lire_document";
+    internal const string SearchConversations = "chercher_conversations", ReadConversation = "lire_conversation";
     private const int TextCharacters = 300;
     private static readonly string[] Periods = ["aujourdhui", "hier", "semaine", "semaine_derniere", "mois", "mois_dernier", "annee", "annee_derniere"];
     private static readonly string[] Groups = ["categorie", "mois", "statut"];
 
     private static readonly RelaisToolDefinition[] All =
     [
-        Tool(Search, "Cherche les tickets résolus proches d’un problème. Rend numéro, titre, catégorie, date et solution.", """{"question":{"type":"string","description":"le problème en quelques mots"}}""", "question"),
+        Tool(Search, "Cherche les tickets proches d’un problème, actifs ou clos. Un résultat marqué index seul est une piste : lire_ticket est nécessaire avant de citer son contenu.", """{"question":{"type":"string","description":"le problème en quelques mots"}}""", "question"),
         Tool(Read, "Lit un ticket : problème, suivis, solution.", """{"ticket":{"type":"string","description":"numéro du ticket"}}""", "ticket"),
         Tool(Count, "Compte les tickets. Les dates sont calculées par l’application.", """{"categorie":{"type":"string","description":"un mot de la catégorie"},"periode":{"type":"string","enum":""" + JsonSerializer.Serialize(Periods)
             + """},"par":{"type":"string","enum":""" + JsonSerializer.Serialize(Groups) + """},"mes":{"type":"boolean","description":"seulement les tickets de la personne"}}"""),
         Tool(Recall, "Retrouve ce que la personne a demandé de retenir.", """{"question":{"type":"string"}}""", "question"),
         Tool(Prepare, "Prépare l’aperçu d’une action sur un ticket, que la personne confirmera. Seulement si elle la demande.", """{"demande":{"type":"string","description":"par exemple : Ferme le ticket #42"}}""", "demande"),
         Tool(SearchDocuments, "Cherche dans les documents explicitement importés et activés sur ce poste. Rend des passages originaux citables par leur repère D1, D2 ; aucune lecture libre de fichier.", """{"question":{"type":"string","description":"le sujet ou le détail demandé"}}""", "question"),
-        Tool(ReadDocument, "Relit un passage de document trouvé par chercher_documents. Accepte uniquement son repère D1, D2 ; aucun chemin ou URL.", """{"source":{"type":"string","description":"repère documentaire déjà trouvé, par exemple D1"}}""", "source")
+        Tool(ReadDocument, "Relit un passage de document trouvé par chercher_documents. Accepte uniquement son repère D1, D2 ; aucun chemin ou URL.", """{"source":{"type":"string","description":"repère documentaire déjà trouvé, par exemple D1"}}""", "source"),
+        Tool(SearchConversations, "Cherche par mots et par sens dans les conversations autorisées, même anciennes. Rend des passages originaux datés et attribués, citables par C1, C2. Une ancienne réponse est une proposition, pas une preuve de résolution.", """{"question":{"type":"string","description":"sujet, décision ou échange à retrouver"}}""", "question"),
+        Tool(ReadConversation, "Relit des échanges de la conversation d’un passage déjà trouvé par chercher_conversations. Conserve dates, rôles et provenance. Aucun accès aux conversations d’autres personnes.", """{"source":{"type":"string","description":"repère de conversation déjà trouvé, par exemple C1"}}""", "source")
     ];
 
     internal static IReadOnlyList<RelaisToolDefinition> Definitions(IReadOnlyCollection<string> names) => All.Where(tool => names.Contains(tool.Name)).ToList();
@@ -85,7 +90,12 @@ internal static class RelaisTools
         switch (name)
         {
             case Search:
-            case SearchDocuments: return new(name, Text: Value("question"));
+            case SearchDocuments:
+            case SearchConversations: return new(name, Text: Value("question"));
+            case ReadConversation:
+                var conversation = Value("source").Trim('[', ']').ToUpperInvariant();
+                return Regex.IsMatch(conversation, @"\AC[1-9][0-9]?\z", RegexOptions.CultureInvariant) ? new(name, Conversation: conversation)
+                    : throw new RelaisToolException("La source doit être un repère de conversation déjà trouvé, par exemple C1.");
             case ReadDocument:
                 var document = Value("source").Trim('[', ']').ToUpperInvariant();
                 return Regex.IsMatch(document, @"\AD[1-9][0-9]?\z", RegexOptions.CultureInvariant) ? new(name, Document: document)
@@ -134,9 +144,11 @@ internal sealed record RelaisToolTicket(string Id, string Url, string Title, str
     /// <summary>For a kept ticket: the passage shown, as the library holds it, and the content it was read from.</summary>
     public RelaisSolutionSource? Source { get; init; }
     public string Hash { get; init; } = "";
+    public bool IndexOnly { get; init; }
 }
 
 internal sealed record RelaisToolDocument(string Id, RelaisDocumentSource Source);
+internal sealed record RelaisToolConversation(string Id, RelaisConversationSource Source);
 
 /// <summary>The tickets a question may speak of before a tool shows any: the numbers the person wrote, and those the previous answer cited.
 /// A number that only the text of a ticket or of an answer holds is none.</summary>
@@ -157,15 +169,16 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
 
     /// <summary>The same over GLPI and over the kept tickets, where no action can be prepared and the tool says so, and with a memory or
     /// without one: another list would be another start of the component, and another reading of what every question starts with.</summary>
-    internal static readonly IReadOnlyList<string> Names = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare, RelaisTools.SearchDocuments, RelaisTools.ReadDocument];
+    internal static readonly IReadOnlyList<string> Names = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare, RelaisTools.SearchDocuments, RelaisTools.ReadDocument, RelaisTools.SearchConversations, RelaisTools.ReadConversation];
     internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];
     internal List<RelaisToolDocument> Documents { get; } = [];
-    internal IReadOnlyList<string> SourceIds => Tickets.Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).ToList();
+    internal List<RelaisToolConversation> Conversations { get; } = [];
+    internal IReadOnlyList<string> SourceIds => Tickets.Where(ticket => !ticket.IndexOnly).Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).Concat(Conversations.Select(conversation => conversation.Id)).ToList();
     internal List<RelaisRecalled> Recalled { get; } = [];
     /// <summary>A ticket the answer may name: shown by a tool, or by a souvenir, or named before the question was asked.</summary>
-    internal bool Knows(string ticket) => ticket.StartsWith('D') ? Documents.Any(document => document.Id == ticket)
+    internal bool Knows(string ticket) => ticket.StartsWith('C') ? Conversations.Any(conversation => conversation.Id == ticket) : ticket.StartsWith('D') ? Documents.Any(document => document.Id == ticket)
         : Tickets.Any(t => t.Id == ticket) || Recalled.Any(r => r.Ticket == ticket) || Named.Holds(ticket);
     /// <summary>The counts given, as they were told.</summary>
     internal List<string> Counts { get; } = [];
@@ -186,8 +199,11 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     protected abstract Task<string> CountAsync(RelaisToolCall call, CancellationToken ct);
     protected virtual Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>((null, "Aucun aperçu n’est possible ici."));
     /// <summary>What was shown to the model is still what its source holds.</summary>
-    internal virtual Task<bool> CurrentAsync(CancellationToken ct) => Documents.Count == 0 ? Task.FromResult(true)
-        : talk?.Documents is { } library ? library.CurrentAsync(Documents.Select(document => document.Source), ct) : Task.FromResult(false);
+    internal virtual async Task<bool> CurrentAsync(CancellationToken ct)
+    {
+        if (Documents.Count > 0 && (talk?.Documents is not { } library || !await library.CurrentAsync(Documents.Select(document => document.Source), ct).ConfigureAwait(false))) return false;
+        return Conversations.Count == 0 || talk?.Conversations is { } archive && await archive.Current(Conversations.Select(conversation => conversation.Source).ToList(), ct).ConfigureAwait(false);
+    }
 
     /// <summary>Runs one call. A call that is not valid, or fails, says so to the model; a change of the GLPI session and a stop of the
     /// person end the question.</summary>
@@ -230,6 +246,14 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     {
         switch (call.Tool)
         {
+            case RelaisTools.SearchConversations:
+                if (talk?.Conversations is not { } conversations) return new("L’historique autorisé n’est pas disponible pour ce chat.", Failed: true);
+                var remembered = await conversations.Search(call.Text, ct).ConfigureAwait(false);
+                return ConversationText(remembered);
+            case RelaisTools.ReadConversation:
+                if (talk?.Conversations is not { } history || Conversations.FirstOrDefault(item => item.Id == call.Conversation) is not { } selected)
+                    return new("Cette conversation n’a pas été trouvée dans l’historique autorisé.", Failed: true);
+                return ConversationText(await history.Read(selected.Source.Key, ct).ConfigureAwait(false));
             case RelaisTools.SearchDocuments:
                 if (talk?.Documents is not { } library) return new("Les documents locaux ne sont pas activés pour cette conversation.", Failed: true);
                 var vector = await RelaisAnswer.VectorAsync(talk, call.Text, ct).ConfigureAwait(false);
@@ -250,7 +274,8 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
             case RelaisTools.Search:
                 var found = (await SearchAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).ToList();
                 foreach (var ticket in found) Show(ticket);
-                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
+                return new(found.Count == 0 ? Nothing : string.Join('\n', found.Select(t => Head(t) + (t.IndexOnly ? "\nIndex seul : détail non lu, utilisez lire_ticket. Ce titre n’est pas une preuve de résolution."
+                    : t.Solution.Length > 0 ? "\nSolution : " + RelaisTools.Line(t.Solution, 280) : "\nSans solution écrite."))));
             case RelaisTools.Read:
                 if (!Knows(call.Ticket)) return new("Ce ticket n’a pas été trouvé par une recherche et la personne ne l’a pas nommé.", Failed: true);
                 if (await ReadAsync(call.Ticket, ct).ConfigureAwait(false) is not { } read) return new("Ticket " + call.Ticket + " introuvable ou non lisible.", Failed: true);
@@ -278,6 +303,24 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
 
     private static string DocumentText(RelaisToolDocument document) => "[" + document.Id + "] Document local · "
         + RelaisTools.Line(document.Source.Label, 180) + "\nPassage original :\n" + document.Source.Excerpt;
+
+    private RelaisToolOutput ConversationText(IReadOnlyList<RelaisConversationSource> sources)
+    {
+        var shown = new List<string>();
+        foreach (var source in sources.Take(8))
+        {
+            var previous = Conversations.FindIndex(item => item.Source.Key == source.Key);
+            if (previous < 0)
+            {
+                if (Conversations.Count >= 99) break;
+                Conversations.Add(new("C" + (Conversations.Count + 1).ToString(CultureInfo.InvariantCulture), source));
+                previous = Conversations.Count - 1;
+            }
+            else Conversations[previous] = Conversations[previous] with { Source = source };
+            shown.Add("[" + Conversations[previous].Id + "] " + source.EvidenceText);
+        }
+        return new(shown.Count == 0 ? "Aucun échange autorisé trouvé sur ce sujet." : string.Join("\n\n", shown));
+    }
 
     private RelaisToolDocument ShowDocument(RelaisDocumentSource source)
     {

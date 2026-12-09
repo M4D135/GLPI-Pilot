@@ -80,6 +80,8 @@ export async function fixture(patch = {}) {
     confirm: async () => true, formatNumber: value => String(value ?? 0), formatDate: value => value || '—',
     showError: (host, error) => host.append(el('p', { text: error.message })), isSimulation: session => !!session.simulation, isFileSource: session => !!session.fileSource,
     openLibraryTicket: ({ api }, key) => api.call('library.ticket', { key }),
+    // The title-index component has its own real-browser suite; keep these existing detail-collection fixtures focused.
+    createTicketSearchIndex: () => ({ element: el('div'), dispose() {} }),
     document: { visibilityState: 'visible' }, structuredClone, URL,
     setInterval: callback => { const id = ++timerId; timers.set(id, callback); return id; }, clearInterval: id => timers.delete(id)
   });

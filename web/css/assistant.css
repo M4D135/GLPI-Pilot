@@ -31,7 +31,7 @@
 .assistant-model-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Availability is visible before a question; actual use is kept with its reply. */
-.assistant-components { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; min-width: 0; margin-block: 10px; }
+.assistant-components { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; margin-block: 10px; }
 .assistant-component { display: grid; align-content: start; gap: 5px; min-width: 0; max-width: 100%; padding: 12px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; overflow-wrap: anywhere; }
 button.assistant-component { cursor: pointer; }
 button.assistant-component:hover { border-color: var(--accent); background: var(--surface-hover); }
@@ -292,4 +292,46 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant-send > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .relais-user-heading { flex-wrap: wrap; }
   .relais-user-heading .relais-user-profile { margin-left: 0; width: 100%; }
+}
+
+/* The configured role and generation controls stay readable beside the conversation. */
+.assistant-conversation-preferences { padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.assistant-conversation-preferences > summary { cursor: pointer; font-weight: 650; }
+.assistant-conversation-preferences > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.assistant-conversation-preferences[open] > summary { margin-bottom: 12px; }
+.assistant-conversation-preferences > label { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
+.assistant-generation { display: grid; gap: 10px; margin-block: 12px; min-width: 0; }
+.assistant-generation input[type=number] { width: 120px; max-width: 100%; }
+.assistant-chat-profile { display: grid; gap: 12px; min-width: 0; margin-block: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+.assistant-chat-profile legend { padding-inline: 8px; font-weight: 700; }
+[data-setting=assistant-chat-context] textarea { width: 100%; min-height: 100px; resize: vertical; }
+[data-setting=assistant-chat-context] input[type=text] { width: 100%; }
+
+/* Scoped history controls, shared by the technician and user conversations. */
+.assistant-conversations { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.assistant-conversations > h2, .assistant-conversations > .help { margin: 0; }
+.assistant-conversations input[type=search] { width: 100%; min-width: 0; }
+.assistant-conversations .assistant-conversation-list { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.assistant-conversations .assistant-conversation,
+.assistant-conversations .assistant-conversation-result { display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
+.assistant-conversations .assistant-conversation > button,
+.assistant-conversations .assistant-conversation-result > button { justify-content: flex-start; text-align: left; white-space: normal; }
+.assistant-conversations .assistant-conversation > button[aria-current=true] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.assistant-conversations .assistant-conversation p,
+.assistant-conversations .assistant-conversation-result p { margin: 0; }
+.assistant-conversations .toolbar { flex-wrap: wrap; gap: 6px; }
+.assistant-conversations .assistant-conversation .toolbar > button { padding: 5px 8px; font-size: 12px; }
+
+.assistant-workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; max-width: 1220px; margin-inline: auto; min-width: 0; }
+.assistant-history-panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface); }
+.assistant-history-panel > summary { cursor: pointer; font-weight: 650; }
+.assistant-history-panel > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.assistant-history-panel[open] > summary { margin-bottom: 14px; }
+.assistant-history-panel .assistant-conversations { max-height: 55dvh; overflow-y: auto; padding: 2px; }
+.assistant-history-title { font-size: 18px; margin-block: 4px 18px; overflow-wrap: anywhere; }
+.assistant-history-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 1150px) {
+  .assistant-workspace { grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); }
+  .assistant-history-panel { position: sticky; top: 0; }
+  .assistant-history-panel .assistant-conversations { max-height: calc(100dvh - var(--topbar) - 190px); }
 }

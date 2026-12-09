@@ -28,6 +28,10 @@ internal sealed class RelaisHarnessServer : IDisposable
     internal int Port { get; private set; }
     internal string Key { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     internal string Weights { get; private init; } = "";
+    internal RelaisSamplingProfile? Sampling { get; private init; }
+    internal static RelaisSamplingProfile? Profile(string weights) => RelaisModelCatalog.LanguageForWeights(weights) is { } model
+        ? RelaisGenerationSettings.Capture(model) : null;
+    internal bool SameSettings(string weights) => (Sampling?.Identity ?? "") == (Profile(weights)?.Identity ?? "");
     /// <summary>False once it was stopped, or ended by itself.</summary>
     internal bool Alive { get { lock (gate) return !stopped && child is { Alive: true }; } }
 
@@ -37,11 +41,18 @@ internal sealed class RelaisHarnessServer : IDisposable
     /// leaves the reader. A running server captures this scope at its start; normal conversations do not enable it.</summary>
     internal static IDisposable Observe(Action<RelaisHarnessEngineMeasure> observer) => RelaisHarnessEngineDiagnostics.Observe(observer);
 
-    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false)
+    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false, RelaisSamplingProfile? sampling = null)
     {
         List<string> arguments = ["-m", weights, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
             "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
-            "--temp", "0", "--reasoning", "off", "--cache-ram", "256", "-a", RelaisHarnessConfig.Model];
+            "--reasoning", sampling?.Thinks == true ? "on" : "off", "--cache-ram", "256", "-a", RelaisHarnessConfig.Model];
+        RelaisGenerationSettings.AddSamplingArguments(arguments, sampling);
+        if (sampling is not null)
+        {
+            arguments.AddRange(["--reasoning-budget", sampling.ThoughtTokens.ToString(CultureInfo.InvariantCulture),
+                "--reasoning-format", "deepseek", "--no-reasoning-preserve"]);
+            if (sampling.Qwen4) arguments.AddRange(["--reasoning-effort", sampling.Thinking]);
+        }
         // b12921 exposes cache counts at level 4. Level 5 also writes requests and is never enabled, even in the diagnostic.
         if (diagnostics) arguments.AddRange(["-lv", "4"]);
         return arguments;
@@ -53,7 +64,7 @@ internal sealed class RelaisHarnessServer : IDisposable
     {
         for (int attempt = 1; ; attempt++)
         {
-            var server = new RelaisHarnessServer { Weights = weights };
+            var server = new RelaisHarnessServer { Weights = weights, Sampling = Profile(weights) };
             // From here the resident engine is stopped, and one that starts again ends this one first.
             await RelaisLocalModel.HandOverAsync(server.stop, ct).ConfigureAwait(false);
             try { await server.OpenAsync(executable, first, limit, ct).ConfigureAwait(false); return server; }
@@ -71,7 +82,7 @@ internal sealed class RelaisHarnessServer : IDisposable
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) environment[name] = value;
         environment["PATH"] = OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin";
         var directory = Path.GetDirectoryName(executable)!;
-        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads, diagnostics is not null)], directory, environment, drained: true, diagnostics: diagnostics);
+        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads, diagnostics is not null, Sampling)], directory, environment, drained: true, diagnostics: diagnostics);
         lock (gate)
         {
             if (!stopped) child = started;

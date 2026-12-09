@@ -17,7 +17,7 @@ namespace GlpiPilot.Core;
 /// snapshot of the constant head; Loaded tells whether this generation paid for loading the model, and LoadMs what that cost:
 /// the start, load and context of the resident engine, or the run of the short process besides its prompt read and generation.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
-    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false)
+    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0)
 {
     /// <summary>The fixed label of the engine that answered, for the bench report.</summary>
     internal static string EngineLabel(bool resident) => resident ? "résident" : "processus court";
@@ -104,13 +104,14 @@ internal sealed class RelaisLocalModel
 
     // Without a trial setting the list is exactly the one used before the bench could change it: no -tb, so llama.cpp
     // uses the -t value for prompt batches too (common/common.cpp, cparams.n_threads_batch).
-    internal static List<string> EngineArguments(string weights, int tokens, bool device, string instructions, string prompt, RelaisEngineTuning? tuning)
+    internal static List<string> EngineArguments(string weights, int tokens, bool device, string instructions, string prompt, RelaisEngineTuning? tuning, RelaisSamplingProfile? sampling = null)
     {
         static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var current = tuning ?? RelaisEngineTuning.Current;
         var arguments = new List<string> { "-m", weights, "--offline", "--conversation", "--single-turn", "--simple-io",
-            "--no-display-prompt", "--no-escape", "--no-warmup", "-c", "4096", "-b", Number(current.Batch), "-ub", Number(current.MicroBatch), "-n", Number(tokens),
-            "--temp", "0", "-ngl", device ? "auto" : "0", "-t", Number(current.Threads) };
+            "--no-display-prompt", "--no-escape", "--no-warmup", "-c", "4096", "-b", Number(current.Batch), "-ub", Number(current.MicroBatch), "-n", Number(tokens) };
+        RelaisGenerationSettings.AddSamplingArguments(arguments, sampling);
+        arguments.AddRange(["-ngl", device ? "auto" : "0", "-t", Number(current.Threads)]);
         if (tuning is not null) { arguments.Add("-tb"); arguments.Add(Number(tuning.BatchThreads)); }
         arguments.AddRange(["-sys", instructions, "-f", prompt]);
         return arguments;
@@ -128,6 +129,14 @@ internal sealed class RelaisLocalModel
     internal const string DirectPrompt = ChatTemplate + """{{ '<think>\n\n</think>\n\n' }}{% endif %}""";
     // The same suffixes as rendered text, for the resident engine. A check compares them with the two templates.
     internal const string ThinkingSuffix = "<think>\n", DirectSuffix = "<think>\n\n</think>\n\n";
+    internal static string Qwen4Header(string effort) => "<|im_start|>system\nReasoning effort is set to "
+        + (effort is "off" or "low" or "high" or "xhigh" ? effort : "high") + ".<|im_end|>\n";
+    internal static string Qwen4Template(string effort, bool draft) => "{{ '" + Qwen4Header(effort).Replace("\n", "\\n")
+        + "' }}" + ChatTemplate + (draft ? "{{ '<think>' }}{% endif %}" : "{{ '<think></think>' }}{% endif %}");
+    private string? Suffix(bool draft) => _model.Style == RelaisPromptStyle.Gguf ? null : _model.Style == RelaisPromptStyle.Qwen4
+        ? draft ? "<think>" : "<think></think>" : draft ? ThinkingSuffix : DirectSuffix;
+    private string? Effort(bool draft) => _model.Style == RelaisPromptStyle.Qwen4
+        ? draft ? RelaisGenerationSettings.Capture(_model)?.Thinking is { } effort && effort != "off" ? effort : "high" : "off" : null;
     private static readonly JsonSerializerOptions CompactJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly SemaphoreSlim Inference = new(1, 1);
     // One resident engine for the application, used under Inference only. It never runs beside a short process, so two
@@ -202,6 +211,7 @@ internal sealed class RelaisLocalModel
 
     private async Task<string> GenerateAsync(string input, string instructions, string schema, int tokens, CancellationToken ct, string reasoning, string? stable)
     {
+        instructions = RelaisChatPolicy.Instructions(instructions);
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Niveau de raisonnement inconnu.");
         if (input.Length > 30000 || schema.Length > 16000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
@@ -213,14 +223,16 @@ internal sealed class RelaisLocalModel
         try
         {
             TakeBack();
-            if (reasoning == "fast") return await RunOnceAsync(input, stable, instructions, schema, Math.Min(tokens, 384), weights, ct).ConfigureAwait(false);
+            var sampling = RelaisGenerationSettings.Capture(_model);
+            if (sampling is { Thinks: false } || sampling is null && reasoning == "fast")
+                return await RunOnceAsync(input, stable, instructions, schema, reasoning == "fast" ? Math.Min(tokens, 384) : tokens, weights, ct).ConfigureAwait(false);
             string review = instructions + " Vérifie le périmètre, les ambiguïtés et les références avant de valider ta réponse.";
-            if (_model.Style == RelaisPromptStyle.Thinking)
+            if (_model.Style is RelaisPromptStyle.Thinking or RelaisPromptStyle.Qwen4)
             {
                 // In completion mode an immediately active JSON grammar prevents the model
                 // from thinking before its object. Bound a separate private generation with
                 // -n and release that process before running the constrained final answer.
-                int budget = reasoning == "deep" ? 256 : 80;
+                int budget = sampling?.ThoughtTokens ?? (reasoning == "deep" ? 256 : 80);
                 var notes = await RunOnceAsync(input, stable, review, null, budget, weights, ct).ConfigureAwait(false);
                 var checkedRequest = WithDraft(input, notes);
                 return await RunOnceAsync(checkedRequest, drafted, review + " La demande fournit les faits et le format attendu. Vérifie le brouillon privé. Publie uniquement le JSON final et aucune réflexion.",
@@ -293,7 +305,7 @@ internal sealed class RelaisLocalModel
         if (closing >= 0) text = text[(closing + "</think>".Length)..];
         text = text.TrimEnd();
         if (text.EndsWith(EndOfText, StringComparison.Ordinal)) text = text[..^EndOfText.Length];
-        return Unsealed(text).Trim();
+        return Unsealed(RelaisGenerationOutput.Visible(text)).Trim();
     }
     private const string EndOfText = "[end of text]";
 
@@ -301,14 +313,16 @@ internal sealed class RelaisLocalModel
     private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed)
     {
         var tuning = Tuning ?? RelaisEngineTuning.Current;
-        return new(weights, writing.Instructions, prompt, _model.Style == RelaisPromptStyle.Gguf ? null : DirectSuffix, writing.Grammar, null,
-            tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed);
+        return new(weights, writing.Instructions, prompt, Suffix(false), writing.Grammar, null,
+            tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed,
+            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(false));
     }
 
     /// <summary>One text of the assistant, written under its constant instructions: freely, or under its own grammar. The resident
     /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
+        writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
@@ -323,13 +337,24 @@ internal sealed class RelaisLocalModel
             {
                 var characters = new char[decoder.GetCharCount(bytes, 0, bytes.Length, flush: false)];
                 int count = decoder.GetChars(bytes, 0, bytes.Length, characters, 0, flush: false);
-                written(Unsealed(soFar.Append(characters, 0, count).ToString()));
+                written(Unsealed(RelaisGenerationOutput.Visible(soFar.Append(characters, 0, count).ToString())));
             };
         }
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             TakeBack();
+            if (RelaisGenerationSettings.Capture(_model) is { Thinks: true } sampling)
+            {
+                // A private bounded pass precedes the final answer. Its tokens never reach the streaming callback.
+                var notes = await RunResidentAsync(prompt, null, writing.Instructions, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                if (notes is null)
+                {
+                    StopResident();
+                    notes = await RunProcessAsync(prompt, writing.Instructions, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                }
+                prompt += "\n\nBrouillon privé non vérifié (à contrôler contre les sources, jamais à recopier) :\n" + Sealed(notes[..Math.Min(notes.Length, 4000)]);
+            }
             if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, written is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
                 return Written(Encoding.UTF8.GetString(reply.Output));
             StopResident();
@@ -343,6 +368,7 @@ internal sealed class RelaisLocalModel
     internal async Task WarmAsync(RelaisWriting writing, CancellationToken ct)
     {
         if (!Installed || _device is not null) return;
+        writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try { if (!HandedOver) await AskResidentAsync(_packRoot, Plain(writing, "", RelaisModelCatalog.WeightsPath(_packRoot, _model)!, 0, false), _model.GenerationLimit, ct).ConfigureAwait(false); }
         finally { Release(); }
@@ -444,8 +470,8 @@ internal sealed class RelaisLocalModel
         var tuning = Tuning ?? RelaisEngineTuning.Current;
         // A draft has no schema: only a thinking model writes one.
         var request = new RelaisLlamaRequest(weights, instructions, prompt.EndsWith('\n') ? prompt[..^1] : prompt,
-            _model.Style == RelaisPromptStyle.Gguf ? null : schema is null ? ThinkingSuffix : DirectSuffix,
-            grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable);
+            Suffix(schema is null), grammar, schema is null ? "</think>" : null, tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, stable,
+            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(schema is null));
         if (await AskResidentAsync(_packRoot, request, _model.GenerationLimit, ct).ConfigureAwait(false) is not { } reply) return null;
         // Same decoding and limit as the standard output of the short process.
         using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
@@ -508,7 +534,7 @@ internal sealed class RelaisLocalModel
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
             Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
-            true, reply.ReusedTokens, started > 0 || reply.Loaded));
+            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory));
         return reply;
     }
 
@@ -529,12 +555,13 @@ internal sealed class RelaisLocalModel
         };
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
-        foreach (var argument in EngineArguments(weights, tokens, _device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning))
+        foreach (var argument in EngineArguments(weights, tokens, _device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning, RelaisGenerationSettings.Capture(_model)))
             start.ArgumentList.Add(argument);
         if (_model.Style != RelaisPromptStyle.Gguf)
         {
             start.ArgumentList.Add("--jinja"); start.ArgumentList.Add("--chat-template");
-            start.ArgumentList.Add(schema is null && writing is null ? ThinkingPrompt : DirectPrompt);
+            bool draft = schema is null && writing is null;
+            start.ArgumentList.Add(_model.Style == RelaisPromptStyle.Qwen4 ? Qwen4Template(Effort(draft)!, draft) : draft ? ThinkingPrompt : DirectPrompt);
         }
         if (writing is not null) { if (writing.Grammar is { } grammar) { start.ArgumentList.Add("--grammar"); start.ArgumentList.Add(grammar); } }
         else if (schema is not null) { start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(schema); }
@@ -548,6 +575,7 @@ internal sealed class RelaisLocalModel
         var clock = observer is null ? null : Stopwatch.StartNew();
         double firstOutput = 0;
         if (!process.Start()) throw new IOException("Le moteur Relais n’a pas démarré.");
+        var memory = observer is null ? Task.FromResult(0L) : MeasureMemoryAsync(process);
         // Kill before waiting for a blocked pipe on cancellation. Model diagnostics
         // may include input tokens. Drain and discard stderr; never journal it.
         using var stop = limit.Token.Register(() =>
@@ -607,9 +635,26 @@ internal sealed class RelaisLocalModel
             {
                 var measured = await timings.ConfigureAwait(false);
                 double total = clock.Elapsed.TotalMilliseconds;
-                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true });
+                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true, PeakMemoryBytes = await memory.ConfigureAwait(false) });
             }
         }
+    }
+
+    private static async Task<long> MeasureMemoryAsync(Process process)
+    {
+        long peak = 0;
+        while (!process.HasExited)
+        {
+            peak = Math.Max(peak, ProcessPeakMemory(process));
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        return Math.Max(peak, ProcessPeakMemory(process));
+    }
+
+    private static long ProcessPeakMemory(Process process)
+    {
+        try { process.Refresh(); return process.PeakWorkingSet64; }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return 0; }
     }
 
     /// <summary>What a short process pays besides reading the prompt and generating: its start, the model load, the context and its

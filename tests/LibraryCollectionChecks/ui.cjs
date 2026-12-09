@@ -41,6 +41,7 @@ function ok(value, text) { assert.ok(value, text); console.log(`PASS ${++count} 
       const signal = new AbortController().signal;
       const api = { on: (name, callback) => { callbacks.set(name, callback); return () => callbacks.delete(name); }, call: async (op, args = {}) => {
         calls.push({ op, args: structuredClone(args) });
+        if (op === 'library.index.get') return { available: true, state: { state: 'idle' }, schedule: { automatic: false, intervalMinutes: 120, delayMilliseconds: 3000 }, activity: { running: false } };
         if (op === 'library.collection.status') return structuredClone(activity);
         if (op === 'library.collection.get') return { ...scopeModel(), state: structuredClone(state), report: reportOverride || (state.runId ? { runId: state.runId, read: 3, reused: 7, retryCount: 2, message: '10 tickets conservés' } : null), activity: structuredClone(activity), installation: 'https://fixture.invalid/glpi', coverage: state.runId ? structuredClone(scopeCoverage) : null, availability: structuredClone(localAvailability), readiness: structuredClone(contentReadiness) };
         if (op === 'library.collection.scope') return scopeModel();

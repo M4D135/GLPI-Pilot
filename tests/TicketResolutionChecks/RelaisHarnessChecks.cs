@@ -13,7 +13,7 @@ internal static class RelaisHarnessChecks
     // 400 ms of the late answer, and well below the deadline of the stops.
     private static readonly RelaisHarnessLimits Fast = new()
     {
-        Turn = TimeSpan.FromSeconds(8), Frozen = TimeSpan.FromSeconds(2), Reading = TimeSpan.FromSeconds(3), Engine = TimeSpan.FromSeconds(20), Component = TimeSpan.FromSeconds(15),
+        Calls = 4, Turn = TimeSpan.FromSeconds(8), Frozen = TimeSpan.FromSeconds(2), Reading = TimeSpan.FromSeconds(3), Engine = TimeSpan.FromSeconds(20), Component = TimeSpan.FromSeconds(15),
         Tools = TimeSpan.FromSeconds(10), Tool = TimeSpan.FromMilliseconds(700), Cancel = TimeSpan.FromMilliseconds(800), Idle = TimeSpan.FromMinutes(5), Answer = 1500
     };
 
@@ -186,7 +186,8 @@ internal static class RelaisHarnessChecks
         Require(deep.Stop == RelaisHarnessStop.Calls && deep.Calls == 5 && bench.Tools.Asked.Count == 4, "le budget rapide ne fuit pas dans la question approfondie suivante : " + deep);
         Require(RelaisHarnessLimits.Default.ForQuestion("fast").Turn == TimeSpan.FromSeconds(60)
             && RelaisHarnessLimits.Default.ForQuestion("balanced").Turn == TimeSpan.FromSeconds(90)
-            && RelaisHarnessLimits.Default.ForQuestion("deep").Turn == TimeSpan.FromSeconds(90)
+            && RelaisHarnessLimits.Default.ForQuestion("deep").Turn == TimeSpan.FromSeconds(180)
+            && RelaisHarnessLimits.Default.ForQuestion("deep").Calls == 8
             && Fast.ForQuestion("fast").Turn == Fast.Turn, "les budgets ne prolongent aucun garde du moteur");
         await Stops("boucle-interne", RelaisHarnessStop.Calls);
         Require((await Stops("tronque", RelaisHarnessStop.Retries)).Retries == 2, "flux coupé : arrêt à la deuxième reprise");
@@ -566,7 +567,7 @@ internal static class RelaisHarnessChecks
         Require(config.GetProperty("permissions")[0].GetProperty("effect").GetString() == "deny" && config.GetProperty("permissions")[0].GetProperty("action").GetString() == "*"
             && config.GetProperty("permissions")[1].GetProperty("action").GetString() == "relais_*" && config.GetProperty("permissions").GetArrayLength() == 2, "tout refusé, sauf les outils de l’application");
         var agents = config.GetProperty("agents");
-        Require(agents.GetProperty("relais").GetProperty("steps").GetInt32() == 4 && agents.EnumerateObject().Where(a => a.Name != "relais").All(a => a.Value.GetProperty("disabled").GetBoolean()) && agents.EnumerateObject().Count() == 8, "agents intégrés coupés");
+        Require(agents.GetProperty("relais").GetProperty("steps").GetInt32() == RelaisHarnessConfig.Steps && agents.EnumerateObject().Where(a => a.Name != "relais").All(a => a.Value.GetProperty("disabled").GetBoolean()) && agents.EnumerateObject().Count() == 8, "agents intégrés coupés");
         Require(!config.GetProperty("compaction").GetProperty("auto").GetBoolean() && config.GetProperty("update").GetString() == "disable" && config.GetProperty("share").GetString() == "disabled" && config.GetProperty("plugins").GetArrayLength() == 0, "compaction, mise à jour, partage et extensions coupés");
         Require(config.GetProperty("providers").GetProperty("local").GetProperty("settings").GetProperty("baseURL").GetString() == "http://127.0.0.1:4242/v1", "moteur local seulement");
         Require(!config.GetRawText().Contains("key\":\"" + new string('0', 4), StringComparison.Ordinal) && config.GetRawText().Contains("{env:" + RelaisHarnessConfig.KeyVariable + "}", StringComparison.Ordinal), "aucune clé écrite");

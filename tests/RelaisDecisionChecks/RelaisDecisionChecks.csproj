@@ -3,5 +3,5 @@
     <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../../src/GlpiPilot/Core/RelaisDecision*.cs" Link="Core/%(Filename)%(Extension)" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/GlpiPilot/Core/RelaisDecision*.cs" Link="Core/%(Filename)%(Extension)" /><Compile Include="../../src/GlpiPilot/Core/RelaisWorkerLifetime.cs" Link="Core/RelaisWorkerLifetime.cs" /></ItemGroup>
 </Project>

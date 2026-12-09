@@ -1,7 +1,7 @@
 import { el, badge, formatNumber } from '../ui.js';
 
 // Availability belongs to the workstation. Use belongs to one reply and is reported by the host only.
-const labels = { meaning: 'BGE · Recherche par le sens', opencode: 'OpenCode · Recherche et lecture' };
+const labels = { meaning: 'BGE · Recherche par le sens', opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire' };
 const states = { skipped: ['Non sollicité', ''], working: ['En cours', 'accent'], used: ['Utilisé', 'success'],
   fallback: ['Repli', 'warning'], stopped: ['Interrompu', 'warning'] };
 const count = value => formatNumber(Math.max(0, Number(value) || 0));
@@ -9,7 +9,7 @@ const count = value => formatNumber(Math.max(0, Number(value) || 0));
 export function assistantComponents({ navigate, compact = false } = {}) {
   const node = el('div', { class: 'assistant-components' + (compact ? ' is-compact' : ''), role: 'group', 'aria-label': 'Moteurs de l’assistant' });
   const tiles = {};
-  for (const [id, title, setting] of [['meaning', 'BGE', 'assistant-meaning'], ['opencode', 'OpenCode', 'assistant-harness'], ['model', 'Modèle local', 'assistant-model']]) {
+  for (const [id, title, setting] of [['meaning', 'BGE', 'assistant-meaning'], ['opencode', 'OpenCode', 'assistant-harness'], ['kbza', 'KBZA', 'assistant-memory'], ['model', 'Modèle local', 'assistant-model']]) {
     const state = el('span', { class: 'assistant-component-state' }), detail = el('span', { class: 'assistant-component-detail' });
     const content = [el('span', { class: 'assistant-component-title', text: title }), state, detail];
     const tile = navigate ? el('button', { type: 'button', class: 'assistant-component' + (compact && id === 'model' ? ' assistant-model-link' : ''), onClick: () => navigate(setting) }, ...content)
@@ -19,10 +19,10 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, documents, source = 'live', useModel = true } = {}) {
+  function update({ agent, library, harness, documents, kbza, source = 'live', useModel = true } = {}) {
     const selected = agent?.models?.find(model => model.installed && model.id === (agent.modelId || agent.selectedId));
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
-    const enabled = source !== 'cache' || useModel;
+    const enabled = useModel;
     set('model', !enabled ? 'Rédaction désactivée' : model || (agent ? 'À installer' : 'Lecture de l’état…'),
       !enabled ? 'Les passages des sources sont cités directement.' : model ? 'Rédige à partir des sources retenues.' : 'Choisir le modèle de réponse.', enabled && model ? 'ready' : 'muted');
     const meaning = agent?.meaning, vectors = agent?.vectors || {};
@@ -50,6 +50,10 @@ export function assistantComponents({ navigate, compact = false } = {}) {
       : indexed || documentIndex ? '' : 'Recherche par le sens ; aucune source indexée sur ce poste.'),
       documentError && documentError.trim() + ' Les tickets et passages déjà prêts restent disponibles.'].filter(Boolean).join(' ');
     set('meaning', meaningState, meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
+    set('kbza', !kbza ? 'Lecture de l’état…' : kbza.unreadable ? 'État indisponible' : !kbza.installed ? 'Pack à compléter'
+      : kbza.state === 'preparing' ? 'Préparation en cours' : !kbza.available ? 'À vérifier' : kbza.working ? 'Indexation des échanges' : 'Disponible',
+      kbza?.state === 'preparing' ? kbza.message : kbza?.available ? 'Conversations, rappel, consolidation, corrections et oubli. Fonctionne sans modèle de chat.'
+        : 'Ouvrir les réglages de mémoire pour vérifier le journal et ses index.', kbza?.available ? 'ready' : 'muted');
     const usable = harness?.available && harness.installed && harness.enabled && !harness.suspended && harness.engineInstalled && harness.modelReady;
     set('opencode', !harness ? 'Lecture de l’état…' : harness.unreadable ? 'État indisponible' : !harness.available ? 'Indisponible' : !harness.installed ? 'À installer'
       : !harness.enabled ? 'Désactivé' : harness.suspended ? 'Suspendu' : !usable ? 'À compléter' : !enabled ? 'Rédaction désactivée' : 'Prêt pour les questions',

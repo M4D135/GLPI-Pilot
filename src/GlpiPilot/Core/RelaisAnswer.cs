@@ -14,6 +14,9 @@ internal delegate Task<string> RelaisWriter(RelaisWriting writing, string text, 
 /// answer was drawn from, and all that this subject was answered with. The page keeps it and sends it back; nothing stores it.</summary>
 public sealed record RelaisThread(string Subject, string Question, string Answer, IReadOnlyList<string> Cited, IReadOnlyList<string> Said)
 {
+    // Server-restored provenance only. It is not accepted from or serialized to
+    // the browser's conversation thread.
+    internal IReadOnlyList<RelaisConversationSource> ConversationSources { get; init; } = [];
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
@@ -468,15 +471,17 @@ internal static class RelaisAnswer
         if (pieces.Count > 0)
         {
             var output = await write(RelaisPrompts.Answer(pieces.Count, mayBeNone, documents), RelaisPrompts.AnswerText(pieces, sheets, asked, documents), ct,
-                Growing(soFar => RelaisAnswerText.Shown(soFar, pieces.Count))).ConfigureAwait(false);
+                RelaisChatPolicy.StrictEvidence ? null : Growing(soFar => RelaisAnswerText.Shown(soFar, pieces.Count))).ConfigureAwait(false);
             var (useful, text) = RelaisAnswerText.Split(output, pieces.Count);
             if (useful.Count > 0)
             {
                 var (cited, numbers) = RelaisAnswerText.Cite(RelaisAnswerText.Uniform(text, pieces.Count), useful);
+                if (RelaisChatPolicy.StrictEvidence && !RelaisEvidenceGate.Accept(cited, numbers.Select(number => pieces[number - 1]).ToList()))
+                    return new("", useful.Take(2).ToList());
                 return new(Said(cited), numbers.Count > 0 ? numbers : useful.Take(2).ToList());
             }
         }
-        if (!advise) return new("", []);
+        if (!advise || RelaisChatPolicy.StrictEvidence) return new("", []);
         var advice = RelaisAnswerText.Advice(await write(RelaisPrompts.General, RelaisPrompts.GeneralText(asked), ct, Growing(RelaisAnswerText.Advice)).ConfigureAwait(false));
         return new(Said(RelaisAnswerText.Cite(RelaisAnswerText.Uniform(advice, 0), []).Text), []);
         // An answer made of the words of the one before says so.
@@ -498,6 +503,8 @@ internal static class RelaisAnswer
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
     internal static async Task<string> TalkAsync(RelaisTalk talk, RelaisThread? thread, string message, CancellationToken ct)
     {
+        if (RelaisChatPolicy.StrictEvidence)
+            return RelaisMessage.Alone(message) is { } courtesy ? RelaisMessage.Fixed(courtesy, talk.Where) : RelaisChatPolicy.Unknown;
         // A model whose answers are quoted does not write a conversation either: the application replies, as without a model.
         if (talk.Quotes)
             return RelaisMessage.Fixed(RelaisMessage.Read(message) is { Kind: RelaisMessage.Social, Courtesy: { Length: > 0 } courtesy } ? courtesy : "capabilities", talk.Where);
@@ -665,7 +672,7 @@ internal static class RelaisAnswer
         steps.Add(new("Sources revérifiées dans la bibliothèque juste avant la réponse."));
         // Without a text, the solutions chosen speak for themselves.
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + message + "\n" + asked.Thread?.Text;
-        var answer = written.Text.Length > 0 ? written.Text : "Voici ce qui a réglé des problèmes proches.";
+        var answer = written.Text.Length > 0 ? written.Text : "Voici les passages vérifiés des sources trouvées.";
         return new(written.Text.Length > 0 ? "written" : "sources", answer, sources)
         {
             Points = points, Unverified = talk.Quotes ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
@@ -731,6 +738,7 @@ internal static class RelaisAnswer
         };
     }
 
-    internal static bool IsTicket(string key) => !key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) && !key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal);
+    internal static bool IsTicket(string key) => !key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) && !key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal)
+        && !key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) && !key.StartsWith("kbza:", StringComparison.Ordinal);
     private static string Count(int count, string one, string many) => count.ToString(CultureInfo.InvariantCulture) + " " + (count == 1 ? one : many);
 }

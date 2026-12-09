@@ -2,6 +2,7 @@ import { el, icon, button, toolbar, field, input, confirm, formatNumber, formatD
 import { createCollectionScope } from '../collection-scope.js';
 import { openLibraryTicket } from '../library-ticket.js';
 import { collectionQuality, collectionResultLabel, collectionQualityCounts } from '../collection-quality.js';
+import { createTicketSearchIndex } from './library-search-index.js';
 
 const activeStates = new Set(['running', 'pausing', 'stopping']);
 const heldStates = new Set(['paused', 'stopped', 'interrupted', 'attention', 'budget']);
@@ -26,6 +27,7 @@ export async function renderLibraryCollection(ctx) {
   let journalOffset = 0, journalIdentity = '', journalGeneration = 0, journalRequest = null, journalPage = null, journalOpenedFor = '';
   let retryOffset = 0, retryGeneration = 0, retriesOpenedFor = '', qualityRenderKey = '';
   const call = (op, args = {}) => api.call(op, args, { signal });
+  const searchIndex = offline ? null : createTicketSearchIndex(ctx);
   const reportError = error => {
     if (disposed || error?.name === 'AbortError') return;
     showError(errors, error);
@@ -112,8 +114,8 @@ export async function renderLibraryCollection(ctx) {
   const transfer = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Transférer une bibliothèque préparée' }), transferHost);
   const shell = el('section', { class: 'collection-workspace', 'aria-label': 'Collecte des tickets' },
     el('header', { class: 'collection-header' }, button('Bibliothèque', () => navigate('library'), { icon: 'layers' }), el('h1', { text: 'Collecte des tickets' })),
-    el('p', { class: 'collection-intro', text: 'Pour alimenter la FAQ, choisissez l’historique complet GLPI. « Mettre à jour » récupère les contenus manquants ou modifiés, y compris ceux des tickets clos.' }),
-    errors, modelError, localCard, scope.element, statusCard, journal, retries, settings, transfer);
+    el('p', { class: 'collection-intro', text: 'Préparez l’index des titres pour chercher dans tout GLPI. La collecte des fiches détaillées ci-dessous conserve les contenus dont vous avez besoin hors connexion.' }),
+    searchIndex?.element, errors, modelError, localCard, scope.element, statusCard, journal, retries, settings, transfer);
   root.replaceChildren(shell);
   function controlButton(label, handler, options) {
     // The generic button restores its pre-click disabled value; collection state
@@ -528,7 +530,7 @@ export async function renderLibraryCollection(ctx) {
       if (journal.open && journalOffset === 0 && (activeStates.has(data.state) || wasActive)) await loadJournal();
     }).catch(error => { if (!disposed && revision === activityRevision && error?.name !== 'AbortError') detail.textContent = 'État de la collecte non confirmé. Aucun nouvel envoi demandé.'; }).finally(() => { polling = false; });
   }, 2000);
-  const dispose = () => { if (disposed) return; disposed = true; generation++; journalGeneration++; retryGeneration++; scope.dispose(); clearInterval(timer); unsubscribe?.(); };
+  const dispose = () => { if (disposed) return; disposed = true; generation++; journalGeneration++; retryGeneration++; scope.dispose(); searchIndex?.dispose(); clearInterval(timer); unsubscribe?.(); };
   signal?.addEventListener('abort', dispose, { once: true });
   paint();
   try { await reload(); } catch (error) { if (!disposed) showError(errors, error); }

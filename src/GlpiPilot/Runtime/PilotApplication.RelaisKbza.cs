@@ -1,0 +1,394 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GlpiPilot.Core;
+
+namespace GlpiPilot.Runtime;
+
+public sealed partial class PilotApplication
+{
+    private RelaisKbza? _relaisKbza;
+    private RelaisKbza? RelaisKbzaTest { get; set; }
+    private RelaisKbza Kbza => RelaisKbzaTest ?? (_relaisKbza ??= new(Path.Combine(AppContext.BaseDirectory, "wad", "components", "kbza"), DataPath("kbza")));
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _kbzaProjections = new(StringComparer.Ordinal);
+    private readonly AsyncLocal<List<KbzaSource>?> _kbzaObserved = new();
+    private readonly object _kbzaPreparationGate = new();
+    private Task? _kbzaPreparation;
+    private string _kbzaPreparationError = "";
+    private bool KbzaPreparing => _kbzaPreparation is { IsCompleted: false };
+
+    private bool KbzaReadyForUse()
+    {
+        if (!Kbza.Installed) return false;
+        if (Kbza.RuntimeReady) return true;
+        lock (_kbzaPreparationGate)
+        {
+            if (_kbzaPreparation is null)
+                _kbzaPreparation = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Kbza.PrepareRuntimeAsync(_lifetime.Token).ConfigureAwait(false);
+                        Publish("relais.kbza.ready", new { ready = true });
+                    }
+                    catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException or OperationCanceledException)
+                    {
+                        _kbzaPreparationError = error is OperationCanceledException ? "La préparation de KBZA a été arrêtée." : error.Message;
+                        if (!_disposed) Publish("relais.kbza.ready", new { ready = false, message = _kbzaPreparationError });
+                    }
+                });
+        }
+        return false;
+    }
+    private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "");
+    private static KbzaSource KbzaDependency(RelaisConversationSource source) => new(source.Key, "", "", JsonSerializer.Serialize(new {
+        conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
+        revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph }));
+
+    private void RegisterRelaisKbzaOperations()
+    {
+        Register("relais.kbza.status", async (args, ct) =>
+        {
+            RequireRelaisMemory(args);
+            if (Flag(args, "retry") && !Kbza.RuntimeReady)
+                lock (_kbzaPreparationGate)
+                    if (_kbzaPreparation is { IsCompleted: true }) { _kbzaPreparation = null; _kbzaPreparationError = ""; }
+            var spaces = RelaisPublic ? [] : (await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Prepend(RelaisKbzaScope.LocalInstallation).Distinct().ToArray();
+            if (!Kbza.Installed) return new { installed = false, available = false, state = "not_installed", spaces,
+                message = "Le noyau KBZA complet et son runtime ne sont pas présents dans ce pack.", upstreamCommit = RelaisKbza.UpstreamCommit };
+            if (!KbzaReadyForUse()) return new { installed = true, available = false, state = KbzaPreparing ? "preparing" : "runtime_unavailable", spaces,
+                message = KbzaPreparing ? "KBZA prépare automatiquement son moteur privé pour ce compte Windows. Le chat reste utilisable pendant cette préparation."
+                    : _kbzaPreparationError, upstreamCommit = RelaisKbza.UpstreamCommit };
+            var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
+            try
+            {
+                var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), ct).ConfigureAwait(false);
+                status["installed"] = true; status["available"] = true;
+                status["installation"] = scope.Public ? "GLPI" : scope.Installation;
+                status["spaces"] = JsonSerializer.SerializeToNode(spaces, RelaisJson);
+                status["working"] = _kbzaProjections.ContainsKey(scope.Id);
+                return (object)status;
+            }
+            catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
+            { ct.ThrowIfCancellationRequested(); return new { installed = true, available = false, state = "runtime_unavailable", spaces, message = error.Message, upstreamCommit = RelaisKbza.UpstreamCommit }; }
+        });
+        Register("relais.kbza.operation", async (args, ct) =>
+        {
+            RequireRelaisMemory(args);
+            if (!KbzaReadyForUse()) throw new InvalidOperationException(KbzaPreparing ? "KBZA prépare son moteur privé. L’historique sera disponible après cette préparation." : "KBZA n’est pas disponible. " + _kbzaPreparationError);
+            var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
+            var action = Text(args, "action", 80);
+            if (action is "glpi-capture" or "append" or "propose") throw new InvalidOperationException("Seule une conversation terminée peut être enregistrée comme échange GLPI.");
+            if (action is "glpi-correct" or "glpi-conversation-rename" or "glpi-conversation-delete" or "glpi-rebuild" or "glpi-purge-derived" or "recovery-backup"
+                || action.EndsWith("-apply", StringComparison.Ordinal) || action.EndsWith("-propose", StringComparison.Ordinal)
+                || action is "engine-run" or "learn-run") RequireRelaisMemory(args, confirmed: true);
+            var payload = args.TryGetProperty("arguments", out var supplied) && supplied.ValueKind == JsonValueKind.Object ? supplied.Clone()
+                : JsonSerializer.SerializeToElement(new { });
+            if (action == "glpi-correct" && RelaisMemorySecrets.Found(Text(payload, "text", 128 * 1024)) is not null)
+                throw new InvalidOperationException("Cette correction contient un secret et ne peut pas être conservée.");
+            var result = await KbzaCallAsync(scope, action, payload, KbzaLive(args), new(Text(args, "conversationId", 64), ""), ct).ConfigureAwait(false);
+            if (action is "consolidation-apply" or "learn-run" or "glpi-correct") QueueKbzaProjection(scope, KbzaLive(args));
+            return result;
+        });
+    }
+
+    private bool KbzaLive(JsonElement args) => RelaisPublic || Text(args, "source", 10) == "live";
+    private async Task<RelaisKbzaScope> KbzaScopeAsync(JsonElement args, CancellationToken ct)
+    {
+        var live = KbzaLive(args);
+        var installation = await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false);
+        if (live && Text(args, "installation", 3000) is { Length: > 0 } told
+            && told != installation && told != ObjectIdentity.InstallationKey(Settings.PortalUrl))
+            throw new InvalidOperationException("Cette mémoire appartient à une autre installation que la session GLPI ouverte.");
+        return RelaisKbzaScope.Of(installation, RelaisPublic, RelaisMemoryOwner());
+    }
+
+    private bool KbzaEmbeddings => RelaisTestVectors is not null || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true };
+
+    private RelaisConversationArchive? KbzaArchive(JsonElement args, string where)
+    {
+        if (!KbzaReadyForUse() || SessionLocked || !Flag(args, "memory", true) || IsTestMode && RelaisKbzaTest is null) return null;
+        var saved = args.Clone();
+        var expectedSpace = RelaisMemorySpace();
+        var revision = Revision;
+        var live = where is "live" or "user";
+        var sight = new RelaisSight(Text(args, "conversationId", 64), Text(args, "requestId", 80));
+        async Task<RelaisKbzaScope> Scope(CancellationToken ct)
+        {
+            if (SessionLocked || RelaisMemorySpace() != expectedSpace || Revision != revision)
+                throw new InvalidOperationException("L’identité ou les droits de cet historique ont changé.");
+            return RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(saved, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner());
+        }
+        IReadOnlyList<RelaisConversationSource> Sources(JsonObject value)
+        {
+            var result = new List<RelaisConversationSource>();
+            foreach (var item in value["matches"]?.AsArray() ?? [])
+            {
+                if (item is not JsonObject row || row["reference"] is not JsonObject reference) continue;
+                var id = row["message"]?.GetValue<string>() ?? "";
+                var words = row["excerpt"]?.GetValue<string>() ?? "";
+                if (id.Length == 0 || words.Length == 0) continue;
+                result.Add(new(RelaisConversationSource.Prefix + id, row["conversation"]?.GetValue<string>() ?? "",
+                    row["title"]?.GetValue<string>() ?? "Conversation conservée", row["role"]?.GetValue<string>() ?? "user",
+                    DateTimeOffset.TryParse(row["at"]?.GetValue<string>(), out var at) ? at : DateTimeOffset.UnixEpoch,
+                    words, reference["revision"]?.GetValue<string>() ?? "", reference["sha256"]?.GetValue<string>() ?? "")
+                    { CorrectionNotice = row["correctionNotice"]?.GetValue<string>() ?? "", RevisionGraph = row["revisionGraph"]?.GetValue<string>() ?? "" });
+            }
+            _kbzaObserved.Value?.AddRange(result.Select(KbzaDependency));
+            ReportRelaisComponent("kbza", result.Count > 0 ? "used" : "skipped", result.Count > 0 ? result.Count + " passages datés retrouvés dans les conversations autorisées." : "Aucun passage correspondant dans la mémoire accessible.");
+            return result;
+        }
+        return new(async (query, ct) => Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-search", new { query, limit = 12 }, live, sight, ct).ConfigureAwait(false)),
+            async (anchor, ct) =>
+            {
+                if (!anchor.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Choisissez un passage retrouvé dans l’historique.");
+                return Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-window",
+                    new { @event = anchor[RelaisConversationSource.Prefix.Length..] }, live, sight, ct).ConfigureAwait(false));
+            }, async (sources, ct) =>
+            {
+                if (sources.Count > 40 || sources.Any(item => !item.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal))) return false;
+                var current = await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-current", new {
+                    references = sources.Select(item => new { conversation = item.ConversationId, id = item.Key[RelaisConversationSource.Prefix.Length..], revision = item.Revision, sha256 = item.Hash, graph = item.RevisionGraph }) }, live, sight, ct).ConfigureAwait(false);
+                return current["current"]?.GetValue<bool>() == true;
+            });
+    }
+
+    private async Task<RelaisThread?> KbzaHistoryThreadAsync(JsonElement args, bool live, CancellationToken ct)
+    {
+        var id = Text(args, "historyConversationId", 128);
+        if (id.Length == 0 || !KbzaReadyForUse() || SessionLocked || !Flag(args, "history", true)
+            || IsTestMode && RelaisKbzaTest is null) return null;
+        var scope = RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner());
+        var result = await KbzaCallAsync(scope, "glpi-conversation-window", new { conversation = id }, live,
+            new(Text(args, "conversationId", 64), Text(args, "requestId", 80)), ct).ConfigureAwait(false);
+        var messages = (result["matches"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
+        var user = messages.LastOrDefault(row => row["role"]?.GetValue<string>() == "user");
+        if (user is null) return null;
+        var assistant = messages.Skip(messages.IndexOf(user) + 1).FirstOrDefault(row => row["role"]?.GetValue<string>() == "assistant");
+        var question = user["excerpt"]?.GetValue<string>() ?? "";
+        var answer = assistant?["excerpt"]?.GetValue<string>() ?? "";
+        var sources = messages.Select(row => new RelaisConversationSource(RelaisConversationSource.Prefix + (row["message"]?.GetValue<string>() ?? ""),
+            row["conversation"]?.GetValue<string>() ?? id, row["title"]?.GetValue<string>() ?? "Conversation conservée", row["role"]?.GetValue<string>() ?? "user",
+            DateTimeOffset.TryParse(row["at"]?.GetValue<string>(), out var at) ? at : DateTimeOffset.UnixEpoch, row["excerpt"]?.GetValue<string>() ?? "",
+            row["reference"]?["revision"]?.GetValue<string>() ?? "", row["reference"]?["sha256"]?.GetValue<string>() ?? "")
+            { RevisionGraph = row["revisionGraph"]?.GetValue<string>() ?? "", CorrectionNotice = row["correctionNotice"]?.GetValue<string>() ?? "" }).ToList();
+        return new(RelaisVectors.Cut(user["title"]?.GetValue<string>() ?? "Conversation conservée", RelaisThread.SubjectCharacters),
+            RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), RelaisVectors.Cut(answer, RelaisThread.AnswerCharacters), [], [])
+            { Root = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), ConversationSources = sources };
+    }
+
+    private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false)
+    {
+        var expectedSpace = RelaisMemorySpace();
+        var revision = Revision;
+        void Current()
+        {
+            if (SessionLocked || RelaisMemorySpace() != expectedSpace || Revision != revision)
+                throw new InvalidOperationException("L’identité ou les droits ont changé pendant l’accès à la mémoire.");
+        }
+        Current();
+        var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
+        {
+            Current();
+            if (name == "embed")
+            {
+                if (Text(payload, "profile", 100) != RelaisKbza.VectorProfile || !payload.TryGetProperty("texts", out var texts)
+                    || texts.ValueKind != JsonValueKind.Array || texts.GetArrayLength() is 0 or > 32) throw new InvalidDataException("Lot BGE KBZA invalide.");
+                var values = texts.EnumerateArray().Select(value => value.GetString() ?? "").ToArray();
+                if (values.Sum(value => value.Length) > 256 * 1024) throw new InvalidDataException("Lot BGE KBZA trop volumineux.");
+                var vectors = RelaisTestVectors is { } test ? await test(values, step).ConfigureAwait(false)
+                    : await RelaisLocalModel.VectorsAsync(RelaisModelCatalog.PackDirectory, values, step, background).ConfigureAwait(false);
+                Current();
+                if (vectors is null || vectors.Length != values.Length || vectors.Any(vector => vector.Length != 1024))
+                    throw new InvalidDataException("BGE n’a pas confirmé les vecteurs de la mémoire.");
+                return new { profile = RelaisKbza.VectorProfile, vectors = vectors.Select(Convert.ToBase64String).ToArray() };
+            }
+            if (name == "visible")
+            {
+                if (!payload.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() > 50)
+                    throw new InvalidDataException("Rappel KBZA invalide.");
+                var visible = new List<string>();
+                foreach (var candidate in candidates.EnumerateArray())
+                {
+                    var yes = true;
+                    if (!candidate.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array || sources.GetArrayLength() > 80) continue;
+                    foreach (var source in sources.EnumerateArray())
+                        if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step).ConfigureAwait(false)) { yes = false; break; }
+                    if (yes) visible.Add(Text(candidate, "id", 128));
+                }
+                Current();
+                return visible;
+            }
+            // External paths from an archived message never become file reads.
+            throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
+        }, ct, background ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        Current();
+        return result;
+    }
+
+    private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct)
+    {
+        var ticket = Text(source, "ticket", 3000);
+        var document = Text(source, "document", 3000);
+        if (document.Length > 0)
+        {
+            if (scope.Public || ConversationOnly) return false;
+            var parts = document.Split('|');
+            return parts.Length == 4 && await RelaisDocuments.CurrentAsync(parts[0], parts[1], parts[2], parts[3], ct).ConfigureAwait(false);
+        }
+        if (ticket.Length == 0) return true;
+        // The user chat does not gain access to ticket details through history.
+        if (scope.Public) return false;
+        var item = new RelaisMemoryItem { Installation = scope.Installation, Ticket = ticket };
+        return live ? await SeesRelaisTicketAsync(item, sight, ct).ConfigureAwait(false) : await SeesKeptTicketAsync(item, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
+        string owner, bool live, RelaisSight sight, CancellationToken ct)
+    {
+        if (!KbzaReadyForUse() || SessionLocked || published != RelaisPublic || IsTestMode && RelaisKbzaTest is null) return [];
+        var scope = RelaisKbzaScope.Of(installation, published, owner);
+        ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
+        var result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, ct).ConfigureAwait(false);
+        var notes = new List<RelaisMemoryNote>();
+        foreach (var source in result["sources"]?.AsArray() ?? [])
+        {
+            if (source is not JsonObject row) continue;
+            var words = row["text"]?.GetValue<string>() ?? "";
+            if (words.Length == 0 || words == "[oublié]") continue;
+            var origin = row["record_type"]?.GetValue<string>() == "learning" ? "Proposition extraite d’un message utilisateur, à vérifier"
+                : row["role"]?.GetValue<string>() == "assistant" ? "Réponse proposée par l’assistant, résultat non établi" : "Message utilisateur conservé";
+            var stamp = row["recorded_at"]?.GetValue<string>() ?? row["created_at"]?.GetValue<string>();
+            var date = DateTimeOffset.TryParse(stamp, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
+            var conversation = row["session_id"]?.GetValue<string>() ?? "";
+            var id = row["id"]?.GetValue<string>() ?? "";
+            var correction = row["correctionNotice"]?.GetValue<string>() ?? "";
+            foreach (var reference in row["references"]?.AsArray() ?? [])
+                if (reference is JsonObject dependency)
+                    _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
+            notes.Add(new("kbza:" + id, "kbza", origin + (conversation.Length > 0 ? " · conversation " + conversation : "")
+                + (correction.Length > 0 ? " · " + correction : "") + " · source " + id + " : " + RelaisVectors.Cut(words, 1200), date));
+            if (notes.Count == 4) break;
+        }
+        ReportRelaisComponent("kbza", notes.Count > 0 ? "used" : "skipped", notes.Count > 0 ? notes.Count + " souvenirs cités et revérifiés dans KBZA." : "Aucun souvenir correspondant dans cet espace.");
+        return notes;
+    }
+
+    private async Task<object?> AskWithKbzaAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
+    {
+        RelaisKbzaScope? scope = null;
+        var history = Flag(args, "history", true) && !SessionLocked && (RelaisKbzaTest is not null || !IsTestMode && !IsSimulationInstance);
+        var learning = history && Flag(args, "learn", true);
+        if (history && KbzaReadyForUse())
+        {
+            try { scope = RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner()); }
+            catch (InvalidOperationException) { }
+        }
+        var expectedSpace = scope is null ? "" : RelaisMemorySpace();
+        var revision = Revision;
+        var dependencies = new List<KbzaSource>();
+        dependencies.AddRange((RelaisThreadOf(args)?.ConversationSources ?? []).Select(KbzaDependency));
+        var previousObserved = _kbzaObserved.Value;
+        object? result;
+        _kbzaObserved.Value = dependencies;
+        try { result = await ask(args, ct).ConfigureAwait(false); }
+        finally { _kbzaObserved.Value = previousObserved; }
+        var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
+        if (answer is null || answer["memoryCard"] is not null) return result;
+        object report = new { state = history ? "unavailable" : "off", message = history ? "KBZA n’a pas conservé cet échange : le composant ou l’identité n’est pas disponible." : "Historique désactivé : cet échange et ses dérivés ne sont pas conservés." };
+        if (history && KbzaPreparing)
+        {
+            report = new { state = "preparing", message = "Le moteur privé KBZA est en préparation. Cet échange n’est pas conservé tant que la préparation n’est pas terminée." };
+            ReportRelaisComponent("kbza", "working", "Préparation automatique du moteur privé KBZA. La question actuelle continue sans mémoire durable.");
+        }
+        if (scope is not null && !SessionLocked && RelaisMemorySpace() == expectedSpace && Revision == revision)
+        {
+            var question = Text(args, "question", 128 * 1024);
+            var words = answer["answer"]?.GetValue<string>() ?? answer["message"]?.GetValue<string>() ?? "";
+            if (RelaisMemorySecrets.Found(question) is not null || RelaisMemorySecrets.Found(words) is not null)
+                report = new { state = "filtered", message = "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA." };
+            else if (question.Length > 0)
+            {
+                var liveConversation = Text(args, "conversationId", 64);
+                if (liveConversation.Length == 0) liveConversation = answer["conversationId"]?.GetValue<string>() ?? "";
+                var conversation = Text(args, "historyConversationId", 128);
+                if (conversation.Length == 0) conversation = liveConversation.Length > 0 ? liveConversation : Guid.NewGuid().ToString("N");
+                var turn = Text(args, "requestId", 80);
+                if (turn.Length == 0) turn = Guid.NewGuid().ToString("N");
+                try
+                {
+                    var sources = KbzaSources(result, answer, live, liveConversation).Concat(dependencies).Distinct().ToList();
+                    if (sources.Count > 40) throw new InvalidOperationException("La provenance de cet échange dépasse la limite de conservation sûre ; aucun lien n’a été omis silencieusement.");
+                    ReportRelaisComponent("kbza", "working", "Conservation des échanges, de leurs sources et des choix d’apprentissage.");
+                    var receipt = await KbzaCallAsync(scope, "glpi-capture", new { conversation, turn, question, answer = words,
+                        model = Flag(args, "useModel", false) ? "modele-demande:" + RelaisChatModelId(args) : "sans-modele", sources, learn = learning }, live, new(liveConversation, turn), ct).ConfigureAwait(false);
+                    answer["historyConversationId"] = conversation;
+                    report = new { state = "stored", message = learning ? "Échange conservé dans KBZA avec sa provenance. Les propositions restent distinctes des faits établis."
+                        : "Échange conservé dans l’historique KBZA. L’extraction de connaissances est désactivée pour ces messages.",
+                        conversation, events = receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0,
+                        proposals = receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0,
+                        projection = receipt["projection"]?["state"]?.GetValue<string>() ?? "pending" };
+                    QueueKbzaProjection(scope, live);
+                    ReportRelaisComponent("kbza", "used", "Échange conservé : " + (receipt["receipt"]?["stored"]?.GetValue<int>() ?? 0)
+                        + " événements et " + (receipt["learning"]?["proposals_new"]?.GetValue<int>() ?? 0) + " propositions citées.");
+                }
+                catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
+                { ct.ThrowIfCancellationRequested(); ReportRelaisComponent("kbza", "fallback", "La conservation KBZA n’a pas été confirmée. " + error.Message);
+                    report = new { state = "unavailable", message = "KBZA n’a pas confirmé la conservation de cet échange. " + error.Message }; }
+            }
+        }
+        answer["learning"] = JsonSerializer.SerializeToNode(report, RelaisJson);
+        return answer;
+    }
+
+    private IReadOnlyList<KbzaSource> KbzaSources(object? result, JsonObject answer, bool live, string conversation)
+    {
+        static string Document(RelaisDocumentSource? source) => source is null ? "" : string.Join('|', source.DocumentId, source.DocumentHash, source.PassageId, source.ContentHash);
+        static string Conversation(RelaisConversationSource? source) => source is null ? "" : JsonSerializer.Serialize(new {
+            conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
+            revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph });
+        if (live && FindRelaisConversation(conversation) is { } chat)
+            return chat.Cited.Select(piece => new KbzaSource(piece.Source.Key, piece.Source.TicketId.Length > 0 ? RelaisTicketKey(piece.Source.TicketId, piece.Source.Url) : "",
+                Document(piece.Source.Document), Conversation(piece.Source.Conversation))).Distinct().ToList();
+        if (live)
+        {
+            if (answer["sources"] is JsonArray { Count: > 0 }) throw new InvalidOperationException("La provenance GLPI de cet échange n’est plus disponible.");
+            return [];
+        }
+        // The inner wrapper may have converted the answer to JSON to append manual memories.
+        var local = result as RelaisLocalAnswer ?? answer.Deserialize<RelaisLocalAnswer>(RelaisJson);
+        if (local is null) return [];
+        return local.Sources.Where(source => !source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal))
+            .Select(source => new KbzaSource(source.Key, source.Key, ""))
+            .Concat(local.Points.Where(point => point.Document is not null).Select(point => new KbzaSource(point.SourceKey, "", Document(point.Document))))
+            .Concat(local.Points.Where(point => point.Conversation is not null).Select(point => new KbzaSource(point.SourceKey, "", "", Conversation(point.Conversation))))
+            .Distinct().ToList();
+    }
+
+    private void QueueKbzaProjection(RelaisKbzaScope scope, bool live)
+    {
+        if (!KbzaEmbeddings || _disposed || SessionLocked || _kbzaProjections.ContainsKey(scope.Id)) return;
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var expectedSpace = RelaisMemorySpace();
+        if (!_kbzaProjections.TryAdd(scope.Id, cancellation)) { cancellation.Dispose(); return; }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Conversation text is durable before embeddings run. Only one bounded
+                // batch is projected here; the next turn or explicit run resumes it.
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellation.Token).ConfigureAwait(false);
+                if (!SessionLocked && RelaisMemorySpace() == expectedSpace) await KbzaCallAsync(scope, "engine-run", new { operation_id = "glpi-background-" + Guid.NewGuid().ToString("N") }, live, new("", ""), cancellation.Token, background: true).ConfigureAwait(false);
+            }
+            catch (Exception error) when (RelaisRecall.Unreadable(error) || error is OperationCanceledException or TimeoutException) { }
+            finally { _kbzaProjections.TryRemove(scope.Id, out _); cancellation.Dispose(); }
+        });
+    }
+
+    private void CloseKbza()
+    {
+        foreach (var step in _kbzaProjections.Values) try { step.Cancel(); } catch (ObjectDisposedException) { }
+    }
+}

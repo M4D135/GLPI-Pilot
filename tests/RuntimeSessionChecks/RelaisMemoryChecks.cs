@@ -96,7 +96,10 @@ internal static class RelaisMemoryRuntimeChecks
             Script(f, []);
             var shown = (await Ask(f, Jam)).GetProperty("sources")[0].GetProperty("excerpt").GetString()!;
             await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, shown), "reprend un texte");
-            await Refuse(() => Keep(f, RelaisMemoryItem.Instruction, "Remplacez le galet 1"), "reprend un texte");
+            // The evidence gate rejected this scripted draft before display. It
+            // must not be recorded as if the person had already seen it.
+            Require((await Keep(f, RelaisMemoryItem.Instruction, "Remplacez le galet 1")).GetProperty("saved").GetBoolean(),
+                "An unshown rejected draft is not a displayed answer. The exact displayed passage above remains protected.");
             // A chosen source that is not known any more is said: without its link the sentence would be shown for everything.
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "cache", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire.", key = "inconnue:ticket:999" }), "plus dans la conversation");
             await Refuse(() => f.Call("relais.memory.save", new { confirmed = true, source = "live", installation = Site, kind = RelaisMemoryItem.Instruction, text = "Garder deux galets Orion dans l’armoire.", key = "S1", conversationId = "perdue" }), "plus dans la conversation");
@@ -269,12 +272,14 @@ internal static class RelaisMemoryRuntimeChecks
             f.App.UseRelaisIdentityFixture("compte-un");
             Require((await f.Call("relais.agent.ask", new { question = "Qu’as-tu retenu ?", memory = true })).GetProperty("memoryCard").GetProperty("total").GetInt32() == 1 && (await f.Call("relais.memory.list")).GetProperty("pending").GetArrayLength() == 1, "The first account keeps its own.");
             await f.Call("relais.memory.dismiss", new { token = (await f.Call("relais.memory.list")).GetProperty("pending")[0].GetProperty("token").GetString() });
-            // The technician reviews both spaces; each one is served only to its own.
+            // Technical and user spaces remain separate, including settings.
             f.App.UseOperatorFixture("tech");
             var both = (await f.Call("relais.memory.list")).GetProperty("items").EnumerateArray().ToArray();
-            Require(both.Length == 2 && both.Count(i => i.GetProperty("published").GetBoolean()) == 1, "Both spaces must be reviewed by a technician.");
-            // The words of an end user are theirs: a technician forgets them, and does not put others in their place.
-            await Refuse(() => f.Call("relais.memory.correct", new { confirmed = true, id = theirs, text = "Autre" }), "profil Utilisateur");
+            Require(both.Length == 1 && both.All(i => !i.GetProperty("published").GetBoolean()), "Technical settings must not expose another profile’s memories.");
+            await Refuse(() => f.Call("relais.memory.correct", new { confirmed = true, id = theirs, text = "Autre" }), "n’existe plus");
+            await Refuse(() => f.Call("relais.memory.forget.preview", new { ids = new[] { theirs } }), "n’existe plus");
+            Require((await f.Call("relais.memory.clear.preview")).GetProperty("total").GetInt32() == 1,
+                "Technical clear preview must preserve the separate user memory.");
             Script(f, [], "badge bureau douze");
             Require((await Ask(f, "Où est le badge du bureau douze ?")).GetProperty("memory").GetArrayLength() == 0, "What an end user kept must not be served to a technician.");
             var mine = both.Single(i => !i.GetProperty("published").GetBoolean()).GetProperty("id").GetString()!;

@@ -17,7 +17,7 @@ namespace GlpiPilot.Core;
 /// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
     int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null, bool Plain = false, bool Streamed = false,
-    string[]? Texts = null);
+    string[]? Texts = null, RelaisSamplingProfile? Sampling = null, string? ReasoningEffort = null);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request or the vectors asked for,
 /// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
@@ -115,7 +115,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
         using (var owner = Process.GetCurrentProcess())
-            start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{owner.StartTime.ToUniversalTime().Ticks}");
+            start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{RelaisWorkerLifetime.Stamp(owner)}");
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         var child = Process.Start(start) ?? throw new IOException("Le moteur résident n’a pas démarré.");
         var worker = new RelaisLlamaWorker(child);

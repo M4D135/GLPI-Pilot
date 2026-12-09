@@ -4,7 +4,9 @@ import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
 import { assistantComponents } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
-import { readPreference, savePreference } from '../assistant-preferences.js';
+import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
+import { relaisGenerationControls } from './relais-generation.js';
+import { relaisChatContextCard } from './relais-chat-context.js';
 
 // Réglages › Assistant: everything the Assistant page uses without changing it itself. The state of the models is read
 // the first time the section is shown, because that read may probe the hardware of the local engine.
@@ -14,7 +16,7 @@ const MEANING_READY = 'La recherche par le sens est installée. Les tickets rés
 
 export function createAssistantSettings({ api, signal, navigate, state }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
-  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [], harnessStatus = null, documentStatus = null, catalogueRead = false;
+  let status = null, installations = [], install = null, showInstall = null, loading = null, offs = [], harnessStatus = null, documentStatus = null, kbzaStatus = null, catalogueRead = false;
   let statusRead = 0, installRevision = 0, noticeId = '', noticeText = '';
   const mark = (node, setting) => { node.dataset.setting = setting; return node; };
 
@@ -85,9 +87,22 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const decision = select([{ value: 'auto', label: 'Automatique' }, { value: 'cpu', label: 'Processeur (CPU)' }, { value: 'npu', label: 'Intel NPU si disponible' }], readPreference('decision'));
   remember('reasoning', reasoning); remember('decision', decision);
   const hardware = el('div', { class: 'assistant-hardware' });
+  let generationRead = 0;
+  const generation = relaisGenerationControls({ choice: readGenerationPreference(), onChange: choice => {
+    saveGenerationPreference(choice); saved.textContent = 'Préférence enregistrée sur ce poste.'; void readGeneration();
+  } });
+  async function readGeneration() {
+    const revision = ++generationRead;
+    try {
+      const value = await call('relais.generation.status', { ...readGenerationPreference(), reasoning: readPreference('reasoning') });
+      if (!signal.aborted && revision === generationRead) generation.update({ description: value.generation });
+    } catch { /* The choices remain valid and the host validates them for each question. */ }
+  }
+  reasoning.addEventListener('change', () => { void readGeneration(); });
   const reasoningCard = mark(card('Raisonnement et calcul',
     field('Raisonnement', reasoning, 'Limites de la recherche : rapide, équilibrée ou approfondie. OpenCode, lorsqu’il est activé et compatible avec le modèle, peut organiser la résolution d’un problème dans chacun de ces modes, en direct comme sur les fiches conservées. Le profil Utilisateur répond toujours en mode rapide.'),
-    field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
+    generation.node, field('Calcul du routeur d’intentions', decision, 'Le routeur classe chaque question avant la recherche.'), hardware), 'assistant-reasoning');
+  const chatContexts = relaisChatContextCard({ api, signal });
 
   // ----- Memory -----
   const memory = assistantMemoryPanel({ api, signal });
@@ -117,7 +132,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   }
   const isMeaning = id => !!id && id === status?.meaning?.id;
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
-  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus }); }
+  function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
   function drawModels() {
     drawHardware(); drawNotice();
@@ -128,7 +143,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     drawComponents();
     showInstall = null;
     // The model in use carries its badge in the list: the summary only says what the list does not.
-    modelSummary.replaceChildren(...[used ? null : el('p', {}, el('strong', { text: 'Aucun modèle installé.' })),
+    modelSummary.replaceChildren(...[status?.selectionNotice ? el('p', { class: 'notice warning', text: status.selectionNotice }) : null,
+      used ? null : el('p', {}, el('strong', { text: 'Aucun modèle du catalogue actuel sélectionné.' })),
       advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.installed ? 'Un modèle plus capable est installé : ' + advised.name + '.' : advised.name + ' convient à ce poste et répond mieux.' }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     modelSummary.hidden = !modelSummary.childElementCount;
@@ -231,6 +247,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     // A previous read can arrive after the next model has finished. It must not restore old weights or an old download.
     if (signal.aborted || read !== statusRead) return false;
     status = next;
+    void readGeneration();
     // The host may have taken its snapshot before a progress/terminal event that has already reached the page.
     if (before === installRevision) {
       install = status.install?.state === 'downloading' ? status.install : null;
@@ -245,6 +262,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   function load() {
     loading ??= (async () => {
       void harness.load();
+      void chatContexts.load();
       offs.push(harness.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
         status.vectors = event; drawIndex();
@@ -285,7 +303,11 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       documents.node.hidden = !documentsAllowed();
       if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
+      void call('relais.kbza.status', { source: 'cache', installation: installation.value || '' }).then(value => {
+        if (!signal.aborted) { kbzaStatus = value; drawComponents(); }
+      }).catch(() => { if (!signal.aborted) { kbzaStatus = { unreadable: true }; drawComponents(); } });
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
+        generation: readGenerationPreference,
         sheets: () => readPreference('sheets') === 'on', documents: () => readPreference('documents') === 'on' }));
       if (!status) return;
       // The tickets still to read are counted, and read, from now on.
@@ -293,5 +315,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [modelCard, meaningCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [chatContexts.node, modelCard, meaningCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }

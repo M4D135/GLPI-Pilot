@@ -1,0 +1,31 @@
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Core;
+
+/// <summary>Only complete original passages are admitted as generated factual wording. Lexical overlap cannot prove entailment.</summary>
+internal static class RelaisEvidenceGate
+{
+    private static readonly Regex Citation = new(@"\[(\d{1,2})\]", RegexOptions.CultureInvariant);
+    private static readonly Regex Step = new(@"^\s*(?:\d+[.)]|[-*•])\s+", RegexOptions.CultureInvariant);
+
+    internal static bool Accept(string answer, IReadOnlyList<string> numberedSources)
+    {
+        if (string.IsNullOrWhiteSpace(answer) || numberedSources.Count == 0) return false;
+        bool supported = false;
+        foreach (var paragraph in answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var cited = Citation.Matches(paragraph).Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray();
+            if (cited.Length == 0 || cited.Any(number => number < 1 || number > numberedSources.Count)) return false;
+            var original = Normalize(Step.Replace(Citation.Replace(paragraph, ""), ""));
+            if (original.Length == 0) return false;
+            // Matching a substring or even a whole sentence can drop its condition, its negation or its attribution.
+            // Preserve a whole evidence passage. Otherwise the caller displays the original sources directly.
+            if (!cited.Any(number => string.Equals(original, Normalize(numberedSources[number - 1]), StringComparison.Ordinal))) return false;
+            supported = true;
+        }
+        return supported;
+    }
+
+    private static string Normalize(string value) => Regex.Replace(value.Replace('’', '\'').Replace('\u00a0', ' '), @"\s+", " ", RegexOptions.CultureInvariant)
+        .Trim().Trim('«', '»', '“', '”', '"').Trim();
+}

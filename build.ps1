@@ -8,6 +8,10 @@ param(
     [string]$DotNetPath = '',
     [string]$RelaisInputsDirectory = '',
     [string]$RelaisRuntimePack = '',
+    [string]$KnowledgePackDirectory = '',
+    [string]$KnowledgeRuntimeManifestSha256 = '',
+    [string]$KnowledgeQualification = '',
+    [switch]$PrivateKnowledgeEvaluation,
     [switch]$IncludeRebuildFixture,
     [switch]$AllowOnlineRestore
 )
@@ -38,6 +42,20 @@ $project = Join-Path $PSScriptRoot 'src/GlpiPilot/GlpiPilot.csproj'
 [xml]$projectXml = Get-Content -LiteralPath $project -Raw -Encoding UTF8
 $version = $projectXml.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
 if ($version -notmatch '^\d+\.\d+\.\d+([.-][A-Za-z0-9.-]+)?$') { throw 'La version du projet est invalide.' }
+$knowledgeRequired = [version]($version.Split('-')[0]) -ge [version]'5.8.0'
+$python = (Get-Command python -ErrorAction Stop).Source
+if ($knowledgeRequired) {
+    if (-not $KnowledgePackDirectory -or -not (Test-Path -LiteralPath $KnowledgePackDirectory -PathType Container)) {
+        throw 'Le pack 5.8 complet exige -KnowledgePackDirectory : BGE, OpenCode et noyau KBZA avec runtime Windows qualifié.'
+    }
+    $KnowledgePackDirectory = [IO.Path]::GetFullPath($KnowledgePackDirectory)
+    $knowledgeCheck = @((Join-Path $PSScriptRoot 'build-tools/knowledge_pack.py'), 'verify', $KnowledgePackDirectory,
+        '--kbza-runtime-manifest-sha256', $KnowledgeRuntimeManifestSha256, '--kbza-qualification', $KnowledgeQualification,
+        '--require-complete', '--require-windows-qualified')
+    if (-not $PrivateKnowledgeEvaluation) { $knowledgeCheck += '--public' }
+    & $python @knowledgeCheck
+    if ($LASTEXITCODE -ne 0) { throw 'Le pack de connaissances complet n’a pas satisfait ses contrôles de contenu, Windows ou redistribution.' }
+}
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $roots = @{}; $archives = @{}
 # The third archive is a private input to the CI offline rebuild test only.
@@ -112,7 +130,6 @@ Copy-Item -LiteralPath (Join-Path $publish 'wad/web') -Destination $prodWad -Rec
 
 # Python stages only release-pinned Windows libraries and the small decision model.
 # The separate Qwen weights ZIP never enters the executable distribution or updater.
-$python = (Get-Command python -ErrorAction Stop).Source
 $relaisArguments = @((Join-Path $PSScriptRoot 'build-tools/relais_pack.py'), 'runtime', '--output', (Join-Path $prodWad 'relais'))
 if ($RelaisRuntimePack) { $relaisArguments += @('--from-pack', $RelaisRuntimePack) }
 else {
@@ -122,6 +139,17 @@ else {
 }
 & $python @relaisArguments
 if ($LASTEXITCODE -ne 0) { throw 'Les composants natifs de Relais ne correspondent pas aux empreintes publiées.' }
+if ($knowledgeRequired) {
+    foreach ($folder in @('knowledge', 'components')) {
+        Copy-Item -LiteralPath (Join-Path $KnowledgePackDirectory ('wad/' + $folder)) -Destination $prodWad -Recurse
+    }
+    $knowledgeOutputCheck = @((Join-Path $PSScriptRoot 'build-tools/knowledge_pack.py'), 'verify', $prod, '--application',
+        '--kbza-runtime-manifest-sha256', $KnowledgeRuntimeManifestSha256, '--kbza-qualification', $KnowledgeQualification,
+        '--require-complete', '--require-windows-qualified')
+    if (-not $PrivateKnowledgeEvaluation) { $knowledgeOutputCheck += '--public' }
+    & $python @knowledgeOutputCheck
+    if ($LASTEXITCODE -ne 0) { throw 'Le pack de connaissances copié ne correspond plus aux fichiers qualifiés.' }
+}
 
 $runtimeDestination = Join-Path $prodWad 'runtime/webview2'
 New-Item -ItemType Directory -Path $runtimeDestination -Force | Out-Null
@@ -227,6 +255,12 @@ foreach ($edition in $editions) {
         ui = 'webview2'; webview2_sdk = $webViewSdkVersion; webview2_runtime = $(if ($bundled) { $runtime.Version } else { '' })
         webview2_runtime_sha256 = $(if ($bundled) { $runtime.CabSha256 } else { '' }); webview2_loader = $(if ($bundled) { 'bundled-native-x64' } else { 'evergreen-installed' })
         distribution = $edition; source_commit = $sourceCommit; executable_sha256 = $executableHash; operator_profiles = @('admin','tech','user')
+    }
+    if ($knowledgeRequired) {
+        $metadata['knowledge_pack'] = 'glpi-knowledge-pack/1'
+        $metadata['knowledge_manifest_sha256'] = (Get-FileHash -LiteralPath (Join-Path $wad 'knowledge/manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+        $metadata['contains_chat_weights'] = $false
+        $metadata['publication_scope'] = $(if ($PrivateKnowledgeEvaluation) { 'private_evaluation' } else { 'public' })
     }
     [IO.File]::WriteAllText((Join-Path $wad 'version.json'), (($metadata | ConvertTo-Json -Depth 4) + "`n"), $utf8)
     $hashLines = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | Sort-Object FullName | ForEach-Object {

@@ -38,6 +38,8 @@ public sealed partial class PilotApplication
     private bool ConversationOnly => CurrentAudience == "user";
     private static bool UserOperation(string name) => name is "app.bootstrap" or "app.close" or "session.get" or "profile.select" or "profile.configure"
         or "operations.cancel" or "relais.warm" or "relais.agent.status" or "relais.agent.ask" or "relais.agent.connect"
+        or "relais.chat.status" or "relais.generation.status"
+        or "relais.kbza.status" or "relais.kbza.operation"
         or "relais.memory.list" or "relais.memory.save" or "relais.memory.dismiss" or "relais.memory.feedback" or "relais.memory.correct"
         or "relais.memory.forget.preview" or "relais.memory.clear.preview" or "relais.memory.forget"
         or "relais.ticket.create.prepare" or "relais.ticket.create.confirm" or "relais.ticket.create.cancel";
@@ -76,6 +78,7 @@ public sealed partial class PilotApplication
         finally { File.Delete(temp); }
         _preferredAudience = role;
         ReconsiderRelaisDocumentWork();
+        ReconsiderTicketSearchIndexWork();
         EditorOpen = false;
         _relaisChats.Clear(); _relaisActionProof = null;
         Revision++; InvalidatePreparedActions();
