@@ -6,6 +6,8 @@
 
 Exécution du 9 décembre 2026, [run GitHub Actions 48230313322](https://github.com/M4D135/GLPI-Pilot/actions/runs/48230313322), tentative 1, source `a8195c64aa7c4693e2e7acde281448e3f2420639`. Le job se termine avec succès, y compris la vérification des processus restants.
 
+Ces mesures portent sur ce source exact. Elles n’exécutent pas le parcours OpenCode Utilisateur ajouté ultérieurement dans `d0cd8cd2c99825f01df16f0be57ab0771a55eccf`, ni le candidat instrumenté `368e9be5c107fe06c54f443d7fd4e2d6e60bc4b5`. Les contrats de ces parcours et leur qualification native sont suivis séparément. L’[échec de préparation KBZA dans le pack d0cd8cd et le diagnostic ajouté](2026-12-09-kbza-preparation-diagnostic.md) ne changent pas les résultats historiques présentés ici ; ce diagnostic ciblé ne qualifie pas un pack de livraison.
+
 L’hôte est Windows Server 2025, build 26100, avec quatre processeurs logiques et 17 174 360 064 octets de mémoire physique annoncés, soit environ 16 Gio. Le runtime CPU Windows llama.cpp b13077, les poids Qwen3.5-9B Q4_K_M, BGE-M3 Q4_K_M et OpenCode 2.4.2 sont les entrées épinglées du candidat. L’ABI native a été contrôlée avant les essais. Aucun poids de chat et aucune source KBZA privée ne sont inclus dans les artefacts de résultats.
 
 L’archive de preuves GitHub porte l’identifiant `16250775388` et le SHA-256 `9f4fbab99c889300da073170d23c092e111ea50a937d220790475e554b5d4116`. Le [rapport de génération complet](2026-12-09-generation-9b-windows.json) conserve les réponses et mesures de chaque passage ; les [reçus des contrôles intégrés](2026-12-09-models-windows-evidence.json) conservent le matériel, les paramètres, les quatre résultats OpenCode, le résultat documentaire et le nettoyage.

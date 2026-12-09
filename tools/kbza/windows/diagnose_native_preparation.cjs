@@ -47,7 +47,7 @@ async function unusedPort() {
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return port;
 }
-async function call(page, operation, args, milliseconds = 2000) {
+async function call(page, operation, args, milliseconds = 20000) {
   return bounded(page.evaluate(async ({ operation, args, milliseconds }) => {
     const { api } = await import('/js/bridge.js');
     const controller = new AbortController();
@@ -58,13 +58,16 @@ async function call(page, operation, args, milliseconds = 2000) {
 }
 
 (async () => {
-  let child, browser, page, exitObserved = false, originalFailure;
+  let child, browser, page, exited, exitObserved = false, originalFailure;
   try {
     if (!fs.statSync(sourceExecutable).isFile()) throw new Error('The diagnostic host is absent.');
     fs.mkdirSync(fixture);
     fs.writeFileSync(path.join(fixture, 'fixture-owner.txt'), owner);
     fs.mkdirSync(profile);
+    const copying = performance.now();
+    log('fixture-copy', { state: 'started' });
     fs.cpSync(path.dirname(sourceExecutable), installation, { recursive: true, errorOnExist: true, force: false });
+    log('fixture-copy', { state: 'finished', elapsedMs: Math.round(performance.now() - copying) });
     const executable = path.join(installation, path.basename(sourceExecutable));
     report.executableSha256 = crypto.createHash('sha256').update(fs.readFileSync(executable)).digest('hex');
     report.storage = { temporaryVolume: path.parse(fixture).root, profilePathCharacters: profile.length,
@@ -80,12 +83,13 @@ async function call(page, operation, args, milliseconds = 2000) {
     child = spawn(executable, ['--test-port', String(port)], { cwd: installation, windowsHide: false,
       env: { ...process.env, GLPI_PILOT_TEST_MODE: '1', GLPI_PILOT_TEST_ROOT: profile,
         DOTNET_BUNDLE_EXTRACT_BASE_DIR: path.join(fixture, 'bundle') }, stdio: 'ignore' });
-    const exited = new Promise((resolve, reject) => {
+    exited = new Promise((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', (code, signal) => { exitObserved = true; resolve({ code, signal }); });
     });
     // Observe rejection even if startup fails before the final close.
     exited.catch(() => {});
+    log('host-start', { processId: child.pid });
     const started = performance.now();
     while (true) {
       if (exitObserved) throw new Error('The host exited before its local debugging endpoint.');
@@ -103,6 +107,7 @@ async function call(page, operation, args, milliseconds = 2000) {
       await delay(100);
     }
     await page.locator('body[data-ready=true]').waitFor({ timeout: 60000 });
+    log('host-ready', { elapsedMs: Math.round(performance.now() - started) });
     const session = await call(page, 'session.get', {});
     if (session.profile?.active !== 'tech' || session.simulation !== false || session.testMode !== false)
       throw new Error('The diagnostic requires the normal Technician profile.');
@@ -119,61 +124,131 @@ async function call(page, operation, args, milliseconds = 2000) {
     const observing = performance.now();
     const first = await call(page, 'relais.kbza.status', { source: 'cache', installation: 'poste-local' }, 20000);
     log('initial-status', { state: first.state, installed: first.installed, available: first.available, diagnostic: first.diagnostic });
-    while (performance.now() - observing <= 200000) {
+    while (performance.now() - observing < 200000) {
+      const remaining = Math.floor(200000 - (performance.now() - observing));
+      if (remaining <= 1000 || page.isClosed() || exitObserved) break;
+      let status;
+      try {
+        status = await call(page, 'relais.kbza.status', { source: 'cache', installation: 'poste-local', diagnostic: true },
+          Math.min(20000, remaining - 1000));
+      } catch (error) {
+        // A busy bridge is an unavailable observation, not a bootstrap verdict.
+        // Keep the same 180-second acceptance window and 200-second evidence cap.
+        log('observation-unavailable', { operation: 'status', elapsedMs: Math.round(performance.now() - observing), errorType: error.name });
+        await delay(100);
+        continue;
+      }
       const elapsedMs = Math.round(performance.now() - observing);
-      const status = await call(page, 'relais.kbza.status', { source: 'cache', installation: 'poste-local', diagnostic: true });
       const sample = { elapsedMs, diagnostic: status.diagnostic };
       report.samples.push(sample); log('preparation', sample);
       const diagnostic = status.diagnostic;
       if (['failed', 'timeout', 'cancelled'].includes(diagnostic?.taskState)) break;
       if (diagnostic?.taskState === 'ready' && diagnostic.taskStatus === 'RanToCompletion') {
-        report.events = await bounded(page.evaluate(() => window.__kbzaPreparationDiagnostic || []), 2000);
+        const eventRemaining = Math.floor(200000 - (performance.now() - observing));
+        if (eventRemaining <= 0) break;
+        try {
+          report.events = await bounded(page.evaluate(() => window.__kbzaPreparationDiagnostic || []), Math.min(20000, eventRemaining));
+        } catch (error) {
+          log('observation-unavailable', { operation: 'ready-event', elapsedMs: Math.round(performance.now() - observing), errorType: error.name });
+          await delay(100);
+          continue;
+        }
         if (!report.events.some(event => event.ready === true)) { await delay(100); continue; }
+        report.readyObservedMs = Math.round(performance.now() - observing);
         report.passed = diagnostic.runtimeReady === true && diagnostic.taskState === 'ready'
-          && elapsedMs <= 180000 && diagnostic.preparation?.state === 'ready'
+          && report.readyObservedMs <= 180000 && diagnostic.preparation?.state === 'ready'
           && diagnostic.preparation.elapsedMs <= 180000;
         break;
       }
       await delay(2000);
     }
-    report.events = await page.evaluate(() => window.__kbzaPreparationDiagnostic || []);
     report.observedReadyEvent = report.events.some(event => event.ready === true);
     report.passed &&= report.observedReadyEvent;
     if (!report.passed) throw new Error('The production bootstrap was not confirmed inside the original observation window.');
-    await call(page, 'app.close', {}, 5000).catch(() => {});
-    await bounded(exited, 25000);
   } catch (error) {
     originalFailure = error;
     report.failureType = error.name;
     report.failure = error.message;
     if (page && !page.isClosed()) {
       try {
-        report.finalDiagnostic = (await call(page, 'relais.kbza.status', { diagnostic: true })).diagnostic;
+        report.finalDiagnostic = (await call(page, 'relais.kbza.status', { diagnostic: true }, 2000)).diagnostic;
         report.events = await bounded(page.evaluate(() => window.__kbzaPreparationDiagnostic || []), 2000);
       } catch (diagnosticError) { report.diagnosticFailureType = diagnosticError.name; }
     }
   } finally {
+    const bootstrapPassed = report.passed;
+    report.bootstrapPassed = bootstrapPassed;
+    report.passed = false;
+    report.cleanupSteps = [];
+    const cleanupStep = (step, result) => {
+      report.cleanupSteps.push({ step, ...result });
+      fs.writeFileSync(path.join(evidence, 'preparation.json'), JSON.stringify(report, null, 2) + '\n');
+      log('cleanup', { step, ...result });
+    };
+    let processStopped = !child?.pid, processTreeConfirmed = true;
+    let browserDisconnected = !browser, logsSaved = false, fixtureRemoved = false;
     try {
       if (child?.pid && !exitObserved) {
-        const killed = spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 15000 });
-        if (killed.error || killed.status !== 0) throw new Error('The owned diagnostic process tree could not be stopped.');
+        // Ask this isolated host to close before forcing its own process tree.
+        if (page && !page.isClosed()) {
+          try { await call(page, 'app.close', {}, 5000); }
+          catch (error) { cleanupStep('close-request', { errorType: error.name }); }
+        }
+        try { await bounded(exited, 25000); }
+        catch (error) { cleanupStep('graceful-exit', { errorType: error.name }); }
       }
-      if (browser) await bounded(browser.close(), 5000).catch(() => {});
+      if (child?.pid && !exitObserved && child.exitCode === null) {
+        const killing = performance.now();
+        const killed = spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 15000 });
+        processTreeConfirmed = !killed.error && killed.status === 0;
+        cleanupStep('forced-exit', { processId: child.pid, status: killed.status, signal: killed.signal,
+          errorType: killed.error?.name || '', errorCode: killed.error?.code || '',
+          durationMs: Math.round(performance.now() - killing),
+          stderr: String(killed.stderr || '').slice(0,1000) });
+        // spawnSync delays the exit callback. Observe it before classifying the
+        // process as still alive; a nonzero taskkill alone is not that proof.
+        await delay(0);
+        try { await bounded(exited, 3000); } catch { }
+      }
+      processStopped = !child?.pid || exitObserved || child.exitCode !== null;
+      cleanupStep('process', { stopped: processStopped, treeConfirmed: processTreeConfirmed,
+        exitCode: child?.exitCode ?? null, signal: child?.signalCode ?? null });
+    } catch (error) { cleanupStep('process', { stopped: false, errorType: error.name, errorCode: error.code || '' }); }
+    // Every following step runs even if stopping the owned process failed.
+    try {
+      if (browser) await bounded(browser.close(), 5000);
+      browserDisconnected = !browser || !browser.isConnected();
+      cleanupStep('browser', { disconnected: browserDisconnected });
+    } catch (error) {
+      browserDisconnected = !browser || !browser.isConnected();
+      cleanupStep('browser', { disconnected: browserDisconnected, errorType: error.name });
+    }
+    try {
       const logs = path.join(profile, 'Logs');
       if (fs.existsSync(logs)) {
         for (const name of fs.readdirSync(logs).filter(name => name.endsWith('.log')))
           fs.copyFileSync(path.join(logs, name), path.join(evidence, name));
       }
+      logsSaved = true;
+      cleanupStep('logs', { saved: true });
+    } catch (error) { cleanupStep('logs', { saved: false, errorType: error.name, errorCode: error.code || '' }); }
+    try {
+      if (!processStopped || !processTreeConfirmed) throw new Error('The owned process tree has not been confirmed stopped.');
       if (fs.existsSync(fixture)) {
         if (fs.lstatSync(fixture).isSymbolicLink() || fs.readFileSync(path.join(fixture, 'fixture-owner.txt'), 'utf8') !== owner)
           throw new Error('The diagnostic fixture owner marker changed.');
         fs.rmSync(fixture, { recursive: true, maxRetries: 10, retryDelay: 100 });
       }
-      report.cleanup = true;
-    } catch (error) { report.cleanupFailureType = error.name; report.cleanup = false; }
-    report.passed &&= report.cleanup && !originalFailure;
+      fixtureRemoved = true;
+      cleanupStep('fixture', { removed: true });
+    } catch (error) { cleanupStep('fixture', { removed: false, errorType: error.name, errorCode: error.code || '', message: error.message }); }
+    report.cleanup = processStopped && processTreeConfirmed && browserDisconnected && logsSaved && fixtureRemoved;
+    report.passed = bootstrapPassed && report.cleanup && !originalFailure;
     fs.writeFileSync(path.join(evidence, 'preparation.json'), JSON.stringify(report, null, 2) + '\n');
     log('diagnostic-result', { passed: report.passed, cleanup: report.cleanup, releasePackQualified: false });
-    process.exitCode = report.passed ? 0 : 1;
+    // A timed-out CDP close can still own sockets. The durable receipt is already
+    // written; terminate this driver only, with failure if cleanup is incomplete.
+    try { await bounded(new Promise(resolve => process.stdout.write('', resolve)), 2000); } catch { }
+    process.exit(report.passed ? 0 : 1);
   }
 })();

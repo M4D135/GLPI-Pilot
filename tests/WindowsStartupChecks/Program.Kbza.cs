@@ -139,14 +139,14 @@ internal sealed partial class WindowsWebViewFixture
         {
             if (page.IsClosed) return;
             var snapshot = await page.EvaluateAsync<JsonElement>("""
-                async()=>{
+                async ({timeoutMs})=>{
                   const {api}=await import('/js/bridge.js');
-                  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2000);
+                  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
                   try{return await api.call('relais.kbza.status',
                     {source:'cache',installation:'poste-local',diagnostic:true},{signal:controller.signal});}
                   finally{clearTimeout(timer);}
                 }
-                """).WaitAsync(TimeSpan.FromSeconds(2));
+                """, new { timeoutMs = (int)KbzaOperationBudget.TotalMilliseconds }).WaitAsync(KbzaOperationBudget);
             Diagnostic("KBZA_PREPARATION: " + JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow.ToString("O"), context, snapshot }));
         }
         catch (Exception error)

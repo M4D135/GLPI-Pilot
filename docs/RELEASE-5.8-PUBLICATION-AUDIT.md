@@ -86,6 +86,6 @@ La hausse de taille multiplie les lectures et vérifications SHA-256. Les budget
 
 ## Vérification de ce lot
 
-La suite `tests/ReleasePackChecks` passe avec **92 tests**, dont 17 nouveaux scénarios de publication 5.8. Elle couvre les deux éditions, les empreintes distinctes, les deux démarrages, les reçus publics cohérents, la garde de taille, les preuves manquantes ou altérées, le refus avant conservation d’un original privé et la modification des octets après inspection.
+La suite `tests/ReleasePackChecks` passe avec **92 tests**, dont 17 nouveaux scénarios de publication 5.8. Elle couvre les deux éditions, les empreintes distinctes, l’exigence de deux preuves de démarrage réussies, les reçus publics cohérents, la garde de taille, les preuves manquantes ou altérées, le refus avant conservation d’un original privé et la modification des octets après inspection.
 
 Un test lance le véritable script Bash de publication dans un répertoire isolé avec deux ZIP privés synthétiques et des commandes réseau factices qui échouent si elles sont appelées. Le script refuse ces ZIP **avant tout appel GitHub ou curl et avant téléchargement de modèle**. Ce test est destiné à Ubuntu, système du job de publication ; les autres contrôles sont portables. `bash -n` et `git diff --check` passent. Aucun binaire Windows de distribution n’a été exécuté par ce lot.

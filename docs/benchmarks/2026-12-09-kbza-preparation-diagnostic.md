@@ -55,5 +55,60 @@ processus. Il ne construit aucun pack, n’importe aucune mémoire personnelle e
 ne produit jamais un reçu de qualification de livraison. Une préparation prête
 après la fenêtre d’observation reste un échec du diagnostic.
 
-**La cause précise et la réussite des packs corrigés restent à établir par les
-exécutions suivantes.** La réussite autonome du composant ne leur est pas attribuée.
+## Premier diagnostic : pilote interrompu, résultat natif indéterminé
+
+Le [run privé 48272316398, tentative 1](https://github.com/M4D135/kbza/actions/runs/48272316398)
+construit le source `368e9be5c107fe06c54f443d7fd4e2d6e60bc4b5` depuis le workflow
+`5a518a494855739009fc1274ed89074781183eb4`. Le composant, sa copie et le vrai hôte
+single-file sont vérifiés. L’EXE exécuté porte le SHA-256
+`633b636d6edfe2193a415d2dd82bf55bce85321556299dacd182dadf3f0869ac` dans les deux reçus.
+
+| Observation | Temps interne | Copie terminée |
+| --- | --- | --- |
+| Dernier échantillon régulier | 41 158 ms | 7 167 / 7 243 fichiers ; 1 308 260 595 octets |
+| Lecture de secours après l’erreur du pilote | 47 287 ms | 7 230 / 7 243 fichiers ; 1 326 102 312 octets |
+
+L’erreur `Diagnostic operation deadline reached` est celle d’une lecture d’état
+du pilote, bornée à deux secondes avec une enveloppe de trois secondes. Le dernier
+snapshot reste `running / copy`, sans erreur productive ni événement prêt. Les
+13 fichiers et 92 802 octets restants ne permettent pas de conclure à la réussite
+des phases suivantes. Ce run ne démontre pas une copie dépassant 180 secondes.
+
+Le pilote enregistre `cleanup:false` à 09:45:10 UTC, puis reste actif jusqu’à
+la borne CI de huit minutes, à 09:51:19 UTC. Le premier nettoyage ne conservait
+que le type `Error` ; une erreur de l’étape d’arrêt pouvait empêcher la fermeture
+CDP et la copie des journaux. L’état final du processus n’est donc pas établi.
+
+L’[artefact 16269855301](https://github.com/M4D135/kbza/actions/runs/48272316398/artifacts/16269855301)
+contient neuf fichiers, 8 783 octets compressés. Son SHA-256 recalculé,
+`411e7101d0f2f9e8efae8d7214a7bbe050b2c6328aacc53045eb966a1d516c85`, correspond au
+digest GitHub. Les contextes source/run/tentative, le manifeste et les empreintes
+du pilote et du bridge ont été recoupés. Aucun pack n’est qualifié par cet artefact.
+
+Le pilote corrigé traite une lecture momentanément indisponible comme une absence
+d’observation. Chaque lecture reste bornée par les 20 secondes prévues pour les
+opérations, dans une collecte totale de 200 secondes ; l’acceptation reste limitée
+à **180 secondes**, mesurées après réception du statut et du signal prêts. Les
+étapes de nettoyage sont indépendantes, détaillées et conservées avant la sortie
+explicite du seul pilote. Un arbre de processus ou un nettoyage non confirmé
+laisse le verdict en échec.
+
+## Vérifications complémentaires
+
+Le filtre du profil Utilisateur omettait `relais.kbza.ready`, alors que son
+historique s’abonne à ce signal pour se rafraîchir. L’autoriser rétablit ce flux ;
+un contrôle ciblé exige les deux fins, prête et en échec, et maintient le filtrage
+des événements techniques. Ce défaut concerne le profil Utilisateur ; le premier
+échec natif était observé sous le profil Technicien.
+
+La [CI publique du chatbot 48272260525](https://github.com/M4D135/GLPI-Pilot/actions/runs/48272260525)
+passe sur `368e9be`. La [CI d’interface 48272260765](https://github.com/M4D135/GLPI-Pilot/actions/runs/48272260765)
+échoue dans un seul cas documentaire : l’attente de 15 secondes du fixture expire,
+avec analyse et vecteurs factices. Les quatre cas documentaires suivants et les
+quatre autres jobs passent. La prochaine exécution conservera, en cas de récidive,
+l’état du travail, ses compteurs et ses motifs de pause avant disposition. Aucune
+limite ni assertion n’est modifiée ; la cause de cette expiration reste inconnue.
+
+**La cause de l’échec natif initial et la réussite des packs corrigés restent à
+établir.** Ni les observations partielles ni les succès des composants ne leur
+sont attribués.

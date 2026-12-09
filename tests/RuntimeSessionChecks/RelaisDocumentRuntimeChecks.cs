@@ -145,9 +145,37 @@ namespace GlpiPilot.Runtime
     {
         internal void ConfigureDocumentFixture(Func<string, CancellationToken, Task<string>> analysis, Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
         { RelaisDocumentTestAnalysis = analysis; RelaisTestVectors = vectors; }
-        internal Task WaitDocumentFixtureAsync()
+        internal async Task WaitDocumentFixtureAsync()
         {
-            lock (_relaisDocumentsGate) return (_relaisDocumentsJob?.Completion ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(15));
+            RelaisDocumentJob? job;
+            Task completion;
+            lock (_relaisDocumentsGate) { job = _relaisDocumentsJob; completion = job?.Completion ?? Task.CompletedTask; }
+            try { await completion.WaitAsync(TimeSpan.FromSeconds(15)); }
+            catch (TimeoutException)
+            {
+                // Capture before fixture disposal cancels the job. Diagnostics must neither wait for a gate nor hide this timeout.
+                try
+                {
+                    object snapshot;
+                    var entered = Monitor.TryEnter(_relaisDocumentsGate);
+                    try
+                    {
+                        snapshot = new
+                        {
+                            completionStatus = completion.Status.ToString(), progressAvailable = entered,
+                            state = entered ? job?.State : null, phase = entered ? job?.Phase : null,
+                            completed = entered ? job?.Completed : null, total = entered ? job?.Total : null,
+                            isBusy = IsBusy, currentOperation = CurrentOperation,
+                            pauseCount = entered ? (int?)_relaisDocumentPauses : null,
+                            sessionLocked = SessionLocked, conversationOnly = ConversationOnly, testMode = IsTestMode
+                        };
+                    }
+                    finally { if (entered) Monitor.Exit(_relaisDocumentsGate); }
+                    Console.WriteLine("TRACE document wait timeout " + JsonSerializer.Serialize(snapshot, Json));
+                }
+                catch (Exception) { }
+                throw;
+            }
         }
         internal IDisposable QuietDocumentFixture() => QuietRelais();
         internal async Task<int> DocumentSearchFixtureAsync(string words) => (await RelaisDocuments.SearchAsync(words, 20, default)).Count;

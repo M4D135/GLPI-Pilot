@@ -2,6 +2,8 @@
 
 **État au 9 décembre 2026 : candidat en qualification, non publié.** Le pack Windows complet est en cours de qualification privée. Ces notes décrivent les fonctions présentes dans le candidat ; elles ne signifient pas qu’un nouvel exécutable a déjà remplacé celui installé sur votre poste.
 
+La qualification native du pack `d0cd8cd2c99825f01df16f0be57ab0771a55eccf` a échoué pendant l’attente de préparation de KBZA dans le premier EXE PROD. Le lancement PROD-LIGHT et la conservation/reprise des conversations dans cet EXE n’ont pas été exécutés. Le commit `368e9be5c107fe06c54f443d7fd4e2d6e60bc4b5` ajoute le diagnostic ; il n’est pas encore qualifié pour livraison. Le [rapport de préparation native](benchmarks/2026-12-09-kbza-preparation-diagnostic.md) distingue les preuves obtenues du travail restant. Le diagnostic ciblé ne construit ni ne qualifie un pack de livraison.
+
 Cette version réunit dans l’Assistant les contextes des deux chats, la recherche des titres de tout le périmètre GLPI choisi, les documents, les conversations conservées et la mémoire KBZA. Les réponses montrent les composants réellement utilisés et les sources qui permettent de vérifier leur contenu.
 
 ## Remplacer manuellement une installation 5.6.1 ou 5.7
@@ -42,7 +44,7 @@ Chemins vérifiés dans [AppPaths](../src/GlpiPilot/Core/AppPaths.cs), [les empl
 4. Vérifier dans l’Assistant les quatre composants **BGE**, **OpenCode**, **KBZA** et **Modèle local**. Un composant installé peut encore attendre une préparation ; l’état de chaque réponse indique son utilisation effective.
 5. Poser une question, ouvrir les sources proposées et poursuivre le même fil. Les conversations conservées se retrouvent dans **Mes conversations**.
 
-Les recherches, la lecture des sources, les conversations et la mémoire restent utilisables sans modèle de chat. Dans ce cas, les réponses reprennent les passages disponibles. OpenCode et l’analyse générée des documents nécessitent un modèle compatible.
+Le fonctionnement prévu sans modèle de chat conserve la recherche et la lecture des sources, avec restitution des passages disponibles. L’historique et la mémoire demandent en plus que KBZA termine sa préparation ; cette intégration dans le pack natif reste en qualification. OpenCode et l’analyse générée des documents nécessitent un modèle compatible.
 
 ## Contexte principal, préprompt et deux chats
 
@@ -153,7 +155,7 @@ Le catalogue principal comporte trois choix. Les tailles ci-dessous corresponden
 
 Dans **Modèle, réflexion et mémoire**, choisir la réflexion automatique, désactivée, légère, approfondie ou maximale. La température peut rester sur le défaut du modèle ou être réglée entre 0 et 2. Ces choix s’appliquent à la prochaine question et à son parcours OpenCode. La profondeur des recherches reste un réglage distinct de la réflexion du modèle.
 
-Pour le **9B**, le défaut mesuré est la réflexion désactivée, une température de **0,3**, un top-p de **0,9** et aucune pénalité de présence. Ce profil réussit les douze réponses du corpus Windows, contre dix pour le profil de comparaison. Le **2B** conserve les réponses par extraits vérifiés : ses résultats ne justifient pas de lui confier une rédaction technique libre. Les réglages Qwen4 restent provisoires et identifiés comme tels. Les conditions, temps mesurés et limites sont détaillés dans [les essais Windows](benchmarks/2026-12-09-models-windows.md) et [les essais du 2B](benchmarks/2026-12-09-generation-2b-linux.md).
+Pour le **9B**, le défaut mesuré est la réflexion désactivée, une température de **0,3**, un top-p de **0,9** et aucune pénalité de présence. Sur le source `a8195c64aa7c4693e2e7acde281448e3f2420639`, ce profil réussit les six questions synthétiques à froid puis à chaud, soit **12 passages sur 12**, contre 10 sur 12 pour le profil de comparaison. Le **2B** conserve les réponses par extraits vérifiés : ses résultats ne justifient pas de lui confier une rédaction technique libre. Les réglages Qwen4 restent provisoires et identifiés comme tels. Les conditions, temps mesurés et limites sont détaillés dans [les essais Windows](benchmarks/2026-12-09-models-windows.md) et [les essais du 2B](benchmarks/2026-12-09-generation-2b-linux.md).
 
 Les anciens modèles déjà installés restent conservés pour compatibilité. Choisir un nouveau modèle ne supprime pas leurs poids. BGE reste un composant de recherche séparé du catalogue des modèles de chat.
 
@@ -163,6 +165,6 @@ Le pack complet préparé pour la qualification privée réunit BGE, OpenCode, l
 
 Aucune base de tickets, conversation, mémoire personnelle, pièce documentaire, session GLPI ou donnée utilisateur n’est incorporée au pack. Les sources KBZA privées et leur composant restent dans le circuit privé ; leur redistribution publique n’est pas autorisée par ce candidat.
 
-Les contrôles du candidat couvrent notamment les deux contextes, la relecture des droits, les citations exactes, l’index paginé et reprenable, la recherche de conversations longues, les corrections, l’oubli et le fonctionnement sans modèle. La qualification Windows du pack complet exige les preuves de démarrage, d’isolation entre comptes, de mémoire et BGE réels, d’annulation et d’absence de dépendances extérieures. Le rapport de chaque pack rattache ces preuves à son code source et aux empreintes des ZIP ; un contrôle absent ou non exécuté ne vaut pas réussite.
+Les contrats et tests d’interface de `d0cd8cd2c99825f01df16f0be57ab0771a55eccf` couvrent notamment les deux contextes, la relecture des droits, les citations exactes, l’index paginé et reprenable, la recherche de conversations longues, les corrections, l’oubli et le fonctionnement sans modèle. La qualification autonome de KBZA réussit sur cette révision ; l’intégration dans les deux EXE livrables reste bloquée par l’échec de préparation décrit ci-dessus. La qualification Windows du pack complet exige les preuves de démarrage, d’isolation entre comptes, de mémoire et BGE réels, d’annulation et d’absence de dépendances extérieures. Le rapport de chaque pack doit rattacher ces preuves à son code source et aux empreintes des ZIP ; un contrôle absent ou non exécuté ne vaut pas réussite. Les résultats obtenus sur `d0cd8cd` ne sont pas attribués au candidat instrumenté `368e9be`.
 
 Pour le détail du protocole et des limites mesurées : [Qualification du chatbot](CHATBOT-QUALIFICATION.md), [Conversations enregistrées et reprise](Assistant-Conversations.md) et [Documents dans l’assistant](Documents-assistant.md).
