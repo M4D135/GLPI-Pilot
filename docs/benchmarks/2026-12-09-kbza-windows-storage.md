@@ -43,6 +43,14 @@ Un seul test échoue, dans la fenêtre autour d’un message historique corrigé
 
 L’adaptateur lit désormais l’ancre avec `_record` dans le snapshot déjà ouvert. Cette méthode conserve les vérifications du type, de l’identifiant, de la présence, du contenu, de la révision et de l’empreinte. Les contrôles de visibilité et de correction restent appliqués. Le test interdit toute réentrée de connexion pendant cette lecture, puis vérifie encore la correction et le retrait des droits. Les 32 tests du pont, les 3 de préparation et les 4 scénarios C# passent localement après ce changement. Une nouvelle exécution Windows reste requise.
 
+## Relance de la lecture unique : journal et BGE réels réussis
+
+Le [run privé 48239047757](https://github.com/M4D135/kbza/actions/runs/48239047757), sur le source `ded6b61d6f0055870764a8633305289e89d5f1ac`, passe les **32/32 tests du pont en 12,982 secondes**, les **4/4 scénarios d’intégration .NET** et le contrôle de **BGE réel**. Celui-ci réalise 2 appels pour 3 textes et vérifie la projection vectorielle. L’annulation revient en 10,6 ms pendant l’attente du callback d’embedding ; cette mesure ne représente pas une interruption en plein calcul natif. Le contrôle confirme son nettoyage. Aucun des répertoires de fixture possédés par les quatre scénarios ne subsiste.
+
+La capture, le rappel après redémarrage, les scopes, les corrections, la consolidation, l’oubli sans résurrection et les dépendances sont validés dans ce run. **La qualification globale reste fausse** : le processus destiné au second compte Windows ne démarre pas, donc aucune assertion d’isolation de ce compte n’a été exécutée.
+
+Le lanceur utilisait `-EncodedCommand`, qui dépasse 5 556 caractères avant même l’ajout du payload. Microsoft limite la ligne de commande de [CreateProcessWithLogonW à 1 024 caractères](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createprocesswithlogonw). Le harnais lance désormais un fichier local avec une commande courte, conserve le script et ses données en lecture pour le compte de test, et réserve un sous-dossier distinct au contrôle positif d’écriture. Les droits des données KBZA et du runtime ne sont pas modifiés. Les refus réels depuis ce second compte et le nettoyage final restent à obtenir avant l’assemblage qualifié.
+
 ## Empreintes du diagnostic
 
 - Runtime : `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`.

@@ -85,7 +85,17 @@ function Invoke-Recorded {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Write-Host ('[KBZA qualification] ' + $Name)
     try {
-        Require ($process.Start()) 'A qualification process did not start.'
+        try { $started = $process.Start() }
+        catch {
+            # Process.Start may wrap Win32Exception in a PowerShell exception.
+            # Keep only the numeric OS code/type, never argv, paths or credentials.
+            $failure = $_.Exception
+            while ($null -ne $failure -and $failure -isnot [ComponentModel.Win32Exception]) { $failure = $failure.InnerException }
+            if ($null -ne $failure) { $entry.nativeErrorCode = [int] $failure.NativeErrorCode }
+            $entry.startFailureType = $_.Exception.GetBaseException().GetType().FullName
+            throw [InvalidOperationException]::new('A qualification process could not start; inspect its recorded numeric diagnostics.')
+        }
+        Require ($started) 'A qualification process did not start.'
         $entry.executed = $true
         $stdout = $process.StandardOutput.ReadToEndAsync(); $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($Seconds * 1000)) {
@@ -194,24 +204,38 @@ function Test-SecondAccountAcl([string] $Data, [string] $Python, [string] $Journ
         $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
         $acl = [Security.AccessControl.DirectorySecurity]::new()
         $acl.SetAccessRuleProtection($true, $false); $acl.SetOwner($owner)
-        foreach ($sid in @($owner, $account.SID)) {
-            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl,
-                [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
-        }
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, [Security.AccessControl.FileSystemRights]::FullControl,
+            [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID, [Security.AccessControl.FileSystemRights]::ReadAndExecute,
+            [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
         Set-Acl -LiteralPath $controlRoot -AclObject $acl
+        # The child can write only inside this positive-control directory. It
+        # cannot replace its script, payload or the read-control marker above it.
+        $writeRoot = Join-Path $controlRoot 'writable'
+        [void] [IO.Directory]::CreateDirectory($writeRoot)
+        $writeAcl = [Security.AccessControl.DirectorySecurity]::new()
+        $writeAcl.SetAccessRuleProtection($true, $false); $writeAcl.SetOwner($owner)
+        $writeAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($owner, [Security.AccessControl.FileSystemRights]::FullControl,
+            [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+        $writeAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID, [Security.AccessControl.FileSystemRights]::Modify,
+            [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit', [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+        Set-Acl -LiteralPath $writeRoot -AclObject $writeAcl
         $controlFile = Join-Path $controlRoot 'control.txt'
         [IO.File]::WriteAllText($controlFile, $marker, $Utf8)
         # This file inherits the real prepared data directory ACL; that ACL is never relaxed for the test.
         [IO.File]::WriteAllText($privateFile, $marker, $Utf8)
         Require ([IO.File]::Exists($Journal)) 'The actual BGE/KBZA test did not create a journal for the account-isolation check.'
         $payload = @{ expectedSid = $account.SID.Value; ownerSid = $owner.Value; control = $controlFile; marker = $marker;
-            controlWrite = (Join-Path $controlRoot 'written-by-second-account.txt'); data = $Data; private = $privateFile;
+            controlWrite = (Join-Path $writeRoot 'written-by-second-account.txt'); data = $Data; private = $privateFile;
             privateWrite = (Join-Path $Data 'must-not-be-created-by-second-account.txt'); journal = $Journal; python = $Python }
-        $encodedPayload = [Convert]::ToBase64String($Utf8.GetBytes(($payload | ConvertTo-Json -Compress)))
+        $payloadFile = Join-Path $controlRoot 'payload.json'
+        $scriptFile = Join-Path $controlRoot 'check.ps1'
+        [IO.File]::WriteAllText($payloadFile, ($payload | ConvertTo-Json -Compress), $Utf8)
         $childScript = @'
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PAYLOAD__')) | ConvertFrom-Json
+$payloadFile = Join-Path $PSScriptRoot 'payload.json'
+$p = [IO.File]::ReadAllText($payloadFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
 function Denied([scriptblock] $Attempt) {
     try { & $Attempt; return $false } catch {
         $failure = $_.Exception
@@ -226,8 +250,10 @@ $result = [ordered]@{ schema = 'glpi-kbza-windows-acl/1'; platform = 'windows';
     standardAccount = (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     controlRead = ([IO.File]::ReadAllText($p.control) -eq $p.marker)
     controlWrite = $false; privateListDenied = $false; privateReadDenied = $false; privateWriteDenied = $false
-    journalReadDenied = $false; runtimeReadDenied = $false }
+    journalReadDenied = $false; runtimeReadDenied = $false; scriptWriteDenied = $false; payloadWriteDenied = $false }
 [IO.File]::WriteAllText($p.controlWrite, 'synthetic positive control'); $result.controlWrite = [IO.File]::Exists($p.controlWrite)
+$result.scriptWriteDenied = Denied { $stream = [IO.File]::Open($PSCommandPath, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite,Delete'); $stream.Dispose() }
+$result.payloadWriteDenied = Denied { $stream = [IO.File]::Open($payloadFile, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]'ReadWrite,Delete'); $stream.Dispose() }
 $result.privateListDenied = Denied { $iterator = [IO.Directory]::EnumerateFileSystemEntries($p.data).GetEnumerator(); try { [void] $iterator.MoveNext() } finally { $iterator.Dispose() } }
 $result.privateReadDenied = Denied { $stream = [IO.File]::OpenRead($p.private); $stream.Dispose() }
 $result.privateWriteDenied = Denied { $stream = [IO.File]::Open($p.privateWrite, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write); $stream.Dispose() }
@@ -236,13 +262,12 @@ $result.runtimeReadDenied = Denied { $stream = [IO.File]::OpenRead($p.python); $
 $result | ConvertTo-Json -Compress
 if (@($result.Keys | Where-Object { $_ -notin @('schema','platform') -and $result[$_] -ne $true }).Count) { exit 1 }
 '@
-        $childScript = $childScript.Replace('__PAYLOAD__', $encodedPayload)
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($childScript))
+        [IO.File]::WriteAllText($scriptFile, $childScript, $Utf8)
         $system32 = [Environment]::GetFolderPath('System')
         $windowsPowerShell = Join-Path $system32 'WindowsPowerShell/v1.0/powershell.exe'
-        $call = Invoke-Recorded -Name 'second-account-acl' -File $windowsPowerShell -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -Seconds 60 -WorkingDirectory $system32 -Credential ([PSCredential]::new($accountName, $password))
+        $call = Invoke-Recorded -Name 'second-account-acl' -File $windowsPowerShell -Arguments @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $scriptFile) -Seconds 60 -WorkingDirectory $system32 -Credential ([PSCredential]::new($accountName, $password))
         $result = Read-SingleJson $call.Stdout
-        foreach ($key in @('differentAccount','standardAccount','controlRead','controlWrite','privateListDenied','privateReadDenied','privateWriteDenied','journalReadDenied','runtimeReadDenied')) {
+        foreach ($key in @('differentAccount','standardAccount','controlRead','controlWrite','privateListDenied','privateReadDenied','privateWriteDenied','journalReadDenied','runtimeReadDenied','scriptWriteDenied','payloadWriteDenied')) {
             Require ($result[$key] -ceq $true) ('The second-account ACL test did not observe ' + $key + '.')
         }
     } finally {
