@@ -16,6 +16,7 @@ public sealed partial class PilotApplication
     private readonly Dictionary<string, TicketDetailResult> _simulationDetails = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Kind, string Value)> _simulationActions = new(StringComparer.Ordinal);
     private bool _simulationBrowserVisible;
+    private IDisposable? _simulationRelaisPause;
 
     private static object SimulationReply(object value, string? message = null)
     {
@@ -38,6 +39,10 @@ public sealed partial class PilotApplication
         var root = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Simulation-" + Guid.NewGuid().ToString("N"));
         PilotApplication? next = null; var previous = _simulation; var revision = Revision + 1;
         var realDataRoot = AppPaths.DataRoot;
+        // The normal profile remains alive behind the isolated simulation. Hold
+        // its background work for the whole simulation, including preparation;
+        // the child must not compete with the parent's BGE index or documents.
+        IDisposable? background = QuietRelais();
         var timing = System.Diagnostics.Stopwatch.StartNew();
         void Progress(string stage)
         {
@@ -68,7 +73,10 @@ public sealed partial class PilotApplication
             }
             Volatile.Write(ref _mapTileGrant, null);
             _simulation = next; _revision = next.Revision;
-            if (previous is not null) await previous.DisposeAsync().ConfigureAwait(false);
+            var previousPause = _simulationRelaisPause;
+            _simulationRelaisPause = background; background = null;
+            try { if (previous is not null) await previous.DisposeAsync().ConfigureAwait(false); }
+            finally { previousPause?.Dispose(); }
             Progress("Copie isolée prête");
             Publish("settings.changed", new { settings = Settings, revision = Revision });
             Publish("session.changed", SessionState());
@@ -84,7 +92,10 @@ public sealed partial class PilotApplication
             }
             throw;
         }
+        finally { background?.Dispose(); }
     }
+
+    private void ReleaseSimulationRelaisPause() => Interlocked.Exchange(ref _simulationRelaisPause, null)?.Dispose();
 
     private void RebaseSimulationSettings(AppSettings settings)
     {

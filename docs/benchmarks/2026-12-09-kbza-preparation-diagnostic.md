@@ -355,7 +355,95 @@ ne pourra être produit sans leurs deux succès. En cas d'échec, les ZIP origin
 seront retenus séparément comme pièces de diagnostic privées, sans qualification
 ni publication.
 
-**Le dernier pack effectivement testé (`62df4363`) échoue encore dans la copie.
-La coordination avec BGE doit réussir les deux parcours natifs et l'inspection
-des ZIP originaux avant toute livraison qualifiée.** Ni les observations
-partielles ni les succès des composants ne leur sont attribués.
+À cette étape, le dernier pack effectivement testé (`62df4363`) échouait encore
+dans la copie. Les résultats suivants qualifient séparément la correction de
+préparation et les parties exécutées du parcours complet.
+
+## Résultats du candidat d07de17 avec les vrais composants
+
+Le source applicatif est exactement `d07de17bf6efefff507a16b94248641facbdd4b6`.
+Les CI publiques [Chatbot](https://github.com/M4D135/GLPI-Pilot/actions/runs/48289861753)
+et [Interface](https://github.com/M4D135/GLPI-Pilot/actions/runs/48289862645)
+réussissent à leur première tentative. L'EXE Windows porte le SHA-256
+`7feb8f6266d3d9bd212bf5f3700ecdedf7747d155bf4eced98e6c46882f5cd02`.
+
+### Comparaison ciblée avec BGE installé
+
+Le [run privé A/B 48292132222](https://github.com/M4D135/kbza/actions/runs/48292132222),
+tentative 1, exécute la baseline `62df4363` puis `d07de17` sur la même VM à deux
+processeurs logiques, avec les mêmes composants et Evergreen `158.0.4370.45`.
+La baseline termine ses 7 243 copies, mais expire pendant `identity` à
+180 102 ms ; le candidat devient prêt à 41 283 ms, avec statut et événement
+confirmés à 42 159 ms. Les deux nettoyages sont confirmés.
+
+Un enfant GLPI apparaît environ 21,287 secondes après l'hôte de la baseline
+et consomme 114,21875 secondes CPU sur 162,400675 secondes observées.
+Aucun enfant GLPI n'est observé dans les seize relevés du candidat. Cette
+différence étaye la concurrence BGE ; l'ordre des passages, les caches possibles
+et la cadence d'environ cinq secondes empêchent d'isoler entièrement sa part.
+Le run est rouge parce que la baseline échoue ; son étape candidat réussit.
+L'artefact de preuves `16279617682` a pour SHA-256 recalculé
+`ecd38a0b626e18df07840754fdb1bfb478f25e31f5e3af340fefe4cd2837b4ba`.
+
+### Les deux ZIP passent KBZA, puis dépassent le budget UI
+
+Le [run complet 48290157473](https://github.com/M4D135/kbza/actions/runs/48290157473),
+tentative 1, utilise le workflow `8d7c68a25c786407e79fadb58d60b7399bdc8a48`.
+Ses neuf étapes autonomes réussissent, les dix-huit empreintes stdout/stderr
+correspondent et les quatre scénarios KBZA sont explicitement réussis.
+Les nouvelles branches Windows de verrou, de pauses imbriquées, de reprise
+après succès ou échec et d'annulation sont ainsi exécutées.
+
+| Preuve native | PROD | PROD-LIGHT |
+| --- | ---: | ---: |
+| Runtime prêt et statut du journal, premier lancement | 49,896 s | 42,990 s |
+| Runtime prêt et statut du journal, redémarrage | 28,956 s | 21,466 s |
+| Deux parcours KBZA cumulés | 162,218 s | 156,558 s |
+| Appel KBZA le plus long | 15,822 s | 18,837 s |
+| Assertions réussies avant l'échec UI | 44 | 62 |
+
+Les deux éditions conservent les échanges « Bonjour » puis « Merci », trouvent
+le message original et rouvrent les quatre messages après redémarrage avec les
+mêmes contenus, identités, dates, ordre et révisions. Les durées « runtime prêt »
+incluent les appels de statut du journal et ne mesurent pas seulement la copie.
+Les limites KBZA de 180 secondes, 20 secondes par opération et 300 secondes
+cumulées ne sont pas atteintes.
+
+L'échec commun est `OperationCanceledException`, avec
+`interactionDeadlineReached=true` et `kbzaDeadlineReached=false` :
+PROD atteint 423 301 ms d'interactions au contrôle de préparation terrain,
+PROD-LIGHT 420 915 ms au contrôle du troisième lancement. Les diagnostics
+ultérieurs de préparation réussissent sur chacun des deux ZIP, mais ne changent
+pas ces verdicts. Le reçu de livraison et les artefacts qualifiés sont absents.
+Les originaux sont conservés pour diagnostic dans l'artefact privé `16281332237`.
+L'artefact de petites preuves `16281062284`, 2 322 135 octets, a pour SHA-256
+recalculé `4cbea4ec95311d5fe853b5ad09dc918c7a7179fc3456fe5baf7b16a25c74a1d6`.
+
+### Travail du profil normal pendant la démonstration
+
+Les visites de routes cumulent 321,104 secondes dans PROD et 274,278 dans LIGHT.
+Pendant la démonstration, les enfants GLPI compatibles avec le worker BGE
+consomment respectivement 106,171875 et 101,421875 secondes CPU mesurées.
+Le code empêchait le démarrage de l'index propre à une instance de simulation,
+mais laissait celui du profil normal actif derrière cette instance.
+
+Cette activité n'explique pas seule les lenteurs. La route `planning` PROD dure
+52,157 secondes ; sur 48,185 secondes couvertes, un processus WebView consomme
+46,703 secondes CPU, contre 2,375 pour l'enfant BGE. Deux collectes de processus
+manquent dans cette fenêtre. Les compteurs bornent les observations et ne
+permettent pas d'attribuer toute la différence entre éditions à un seul moteur.
+
+Le candidat tient maintenant une pause du profil normal pendant la préparation
+et toute la durée de la simulation. Le remplacement d'une simulation garde les
+pauses imbriquées ; une entrée échouée libère seulement sa propre pause. La sortie
+rend le travail attendu au profil normal et la fermeture libère la pause après
+avoir fermé l'index. Les composants, les contrôles et leurs budgets restent
+inchangés. **Cette correction de simulation attend sa qualification native dans
+les deux ZIP ; les packs d07de17 restent non qualifiés pour la livraison.**
+
+La compilation applicative réussit sans avertissement ni erreur. Le groupe
+portable `--relais-background-only` passe 3/3 : entrée réelle dans la démo,
+remplacement, remplacement annulé, pauses indépendantes, reprise d'un seul lot
+après la dernière libération et fermeture sans reprise. Ces contrôles utilisent
+une fiche et des vecteurs factices ; ils ne mesurent pas le gain de durée du
+parcours Windows avec BGE réel.

@@ -117,7 +117,11 @@ public sealed partial class PilotApplication
         if (_simulation is not { } simulation) return SessionState();
         var nextRevision = simulation.Revision + 1;
         try { await simulation.DisposeAsync().ConfigureAwait(false); }
-        finally { _simulation = null; _revision = nextRevision; _testImportDraft = null; InvalidatePreparedActions(); }
+        finally
+        {
+            _simulation = null; _revision = nextRevision; _testImportDraft = null; InvalidatePreparedActions();
+            ReleaseSimulationRelaisPause();
+        }
         Publish("settings.changed", new { settings = Settings, revision = Revision });
         Publish("session.changed", SessionState());
         return SessionState();
