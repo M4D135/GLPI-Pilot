@@ -1,0 +1,1386 @@
+{
+  "schema": "glpi-user-opencode-real/1",
+  "appSourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "driverCommit": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+  "syntheticOnly": true,
+  "privateKbzaIncluded": false,
+  "scenario": "application-prewarmed",
+  "warm": {
+    "requested": true,
+    "operation": "relais.warm",
+    "startedAt": "2026-12-09T20:54:24.6003575+00:00",
+    "startElapsedMs": 1969.9332,
+    "observationBudgetMs": 187000,
+    "elapsedMs": 80270.4584,
+    "normalCompletionObserved": true,
+    "realEngineWorkObserved": true,
+    "liveProcessesObserved": true,
+    "outcome": {
+      "question": 0,
+      "elapsedMs": 82173.1079,
+      "trace": {
+        "phase": "warm.first",
+        "elapsedMs": 80193.8466,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    "failure": null,
+    "join": {
+      "warmingCleared": true,
+      "semaphoreAvailable": 1,
+      "readOnly": true,
+      "elapsedMs": 80264.6632,
+      "observedAtMs": 82234.5996
+    },
+    "observer": {
+      "observedProperty": "RelaisHarness.Trace",
+      "attachment": "reflection-on-production-host",
+      "productionHost": true,
+      "launchUnchanged": true,
+      "limitsUnchanged": true,
+      "otherFieldsUnchanged": true,
+      "noFakeFactories": true,
+      "completionFieldsReadOnly": [
+        "warming",
+        "one.CurrentCount"
+      ]
+    },
+    "measures": [
+      {
+        "question": 0,
+        "elapsedMs": 9690.8601,
+        "measure": {
+          "phase": "CacheUpdate",
+          "elapsedMs": 7708.5032,
+          "slot": -1,
+          "task": -1,
+          "tokens": 0,
+          "milliseconds": 0.01,
+          "tokensPerSecond": 0,
+          "progress": 0,
+          "instance": 1
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 60275.5509,
+        "measure": {
+          "phase": "PromptProgress",
+          "elapsedMs": 58293.4857,
+          "slot": 0,
+          "task": 0,
+          "tokens": 1215,
+          "milliseconds": 50600,
+          "tokensPerSecond": 24.01,
+          "progress": 0.7,
+          "instance": 1
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 80806.2819,
+        "measure": {
+          "phase": "PromptProgress",
+          "elapsedMs": 78824.2159,
+          "slot": 0,
+          "task": 0,
+          "tokens": 1715,
+          "milliseconds": 71130,
+          "tokensPerSecond": 24.11,
+          "progress": 0.99,
+          "instance": 1
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 81681.2121,
+        "measure": {
+          "phase": "PromptProgress",
+          "elapsedMs": 79699.1464,
+          "slot": 0,
+          "task": 0,
+          "tokens": 1727,
+          "milliseconds": 72000,
+          "tokensPerSecond": 23.99,
+          "progress": 1,
+          "instance": 1
+        }
+      }
+    ],
+    "hostTrace": [
+      {
+        "question": 0,
+        "elapsedMs": 1979.6729,
+        "trace": {
+          "phase": "warm.begin",
+          "elapsedMs": 0.1132,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 6967.715,
+        "trace": {
+          "phase": "warm.engine.ready",
+          "elapsedMs": 4988.4545,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 9492.6366,
+        "trace": {
+          "phase": "warm.component.ready",
+          "elapsedMs": 7513.3748,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 9576.7219,
+        "trace": {
+          "phase": "warm.tools.ready",
+          "elapsedMs": 7597.4607,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 9586.7631,
+        "trace": {
+          "phase": "warm.prompt",
+          "elapsedMs": 7607.5022,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      },
+      {
+        "question": 0,
+        "elapsedMs": 82173.1079,
+        "trace": {
+          "phase": "warm.first",
+          "elapsedMs": 80193.8466,
+          "calls": 0,
+          "tool": "",
+          "stop": "",
+          "characters": 0
+        }
+      }
+    ]
+  },
+  "usesFakeEngine": false,
+  "usesFakeComponent": false,
+  "applicationPath": "relais.agent.ask -\u003E AnswerRelaisUserHarnessAsync",
+  "modelId": "qwen3.5-9b",
+  "reasoning": "fast",
+  "maxTools": 2,
+  "turnSeconds": 60,
+  "generation": {
+    "modelId": "qwen3.5-9b",
+    "generation": {
+      "thinking": "auto",
+      "effectiveThinking": "off",
+      "temperature": null,
+      "effectiveTemperature": 0.3,
+      "recommendedTemperature": true,
+      "nativeEffort": false,
+      "thoughtTokens": 0,
+      "defaultStatus": "measured-synthetic",
+      "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-9B",
+      "modes": [
+        "auto",
+        "off",
+        "low",
+        "high",
+        "xhigh"
+      ]
+    }
+  },
+  "questions": [
+    {
+      "number": 1,
+      "question": "Mon imprimante USB ne fonctionne plus. Que dit la FAQ pour la remettre en marche ?",
+      "passed": true,
+      "elapsedMs": 49238.7353,
+      "articleReads": 3,
+      "reply": {
+        "conversationId": "17e84305be8740d5ae7e2a7923054b63",
+        "mode": "written",
+        "answer": "Voici les passages v\u00E9rifi\u00E9s des sources trouv\u00E9es.\n\n\u00AB FAQ GLPI \u00B7 Imprimante USB inactive :\nRebranchez le c\u00E2ble USB. L\u2019imprimante peut ensuite \u00EAtre r\u00E9essay\u00E9e. \u00BB [1]",
+        "points": [
+          {
+            "sourceKey": "help:0717423e5e0442089c67cd916aa75b3b",
+            "quote": "Rebranchez le c\u00E2ble USB. L\u2019imprimante peut ensuite \u00EAtre r\u00E9essay\u00E9e.",
+            "also": [],
+            "sheet": null,
+            "document": null,
+            "conversation": null
+          }
+        ],
+        "sources": [
+          {
+            "key": "help:0717423e5e0442089c67cd916aa75b3b",
+            "label": "FAQ GLPI \u00B7 Imprimante USB inactive",
+            "text": "Rebranchez le c\u00E2ble USB. L\u2019imprimante peut ensuite \u00EAtre r\u00E9essay\u00E9e.",
+            "ticketId": "",
+            "url": "",
+            "verifiedSolution": true,
+            "document": null,
+            "conversation": null,
+            "help": {
+              "key": "help:0717423e5e0442089c67cd916aa75b3b",
+              "kind": "faq",
+              "label": "FAQ GLPI \u00B7 Imprimante USB inactive",
+              "text": "Rebranchez le c\u00E2ble USB. L\u2019imprimante peut ensuite \u00EAtre r\u00E9essay\u00E9e.",
+              "evidenceText": "FAQ GLPI \u00B7 Imprimante USB inactive :\nRebranchez le c\u00E2ble USB. L\u2019imprimante peut ensuite \u00EAtre r\u00E9essay\u00E9e."
+            }
+          }
+        ],
+        "unverified": [],
+        "mark": "",
+        "steps": [
+          {
+            "tool": "harness",
+            "label": "Je cherche dans l\u2019aide publi\u00E9e de votre portail"
+          },
+          {
+            "tool": "solutions",
+            "label": "Recherche dans la FAQ publi\u00E9e de votre portail GLPI"
+          },
+          {
+            "tool": "harness",
+            "label": "Je relis un passage d\u2019aide autoris\u00E9"
+          }
+        ],
+        "stopReason": "",
+        "hasMore": false,
+        "observedAt": "2026-12-09T20:56:34.0833036\u002B00:00",
+        "learning": {
+          "state": "off",
+          "message": "Historique d\u00E9sactiv\u00E9 : cet \u00E9change et ses d\u00E9riv\u00E9s ne sont pas conserv\u00E9s."
+        },
+        "components": {
+          "opencode": {
+            "state": "used",
+            "detail": "OpenCode a organis\u00E9 la r\u00E9ponse avec le mod\u00E8le local \u00B7 2 appels d\u2019outil.",
+            "calls": 2,
+            "ready": null,
+            "total": null,
+            "texts": null,
+            "tickets": null,
+            "sheets": null,
+            "memory": null,
+            "documents": null
+          },
+          "meaning": {
+            "state": "fallback",
+            "detail": "BGE a pr\u00E9par\u00E9 la demande, mais aucun contenu index\u00E9 n\u2019est pr\u00EAt pour cette recherche. Les mots sont utilis\u00E9s.",
+            "calls": null,
+            "ready": null,
+            "total": null,
+            "texts": 1,
+            "tickets": 0,
+            "sheets": 0,
+            "memory": 0,
+            "documents": 0
+          },
+          "kbza": {
+            "state": "skipped",
+            "detail": "KBZA n\u2019a pas \u00E9t\u00E9 sollicit\u00E9 pour cette question.",
+            "calls": null,
+            "ready": null,
+            "total": null,
+            "texts": null,
+            "tickets": null,
+            "sheets": null,
+            "memory": null,
+            "documents": null
+          }
+        },
+        "chat": {
+          "name": "Assistance utilisateurs",
+          "audience": "user",
+          "revision": 1
+        },
+        "generation": {
+          "thinking": "auto",
+          "effectiveThinking": "off",
+          "temperature": null,
+          "effectiveTemperature": 0.3,
+          "recommendedTemperature": true,
+          "nativeEffort": false,
+          "thoughtTokens": 0,
+          "defaultStatus": "measured-synthetic",
+          "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-9B",
+          "modes": [
+            "auto",
+            "off",
+            "low",
+            "high",
+            "xhigh"
+          ]
+        }
+      },
+      "error": null
+    },
+    {
+      "number": 2,
+      "question": "Ma connexion VPN a \u00E9t\u00E9 interrompue. Quelle proc\u00E9dure la FAQ conseille-t-elle ?",
+      "passed": true,
+      "elapsedMs": 39211.3373,
+      "articleReads": 3,
+      "reply": {
+        "conversationId": "b14495d345c14498852b02097eeca69d",
+        "mode": "written",
+        "answer": "Voici les passages v\u00E9rifi\u00E9s des sources trouv\u00E9es.\n\n\u00AB FAQ GLPI \u00B7 Connexion VPN interrompue :\nFermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN. \u00BB [1]",
+        "points": [
+          {
+            "sourceKey": "help:5d3a972fd963452687892f374ce4b27b",
+            "quote": "Fermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN.",
+            "also": [],
+            "sheet": null,
+            "document": null,
+            "conversation": null
+          }
+        ],
+        "sources": [
+          {
+            "key": "help:5d3a972fd963452687892f374ce4b27b",
+            "label": "FAQ GLPI \u00B7 Connexion VPN interrompue",
+            "text": "Fermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN.",
+            "ticketId": "",
+            "url": "",
+            "verifiedSolution": true,
+            "document": null,
+            "conversation": null,
+            "help": {
+              "key": "help:5d3a972fd963452687892f374ce4b27b",
+              "kind": "faq",
+              "label": "FAQ GLPI \u00B7 Connexion VPN interrompue",
+              "text": "Fermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN.",
+              "evidenceText": "FAQ GLPI \u00B7 Connexion VPN interrompue :\nFermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN."
+            }
+          }
+        ],
+        "unverified": [],
+        "mark": "",
+        "steps": [
+          {
+            "tool": "harness",
+            "label": "Je cherche dans l\u2019aide publi\u00E9e de votre portail"
+          },
+          {
+            "tool": "solutions",
+            "label": "Recherche dans la FAQ publi\u00E9e de votre portail GLPI"
+          },
+          {
+            "tool": "harness",
+            "label": "Je relis un passage d\u2019aide autoris\u00E9"
+          }
+        ],
+        "stopReason": "",
+        "hasMore": false,
+        "observedAt": "2026-12-09T20:57:13.3196021\u002B00:00",
+        "learning": {
+          "state": "off",
+          "message": "Historique d\u00E9sactiv\u00E9 : cet \u00E9change et ses d\u00E9riv\u00E9s ne sont pas conserv\u00E9s."
+        },
+        "components": {
+          "opencode": {
+            "state": "used",
+            "detail": "OpenCode a organis\u00E9 la r\u00E9ponse avec le mod\u00E8le local \u00B7 2 appels d\u2019outil.",
+            "calls": 2,
+            "ready": null,
+            "total": null,
+            "texts": null,
+            "tickets": null,
+            "sheets": null,
+            "memory": null,
+            "documents": null
+          },
+          "meaning": {
+            "state": "fallback",
+            "detail": "BGE a pr\u00E9par\u00E9 la demande, mais aucun contenu index\u00E9 n\u2019est pr\u00EAt pour cette recherche. Les mots sont utilis\u00E9s.",
+            "calls": null,
+            "ready": null,
+            "total": null,
+            "texts": 1,
+            "tickets": 0,
+            "sheets": 0,
+            "memory": 0,
+            "documents": 0
+          },
+          "kbza": {
+            "state": "skipped",
+            "detail": "KBZA n\u2019a pas \u00E9t\u00E9 sollicit\u00E9 pour cette question.",
+            "calls": null,
+            "ready": null,
+            "total": null,
+            "texts": null,
+            "tickets": null,
+            "sheets": null,
+            "memory": null,
+            "documents": null
+          }
+        },
+        "chat": {
+          "name": "Assistance utilisateurs",
+          "audience": "user",
+          "revision": 1
+        },
+        "generation": {
+          "thinking": "auto",
+          "effectiveThinking": "off",
+          "temperature": null,
+          "effectiveTemperature": 0.3,
+          "recommendedTemperature": true,
+          "nativeEffort": false,
+          "thoughtTokens": 0,
+          "defaultStatus": "measured-synthetic",
+          "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-9B",
+          "modes": [
+            "auto",
+            "off",
+            "low",
+            "high",
+            "xhigh"
+          ]
+        }
+      },
+      "error": null
+    }
+  ],
+  "engineMeasures": [
+    {
+      "question": 0,
+      "elapsedMs": 9690.8601,
+      "measure": {
+        "phase": "CacheUpdate",
+        "elapsedMs": 7708.5032,
+        "slot": -1,
+        "task": -1,
+        "tokens": 0,
+        "milliseconds": 0.01,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 60275.5509,
+      "measure": {
+        "phase": "PromptProgress",
+        "elapsedMs": 58293.4857,
+        "slot": 0,
+        "task": 0,
+        "tokens": 1215,
+        "milliseconds": 50600,
+        "tokensPerSecond": 24.01,
+        "progress": 0.7,
+        "instance": 1
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 80806.2819,
+      "measure": {
+        "phase": "PromptProgress",
+        "elapsedMs": 78824.2159,
+        "slot": 0,
+        "task": 0,
+        "tokens": 1715,
+        "milliseconds": 71130,
+        "tokensPerSecond": 24.11,
+        "progress": 0.99,
+        "instance": 1
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 81681.2121,
+      "measure": {
+        "phase": "PromptProgress",
+        "elapsedMs": 79699.1464,
+        "slot": 0,
+        "task": 0,
+        "tokens": 1727,
+        "milliseconds": 72000,
+        "tokensPerSecond": 23.99,
+        "progress": 1,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 97084.0299,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 95101.9643,
+        "slot": 0,
+        "task": 8,
+        "tokens": 48,
+        "milliseconds": 2750.75,
+        "tokensPerSecond": 17.45,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 97084.5201,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 95102.456,
+        "slot": 0,
+        "task": 8,
+        "tokens": 41,
+        "milliseconds": 6850.31,
+        "tokensPerSecond": 5.84,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 97084.7643,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 95102.7002,
+        "slot": 0,
+        "task": 8,
+        "tokens": 89,
+        "milliseconds": 9601.05,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 116930.6774,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 114948.6117,
+        "slot": 0,
+        "task": 51,
+        "tokens": 42,
+        "milliseconds": 2582.29,
+        "tokensPerSecond": 16.26,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 116930.8337,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 114948.7692,
+        "slot": 0,
+        "task": 51,
+        "tokens": 88,
+        "milliseconds": 15395.01,
+        "tokensPerSecond": 5.65,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 116930.9391,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 114948.875,
+        "slot": 0,
+        "task": 51,
+        "tokens": 130,
+        "milliseconds": 17977.3,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 130932.8114,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 128950.7456,
+        "slot": 0,
+        "task": 141,
+        "tokens": 51,
+        "milliseconds": 2944.77,
+        "tokensPerSecond": 17.32,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 130932.9834,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 128950.919,
+        "slot": 0,
+        "task": 141,
+        "tokens": 60,
+        "milliseconds": 10561.33,
+        "tokensPerSecond": 5.59,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 130933.101,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 128951.0366,
+        "slot": 0,
+        "task": 141,
+        "tokens": 111,
+        "milliseconds": 13506.1,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 140677.1986,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 138695.1327,
+        "slot": 0,
+        "task": 203,
+        "tokens": 48,
+        "milliseconds": 2798.49,
+        "tokensPerSecond": 17.15,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 140677.3386,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 138695.2746,
+        "slot": 0,
+        "task": 203,
+        "tokens": 37,
+        "milliseconds": 6253.61,
+        "tokensPerSecond": 5.76,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 140677.4226,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 138695.3586,
+        "slot": 0,
+        "task": 203,
+        "tokens": 85,
+        "milliseconds": 9052.1,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153253.0685,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 151271.0029,
+        "slot": 0,
+        "task": 242,
+        "tokens": 43,
+        "milliseconds": 2515.28,
+        "tokensPerSecond": 17.1,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153253.19,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 151271.1256,
+        "slot": 0,
+        "task": 242,
+        "tokens": 55,
+        "milliseconds": 9539.6,
+        "tokensPerSecond": 5.66,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153253.2492,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 151271.1852,
+        "slot": 0,
+        "task": 242,
+        "tokens": 98,
+        "milliseconds": 12054.88,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 168899.9463,
+      "measure": {
+        "phase": "Prompt",
+        "elapsedMs": 166917.8798,
+        "slot": 0,
+        "task": 299,
+        "tokens": 53,
+        "milliseconds": 3368.06,
+        "tokensPerSecond": 15.74,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 168900.0649,
+      "measure": {
+        "phase": "Generate",
+        "elapsedMs": 166918.0008,
+        "slot": 0,
+        "task": 299,
+        "tokens": 64,
+        "milliseconds": 11805.85,
+        "tokensPerSecond": 5.34,
+        "progress": 0,
+        "instance": 1
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 168900.134,
+      "measure": {
+        "phase": "Total",
+        "elapsedMs": 166918.0699,
+        "slot": 0,
+        "task": 299,
+        "tokens": 117,
+        "milliseconds": 15173.9,
+        "tokensPerSecond": 0,
+        "progress": 0,
+        "instance": 1
+      }
+    }
+  ],
+  "harnessMeasures": [
+    {
+      "question": 0,
+      "elapsedMs": 1979.6729,
+      "trace": {
+        "phase": "warm.begin",
+        "elapsedMs": 0.1132,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 6967.715,
+      "trace": {
+        "phase": "warm.engine.ready",
+        "elapsedMs": 4988.4545,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 9492.6366,
+      "trace": {
+        "phase": "warm.component.ready",
+        "elapsedMs": 7513.3748,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 9576.7219,
+      "trace": {
+        "phase": "warm.tools.ready",
+        "elapsedMs": 7597.4607,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 9586.7631,
+      "trace": {
+        "phase": "warm.prompt",
+        "elapsedMs": 7607.5022,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 0,
+      "elapsedMs": 82173.1079,
+      "trace": {
+        "phase": "warm.first",
+        "elapsedMs": 80193.8466,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87422.2198,
+      "trace": {
+        "phase": "question.wait",
+        "elapsedMs": 0.0024,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87422.246,
+      "trace": {
+        "phase": "question.begin",
+        "elapsedMs": 0.0303,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87426.402,
+      "trace": {
+        "phase": "engine.ready",
+        "elapsedMs": 4.1851,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87427.0141,
+      "trace": {
+        "phase": "component.ready",
+        "elapsedMs": 4.7979,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87427.0558,
+      "trace": {
+        "phase": "tools.ready",
+        "elapsedMs": 4.8401,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 87448.6181,
+      "trace": {
+        "phase": "question.prompt",
+        "elapsedMs": 26.4001,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 92343.1809,
+      "trace": {
+        "phase": "tool.announced",
+        "elapsedMs": 4920.9623,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 97095.1174,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 9672.9001,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 97096.2585,
+      "trace": {
+        "phase": "tool.begin",
+        "elapsedMs": 9674.0419,
+        "calls": 1,
+        "tool": "chercher_aide",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 98922.2549,
+      "trace": {
+        "phase": "tool.end",
+        "elapsedMs": 11500.0374,
+        "calls": 1,
+        "tool": "chercher_aide",
+        "stop": "",
+        "characters": 91
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 98953.4182,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 11531.2006,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 101646.0371,
+      "trace": {
+        "phase": "answer.first",
+        "elapsedMs": 14223.8195,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 101646.0389,
+      "trace": {
+        "phase": "answer.after-tool",
+        "elapsedMs": 14223.8232,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 113424.6542,
+      "trace": {
+        "phase": "tool.announced",
+        "elapsedMs": 26002.4358,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 116941.7909,
+      "trace": {
+        "phase": "tool.begin",
+        "elapsedMs": 29519.5738,
+        "calls": 2,
+        "tool": "lire_aide",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 117397.4931,
+      "trace": {
+        "phase": "tool.end",
+        "elapsedMs": 29975.2748,
+        "calls": 2,
+        "tool": "lire_aide",
+        "stop": "",
+        "characters": 108
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 117397.5128,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 29975.297,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 117420.907,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 29998.689,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 120480.6045,
+      "trace": {
+        "phase": "answer.after-tool",
+        "elapsedMs": 33058.3857,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 1,
+      "elapsedMs": 131442.7247,
+      "trace": {
+        "phase": "question.stop",
+        "elapsedMs": 44020.5069,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131572.0468,
+      "trace": {
+        "phase": "question.wait",
+        "elapsedMs": 0.0021,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131572.0495,
+      "trace": {
+        "phase": "question.begin",
+        "elapsedMs": 0.0062,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131572.9262,
+      "trace": {
+        "phase": "engine.ready",
+        "elapsedMs": 0.8819,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131572.9723,
+      "trace": {
+        "phase": "component.ready",
+        "elapsedMs": 0.929,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131573.0036,
+      "trace": {
+        "phase": "tools.ready",
+        "elapsedMs": 0.9583,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 131588.9557,
+      "trace": {
+        "phase": "question.prompt",
+        "elapsedMs": 16.9102,
+        "calls": 0,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 136498.5883,
+      "trace": {
+        "phase": "tool.announced",
+        "elapsedMs": 4926.5405,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 140687.5677,
+      "trace": {
+        "phase": "tool.begin",
+        "elapsedMs": 9115.5221,
+        "calls": 1,
+        "tool": "chercher_aide",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 141166.4272,
+      "trace": {
+        "phase": "tool.end",
+        "elapsedMs": 9594.3815,
+        "calls": 1,
+        "tool": "chercher_aide",
+        "stop": "",
+        "characters": 93
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 141166.4439,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 9594.4005,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 141193.7721,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 9621.7254,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 143822.0619,
+      "trace": {
+        "phase": "answer.first",
+        "elapsedMs": 12250.0116,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 143822.0642,
+      "trace": {
+        "phase": "answer.after-tool",
+        "elapsedMs": 12250.0209,
+        "calls": 1,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 149743.0985,
+      "trace": {
+        "phase": "tool.announced",
+        "elapsedMs": 18171.0506,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153263.0503,
+      "trace": {
+        "phase": "tool.begin",
+        "elapsedMs": 21691.0039,
+        "calls": 2,
+        "tool": "lire_aide",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153691.5696,
+      "trace": {
+        "phase": "tool.end",
+        "elapsedMs": 22119.5228,
+        "calls": 2,
+        "tool": "lire_aide",
+        "stop": "",
+        "characters": 127
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153691.5847,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 22119.5413,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 153720.595,
+      "trace": {
+        "phase": "tool.progress",
+        "elapsedMs": 22148.5471,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 157204.1189,
+      "trace": {
+        "phase": "answer.after-tool",
+        "elapsedMs": 25632.071,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    },
+    {
+      "question": 2,
+      "elapsedMs": 170684.1284,
+      "trace": {
+        "phase": "question.stop",
+        "elapsedMs": 39112.0833,
+        "calls": 2,
+        "tool": "",
+        "stop": "",
+        "characters": 0
+      }
+    }
+  ],
+  "processesObserved": [
+    {
+      "id": 3056,
+      "startedUtcTicks": 639324464696499777,
+      "name": "opencode"
+    },
+    {
+      "id": 2780,
+      "startedUtcTicks": 639324464698997366,
+      "name": "opencode"
+    },
+    {
+      "id": 7976,
+      "startedUtcTicks": 639324464646231168,
+      "name": "llama-server"
+    }
+  ],
+  "permissions": {
+    "technicalOperationDenied": true,
+    "unauthorizedRequests": 0,
+    "unpublishedArticleReads": 0
+  },
+  "cleanup": {
+    "clean": true,
+    "remainingProcesses": [],
+    "observedProcessesStillRunning": [],
+    "workingDirectories": 0
+  },
+  "failures": [],
+  "passed": true
+}

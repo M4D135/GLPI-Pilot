@@ -1,0 +1,9 @@
+  Determining projects to restore...
+  Restored D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\TicketResolutionChecks.csproj (in 194 ms).
+  TicketResolutionChecks -> D:\a\GLPI-Pilot\GLPI-Pilot\tests\TicketResolutionChecks\bin\Release\net10.0\TicketResolutionChecks.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:14.31

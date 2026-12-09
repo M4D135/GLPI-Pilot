@@ -1,0 +1,4 @@
+USER_REAL_WARM elapsed_ms=80269 phase=warm.first native_work=True live_processes=True
+USER_REAL_RESULT question=1 passed=True elapsed_ms=49238
+USER_REAL_RESULT question=2 passed=True elapsed_ms=39211
+USER_REAL_SUMMARY {"passed":true,"questions":2,"cleanup":true,"failures":0}

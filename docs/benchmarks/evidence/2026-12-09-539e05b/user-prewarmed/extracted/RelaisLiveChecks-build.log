@@ -1,0 +1,9 @@
+  Determining projects to restore...
+  Restored D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\RelaisLiveChecks.csproj (in 10.09 sec).
+  RelaisLiveChecks -> D:\a\GLPI-Pilot\GLPI-Pilot\tests\RelaisLiveChecks\bin\Release\net10.0\RelaisLiveChecks.dll
+
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:34.24

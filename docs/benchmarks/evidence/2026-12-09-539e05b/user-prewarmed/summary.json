@@ -1,0 +1,128 @@
+{
+  "schema": "glpi-user-application-prewarmed-success/1",
+  "appSourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "appSourceTree": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+  "driverCommit": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+  "branch": "test/user-opencode-539e05b",
+  "runId": 48402600714,
+  "runAttempt": 1,
+  "jobId": 148656094407,
+  "runUrl": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402600714",
+  "conclusion": "success",
+  "compilationWarnings": 0,
+  "compilationErrors": 0,
+  "syntheticOnly": true,
+  "privateKbzaIncluded": false,
+  "chatWeightsUploaded": false,
+  "persistentModelCache": false,
+  "productDeadlinesChanged": false,
+  "preparationBudgetsMinutes": {
+    "model": 45,
+    "job": 70
+  },
+  "questionsTurnSeconds": 60,
+  "maxTools": 2,
+  "warmObservationBudgetMs": 187000,
+  "warmElapsedMs": 80270.4584,
+  "warmPhase": "warm.first",
+  "normalWarmCompletionAndReadOnlyJoinVerified": true,
+  "generation": {
+    "thinking": "auto",
+    "effectiveThinking": "off",
+    "temperature": null,
+    "effectiveTemperature": 0.3,
+    "recommendedTemperature": true,
+    "nativeEffort": false,
+    "thoughtTokens": 0,
+    "defaultStatus": "measured-synthetic",
+    "sourceUrl": "https://huggingface.co/Qwen/Qwen3.5-9B",
+    "modes": [
+      "auto",
+      "off",
+      "low",
+      "high",
+      "xhigh"
+    ]
+  },
+  "questions": [
+    {
+      "number": 1,
+      "question": "Mon imprimante USB ne fonctionne plus. Que dit la FAQ pour la remettre en marche ?",
+      "passed": true,
+      "elapsedMs": 49238.7353,
+      "harnessElapsedMs": 44020.5069,
+      "tools": [
+        "chercher_aide",
+        "lire_aide"
+      ],
+      "articleReads": 3,
+      "answer": "Voici les passages vérifiés des sources trouvées.\n\n« FAQ GLPI · Imprimante USB inactive :\nRebranchez le câble USB. L’imprimante peut ensuite être réessayée. » [1]",
+      "answerForm": "protected verified excerpts",
+      "sourceText": "Rebranchez le câble USB. L’imprimante peut ensuite être réessayée.",
+      "opencodeState": "used",
+      "meaningState": "fallback",
+      "kbzaState": "skipped",
+      "historyState": "off"
+    },
+    {
+      "number": 2,
+      "question": "Ma connexion VPN a été interrompue. Quelle procédure la FAQ conseille-t-elle ?",
+      "passed": true,
+      "elapsedMs": 39211.3373,
+      "harnessElapsedMs": 39112.0833,
+      "tools": [
+        "chercher_aide",
+        "lire_aide"
+      ],
+      "articleReads": 3,
+      "answer": "Voici les passages vérifiés des sources trouvées.\n\n« FAQ GLPI · Connexion VPN interrompue :\nFermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN. » [1]",
+      "answerForm": "protected verified excerpts",
+      "sourceText": "Fermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN.",
+      "opencodeState": "used",
+      "meaningState": "fallback",
+      "kbzaState": "skipped",
+      "historyState": "off"
+    }
+  ],
+  "permissions": {
+    "technicalOperationDenied": true,
+    "unauthorizedRequests": 0,
+    "unpublishedArticleReads": 0
+  },
+  "cleanup": {
+    "clean": true,
+    "remainingProcesses": [],
+    "observedProcessesStillRunning": [],
+    "workingDirectories": 0
+  },
+  "externalCleanup": {
+    "schema": "glpi-user-real-cleanup/1",
+    "clean": true,
+    "processes": []
+  },
+  "artifact": {
+    "id": 16333976861,
+    "bytes": 12209,
+    "sha256": "0b7c34277432aef654fc44a84530503a56ded16e226c591774c17bdb49f19bed",
+    "originalBytesLocallyInspected": true,
+    "digestIndependentlyRecomputed": true,
+    "entryCount": 14,
+    "allEntryCrcVerified": true
+  },
+  "limitations": [
+    "Two synthetic public FAQ questions only, after the normal application warm-up.",
+    "Returned answers are protected verified excerpts, not a qualification of unrestricted generated prose.",
+    "BGE prepares the query but search uses lexical fallback because no indexed content is ready.",
+    "KBZA and conversation persistence are not exercised.",
+    "This is the application path inside the separate Windows driver, not a startup test of either distribution EXE or ZIP.",
+    "No conclusion about the 2B model, Qwen4, or performance on another computer."
+  ],
+  "interfaceDriverRun": {
+    "id": 48402601022,
+    "headCommit": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+    "runAttempt": 1,
+    "conclusion": "success",
+    "jobsSucceeded": 5,
+    "isApplicationCandidateRun": false
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "schema": "glpi-user-real-context/1",
+  "appSourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "appSourceTree": "2f46259af31a7fd2d06c5aaa1d6f185adf316fcb",
+  "scenario": "application-prewarmed",
+  "srcTree": "fc32e544ec2e34c28532a2f5418a9dda68eafb5b",
+  "driverSrcTree": "fc32e544ec2e34c28532a2f5418a9dda68eafb5b",
+  "driverCommit": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+  "changedFiles": [
+    ".github/workflows/chatbot-58-user-real.yml",
+    "tests/RelaisLiveChecks/Program.cs",
+    "tests/RelaisLiveChecks/UserHarnessRealChecks.cs"
+  ],
+  "driverSourceSha256": "313ebbb452077382d757e7ea33dc96592aa461a339ffe3fe897f074b0523e56e",
+  "entryPointSha256": "97b83a1e18f7195dc74a780696a17bbf40ec2050d37eebe10d8cbe66e4e6a979",
+  "workflowSha256": "1cd60cd4abab11a04281d44a0c8344ecd3859311a1002c774ca1110c441cb4e1",
+  "run": "48402600714",
+  "attempt": "1",
+  "sdk": "10.0.404",
+  "os": "Microsoft Windows NT 10.0.26100.0",
+  "logicalProcessors": 4,
+  "physicalMemoryBytes": 17174360064,
+  "browserVersion": "158.0.4370.45",
+  "syntheticOnly": true,
+  "privateKbzaIncluded": false,
+  "chatWeightsUploaded": false,
+  "preparation": {
+    "weightsStepMinutes": 45,
+    "jobMinutes": 70,
+    "productDeadlinesChanged": false,
+    "productionCatalogueDownload": true,
+    "persistentCache": false
+  },
+  "scope": "Normal application warm.first/warm.complete, read-only finally join and native work observed, then two real User questions; no cold-path, native EXE, private history or full pack qualification."
+}

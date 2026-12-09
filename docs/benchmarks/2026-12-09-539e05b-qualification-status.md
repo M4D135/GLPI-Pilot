@@ -4,7 +4,7 @@
 
 **Reprise du 9 décembre, 17 h 48 à Paris :** une seule relance du même run a créé la tentative 2. Elle échoue également avant attribution d’un runner, avec zéro étape et zéro artefact. L’annotation de cette tentative, relue directement sur la page GitHub, signale toujours un paiement récent refusé ou un plafond de dépenses. Aucune modification du candidat, du workflow ou des délais n’a été effectuée. L’archive de diagnostic User de 6 241 octets a maintenant été téléchargée et vérifiée indépendamment ; elle confirme l’échec de préparation du modèle et ne contient aucun résultat de question.
 
-Le nouveau diagnostic User avec préchauffage observé a également terminé, mais son téléchargement du modèle expire avant l’exécution du test. Il n’apporte donc aucun résultat sur le préchauffage ni sur les réponses. Les échecs antérieurs restent conservés.
+Le diagnostic User historique du pilote `e30eab0` avait expiré pendant le téléchargement du modèle, avant toute question. La reprise préchauffée sur `539e05b` réussit désormais ses deux questions : elle est documentée dans une section distincte ci-dessous. Les échecs antérieurs restent conservés.
 
 Ce rapport et ses preuves sont enregistrés sur une branche documentaire distincte. Le candidat applicatif et le workflow privé restent figés. Les horaires techniques sont en UTC ; ajouter une heure pour Paris le 9 décembre.
 
@@ -115,7 +115,7 @@ Le petit artefact final de `22ede42`, identifiant `16285654882`, compte 356 628 
 
 La pause du profil normal pendant une simulation, déjà présente dans `22ede42`, attend toujours une mesure dans un parcours natif qui atteint cette simulation. Les diagnostics séparés après échec ne remplacent aucun verdict complet.
 
-## User avec le vrai 9B : trois diagnostics distincts
+## User avec le vrai 9B : trois diagnostics antérieurs
 
 Ces trois diagnostics portent sur les sources applicatives de `22ede4261822513b9a16ff70dc913fe04f31260c`, pas sur un pack qualifié de `539e05b`. La FAQ et les identités sont synthétiques ; aucun de ces essais ne représente la session GLPI réelle de l’utilisateur.
 
@@ -131,9 +131,9 @@ Le dernier pilote se rattache au vrai `RelaisHarnessHost()` et observe ses phase
 
 L’attachement ne change que le callback `Trace` existant. Les références de lancement et de limites, les autres champs et l’absence de factories factices sont vérifiés. Le pilote n’acquiert pas le sémaphore, ne modifie pas ses tokens et n’allonge aucun délai du produit. Les deux attentes partagent le même budget d’observation de **187 s** ; chaque question conserve **60 s et deux outils au maximum**.
 
-La compilation et les revues de cette correction réussissent. Un contrôle portable vérifie son mécanisme d’attachement et de restauration. **Son comportement avec le vrai modèle reste non exécuté dans le dernier run.**
+La compilation et les revues de cette correction réussissent. Un contrôle portable vérifie son mécanisme d’attachement et de restauration. **Son comportement avec le vrai modèle n’était pas exécuté dans le run historique `48312943928`.** La reprise réussie sur `539e05b` est présentée séparément ci-dessous.
 
-### Échec de préparation du dernier diagnostic
+### Échec de préparation du diagnostic e30eab0
 
 L’étape d’installation du 9B commence à **13:31:33 UTC** et expire à **13:41:33 UTC**. Son dernier progrès est :
 
@@ -157,6 +157,36 @@ Le [benchmark technique 48230313322](https://github.com/M4D135/GLPI-Pilot/action
 
 Le 2B conserve une portée d’extraction et de citations ; sa rédaction technique libre n’est pas qualifiée. Qwen4-35B-A3B figure au catalogue, mais n’a pas été exécuté ni benchmarké sur Windows. Les limites restent celles des [essais de modèles](https://github.com/M4D135/GLPI-Pilot/blob/539e05b9e80674e4bf9351914b2cd83c7504560c/docs/benchmarks/2026-12-09-models-windows.md).
 
+## User préchauffé sur 539e05b : deux questions réussies
+
+Le [run 48402600714](https://github.com/M4D135/GLPI-Pilot/actions/runs/48402600714), tentative 1, réussit le 9 décembre 2026 à 20:57:26 UTC. Son pilote `36fad602ca2ead5feadad9c2ad7d870c0e6e5b43`, sur la branche `test/user-opencode-539e05b`, a directement `539e05b` pour parent. La preuve exécutée sous Windows confirme le même arbre applicatif `src` ; seuls le workflow et les deux fichiers de points d’entrée et d’observation du diagnostic diffèrent. Aucune source applicative, aucun catalogue, ni aucun délai du produit n’a été modifié.
+
+Les sources C# du pilote reprennent exactement l’observateur revu `e30eab0`. La préparation CI des poids passe de 10 à 45 minutes et le plafond du job de 35 à 70 minutes. Ces limites de préparation sont distinctes des 187 secondes d’observation du préchauffage et des **60 secondes / deux outils par question**, qui restent inchangés. Dans ce run, le téléchargement atteint 100 % à 20,6 secondes ; l’étape complète de téléchargement et d’attestation dure environ 39 secondes.
+
+| Mesure réelle | Résultat |
+| --- | ---: |
+| Préchauffage normal et libération constatée en lecture seule | **80,270 s**, phase `warm.first`, aucun échec tardif |
+| Question FAQ imprimante USB | **49,239 s** pour l’appel applicatif ; **44,021 s** dans le harnais |
+| Question FAQ VPN | **39,211 s** pour l’appel applicatif ; **39,112 s** dans le harnais |
+| Appels d’outil par question | Exactement **2** : `chercher_aide`, puis `lire_aide` |
+| Lectures de l’article par question | **3**, avec revalidation |
+| Accès non autorisés / article non publié lu | **0 / 0** |
+| Nettoyage applicatif et contrôle CIM final | Réussis, aucune instance ni répertoire de travail restant |
+
+Le vrai Qwen3.5-9B, BGE, OpenCode 2.4.2 et le runtime llama.cpp sont installés et attestés. La température effective reste **0,3** et la réflexion effective désactivée. Le composant OpenCode est déclaré `used` pour les deux réponses, sans motif d’arrêt en échec. Les réponses visibles sont les **extraits FAQ protégés et cités**, exactement identiques aux passages attendus ; ce résultat ne qualifie pas la rédaction libre arbitraire du modèle.
+
+BGE a préparé les demandes, mais le scénario n’a aucun contenu indexé prêt et annonce correctement un **repli lexical**. KBZA est absent et `skipped` ; historique, mémoire et apprentissage sont désactivés dans ce banc. Il s’agit du chemin applicatif au sein d’un pilote Windows séparé, avec FAQ et identités synthétiques, et non du démarrage d’un EXE de distribution ou d’un portail GLPI réel.
+
+La CI Interface déclenchée automatiquement sur le **pilote `36fad602`**, [run 48402601022](https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022), réussit également **5/5 jobs**, à la première tentative. Elle n’est pas réattribuée comme nouvelle exécution des CI du commit applicatif `539e05b`.
+
+Le [rapport autonome](evidence/2026-12-09-539e05b/user-prewarmed/RAPPORT.md), le [rapport brut](evidence/2026-12-09-539e05b/user-prewarmed/extracted/user-real.json) et la [synthèse indépendante](evidence/2026-12-09-539e05b/user-prewarmed/summary.json) conservent les provenances, réponses, durées et limites. L’[archive originale 16333976861](evidence/2026-12-09-539e05b/user-prewarmed/original-artifact-16333976861.zip) compte **12 209 octets** ; ses **14 entrées** ont été lues, leurs CRC et empreintes vérifiés. Son SHA-256 recalculé correspond au digest GitHub :
+
+`0b7c34277432aef654fc44a84530503a56ded16e226c591774c17bdb49f19bed`
+
+L’archive contient seulement les preuves textuelles synthétiques, sans poids du modèle, noyau KBZA privé ni mémoire personnelle. Les poids restent dans le profil temporaire du runner, sans cache persistant et sans téléversement. La relecture indépendante des octets et du rapport confirme ces résultats.
+
+**Les packs complets restent non qualifiés.** Au moment de cette mise à jour documentaire, le [nouveau run des packs 48403016168](https://github.com/M4D135/glpi-kbza-qualification/actions/runs/48403016168) est encore en cours, sans verdict final retenu ici. Le succès User ne remplace pas le succès requis des deux EXE PROD et PROD-LIGHT, leurs reçus et l’inspection de leurs ZIP originaux. Les échecs des deux tentatives privées historiques restent conservés.
+
 ## Délais de qualification conservés
 
 | Contrôle | Limite |
@@ -178,7 +208,7 @@ Le sampler garde sa cadence de cinq secondes. Le harnais, les assertions, les co
 3. Exiger le succès des deux véritables EXE **PROD et PROD-LIGHT** du même run et de la même tentative : préparation, conservation et recherche, reprise exacte après redémarrage, reste du parcours natif et nettoyage. Conserver les petites preuves intermédiaires et finales ; ne pas effacer un échec par une répétition sans diagnostic.
 4. Vérifier le reçu `private-delivery.json` et ses liens exacts vers source, workflow, qualification, EXE, manifestes et empreintes des deux packs.
 5. Seulement ensuite, télécharger et inspecter **les deux ZIP originaux qualifiés**. Recalculer leurs SHA-256, vérifier chaque entrée, les identités de source et d’EXE, le composant KBZA, l’absence de poids de chat et de données personnelles. Ne pas recomposer les archives.
-6. Pour le diagnostic User, résoudre d’abord la préparation et l’attestation du modèle épinglé. Reprendre ensuite le scénario `application-prewarmed` avec le pilote revu, sous les mêmes limites de questions. Le troisième run n’établit aucun résultat d’exécution de cet observateur.
+6. Le diagnostic User `application-prewarmed` sur `539e05b` est maintenant réussi dans le run `48402600714`, avec son modèle attesté, ses deux questions et ses preuves originales inspectées. Conserver ce résultat dans son périmètre exact ; il ne remplace ni les essais natifs des packs, ni les tests de mémoire KBZA.
 
 ## Publication et migration
 
@@ -198,6 +228,7 @@ Voir l’[audit de publication](https://github.com/M4D135/GLPI-Pilot/blob/539e05
 - Le constat distinct de la tentative 2, relancée une seule fois et arrêtée avant runner avec la même annotation générique.
 - Les métadonnées, le journal final et le bilan du dernier diagnostic User.
 - Les octets originaux du petit artefact User, avec SHA-256 et empreintes des 11 entrées vérifiés indépendamment.
+- Le diagnostic User préchauffé réussi sur `539e05b`, son rapport autonome, les 14 entrées de preuve et l’archive originale de 12 209 octets, ainsi que les métadonnées des CI du pilote `36fad602`.
 - Ce rapport lié au candidat figé ; aucun code applicatif supplémentaire.
 
 Les gros ZIP échoués des candidats antérieurs conservent leur statut de diagnostic privé. Aucun original de distribution de `539e05b` ne figure dans ces preuves.

@@ -1,0 +1,5 @@
+{
+  "schema": "glpi-user-real-cleanup/1",
+  "clean": true,
+  "processes": []
+}

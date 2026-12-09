@@ -1,0 +1,146 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 148656094407,
+      "run_id": 48402600714,
+      "workflow_name": "Chatbot 5.8 - application-prewarmed User OpenCode at 539e05b",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402600714",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJf8xw",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656094407",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402600714/job/148656094407",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:20Z",
+      "completed_at": "2026-12-09T20:57:26Z",
+      "name": "user-opencode",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:21Z",
+          "completed_at": "2026-12-09T20:52:22Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:22Z",
+          "completed_at": "2026-12-09T20:52:30Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:30Z",
+          "completed_at": "2026-12-09T20:52:34Z"
+        },
+        {
+          "name": "Run actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:52:34Z",
+          "completed_at": "2026-12-09T20:52:34Z"
+        },
+        {
+          "name": "Prove application identity and compile the separate driver",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T20:52:34Z",
+          "completed_at": "2026-12-09T20:53:26Z"
+        },
+        {
+          "name": "Stage only pinned public OpenCode, BGE and CPU runtime",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-09T20:53:26Z",
+          "completed_at": "2026-12-09T20:53:42Z"
+        },
+        {
+          "name": "Install and attest the real 9B weights in the isolated profile",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-09T20:53:42Z",
+          "completed_at": "2026-12-09T20:54:21Z"
+        },
+        {
+          "name": "Observe normal application warm-up then run two User questions",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-09T20:54:21Z",
+          "completed_at": "2026-12-09T20:57:16Z"
+        },
+        {
+          "name": "Verify cleanup and restrict retained evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-09T20:57:16Z",
+          "completed_at": "2026-12-09T20:57:20Z"
+        },
+        {
+          "name": "Retain only synthetic public evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-09T20:57:20Z",
+          "completed_at": "2026-12-09T20:57:21Z"
+        },
+        {
+          "name": "Post Run actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-12-09T20:57:21Z",
+          "completed_at": "2026-12-09T20:57:22Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-12-09T20:57:22Z",
+          "completed_at": "2026-12-09T20:57:22Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-12-09T20:57:22Z",
+          "completed_at": "2026-12-09T20:57:24Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21,
+          "started_at": "2026-12-09T20:57:24Z",
+          "completed_at": "2026-12-09T20:57:24Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656094407",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010165,
+      "runner_name": "GitHub Actions 1000010165",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}
+

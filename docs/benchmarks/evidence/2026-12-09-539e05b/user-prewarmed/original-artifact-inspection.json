@@ -1,0 +1,101 @@
+{
+  "schema": "glpi-downloaded-evidence-inspection/1",
+  "repository": "M4D135/GLPI-Pilot",
+  "runId": 48402600714,
+  "runAttempt": 1,
+  "artifactId": 16333976861,
+  "archive": "original-artifact-16333976861.zip",
+  "archiveBytes": 12209,
+  "expectedSha256": "0b7c34277432aef654fc44a84530503a56ded16e226c591774c17bdb49f19bed",
+  "computedSha256": "0b7c34277432aef654fc44a84530503a56ded16e226c591774c17bdb49f19bed",
+  "digestMatches": true,
+  "zipCrcVerified": true,
+  "allEntriesRead": true,
+  "entryCount": 14,
+  "entries": [
+    {
+      "name": "9b-download.log",
+      "bytes": 2320,
+      "sha256": "86e511ab89790699563d90e31f52c2795b4cec79d17e0d78c97bca32ae028b4c",
+      "crc32": "848ee2fc"
+    },
+    {
+      "name": "cleanup.json",
+      "bytes": 84,
+      "sha256": "c32774b4337db90c3f8495ea977c353de60919644b22e93f4839b2c568609c23",
+      "crc32": "1e7098fc"
+    },
+    {
+      "name": "context.json",
+      "bytes": 1557,
+      "sha256": "323f4f0e58b006afa9476d8475ae7afe0fcb722b5182f38b3d5f94e038e93e9c",
+      "crc32": "d1ac509b"
+    },
+    {
+      "name": "inputs.json",
+      "bytes": 915,
+      "sha256": "73e6ca6772b4193d73e8481ac24cb4ca06d304af28ee73319329daaf60475d56",
+      "crc32": "daca7467"
+    },
+    {
+      "name": "llama-abi.log",
+      "bytes": 191,
+      "sha256": "7e2ab3a0104a86bc5a3e4457e434b13377d91c44cadaf9264d66d82717db3554",
+      "crc32": "39b53b0d"
+    },
+    {
+      "name": "RelaisLiveChecks-build.log",
+      "bytes": 336,
+      "sha256": "cc0931248f7e8ef80e93ad06e5876a92a5b539de0fe35fb178da419fd2d8a120",
+      "crc32": "d00d4341"
+    },
+    {
+      "name": "runtime-sha256.txt",
+      "bytes": 4352,
+      "sha256": "950919c9e5399e72308800a0d3fdfbdd3e4169d4a1d02ff04d0d46d03953d5b7",
+      "crc32": "4bb8303d"
+    },
+    {
+      "name": "runtime-stage.log",
+      "bytes": 100,
+      "sha256": "edf78c5644045c726ee77d3047225861c8632bbdfa559418a8b73f972558f5c1",
+      "crc32": "95534198"
+    },
+    {
+      "name": "support-manifest.json",
+      "bytes": 1788,
+      "sha256": "0882fd8cc31c373226a8c0510652fe7cdc65fa22eeeeac40c8d9311fa22f1a3d",
+      "crc32": "0f49231a"
+    },
+    {
+      "name": "support-stage.log",
+      "bytes": 184,
+      "sha256": "7da3c093ec99066271fee8740891d8738f6fb955cb748b54a120098b0dcf998d",
+      "crc32": "cf3cb7a5"
+    },
+    {
+      "name": "support-verify.log",
+      "bytes": 184,
+      "sha256": "7da3c093ec99066271fee8740891d8738f6fb955cb748b54a120098b0dcf998d",
+      "crc32": "cf3cb7a5"
+    },
+    {
+      "name": "TicketResolutionChecks-build.log",
+      "bytes": 363,
+      "sha256": "e4f864146367b6586a6ce7aa801c1ed0dc0b0b14e2918ecbae0551d7316089b5",
+      "crc32": "26cac2df"
+    },
+    {
+      "name": "user-real.json",
+      "bytes": 34712,
+      "sha256": "b2133c33a044f7ad81778f4a03d86f588b558bc1ec1aba65b0a3da95ed2dc352",
+      "crc32": "b5628aa4"
+    },
+    {
+      "name": "user-real.log",
+      "bytes": 280,
+      "sha256": "57c12a3e06064334d854de99fa632026a977f6a47387ee98392c1d29c2770a3f",
+      "crc32": "0cbb1002"
+    }
+  ]
+}

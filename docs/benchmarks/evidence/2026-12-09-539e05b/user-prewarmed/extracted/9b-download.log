@@ -1,0 +1,22 @@
+MODEL_DOWNLOAD model=qwen3.5-9b expected_bytes=5680522464 started
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=285441836 expected_bytes=5680522464 percent=5 elapsed_s=0.8
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=570885688 expected_bytes=5680522464 percent=10 elapsed_s=1.4
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=852112566 expected_bytes=5680522464 percent=15 elapsed_s=2.0
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1137325238 expected_bytes=5680522464 percent=20 elapsed_s=2.7
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1422649734 expected_bytes=5680522464 percent=25 elapsed_s=3.3
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1708050550 expected_bytes=5680522464 percent=30 elapsed_s=4.0
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=1989252651 expected_bytes=5680522464 percent=35 elapsed_s=4.5
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=2274541331 expected_bytes=5680522464 percent=40 elapsed_s=5.4
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=2560062548 expected_bytes=5680522464 percent=45 elapsed_s=6.2
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=2841287662 expected_bytes=5680522464 percent=50 elapsed_s=6.7
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=3126724996 expected_bytes=5680522464 percent=55 elapsed_s=7.3
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=3412006706 expected_bytes=5680522464 percent=60 elapsed_s=8.0
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=3693312715 expected_bytes=5680522464 percent=65 elapsed_s=9.1
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=3978886875 expected_bytes=5680522464 percent=70 elapsed_s=12.0
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=4264537281 expected_bytes=5680522464 percent=75 elapsed_s=15.5
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=4545921699 expected_bytes=5680522464 percent=80 elapsed_s=18.4
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=4831490232 expected_bytes=5680522464 percent=85 elapsed_s=18.9
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=5112815199 expected_bytes=5680522464 percent=90 elapsed_s=19.5
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=5398424423 expected_bytes=5680522464 percent=95 elapsed_s=20.0
+MODEL_DOWNLOAD model=qwen3.5-9b received_bytes=5680522464 expected_bytes=5680522464 percent=100 elapsed_s=20.6
+Téléchargement vérifié Qwen3.5-9B · Q4_K_M

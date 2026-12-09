@@ -1,0 +1,28 @@
+{
+  "schema": "glpi-user-real-inputs/1",
+  "appSourceCommit": "539e05b9e80674e4bf9351914b2cd83c7504560c",
+  "driverCommit": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+  "inputs": [
+    {
+      "name": "qwen3.5-9b",
+      "bytes": 5680522464,
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+    },
+    {
+      "name": "bge-m3",
+      "bytes": 437778496,
+      "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06"
+    },
+    {
+      "name": "opencode-2.4.2",
+      "bytes": 278504840,
+      "sha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6"
+    },
+    {
+      "name": "llama-server-b13077",
+      "bytes": 10240,
+      "sha256": "8d292a4798c71683e57d6c71ba9fe5e30a2a79e2a277452adf52ba754c77d622"
+    }
+  ],
+  "driverAssemblySha256": "31e3f5749842a6445a049d2c4f760cda66b0a9248e2c278576fb7a2649151329"
+}

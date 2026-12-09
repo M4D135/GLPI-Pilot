@@ -1,0 +1,490 @@
+{
+  "total_count": 5,
+  "jobs": [
+    {
+      "id": 148656094712,
+      "run_id": 48402601022,
+      "workflow_name": "Interface - contrôle court des PR",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402601022",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJf9-A",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656094712",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022/job/148656094712",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:20Z",
+      "completed_at": "2026-12-09T20:54:49Z",
+      "name": "Création GLPI · reçu et redirection native",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:21Z",
+          "completed_at": "2026-12-09T20:52:22Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:22Z",
+          "completed_at": "2026-12-09T20:52:32Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:32Z",
+          "completed_at": "2026-12-09T20:53:10Z"
+        },
+        {
+          "name": "Vérifier la création unique et la relecture pendant une redirection native",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:53:10Z",
+          "completed_at": "2026-12-09T20:54:42Z"
+        },
+        {
+          "name": "Conserver les preuves de création synthétique",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T20:54:42Z",
+          "completed_at": "2026-12-09T20:54:45Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-09T20:54:45Z",
+          "completed_at": "2026-12-09T20:54:46Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-09T20:54:46Z",
+          "completed_at": "2026-12-09T20:54:48Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-09T20:54:48Z",
+          "completed_at": "2026-12-09T20:54:48Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656094712",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010166,
+      "runner_name": "GitHub Actions 1000010166",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 148656095180,
+      "run_id": 48402601022,
+      "workflow_name": "Interface - contrôle court des PR",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402601022",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJf_zA",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656095180",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022/job/148656095180",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:21Z",
+      "completed_at": "2026-12-09T20:55:48Z",
+      "name": "Modèles et actualisation GLPI",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:21Z",
+          "completed_at": "2026-12-09T20:52:22Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:22Z",
+          "completed_at": "2026-12-09T20:52:30Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:30Z",
+          "completed_at": "2026-12-09T20:52:52Z"
+        },
+        {
+          "name": "Contrôler les fichiers, la reprise et les erreurs de téléchargement",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:52:52Z",
+          "completed_at": "2026-12-09T20:53:57Z"
+        },
+        {
+          "name": "Exercer les boutons et les courses de progression dans les vrais écrans",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T20:53:57Z",
+          "completed_at": "2026-12-09T20:54:17Z"
+        },
+        {
+          "name": "Vérifier la pagination GLPI et les refus de changement de périmètre",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-09T20:54:17Z",
+          "completed_at": "2026-12-09T20:55:41Z"
+        },
+        {
+          "name": "Conserver les preuves",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-09T20:55:41Z",
+          "completed_at": "2026-12-09T20:55:45Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-09T20:55:45Z",
+          "completed_at": "2026-12-09T20:55:45Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-09T20:55:45Z",
+          "completed_at": "2026-12-09T20:55:46Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-09T20:55:46Z",
+          "completed_at": "2026-12-09T20:55:46Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656095180",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010168,
+      "runner_name": "GitHub Actions 1000010168",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 148656095290,
+      "run_id": 48402601022,
+      "workflow_name": "Interface - contrôle court des PR",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402601022",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJgAOg",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656095290",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022/job/148656095290",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:20Z",
+      "completed_at": "2026-12-09T21:01:23Z",
+      "name": "Assistant · BGE et OpenCode dans la conversation",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:21Z",
+          "completed_at": "2026-12-09T20:52:22Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:22Z",
+          "completed_at": "2026-12-09T20:52:31Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:31Z",
+          "completed_at": "2026-12-09T20:53:04Z"
+        },
+        {
+          "name": "Exercer les recherches, les composants et les trois modes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:53:04Z",
+          "completed_at": "2026-12-09T21:01:01Z"
+        },
+        {
+          "name": "Vérifier les états affichés, les replis et les interruptions",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T21:01:01Z",
+          "completed_at": "2026-12-09T21:01:16Z"
+        },
+        {
+          "name": "Conserver les preuves de l’assistant",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-09T21:01:16Z",
+          "completed_at": "2026-12-09T21:01:20Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-09T21:01:20Z",
+          "completed_at": "2026-12-09T21:01:20Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-12-09T21:01:20Z",
+          "completed_at": "2026-12-09T21:01:22Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-09T21:01:22Z",
+          "completed_at": "2026-12-09T21:01:22Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656095290",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010169,
+      "runner_name": "GitHub Actions 1000010169",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 148656095313,
+      "run_id": 48402601022,
+      "workflow_name": "Interface - contrôle court des PR",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402601022",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJgAUQ",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656095313",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022/job/148656095313",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:21Z",
+      "completed_at": "2026-12-09T20:57:25Z",
+      "name": "Interface · Admin=true",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:22Z",
+          "completed_at": "2026-12-09T20:52:23Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:23Z",
+          "completed_at": "2026-12-09T20:52:32Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:32Z",
+          "completed_at": "2026-12-09T20:53:03Z"
+        },
+        {
+          "name": "Navigation, palette, mouvement et bibliothèque",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:53:03Z",
+          "completed_at": "2026-12-09T20:57:16Z"
+        },
+        {
+          "name": "Conserver les preuves",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T20:57:16Z",
+          "completed_at": "2026-12-09T20:57:21Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-09T20:57:21Z",
+          "completed_at": "2026-12-09T20:57:21Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-09T20:57:21Z",
+          "completed_at": "2026-12-09T20:57:23Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-09T20:57:23Z",
+          "completed_at": "2026-12-09T20:57:23Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656095313",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010167,
+      "runner_name": "GitHub Actions 1000010167",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 148656095465,
+      "run_id": 48402601022,
+      "workflow_name": "Interface - contrôle court des PR",
+      "head_branch": "test/user-opencode-539e05b",
+      "run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/runs/48402601022",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVng9588AAAAinJgA6Q",
+      "head_sha": "36fad602ca2ead5feadad9c2ad7d870c0e6e5b43",
+      "url": "https://api.github.com/repos/M4D135/GLPI-Pilot/actions/jobs/148656095465",
+      "html_url": "https://github.com/M4D135/GLPI-Pilot/actions/runs/48402601022/job/148656095465",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-09T20:52:18Z",
+      "started_at": "2026-12-09T20:52:21Z",
+      "completed_at": "2026-12-09T20:58:13Z",
+      "name": "Interface · Admin=false",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-09T20:52:21Z",
+          "completed_at": "2026-12-09T20:52:23Z"
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-09T20:52:23Z",
+          "completed_at": "2026-12-09T20:52:33Z"
+        },
+        {
+          "name": "Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-09T20:52:33Z",
+          "completed_at": "2026-12-09T20:53:12Z"
+        },
+        {
+          "name": "Navigation, palette, mouvement et bibliothèque",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-09T20:53:12Z",
+          "completed_at": "2026-12-09T20:58:02Z"
+        },
+        {
+          "name": "Conserver les preuves",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-09T20:58:02Z",
+          "completed_at": "2026-12-09T20:58:09Z"
+        },
+        {
+          "name": "Post Run actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-09T20:58:09Z",
+          "completed_at": "2026-12-09T20:58:09Z"
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-09T20:58:09Z",
+          "completed_at": "2026-12-09T20:58:11Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-09T20:58:11Z",
+          "completed_at": "2026-12-09T20:58:12Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/M4D135/GLPI-Pilot/check-runs/148656095465",
+      "labels": [
+        "windows-2025"
+      ],
+      "runner_id": 1000010170,
+      "runner_name": "GitHub Actions 1000010170",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}
+
