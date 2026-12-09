@@ -5,6 +5,7 @@ internal sealed partial class WindowsWebViewFixture
 {
     private async Task CheckCollectionNativeAsync(IPage page, string edition)
     {
+        using var timing = TimePhase("collection-controls", edition);
         // Only the isolated profile is changed. Never click Start or enable the
         // scheduler: the full acquisition journey has its own synthetic portal.
         var before = await page.EvaluateAsync<string>("async()=>JSON.stringify(await (await import('/js/bridge.js')).api.call('library.collection.get'))");

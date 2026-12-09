@@ -10,6 +10,7 @@ internal sealed partial class WindowsWebViewFixture
 {
     private async Task CheckPresentationPdfAsync(IPage page, Process process)
     {
+        using var timing = TimePhase("presentation-pdf");
         var source = Path.Combine(_sandbox, "presentation-source.csv");
         await File.WriteAllTextAsync(source, "ID;Titre;Statut;Attribué à - Technicien;Attribué à - Groupe de techniciens\n"
             + "7901;Incident site fictif Nord;Nouveau;Alex fictif;Support fictif\n"

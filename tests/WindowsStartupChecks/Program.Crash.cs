@@ -9,6 +9,7 @@ internal sealed partial class WindowsWebViewFixture
     private async Task InjectCrashAsync(IBrowser connected, IPage page, ICDPSession session, bool browser)
     {
         var command = browser ? "Browser.crash" : "Page.crash";
+        using var timing = TimePhase("fault-injection", command);
         var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void RendererCrashed(object? sender, IPage target) => observed.TrySetResult();
         void BrowserDisconnected(object? sender, IBrowser target) => observed.TrySetResult();

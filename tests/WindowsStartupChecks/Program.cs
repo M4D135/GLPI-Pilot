@@ -21,11 +21,15 @@ internal sealed partial class WindowsWebViewFixture
     private readonly List<Process> _owned = new();
     private readonly List<string> _log = new();
     private static readonly string[] RuntimeProcessNames = { "msedgewebview2", "node", "notification_helper", "platform_experiences_helper" };
+    private static readonly TimeSpan PreparationBudget = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan InteractionBudget = TimeSpan.FromMinutes(7);
-    private static readonly TimeSpan RunBudget = TimeSpan.FromMinutes(8); // Also enforced externally by Invoke-WindowsCi.
-    private readonly Stopwatch _elapsed = Stopwatch.StartNew();
+    private static readonly TimeSpan RunBudget = TimeSpan.FromMinutes(8); // Interactions plus the existing one-minute fault-injection reserve.
+    private static readonly TimeSpan CleanupBudget = TimeSpan.FromMinutes(1);
+    private readonly Stopwatch _wallElapsed = Stopwatch.StartNew();
+    private readonly Stopwatch _elapsed = new(); // Starts only after extraction and the initial archive hash.
+    private bool _interactionsStarted;
     private TimeSpan _faultInjection;
-    private readonly CancellationTokenSource _deadline = new(InteractionBudget);
+    private readonly CancellationTokenSource _deadline = new();
     private int _passed;
 
     public async Task<int> RunAsync(string[] args)
@@ -33,6 +37,8 @@ internal sealed partial class WindowsWebViewFixture
         var success = false;
         try
         {
+            using var preparation = new CancellationTokenSource(PreparationBudget);
+            using var preparationTiming = TimePhase("preparation");
             if (args.Length is not (4 or 6) || args[0] != "--pack" || args[2] != "--out" || args.Length == 6 && args[4] != "--deployment")
                 throw new ArgumentException("WindowsStartupChecks --pack <PROD.zip> --out <evidence-directory> [--deployment <synthetic-config.json>]");
             if (!OperatingSystem.IsWindows() || !Environment.UserInteractive || Process.GetCurrentProcess().SessionId == 0) throw new InvalidOperationException("NOT RUN: an interactive Windows desktop is required.");
@@ -42,7 +48,10 @@ internal sealed partial class WindowsWebViewFixture
             _sandbox = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Checks-Native-" + _owner); Directory.CreateDirectory(_sandbox);
             File.WriteAllText(Path.Combine(_sandbox, "fixture-owner.txt"), _owner);
             _state = Path.Combine(_sandbox, "GLPI-Pilot-Checks-State"); Directory.CreateDirectory(_state);
-            var folder = Path.Combine(_sandbox, "pack"); ZipFile.ExtractToDirectory(_pack, folder); _executable = Path.Combine(folder, "GLPI-Pilot.exe");
+            var folder = Path.Combine(_sandbox, "pack");
+            using (TimePhase("extract"))
+                await ZipFile.ExtractToDirectoryAsync(_pack, folder, preparation.Token);
+            _executable = Path.Combine(folder, "GLPI-Pilot.exe");
             // The complete pack carries its fixed runtime; the light pack declares the installed Evergreen runtime instead.
             var provenance = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "wad", "version.json"))).RootElement;
             _lightPack = provenance.TryGetProperty("webview2_loader", out var loader) && loader.GetString() == "evergreen-installed";
@@ -62,7 +71,10 @@ internal sealed partial class WindowsWebViewFixture
                 Cities = new { Enabled = true, Sites = new[] { new { Id = retainedSiteId, Name = "Site fictif Nord", Aliases = new[] { "Repère local Nord" }, Address = "Adresse fictive conservée" } } },
                 Automation = new { CollectOnStartup = false, ScheduledExtraction = false, ResumeAfterReconnect = false }, History = new { RestoreLastOnStartup = false } });
             var settingsPath = Path.Combine(_state, "settings.json"); File.WriteAllText(settingsPath, initial, new UTF8Encoding(false));
-            var initialHash = Digest(settingsPath); var archiveHash = Digest(_pack);
+            var initialHash = Digest(settingsPath);
+            string archiveHash;
+            using (TimePhase("archive-hash", "before native launch"))
+                archiveHash = await DigestAsync(_pack, preparation.Token);
             var deploymentPath = Path.Combine(folder, "wad", "GLPI-Pilot.deployment.json");
             if (args.Length == 6)
             {
@@ -70,6 +82,10 @@ internal sealed partial class WindowsWebViewFixture
                     throw new InvalidOperationException("The official pack must not contain a deployment default in wad or at the root; only the extracted fixture receives it.");
                 File.Copy(Path.GetFullPath(args[5]), deploymentPath);
             }
+            preparation.Token.ThrowIfCancellationRequested();
+            preparationTiming.Dispose();
+            _interactionsStarted = true; _elapsed.Start(); _deadline.CancelAfter(InteractionBudget);
+            Timing("interactions", "begin", "preparation excluded; action deadlines unchanged");
             using var playwright = await Playwright.CreateAsync();
             // First launch: inspect the complete navigation without saving preferences.
             var first = Start(Port()); var firstPort = int.Parse(first.StartInfo.ArgumentList[1]);
@@ -303,11 +319,24 @@ internal sealed partial class WindowsWebViewFixture
             Check(Digest(_pack) == archiveHash, "The original validated production ZIP remains unchanged.");
             success = true;
         }
-        catch (Exception error) { Log("FAIL: " + error); }
+        catch (Exception error)
+        {
+            Timing("fixture", "failed", error.GetType().Name);
+            Log("FAIL: " + error);
+        }
         finally
         {
+            _elapsed.Stop();
+            _deadline.CancelAfter(Timeout.InfiniteTimeSpan); // Cleanup has its own budget; preserve any already-observed cancellation.
+            using var cleanup = new CancellationTokenSource(CleanupBudget);
+            using var cleanupTiming = TimePhase("cleanup");
             foreach (var process in _owned)
-                try { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); } } catch (Exception error) { Log("Cleanup: " + error.Message); success = false; }
+                try
+                {
+                    cleanup.Token.ThrowIfCancellationRequested();
+                    if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(cleanup.Token).WaitAsync(TimeSpan.FromSeconds(10)); }
+                }
+                catch (Exception error) { Log("Cleanup: " + error.Message); success = false; }
             // The WebView browser can outlive an already-exited host briefly. Stop only
             // children whose executable belongs to this marked fixture installation.
             foreach (var name in RuntimeProcessNames)
@@ -315,8 +344,9 @@ internal sealed partial class WindowsWebViewFixture
                 using (child)
                     try
                     {
+                        cleanup.Token.ThrowIfCancellationRequested();
                         if (IsOwnedRuntime(child))
-                        { child.Kill(true); await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+                        { child.Kill(true); await child.WaitForExitAsync(cleanup.Token).WaitAsync(TimeSpan.FromSeconds(10)); }
                     }
                     catch (InvalidOperationException) { }
                     catch (System.ComponentModel.Win32Exception) { }
@@ -332,10 +362,13 @@ internal sealed partial class WindowsWebViewFixture
             try
             {
                 if (_sandbox.Length > 0 && File.Exists(Path.Combine(_sandbox, "fixture-owner.txt")) && File.ReadAllText(Path.Combine(_sandbox, "fixture-owner.txt")) == _owner)
-                    await DeleteOwnedSandboxAsync();
+                    await DeleteOwnedSandboxAsync(cleanup.Token);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
             { Log("Cleanup: " + error.Message); success = false; }
+            if (cleanup.IsCancellationRequested) { Log("Cleanup: the shared 60-second cleanup deadline was reached."); success = false; }
+            cleanupTiming.Dispose();
+            Timing("fixture", "finished", success ? "passed" : "failed");
             try { if (_output.Length > 0) File.WriteAllLines(Path.Combine(_output, "native-webview.log"), _log, new UTF8Encoding(false)); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Log("Cleanup evidence: " + error.Message); success = false; }
@@ -344,9 +377,9 @@ internal sealed partial class WindowsWebViewFixture
         if (success) Console.WriteLine($"{_passed}/{_passed} native Windows WebView checks passed; isolated profile, no GLPI session accessed.");
         return success ? 0 : 1;
     }
-    private void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); _passed++; Log("PASS: " + message); }
+    private void Check(bool value, string message) { _deadline.Token.ThrowIfCancellationRequested(); if (!value) throw new InvalidOperationException(message); _passed++; Log("PASS: " + message); }
     private void Log(string message) { _log.Add(message); Console.WriteLine(message); }
-    private async Task DeleteOwnedSandboxAsync()
+    private async Task DeleteOwnedSandboxAsync(CancellationToken ct)
     {
         // The caller has verified this fixture's owner marker. Recursive deletion
         // may remove it before a runtime DLL is released; retain that proof only
@@ -354,6 +387,7 @@ internal sealed partial class WindowsWebViewFixture
         var watch = Stopwatch.StartNew(); var retried = false;
         while (Directory.Exists(_sandbox))
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 Directory.Delete(_sandbox, true);
@@ -364,12 +398,14 @@ internal sealed partial class WindowsWebViewFixture
                 && (error.HResult & 0xffff) is 5 or 32 or 33 && watch.Elapsed < TimeSpan.FromSeconds(10))
             {
                 if (!retried) Log("Cleanup: waiting up to 10 seconds for owned runtime files to be released (Windows " + (error.HResult & 0xffff) + ").");
-                retried = true; await Task.Delay((int)Math.Min(100, Math.Max(1, 10000 - watch.ElapsedMilliseconds)));
+                retried = true; await Task.Delay((int)Math.Min(100, Math.Max(1, 10000 - watch.ElapsedMilliseconds)), ct);
             }
         }
     }
     private Process Start(int port)
     {
+        _deadline.Token.ThrowIfCancellationRequested();
+        using var timing = TimePhase("process-start");
         var start = new ProcessStartInfo(_executable) { WorkingDirectory = Path.GetDirectoryName(_executable)!, UseShellExecute = false };
         start.ArgumentList.Add("--test-port"); start.ArgumentList.Add(port.ToString());
         start.Environment["GLPI_PILOT_TEST_MODE"] = "1"; start.Environment["GLPI_PILOT_TEST_ROOT"] = _state;
@@ -378,6 +414,7 @@ internal sealed partial class WindowsWebViewFixture
     }
     private async Task CheckDeploymentStartupAsync(IPlaywright playwright, string deploymentPath)
     {
+        using var timing = TimePhase("deployment-startup");
         var originalState = _state; var seedHash = Digest(deploymentPath);
         _state = Path.Combine(_sandbox, "GLPI-Pilot-Checks-Deployment"); Directory.CreateDirectory(_state);
         var settingsPath = Path.Combine(_state, "settings.json");
@@ -439,6 +476,7 @@ internal sealed partial class WindowsWebViewFixture
     }
     private async Task<IBrowser> ConnectAsync(IPlaywright playwright, Process process, int port)
     {
+        using var timing = TimePhase("debugging-endpoint", "pid=" + process.Id);
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(2) }; var endpoint = "http://127.0.0.1:" + port;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token); timeout.CancelAfter(TimeSpan.FromSeconds(90));
         while (true)
@@ -453,11 +491,14 @@ internal sealed partial class WindowsWebViewFixture
     }
     private async Task<IPage> ReadyPageAsync(IBrowser browser, Process process)
     {
+        using var timing = TimePhase("page-ready", "pid=" + process.Id);
         IPage? page = null;
         await Until(() => { page = browser.Contexts.SelectMany(context => context.Pages).FirstOrDefault(p => p.Url.StartsWith("https://glpi-pilot.local/", StringComparison.Ordinal)); return page is not null; });
-        page!.SetDefaultTimeout(20000); await page.Locator("body[data-ready=true]").WaitForAsync(new() { Timeout = 60000 }); process.Refresh(); return page;
+        page!.SetDefaultTimeout(20000); await page.Locator("body[data-ready=true]").WaitForAsync(new() { Timeout = 60000 }); process.Refresh();
+        await ObserveNativeOperationsAsync(page, process.Id);
+        return page;
     }
-    private static async Task SelectWorkViewAsync(IPage page, string audience)
+    private async Task SelectWorkViewAsync(IPage page, string audience)
     {
         if (await page.Locator(".relais-user-main").CountAsync() == 0)
         {
@@ -494,8 +535,13 @@ internal sealed partial class WindowsWebViewFixture
     }
     private async Task StopNormallyAsync(Process process, string message = "The native close handshake flushes the page and exits with code zero.")
     {
+        using var timing = TimePhase("normal-close", "pid=" + process.Id);
+        _deadline.Token.ThrowIfCancellationRequested();
+        if (_timedPages.TryGetValue(process.Id, out var page)) await ReadNativeOperationTimingsAsync(page, "before normal close");
         process.Refresh(); if (!process.CloseMainWindow()) throw new InvalidOperationException("The window refused a standard close request.");
-        await process.WaitForExitAsync(_deadline.Token).WaitAsync(TimeSpan.FromSeconds(25));
+        try { await process.WaitForExitAsync(_deadline.Token).WaitAsync(TimeSpan.FromSeconds(25)); }
+        catch (OperationCanceledException error) when (_deadline.IsCancellationRequested)
+        { throw new TimeoutException("The fixture interaction budget expired during normal close; the independent 25-second close limit was not the observed cause.", error); }
         // A disposed WebView control can return before its browser finishes
         // releasing the profile. The next launch must get its own CDP port.
         await WaitForRuntimeExitAsync();
@@ -537,8 +583,10 @@ internal sealed partial class WindowsWebViewFixture
         return routes;
     }
 
-    private static async Task NavigateAsync(IPage page, string route)
+    private async Task NavigateAsync(IPage page, string route)
     {
+        _deadline.Token.ThrowIfCancellationRequested();
+        using var timing = TimePhase("route", route);
         var panels = page.Locator("dialog[open][data-workspace-panel]");
         while (await panels.CountAsync() > 0)
         {
@@ -551,6 +599,7 @@ internal sealed partial class WindowsWebViewFixture
         if (!await page.Locator(".sidebar").IsVisibleAsync()) await page.GetByRole(AriaRole.Button, new() { Name = "Navigation", Exact = true }).ClickAsync();
         await page.Locator($".nav-item[data-page='{id}']").ClickAsync();
         await WaitForPageAsync(page, "id=>document.querySelector('.page-content')?.dataset.page===id&&!document.querySelector('#content').hasAttribute('aria-busy')", id);
+        Timing("route", "page-ready", route);
         var parameters = target.GetProperty("params");
         var calendarTab = parameters.TryGetProperty("tab", out var tabValue) ? tabValue.GetString() : "planning";
         if (id == "interventions")
@@ -587,20 +636,31 @@ internal sealed partial class WindowsWebViewFixture
             await control.ClickAsync();
             if (id != "home") await page.Locator($"dialog[open][data-workspace-panel='{panelName}']").WaitForAsync();
         }
+        Timing("route", "controls-ready", route);
         await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
+        await ReadNativeOperationTimingsAsync(page, route);
     }
     // Poll from the test process: WaitForFunction injects eval, forbidden by the real app CSP.
-    private static async Task WaitForPageAsync(IPage page, string expression, object? argument = null)
+    private async Task WaitForPageAsync(IPage page, string expression, object? argument = null)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
             while (!await page.EvaluateAsync<bool>(expression, argument)) await Task.Delay(50, timeout.Token);
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException error) when (timeout.IsCancellationRequested)
         {
-            var state = await page.EvaluateAsync<string>("() => JSON.stringify({ page:document.querySelector('.page-content')?.dataset.page, busy:document.querySelector('#content')?.getAttribute('aria-busy'), dialogs:document.querySelectorAll('dialog[open]').length })");
-            throw new TimeoutException($"Native UI condition did not settle. State: {state}. Condition: {expression}");
+            string state;
+            try
+            {
+                state = await page.EvaluateAsync<string>("() => JSON.stringify({ page:document.querySelector('.page-content')?.dataset.page, busy:document.querySelector('#content')?.getAttribute('aria-busy'), dialogs:document.querySelectorAll('dialog[open]').length })")
+                    .WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception diagnostic) when (diagnostic is PlaywrightException or TimeoutException or OperationCanceledException)
+            { state = "unavailable: " + diagnostic.GetType().Name; }
+            var reason = _deadline.IsCancellationRequested ? "fixture interaction deadline" : "45-second condition deadline";
+            throw new TimeoutException($"Native UI condition did not settle ({reason}). State: {state}. Condition: {expression}", error);
         }
     }
     private async Task Until(Func<bool> predicate, [System.Runtime.CompilerServices.CallerMemberName] string operation = "")
@@ -622,6 +682,11 @@ internal sealed partial class WindowsWebViewFixture
     }
     private static int Port() { var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop(); return port; }
     private static string Digest(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
+    private static async Task<string> DigestAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+    }
     private static bool Visible(Process process) { process.Refresh(); return process.MainWindowHandle != IntPtr.Zero && Native.IsWindowVisible(process.MainWindowHandle) && Native.GetWindowRect(process.MainWindowHandle, out var rectangle) && rectangle.Right > rectangle.Left && rectangle.Bottom > rectangle.Top; }
     private static class Native
     {

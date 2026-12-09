@@ -401,9 +401,11 @@ function Test-PackStartup {
         if (-not $evergreen) { throw 'PROD-LIGHT cannot be qualified: install WebView2 Evergreen on the Windows runner.' }
         Write-Host "Installed WebView2 Evergreen runtime $evergreen; starting the light pack on it."
     }
+    # 180 s cancellable extraction/hash + unchanged 420 s interaction/60 s fault reserve
+    # + a shared 60 s cleanup allowance. The process wall cap also bounds synchronous OS cleanup.
     Invoke-CheckedProcess -Executable $harness `
         -Arguments @('--pack', $pack.FullName, '--out', (Join-Path $logs "native-webview$suffix"), '--deployment', $deploymentFixture) `
-        -LogName "windows-startup-checks$suffix.log" -TimeoutSeconds 480 -ExpectedPattern '(?m)^([1-9]\d*)/\1 native Windows WebView checks passed; isolated profile, no GLPI session accessed\.\r?$'
+        -LogName "windows-startup-checks$suffix.log" -TimeoutSeconds 720 -ExpectedPattern '(?m)^([1-9]\d*)/\1 native Windows WebView checks passed; isolated profile, no GLPI session accessed\.\r?$'
 }
 
 Push-Location $repository

@@ -7,6 +7,7 @@ internal sealed partial class WindowsWebViewFixture
 {
     private async Task CheckFieldPreparationNativeAsync(IPage page, Process process, string edition)
     {
+        using var timing = TimePhase("field-preparation", edition);
         await CheckCollectionNativeAsync(page, edition);
         var seeded = await page.EvaluateAsync<JsonElement>("""
             async edition=>{
