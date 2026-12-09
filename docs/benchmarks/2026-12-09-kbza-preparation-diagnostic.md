@@ -293,9 +293,69 @@ La compilation et le protocole stdin/stdout du nouveau fake sont vérifiés
 localement : fragment unique exact, pas de fin avant annulation, un seul arrêt
 reçu et sortie 0. Le harnais local complet n’est pas compté comme réussi :
 les pipes nommés sont refusés par cet environnement avant le nouveau cas.
-L’intégration de cette fixture reste à vérifier dans sa CI Windows.
+L'intégration est ensuite confirmée sur `93ba33c5458289b366237b6317e79ccaac0c88c7`,
+à la première tentative : [Chatbot 48286781153](https://github.com/M4D135/GLPI-Pilot/actions/runs/48286781153)
+réussit 21/21 contrôles du harnais et [Interface 48286781186](https://github.com/M4D135/GLPI-Pilot/actions/runs/48286781186)
+réussit ses cinq jobs, dont 76/76 contrôles de résolution. Le scénario de longueur
+corrigé passe dans les deux jobs. Les cinq scénarios documentaires passent sans
+trace de timeout. Ce commit ne change aucun code applicatif ni entrée de build ;
+les résultats publics ne qualifient pas les packs privés issus de `62df4363`.
 
 
-**La version optimisée échoue encore dans la copie du vrai pack PROD.
-Les deux parcours natifs et l’inspection des ZIP originaux restent requis.**
-Ni les observations partielles ni les succès des composants ne leur sont attribués.
+## Concurrence avec l'indexation BGE au premier démarrage
+
+L'EXE du diagnostic réussi et celui des packs `62df4363` ont la même empreinte
+`8d1f404922ceb468e5ec40638c5a0101ef798ec1b0a2c25f0e390fc91d9f4258`.
+Une différence productive apparaît dans le contenu installé : le diagnostic
+minimal ne fournit que l'hôte et KBZA ; le pack complet fournit aussi BGE et
+le moteur d'inférence.
+
+La chaîne suivante est établie dans les sources du même commit :
+
+1. `PilotApplication.RelaisMeaning.cs` programme un réveil de l'index après
+   20 secondes. Il agit si BGE est installé et si la base locale existe.
+2. Le premier `relais.kbza.status` lit les installations par `TicketLibrary` ;
+   `ReadSourcesAsync`, `Run` et `EnsureInitialized` créent cette base, même vide.
+3. `RelaisVectorIndex.PassAsync` prépare les vecteurs des **213 fiches intégrées**
+   avant ceux des tickets, par lots de huit. Un compteur de zéro ticket ne signifie
+   donc pas qu'aucun calcul d'indexation ne s'exécute.
+4. `VectorsAsync(background: true)` lance le même EXE comme worker local avec
+   `--relais-llama-worker`, charge BGE et calcule sur CPU. Ce travail interne
+   n'est pas une opération du bridge et ne figure pas dans leur relevé.
+
+Le pack complet peut donc commencer ce calcul pendant la copie privée KBZA.
+Cela établit une concurrence possible que le diagnostic minimal n'exerçait pas ;
+les preuves enregistrées jusqu'ici ne suffisent pas à lui attribuer à elle seule
+le dépassement de 180 secondes.
+
+La préparation KBZA tient désormais la pause existante `QuietRelais` pendant
+`PrepareRuntimeAsync`. L'index et la préparation documentaire sont suspendus
+comme pour une question active ; la libération de la pause permet au travail
+attendu de reprendre, y compris après échec. La pause est comptée : une question
+concurrente conserve sa propre pause jusqu'à sa fin. La pause reste coopérative : un lot déjà commencé achève son annulation ou
+son écriture atomique, sans démarrer le lot suivant. Une question explicite
+peut toujours demander son propre calcul. Les composants épinglés, leurs
+empreintes, les limites productives et les assertions natives ne changent pas.
+
+Le scénario Windows de bootstrap est enrichi sans changer ses quatre cas :
+un réveil de l'index doit rester sans calcul pendant le vrai verrou de préparation,
+une pause de question imbriquée doit rester indépendante, puis le lot attendu
+doit reprendre après succès. Deux petites fixtures exercent l'absence réelle de
+fichiers runtime et l'annulation par fermeture ; elles vérifient la libération de
+la seule pause KBZA et l'absence de worker après fermeture. L'application et
+`RuntimeSessionChecks` compilent sans avertissement ni erreur. Le contrôle
+portable existant de pause/reprise passe (1/1) ; les nouvelles branches de
+bootstrap attendent leur exécution Windows et ne sont pas comptées comme
+réussies sur l'hôte Linux.
+
+Le prochain diagnostic inclut les vrais poids BGE et le moteur, avec des profils
+neufs et des mesures passives de CPU, mémoire et I/O. La qualification complète
+exécutera les deux éditions, même si le premier essai natif échoue ; aucun reçu
+ne pourra être produit sans leurs deux succès. En cas d'échec, les ZIP originaux
+seront retenus séparément comme pièces de diagnostic privées, sans qualification
+ni publication.
+
+**Le dernier pack effectivement testé (`62df4363`) échoue encore dans la copie.
+La coordination avec BGE doit réussir les deux parcours natifs et l'inspection
+des ZIP originaux avant toute livraison qualifiée.** Ni les observations
+partielles ni les succès des composants ne leur sont attribués.

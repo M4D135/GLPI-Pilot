@@ -48,9 +48,11 @@ internal static class KbzaRuntimeChecks
         }),
         ("KBZA: runtime keeps a stable history id across ephemeral chats and distinguishes history from learning", async () =>
         {
+            if (OperatingSystem.IsWindows()) await PreparationUnwindsAsync();
             await using var f = new SessionFixture();
             var dataRoot = Path.Combine(f.Root, "kbza");
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, dataRoot, Python);
+            var background = OperatingSystem.IsWindows() ? new BackgroundProbe(f.App) : null;
             Task<JsonElement> Diagnostic() => f.Call("relais.kbza.status", new
                 { source = "cache", installation = "poste-local", diagnostic = true, retry = true });
             if (OperatingSystem.IsWindows())
@@ -90,20 +92,27 @@ internal static class KbzaRuntimeChecks
                         && progress.GetProperty("completedFiles").GetInt32() == 0 && progress.GetProperty("copiedBytes").GetInt64() == 0
                         && !Directory.EnumerateDirectories(dataRoot + "-runtime").Any(),
                         "Diagnostics must observe the same blocked preparation without restarting it or passing its real lock: " + repeated.GetRawText());
+                    background!.Index.Wake(); // The delayed built-in-sheet pass becomes wanted during bootstrap.
+                    background.Held(f.App, 1);
+                    using (f.App.QuietKbzaFixture()) background.Held(f.App, 2);
+                    background.Held(f.App, 1);
                     var pending = await f.Call("library.relais.ask", new { question = "Question synthétique pendant la préparation.", installation = "",
                         useModel = false, memory = false, learn = false, history = true, sheets = false, historyConversationId = "not-yet-retained" });
                     Check(pending.GetProperty("learning").GetProperty("state").GetString() == "preparing"
                         && pending.GetProperty("learning").GetProperty("message").GetString()!.Contains("n’est pas conservé", StringComparison.Ordinal),
                         "Preparing must never claim that this turn was stored: " + pending.GetRawText());
+                    background.Held(f.App, 1);
                 }
             }
             await f.App.PrepareKbzaFixture();
             if (OperatingSystem.IsWindows())
             {
+                await f.App.QueuedKbzaFixture().WaitAsync(TimeSpan.FromSeconds(10));
                 var ready = (await Diagnostic()).GetProperty("diagnostic");
                 Check(ready.GetProperty("runtimeReady").GetBoolean()
                     && ready.GetProperty("preparation").GetProperty("state").GetString() == "ready",
                     "After releasing the real lock and preparing the runtime, diagnostics must report its actual readiness: " + ready.GetRawText());
+                await background!.ResumedAsync(f.App);
             }
             var empty = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
             Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A preparation fallback must not invent a stored conversation.");
@@ -159,6 +168,83 @@ internal static class KbzaRuntimeChecks
             await Refuse(() => archive.Search("copieur", default));
         })
     ];
+
+    private sealed class BackgroundProbe
+    {
+        private readonly TaskCompletionSource _embedded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+        internal RelaisVectorIndex Index { get; }
+        internal BackgroundProbe(PilotApplication app) => Index = app.UseKbzaBackgroundFixture((texts, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref _calls);
+            _embedded.TrySetResult();
+            return Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 1, 2, 3 }).ToArray());
+        });
+        internal void Held(PilotApplication app, int pauses) => Check(Index.Paused && !Index.Working
+            && Volatile.Read(ref _calls) == 0 && app.KbzaDocumentPausesFixture == pauses,
+            "Bootstrap must hold the wanted sheet embeddings and document work, including across nested foreground pauses.");
+        internal async Task ResumedAsync(PilotApplication app)
+        {
+            using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await _embedded.Task.WaitAsync(observation.Token);
+            while (Index.Working) await Task.Delay(10, observation.Token);
+            Check(!Index.Paused && Index.Observed && Index.Total == 0 && Index.Problem == ""
+                && Volatile.Read(ref _calls) == 1 && app.KbzaDocumentPausesFixture == 0,
+                "The pending built-in-sheet batch must resume once after the last pause, even with zero tickets.");
+        }
+    }
+
+    private static async Task PreparationUnwindsAsync()
+    {
+        foreach (var cancel in new[] { false, true })
+        {
+            await using var f = new SessionFixture();
+            var component = Path.Combine(f.Root, "incomplete-component");
+            Directory.CreateDirectory(Path.Combine(component, "upstream"));
+            // Keep the real approved inventory, but omit every runtime file so
+            // releasing the lock fails before any Cygwin executable can start.
+            foreach (var name in new[] { "runtime.json", "qualification-manifest.json" })
+                File.Copy(Path.Combine(Pack, name), Path.Combine(component, name));
+            File.WriteAllText(Path.Combine(component, "glpi_bridge.py"), "");
+            File.WriteAllText(Path.Combine(component, "upstream", "upstream.json"), "{}");
+            var dataRoot = Path.Combine(f.Root, "kbza");
+            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(component, dataRoot, null);
+            var background = new BackgroundProbe(f.App);
+            Directory.CreateDirectory(dataRoot + "-runtime");
+            using var prepareLock = new FileStream(Path.Combine(dataRoot + "-runtime", "prepare.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            var preparing = await f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local" });
+            Check(preparing.GetProperty("state").GetString() == "preparing", preparing.GetRawText());
+            using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (f.App.KbzaDiagnosticFixture().GetProperty("preparation").GetProperty("phase").GetString() != "lock")
+                await Task.Delay(25, observation.Token);
+            background.Index.Wake();
+            background.Held(f.App, 1);
+            using (f.App.QuietKbzaFixture())
+            {
+                background.Held(f.App, 2);
+                if (cancel) await f.App.DisposeAsync().AsTask().WaitAsync(observation.Token);
+                else
+                {
+                    prepareLock.Dispose();
+                    await f.App.QueuedKbzaFixture().WaitAsync(observation.Token);
+                }
+                var terminal = f.App.KbzaDiagnosticFixture();
+                var progress = terminal.GetProperty("preparation");
+                Check(terminal.GetProperty("taskState").GetString() == (cancel ? "cancelled" : "failed")
+                    && !terminal.GetProperty("runtimeReady").GetBoolean()
+                    && progress.GetProperty("state").GetString() == (cancel ? "cancelled" : "failed")
+                    && progress.GetProperty("phase").GetString() == (cancel ? "lock" : "copy")
+                    && (cancel || terminal.GetProperty("errorType").GetString() == nameof(InvalidDataException)),
+                    "The real blocked preparation must reach the intended cancellation or missing-file failure: " + terminal.GetRawText());
+                background.Held(f.App, 1); // Bootstrap released only its own pause.
+            }
+            if (cancel)
+                Check(!background.Index.Paused && !background.Index.Working && f.App.KbzaDocumentPausesFixture == 0,
+                    "Shutdown cancellation leaked a background pause or an index worker.");
+            else await background.ResumedAsync(f.App);
+        }
+    }
 
     private static async Task MemoryCardsAsync(SessionFixture f)
     {
@@ -260,6 +346,18 @@ namespace GlpiPilot.Runtime
     {
         internal void UseKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
         internal Task<RelaisKbzaRuntime> PrepareKbzaFixture() => Kbza.PrepareRuntimeAsync(default);
+        internal Task QueuedKbzaFixture() { lock (_kbzaPreparationGate) return _kbzaPreparation ?? throw new InvalidOperationException("Bootstrap was not queued."); }
+        internal JsonElement KbzaDiagnosticFixture() => JsonSerializer.SerializeToElement(KbzaPreparationDiagnostic(), Json);
+        internal IDisposable QuietKbzaFixture() => QuietRelais();
+        internal int KbzaDocumentPausesFixture { get { lock (_relaisDocumentsGate) return _relaisDocumentPauses; } }
+        internal RelaisVectorIndex UseKbzaBackgroundFixture(Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>> vectors)
+        {
+            lock (_relaisBackground)
+            {
+                if (_relaisIndex is not null) throw new InvalidOperationException("The bootstrap fixture must install its vector probe before background work exists.");
+                return _relaisIndex = new(() => TicketLibrary, vectors) { Sheets = () => RelaisSheets.All.Take(1).ToArray() };
+            }
+        }
         internal RelaisConversationArchive? KbzaArchiveFixture(JsonElement args, string where) => KbzaArchive(args, where);
         internal Task<RelaisThread?> KbzaHistoryThreadFixture(JsonElement args, bool live) => KbzaHistoryThreadAsync(args, live, default);
     }

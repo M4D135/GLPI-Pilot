@@ -56,7 +56,13 @@ public sealed partial class PilotApplication
                     lock (_kbzaPreparationGate) _kbzaPreparationState = "running";
                     try
                     {
-                        await Kbza.PrepareRuntimeAsync(_lifetime.Token).ConfigureAwait(false);
+                        // A first status also creates the empty ticket database. The
+                        // delayed BGE index can therefore prepare built-in sheets
+                        // while this private runtime is still being copied. Give
+                        // bootstrap the same background pause as an active question;
+                        // every completion path releases it and resumes wanted work.
+                        using (QuietRelais())
+                            await Kbza.PrepareRuntimeAsync(_lifetime.Token).ConfigureAwait(false);
                         ready = true;
                         lock (_kbzaPreparationGate) _kbzaPreparationState = "ready";
                     }
