@@ -1,4 +1,4 @@
-name: Chatbot 5.8 - real User OpenCode at 22ede42
+name: Chatbot 5.8 - prewarmed User OpenCode at 22ede42
 
 on:
   push:
@@ -21,6 +21,7 @@ jobs:
         shell: pwsh
     env:
       APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+      USER_REAL_SCENARIO: prewarmed
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       GLPI_PILOT_TEST_MODE: '1'
@@ -70,6 +71,7 @@ jobs:
           "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
           [ordered]@{
             schema = 'glpi-user-real-context/1'; appSourceCommit = $app; appSourceTree = $appTree
+            scenario = $env:USER_REAL_SCENARIO
             srcTree = $sourceTree; driverSrcTree = $driverSourceTree; driverCommit = $driver; changedFiles = $changed
             driverSourceSha256 = (Get-FileHash 'tests/RelaisLiveChecks/UserHarnessRealChecks.cs' -Algorithm SHA256).Hash.ToLowerInvariant()
             entryPointSha256 = (Get-FileHash 'tests/RelaisLiveChecks/Program.cs' -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -79,7 +81,7 @@ jobs:
             physicalMemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
             browserVersion = (Get-Item -LiteralPath $browser).VersionInfo.FileVersion
             syntheticOnly = $true; privateKbzaIncluded = $false; chatWeightsUploaded = $false
-            scope = 'Two real application User questions on a synthetic FAQ; no native EXE, private history or full pack qualification.'
+            scope = 'Observed native prefill through relais.warm, then two real application User questions; no cold-path, native EXE, private history or full pack qualification.'
           } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'context.json') -Encoding utf8
           foreach ($project in @('RelaisLiveChecks', 'TicketResolutionChecks')) {
             dotnet build "tests/$project/$project.csproj" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 |
@@ -152,17 +154,27 @@ jobs:
             inputs = $verified; driverAssemblySha256 = (Get-FileHash -LiteralPath $env:USER_REAL_DRIVER -Algorithm SHA256).Hash.ToLowerInvariant()
           } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'inputs.json') -Encoding utf8
 
-      - name: Run two real application User questions without changing production limits
+      - name: Observe real prefill then run two User questions with unchanged limits
         id: questions
         timeout-minutes: 8
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet "$env:USER_REAL_DRIVER" --user-harness-real "$env:USER_REAL_EVIDENCE" 2>&1 |
+          dotnet "$env:USER_REAL_DRIVER" --user-harness-real-warm "$env:USER_REAL_EVIDENCE" 2>&1 |
             Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'user-real.log')
           $driverExit = $LASTEXITCODE
           if ($driverExit) { throw "The real User diagnostic failed with exit code $driverExit." }
           $report = Get-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'user-real.json') -Raw | ConvertFrom-Json
           if ($report.schema -ne 'glpi-user-opencode-real/1' -or $report.passed -ne $true -or
+              $report.scenario -ne $env:USER_REAL_SCENARIO -or $report.scenario -ne 'prewarmed' -or
+              $report.warm.requested -ne $true -or $report.warm.prefillWithGenerationObserved -ne $true -or
+              $report.warm.group.prompt.tokens -le 0 -or $report.warm.group.generate.tokens -le 0 -or
+              $report.warm.group.prompt.instance -ne $report.warm.group.generate.instance -or
+              $report.warm.group.prompt.instance -ne $report.warm.group.total.instance -or
+              $report.warm.group.prompt.slot -ne $report.warm.group.generate.slot -or
+              $report.warm.group.prompt.slot -ne $report.warm.group.total.slot -or
+              $report.warm.group.prompt.task -ne $report.warm.group.generate.task -or
+              $report.warm.group.prompt.task -ne $report.warm.group.total.task -or
+              $report.warm.group.total.phase -ne 'Total' -or $report.warm.elapsedMs -le 0 -or
               $report.appSourceCommit -ne $env:APP_SOURCE_COMMIT -or $report.driverCommit -ne $env:GITHUB_SHA -or
               $report.questions.Count -ne 2 -or @($report.questions | Where-Object { $_.passed -ne $true }).Count -or
               $report.usesFakeEngine -ne $false -or $report.usesFakeComponent -ne $false -or $report.privateKbzaIncluded -ne $false -or
@@ -203,7 +215,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: chatbot-58-user-real-${{ github.run_id }}-${{ github.run_attempt }}
+          name: chatbot-58-user-real-warm-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             artifacts/chatbot-58-user-real/*.json
             artifacts/chatbot-58-user-real/*.log

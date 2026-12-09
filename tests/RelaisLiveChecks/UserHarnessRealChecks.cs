@@ -18,19 +18,37 @@ internal static class UserHarnessRealChecks
     { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private sealed record Article(string Id, string Title, string Answer);
     private sealed record OwnedProcess(int Id, long StartedUtcTicks, string Name);
+    private sealed record EngineObservation(int Question, double ElapsedMs, RelaisHarnessEngineMeasure Measure);
+    private sealed record WarmProof(int Instance, int Slot, int Task, RelaisHarnessEngineMeasure Prompt,
+        RelaisHarnessEngineMeasure Generate, RelaisHarnessEngineMeasure Total, double ObservedAtMs);
+    private sealed class WarmGroup
+    {
+        internal RelaisHarnessEngineMeasure? Prompt, Generate;
+    }
     private static readonly Article[] Articles =
     [
         new("1", "Imprimante USB inactive", "Rebranchez le câble USB. L’imprimante peut ensuite être réessayée."),
         new("2", "Connexion VPN interrompue", "Fermez le client VPN puis ouvrez-le de nouveau. Reconnectez ensuite la session VPN.")
     ];
 
-    internal static async Task<bool> RunAsync(IBrowser browser, string evidence)
+    internal static async Task<bool> RunAsync(IBrowser browser, string evidence, bool prewarm = false)
     {
         evidence = Path.GetFullPath(evidence);
         Directory.CreateDirectory(evidence);
         var failures = new List<string>();
         var rows = new List<object>();
-        var measurements = new ConcurrentQueue<object>();
+        var measurements = new ConcurrentQueue<EngineObservation>();
+        var warmGroups = new Dictionary<(int Instance, int Slot, int Task), WarmGroup>();
+        var warmGate = new TaskCompletionSource<WarmProof>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmLock = new object();
+        int observingWarm = 0;
+        var warmLimits = RelaisHarnessLimits.Default;
+        // A separate observation budget assembled from the existing startup, prefill and cancellation ceilings.
+        // This does not change WarmAsync or the fast question's two-tool / sixty-second limits.
+        var warmBudget = warmLimits.Engine + warmLimits.Component + warmLimits.Tools + warmLimits.ForQuestion("balanced").Turn + warmLimits.Cancel;
+        var warmClock = new Stopwatch();
+        DateTimeOffset? warmStartedAt = null;
+        WarmProof? warmProof = null;
         var owned = new Dictionary<int, OwnedProcess>();
         var requests = new List<string>();
         var articleReads = new Dictionary<string, int>();
@@ -48,8 +66,21 @@ internal static class UserHarnessRealChecks
         {
             foreach (var process in MatchingProcesses(programs)) owned[process.Id] = process;
         }
-        using var engineObserver = RelaisHarnessServer.Observe(measure => measurements.Enqueue(new
-        { question = Volatile.Read(ref questionNumber), elapsedMs = clock.Elapsed.TotalMilliseconds, measure }));
+        using var engineObserver = RelaisHarnessServer.Observe(measure =>
+        {
+            var observed = new EngineObservation(Volatile.Read(ref questionNumber), clock.Elapsed.TotalMilliseconds, measure);
+            measurements.Enqueue(observed);
+            if (observed.Question != 0 || Volatile.Read(ref observingWarm) != 1 || measure.Slot < 0 || measure.Task < 0) return;
+            lock (warmLock)
+            {
+                var key = (measure.Instance, measure.Slot, measure.Task);
+                if (!warmGroups.TryGetValue(key, out var group)) warmGroups[key] = group = new();
+                if (measure.Phase == RelaisHarnessEnginePhase.Prompt && measure.Tokens > 0) group.Prompt = measure;
+                if (measure.Phase == RelaisHarnessEnginePhase.Generate && measure.Tokens > 0) group.Generate = measure;
+                if (measure.Phase == RelaisHarnessEnginePhase.Total && group.Prompt is { } prompt && group.Generate is { } generated)
+                    warmGate.TrySetResult(new(measure.Instance, measure.Slot, measure.Task, prompt, generated, measure, observed.ElapsedMs));
+            }
+        });
         await using var context = await browser.NewContextAsync();
         string previous = "";
         await context.RouteAsync("**/*", async route =>
@@ -111,13 +142,30 @@ internal static class UserHarnessRealChecks
             catch (InvalidOperationException error) when (error.Message == "Cette opération nécessite le profil Technicien ou Administrateur.") { accessDenied = true; }
             Require(accessDenied, "The user capability boundary did not reject the technical benchmark operation.");
 
+            if (prewarm)
+            {
+                warmStartedAt = DateTimeOffset.UtcNow;
+                warmClock.Start(); Volatile.Write(ref observingWarm, 1);
+                try
+                {
+                    // The same public operation as the assistant page. It returns before its background task finishes.
+                    await Call("relais.warm", new { useModel = true });
+                    warmProof = await warmGate.Task.WaitAsync(warmBudget);
+                    Require(app.RealUserBenchWarmProcesses(), "The observed prefill left no live application component and engine.");
+                    Console.WriteLine($"USER_REAL_WARM elapsed_ms={warmClock.ElapsedMilliseconds} instance={warmProof.Instance} slot={warmProof.Slot} task={warmProof.Task} prompt_tokens={warmProof.Prompt.Tokens} generated_tokens={warmProof.Generate.Tokens}");
+                }
+                finally { Volatile.Write(ref observingWarm, 0); warmClock.Stop(); }
+                // Native Prompt/Generate/Total prove prefill with generated output, not completion of WarmAsync's finally.
+                // AskAsync itself cancels any remaining optional work and joins its semaphore while retaining the engine.
+            }
+
             foreach (var (question, article) in new[]
             {
                 ("Mon imprimante USB ne fonctionne plus. Que dit la FAQ pour la remettre en marche ?", Articles[0]),
                 ("Ma connexion VPN a été interrompue. Quelle procédure la FAQ conseille-t-elle ?", Articles[1])
             })
             {
-                questionNumber++;
+                Interlocked.Increment(ref questionNumber);
                 var started = Stopwatch.StartNew();
                 int before = articleReads.GetValueOrDefault(article.Id), measureStart = measurements.Count;
                 JsonElement? reply = null; string? error = null;
@@ -174,6 +222,11 @@ internal static class UserHarnessRealChecks
             {
                 schema = "glpi-user-opencode-real/1", appSourceCommit = Environment.GetEnvironmentVariable("APP_SOURCE_COMMIT"),
                 driverCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), syntheticOnly = true, privateKbzaIncluded = false,
+                scenario = prewarm ? "prewarmed" : "cold",
+                warm = new { requested = prewarm, operation = prewarm ? "relais.warm" : "", startedAt = warmStartedAt,
+                    observationBudgetMs = warmBudget.TotalMilliseconds, elapsedMs = warmClock.Elapsed.TotalMilliseconds,
+                    prefillWithGenerationObserved = warmProof is not null, group = warmProof,
+                    measures = measurements.Where(observed => observed.Question == 0).ToArray() },
                 usesFakeEngine = false, usesFakeComponent = false, applicationPath = "relais.agent.ask -> AnswerRelaisUserHarnessAsync",
                 modelId = RelaisModelCatalog.BalancedId, reasoning = "fast", maxTools = 2, turnSeconds = 60, generation,
                 questions = rows, engineMeasures = measurements.ToArray(), processesObserved = owned.Values.ToArray(),
@@ -225,5 +278,6 @@ namespace GlpiPilot.Runtime
         internal bool RealUserBenchUsesProduction() => OperatorView().Active == "user" && RelaisOnline && !IsTestMode
             && RelaisTestModel is null && RelaisTestHarness is null && RelaisTestDecision is null && RelaisTestVectors is null
             && RelaisHarnessReady(RelaisModelCatalog.BalancedId);
+        internal bool RealUserBenchWarmProcesses() => RealUserBenchUsesProduction() && _relaisHarness is { Warm: true };
     }
 }
