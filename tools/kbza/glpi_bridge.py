@@ -27,6 +27,45 @@ MAX_WIRE = 2 * 1024 * 1024
 MAX_TURN = 128 * 1024
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
+_SQLITE_RUNTIME = None
+
+
+def _select_sqlite_posix_vfs(library):
+    """Select SQLite's existing POSIX VFS before any connection is opened."""
+    import ctypes
+    initialize = library.sqlite3_initialize
+    initialize.argtypes, initialize.restype = [], ctypes.c_int
+    find = library.sqlite3_vfs_find
+    find.argtypes, find.restype = [ctypes.c_char_p], ctypes.c_void_p
+    register = library.sqlite3_vfs_register
+    register.argtypes, register.restype = [ctypes.c_void_p, ctypes.c_int], ctypes.c_int
+    if initialize() != 0:
+        raise ValueError("sqlite_initialization_failed")
+    unix = find(b"unix")
+    if not unix:
+        raise ValueError("sqlite_posix_vfs_unavailable")
+    # SQLite explicitly permits registering an existing VFS again to make it
+    # the default. Do not alter the VFS, its locks, or an already-open database.
+    if register(unix, 1) != 0 or find(None) != unix:
+        raise ValueError("sqlite_posix_vfs_not_selected")
+
+
+def prepare_process():
+    """Initialize this dedicated bridge process, also used by direct fixtures."""
+    global _SQLITE_RUNTIME
+    os.umask(0o077)
+    if sys.platform != "cygwin":
+        return
+    if _SQLITE_RUNTIME is None:
+        import ctypes
+        try:
+            # /bin belongs to the host-verified private Cygwin runtime. Keep
+            # this exact, pinned DLL loaded for the lifetime of the bridge.
+            library = ctypes.CDLL("/bin/cygsqlite3-0.dll")
+            _select_sqlite_posix_vfs(library)
+        except (OSError, AttributeError):
+            raise ValueError("sqlite_posix_runtime_unavailable") from None
+        _SQLITE_RUNTIME = library
 
 
 def canonical(value):
@@ -53,6 +92,13 @@ def identifier(value):
 
 def load_upstream(root):
     """Use only the explicit source pack, never an installed or personal checkout."""
+    # Cygwin's default Win32 VFS creates rollback files with inherited 0700
+    # permissions even under umask 077. Its Unix VFS honors the POSIX creation
+    # contract required by the unchanged KBZA journal and vector stores.
+    # This precedes upstream imports and every SQLite connection. Supported
+    # writes stay in this process; bounded-search exec workers are refused on
+    # Cygwin, and external embedding/model/hook launchers are not configured.
+    prepare_process()
     root = Path(root).absolute()
     raw_manifest = (root / "upstream.json").read_bytes()
     if hashlib.sha256(raw_manifest).hexdigest() != SOURCE_MANIFEST_SHA256:

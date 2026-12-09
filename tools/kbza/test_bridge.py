@@ -8,13 +8,71 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import glpi_bridge as bridge
 import prepare
+
+
+class ProcessInitialization(unittest.TestCase):
+    def test_real_sqlite_api_selects_existing_unix_vfs_before_first_connection(self):
+        script = """import ctypes, os, pathlib, sqlite3, sys, _sqlite3
+sys.path.insert(0, sys.argv[1])
+import glpi_bridge as bridge
+os.umask(0o022)
+bridge.prepare_process()
+assert os.umask(0o077) == 0o077
+library = ctypes.CDLL('/bin/cygsqlite3-0.dll' if sys.platform == 'cygwin' else _sqlite3.__file__)
+bridge._select_sqlite_posix_vfs(library)
+assert library.sqlite3_vfs_find(None) == library.sqlite3_vfs_find(b'unix')
+path = pathlib.Path(sys.argv[2]) / 'transaction.sqlite3'
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.close(fd)
+connection = sqlite3.connect(path.as_uri() + '?mode=rw', uri=True, isolation_level=None)
+try:
+ connection.execute('PRAGMA journal_mode=DELETE')
+ connection.execute('BEGIN IMMEDIATE')
+ connection.execute('CREATE TABLE synthetic(value TEXT)')
+ rollback = path.with_name(path.name + '-journal').stat()
+ assert rollback.st_mode & 0o777 == 0o600
+ assert rollback.st_uid == os.getuid() and rollback.st_nlink == 1
+ connection.rollback()
+finally:
+ connection.close()
+print('unix_private_transaction_verified')
+"""
+        with tempfile.TemporaryDirectory() as home:
+            result = subprocess.run([sys.executable, "-I", "-B", "-c", script,
+                                     str(Path(bridge.__file__).resolve().parent), home],
+                                    capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "unix_private_transaction_verified")
+
+    def test_vfs_initialization_refuses_failed_or_missing_native_contract(self):
+        import ctypes
+        pointer = 2 ** 48 + 23  # Pointer width must survive the 64-bit FFI.
+        for initialized, found, registered, expected in (
+                (7, [], 0, "sqlite_initialization_failed"),
+                (0, [None], 0, "sqlite_posix_vfs_unavailable"),
+                (0, [pointer], 1, "sqlite_posix_vfs_not_selected"),
+                (0, [pointer, pointer + 1], 0, "sqlite_posix_vfs_not_selected"),
+                (0, [pointer, pointer], 0, None)):
+            with self.subTest(expected=expected, found=found):
+                library = SimpleNamespace(sqlite3_initialize=Mock(return_value=initialized),
+                    sqlite3_vfs_find=Mock(side_effect=found), sqlite3_vfs_register=Mock(return_value=registered))
+                if expected:
+                    with self.assertRaisesRegex(ValueError, '^' + expected + '$'):
+                        bridge._select_sqlite_posix_vfs(library)
+                else:
+                    bridge._select_sqlite_posix_vfs(library)
+                    library.sqlite3_vfs_register.assert_called_once_with(pointer, 1)
+                self.assertIs(library.sqlite3_vfs_find.restype, ctypes.c_void_p)
+                self.assertEqual(library.sqlite3_vfs_register.argtypes, [ctypes.c_void_p, ctypes.c_int])
 
 
 class Wire:
@@ -91,6 +149,25 @@ class HostConformance(unittest.TestCase):
                        model="sans-modele", sources=[])
         payload.update(changes)
         return self.host.capture(payload)
+
+    def test_production_entry_initializes_before_real_journal_capture(self):
+        prepared = Path(self.pack.name) / "component"
+        request = {"action": "glpi-capture", "arguments": {"conversation": "entry-check", "turn": "t1",
+            "question": "La file du copieur de test est bloquée.", "answer": "Observation synthétique conservée.",
+            "model": "sans-modele", "sources": [], "learn": False}}
+        # exec starts a fresh interpreter: neither a prior VFS selection nor
+        # the parent test's private umask can make this production entry pass.
+        launcher = "import os,sys; os.umask(0o022); os.execv(sys.executable,[sys.executable,'-I','-B']+sys.argv[1:])"
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", launcher, str(prepared / "glpi_bridge.py"),
+            "--upstream", str(prepared / "upstream"), "--home", self.temp.name, "--scope", "1" * 64],
+            input=json.dumps(request) + "\n", capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        receipt = json.loads(result.stdout)
+        self.assertTrue(receipt["ok"])
+        self.assertEqual(receipt["result"]["receipt"]["stored"], 2)
+        self.assertEqual(receipt["result"]["learning"]["state"], "off")
+        events = self.host.journal.read("entry-check")["events"]
+        self.assertEqual([item["content"] for item in events], [request["arguments"]["question"], request["arguments"]["answer"]])
 
     def test_exact_conversation_and_topic_survive_reopening_without_llm(self):
         result = self.capture()

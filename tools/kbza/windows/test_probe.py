@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -106,7 +107,10 @@ class ProbeChecks(unittest.TestCase):
     def test_storage_error_reports_primitive_and_errno_without_private_details(self):
         with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Diagnostic-") as name:
             private_name = str(Path(name) / "private-account-name")
-            with mock.patch.object(probe, "check_private_path", side_effect=OSError(errno.ELOOP, private_name, private_name)):
+            # These injected guards fail before any fcntl operation. The empty
+            # stand-in permits this diagnostic fixture on native Windows, but
+            # raises AttributeError if the probe reaches a real primitive.
+            with mock.patch.dict(sys.modules, {"fcntl": SimpleNamespace()}), mock.patch.object(probe, "check_private_path", side_effect=OSError(errno.ELOOP, private_name, private_name)):
                 result = probe.storage_probe(Path(name), Path("unused-git"))
             self.assertFalse(result["ok"])
             self.assertEqual(result["phase"], "data-root-guard")
@@ -120,7 +124,7 @@ class ProbeChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Diagnostic-") as name:
             denied = PermissionError(errno.EACCES, "synthetic-private-account", name)
             busy = OSError(errno.EBUSY, "synthetic-private-account", name)
-            with mock.patch.object(probe, "check_private_path", side_effect=[None, denied]), mock.patch.object(shutil, "rmtree", side_effect=busy):
+            with mock.patch.dict(sys.modules, {"fcntl": SimpleNamespace()}), mock.patch.object(probe, "check_private_path", side_effect=[None, denied]), mock.patch.object(shutil, "rmtree", side_effect=busy):
                 result = probe.storage_probe(Path(name), Path("unused-git"))
             self.assertFalse(result["ok"])
             self.assertEqual(result["phase"], "scratch-directory-guard")

@@ -1,0 +1,129 @@
+{
+  "schema": "glpi-kbza-sqlite-storage-diagnostic/1",
+  "runId": 48236380386,
+  "runUrl": "https://github.com/M4D135/kbza/actions/runs/48236380386",
+  "workflowCommit": "a7dddb1b7143142e0ea49b9454e0b7ba30f65d16",
+  "applicationCommit": "087ef26b8921b59f5d8467781f20486205bfc40a",
+  "runtimeManifestSha256": "438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33",
+  "pythonVersion": "3.12.12",
+  "bridgeSha256": "6ef0061386f6c08bfd0916ac10f978f2cf7a14800d7c9e95aafd176fb18e8c50",
+  "probeSha256": "595555f8b6b31f605b816c31ceedf545043f8c16d3f93e12be1916c96c382246",
+  "rawProbeSha256": "bb50895f36350766b6c1a59fadc521e841228aa5c406089ff382db06a3be880d",
+  "rawBridgeStderrSha256": "743ac8dfd95f65cdcf56fd8ca908f20e5046a397b8bbdf3333e24e5174bb5e8b",
+  "qualificationSha256": "a3ad337f3db445076e1cf52d14ad48649d9aa470bc94daeff1b3f0c4f6441573",
+  "sqliteFileCreation": {
+    "diagnosticOnly": true,
+    "inheritedUmask": "0022",
+    "cases": [
+      {
+        "case": "default-inherited",
+        "umask": "0022",
+        "vfs": "default",
+        "database": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "rollback": {
+          "regular": true,
+          "mode": "0700",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "observed": true
+      },
+      {
+        "case": "default-077",
+        "umask": "0077",
+        "vfs": "default",
+        "database": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "rollback": {
+          "regular": true,
+          "mode": "0700",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "observed": true
+      },
+      {
+        "case": "unix-inherited",
+        "umask": "0022",
+        "vfs": "unix",
+        "database": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "rollback": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "observed": true
+      },
+      {
+        "case": "unix-077",
+        "umask": "0077",
+        "vfs": "unix",
+        "database": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "rollback": {
+          "regular": true,
+          "mode": "0600",
+          "ownerMatches": true,
+          "links": 1
+        },
+        "observed": true
+      }
+    ],
+    "defaultVfs": "win32",
+    "unixVfsRegistered": true,
+    "cleanup": {
+      "ok": true
+    }
+  },
+  "guardObservations": {
+    "count": 29,
+    "distinct": [
+      {
+        "files": {
+          "database": {
+            "links": 1,
+            "mode": "0600",
+            "ownerMatches": true,
+            "regular": true
+          },
+          "rollback": {
+            "links": 1,
+            "mode": "0700",
+            "ownerMatches": true,
+            "regular": true
+          }
+        },
+        "refused": true,
+        "schema": "glpi-kbza-storage-guard-diagnostic/1"
+      }
+    ]
+  },
+  "bridgeSuite": {
+    "executed": 29,
+    "errors": 29,
+    "seconds": 1.053
+  },
+  "windowsQualified": false,
+  "containsUserData": false,
+  "containsChatWeights": false,
+  "scope": "Synthetic permission diagnostics only; no private core code, paths, account names or file contents."
+}
