@@ -45,7 +45,7 @@ internal static class RelaisEngineMeasureChecks
             && RelaisLocalModel.ShortProcessLoad(new(1532.1, 0, 0, 0, 0, 0, 0), 2000) == 0,
             "The load of a short process must be its run besides the prompt read and the generation.");
         // Only numbers and flags can come out of stderr: the measure type has no text field.
-        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(bool)),
+        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(long) || p.PropertyType == typeof(bool)),
             "A measure must carry numbers and flags only.");
         var measure = await Measure(Sample);
         Require(measure == new RelaisGenerationMeasure(1532.1, 171, 845.2, 41, 1203.55, 0, 0), "Measure lines misread: " + measure);
@@ -92,7 +92,7 @@ internal static class RelaisEngineMeasureChecks
         using (RelaisLocalModel.Observe(runs.Add)) observed = await local.GenerateAsync("{}", default);
         Require(plain == observed && plain == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"\"}", "Observing must not change the answer of the engine.");
         // The short process loads the model for each generation: its measure says so, and that no resident engine answered.
-        Require(runs.Count == 1 && runs[0] with { LoadMs = measure.LoadMs, FirstOutputMs = 0, TotalMs = 0, Loaded = false } == measure && runs[0].FirstOutputMs >= 150
+        Require(runs.Count == 1 && runs[0] with { LoadMs = measure.LoadMs, FirstOutputMs = 0, TotalMs = 0, Loaded = false, PeakMemoryBytes = 0 } == measure && runs[0].FirstOutputMs >= 150
             && runs[0].TotalMs >= runs[0].FirstOutputMs && Math.Abs(runs[0].LoadMs - RelaisLocalModel.ShortProcessLoad(measure, runs[0].TotalMs)) <= 0.1
             && runs[0].Loaded && !runs[0].Resident, "One engine process gives one measure with its first output and total durations: " + string.Join(", ", runs));
     }

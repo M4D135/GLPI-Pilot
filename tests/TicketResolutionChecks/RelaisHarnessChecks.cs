@@ -510,6 +510,11 @@ internal static class RelaisHarnessChecks
                 var result = await harness.AskAsync(prompt, question, box, _ => { }, null, default);
                 bool kept = expected.Length == 0 || expected.Contains(result.Stop);
                 good &= kept;
+                Console.WriteLine("HARNESS_RESULT " + JsonSerializer.Serialize(new {
+                    question = questionNumber, passed = kept, answered = result.Answered, stop = result.Stop,
+                    calls = result.Calls, retries = result.Retries, refused = result.Refused,
+                    startMs = result.StartMs, firstWordMs = result.FirstWordMs, totalMs = result.TotalMs
+                }));
                 told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier_fragment={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";
             }
             catch (Exception error) { good = false; told = "NON  " + error; }
@@ -544,6 +549,8 @@ internal static class RelaisHarnessChecks
         bool clean = left.Length == 0 && kept.Length == 0;
         good &= clean;
         Console.WriteLine((clean ? "OK   " : "NON  ") + "rien ne reste après l’arrêt" + (left.Length + kept.Length > 0 ? " : " + string.Join(", ", left.Concat(kept)) : ""));
+        Console.WriteLine("HARNESS_SUMMARY " + JsonSerializer.Serialize(new { syntheticOnly = true, usesFakeEngine = fake,
+            ownTools = pipe, questions = questionNumber, passed = good, cleanup = clean }));
         Console.WriteLine(good ? "PASS" : "FAIL");
         return good;
     }

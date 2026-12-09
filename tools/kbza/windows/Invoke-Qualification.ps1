@@ -118,6 +118,64 @@ function Read-SingleJson([string] $Text) {
     $candidates[0] | ConvertFrom-Json -AsHashtable
 }
 
+function Assert-FixturesReleased([string] $Root) {
+    $Root = Resolve-Directory $Root
+    $expected = [IO.Path]::GetFullPath((Join-Path $OutputDirectory 'dotnet-fixtures'))
+    Require ($Root.Equals($expected, [StringComparison]::OrdinalIgnoreCase)) 'Fixture cleanup gate received a different temporary directory.'
+    # dotnet run may leave NuGetScratch or MSBuild temporary entries here.
+    # Only SessionFixture owns this exact prefix; SDK work is not our cleanup
+    # target and cannot invalidate a correctly released KBZA fixture.
+    $prefix = 'GLPI-Pilot-Checks-Session-'
+    $remaining = @([IO.Directory]::EnumerateFileSystemEntries($Root) | Where-Object {
+        [IO.Path]::GetFileName($_).StartsWith($prefix, [StringComparison]::Ordinal)
+    })
+    if ($remaining.Count) {
+        $diagnostic = [ordered]@{ schema = 'glpi-kbza-fixture-residue/1'; state = 'residue'; entries = $remaining.Count
+            paths = @($remaining | Select-Object -First 100 | ForEach-Object {
+                $attributes = [IO.File]::GetAttributes($_)
+                [ordered]@{ name = [IO.Path]::GetFileName($_); directory = (($attributes -band [IO.FileAttributes]::Directory) -ne 0)
+                    reparsePoint = (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) }
+            }); listingTruncated = $remaining.Count -gt 100 }
+        Write-Json (Join-Path $OutputDirectory 'fixture-residue.json') $diagnostic
+        $Report.fixtureCleanup = [ordered]@{ state = 'residue'; entries = $remaining.Count; diagnostic = 'fixture-residue.json' }
+        Require $false 'The four KBZA checks left temporary fixture data or runtime copies behind. Inspect fixture-residue.json before building; no remaining directory was silently deleted.'
+    }
+    $Report.fixtureCleanup = [ordered]@{ state = 'owned_fixtures_removed'; entries = 0; checked = $true; ownedPrefix = $prefix }
+}
+
+function Remove-PreparedRuntime([string] $Runtime) {
+    $Runtime = Resolve-Directory $Runtime
+    $parent = [IO.Path]::GetFullPath((Join-Path $OutputDirectory 'private-data-runtime'))
+    $expected = [IO.Path]::GetFullPath((Join-Path $parent $ApprovedManifest))
+    Require ($Runtime.Equals($expected, [StringComparison]::OrdinalIgnoreCase)) 'Runtime cleanup is restricted to the exact prepared copy under the qualification output.'
+    [void] (Resolve-Directory $parent)
+    $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    foreach ($directory in @($parent, $Runtime)) {
+        $acl = Get-Acl -LiteralPath $directory
+        Require ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $owner.Value) 'Runtime cleanup requires the current account to own both private runtime directories.'
+    }
+    $stamp = Join-Path $Runtime '.glpi-private-runtime.json'
+    Require ([IO.File]::Exists($stamp) -and (([IO.File]::GetAttributes($stamp) -band [IO.FileAttributes]::ReparsePoint) -eq 0) -and
+        (Get-Item -LiteralPath $stamp).Length -le 4096) 'The private runtime bootstrap receipt is absent or unsafe for cleanup.'
+    $receipt = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json -AsHashtable
+    Require ($receipt.schema -eq 1 -and $receipt.manifestSha256 -eq $ApprovedManifest -and $receipt.userSid -eq $owner.Value) 'The private runtime receipt does not establish this account and inventory.'
+    # Inspect each level without following a junction, then remove only this
+    # regenerable copy. Source/component inputs, reports and synthetic journals
+    # are siblings and are never cleanup targets.
+    $pending = [Collections.Generic.Stack[string]]::new(); $pending.Push($Runtime)
+    while ($pending.Count) {
+        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($pending.Pop())) {
+            $attributes = [IO.File]::GetAttributes($entry)
+            Require (($attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) 'A linked entry prevents private runtime cleanup.'
+            if (($attributes -band [IO.FileAttributes]::Directory) -ne 0) { $pending.Push($entry) }
+        }
+    }
+    [IO.Directory]::Delete($Runtime, $true)
+    Require (-not [IO.Directory]::Exists($Runtime) -and -not [IO.File]::Exists($Runtime)) 'The prepared runtime copy was not fully released.'
+    $Report.runtimeCleanup = [ordered]@{ state = 'removed'; relativeRoot = 'private-data-runtime/' + $ApprovedManifest
+        ownerVerified = $true; manifestSha256 = $ApprovedManifest; syntheticJournalPreserved = $true; reportsPreserved = $true }
+}
+
 function Test-SecondAccountAcl([string] $Data, [string] $Python, [string] $Journal) {
     $accountName = 'gkbza' + [guid]::NewGuid().ToString('N').Substring(0, 12)
     $account = $null; $password = [Security.SecureString]::new(); $result = $null
@@ -269,11 +327,13 @@ try {
     $runtimePassed = @([regex]::Matches($runtimeLog, '(?m)^PASS (KBZA:[^\r\n]+)\r?$') | ForEach-Object { $_.Groups[1].Value })
     Require ($runtimePassed.Count -eq 4 -and $runtimeLog -match '(?m)^4/4 Runtime session isolation and shutdown checks passed\.\r?$') 'The actual Windows runtime suite did not execute all four KBZA checks.'
     $Report.runtimeTests = $runtimePassed
+    Assert-FixturesReleased $nativeTemp
     $expected = @{
         captureRecallAfterRestart = @('test_exact_conversation_and_topic_survive_reopening_without_llm')
         conversationScopes = @('test_technical_user_identity_and_installation_spaces_are_disjoint','test_host_revocation_withholds_both_event_and_derived_proposal','test_history_read_masks_revoked_sources')
         correctionAndConsolidation = @('test_correction_keeps_original_and_links_exact_replacement','test_consolidation_real_plan_apply_is_source_bound_and_idempotent','test_consolidation_refuses_false_quote_assistant_fact_and_stale_plan','test_correction_invalidates_existing_derived_copies_and_source_revalidation')
-        forgetNoResurrection = @('test_forget_removes_original_title_learning_and_native_vectors','test_whole_conversation_delete_forgets_derivatives_and_cannot_reopen_capture','test_forget_purges_managed_backups_before_claiming_complete','test_forget_cascades_into_later_conversation_copies_without_resurrection','test_long_conversation_delete_is_one_verified_plan_not_fifty_message_truncation')
+        forgetNoResurrection = @('test_forget_removes_original_title_learning_and_native_vectors','test_whole_conversation_delete_forgets_derivatives_and_cannot_reopen_capture','test_forget_purges_managed_backups_before_claiming_complete','test_forget_cascades_into_later_conversation_copies_without_resurrection','test_long_conversation_delete_is_one_verified_plan_not_fifty_message_truncation',
+            'test_consolidated_source_is_not_silently_deleted_through_history','test_explicit_space_erasure_clears_consolidations_vectors_backups_without_other_scope_or_resurrection','test_interrupted_space_erasure_stays_fenced_until_explicit_resumption')
     }
     foreach ($check in $expected.Keys) {
         Require (@($expected[$check] | Where-Object { $_ -notin $bridgePassed }).Count -eq 0) ('No executed proof for journal check: ' + $check)
@@ -294,6 +354,7 @@ try {
     $finalCheck = Invoke-Recorded -Name 'final-component-verification' -File $python -Arguments @('-I','-B',$posix[6],'--component',$posix[7],'--runtime-manifest-sha256',$ApprovedManifest,'--qualification',$posix[8],'--require-windows-qualified') -Seconds 300 -WorkingDirectory $runtime -Environment $cygEnvironment
     $verified = Read-SingleJson $finalCheck.Stdout
     Require ($verified.windowsQualified -ceq $true -and $verified.bridgeSha256 -eq $Report.bridgeSha256 -and $verified.runtimeManifestSha256 -eq $ApprovedManifest) 'The final exact component verifier did not admit the observed qualification.'
+    Remove-PreparedRuntime $runtime
     $Report.windowsQualified = $true; $Report.qualification = 'passed'
 } catch {
     $Failure = $_

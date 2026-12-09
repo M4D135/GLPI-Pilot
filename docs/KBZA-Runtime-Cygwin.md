@@ -47,6 +47,8 @@ python build-tools/kbza_cygwin.py `
 
 Le dossier de sortie doit être nouveau. Sans `--download`, toutes les archives doivent déjà se trouver dans le cache avec leur chemin relatif officiel. Le constructeur contrôle les archives présentes avant de les utiliser. Il publie le dossier final seulement après comparaison du manifeste produit avec l’empreinte approuvée dans le lock.
 
+Le téléchargement et la vérification des archives indépendantes utilisent au plus **quatre workers**. `--download-workers 1` permet de réduire ce parallélisme ; les valeurs supérieures à quatre sont refusées. Chaque archive correctement vérifiée produit une ligne JSON de progression sur stderr (`glpi-cygwin-archive-progress/1`, chemin, compteur et taille). stdout conserve le rapport JSON final. L’extraction ordonnée commence uniquement lorsque toutes les archives ont réussi les deux contrôles d’empreinte ; le parallélisme ne change ni le lock ni le manifeste attendu.
+
 La sortie contient `cygwin/`, `qualification-manifest.json` et :
 
 ```json
@@ -79,7 +81,7 @@ Aucun script d’installation de paquet n’est exécuté. Aucune configuration 
 
 ## Vérifications et qualification restante
 
-Les onze scénarios de `tests/test_kbza_cygwin.py` couvrent les sorties d’archive, les cibles externes et cycles, les copies de liens internes, les répertoires implicites, les collisions de casse, les modèles de configuration conservés séparément, la double vérification des archives, la fermeture de dépendances et le refus de publier un manifeste différent de celui approuvé. La liste finale a été relue et chaque fichier comparé à son SHA256 ; aucun fichier inattendu, lien, base de données ou poids de chat n’a été admis.
+Les douze scénarios de `tests/test_kbza_cygwin.py` couvrent les sorties d’archive, les cibles externes et cycles, les copies de liens internes, les répertoires implicites, les collisions de casse, les modèles de configuration conservés séparément, la double vérification des archives, le parallélisme borné et sa progression après vérification, la fermeture de dépendances et le refus de publier un manifeste différent de celui approuvé. La liste finale a été relue et chaque fichier comparé à son SHA256 ; aucun fichier inattendu, lien, base de données ou poids de chat n’a été admis.
 
 L’examen des imports statiques de 441 contenus PE distincts retrouve les 61 DLL Cygwin requises dans le bundle. Aucun import Cygwin manquant n’a été relevé ; les autres imports correspondent aux DLL Windows listées dans le [rapport statique conservé](benchmarks/2026-12-09-cygwin-static.json). Ce contrôle ne couvre pas les chargements dynamiques ni l’exécution des primitives.
 

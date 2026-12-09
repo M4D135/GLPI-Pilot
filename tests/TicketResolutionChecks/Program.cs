@@ -1,5 +1,6 @@
 using GlpiPilot.Core;
 using Microsoft.Data.Sqlite;
+using System.Text.Json;
 
 // This host also serves the resident engine, the real one and the fake one of the checks.
 if (RelaisLlamaWorker.TryRunBundled(args, out var engineCode)) { Environment.ExitCode = engineCode; return; }
@@ -11,6 +12,13 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
 if (RelaisHarnessFakes.TryRun(args, out var harnessCode)) { Environment.ExitCode = harnessCode; return; }
 if (args is ["--harnais-reel", var harnessFolder, var harnessTools, var harnessEngine, var harnessWeights, var harnessComponent, .. var harnessArguments])
 {
+    using var generation = harnessEngine == "factice" ? null : RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced");
+    if (harnessEngine != "factice")
+    {
+        var model = RelaisModelCatalog.LanguageForWeights(harnessWeights) ?? throw new InvalidOperationException("Poids du catalogue requis pour qualifier le profil de production.");
+        Console.WriteLine("HARNESS_PROFILE " + JsonSerializer.Serialize(new { modelId = model.Id, profile = RelaisGenerationSettings.Capture(model) },
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+    }
     Environment.ExitCode = await RelaisHarnessChecks.RealAsync(harnessFolder, harnessTools, harnessEngine, harnessWeights, harnessComponent, harnessArguments) ? 0 : 1;
     return;
 }
@@ -22,6 +30,10 @@ try
 {
     if (args is ["--documents-real", var documentsPack, var documentsModel])
     {
+        using var generation = RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced");
+        Console.WriteLine("DOCUMENT_PROFILE " + JsonSerializer.Serialize(new { modelId = documentsModel,
+            profile = RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(documentsModel)) },
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
         await RelaisDocumentRealChecks.RealAsync(documentsPack, documentsModel);
         return;
     }

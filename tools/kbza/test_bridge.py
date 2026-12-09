@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import glpi_bridge as bridge
 import prepare
@@ -72,6 +73,10 @@ class HostConformance(unittest.TestCase):
         self.assertEqual(packet["truth"], "not_assessed")
         self.assertNotIn("embed", self.wire.calls)
         self.assertEqual(reopened.status()["learning"]["proposals"], 1)
+        natural = reopened.conversation_search({"query": "Tu te souviens de ce qu’on avait dit sur les journaux du serveur ?"})
+        self.assertTrue(any("journaux du serveur" in item["excerpt"] for item in natural["matches"]))
+        self.assertEqual(natural["backend"], "lexical")
+        self.assertFalse(natural["vectorComparison"])
 
     def test_assistant_claim_never_becomes_a_learned_fact(self):
         self.capture(question="Pourquoi la connexion réseau ne répond plus ?",
@@ -111,6 +116,19 @@ class HostConformance(unittest.TestCase):
         self.assertEqual(packet["sources"], [])
         self.assertGreater(packet["withheld"], 0)
 
+    def test_revocation_hides_canonical_review_cards_plans_and_raw_read_alias(self):
+        self.capture(sources=[{"key": "d1", "ticket": "", "document": "fixture|hash|passage|hash"}])
+        draft = self.draft()
+        self.apply_draft(draft)
+        self.wire.visible = False
+        for action, args, field in (("learn-review", {}, "items"), ("memory-views", {"view": "preference"}, "cards"),
+                                    ("consolidation-status", {"plan_id": draft["plan"]["id"]}, "plans")):
+            result = self.host.operate({"action": action, "arguments": args})
+            self.assertEqual(result[field], [])
+            self.assertGreater(result["withheld"], 0)
+        with self.assertRaisesRegex(ValueError, "conversation_source_unavailable"):
+            self.host.operate({"action": "read", "arguments": {"session_id": "c1"}})
+
     def test_real_kbza_segmented_vectors_recall_without_chat_model(self):
         self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
         self.host = bridge.Bridge(self.adapter, self.api)
@@ -121,6 +139,8 @@ class HostConformance(unittest.TestCase):
         self.assertEqual(projection["state"], "complete")
         result = self.host.recall({"query": "imprimante bloquée"})
         self.assertEqual(result["backend"], "local_native")
+        self.assertTrue(result["vectorComparison"])
+        self.assertTrue(result["comparedIds"])
         self.assertTrue(any("papier" in row["text"] for row in result["sources"]))
         self.assertIn("embed", self.wire.calls)
         status = self.host.status()["engine"]["native_status"]
@@ -250,7 +270,63 @@ class HostConformance(unittest.TestCase):
         result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
         self.assertFalse(result["deleted"])
         self.assertEqual(result["state"], "blocked")
+        self.assertTrue(result["blocking"])
+        self.assertEqual(result["nextAction"], "glpi-space-clear-plan")
         self.assertTrue(self.host.journal.read("c1")["events"][0]["content"])
+
+    def test_explicit_space_erasure_clears_consolidations_vectors_backups_without_other_scope_or_resurrection(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        self.capture(question="Je préfère lire les journaux WOLKENPROBE du copieur avant tout redémarrage.")
+        self.apply_draft(self.draft())
+        self.capture(conversation="c2", turn="second", question="Une autre conversation WOLKENPROBE dans cet espace.")
+        self.host.operate({"action": "engine-run", "arguments": {"operation_id": "before-scope-erasure"}})
+        self.host.operate({"action": "recovery-backup", "arguments": {"operation_id": "before-scope-erasure"}})
+        other = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "2" * 64, self.wire), self.api)
+        other.capture({"conversation": "other-scope", "turn": "first", "question": "Ce poste distinct conserve sa propre mémoire.",
+                       "answer": "Proposition du deuxième espace.", "model": "sans-modele", "sources": [], "learn": False})
+        plan = self.host.operate({"action": "glpi-space-clear-plan", "arguments": {}})
+        self.assertEqual(plan["counts"]["conversations"], 2)
+        self.assertEqual(plan["counts"]["consolidations"], 1)
+        self.assertEqual(plan["counts"]["backups"], 1)
+        with self.assertRaisesRegex(ValueError, "scope_acknowledgement"):
+            self.host.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": plan["revision"], "acknowledge": "only-one-conversation"}})
+        self.capture(conversation="c2", turn="changed", question="Un nouveau message périme cet aperçu.")
+        with self.assertRaisesRegex(ValueError, "plan_stale"):
+            self.host.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": plan["revision"], "acknowledge": "all-conversations-and-knowledge"}})
+        plan = self.host.operate({"action": "glpi-space-clear-plan", "arguments": {}})
+        cleared = self.host.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": plan["revision"], "acknowledge": "all-conversations-and-knowledge"}})
+        self.assertEqual(cleared["state"], "cleared")
+        self.assertTrue(cleared["noResurrection"])
+        self.assertEqual(self.host.status()["journal"]["event_count"], 0)
+        self.assertEqual(self.host.conversations({})["sessions"], [])
+        self.assertEqual(other.journal.status()["event_count"], 2)
+        self.host.operate({"action": "engine-run", "arguments": {"operation_id": "after-scope-erasure"}})
+        self.assertEqual(self.host.recall({"query": "journaux WOLKENPROBE copieur"})["sources"], [])
+        self.assertEqual(self.host.operate({"action": "memory-views", "arguments": {"view": "preference"}})["cards"], [])
+        with self.assertRaisesRegex(ValueError, "conversation_was_deleted"):
+            self.capture(turn="later", question="Tentative de recréer automatiquement un ancien fil.")
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(b"WOLKENPROBE", path.read_bytes())
+
+    def test_interrupted_space_erasure_stays_fenced_until_explicit_resumption(self):
+        self.capture(question="Je préfère relire les journaux LILAERASURE avant un nouveau test.")
+        self.apply_draft(self.draft())
+        plan = self.host.operate({"action": "glpi-space-clear-plan", "arguments": {}})
+        with patch.object(self.host, "_erase_space_files", side_effect=OSError("Synthetic interruption before deletion")):
+            with self.assertRaisesRegex(ValueError, "journal_storage_unavailable"):
+                self.host.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": plan["revision"], "acknowledge": "all-conversations-and-knowledge"}})
+        reopened = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire), self.api)
+        with self.assertRaisesRegex(ValueError, "scope_erasure_incomplete"):
+            reopened.operate({"action": "glpi-conversation-search", "arguments": {"query": "LILAERASURE"}})
+        status = reopened.operate({"action": "glpi-status", "arguments": {}})
+        self.assertTrue(status["erasurePending"])
+        retry = reopened.operate({"action": "glpi-space-clear-plan", "arguments": {}})
+        self.assertEqual(retry["state"], "interrupted")
+        self.assertEqual(retry["revision"], plan["revision"])
+        self.assertEqual(reopened.operate({"action": "glpi-space-clear-apply", "arguments": {"revision": retry["revision"], "acknowledge": "all-conversations-and-knowledge"}})["state"], "cleared")
+        self.assertEqual(reopened.operate({"action": "glpi-conversations", "arguments": {}})["sessions"], [])
 
     def test_real_private_backup_verification_trace_and_vector_storage_status(self):
         self.capture()
@@ -272,6 +348,7 @@ class HostConformance(unittest.TestCase):
         self.capture(question="Le papier reste coincé dans le copieur.")
         result = self.host.rebuild({"id": "rebuild-1"})
         self.assertTrue(result["originals_preserved"])
+        self.assertTrue(result["complete"])
         self.assertTrue(self.host.recall({"query": "imprimante"})["sources"])
 
     def test_forget_purges_managed_backups_before_claiming_complete(self):
@@ -293,6 +370,7 @@ class HostConformance(unittest.TestCase):
         self.assertTrue(any(row["correctionNotice"] for row in packet["sources"]), packet)
         window = self.host.conversation_window({"event": event["event_id"]})
         self.assertTrue(any("BETA" in row["excerpt"] for row in window["matches"]))
+        self.assertTrue(next(row for row in window["matches"] if row["message"] == event["event_id"])["correctionNotice"])
         refs = [{"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"], "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]} for row in window["matches"]]
         self.assertTrue(self.host.conversation_current({"references": refs})["current"])
         self.wire.visible = False
@@ -335,6 +413,39 @@ class HostConformance(unittest.TestCase):
         self.assertTrue(result["deleted"])
         self.assertEqual(result["events"], 56)
         self.assertTrue(all(row["content"] == "[oublié]" for row in self.host.journal.read("c1", limit=100)["events"]))
+
+    def test_history_anchor_and_previous_pages_retrieve_late_hit_without_loading_whole_thread(self):
+        for index in range(50):
+            self.capture(turn="paged-" + str(index), question="Message synthétique numéro " + str(index), learn=False)
+        anchor = self.host.journal.read("c1", after=79, limit=1)["events"][0]["event_id"]
+        page = self.host.conversation_read({"conversation": "c1", "anchor": anchor, "limit": 40})
+        self.assertEqual(page["anchor"], anchor)
+        self.assertTrue(any(row["id"] == anchor for row in page["messages"]))
+        self.assertLessEqual(len(page["messages"]), 40)
+        self.assertTrue(page["hasBefore"])
+        previous = self.host.conversation_read({"conversation": "c1", "before": page["before"], "limit": 40})
+        self.assertEqual(previous["messages"][-1]["sequence"] + 1, page["messages"][0]["sequence"])
+        self.assertTrue(previous["hasMore"])
+        forward = self.host.conversation_read({"conversation": "c1", "after": previous["after"], "limit": 40})
+        self.assertEqual(forward["messages"][0]["id"], page["messages"][0]["id"])
+        with self.assertRaisesRegex(ValueError, "cursor_wrong_scope"):
+            self.host.conversation_read({"conversation": "other", "before": page["before"]})
+        with self.assertRaisesRegex(ValueError, "anchor_unavailable"):
+            self.host.conversation_read({"conversation": "other", "anchor": anchor})
+
+    def test_history_anchor_large_predecessor_and_backwards_fragments_keep_codepoint_boundaries(self):
+        original = "Texte de test " + "é" * 64000 + "😀" * 4
+        self.capture(question="Précision synthétique préalable.", answer=original, learn=False)
+        self.capture(turn="late", question="Sujet à retrouver après la longue réponse.", answer="Réponse courte.", learn=False)
+        event = self.host.journal.read("c1", after=2, limit=1)["events"][0]
+        page = self.host.conversation_read({"conversation": "c1", "anchor": event["event_id"]})
+        self.assertEqual(page["messages"][0]["id"], event["event_id"])
+        previous = self.host.conversation_read({"conversation": "c1", "before": page["before"]})
+        tail = previous["messages"][0]
+        self.assertGreater(tail["offset"], 0)
+        prefix = self.host.conversation_read({"conversation": "c1", "before": previous["before"]})["messages"][0]
+        self.assertEqual(prefix["content"] + tail["content"], original)
+        self.assertEqual(len(prefix["content"]), tail["offset"])
 
 
 if __name__ == "__main__":

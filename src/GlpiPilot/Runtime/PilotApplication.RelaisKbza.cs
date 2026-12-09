@@ -65,7 +65,7 @@ public sealed partial class PilotApplication
             try
             {
                 var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), ct).ConfigureAwait(false);
-                status["installed"] = true; status["available"] = true;
+                status["installed"] = true; status["available"] = status["erasurePending"]?.GetValue<bool>() != true;
                 status["installation"] = scope.Public ? "GLPI" : scope.Installation;
                 status["spaces"] = JsonSerializer.SerializeToNode(spaces, RelaisJson);
                 status["working"] = _kbzaProjections.ContainsKey(scope.Id);
@@ -89,6 +89,14 @@ public sealed partial class PilotApplication
             if (action == "glpi-correct" && RelaisMemorySecrets.Found(Text(payload, "text", 128 * 1024)) is not null)
                 throw new InvalidOperationException("Cette correction contient un secret et ne peut pas être conservée.");
             var result = await KbzaCallAsync(scope, action, payload, KbzaLive(args), new(Text(args, "conversationId", 64), ""), ct).ConfigureAwait(false);
+            if (action is "glpi-space-clear-plan" or "glpi-space-clear-apply")
+            {
+                result["audience"] = scope.Public ? "user" : "technical";
+                var installationLabel = scope.Public ? "Portail GLPI de l’identité connectée"
+                    : scope.Installation == RelaisKbzaScope.LocalInstallation ? "Documents et conversations de ce poste" : scope.Installation;
+                result["installationLabel"] = installationLabel;
+                result["scopeLabel"] = (scope.Public ? "Utilisateur · " : "Technicien · ") + installationLabel;
+            }
             if (action is "consolidation-apply" or "learn-run" or "glpi-correct") QueueKbzaProjection(scope, KbzaLive(args));
             return result;
         });
@@ -320,7 +328,7 @@ public sealed partial class PilotApplication
         if (scope is not null && !SessionLocked && RelaisMemorySpace() == expectedSpace && Revision == revision)
         {
             var question = Text(args, "question", 128 * 1024);
-            var words = answer["answer"]?.GetValue<string>() ?? answer["message"]?.GetValue<string>() ?? "";
+            var words = KbzaVisibleAnswer(answer);
             if (RelaisMemorySecrets.Found(question) is not null || RelaisMemorySecrets.Found(words) is not null)
                 report = new { state = "filtered", message = "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA." };
             else if (question.Length > 0)
@@ -355,6 +363,42 @@ public sealed partial class PilotApplication
         }
         answer["learning"] = JsonSerializer.SerializeToNode(report, RelaisJson);
         return answer;
+    }
+
+    private static string KbzaVisibleAnswer(JsonObject answer)
+    {
+        // The deterministic answer is often a short introduction followed by
+        // source cards. Keep the actual displayed passages with attribution,
+        // without serializing actions, browser state, drafts or tool payloads.
+        var parts = new List<string>();
+        var written = answer["answer"]?.GetValue<string>() ?? answer["message"]?.GetValue<string>() ?? "";
+        if (written.Length > 0) parts.Add(written);
+        var sources = (answer["sources"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
+        foreach (var node in (answer["points"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            var quote = node["quote"]?.GetValue<string>() ?? "";
+            if (node["conversation"] is JsonObject conversation && conversation.Deserialize<RelaisConversationSource>(RelaisJson) is { } archived)
+                parts.Add((quote.Length > 0 ? archived with { Text = quote } : archived).EvidenceText);
+            else if (node["document"] is JsonObject document && document.Deserialize<RelaisDocumentSource>(RelaisJson) is { } cited)
+                parts.Add("Document « " + cited.Name + " » · " + cited.Location + " :\n" + (quote.Length > 0 ? quote : cited.Excerpt));
+            else if (node["sheet"] is JsonObject sheet && sheet.Deserialize<RelaisSheetSource>(RelaisJson) is { } general)
+                parts.Add("Fiche intégrée « " + general.Title + " » · savoir général fourni avec l’application :\n" + general.Text);
+            else
+            {
+                var key = node["sourceKey"]?.GetValue<string>() ?? "";
+                var source = sources.FirstOrDefault(row => row["key"]?.GetValue<string>() == key);
+                var passage = quote.Length > 0 ? quote : source?["excerpt"]?.GetValue<string>() ?? "";
+                if (passage.Length == 0) continue;
+                var ticket = source?["ticket"]?["id"]?.GetValue<string>() ?? source?["ticketId"]?.GetValue<string>() ?? "";
+                var label = source?["title"]?.GetValue<string>() ?? source?["label"]?.GetValue<string>() ?? "Source citée";
+                var date = source?["solvedAt"]?.GetValue<string>() ?? source?["readAt"]?.GetValue<string>() ?? "";
+                parts.Add((ticket.Length > 0 ? "Ticket #" + ticket + " · " : "") + label
+                    + (date.Length > 0 ? " · date de la source : " + date : "") + " · extrait affiché :\n" + passage);
+            }
+        }
+        if (answer["sheet"] is JsonObject related && related.Deserialize<RelaisSheetSource>(RelaisJson) is { } relatedSheet)
+            parts.Add("Fiche intégrée proche « " + relatedSheet.Title + " » · aide générale proposée :\n" + relatedSheet.Text);
+        return string.Join("\n\n", parts.Distinct(StringComparer.Ordinal));
     }
 
     private IReadOnlyList<KbzaSource> KbzaSources(object? result, JsonObject answer, bool live, string conversation)

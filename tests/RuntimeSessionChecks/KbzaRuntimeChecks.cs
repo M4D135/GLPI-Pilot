@@ -49,8 +49,30 @@ internal static class KbzaRuntimeChecks
         ("KBZA: runtime keeps a stable history id across ephemeral chats and distinguishes history from learning", async () =>
         {
             await using var f = new SessionFixture();
-            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
+            var dataRoot = Path.Combine(f.Root, "kbza");
+            f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, dataRoot, Python);
+            if (OperatingSystem.IsWindows())
+            {
+                // Hold the real preparation lock to observe the first-start
+                // fallback deterministically. No fake RuntimeReady or Python
+                // executable bypasses the production Windows bootstrap.
+                Directory.CreateDirectory(dataRoot + "-runtime");
+                using (var prepareLock = new FileStream(Path.Combine(dataRoot + "-runtime", "prepare.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var preparing = await f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local" });
+                    Check(watch.Elapsed < TimeSpan.FromSeconds(5) && preparing.GetProperty("state").GetString() == "preparing"
+                        && !preparing.GetProperty("available").GetBoolean(), preparing.GetRawText());
+                    var pending = await f.Call("library.relais.ask", new { question = "Question synthétique pendant la préparation.", installation = "",
+                        useModel = false, memory = false, learn = false, history = true, sheets = false, historyConversationId = "not-yet-retained" });
+                    Check(pending.GetProperty("learning").GetProperty("state").GetString() == "preparing"
+                        && pending.GetProperty("learning").GetProperty("message").GetString()!.Contains("n’est pas conservé", StringComparison.Ordinal),
+                        "Preparing must never claim that this turn was stored: " + pending.GetRawText());
+                }
+            }
             await f.App.PrepareKbzaFixture();
+            var empty = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
+            Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A preparation fallback must not invent a stored conversation.");
             var first = await f.Call("library.relais.ask", new { question = "La recherche ne retourne aucun ticket, que faut-il contrôler ?", installation = "",
                 useModel = false, memory = false, learn = false, history = true, sheets = false, conversationId = "volatile-1", historyConversationId = "stable-history", requestId = Guid.NewGuid().ToString("N") });
             Check(first.GetProperty("learning").GetProperty("state").GetString() == "stored", first.GetRawText());
@@ -80,9 +102,22 @@ internal static class KbzaRuntimeChecks
             Check(await archive.Current(hits, default), "Newly read sources were not current.");
             var window = await archive.Read(hits[0].Key, default);
             Check(window.Count > 0 && window.Count <= 8 && window.Any(item => item.Role == "user"), "Read must open the relevant bounded conversation window.");
+            var answer = await f.Call("library.relais.ask", new { question = "Retrouve ce qu’on s’était dit sur le copieur et le papier.", installation = "",
+                useModel = false, memory = true, learn = false, history = true, sheets = false, historyConversationId = "archive-recalled" });
+            Check(answer.GetProperty("points").GetArrayLength() > 0 && answer.GetProperty("learning").GetProperty("state").GetString() == "stored", answer.GetRawText());
+            var reopened = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversation-read",
+                arguments = new { conversation = "archive-recalled" } });
+            var kept = reopened.GetProperty("messages").EnumerateArray().Single(row => row.GetProperty("role").GetString() == "assistant").GetProperty("content").GetString()!;
+            Check(kept.Contains("Notre copieur de test conserve le papier dans sa file.", StringComparison.Ordinal)
+                && kept.Contains("déclaration de l’utilisateur", StringComparison.Ordinal) && kept.Contains("Conversation «", StringComparison.Ordinal),
+                "Reopened deterministic answers must include the visible dated and attributed passages, not just their introduction: " + kept);
             await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversation-delete", confirmed = true,
                 arguments = new { conversation = "archive-1", mode = "all" } });
             Check(!await archive.Current(hits, default), "Forgotten sources still validated.");
+            var erasedCopy = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversation-read",
+                arguments = new { conversation = "archive-recalled" } });
+            Check(erasedCopy.GetProperty("messages").EnumerateArray().All(row => row.GetProperty("withheld").GetBoolean()),
+                "A later answer must not resurrect the exact copied passage after its source conversation is forgotten.");
             f.App.UseOperatorFixture("user"); f.App.UseRelaisIdentityFixture("proven-user");
             var other = await f.Call("relais.kbza.operation", new { source = "live", action = "glpi-conversations", arguments = new { } });
             Check(other.GetProperty("sessions").GetArrayLength() == 0, "End-user history exposed the technical scope.");

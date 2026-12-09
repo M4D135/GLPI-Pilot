@@ -85,10 +85,10 @@ function invalidatePreview() {
   void env.api?.call('workplace.actions.invalidate', { token: old.token }).catch(() => {});
 }
 function retireDraft() { chat.draft?.retire(); chat.draft = null; }
-function resetContext() {
+function resetContext({ keepHistory = false } = {}) {
   invalidatePreview(); retireDraft();
   chat.liveId = ''; chat.liveRevision = null; chat.asked = []; chat.exchange = null; chat.id = crypto.randomUUID();
-  chat.readOnly = false; chat.title = ''; env.page?.history?.setSelected('');
+  chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   chat.scope.abort(); chat.scope = new AbortController();
 }
 function stopPending(reason) {
@@ -423,7 +423,7 @@ function documentCard(document, number, quote = '') {
 }
 
 function conversationCard(source, number) {
-  return conversationSourceCard(source, { label: 'Source ' + number, onOpen: id => env.page?.history?.open(id) });
+  return conversationSourceCard(source, { label: 'Source ' + number, onOpen: (id, reference) => env.page?.history?.open(id, reference) });
 }
 
 // Tickets kept on this workstation: each documented solution is quoted exactly and credited to its tickets.
@@ -618,7 +618,7 @@ export async function renderRelais(ctx) {
     if (value) env.documents = value;
   }
 
-  // Source controls and the three complementary components of a model-backed conversation.
+  // Source controls and the complementary components of the conversation.
   const sourceButtons = user ? [] : ['live', 'cache'].map(source => el('button', { type: 'button', 'aria-pressed': 'false', dataset: { source },
     text: source === 'live' ? 'GLPI en direct' : 'Hors connexion', onClick: () => { switchSource(source); input.focus(); } }));
   const dot = el('span', { class: 'assistant-dot', 'aria-hidden': 'true' }), stateText = el('span');
@@ -699,7 +699,7 @@ export async function renderRelais(ctx) {
     onNew: newConversation,
     onOpen: value => {
       if (chat.pending || chat.sending || signal.aborted) return;
-      resetContext(); chat.id = value.id; chat.title = value.title; chat.readOnly = !value.restorable;
+      resetContext({ keepHistory: true }); chat.id = value.id; chat.title = value.title; chat.readOnly = !value.restorable;
       chat.thread.replaceChildren(el('h2', { class: 'assistant-history-title', text: value.title }));
       for (const message of value.messages) {
         const content = message.withheld ? 'Message masqué : ses sources ne sont plus accessibles dans votre session.' : message.content;
@@ -708,10 +708,11 @@ export async function renderRelais(ctx) {
         else { const reply = assistantMessage(); reply.bubble.append(el('p', { class: 'assistant-history-text', text: content })); item = reply.node; }
         item.dataset.message = message.id;
         item.querySelector('.assistant-bubble')?.append(el('p', { class: 'assistant-meta', text: formatDate(message.at)
-          + (!message.complete ? ' · Passage à compléter avec « Charger la suite »' : '') }));
+          + (!message.complete ? ' · Passage incomplet : chargez les messages précédents ou la suite.' : '') }));
+        if (message.correctionNotice) item.querySelector('.assistant-bubble')?.append(el('p', { class: 'assistant-history-correction', text: message.correctionNotice }));
         chat.thread.append(item);
       }
-      chat.thread.append(el('p', { class: 'assistant-divider', text: value.hasMore
+      chat.thread.append(el('p', { class: 'assistant-divider', text: value.hasBefore || value.hasMore
         ? 'Une partie du fil reste à charger dans Conversations. La prochaine question reprendra les derniers échanges autorisés.'
         : 'Conversation conservée. Les accès aux sources sont vérifiés à nouveau pour chaque question.' }));
       history.setSelected(value.id); paint();
@@ -935,6 +936,14 @@ export async function renderRelais(ctx) {
   const offSession = api.on('session.changed', reread), offLibrary = user ? () => {} : api.on('library.changed', reread);
   const offChat = api.on('relais.chat.changed', () => { stopPending('sources'); resetContext(); chat.thread.replaceChildren(); reread(); });
   const offKbza = api.on('relais.kbza.ready', () => { void history.refresh(); if (!user) void refreshComponents(); });
+  const onSpaceCleared = event => {
+    const currentInstallation = chat.source === 'live' ? env.agent?.installation || '' : chat.installation;
+    if (signal.aborted || event.detail?.source !== chat.source || event.detail?.installation !== currentInstallation) return;
+    stopPending('memory'); resetContext(); chat.thread.replaceChildren();
+    paint(); void history.clearSearch();
+    if (!user) void refreshComponents();
+  };
+  window.addEventListener('pilot:kbza-space-cleared', onSpaceCleared, { signal });
   const offHarness = user ? () => {} : api.on('relais.harness.progress', reread), offInstall = user ? () => {} : api.on('relais.agent.install.progress', reread);
   const offDocuments = user ? () => {} : api.on('relais.documents.progress', event => {
     if (env.documents && event) env.documents.job = event.job || event;
@@ -944,6 +953,7 @@ export async function renderRelais(ctx) {
   const leave = () => {
     if (left) return; left = true;
     clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza();
+    window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     history.dispose();
     if (env.page?.paint === paint) env.page = null;

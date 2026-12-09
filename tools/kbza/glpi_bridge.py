@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -15,6 +16,8 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
+import uuid
 
 SCHEMA = "glpi-kbza/1"
 UPSTREAM = "01dd0682aec02d75b2daf6be92910b8eada50c0e"
@@ -240,6 +243,170 @@ class Bridge:
         self.adapter, self.api = adapter, api
         self.journal = api.journal_for(adapter)
 
+    @property
+    def _space_control(self):
+        return self.adapter.home / ".kbza/glpi-space-control"
+
+    @contextmanager
+    def _space_lock(self, exclusive=False):
+        """All host operations share a private process lock outside erased data.
+
+        The canonical journal, vectors and backups have independent locks. The
+        host lock prevents a projection or capture from recreating cleared data
+        between their transactions. It never relaxes any canonical guard.
+        """
+        import fcntl
+        from kbza_core.conversation_journal import _private
+        guard = type(self.journal)(self._space_control, self.journal.scope, self.journal.machine,
+                                   check_identity=self.adapter.check_identity)
+        with guard._directory(create=True) as directory:
+            descriptor = os.open(self.adapter.scope() + ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                                 0o600, dir_fd=directory)
+            try:
+                _private(os.fstat(descriptor), directory=False)
+                end = time.monotonic() + 3
+                while True:
+                    try:
+                        fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= end:
+                            raise ValueError("glpi_space_busy") from None
+                        time.sleep(0.05)
+                yield
+            finally:
+                os.close(descriptor)
+
+    def _space_state(self):
+        from kbza_core.conversation_recovery import _private
+        path = self._space_control / (self.adapter.scope() + ".json")
+        if not os.path.lexists(path):
+            return {"schema": "glpi-kbza-space/1", "scope": self.adapter.scope(),
+                    "epoch": "initial", "deletedConversations": [], "pending": None}
+        _private(self._space_control, True)
+        info = _private(path, False)
+        if info.st_size > 16 * 1024 * 1024:
+            raise ValueError("glpi_space_receipt_invalid")
+        value = json.loads(path.read_bytes())
+        if (type(value) is not dict or set(value) != {"schema", "scope", "epoch", "deletedConversations", "pending"}
+                or value["schema"] != "glpi-kbza-space/1" or value["scope"] != self.adapter.scope()
+                or type(value["epoch"]) is not str or type(value["deletedConversations"]) is not list
+                or any(type(item) is not str or not _SHA.fullmatch(item) for item in value["deletedConversations"])
+                or value["pending"] is not None and type(value["pending"]) is not dict):
+            raise ValueError("glpi_space_receipt_invalid")
+        return value
+
+    def _write_space_state(self, value):
+        from kbza_core.conversation_recovery import _private
+        _private(self._space_control, True)
+        path = self._space_control / (self.adapter.scope() + ".json")
+        if os.path.lexists(path):
+            _private(path, False)
+        temporary = self._space_control / (self.adapter.scope() + ".pending-" + uuid.uuid4().hex)
+        try:
+            descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(canonical(value).encode("utf-8")); stream.flush(); os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            descriptor = os.open(self._space_control, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        finally:
+            if os.path.lexists(temporary):
+                _private(temporary, False); temporary.unlink()
+
+    def _space_inventory(self):
+        """Exact, private owned scope roots; no path comes from UI arguments."""
+        from kbza_core.conversation_recovery import _private
+        files, directories = [], []
+        for name in ("conversations", "conversation-engine", "glpi-backups", "workbench"):
+            root = self.adapter.home / ".kbza" / name / self.adapter.scope()
+            guard = type(self.journal)(root, self.journal.scope, self.journal.machine,
+                                       check_identity=self.adapter.check_identity)
+            with guard._directory() as descriptor:
+                if descriptor is None:
+                    continue
+            pending = [root]
+            while pending:
+                directory = pending.pop()
+                info = _private(directory, True)
+                directories.append((directory, info.st_dev, info.st_ino))
+                for child in directory.iterdir():
+                    if child.is_symlink():
+                        raise ValueError("glpi_space_link_refused")
+                    if child.is_dir():
+                        pending.append(child)
+                    else:
+                        info = _private(child, False)
+                        files.append((child, info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino))
+                if len(files) + len(directories) > 100000:
+                    raise ValueError("glpi_space_inventory_budget_exceeded")
+        return sorted(files), sorted(directories, key=lambda row: len(row[0].parts), reverse=True)
+
+    def space_clear_plan(self, args):
+        if args:
+            raise ValueError("invalid_space_clear_plan")
+        state = self._space_state()
+        if state["pending"] is not None:
+            return {**state["pending"], "state": "interrupted", "scopeWide": True}
+        counts = {"conversations": 0, "messages": 0, "learnings": 0, "consolidations": 0, "corrections": 0, "backups": 0}
+        with self.journal._connection() as db:
+            if db is not None:
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                for label, table in (("conversations", "sessions"), ("messages", "events"), ("learnings", "learnings"),
+                                     ("consolidations", "conversation_consolidation_cards"), ("corrections", "conversation_revisions")):
+                    if table in tables:
+                        counts[label] = db.execute('SELECT COUNT(*) FROM "' + table + '"').fetchone()[0]
+        recovery = self.adapter.conversation_recovery(self.journal).status()
+        counts["backups"] = len(recovery["backups"]) + recovery["pending_entries"]
+        files, directories = self._space_inventory()
+        observed = [[path.relative_to(self.adapter.home).as_posix(), *values] for path, *values in files]
+        observed.extend([[path.relative_to(self.adapter.home).as_posix(), device, inode] for path, device, inode in directories])
+        revision = digest(canonical([self.adapter.scope(), state, counts, observed]))
+        return {"state": "ready", "revision": revision, "scope": self.adapter.scope(), "counts": counts,
+                "files": len(files), "bytes": sum(row[1] for row in files), "scopeWide": True,
+                "outsideCopies": "not_owned_not_deleted", "conversationModelRequired": False}
+
+    def _erase_space_files(self):
+        from kbza_core.conversation_recovery import _private
+        files, directories = self._space_inventory()
+        for path, _, _, device, inode in files:
+            info = _private(path, False)
+            if (info.st_dev, info.st_ino) != (device, inode):
+                raise ValueError("glpi_space_changed_during_erasure")
+            path.unlink()
+        for path, device, inode in directories:
+            info = _private(path, True)
+            if (info.st_dev, info.st_ino) != (device, inode):
+                raise ValueError("glpi_space_changed_during_erasure")
+            path.rmdir()
+
+    def space_clear_apply(self, args):
+        if (set(args) != {"revision", "acknowledge"} or not _SHA.fullmatch(str(args["revision"]))
+                or args["acknowledge"] != "all-conversations-and-knowledge"):
+            raise ValueError("space_clear_requires_scope_acknowledgement")
+        state = self._space_state()
+        plan = self.space_clear_plan({})
+        if args["revision"] != plan["revision"]:
+            raise ValueError("space_clear_plan_stale")
+        if state["pending"] is None:
+            deleted = set(state["deletedConversations"])
+            with self.journal._connection() as db:
+                if db is not None:
+                    deleted.update(digest(row[0]) for row in db.execute("SELECT id FROM sessions"))
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='glpi_deleted_conversations'").fetchone():
+                        deleted.update(digest(row[0]) for row in db.execute("SELECT session_id FROM glpi_deleted_conversations"))
+            state = {**state, "deletedConversations": sorted(deleted), "pending": plan}
+            # A durable fence precedes the first deletion. If interrupted, all
+            # ordinary operations refuse this scope until explicit resumption.
+            self._write_space_state(state)
+        self._erase_space_files()
+        self._write_space_state({**state, "epoch": uuid.uuid4().hex, "pending": None})
+        return {**plan, "state": "cleared", "scopeWide": True, "noResurrection": True,
+                "otherScopes": "preserved", "outsideCopies": "not_owned_not_deleted"}
+
     def _engine(self):
         return self.api.engine_for(self.adapter)
 
@@ -274,6 +441,12 @@ class Bridge:
         return GlpiLearner(self.journal)
 
     def status(self):
+        pending = self._space_state()["pending"]
+        if pending is not None:
+            return {"schema": SCHEMA, "state": "erasure_pending", "scope": self.adapter.scope(), "erasurePending": True,
+                "nextAction": "glpi-space-clear-plan", "counts": pending["counts"],
+                "message": "L’effacement confirmé de cet espace a été interrompu. Son rappel et sa conservation restent suspendus jusqu’à la reprise explicite de l’effacement.",
+                "conversation_model_required": False}
         engine = self._engine().status()
         return {"schema": SCHEMA, "state": "ready", "upstream_commit": UPSTREAM,
                 "journal": self.journal.status(), "learning": self._learner().status(), "engine": engine,
@@ -282,7 +455,7 @@ class Bridge:
                 "capabilities": {"history": True, "lexicalRecall": True, "vectorRecall": self.adapter.embeddings,
                     "extraction": True, "consolidation": True, "correction": True, "forget": True,
                     "vectorMaintenance": True, "backup": True, "backupVerification": True,
-                    "backupRestore": False, "appliedConsolidationUndo": False,
+                    "backupRestore": False, "appliedConsolidationUndo": False, "explicitSpaceErasure": True,
                     "boundedSearch": sys.platform in ("linux", "darwin"), "conversationModelRequired": False},
                 "available_actions": sorted(action for action in self.api.ACTION_KEYS if self.allowed(action))}
 
@@ -299,6 +472,11 @@ class Bridge:
             raise ValueError("invalid_capture")
         learn = args.get("learn", True)
         conversation, turn = identifier(args["conversation"]), identifier(args["turn"])
+        state = self._space_state()
+        if state["pending"] is not None:
+            raise ValueError("scope_erasure_incomplete")
+        if digest(conversation) in state["deletedConversations"]:
+            raise ValueError("conversation_was_deleted")
         question, q_secrets = redact(text(args["question"], MAX_TURN))
         answer, a_secrets = redact(text(args["answer"], MAX_TURN, empty=True))
         model = text(args["model"], 400)
@@ -460,10 +638,81 @@ class Bridge:
             if refs is not None:
                 refs_by_id[record["id"]] = refs
                 candidates.append({"id": record["id"], "sources": refs})
-        visible = self.adapter.wire.request("visible", {"candidates": candidates}) if candidates else []
-        if type(visible) is not list or any(type(value) is not str for value in visible):
-            raise ValueError("visibility_reply_invalid")
+        visible = []
+        for start in range(0, len(candidates), 50):
+            selected = self.adapter.wire.request("visible", {"candidates": candidates[start:start + 50]})
+            if type(selected) is not list or any(type(value) is not str for value in selected):
+                raise ValueError("visibility_reply_invalid")
+            visible.extend(selected)
         return {key: refs_by_id[key] for key in visible if key in refs_by_id}
+
+    def _history_visibility(self, records):
+        from kbza_core.conversation_revisions import ConversationRevisions
+        context = ConversationRevisions(self.journal).context(records, limit=16)
+        visible = self._visible_records(context["records"])
+        notices = {}
+        for relation in context["relations"]:
+            target, replacement = relation["target"]["id"], relation["source"]["id"]
+            if target not in visible or replacement not in visible:
+                visible.pop(target, None); visible.pop(replacement, None)
+                continue
+            notices.setdefault(target, []).append("Déclaration " + ("remplacée" if relation["relation"] == "replaces" else "contestée")
+                + " par le passage " + replacement + ". Consulter cette correction avant de présenter la déclaration comme actuelle.")
+            notices.setdefault(replacement, []).append("Correction déclarée du passage " + target + ", sans validation automatique de vérité.")
+        if context["warnings"]:
+            for record in records:
+                notices.setdefault(record["id"], []).append("Liens de correction partiellement examinés ; ne pas déduire l’état actuel du seul passage.")
+        return visible, {key: " ".join(value) for key, value in notices.items()}, context["revision"]
+
+    @staticmethod
+    def _record_references(value):
+        """References are structural fields, never identifiers guessed from prose."""
+        found = set()
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if type(item) is list:
+                pending.extend(item)
+            elif type(item) is dict:
+                if item.get("record_type") in {"event", "learning"} and type(item.get("id")) is str:
+                    found.add((item["record_type"], item["id"]))
+                for key, kind in (("event_id", "event"), ("learning_id", "learning")):
+                    if type(item.get(key)) is str:
+                        found.add((kind, item[key]))
+                if type(item.get("event_ids")) is list:
+                    found.update(("event", key) for key in item["event_ids"] if type(key) is str)
+                pending.extend(item.values())
+            if len(found) > 500:
+                raise ValueError("source_visibility_budget_exceeded")
+        return found
+
+    def _visible_references(self, references):
+        records = []
+        for kind, key in references:
+            try:
+                record = self.journal.read_record(kind, key)
+                if record["text"] != "[oublié]":
+                    records.append(record)
+            except ValueError:
+                continue
+        visible = self._visible_records(records)
+        return {(record["record_type"], record["id"]) for record in records if record["id"] in visible}
+
+    def _require_visible_references(self, value):
+        references = self._record_references(value)
+        if references and references != self._visible_references(references):
+            raise ValueError("conversation_source_unavailable")
+
+    def _review_visibility(self, action, value):
+        field = {"learn-review": "items", "memory-views": "cards", "consolidation-status": "plans"}.get(action)
+        if field is None:
+            self._require_visible_references(value)
+            return value
+        rows = value.get(field, [])
+        references = [self._record_references(row) for row in rows]
+        visible = self._visible_references(set().union(*references))
+        kept = [row for row, refs in zip(rows, references) if refs and refs <= visible]
+        return {**value, field: kept, "withheld": len(rows) - len(kept), "visibility": "source_rights_revalidated"}
 
     def _title(self, conversation):
         from kbza_core.conversation_import import Importer
@@ -491,35 +740,91 @@ class Bridge:
         return {"sessions": items, "after": page["next_before"], "hasMore": page["next_before"] is not None}
 
     def conversation_read(self, args):
-        if set(args) - {"conversation", "after", "limit"}:
+        if set(args) - {"conversation", "after", "before", "anchor", "limit"} or sum(bool(args.get(name)) for name in ("after", "before", "anchor")) > 1:
             raise ValueError("invalid_conversation_read")
         conversation = identifier(args.get("conversation"))
+        limit = min(40, max(1, args.get("limit", 40)))
+        maximum = 64000
         cursor = {}
-        if args.get("after"):
-            encoded = text(args["after"], 2000)
+        direction = "before" if args.get("before") else "after"
+        if args.get(direction):
+            encoded = text(args[direction], 2000)
             cursor = json.loads(base64.urlsafe_b64decode(encoded.encode()).decode())
-            if type(cursor) is not dict or set(cursor) != {"scope", "conversation", "after", "offset", "event"}:
+            if type(cursor) is not dict or set(cursor) != {"scope", "conversation", direction, "offset", "event"}:
                 raise ValueError("invalid_conversation_cursor")
             if cursor["scope"] != self.adapter.scope() or cursor["conversation"] != conversation:
                 raise ValueError("conversation_cursor_wrong_scope")
+            if type(cursor[direction]) is not int or cursor[direction] < 0 or type(cursor["offset"]) is not int or cursor["offset"] < 0:
+                raise ValueError("invalid_conversation_cursor")
+        anchor = identifier(args["anchor"]) if args.get("anchor") else None
+        anchor_sequence = None
+        with self.journal._connection() as db:
+            if anchor:
+                target = None if db is None else db.execute("SELECT sequence FROM events WHERE session_id=? AND event_id=?", (conversation, anchor)).fetchone()
+                if target is None:
+                    raise ValueError("conversation_anchor_unavailable")
+                anchor_sequence = target["sequence"]
+                preceding = db.execute("SELECT sequence FROM events WHERE session_id=? AND sequence<? ORDER BY sequence DESC LIMIT ?",
+                    (conversation, anchor_sequence, limit // 2)).fetchall()
+                cursor["after"] = (preceding[-1]["sequence"] if preceding else anchor_sequence) - 1
+            elif direction == "before":
+                if db is None:
+                    raise ValueError("conversation_cursor_changed")
+                boundary = db.execute("SELECT sequence,length(content) AS chars FROM events WHERE session_id=? AND event_id=?", (conversation, cursor["event"])).fetchone()
+                if boundary is None or boundary["sequence"] != cursor["before"] or cursor["offset"] > boundary["chars"]:
+                    raise ValueError("conversation_cursor_changed")
+                if cursor["offset"]:
+                    end = cursor["offset"]
+                    cursor["after"] = boundary["sequence"] - 1
+                    cursor["offset"] = max(0, end - maximum)
+                    maximum, limit = end - cursor["offset"], 1
+                else:
+                    previous = db.execute("SELECT sequence,event_id,length(content) AS chars FROM events WHERE session_id=? AND sequence<? ORDER BY sequence DESC LIMIT ?",
+                        (conversation, boundary["sequence"], limit)).fetchall()
+                    if not previous:
+                        raise ValueError("conversation_cursor_changed")
+                    remaining, selected, offset = maximum, [], 0
+                    for row in previous:
+                        selected.append(row)
+                        if row["chars"] > remaining:
+                            offset = row["chars"] - remaining
+                            remaining = 0
+                            break
+                        remaining -= row["chars"]
+                        if remaining == 0:
+                            break
+                    cursor.update(after=selected[-1]["sequence"] - 1, event=selected[-1]["event_id"], offset=offset)
+                    maximum, limit = maximum - remaining, len(selected)
         page = self.journal.read(conversation, after=cursor.get("after", 0), content_offset=cursor.get("offset", 0),
-            content_event_id=cursor.get("event"), limit=min(40, max(1, args.get("limit", 40))), max_chars=64000)
+            content_event_id=cursor.get("event"), limit=limit, max_chars=maximum)
+        if anchor and not any(item["event_id"] == anchor for item in page["events"]):
+            page = self.journal.read(conversation, after=anchor_sequence - 1, limit=limit, max_chars=maximum)
         records = [self.journal.read_record("event", item["event_id"], item["revision"], item["sha256"]) for item in page["events"]]
-        visible = self._visible_records(records)
+        visible, notices, revision_graph = self._history_visibility(records)
         messages = []
         for item in page["events"]:
             yes = item["event_id"] in visible and item["content"] != "[oublié]"
-            messages.append({"id": item["event_id"], "role": item["role"], "content": item["content"] if yes else "",
+            messages.append({"id": item["event_id"], "sequence": item["sequence"], "role": item["role"], "content": item["content"] if yes else "",
                 "at": item["recorded_at"], "sources": visible.get(item["event_id"], []), "withheld": not yes,
                 "complete": item["content_is_full_event"], "offset": item["content_offset"], "totalChars": item["content_chars"],
+                "correctionNotice": notices.get(item["event_id"], "") if yes else "", "revisionGraph": revision_graph,
                 "reference": {"record_type": "event", "id": item["event_id"], "revision": item["revision"], "sha256": item["sha256"]}})
         after = None
         if page["has_more"]:
             after = base64.urlsafe_b64encode(canonical({"scope": self.adapter.scope(), "conversation": conversation,
                 "after": page["next_after"], "offset": page["next_content_offset"] or 0,
                 "event": page["next_content_event_id"]}).encode()).decode()
+        before = None
+        if page["events"]:
+            first = page["events"][0]
+            with self.journal._connection() as db:
+                earlier = db.execute("SELECT 1 FROM events WHERE session_id=? AND sequence<? LIMIT 1", (conversation, first["sequence"])).fetchone()
+            if earlier is not None or first["content_offset"]:
+                before = base64.urlsafe_b64encode(canonical({"scope": self.adapter.scope(), "conversation": conversation,
+                    "before": first["sequence"], "offset": first["content_offset"], "event": first["event_id"]}).encode()).decode()
         return {"id": conversation, "title": self._title(conversation), "messages": messages, "after": after,
-            "hasMore": page["has_more"], "restorable": page["state"] == "found", "state": page["state"],
+            "hasMore": page["has_more"], "before": before, "hasBefore": before is not None, "anchor": anchor,
+            "restorable": page["state"] == "found", "state": page["state"],
             "truth": "not_assessed", "ordering": "declared_sequence", "sequenceGaps": page["sequence_gaps"]}
 
     def conversation_search(self, args):
@@ -565,13 +870,13 @@ class Bridge:
                 rows = list(reversed(db.execute("SELECT event_id FROM events WHERE session_id=? ORDER BY sequence DESC LIMIT 8",
                     (identifier(args["conversation"]),)).fetchall()))
         records = [self.journal.read_record("event", row["event_id"]) for row in rows]
-        visible = self._visible_records(records)
-        revision_graph = self._revision_graph()
+        visible, notices, revision_graph = self._history_visibility(records)
         matches = [{"conversation": record["session_id"], "title": self._title(record["session_id"]),
             "message": record["id"], "role": record["role"], "at": record["recorded_at"],
             "excerpt": record["text"][:2400], "complete": len(record["text"]) <= 2400,
             "reference": {key: record[key] for key in ("record_type", "id", "revision", "sha256")},
-            "sources": visible[record["id"]], "truth": "not_assessed", "revisionGraph": revision_graph}
+            "sources": visible[record["id"]], "truth": "not_assessed", "revisionGraph": revision_graph,
+            "correctionNotice": notices.get(record["id"], "")}
             for record in records if record["id"] in visible and record["text"] != "[oublié]"]
         return {"matches": matches, "coverage": "window_around_exact_event", "hasMore": True,
             "withheld": len(records) - len(matches), "truth": "not_assessed"}
@@ -625,8 +930,9 @@ class Bridge:
             "actor": "glpi-user", "reason": "Suppression complète de cette conversation GLPI"}
         plan = self.forgetting("forget-plan", {"payload": payload}, whole_session=conversation)
         if plan["state"] == "blocked":
-            return {"deleted": False, "id": conversation, "state": "blocked", "blocking": plan.get("blocking", []),
-                "message": "Des liens KBZA protègent encore ces passages. Examinez la consolidation ou les corrections avant l’oubli."}
+            return {"deleted": False, "id": conversation, "state": "blocked", "blocking": plan.get("blocked", []),
+                "nextAction": "glpi-space-clear-plan", "scopeWideActionRequiresSeparateConfirmation": True,
+                "message": "Le noyau conserve des liens de consolidation ou de correction et ne permet pas leur retrait isolé. Aucun passage n’a été supprimé. Pour tout oublier, l’action distincte « Effacer tout cet espace » présente l’ensemble des conversations et connaissances concernées avant confirmation."}
         result = self.forgetting("forget-apply", {"payload": payload, "revision": plan["revision"]}, whole_session=conversation)
         with self.journal._connection(write=True) as db:
             db.execute("CREATE TABLE IF NOT EXISTS glpi_deleted_conversations(session_id TEXT PRIMARY KEY)")
@@ -671,7 +977,7 @@ class Bridge:
         purge = engine.purge_native()
         receipt = engine.run(operation)
         return {"purge": purge, "projection": receipt, "engine": engine.status(), "originals_preserved": True,
-            "continuation": "engine-run", "complete": receipt.get("pending", 1) == 0, "conversation_model_required": False}
+            "continuation": "engine-run", "complete": receipt.get("remaining", 1) == 0, "conversation_model_required": False}
 
     def purge_derived(self, args):
         """Purge only this scope's derived index and managed backup copies.
@@ -793,6 +1099,7 @@ class Bridge:
 
     def correct(self, args):
         from kbza_core.conversation_revisions import ConversationRevisions, reference
+        self._require_visible_references(args)
         if set(args) != {"id", "target", "text"}:
             raise ValueError("invalid_correction")
         operation = identifier(args["id"])
@@ -815,6 +1122,15 @@ class Bridge:
         return relations.apply(payload, plan["revision"])
 
     def operate(self, request):
+        if type(request) is not dict:
+            raise ValueError("invalid_bridge_request")
+        destructive = request.get("action") in {"glpi-space-clear-plan", "glpi-space-clear-apply", "forget-apply", "glpi-conversation-delete", "glpi-rebuild", "glpi-purge-derived"}
+        with self._space_lock(exclusive=destructive):
+            if self._space_state()["pending"] is not None and request.get("action") not in {"glpi-status", "glpi-space-clear-plan", "glpi-space-clear-apply"}:
+                raise ValueError("scope_erasure_incomplete")
+            return self._operate(request)
+
+    def _operate(self, request):
         if type(request) is not dict or set(request) != {"action", "arguments"}:
             raise ValueError("invalid_bridge_request")
         action, args = request["action"], request["arguments"]
@@ -832,7 +1148,8 @@ class Bridge:
             "glpi-conversation-search": self.conversation_search, "glpi-conversation-rename": self.conversation_rename,
             "glpi-conversation-delete": self.conversation_delete, "glpi-consolidation-draft": self.consolidation_draft,
             "glpi-rebuild": self.rebuild, "glpi-purge-derived": self.purge_derived, "glpi-conversation-window": self.conversation_window,
-            "glpi-conversation-current": self.conversation_current}
+            "glpi-conversation-current": self.conversation_current,
+            "glpi-space-clear-plan": self.space_clear_plan, "glpi-space-clear-apply": self.space_clear_apply}
         if action in custom:
             return custom[action](args)
         if not self.allowed(action):
@@ -848,16 +1165,18 @@ class Bridge:
             if sys.platform not in ("linux", "darwin"):
                 raise ValueError("bounded_search_platform_unqualified")
         if action.startswith("learn-") and action in {"learn-run", "learn-review", "learn-status"}:
-            return getattr(self._learner(), action[6:])(**args)
+            return self._review_visibility(action, getattr(self._learner(), action[6:])(**args))
         if action.startswith("forget-"):
             return self.forgetting(action, args)
         if action == "consolidation-apply":
             # Keep chat latency bounded: the host schedules the native vector
             # projection after the durable core transaction, not in this call.
             from kbza_core.conversation_workflows import ConversationWorkflows
+            self._require_visible_references(args)
             result = ConversationWorkflows(self.journal).consolidation_apply(**args)
             return {**result, "projection": {"state": "pending" if self.adapter.embeddings else "lexical"}}
-        return self.api.request(self.adapter, request)
+        self._require_visible_references(args)
+        return self._review_visibility(action, self.api.request(self.adapter, request))
 
 
 def main():

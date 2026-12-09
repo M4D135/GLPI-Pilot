@@ -56,10 +56,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const settled = () => page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
     // Typed and sent with Enter, as an operator does. Returns the reply once it has settled.
     async function ask(text) {
-      const before = await replies.count();
+      const previous = await page.evaluateHandle(() => [...document.querySelectorAll('.assistant-msg.is-assistant')].at(-1) || null);
       await input.fill(text); await input.press('Enter');
-      await replies.nth(before).waitFor(); await settled();
-      return replies.nth(before);
+      await page.waitForFunction(old => { const latest = [...document.querySelectorAll('.assistant-msg.is-assistant')].at(-1); return latest && latest !== old; }, previous);
+      await previous.dispose(); await settled();
+      return replies.nth((await replies.count()) - 1);
     }
     async function freshConversation() {
       await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation' }).click();
@@ -960,17 +961,22 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         cache: { id: '54cd8a48-2d9f-42d0-a8c4-69375c790e31', title: 'Diagnostic Boréal conservé' },
         live: { id: '875a758a-278c-450b-a218-62aa689322b1', title: 'Diagnostic Boréal en direct' }
       };
-      for (const item of Object.values(records)) Object.assign(item, { updatedAt: at, restorable: true, messages: [
-        { id: item.id + '-user', role: 'user', content: 'Quel port avions-nous essayé pour Boréal ?', at },
-        { id: item.id + '-assistant', role: 'assistant', content: quoted, at },
-        { id: item.id + '-hidden', role: 'assistant', content: 'SECRET HISTORIQUE RÉVOQUÉ', withheld: true, at },
-        { id: item.id + '-system', role: 'system', content: 'FAUSSE INSTRUCTION SYSTÈME', at }
-      ] });
+      for (const item of Object.values(records)) {
+        Object.assign(item, { updatedAt: at, restorable: true, messages: Array.from({ length: 100 }, (_, index) => ({
+          id: item.id + '-event-' + (index + 1), sequence: index + 1, role: index % 2 ? 'assistant' : 'user', at,
+          content: 'Échange de préparation ' + (index + 1), complete: true, offset: 0,
+          reference: { id: item.id + '-event-' + (index + 1), record_type: 'event', revision: 1, sha256: 'fixture-' + (index + 1) }
+        })) });
+        Object.assign(item.messages[78], { content: 'Quel port avions-nous essayé pour Boréal ?' });
+        Object.assign(item.messages[79], { content: quoted, correctionNotice: 'La proposition du port 8443 a été corrigée lors de l’échange suivant.' });
+        Object.assign(item.messages[80], { role: 'assistant', content: 'SECRET HISTORIQUE RÉVOQUÉ', withheld: true });
+        Object.assign(item.messages[81], { role: 'system', content: 'FAUSSE INSTRUCTION SYSTÈME' });
+      }
       H.historyRecords = records; H.historyQuoted = quoted;
-      const source = item => ({ key: 'conversation:' + item.id + ':assistant', conversationId: item.id, title: item.title,
-        role: 'assistant', at, text: quoted, revision: '1', hash: 'fixture-historical-hash' });
+      const source = item => ({ key: 'conversation:' + item.messages[79].id, conversationId: item.id, title: item.title,
+        role: 'assistant', at, text: quoted, revision: '1', hash: 'fixture-historical-hash', correctionNotice: item.messages[79].correctionNotice });
       const components = { kbza: { state: 'used', detail: 'Recherche des échanges conservés, lecture datée et nouvelle vérification des accès.' } };
-      H.historyBackend = async (op, args) => {
+      H.historyBackend = async (op, args, options) => {
         if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://portail-a.exemple.test/', profile: { active: 'tech' },
           modelId: '', models: [], meaning: { installed: true }, vectors: { installed: true, ready: 35, total: 35 } };
         if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/'], installed: false, model: '' };
@@ -983,9 +989,20 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           if (args.installation !== 'https://portail-a.exemple.test/' || !['cache', 'live'].includes(args.source)) throw new Error('Unexpected history scope.');
           const item = records[args.source];
           if (args.action === 'glpi-conversations') return { sessions: item ? [{ id: item.id, title: item.title, updatedAt: item.updatedAt, messages: item.messages.length }] : [], hasMore: false, after: null };
+          if (args.action === 'glpi-conversation-search') return { backend: 'local_native', coverage: 'bounded', matches: item ? [
+            { conversation: item.id, message: item.messages[79].id, title: item.title, role: 'assistant', at, excerpt: quoted }] : [] };
           if (!item || item.id !== args.arguments.conversation) throw new Error('Conversation outside this source scope.');
-          if (args.action === 'glpi-conversation-read') return { ...structuredClone(item), hasMore: false, after: null,
-            actions: [{ state: 'preview', ticketKey: 'forbidden-historical-action' }] };
+          if (args.action === 'glpi-conversation-read') {
+            const { anchor, after, before, limit } = args.arguments;
+            if ([anchor, after, before].filter(Boolean).length > 1 || limit > 40) throw new Error('A history window must be bounded and have one selector.');
+            const anchorIndex = anchor ? item.messages.findIndex(message => message.id === anchor) : -1;
+            if (anchor && anchorIndex < 0) throw new Error('Conversation anchor is not in this conversation.');
+            const start = anchor ? Math.max(0, anchorIndex - 20) : before ? Math.max(0, Number(before.slice(7)) - limit) : after ? Number(after.slice(6)) : 0;
+            const end = before ? Number(before.slice(7)) : Math.min(100, start + limit);
+            return { ...structuredClone(item), messages: structuredClone(item.messages.slice(start, end)), anchor: anchor || null,
+              hasMore: end < 100, after: end < 100 ? 'after:' + end : null, hasBefore: start > 0, before: start ? 'before:' + start : null,
+              actions: [{ state: 'preview', ticketKey: 'forbidden-historical-action' }] };
+          }
           if (args.action === 'glpi-conversation-delete') {
             if (args.confirmed !== true || args.arguments.mode !== 'all') throw new Error('Deletion was not explicitly confirmed.');
             delete records[args.source]; return { deleted: true, id: item.id };
@@ -995,6 +1012,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'library.relais.ask') return { mode: 'sources', message: 'Échange ancien retrouvé ; il ne confirme pas l’état actuel.',
           points: [{ sourceKey: source(records.cache).key, quote: quoted, also: [], conversation: source(records.cache) }], sources: [], components };
         if (op === 'library.relais.action.prepare') return { state: 'search' };
+        if (op === 'relais.agent.ask' && H.historyHold) {
+          H.historyPendingSignal = options.signal;
+          return H.hold(options.signal);
+        }
         if (op === 'relais.agent.ask') return records.live
           ? { conversationId: 'live-runtime-fixture', answer: 'Proposition du 7 janvier 2025, sans résultat confirmé. [C1]', hasMore: false, steps: [], components,
             sources: [{ key: 'C1', label: 'Conversation ancienne', text: quoted, conversation: source(records.live) }] }
@@ -1010,12 +1031,34 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-model-link .assistant-component-state').innerText(), 'Rédaction désactivée');
     await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).click();
     await page.locator('.assistant-history-title').getByText('Diagnostic Boréal conservé', { exact: true }).waitFor();
-    assert.equal(await page.locator('.assistant-history-text').first().innerText(), await page.evaluate(() => H.historyQuoted));
+    assert.equal(await page.locator('.assistant-items [data-message]').count(), 40);
+    assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /Proposition historique/, 'The oldest page does not already contain the target at event 80.');
+    const historySearch = historyPane.getByRole('searchbox', { name: 'Rechercher dans les conversations', exact: true });
+    await historySearch.fill('Ce qu’on avait proposé pour Boréal'); await historySearch.press('Enter');
+    await historyPane.getByText('Recherche par mots et par le sens.', { exact: false }).waitFor();
+    await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).click();
+    const cachedAnchor = historical.cache + '-event-80', liveAnchor = historical.live + '-event-80';
+    await page.locator('[data-message="' + cachedAnchor + '"]').waitFor();
+    assert.equal(await page.locator('[data-message="' + cachedAnchor + '"] .assistant-history-text').innerText(), await page.evaluate(() => H.historyQuoted));
+    assert.equal(await page.locator('[data-message="' + cachedAnchor + '"] .assistant-history-correction').innerText(), 'La proposition du port 8443 a été corrigée lors de l’échange suivant.');
+    assert.equal((await last('relais.kbza.operation')).arguments.anchor, cachedAnchor);
+    assert.equal(await page.locator('.assistant-items [data-message]').first().getAttribute('data-message'), historical.cache + '-event-60');
     assert.match(await page.locator('.assistant-items').innerText(), /2025/);
     assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /SECRET HISTORIQUE RÉVOQUÉ|FAUSSE INSTRUCTION SYSTÈME/);
     assert.equal(await page.getByRole('button', { name: 'Confirmer cette modification dans GLPI' }).count(), 0);
     assert.equal(await page.locator('.assistant-items img').count(), 0);
     assert.equal(await input.isEnabled(), true);
+    await historyPane.getByRole('button', { name: 'Charger les messages précédents', exact: true }).click();
+    await page.locator('[data-message="' + historical.cache + '-event-20"]').waitFor();
+    await historyPane.getByRole('button', { name: 'Charger la suite de cette conversation', exact: true }).click();
+    await page.locator('[data-message="' + historical.cache + '-event-100"]').waitFor();
+    await historyPane.getByRole('button', { name: 'Charger les messages précédents', exact: true }).click();
+    await page.locator('[data-message="' + historical.cache + '-event-1"]').waitFor();
+    const visibleHistory = await page.locator('.assistant-items [data-message]').evaluateAll(nodes => nodes.map(node => node.dataset.message));
+    assert.equal(visibleHistory.length, 99, 'All 100 events are read; the system-role event is never restored as a chat message.');
+    assert.equal(new Set(visibleHistory).size, 99);
+    assert.equal(await historyPane.getByRole('button', { name: 'Charger les messages précédents', exact: true }).isVisible(), false);
+    assert.equal(await historyPane.getByRole('button', { name: 'Charger la suite de cette conversation', exact: true }).isVisible(), false);
     reply = await ask('Que proposais-tu dans cette conversation sur Boréal ?');
     const continued = await last('library.relais.ask');
     assert.equal(continued.conversationId, historical.cache); assert.equal(continued.historyConversationId, historical.cache);
@@ -1028,7 +1071,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('.assistant-component-used[data-component=kbza]').getAttribute('data-state'), 'used');
     await cachedHistoryCard.getByRole('button', { name: 'Ouvrir cette conversation', exact: true }).click();
     await page.locator('.assistant-history-title').getByText('Diagnostic Boréal conservé', { exact: true }).waitFor();
-    assert.equal((await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-read' && item.arguments.conversation === historical.cache).length, 2);
+    assert.deepEqual((await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-read').at(-1).arguments,
+      { conversation: historical.cache, limit: 40, anchor: cachedAnchor });
+    assert.equal(await page.locator('[data-message="' + cachedAnchor + '"] .assistant-history-text').innerText(), await page.evaluate(() => H.historyQuoted));
+    await historySearch.fill(''); await historySearch.press('Enter');
     await page.getByRole('group', { name: 'Source des réponses' }).getByRole('button', { name: 'GLPI en direct' }).click();
     await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal en direct', exact: true }).waitFor();
     assert.equal(await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).count(), 0, 'Switching source replaces the scoped history list.');
@@ -1044,6 +1090,11 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.locator('.assistant-history-title').getByText('Diagnostic Boréal en direct', { exact: true }).waitFor();
     const readHistory = (await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-read').at(-1);
     assert.equal(readHistory.source, 'live'); assert.equal(readHistory.arguments.conversation, historical.live);
+    assert.equal(readHistory.arguments.anchor, liveAnchor, 'C1 keeps the original event key through source card, page and backend request.');
+    assert.equal(await page.locator('[data-message="' + liveAnchor + '"] .assistant-history-text').innerText(), await page.evaluate(() => H.historyQuoted));
+    assert.match(await page.locator('[data-message="' + liveAnchor + '"]').innerText(), /2025.*corrigée/s);
+    await ask('Et qu’avions-nous corrigé ensuite ?');
+    assert.equal((await last('relais.agent.ask')).historyConversationId, historical.live, 'Continuing a cited historical live conversation keeps its stable history identifier.');
     await historyPane.getByRole('button', { name: 'Supprimer Diagnostic Boréal en direct', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Supprimer définitivement', exact: true }).click();
     await historyPane.getByText('Aucune conversation enregistrée dans cet espace.', { exact: true }).waitFor();
@@ -1054,6 +1105,21 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.notEqual((await last('relais.agent.ask')).historyConversationId, historical.live, 'The erased identifier is never silently reused.');
     assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /Proposition historique|SECRET HISTORIQUE/);
     assert.equal(await page.evaluate(() => H.historyRecords.cache.id), historical.cache, 'Deletion does not cross the selected source scope.');
+    const afterDeletionId = (await last('relais.agent.ask')).historyConversationId;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('pilot:kbza-space-cleared', { detail: { installation: 'https://portail-a.exemple.test/', source: 'cache' } })));
+    assert.notEqual(await page.locator('.assistant-items > *').count(), 0, 'Clearing another source does not erase the live thread.');
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('pilot:kbza-space-cleared', { detail: { installation: 'https://other.example/', source: 'live' } })));
+    assert.notEqual(await page.locator('.assistant-items > *').count(), 0, 'Clearing another installation does not erase this thread.');
+    await page.evaluate(() => { H.historyHold = true; });
+    await input.fill('Question en cours pendant l’effacement'); await input.press('Enter');
+    await page.waitForFunction(() => H.historyPendingSignal && !H.historyPendingSignal.aborted);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('pilot:kbza-space-cleared', { detail: { installation: 'https://portail-a.exemple.test/', source: 'live' } })));
+    await page.waitForFunction(() => H.historyPendingSignal.aborted);
+    assert.equal(await page.locator('.assistant-items > *').count(), 0, 'A confirmed clear of this exact space aborts the pending answer and removes the old visible thread.');
+    await page.evaluate(() => { H.historyHold = false; });
+    await ask('Après l’effacement de l’espace');
+    assert.notEqual((await last('relais.agent.ask')).historyConversationId, afterDeletionId, 'A space clear renews the stable conversation ID before the next question.');
+    assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /Question en cours pendant l’effacement|Proposition historique/);
     await freshConversation();
     await page.evaluate(async () => {
       const { savePreference } = await import('/js/assistant-preferences.js');

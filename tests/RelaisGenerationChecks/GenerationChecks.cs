@@ -38,12 +38,19 @@ internal static class GenerationChecks
             }
         }
         foreach (var search in new[] { "fast", "balanced", "deep" })
+        foreach (var id in new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId })
         {
-            var fastProfile = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(RelaisModelCatalog.FastId), RelaisGenerationSettings.Create(), search);
-            Require(fastProfile.Thinking == "off" && fastProfile.Temperature == .3 && fastProfile.PresencePenalty == 0 && fastProfile.TopP == .9, "The measured 2B extraction default must stay fast at every search depth.");
-            var explicitThinking = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(RelaisModelCatalog.FastId), RelaisGenerationSettings.Create("high", .8), search);
+            var fastProfile = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(id), RelaisGenerationSettings.Create(), search);
+            Require(fastProfile.Thinking == "off" && fastProfile.Temperature == .3 && fastProfile.PresencePenalty == 0 && fastProfile.TopP == .9, "Measured 2B/9B defaults must stay off at every search depth.");
+            var explicitThinking = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(id), RelaisGenerationSettings.Create("high", .8), search);
             Require(explicitThinking.Thinking == "high" && explicitThinking.Temperature == .8, "An explicit thinking/temperature choice must be respected.");
+            var description = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(), search);
+            Require(description.DefaultStatus == (id == RelaisModelCatalog.FastId ? "measured-extractive" : "measured-synthetic"), "The 2B extraction limitation must not be presented as the 9B synthetic result.");
         }
+        var custom9b = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(RelaisModelCatalog.BalancedId), RelaisGenerationSettings.Create("auto", .65), "deep");
+        Require(custom9b.Thinking == "off" && custom9b.Temperature == .65, "Measured automatic thinking must preserve a custom temperature.");
+        var published9b = RelaisGenerationSettings.Published(RelaisModelCatalog.Language(RelaisModelCatalog.BalancedId), RelaisGenerationSettings.Create("off"));
+        Require(published9b is { Temperature: .7, TopP: .8, PresencePenalty: 1.5 }, "The original 9B benchmark baseline must stay independent from application defaults.");
         foreach (var invalid in new[] { -.01, 2.01, double.NaN, double.PositiveInfinity })
         {
             try { RelaisGenerationSettings.Create("off", invalid); throw new Exception("invalid temperature accepted"); }

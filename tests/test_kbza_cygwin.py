@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -123,6 +124,47 @@ class CygwinArchiveChecks(unittest.TestCase):
         changed.write_text(json.dumps(lock))
         with self.assertRaisesRegex(ValueError, "incomplete"):
             pack.load_lock(changed)
+
+    def test_parallel_inputs_remain_bounded_and_report_only_verified_archives(self):
+        cache = self.root / "cache"
+        cache.mkdir()
+        rows = {}
+        for number in range(9):
+            path = cache / (str(number) + ".tar")
+            path.write_bytes(("synthetic-archive-" + str(number)).encode())
+            rows[path.name] = {"path": path.name, "bytes": path.stat().st_size,
+                               "sha256": pack.digest(path), "sha512": pack.digest(path, "sha512")}
+        original = pack.archive_input
+        barrier, guard = threading.Barrier(4), threading.Lock()
+        active = peak = started = 0
+        def observed(*args):
+            nonlocal active, peak, started
+            with guard:
+                active += 1; started += 1; peak = max(peak, active); first_wave = started <= 4
+            try:
+                if first_wave:
+                    barrier.wait(timeout=3)
+                return original(*args)
+            finally:
+                with guard:
+                    active -= 1
+        reports = []
+        lock = {"archives": rows, "mirrors": []}
+        with patch.object(pack, "archive_input", side_effect=observed):
+            paths = pack.archive_inputs(lock, cache, workers=4, progress=reports.append)
+        self.assertEqual(peak, 4, "Independent verification must use at most four active workers.")
+        self.assertEqual(set(paths), set(rows))
+        self.assertEqual([row["completed"] for row in reports], list(range(1, 10)))
+        self.assertEqual({row["path"] for row in reports}, set(rows))
+        self.assertTrue(all(row["state"] == "verified" and row["total"] == 9 for row in reports))
+        reports.clear()
+        (cache / "0.tar").write_bytes(b"wrong bytes")
+        with self.assertRaisesRegex(ValueError, "mismatch"):
+            pack.archive_inputs(lock, cache, workers=4, progress=reports.append)
+        self.assertNotIn("0.tar", [row["path"] for row in reports], "A failed hash must never receive verified progress.")
+        for workers in (0, 5, True):
+            with self.assertRaisesRegex(ValueError, "between 1 and 4"):
+                pack.archive_inputs(lock, cache, workers=workers)
 
     def test_builder_cannot_publish_a_manifest_it_has_just_approved_itself(self):
         cache = self.root / "cache"

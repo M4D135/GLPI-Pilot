@@ -5,7 +5,13 @@ namespace GlpiPilot.Core;
 /// <summary>History remains searchable without a generative model. Original events stay dated, attributed evidence.</summary>
 internal static class RelaisConversationEvidence
 {
-    private static readonly Regex History = new(@"\b(?:conversations?|discussions?|[ée]changes?|discut[ée])\b|(?:on|nous) (?:avait|avions) parl[ée]|(?:je|tu) (?:t['’]avais|m['’]avais) dit",
+    private static readonly Regex History = new(@"\bconversations?\b"
+        + @"|\b(?:nos|notre|mes|mon|tes|ton|vos|votre|anciens?|anciennes?|pr[ée]c[ée]dents?|pr[ée]c[ée]dentes?)\s+(?:[ée]changes?|discussions?)\b"
+        + @"|\b(?:on|nous)\s+(?:en\s+)?(?:avait|avions|a|avons)\s+(?:d[ée]j[àa]\s+)?(?:parl[ée]|discut[ée]|[ée]voqu[ée]|abord[ée]|dit|d[ée]cid[ée])\b"
+        + @"|\b(?:on\s+s['’](?:[ée]tait|est)|nous\s+nous\s+(?:[ée]tions|sommes)|nous\s+(?:[ée]tions|sommes)[- ]nous)\s+(?:d[ée]j[àa]\s+)?(?:dit|parl[ée]|promis|mis\s+d['’]accord)\b"
+        + @"|\b(?:avions|avons)[- ]nous\s+(?:d[ée]j[àa]\s+)?(?:parl[ée]|discut[ée]|[ée]voqu[ée]|abord[ée]|dit|d[ée]cid[ée])\b"
+        + @"|\b(?:je|tu)\s+(?:t['’]avais|m['’]avais)\s+dit\b"
+        + @"|\b(?:te\s+souviens|souviens[- ]toi|rappelle[- ]toi|tu\s+te\s+rappelles)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     internal static bool Requested(string question) => History.IsMatch(question);

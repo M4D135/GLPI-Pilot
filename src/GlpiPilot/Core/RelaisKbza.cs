@@ -35,7 +35,8 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     internal string DataRoot { get; } = Path.GetFullPath(dataRoot);
     private readonly SemaphoreSlim _preparation = new(1, 1);
     private RelaisKbzaRuntime? _prepared;
-    internal bool RuntimeReady => testPython is not null || !OperatingSystem.IsWindows() || _prepared is not null;
+    internal bool RuntimeReady => testPython is not null || !OperatingSystem.IsWindows()
+        || _prepared is { } runtime && File.Exists(runtime.Python) && File.Exists(runtime.Cygpath);
     internal bool Installed => File.Exists(Path.Combine(Root, "glpi_bridge.py")) && File.Exists(Path.Combine(Root, "upstream", "upstream.json"))
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
 
@@ -244,6 +245,11 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         "journal_ancestor_not_trusted" or "journal_storage_not_private" => "Le dossier de mémoire KBZA ne possède pas les protections privées attendues.",
         "forget_blocked_by_links" => "Ce passage est lié à une correction ou une fiche KBZA. Examinez ces liens avant de l’oublier.",
         "forget_plan_stale" => "La mémoire a changé : préparez de nouveau l’oubli.",
+        "space_clear_plan_stale" => "Le contenu de cet espace a changé. Préparez de nouveau l’aperçu avant de confirmer son effacement.",
+        "scope_erasure_incomplete" => "L’effacement de cet espace a été interrompu. Reprenez-le depuis la mémoire KBZA avant de réutiliser cet espace.",
+        "glpi_space_busy" => "Une opération de mémoire est encore en cours dans cet espace. Réessayez après sa fin.",
+        "conversation_was_deleted" => "Cette conversation a été effacée. Commencez une nouvelle conversation pour conserver de nouveaux échanges.",
+        "conversation_source_unavailable" or "conversation_anchor_unavailable" => "Ce passage ou sa source n’est plus vérifié dans cet espace. Aucun ancien contenu n’a été réutilisé.",
         "upstream_source_changed" or "upstream_version_mismatch" or "upstream_manifest_changed" => "Le noyau KBZA ne correspond plus au composant vérifié. Réparez le pack.",
         "bounded_search_platform_unqualified" => "La recherche KBZA avec borne de mémoire stricte n’est pas encore qualifiée sur ce runtime. Le journal et le rappel local restent distincts de cette fonction.",
         "external_capability_not_configured" => "Cette fonction KBZA demande un composant externe qui n’est pas configuré dans ce pack.",

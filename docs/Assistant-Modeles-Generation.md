@@ -50,7 +50,7 @@ Deux réglages distincts sont appliqués.
 | Réflexion approfondie | Budget privé de 512 tokens ; effort natif `high` pour Qwen4. |
 | Réflexion maximale | Budget privé de 1 024 tokens ; effort natif `xhigh` pour Qwen4. |
 
-Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. « Automatique » choisit respectivement sans réflexion, légère et approfondie selon la profondeur de recherche pour le 9B et Qwen4. Pour le 2B, les essais retiennent sans réflexion à toutes les profondeurs de recherche ; un choix explicite reste respecté. Qwen3.5 ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
+Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour Qwen4, « Automatique » choisit respectivement sans réflexion, légère et approfondie selon la profondeur de recherche. Pour le 2B et le 9B, les essais retiennent sans réflexion à toutes les profondeurs de recherche ; les budgets de recherche restent distincts et un choix explicite de réflexion reste respecté. Qwen3.5 ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
 
 Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
 
@@ -58,7 +58,9 @@ L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixe
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2. Pour le 2B sans réflexion, le mode recommandé utilise le profil d’extraction mesuré : température **0,3**, top-p **0,9**, présence **0**. Il est identifié `measured-extractive`, conserve les citations contrôlées et ne qualifie pas la rédaction libre. [Résultats et décision](benchmarks/2026-12-09-generation-2b-linux.md). Pour le 9B, Qwen4 et les modes explicitement réfléchis du 2B, le mode recommandé conserve les profils officiels provisoires ci-dessous, sans les déclarer optimaux avant qualification Windows. Le banc garde ces profils officiels comme référence indépendante des défauts de l’application.
+La température personnalisée accepte toute valeur finie de 0 à 2. Pour le 2B et le 9B sans réflexion, le mode recommandé utilise le profil mesuré : température **0,3**, top-p **0,9**, présence **0**. Le 2B est identifié `measured-extractive` : ses citations contrôlées restent nécessaires et la rédaction libre n’est pas qualifiée. [Résultats du 2B](benchmarks/2026-12-09-generation-2b-linux.md). Le 9B est identifié `measured-synthetic` : les six cas à froid et à chaud passent avec ce profil, et la réflexion légère est environ quatre fois plus lente sans améliorer le score. [Résultats du 9B](benchmarks/2026-12-09-generation-9b-linux.md). Ces essais Linux ne qualifient pas le pack Windows ni les parcours intégrés.
+
+Pour Qwen4 et les modes explicitement réfléchis du 2B et du 9B, le mode recommandé conserve les profils officiels provisoires ci-dessous, sans les déclarer optimaux avant qualification Windows. Le tableau présente ces **références officielles**, que le banc garde indépendantes des défauts mesurés de l’application.
 
 | Modèle et mode | Température | Top-p | Top-k | Présence |
 | --- | ---: | ---: | ---: | ---: |

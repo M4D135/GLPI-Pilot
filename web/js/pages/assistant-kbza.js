@@ -4,11 +4,109 @@ import { longDate, plural } from '../assistant-memory.js';
 const role = value => ({ user: 'Vous', assistant: 'Réponse proposée', tool: 'Observation d’un outil', system: 'Contexte déclaré' }[value] || 'Proposition à vérifier');
 const reference = item => item.reference || { record_type: item.record_type || 'event', id: item.id || item.event_id, revision: item.revision, sha256: item.sha256 };
 const operationId = () => 'glpi-' + crypto.randomUUID();
+const spacePlace = value => ({ installation: typeof value?.installation === 'string' ? value.installation.trim() : '', source: value?.source === 'live' ? 'live' : 'cache' });
+const spaceKey = value => JSON.stringify([value.installation, value.source]);
+const clearCounts = [
+  ['conversations', 'Conversations'], ['messages', 'Messages'], ['learnings', 'Propositions apprises'],
+  ['consolidations', 'Fiches consolidées'], ['corrections', 'Corrections'], ['backups', 'Sauvegardes gérées']
+];
+
+/** A distinct, scope-wide action. A blocked single-message/thread deletion never calls apply implicitly. */
+export function openKbzaSpaceClear({ api, signal, place = {}, getPlace, onCleared } = {}) {
+  if (signal?.aborted) throw new DOMException('Interrompu', 'AbortError');
+  const captured = spacePlace(place), controller = new AbortController();
+  let plan = null, closed = false, busy = false, reviewing = 0;
+  const preview = el('div', { class: 'assistant-kbza-clear-preview' });
+  const status = el('p', { class: 'help', role: 'status', tabIndex: -1 });
+  const acknowledge = el('input', { type: 'checkbox' });
+  const consent = field('Je confirme l’effacement de toutes les conversations et connaissances de cet espace.', acknowledge);
+  consent.hidden = true;
+  const apply = button('Effacer tout cet espace définitivement', null, { danger: true, disabled: true });
+  const again = button('Actualiser l’aperçu', () => load());
+  const modal = dialog('Effacer tout cet espace ?', el('div', { class: 'assistant-kbza-clear' },
+    el('p', { text: 'Cette action distincte efface tous les fils, les propositions apprises, les consolidations, les corrections, les index et les sauvegardes gérées de l’espace indiqué. Vérifiez le périmètre avant de confirmer.' }),
+    preview, consent, toolbar(again, apply), status), [{ label: 'Annuler', action: close => close() }]);
+  function here() { return !closed && !controller.signal.aborted && !signal?.aborted; }
+  function samePlace() { return !getPlace || spaceKey(spacePlace(getPlace())) === spaceKey(captured); }
+  function current() {
+    if (!here()) throw new DOMException('Interrompu', 'AbortError');
+    if (!samePlace()) throw new Error('L’espace sélectionné a changé. Fermez cet aperçu et ouvrez-le depuis le nouvel espace.');
+  }
+  function resetPlan() { plan = null; acknowledge.checked = false; consent.hidden = true; apply.disabled = true; preview.replaceChildren(); }
+  const operate = (action, args = {}, confirmed = false) => api.call('relais.kbza.operation',
+    { ...captured, action, arguments: args, ...(confirmed ? { confirmed: true } : {}) }, { signal: controller.signal });
+  async function load() {
+    if (busy || !here()) return;
+    const request = ++reviewing;
+    resetPlan(); status.textContent = 'Préparation de l’aperçu de cet espace…';
+    try {
+      current();
+      const value = await operate('glpi-space-clear-plan');
+      current();
+      if (request !== reviewing) return;
+      if (!value || !['ready', 'interrupted'].includes(value.state) || value.scopeWide !== true
+        || !/^[a-f0-9]{64}$/i.test(value.revision || '') || typeof value.scope !== 'string' || !value.scope
+        || typeof value.scopeLabel !== 'string' || !value.scopeLabel.trim()
+        || typeof value.installationLabel !== 'string' || !value.installationLabel.trim()
+        || !['technical', 'user'].includes(value.audience)
+        || clearCounts.some(([key]) => !Number.isSafeInteger(value.counts?.[key]) || value.counts[key] < 0)
+        || !Number.isSafeInteger(value.files) || value.files < 0 || !Number.isSafeInteger(value.bytes) || value.bytes < 0)
+        throw new Error('L’aperçu est incomplet. Aucun effacement n’a été demandé. Actualisez-le avant de confirmer.');
+      plan = value;
+      preview.replaceChildren(el('h4', { text: value.scopeLabel }),
+        el('p', { text: 'Installation : ' + value.installationLabel + ' · Chat : '
+          + (value.audience === 'user' ? 'utilisateur' : 'administrateur / technicien') }),
+        el('dl', {}, ...clearCounts.flatMap(([key, label]) => [el('dt', { text: label }), el('dd', { text: new Intl.NumberFormat('fr-FR').format(value.counts[key]) })])),
+        el('p', { class: 'help', text: new Intl.NumberFormat('fr-FR').format(value.files) + ' fichiers gérés · '
+          + new Intl.NumberFormat('fr-FR').format(value.bytes) + ' octets concernés.' }),
+        el('p', { text: 'L’effacement est définitif. Il concerne uniquement cet espace de cette installation et de ce profil. Les autres espaces et les copies exportées hors de KBZA sont conservés.' }));
+      const interrupted = value.state === 'interrupted';
+      apply.querySelector('span').textContent = interrupted ? 'Reprendre l’effacement définitif' : 'Effacer tout cet espace définitivement';
+      status.textContent = interrupted
+        ? 'Un effacement a été interrompu. Les échanges de cet espace restent bloqués jusqu’à sa fin. La reprise demande votre confirmation ci-dessous.'
+        : 'Aucun effacement n’a été lancé. Cochez la confirmation pour appliquer cet aperçu.';
+      consent.hidden = false;
+    } catch (error) {
+      if (!here() || request !== reviewing) return;
+      resetPlan(); status.textContent = error?.message || 'L’aperçu de l’effacement n’est pas disponible.';
+    }
+  }
+  acknowledge.addEventListener('change', () => { apply.disabled = busy || !plan || !acknowledge.checked; });
+  apply.addEventListener('click', async () => {
+    if (busy || !plan || !acknowledge.checked || !here()) return;
+    busy = true; apply.disabled = acknowledge.disabled = again.disabled = true;
+    try {
+      current();
+      const reviewed = plan;
+      status.textContent = 'Effacement de l’espace confirmé en cours…';
+      const result = await operate('glpi-space-clear-apply', { revision: reviewed.revision, acknowledge: 'all-conversations-and-knowledge' }, true);
+      current();
+      if (result?.state !== 'cleared' || result.scopeWide !== true || result.noResurrection !== true || result.scope !== reviewed.scope)
+        throw new Error('KBZA n’a pas confirmé l’effacement complet. Actualisez l’aperçu pour vérifier l’état et reprendre si nécessaire.');
+      modal.close(true);
+      await onCleared?.(result);
+    } catch (error) {
+      if (!here()) return;
+      resetPlan(); status.textContent = (error?.message || 'L’effacement n’a pas été confirmé.') + ' Actualisez l’aperçu avant toute nouvelle confirmation.';
+    } finally {
+      busy = false; acknowledge.disabled = again.disabled = false; apply.disabled = !plan || !acknowledge.checked;
+    }
+  });
+  const stop = () => { controller.abort(); modal.close(); };
+  signal?.addEventListener('abort', stop, { once: true });
+  modal.element.addEventListener('pilot:closed', () => { closed = true; controller.abort(); signal?.removeEventListener('abort', stop); }, { once: true });
+  return { ...modal, ready: load() };
+}
 
 /** One server-validated audience/identity/installation; no owner or path is accepted from this panel. */
 export function kbzaMemoryPanel({ api, signal, place = {} }) {
-  let where = { ...place }, state, current = '';
-  const call = (name, args = {}) => api.call(name, { ...where, ...args }, { signal });
+  let where = { ...place }, state, current = '', generation = 0;
+  const call = async (name, args = {}) => {
+    const version = generation, captured = { ...where };
+    const result = await api.call(name, { ...captured, ...args }, { signal });
+    if (version !== generation || signal?.aborted) throw new DOMException('Interrompu', 'AbortError');
+    return result;
+  };
   const operate = (action, args = {}, confirmed = false) => call('relais.kbza.operation', { action, arguments: args, confirmed });
   const status = el('p', { class: 'assistant-settings-status', role: 'status', tabIndex: -1 });
   const summary = el('p', { class: 'help', text: 'Lecture du journal KBZA…' });
@@ -16,7 +114,18 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
   const query = input('', { type: 'search', placeholder: 'Un sujet, une décision ou un ancien échange' });
   const scope = select([{ value: '', label: 'Espace de cette conversation' }], '');
   const scopeField = field('Espace mémoire', scope); scopeField.hidden = true;
-  scope.addEventListener('change', async () => { where = { ...where, source: 'cache', installation: scope.value }; await load(); });
+  scope.addEventListener('change', async () => { generation++; where = { ...where, source: 'cache', installation: scope.value }; await load(); });
+  const clearSpace = button('Effacer tout cet espace…', () => {
+    const captured = spacePlace(where);
+    return openKbzaSpaceClear({ api, signal, place: captured, getPlace: () => where,
+      onCleared: async () => {
+        generation++; current = ''; output.replaceChildren();
+        window.dispatchEvent(new CustomEvent('pilot:kbza-space-cleared', { detail: captured }));
+        await load();
+        if (!signal?.aborted && spaceKey(spacePlace(where)) === spaceKey(captured))
+          status.textContent = 'Cet espace a été effacé : conversations, connaissances dérivées, index et sauvegardes gérées.';
+      } });
+  }, { danger: true, disabled: true });
   const controls = toolbar(
     button('Conversations', () => sessions()),
     button('Propositions retenues', () => proposals()),
@@ -28,17 +137,19 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
     el('h3', { text: 'Conversations et mémoire KBZA' }),
     el('p', { class: 'help', text: 'KBZA conserve les échanges de cet espace, retrouve leurs passages et extrait des propositions citées. Une réponse de l’assistant reste une réponse proposée ; elle ne devient pas un fait établi. Le rappel par les mots fonctionne aussi sans modèle de conversation.' }),
     scopeField, summary, field('Retrouver un échange', query), controls,
-    button('Vérifier / réessayer', () => load(true), { icon: 'refresh' }), output, status);
+    toolbar(button('Vérifier / réessayer', () => load(true), { icon: 'refresh' }), clearSpace), output, status);
 
   async function run(work) {
     try { await work(); }
-    catch (error) { if (!signal?.aborted) { status.textContent = error?.message || 'KBZA n’a pas confirmé cette opération.'; status.focus({ preventScroll: true }); } }
+    catch (error) { if (!signal?.aborted && error?.name !== 'AbortError') { status.textContent = error?.message || 'KBZA n’a pas confirmé cette opération.'; status.focus({ preventScroll: true }); } }
   }
   async function load(retry = false) {
     await run(async () => {
       state = await call('relais.kbza.status', { retry });
       if (signal?.aborted) return;
       controls.hidden = !state.available; query.disabled = !state.available;
+      clearSpace.disabled = state.installed !== true;
+      clearSpace.querySelector('span').textContent = state.erasurePending ? 'Reprendre l’effacement de cet espace…' : 'Effacer tout cet espace…';
       if (!state.available) { summary.textContent = state.message || 'Le composant KBZA complet est indisponible sur ce poste.'; output.replaceChildren(); return; }
       const journal = state.journal || {}, engine = state.engine || {}, vectors = engine.native_status || {};
       summary.textContent = [plural(journal.session_count || 0, 'conversation', 'conversations'),

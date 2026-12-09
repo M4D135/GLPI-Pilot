@@ -1,4 +1,4 @@
-"""Regenerate src/GlpiPilot/Core/RelaisGrammars.cs: the GBNF that llama.cpp b12921 builds from each Relais JSON schema.
+"""Regenerate src/GlpiPilot/Core/RelaisGrammars.cs: the GBNF that llama.cpp b13077 builds from each Relais JSON schema.
 
 llama-completion turns --json-schema into a grammar with common/json-schema-to-grammar.cpp. The resident engine passes
 that grammar to llama.dll itself, so it is produced here by the same converter, built from SHA-256 pinned sources of
@@ -18,12 +18,12 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "src/GlpiPilot/Core/RelaisGrammars.cs"
-COMMIT = "08dc1cea9e96f2f6fab5ba0dcb29d5f2b802090d"  # tag b12921, the runtime pinned in relais_pack.py
+COMMIT = "9b2d8001a3c9a1451e5de7cc480833801b8f4b82"  # tag b13077, the runtime pinned in relais_pack.py
 SOURCES = {
-    "common/common.h": "8aa4024ab599c29ee4b0828f0ae58088dc489bb64bdb13ad0135c8689054dee5",
+    "common/common.h": "810c6c6ca4af978994205c0621a63a75439e5dad5c9779154c20e302f23b9d5f",
     "common/json-schema-to-grammar.cpp": "5106037fe47ca57300f7ac188725d3f9f990b7b273e37861d2a67a7d6eef6439",
     "common/json-schema-to-grammar.h": "9e4d9f1d426bef42e1ebcb66c551fe3f2eae700a361e7e698f2e382d600432ca",
-    "common/json-schema.cpp": "5581b488c5e6d923b8d6e6b3e3fbcbebb3cac224d7a791f7e4edb742e037e77f",
+    "common/json-schema.cpp": "c72f1992edbb1bcff4ce3eb0b3232c7fe06d8a2d7459b5dfbb216788e5f7f965",
     "common/json-schema.h": "89ad0af2c2ccb023633dd1f68630334e7d263159b887dacc01e73ead0ba3c279",
     "common/json.cpp": "d8c556445cef8e7c93b0857f6ca7ae7ebd8295f169403ac66641b72f6b0598f2",
     "common/json.h": "a352f31307f1be2bdb34c027b876f42a1c5d1ea775cc8e4f11d703b16c40d22f",
@@ -32,16 +32,18 @@ SOURCES = {
     "common/unicode.cpp": "191c00abab788e59e83e29fb877047fcbac1f4d6088c5e9962d38ac2e694686c",
     "common/unicode.h": "219b9257ac567a3e6bcf0f552c9a9ddc01d46a15eb4d2829ae5e069e643f0ec5",
     "include/llama-cpp.h": "26175c5711004432b5678d6b14ce711a79388ff96eeff46dab3c9f8a3694521d",
-    "include/llama.h": "c959c06ffe64453f92101420bcd152dae5874a7751232b84679bb637322580a0",
+    "include/llama.h": "17919510e657b54bd1e0da1aff7b52984bb70fa51f843cb6d255dcc4d48f7680",
     "ggml/include/ggml-alloc.h": "d114067f9099c4a0e2bbc0625c676d4894d9cf0ea27168ee072c7de0e71bb51d",
-    "ggml/include/ggml-backend.h": "ba99cd56a2e69cd242e5874bcc7bee2a3806109e6ae5008c043407287e380859",
+    "ggml/include/ggml-backend.h": "31879e16308b7894f2156d34d0fb4fbf62e919c11799ebe656e5f9b2d2415052",
     "ggml/include/ggml-cpu.h": "316279e004cdeb8e6ef78599acb602bf79a8abdf897fed9fd1914808c1518c6e",
     "ggml/include/ggml-opt.h": "3586de1bc8a934b5c72339e2b6937b0641e8f149b512231e666f67de0736eea2",
-    "ggml/include/ggml.h": "115de251eb57d796ae73dd7f7bb1ab6551b8002dafc40a74bad1eab33c4f56fc",
+    "ggml/include/ggml.h": "b9d78326a718c78caadb2d64663026853f3995587bbce6faf1a35baf1057cbc1",
     "ggml/include/gguf.h": "108cb431b4e2c04e1ff1f1f21a8588a019da7d1f24ceca610d0d1ff0e24769fa",
     "vendor/nlohmann/json.hpp": "08f19bbcc66ff3082f5caf58867b1232987dba98d82e2b29d870722fce42776b",
     "vendor/nlohmann/json_fwd.hpp": "fb6aa70cbece087f37ab4685c182b287c53be54f785f981b9db9d30d2d028b37",
 }
+# The small linker shim below copies three functions from this separately verified translation unit.
+SHIM_SOURCE = {"common/common.cpp": "328e8445882c2664d95d8e70842b0bb403740a2ae33273bf3d8c051f8ef6ee15"}
 # Same call as common/arg.cpp for --json-schema: json_schema_to_grammar(json::parse(value)).
 MAIN = r'''#include "json-schema-to-grammar.h"
 #include "json.h"
@@ -79,23 +81,29 @@ std::vector<std::string> string_split(const std::string & str, const std::string
     std::vector<std::string> parts;
     size_t start = 0;
     size_t end = str.find(delimiter);
+
     while (end != std::string::npos) {
         parts.push_back(str.substr(start, end - start));
         start = end + delimiter.length();
         end = str.find(delimiter, start);
     }
+
     parts.push_back(str.substr(start));
+
     return parts;
 }
 std::string string_repeat(const std::string & str, size_t n) {
     if (n == 0) {
         return "";
     }
+
     std::string result;
     result.reserve(str.length() * n);
+
     for (size_t i = 0; i < n; ++i) {
         result += str;
     }
+
     return result;
 }
 extern "C" void ggml_abort(const char * file, int line, const char * fmt, ...) {
@@ -127,7 +135,7 @@ def schema_text(path, name):
 
 
 def fetch(folder):
-    for name, expected in SOURCES.items():
+    for name, expected in (SOURCES | SHIM_SOURCE).items():
         url = f"https://raw.githubusercontent.com/ggml-org/llama.cpp/{COMMIT}/{name}"
         request = urllib.request.Request(url, headers={"User-Agent": "GLPI-Pilot-build/5"})
         with urllib.request.urlopen(request, timeout=90) as response:
@@ -137,6 +145,12 @@ def fetch(folder):
         target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
+    upstream = (folder / "common/common.cpp").read_text(encoding="utf-8")
+    for name in ("string_join", "string_split", "string_repeat"):
+        pattern = r"^std::[^\n]+\b" + name + r"\([^\n]*\) \{[\s\S]*?^\}"
+        original, copied = re.search(pattern, upstream, re.M), re.search(pattern, SHIM, re.M)
+        if not original or not copied or original.group() != copied.group():
+            raise ValueError(f"{name}: the linker shim differs from the pinned upstream source")
 
 
 def build(folder, compiler):
@@ -151,7 +165,7 @@ def build(folder, compiler):
 
 def render(grammars):
     lines = ["// <auto-generated>",
-             "// Written by build-tools/relais_grammar.py with common/json-schema-to-grammar.cpp of llama.cpp b12921",
+             "// Written by build-tools/relais_grammar.py with common/json-schema-to-grammar.cpp of llama.cpp b13077",
              f"// ({COMMIT}). Do not edit: change the schema, then run the script.",
              "// </auto-generated>",
              "#nullable enable",
@@ -163,7 +177,7 @@ def render(grammars):
              "/// <summary>The grammar llama-completion builds from each JSON schema of the application (--json-schema).</summary>",
              "internal static class RelaisGrammars",
              "{",
-             f'    internal const string Converter = "llama.cpp b12921 {COMMIT} common/json-schema-to-grammar.cpp";',
+             f'    internal const string Converter = "llama.cpp b13077 {COMMIT} common/json-schema-to-grammar.cpp";',
              "    // Keyed by the SHA-256 of the UTF-8 schema: a changed schema has no grammar until the script runs again.",
              "    private static readonly Dictionary<string, string> BySchema = new(StringComparer.Ordinal)",
              "    {"]

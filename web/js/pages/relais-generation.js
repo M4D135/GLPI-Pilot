@@ -32,6 +32,8 @@ export function relaisGenerationControls({ choice = {}, description = null, onCh
     effective.textContent = description ? generationLabel(description) : 'Le modèle appliquera le réglage choisi à la prochaine question.';
     note.textContent = description?.defaultStatus === 'measured-extractive'
       ? 'Profil du 2B retenu après les essais pour rechercher et citer : sans réflexion automatique, température recommandée 0,3. La rédaction libre n’est pas qualifiée ; l’application contrôle les sources et l’abstention.'
+      : description?.defaultStatus === 'measured-synthetic'
+      ? 'Profil recommandé du 9B retenu sur six cas synthétiques à froid et à chaud : réponse directe, température 0,3. La réflexion légère a demandé environ quatre fois plus de temps sans améliorer le score. La qualification Windows et des parcours complets reste distincte.'
       : description?.defaultStatus === 'official-provisional'
       ? 'Valeurs initiales de la carte officielle du modèle. Leur qualification sur le pack Windows est en cours ; elles ne sont pas encore présentées comme les meilleures valeurs mesurées.'
       : description?.defaultStatus === 'measured' ? 'Valeurs retenues après les essais de qualité et de vitesse du pack.' : '';

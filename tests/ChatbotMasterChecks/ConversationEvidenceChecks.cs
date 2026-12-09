@@ -10,9 +10,14 @@ internal static class ConversationEvidenceChecks
             Text = "Correction : cet essai a échoué, aucune résolution n’est confirmée.", Hash = "hash-2" };
         await MasterCheck.Run("history intent recognizes explicit French recall without diverting an ordinary ticket question", () =>
         {
-            foreach (var question in new[] { "Retrouve nos conversations sur Boréal", "Notre échange de janvier", "Nous avions parlé du serveur", "Je t’avais dit quoi sur le port ?" })
+            foreach (var question in new[] { "Retrouve nos conversations sur Boréal", "Notre échange de janvier", "Nous avions parlé du serveur", "Je t’avais dit quoi sur le port ?",
+                "Retrouve ce qu’on s’était dit lundi sur le copieur", "Tu te souviens de ce qu’on avait décidé pour Boréal ?",
+                "Rappelle-toi ce que nous avions évoqué au sujet du VPN", "Dans nos précédentes discussions sur le copieur",
+                "Qu’est-ce qu’on avait déjà décidé ?", "De quoi nous sommes-nous parlé ?", "Souviens-toi du problème de connexion" })
                 MasterCheck.Require(RelaisConversationEvidence.Requested(question), "explicit history request was not recognized: " + question);
-            MasterCheck.Require(!RelaisConversationEvidence.Requested("Quels tickets concernent le serveur Boréal ?"), "an ordinary ticket search was diverted to conversations");
+            foreach (var question in new[] { "Quels tickets concernent le serveur Boréal ?", "Les échanges réseau du serveur sont-ils chiffrés ?",
+                "Lis la discussion du ticket 12345", "Le technicien a discuté du pare-feu dans le ticket 456" })
+                MasterCheck.Require(!RelaisConversationEvidence.Requested(question), "an ordinary ticket search was diverted to conversations: " + question);
         });
         await MasterCheck.Run("unavailable history abstains without manufacturing a remembered exchange", async () =>
         {

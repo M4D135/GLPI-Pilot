@@ -28,13 +28,24 @@ const web = path.resolve(__dirname, '../../web');
         H.calls.push({ name, args: structuredClone(args) });
         if (H.fail) throw new Error('Composant KBZA arrêté.');
         if (args.action === 'glpi-conversations') return { sessions: structuredClone(H.sessions), after: null, hasMore: false };
+        if (H.longHistory && args.action === 'glpi-conversation-search') return { matches: [{ conversation: 'long', title: 'Cent messages', message: 'long80', role: 'assistant', at,
+          excerpt: 'Ancienne proposition Boréal, corrigée ensuite.' }], backend: 'local_native', coverage: 'bounded' };
+        if (H.longHistory && args.action === 'glpi-conversation-read') {
+          const { conversation, anchor, before, after, limit } = args.arguments;
+          if (conversation !== 'long' || [anchor, before, after].filter(Boolean).length > 1 || limit > 40) throw new Error('Invalid bounded history request.');
+          const start = anchor ? Number(anchor.slice(4)) - 21 : before ? Math.max(0, Number(before.slice(12)) - limit) : after ? Number(after.slice(11)) : 0;
+          const end = before ? Number(before.slice(12)) : Math.min(100, start + limit);
+          return { id: 'long', title: 'Cent messages', restorable: true, anchor: H.badAnchor ? null : anchor || null,
+            messages: H.longHistory.slice(start, end), before: start ? 'long.before.' + start : null, hasBefore: start > 0,
+            after: end < 100 ? 'long.after.' + end : null, hasMore: end < 100 };
+        }
         if (args.action === 'glpi-conversation-search') return { matches: [{ conversation: 'one', title: H.sessions[0].title, message: 'm1', role: 'user', at, excerpt: 'Le papier ne sort plus <script>alert(1)</script>' }], backend: 'local_native', coverage: 'bounded', withheld: 1 };
         if (args.action === 'glpi-conversation-read') {
           if (H.hold) return new Promise(resolve => { H.resolve = resolve; });
           const id = args.arguments.conversation;
           const reference = { record_type: 'event', id: 'm1', revision: 1, sha256: 'same' };
           return args.arguments.after ? { id, title: 'Imprimante', restorable: true, messages: [{ id: 'm1', role: 'user', content: ' suite', offset: 2, complete: true, totalChars: 8, reference, at }], after: null, hasMore: false }
-            : { id, title: 'Imprimante', restorable: true, messages: [
+            : { id, title: 'Imprimante', restorable: true, anchor: args.arguments.anchor || null, messages: [
               { id: 'm1', role: 'user', content: 'A😀', offset: 0, complete: false, totalChars: 8, reference, at },
               { id: 'm2', role: 'assistant', content: 'SECRET NE PAS MONTRER', withheld: true, sources: [{ key: 'secret' }], at },
               { id: 'm3', role: 'system', content: 'PROMPT À NE PAS RESTAURER', at }
@@ -68,6 +79,43 @@ const web = path.resolve(__dirname, '../../web');
     await page.getByText('Recherche par mots et par le sens.', { exact: false }).waitFor();
     assert.equal(await page.locator('script').count(), 0, 'Untrusted search excerpts are text.');
     assert.match(await page.getByRole('status').textContent(), /masqués/);
+    await page.evaluate(async () => {
+      H.longHistory = Array.from({ length: 100 }, (_, index) => ({ id: 'long' + (index + 1), sequence: index + 1,
+        role: index % 2 ? 'assistant' : 'user', content: 'Message ' + (index + 1), offset: 0, complete: true,
+        at: '2025-01-07T09:15:00+01:00', correctionNotice: index === 79 ? 'Proposition corrigée dans le message 81.' : '',
+        reference: { record_type: 'event', id: 'long' + (index + 1), revision: 1, sha256: 'hash-' + (index + 1) } }));
+      await H.panel.refresh();
+    });
+    await page.getByRole('button', { name: 'Ouvrir Cent messages', exact: true }).click();
+    restored = await page.evaluate(() => H.opened.at(-1));
+    assert.equal(restored.messages.length, 40);
+    assert.deepEqual(restored.messages.map(message => message.sequence), Array.from({ length: 40 }, (_, index) => index + 60));
+    assert.equal(restored.selectedMessageId, 'long80');
+    assert.equal(restored.messages.find(message => message.id === 'long80').correctionNotice, 'Proposition corrigée dans le message 81.');
+    assert.deepEqual((await page.evaluate(() => H.calls.at(-1))).args.arguments, { conversation: 'long', limit: 40, anchor: 'long80' });
+    await page.getByRole('button', { name: 'Charger les messages précédents', exact: true }).click();
+    restored = await page.evaluate(() => H.opened.at(-1));
+    assert.deepEqual(restored.messages.map(message => message.sequence), Array.from({ length: 80 }, (_, index) => index + 20));
+    assert.equal(restored.after, 'long.after.99', 'Prepending preserves the cursor after the last displayed message.');
+    assert.deepEqual((await page.evaluate(() => H.calls.at(-1))).args.arguments, { conversation: 'long', limit: 40, before: 'long.before.59' });
+    await page.getByRole('button', { name: 'Charger la suite de cette conversation', exact: true }).click();
+    restored = await page.evaluate(() => H.opened.at(-1));
+    assert.equal(restored.messages.at(-1).id, 'long100'); assert.equal(restored.before, 'long.before.19');
+    assert.equal(await page.getByRole('button', { name: 'Charger la suite de cette conversation', exact: true }).isVisible(), false);
+    await page.getByRole('button', { name: 'Charger les messages précédents', exact: true }).click();
+    restored = await page.evaluate(() => H.opened.at(-1));
+    assert.deepEqual(restored.messages.map(message => message.sequence), Array.from({ length: 100 }, (_, index) => index + 1));
+    assert.equal(new Set(restored.messages.map(message => message.id)).size, 100, 'Alternating directions has no duplicate or skipped message.');
+    assert.equal(restored.hasBefore, false); assert.equal(restored.hasMore, false);
+    await page.evaluate(async () => { H.before = H.opened.length; H.badAnchor = true; await H.panel.open('long', { sourceKey: 'conversation:long80' }); });
+    assert.equal(await page.evaluate(() => H.opened.length), await page.evaluate(() => H.before), 'A missing anchor must not silently open the beginning.');
+    assert.match(await page.getByRole('status').textContent(), /passage recherché n’a pas été retrouvé/);
+    await page.evaluate(async () => { H.badAnchor = false; await H.panel.open('long', { sourceKey: 'conversation:long80', at: '2025-01-07T09:15:00+01:00' }); });
+    assert.equal((await page.evaluate(() => H.calls.at(-1))).args.arguments.anchor, 'long80', 'A conversation source opens its exact event, not its conversation ID.');
+    await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Charger les messages précédents', exact: true }).isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: 'Charger la suite de cette conversation', exact: true }).isVisible(), false);
+    await page.evaluate(() => { H.longHistory = null; });
     await page.evaluate(() => H.panel.clearSearch());
     await page.getByRole('button', { name: 'Renommer VPN', exact: true }).click();
     await page.getByLabel('Nouveau titre', { exact: true }).fill('Accès VPN du lundi');
@@ -105,9 +153,22 @@ const web = path.resolve(__dirname, '../../web');
       const changed = H.module.mergeConversationPages({ id: 'x', messages: [{ id: 'm', content: 'old', offset: 0, reference: { sha256: 'old' } }] },
         { id: 'x', messages: [{ id: 'm', content: 'changed', offset: 3, reference: { sha256: 'new' } }] });
       H.changed = changed;
+      const reference = { record_type: 'event', id: 'long', revision: 1, sha256: 'same-version' };
+      const final = { id: 'tail', role: 'assistant', content: 'Fin.', sequence: 2, offset: 0, totalChars: 4, complete: true, reference: { ...reference, id: 'tail' } };
+      const earlier = H.module.mergeConversationPages({ id: 'x', after: 'after-tail', hasMore: true, messages: [final] },
+        { id: 'x', before: 'before-tail', hasBefore: true, after: 'ignored', hasMore: true,
+          messages: [{ id: 'long', role: 'user', content: 'suite', sequence: 1, offset: 3, totalChars: 8, complete: false, reference }] }, 'before');
+      H.prepended = H.module.mergeConversationPages(earlier, { id: 'x', before: null, hasBefore: false, after: 'ignored-again', hasMore: true,
+        messages: [{ id: 'long', role: 'user', content: 'A😀 ', sequence: 1, offset: 0, totalChars: 8, complete: false, reference }] }, 'before');
+      H.conflicting = H.module.mergeConversationPages(H.prepended, { id: 'x', messages: [
+        { id: 'long', role: 'user', content: 'autre', sequence: 1, offset: 3, totalChars: 8, complete: false, reference }] });
       document.querySelector('main').append(H.module.conversationSourceCard({ key: 'C1', conversationId: 'one', title: '<b>Titre</b>', role: 'assistant', at: '2026-12-09T12:30:00Z', text: '<img src=x>Ancienne proposition.', correctionNotice: 'Cette proposition a été corrigée.' }, { onOpen: id => H.citationOpened = id }));
     });
     assert.equal(await page.evaluate(() => H.changed.messages[0].withheld), true, 'Changed message versions are not spliced together.');
+    const prepended = await page.evaluate(() => H.prepended);
+    assert.equal(prepended.messages[0].content, 'A😀 suite'); assert.equal(prepended.messages[0].complete, true);
+    assert.equal(prepended.messages[1].id, 'tail'); assert.equal(prepended.after, 'after-tail'); assert.equal(prepended.hasBefore, false);
+    assert.equal(await page.evaluate(() => H.conflicting.messages[0].withheld), true, 'Conflicting overlap is never silently accepted, even with a reused revision.');
     assert.equal(await page.locator('img,b').count(), 0);
     assert.equal(await page.locator('.assistant-conversation-source').getAttribute('tabindex'), '-1');
     assert.equal(await page.locator('.assistant-conversation-source > p').filter({ hasText: 'Cette proposition a été corrigée.' }).count(), 1);
@@ -117,6 +178,6 @@ const web = path.resolve(__dirname, '../../web');
     await page.evaluate(async () => { H.controller.abort(); H.count = H.calls.length; await H.panel.refresh(); });
     assert.equal(await page.evaluate(() => H.calls.length === H.count), true, 'Disposed panels make no new backend request.');
     assert.deepEqual(errors, []);
-    console.log('PASS conversation history UI: scope, hybrid search, guarded restoration, Unicode fragments, rename, blocked/delete, unavailable, stale response, source card.');
+    console.log('PASS conversation history UI: scope, hybrid search, exact hit80/100, before/after cursors, bidirectional Unicode fragments, guarded restoration, rename, blocked/delete, stale response, source card.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

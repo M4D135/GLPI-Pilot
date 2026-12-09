@@ -7,6 +7,7 @@ Windows evaluation runtime until the separate Cygwin/KBZA probes pass.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 import hashlib
 import json
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -136,6 +138,29 @@ def archive_input(cache, row, mirrors, download):
         finally:
             temporary.unlink(missing_ok=True)
     raise ValueError("No package mirror configured")
+
+
+def archive_inputs(lock, cache, download=False, *, workers=4, progress=None):
+    """Verify independent inputs concurrently; extraction still starts only after all succeed."""
+    if type(workers) is not int or not 1 <= workers <= 4:
+        raise ValueError("Archive workers must be between 1 and 4")
+    inputs = {}
+    rows = lock["archives"]
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cygwin-archive") as executor:
+        futures = {executor.submit(archive_input, cache, row, lock["mirrors"], download): (path, row)
+                   for path, row in rows.items()}
+        try:
+            for future in as_completed(futures):
+                path, row = futures[future]
+                inputs[path] = future.result()
+                if progress is not None:
+                    progress({"schema": "glpi-cygwin-archive-progress/1", "state": "verified", "completed": len(inputs),
+                              "total": len(rows), "path": path, "bytes": row["bytes"]})
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+    return inputs
 
 
 @contextmanager
@@ -265,12 +290,12 @@ class RuntimeTree:
         raise ValueError("Unresolved, cyclic or external package links: " + json.dumps(pending, ensure_ascii=False)[:5000])
 
 
-def build(output, cache, download=False):
+def build(output, cache, download=False, *, archive_workers=4, progress=None):
     lock = load_lock()
     output, cache = no_links(output), no_links(cache)
     if output.exists():
         raise ValueError("Runtime output must be a new directory")
-    inputs = {path: archive_input(cache, row, lock["mirrors"], download) for path, row in lock["archives"].items()}
+    inputs = archive_inputs(lock, cache, download, workers=archive_workers, progress=progress)
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix="cygwin-verified-", dir=output.parent))
     try:
@@ -325,8 +350,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--download", action="store_true", help="explicitly fetch missing hash-pinned archives")
+    parser.add_argument("--download-workers", type=int, choices=range(1, 5), default=4, help="independent archive downloads/verifications in parallel (default: 4, maximum: 4)")
     args = parser.parse_args()
-    print(json.dumps(build(args.output, args.cache, args.download), indent=2))
+    def progress(value):
+        print(json.dumps(value, ensure_ascii=False, separators=(",", ":")), file=sys.stderr, flush=True)
+    print(json.dumps(build(args.output, args.cache, args.download, archive_workers=args.download_workers, progress=progress), indent=2))
 
 
 if __name__ == "__main__":

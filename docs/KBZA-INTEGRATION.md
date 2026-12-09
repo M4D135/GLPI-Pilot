@@ -23,7 +23,7 @@ Historique désactivé implique absence de source durable de ce tour et donc abs
 | Capacité | Exécution réelle | Accès GLPI | Sans LLM de conversation | Preuve / limite |
 | --- | --- | --- | --- | --- |
 | Journal durable | `Journal.append_batch`, original et reçu atomiques, réessai idempotent | Capture des deux routes du chat | Oui | Capture, réouverture et conflit d’identifiant testés contre le vrai noyau. |
-| Historique et sujets | Métadonnées de sessions du noyau, événements exacts paginés | Liste, recherche, renommer, ouvrir, continuer | Oui | Identifiant stable indépendant de la session live ; curseur lié au scope et au fil. |
+| Historique et sujets | Métadonnées de sessions du noyau, événements exacts paginés | Liste, recherche, renommer, ouvrir, continuer | Oui | Identifiant stable indépendant de la session live ; curseurs avant/après liés au scope et au fil, ouverture autour du passage retrouvé. |
 | Extraction | `Learner`, règles lexicales KBZA, filtres de bruit et déduplication exacte | Apprentissage par tour et commande de rattrapage | Oui | Extraits de messages utilisateur seulement. Les propositions ne deviennent pas des faits établis. |
 | Consolidation | `ConversationWorkflows.consolidation_plan/apply` | Préparer, vérifier les citations, appliquer ; plans et fiches par catégorie | Oui | Révision de session, graphe de corrections et citations exactes revérifiés. Les propositions restent privées. |
 | Classes de mémoire | Vues KBZA épisode, connaissance, procédure, préférence, action, état technique, question, incident, contrainte et référent | Vue des dix catégories ; préparation simple des catégories sans métadonnées de preuve supplémentaires | Oui | Les métadonnées d’action, incident et observation restent obligatoires via les API natives ; la vue ne les invente pas. |
@@ -34,6 +34,7 @@ Historique désactivé implique absence de source durable de ce tour et donc abs
 | Fouille des conversations | Recherche KBZA puis fenêtre de huit messages autour d’un événement retrouvé | `chercher_conversations`, `lire_conversation` ; références distinctes `conversation:` / repères C | Oui pour recherche déterministe | Rôle, date, hash, révision, graphe, sources et droits revérifiés ; un extrait de conversation ne prouve pas une résolution GLPI. |
 | Traçabilité | `ConversationTrace` | Voir la provenance | Oui | Identifiants et étapes message / index / propositions / usage ; aucune vérité inférée. |
 | Oubli | `Forgetting.plan/apply` avec extension de dépendances propres à GLPI | Oubli ciblé et suppression d’une conversation | Oui | Efface aussi les copies connues dans des échanges ultérieurs, titres dérivés, index et sauvegardes gérées. Les liens canoniques de correction/consolidation restent des blocages explicites. |
+| Effacement d’espace | Plan et clôture durable de l’espace par le pont, puis suppression des seuls répertoires privés du scope | Action distincte « Effacer tout cet espace », aperçu et confirmation séparée | Oui | Fonctionne aussi après consolidation/correction. Conserve les autres scopes. Une interruption suspend rappel/capture et demande une reprise explicite ; les empreintes des anciens identifiants empêchent leur réapparition. |
 | Reconstruction | `Engine.purge_native/run` depuis le journal actuel | Reconstruire, puis poursuivre par lots | Oui, BGE requis pour vecteurs | Le journal est conservé ; un passage oublié n’est pas repris depuis un ancien index ou une sauvegarde gérée. |
 | Stockage vectoriel | `VectorStorage.status/plan/apply` natif | Diagnostic et API de maintenance | Oui | La migration concerne les anciens index E5 ; un index BGE actuel répond « migration non nécessaire », sans simuler une compaction. |
 | Sauvegarde | `ConversationRecovery.backup/verify` | Sauvegarder et vérifier | Oui | Copie SQLite cohérente, même scope ; hash, intégrité et identité vérifiés. |
@@ -48,9 +49,13 @@ Chaque événement GLPI conserve les références des tickets et passages docume
 
 Le fil restauré par le serveur et les souvenirs automatiques apportent aussi leurs dépendances. Le navigateur ne peut pas fournir ces preuves : la propriété interne de `RelaisThread` n’est ni sérialisée vers le navigateur ni reconstruite à partir de son JSON. Actions préparées, droits, session GLPI et préprompt ne sont pas restaurés depuis un ancien fil.
 
+La réponse conservée comprend le texte réellement affiché et les passages de ses cartes de sources : un résultat déterministe sans LLM conserve ses citations datées et attribuées, pas seulement son introduction. Les vues de propositions, fiches et plans revalident également les droits des sources ; les appels canoniques ne constituent pas un accès alternatif aux passages retirés. L’interface ouvre une page bornée autour d’une ancre exacte, et peut lire les pages précédentes et suivantes ; un long message est fragmenté avec des positions Unicode explicites.
+
 Un oubli du parent entraîne l’oubli des événements ultérieurs connus qui le recitent, puis des propositions qui en dépendent. Le noyau recalcule les chaînes et empreintes. Les index natifs et les sauvegardes privées gérées du scope sont purgés pour ne pas conserver une copie de résurrection. Les exports ou copies extérieurs au composant ne sont pas modifiés. Si une purge échoue, l’application annonce une opération incomplète ; elle ne prétend pas avoir achevé l’oubli.
 
 Le noyau refuse un oubli qui casserait une correction, une consolidation appliquée, une preuve ou un autre lien canonique. L’interface conserve alors le fil et explique les liens bloquants. Une consolidation appliquée n’a pas d’opération amont d’annulation. Fermer une prévisualisation laisse le plan sans application ; ce n’est pas une annulation de fiches déjà conservées. La suppression atomique d’un fil gère jusqu’à 1 000 événements et leur fermeture de dépendances bornée ; au-delà, elle refuse explicitement plutôt que de supprimer les cinquante premiers messages et de déclarer le fil entier effacé.
+
+Lorsque ces liens empêchent l’oubli ciblé, une **action distincte** permet d’effacer tout l’espace sélectionné. Le plan énumère les nombres de conversations, messages, propositions, fiches consolidées, corrections, sauvegardes et fichiers concernés, avec l’installation et le profil établis côté serveur. Un changement périme l’aperçu. La confirmation porte explicitement sur tous les fils et savoirs de cet espace ; supprimer un seul fil ne déclenche jamais cette opération. Le pont prend un verrou exclusif commun aux opérations du host, écrit une clôture durable avant le premier effacement, retire journal/index/sauvegardes/état privé du scope, puis garde uniquement des empreintes d’identifiants oubliés. Les autres installations et profils ne sont pas touchés. Si le processus est interrompu, la clôture empêche tout rappel ou capture de ce scope jusqu’à la reprise explicitement confirmée. Ce mécanisme ne prétend pas effacer des copies extérieures au composant ni les traces physiques récupérables du support.
 
 ## Scopes et protections locales
 
@@ -68,6 +73,8 @@ Le bootstrap de production `RelaisKbzaWindows` prépare automatiquement une copi
 
 Le SHA du manifeste runtime est épinglé indépendamment dans le code/lock de la version, pas accepté sur la foi du fichier fourni par le bundle. Le premier lancement a un délai de préparation distinct ; les requêtes ordinaires ne recopient pas le runtime à chaque tour.
 
+Pour cette version, le manifeste approuvé vaut `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`. La préparation est unique et bornée à trois minutes ; le chat continue avec une notice explicite lorsqu’un échange ne peut pas encore être conservé. Le bouton Vérifier / réessayer relance une préparation échouée sans supprimer les conversations. Le host ferme puis rejoint les processus et attend ses tâches avant de rendre les dossiers de test supprimables. Les variables Git héritées, configurations Git globales et hooks sont neutralisés dans le processus privé.
+
 Le chemin de qualification du bootstrap est :
 
 ```text
@@ -78,7 +85,7 @@ Cette commande fonctionne seulement sous Windows et écrit un JSON de chemins `p
 
 ## Qualification et limites de preuve
 
-Les contrôles Python du pont s’exécutent contre les sources exactes, avec conversations synthétiques. Ils couvrent persistance, extraction utilisateur, idempotence, filtre de secrets, scopes, droits retirés, historique sans apprentissage, consolidation source/plan périmé/citation falsifiée, correction, oubli et copies dérivées, backup, trace, reconstruction, suppression d’un fil long et fermeture du packaging. Un encodeur synthétique est explicitement utilisé pour les contrôles de protocole vectoriel ; il ne remplace pas un essai BGE réel.
+Les contrôles Python du pont s’exécutent contre les sources exactes, avec conversations synthétiques. Les **32 contrôles locaux** (29 de conformité du pont et trois de staging) couvrent persistance, extraction utilisateur, idempotence, filtre de secrets, scopes, droits retirés y compris les vues canoniques, historique sans apprentissage, consolidation source/plan périmé/citation falsifiée, correction, oubli et copies dérivées, effacement d’espace après consolidation, reprise après interruption, backup, trace, reconstruction, recherche française naturelle sans modèle, ouverture du 80e événement d’un fil de 100 et fragmentation Unicode. Un encodeur synthétique est explicitement utilisé pour les contrôles de protocole vectoriel ; il ne remplace pas un essai BGE réel.
 
 ```bash
 GLPI_KBZA_SOURCE=/chemin/source-audit python3 -m unittest discover -s tools/kbza -p 'test_*.py' -v

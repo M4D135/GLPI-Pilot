@@ -1,0 +1,128 @@
+# GLPI-AIPilot 5.8.0 — version candidate
+
+**État au 9 décembre 2026 : candidat en qualification, non publié.** Le pack Windows complet est en cours de qualification privée. Ces notes décrivent les fonctions présentes dans le candidat ; elles ne signifient pas qu’un nouvel exécutable a déjà remplacé celui installé sur votre poste.
+
+Cette version réunit dans l’Assistant les contextes des deux chats, la recherche des titres de tout le périmètre GLPI choisi, les documents, les conversations conservées et la mémoire KBZA. Les réponses montrent les composants réellement utilisés et les sources qui permettent de vérifier leur contenu.
+
+## Démarrer
+
+1. Dans **Réglages › Assistant**, renseigner **Contexte principal et deux chats**, puis enregistrer.
+2. Ouvrir une session GLPI avec les droits correspondant au travail à effectuer. Dans la collecte, préparer **Index de recherche du chatbot** avec le filtre souhaité.
+3. Dans **Assistant › Documents**, importer les procédures et tableaux utiles, puis lancer leur préparation.
+4. Vérifier dans l’Assistant les quatre composants **BGE**, **OpenCode**, **KBZA** et **Modèle local**. Un composant installé peut encore attendre une préparation ; l’état de chaque réponse indique son utilisation effective.
+5. Poser une question, ouvrir les sources proposées et poursuivre le même fil. Les conversations conservées se retrouvent dans **Mes conversations**.
+
+Les recherches, la lecture des sources, les conversations et la mémoire restent utilisables sans modèle de chat. Dans ce cas, les réponses reprennent les passages disponibles. OpenCode et l’analyse générée des documents nécessitent un modèle compatible.
+
+## Contexte principal, préprompt et deux chats
+
+**Réglages › Assistant › Contexte principal et deux chats** permet de définir :
+
+- Un contexte commun : organisation, vocabulaire, rôle général du chatbot.
+- Un nom, un contexte complémentaire et des règles pour le **chat administrateur / technicien**.
+- Un nom, un contexte complémentaire et des règles pour le **chat utilisateurs**.
+
+Le profil actif choisit le chat autorisé. Les règles sont relues côté application pour chaque nouvelle question. Leur enregistrement ouvre un nouveau contexte de conversation ; une question déjà en cours conserve les règles avec lesquelles elle a démarré.
+
+Exemple de règles techniques : « Distingue la proposition initiale, les essais, leur résultat et la résolution confirmée. Cherche les cas comparables, lis leur détail et cite les passages utiles. En cas de contradiction, présente les dates et demande la vérification manquante. »
+
+Exemple de règles utilisateurs : « Explique avec des mots simples. Donne une étape à la fois et précise quand contacter le service informatique. Ne présente pas une solution ancienne comme un résultat confirmé sur le poste actuel. »
+
+Le contexte commun est transmis aux deux chats : les informations internes réservées aux techniciens doivent être placées dans leur contexte spécifique. Le chat utilisateurs conserve les droits de sa session et ne reçoit pas le contexte technique, l’index technique des tickets ou les documents privés de l’assistant.
+
+## Chercher dans tous les titres GLPI, y compris les tickets clos
+
+Le nouvel **Index de recherche du chatbot** conserve les titres, identifiants et colonnes du tableau GLPI. Il permet de parcourir un périmètre de 180 000 tickets sans télécharger automatiquement l’intérieur de chaque fiche. Ce nombre représente le volume visé et testé par les scénarios de pagination ; il ne signifie pas qu’un parc réel a déjà été synchronisé.
+
+Dans cet index, **Tous, y compris résolus et clos** est le choix initial. Les filtres disponibles sont :
+
+| Filtre | Utilisation |
+| --- | --- |
+| Statut | Tous ; actifs ; résolus et clos ; ou un statut précis. |
+| Titre | Texte que le titre doit contenir. |
+| Dates | Date de création minimale et maximale. |
+| Priorité | Toutes ou une priorité précise. |
+| Technicien, groupe attribué, entité, catégorie | Libellés reconnus dans la session GLPI. |
+
+Les critères se cumulent et sont appliqués dans GLPI. Les droits, le profil et les entités de la session continuent de limiter le résultat. Les tickets de la corbeille sont exclus.
+
+Cliquer sur **Indexer les titres**. La progression affiche les titres et pages enregistrés, le total annoncé par GLPI et la préparation BGE. **Mettre en pause** conserve les pages terminées ; **Reprendre l’index** vérifie le point de reprise avant de continuer. Il n’y a pas d’arrêt silencieux à 180 000 titres : un arrêt, une variation du périmètre ou une limite atteinte laisse un état partiel explicite.
+
+L’application lit une page à la fois, avec un délai configurable. Une question donne la priorité au chatbot et met le travail de fond en pause. L’application doit rester ouverte pour poursuivre l’indexation.
+
+**Tableau entièrement indexé** signifie que toutes les pages du filtre ont été parcourues et vérifiées. Les détails des fiches restent consultés au cas par cas. Un titre repéré est une piste : le chatbot doit ouvrir le contenu utile et vérifier les accès avant d’en faire une source de réponse. La collecte des fiches détaillées reste disponible pour les contenus à conserver hors connexion.
+
+## Documents : PDF, DOCX, Markdown, texte et Excel
+
+Dans **Assistant › Documents** ou **Réglages › Assistant › Documents**, choisir **Importer des documents…**. Les formats pris en charge sont PDF, DOCX, MD/Markdown, TXT et XLSX.
+
+Le texte original est découpé en passages avec leurs repères : page PDF, paragraphe, lignes de texte ou feuille et cellules Excel. Le modèle local peut analyser ces passages et relever les informations utiles. **BGE** calcule les vecteurs des passages originaux pour retrouver une information formulée autrement dans la question.
+
+Les états de l’analyse et de BGE sont séparés. Un document importé reste consultable et recherchable par les mots avant la fin de sa préparation. La synthèse produite par le modèle est identifiable comme telle ; une citation renvoie au passage original.
+
+Activer **Chercher dans les documents** et **Utiliser** pour les fichiers concernés. Les documents peuvent servir seuls, sans ticket conservé. Retirer un document supprime sa copie locale, ses passages, ses analyses et ses vecteurs ; le fichier d’origine reste à son emplacement.
+
+Les PDF constitués d’images nécessitent une reconnaissance de texte préalable. Les classeurs sont lus à partir des valeurs enregistrées : les formules ne sont pas recalculées. Les limites d’import et les formats sont détaillés dans [Documents dans l’assistant](Documents-assistant.md).
+
+## BGE, OpenCode et KBZA dans la conversation
+
+| Composant | Rôle visible |
+| --- | --- |
+| **BGE** | Recherche par le sens dans les sources préparées : titres, passages documentaires et échanges accessibles. La recherche par les mots reste disponible. |
+| **OpenCode** | Avec le modèle local, organise les recherches et lectures autorisées : repérer des candidats, lire les détails, comparer ou demander une précision. Il peut intervenir dans tous les modes de profondeur. |
+| **KBZA** | Conserve et retrouve les conversations, gère le rappel, les observations apprises, leur consolidation, les corrections et l’oubli. |
+| **Modèle local** | Comprend les demandes et participe à la recherche ou à la rédaction suivant ses capacités et les sources admises. |
+
+Le bandeau décrit ce qui est prêt sur le poste. Le bilan de chaque réponse distingue **Utilisé**, **Non sollicité**, **Repli** ou **Interrompu**. Installer OpenCode ou BGE ne suffit pas à justifier un badge d’utilisation sur une réponse qui ne les a pas sollicités.
+
+Une réponse factuelle doit rester appuyée sur les passages vérifiés. Une valeur, une procédure ou un résultat ajouté sans preuve conduit au retour aux extraits exacts ou à une demande de précision. Une ancienne proposition de l’assistant garde sa date et son attribution ; elle ne devient pas une résolution confirmée.
+
+## Retrouver et continuer une conversation
+
+**Mes conversations** permet de rechercher dans les échanges, d’ouvrir un fil, de le renommer, de le continuer ou de le supprimer. Une recherche combine les mots et le sens lorsque BGE est disponible ; le résultat indique le mode et le périmètre effectivement utilisés.
+
+Exemples de demandes : « Retrouve ce qu’on s’était dit lundi sur le copieur » ou « Tu te souviens de ce qu’on avait décidé pour Boréal ? ».
+
+Un résultat ouvre directement la fenêtre autour du message retrouvé. Une citation de conversation, telle que **C1**, conduit au même message, avec sa date et un éventuel avis de correction. Les boutons **Charger les messages précédents** et **Charger la suite de cette conversation** permettent de parcourir le reste du fil. Continuer conserve son identifiant ; le serveur reconstitue les derniers échanges autorisés pour la nouvelle question.
+
+Un message lié à une source devenue inaccessible reste masqué. Ouvrir l’historique ne restaure aucune ancienne commande, instruction système ou confirmation de modification GLPI.
+
+## Historique, rappel et apprentissage : trois choix distincts
+
+Dans **Modèle, réflexion et mémoire**, trois réglages permettent de choisir le comportement souhaité :
+
+| Réglage | Effet |
+| --- | --- |
+| **Conserver mes conversations pour les retrouver et les continuer** | Enregistre les nouveaux échanges dans le journal du périmètre courant. |
+| **Utiliser la mémoire dans cette conversation** | Autorise le rappel des éléments encore accessibles et valides. |
+| **Apprendre de mes conversations** | Permet d’extraire de nouvelles observations des échanges conservés. |
+
+Il est possible de conserver les échanges sans en apprendre de nouveaux éléments. Désactiver la conservation empêche l’enregistrement et l’apprentissage des nouveaux échanges. Cet apprentissage enrichit la mémoire consultable ; il ne réentraîne pas les poids du modèle.
+
+Une proposition, un essai, un échec ou un résultat inconnu conserve cette qualification. Une correction et un oubli doivent se répercuter dans les recherches et les éléments dérivés. La mémoire reste propre à l’identité, au chat, à l’installation et au périmètre autorisé.
+
+La suppression d’un fil efface aussi les éléments appris qui en dépendent lorsque cela est possible. Une consolidation liée à plusieurs échanges peut bloquer cette suppression ciblée. L’interface explique alors le blocage et propose une action distincte : **examiner l’effacement de tout cet espace**. Cette action présente son étendue et exige une nouvelle confirmation ; elle n’est jamais déclenchée automatiquement par la suppression refusée d’un seul fil. Après effacement confirmé de l’espace actif, la réponse en cours est annulée et la prochaine question utilise un nouvel identifiant.
+
+## Trois modèles de chat, dont Qwen4
+
+Le catalogue principal comporte trois choix. Les tailles ci-dessous correspondent aux poids à télécharger, en Go décimaux ; elles ne donnent pas la mémoire vive nécessaire ni la taille du ZIP de l’application.
+
+| Modèle | Poids | Positionnement du candidat |
+| --- | ---: | --- |
+| **Qwen3.5-2B · Q4_K_M** | 1,28 Go | Petit modèle ; les réponses techniques privilégient les extraits vérifiés. |
+| **Qwen3.5-9B · Q4_K_M** | 5,68 Go | Modèle plus ample, à choisir selon la mémoire disponible. |
+| **Qwen4-35B-A3B · Q2_K** | 27,86 Go, en trois parties | Intégré au catalogue et au moteur avec son format natif de réflexion ; exécution et performances Windows à qualifier. |
+
+**Qwen4 n’a pas été exécuté dans cette qualification locale.** Aucune mesure de vitesse ou garantie de confort Windows n’est attribuée à ce modèle. Les mesures Linux sur des cas synthétiques des modèles 2B et 9B ne valent pas qualification de votre poste ou de vos données GLPI. Le contrôle des sources et le retour aux extraits restent actifs pour les trois modèles.
+
+Les anciens modèles déjà installés restent conservés pour compatibilité. Choisir un nouveau modèle ne supprime pas leurs poids. BGE reste un composant de recherche séparé du catalogue des modèles de chat.
+
+## Contenu du pack et état de qualification
+
+Le pack complet préparé pour la qualification privée réunit BGE, OpenCode, le composant KBZA et son environnement Windows privé. **Les poids des modèles de chat ne sont pas inclus dans le ZIP.** Ils se téléchargent séparément depuis le catalogue.
+
+Aucune base de tickets, conversation, mémoire personnelle, pièce documentaire, session GLPI ou donnée utilisateur n’est incorporée au pack. Les sources KBZA privées et leur composant restent dans le circuit privé ; leur redistribution publique n’est pas autorisée par ce candidat.
+
+Les contrôles du candidat couvrent notamment les deux contextes, la relecture des droits, les citations exactes, l’index paginé et reprenable, la recherche de conversations longues, les corrections, l’oubli et le fonctionnement sans modèle. La qualification Windows du pack complet exige encore les preuves de démarrage, d’isolation entre comptes, de mémoire et BGE réels, d’annulation et d’absence de dépendances extérieures. Un contrôle absent ou non exécuté ne vaut pas réussite.
+
+Pour le détail du protocole et des limites mesurées : [Qualification du chatbot](CHATBOT-QUALIFICATION.md), [Conversations enregistrées et reprise](Assistant-Conversations.md) et [Documents dans l’assistant](Documents-assistant.md).

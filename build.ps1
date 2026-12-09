@@ -55,7 +55,7 @@ if ($knowledgeRequired) {
         '--require-complete', '--require-windows-qualified')
     if (-not $PrivateKnowledgeEvaluation) { $knowledgeCheck += '--public' }
     & $python @knowledgeCheck
-    if ($LASTEXITCODE -ne 0) { throw 'Le pack de connaissances complet n’a pas satisfait ses contrôles de contenu, Windows ou redistribution.' }
+    if ($LASTEXITCODE -ne 0) { throw "Le pack de connaissances complet n’a pas satisfait ses contrôles de contenu, Windows ou redistribution." }
 }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $roots = @{}; $archives = @{}

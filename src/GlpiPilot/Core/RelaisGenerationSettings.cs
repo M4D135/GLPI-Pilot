@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace GlpiPilot.Core;
 
-/// <summary>One conversation's generation choices. A null temperature uses the model's published text-task profile.
+/// <summary>One conversation's generation choices. A null temperature uses the model's recommended text-task profile.
 /// Search depth is deliberately separate from model thinking. A turn captures both before it starts.</summary>
 internal sealed record RelaisGenerationChoice(string Thinking = "auto", double? Temperature = null);
 
@@ -65,11 +65,12 @@ internal static class RelaisGenerationSettings
     internal static RelaisSamplingProfile Resolve(RelaisModelFile model, RelaisGenerationChoice settings, string reasoning = "balanced")
     {
         settings = Create(settings.Thinking, settings.Temperature);
-        // The 2B sweep did not qualify free writing. Its protected extraction path gets the measured low-temperature profile;
-        // automatic thinking stays off because the private draft cost four times as much without a better complete score.
-        var requested = model.Id == RelaisModelCatalog.FastId && settings.Thinking == "auto" ? settings with { Thinking = "off" } : settings;
+        // The 2B sweep only supports protected extraction; the 9B passed all six synthetic cases cold and warm.
+        // Both use the measured off profile by default. A private draft cost about four times as much without a better score.
+        var measured = model.Id is RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId;
+        var requested = measured && settings.Thinking == "auto" ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
-        return model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off"
+        return measured && profile.Thinking == "off"
             ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
     }
 
@@ -97,6 +98,7 @@ internal static class RelaisGenerationSettings
         var profile = Resolve(model, settings, reasoning);
         return new(settings.Thinking, profile.Thinking, settings.Temperature, profile.Temperature, settings.Temperature is null,
             profile.Qwen4, profile.ThoughtTokens, model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off" ? "measured-extractive"
+                : model.Id == RelaisModelCatalog.BalancedId && profile.Thinking == "off" ? "measured-synthetic"
                 : RelaisModelCatalog.IsCurrent(model.Id) ? "official-provisional" : "legacy-compatibility", "https://huggingface.co/" + model.Source, Modes);
     }
 

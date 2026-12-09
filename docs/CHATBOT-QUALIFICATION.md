@@ -112,6 +112,8 @@ Corriger une préférence ou une procédure ne doit pas créer deux vérités co
 
 L’oubli porte sur les événements concernés, leurs titres, résumés, propositions dérivées, projections lexicales/vectorielles et caches. Après oubli : relancer le processus, reconstruire l’index, consolider, rejouer un ancien identifiant d’événement et rechercher les sentinelles. Aucune ne doit réapparaître. Les sauvegardes éventuelles doivent avoir une politique de restauration compatible avec les marqueurs d’oubli ; ne pas annoncer un effacement d’une sauvegarde qui n’a pas été traité.
 
+Si les liens canoniques d’une consolidation empêchent la suppression isolée d’un fil, le résultat attendu est un refus explicite. L’effacement de tout l’espace est une action distincte, précédée d’un aperçu chiffré et d’une confirmation propre ; le refus d’une suppression ciblée ne l’autorise jamais. Tester cet effacement après consolidation, sa reprise après interruption, la conservation des autres espaces et le refus des anciens identifiants. Une interruption laisse l’espace concerné fermé jusqu’à la reprise explicite, sans rendre accessible un reste de journal ou de projection.
+
 ### 7.4 Organisation des espaces
 
 Les espaces sont dérivés côté serveur de l’installation, du public du chat et de l’identité prouvée. Le navigateur et le LLM ne choisissent ni chemin ni propriétaire. Tester les mêmes textes dans quatre espaces et inspecter les résultats, le journal et les exports. Les souvenirs personnels de la distribution KBZA d’origine ne font partie d’aucune fixture ni du pack.
@@ -173,6 +175,8 @@ Le contenu attendu comprend l’application, le moteur local compatible, le harn
 Le contrôle d’inventaire compare chaque fichier à une liste autorisée et à une empreinte. Il recherche explicitement bases remplies, transcripts, souvenirs, caches, secrets, fichiers personnels et poids de chat. Le dossier de travail d’OpenCode est isolé ; il ne charge pas les instructions ou mémoires personnelles d’un autre outil installé sur le poste.
 
 Le noyau KBZA actuellement audité repose sur des primitives POSIX. Un bundle Python Windows ou Cygwin ne suffit pas à lui seul : il faut exécuter les contrôles de verrouillage, chemins, fichiers privés, journal, budgets mémoire, recherche segmentée, correction, oubli et redémarrage dans l’environnement effectivement livré. Toute adaptation garde ses tests et sa provenance. La décision de redistribution du noyau privé et de ses licences est traitée avant publication publique ; le simple accès au dépôt n’est pas une preuve de licence de distribution.
+
+Le premier lancement prépare la copie privée du runtime avec les droits du compte courant. Bloquer temporairement son vrai verrou de préparation, vérifier que le chat demeure réactif et qu’un échange non encore enregistré n’est jamais annoncé conservé, puis libérer le verrou et vérifier l’écriture durable. Les processus et copies temporaires des fixtures doivent être effectivement arrêtés et retirés avant le verdict ; une suppression ignorée ne vaut pas nettoyage réussi.
 
 ## 12. Exécution et preuves à conserver
 
