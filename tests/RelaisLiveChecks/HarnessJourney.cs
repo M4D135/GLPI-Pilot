@@ -122,6 +122,13 @@ internal static class HarnessJourney
             static string[] Steps(JsonElement reply) => reply.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("label").GetString()!).ToArray();
             static bool VpnCard(JsonElement reply) => reply.GetProperty("points").EnumerateArray().Any(point => point.GetProperty("quote").GetString() == vpnSolution)
                 && reply.GetProperty("sources").GetArrayLength() > 0 && reply.GetProperty("unverified").GetArrayLength() == 0;
+            static bool ContainsText(JsonElement value, string passage) => value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString()!.Contains(passage, StringComparison.Ordinal),
+                JsonValueKind.Array => value.EnumerateArray().Any(item => ContainsText(item, passage)),
+                JsonValueKind.Object => value.EnumerateObject().Any(property => ContainsText(property.Value, passage)),
+                _ => false
+            };
             string Trace(JsonElement reply) => reply.GetRawText() + " · fiches " + string.Join(",", read) + " · modèle " + string.Join(",", asked) + " · " + string.Join(" | ", labels);
 
             // Orchestration eligibility does not grant the small model permission to write freely in its fallback path.
@@ -252,7 +259,10 @@ internal static class HarnessJourney
             chat = reply.GetProperty("conversationId").GetString()!;
             denied = "42";
             reply = await Ask("[[appel]] que dit le ticket 42 ? ((lire_ticket {\"ticket\":\"42\"}))", chat);
-            Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des sources n’a pas abouti", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
+            Ensure(!Text(reply).Contains("Reçu", StringComparison.Ordinal) && Steps(reply).Any(s => s.Contains("une lecture des sources n’a pas abouti", StringComparison.Ordinal))
+                && reply.GetProperty("sources").GetArrayLength() == 0 && reply.GetProperty("points").GetArrayLength() == 0
+                && !ContainsText(reply, vpnSolution) && shown.All(text => !text.Contains(vpnSolution, StringComparison.Ordinal)),
+                "a refused ticket leaves no previous source, quotation or streamed passage", Trace(reply));
             denied = ""; entity = "Sud";
             try { await Ask("[[outil]] et maintenant ?", chat); throw new InvalidDataException("A changed scope must refuse the answer."); }
             catch (InvalidOperationException) { }
@@ -319,9 +329,12 @@ internal static class HarnessJourney
             await Task.Delay(1200);
             await app.ReopenHarnessTicketFixture("42");
             reply = await writing;
-            Ensure(reply.GetProperty("notice").GetString()!.Contains("une source lue a changé entre-temps", StringComparison.Ordinal) && !reply.GetRawText().Contains("relancer le client", StringComparison.Ordinal) && (shown.Count == 0 || shown[^1].Length == 0 || !shown[^1].Contains("relancer", StringComparison.Ordinal)), "a ticket that changed", Trace(reply));
+            Ensure(reply.GetProperty("notice").GetString()!.Contains("une source lue a changé entre-temps", StringComparison.Ordinal)
+                && !ContainsText(reply, "relancer le client") && !ContainsText(reply, vpnSolution)
+                && shown.All(text => !text.Contains("relancer", StringComparison.Ordinal) && !text.Contains(vpnSolution, StringComparison.Ordinal)),
+                "a ticket that changed leaves neither the scripted paraphrase nor its previous complete passage", Trace(reply));
             reply = await Kept("[[appel]] lis-le ((lire_ticket {\"ticket\":\"42\"}))", thread);
-            Ensure(!reply.GetRawText().Contains("Le client VPN a été relancé puis réinstallé", StringComparison.Ordinal), "a ticket opened again is not read", Trace(reply));
+            Ensure(!ContainsText(reply, "Le client VPN a été relancé puis réinstallé"), "a ticket opened again is not read", Trace(reply));
             Pass("fiches conservées : cherchées, lues, comptées, aucune action, échec dit, parcours habituel, fiche rouverte");
 
             // Three failures in a row suspend it: the usual path answers, and it is said each time.
