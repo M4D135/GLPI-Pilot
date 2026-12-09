@@ -250,6 +250,78 @@ def failure_receipt(error, phase):
     return result
 
 
+def private_file_facts(info):
+    """Only public permission facts, never a path, UID/SID or file content."""
+    return {"regular": stat.S_ISREG(info.st_mode), "mode": format(stat.S_IMODE(info.st_mode), "04o"),
+            "ownerMatches": info.st_uid == os.getuid(), "links": info.st_nlink}
+
+
+def sqlite_creation_probe(root):
+    """Observe rollback-file creation; do not change SQLite's default VFS.
+
+    The private journal's actual guard remains authoritative. These synthetic
+    transactions compare the inherited mask, 077 and an explicit Unix VFS.
+    """
+    import sqlite3
+    inherited = os.umask(0o077)
+    folder = None
+    result = {"diagnosticOnly": True, "inheritedUmask": format(inherited, "04o"), "cases": []}
+    try:
+        if sys.platform == "cygwin":
+            import ctypes
+            class VfsHead(ctypes.Structure):
+                _fields_ = [("version", ctypes.c_int), ("fileSize", ctypes.c_int), ("pathLimit", ctypes.c_int),
+                            ("next", ctypes.c_void_p), ("name", ctypes.c_char_p)]
+            library = ctypes.CDLL("/bin/cygsqlite3-0.dll")
+            find = library.sqlite3_vfs_find
+            find.argtypes = [ctypes.c_char_p]
+            find.restype = ctypes.POINTER(VfsHead)
+            default = find(None)
+            result["defaultVfs"] = default.contents.name.decode("ascii") if default else "unavailable"
+            result["unixVfsRegistered"] = bool(find(b"unix"))
+        else:
+            result["defaultVfs"] = "not-inspected-on-this-platform"
+        folder = Path(tempfile.mkdtemp(prefix=".glpi-kbza-sqlite-", dir=root))
+        for label, mask, vfs in (("default-inherited", inherited, None), ("default-077", 0o077, None),
+                                 ("unix-inherited", inherited, "unix"), ("unix-077", 0o077, "unix")):
+            item = {"case": label, "umask": format(mask, "04o"), "vfs": vfs or "default"}
+            result["cases"].append(item)
+            os.umask(mask)
+            phase = "create-database-0600"
+            try:
+                database = folder / (label + ".sqlite3")
+                descriptor = os.open(database, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                os.close(descriptor)
+                phase = "open-transaction"
+                uri = database.as_uri() + "?mode=rw" + ("&vfs=" + vfs if vfs else "")
+                with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as connection:
+                    connection.execute("PRAGMA trusted_schema=OFF")
+                    connection.execute("PRAGMA temp_store=MEMORY")
+                    connection.execute("PRAGMA synchronous=FULL")
+                    connection.execute("PRAGMA journal_mode=DELETE")
+                    connection.execute("BEGIN IMMEDIATE")
+                    connection.execute("CREATE TABLE synthetic(value TEXT)")
+                    connection.execute("INSERT INTO synthetic VALUES ('synthetic permission check')")
+                    phase = "inspect-uncommitted-files"
+                    item["database"] = private_file_facts(os.stat(database, follow_symlinks=False))
+                    item["rollback"] = private_file_facts(os.stat(str(database) + "-journal", follow_symlinks=False))
+                    connection.rollback()
+                item["observed"] = True
+            except Exception as error:
+                item.update(failure_receipt(error, phase))
+    except Exception as error:
+        result.update(failure_receipt(error, "sqlite-vfs-diagnostic"))
+    finally:
+        os.umask(inherited)
+        if folder is not None:
+            try:
+                shutil.rmtree(folder)
+                result["cleanup"] = {"ok": True}
+            except Exception as error:
+                result["cleanup"] = failure_receipt(error, "sqlite-diagnostic-cleanup")
+    return result
+
+
 def storage_probe(root, git):
     phase = "imports"
     old_umask = None
@@ -435,6 +507,7 @@ def main():
         roles, count = verify_manifest(Path(options.manifest), options.manifest_sha256, runtime)
         report["checks"]["pinnedFiles"] = {"ok": True, "verified": count}
         for name, run in (("privateStorage", lambda: storage_probe(root, roles["git"])),
+                          ("sqliteFileCreation", lambda: sqlite_creation_probe(root)),
                           ("socketpairPassFds", ipc_probe), ("sigalrm", lambda: run_child("timer")),
                           ("committedAllocation", lambda: run_child("committed")),
                           ("virtualReservation", lambda: run_child("virtual")),

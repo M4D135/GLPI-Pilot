@@ -130,6 +130,26 @@ class ProbeChecks(unittest.TestCase):
             self.assertNotIn(name, json.dumps(result))
             self.assertNotIn("synthetic-private-account", json.dumps(result))
 
+    @unittest.skipUnless(sys.platform == "linux", "portable SQLite diagnostics do not qualify Cygwin")
+    def test_sqlite_creation_diagnostic_observes_both_masks_and_unix_without_repair(self):
+        with tempfile.TemporaryDirectory(prefix="GLPI-KBZA-Sqlite-") as name:
+            old = os.umask(0o022)
+            try:
+                with mock.patch.object(os, "chmod", side_effect=AssertionError("Do not repair permissions after creation.")):
+                    result = probe.sqlite_creation_probe(Path(name))
+                self.assertEqual(os.umask(0o022), 0o022, "The diagnostic must restore its caller's mask.")
+            finally:
+                os.umask(old)
+            self.assertTrue(result["diagnosticOnly"])
+            self.assertEqual(result["inheritedUmask"], "0022")
+            self.assertEqual({item["case"] for item in result["cases"]}, {"default-inherited", "default-077", "unix-inherited", "unix-077"})
+            for item in result["cases"]:
+                self.assertTrue(item["observed"], item)
+                self.assertEqual(item["database"], {"regular": True, "mode": "0600", "ownerMatches": True, "links": 1})
+                self.assertEqual(item["rollback"], {"regular": True, "mode": "0600", "ownerMatches": True, "links": 1})
+            self.assertEqual(list(Path(name).iterdir()), [])
+            self.assertNotIn(name, json.dumps(result))
+
 
 if __name__ == "__main__":
     unittest.main()

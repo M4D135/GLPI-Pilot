@@ -7,6 +7,8 @@ import base64
 import json
 import os
 from pathlib import Path
+import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -48,6 +50,33 @@ class HostConformance(unittest.TestCase):
         prepared = Path(cls.pack.name) / "component"
         prepare.build(root, prepared)
         cls.api = bridge.load_upstream(prepared / "upstream")
+        if sys.platform == "cygwin":
+            # Observe a refused guard before its connection removes rollback
+            # files. The original guard is always called and rethrown intact;
+            # no source file, permission, accepted condition or value changes.
+            from kbza_core import conversation_journal
+            original_files = conversation_journal.Journal._files
+            def observed_files(journal, directory):
+                try:
+                    return original_files(journal, directory)
+                except conversation_journal.JournalError as error:
+                    if str(error) == "journal_storage_not_private":
+                        receipt = {"schema": "glpi-kbza-storage-guard-diagnostic/1", "refused": True, "files": {}}
+                        for role, suffix in (("database", ""), ("rollback", "-journal")):
+                            try:
+                                info = os.stat(conversation_journal.DATABASE_NAME + suffix, dir_fd=directory, follow_symlinks=False)
+                                receipt["files"][role] = {"regular": stat.S_ISREG(info.st_mode), "mode": format(stat.S_IMODE(info.st_mode), "04o"),
+                                                          "ownerMatches": info.st_uid == os.getuid(), "links": info.st_nlink}
+                            except OSError as diagnostic:
+                                receipt["files"][role] = {"reason": type(diagnostic).__name__, "errno": diagnostic.errno}
+                        try:
+                            print(json.dumps(receipt, sort_keys=True), file=sys.stderr, flush=True)
+                        except (OSError, ValueError):
+                            pass  # Diagnostic failure never replaces the guard refusal.
+                    raise
+            guard = patch.object(conversation_journal.Journal, "_files", observed_files)
+            guard.start()
+            cls.addClassCleanup(guard.stop)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

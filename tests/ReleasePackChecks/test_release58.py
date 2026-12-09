@@ -177,7 +177,7 @@ class Release58Checks(unittest.TestCase):
             verified = {**policy.public_receipt(path, VERSION, COMMIT, edition), 'sha256': digest}
             with mock.patch.object(storage.policy, 'verify_public_original', return_value=verified) as gate, contextlib.redirect_stdout(io.StringIO()):
                 result = storage.retain(work, env)
-            gate.assert_called_once_with(path, VERSION, COMMIT, edition, env)
+            gate.assert_called_once_with(path.resolve(), VERSION, COMMIT, edition, env)
             self.assertEqual(result['sha256'], digest)
             self.assertEqual(result['publication_scope'], 'public')
             self.assertEqual(result['distribution'], edition)
