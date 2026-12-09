@@ -59,6 +59,7 @@ internal sealed partial class WindowsWebViewFixture
         if (remaining <= TimeSpan.Zero) throw new TimeoutException("The shared native KBZA proof budget is exhausted.");
         _kbzaPhase = true; _kbzaElapsed.Start(); _deadline.CancelAfter(remaining);
         using var timing = TimePhase("kbza-native", restarted ? "persisted runtime and conversation" : "cold normal-profile runtime and conversation");
+        var completed = false;
         try
         {
             var session = await NativeKbzaCallAsync(page, "session.get", new { });
@@ -108,9 +109,11 @@ internal sealed partial class WindowsWebViewFixture
             }
             await ReadNativeOperationTimingsAsync(page, restarted ? "KBZA normal restart" : "KBZA normal first launch");
             _deadline.Token.ThrowIfCancellationRequested();
+            completed = true;
         }
         finally
         {
+            if (!completed) await CaptureNativeKbzaFailureAsync(page, restarted);
             _kbzaElapsed.Stop();
             _kbzaDeadlineReached |= _deadline.IsCancellationRequested;
             timing.Dispose();
@@ -124,6 +127,33 @@ internal sealed partial class WindowsWebViewFixture
                 if (remaining <= TimeSpan.Zero) _deadline.Cancel(); else _deadline.CancelAfter(remaining);
             }
         }
+    }
+
+    private async Task CaptureNativeKbzaFailureAsync(IPage page, bool restarted)
+    {
+        // The verdict has already failed. This single read cannot prepare,
+        // retry or open the journal, and a late ready snapshot is never a PASS.
+        // Keep evidence collection bounded even after the proof was cancelled.
+        var context = restarted ? "KBZA normal restart failure" : "KBZA normal first launch failure";
+        try
+        {
+            if (page.IsClosed) return;
+            var snapshot = await page.EvaluateAsync<JsonElement>("""
+                async()=>{
+                  const {api}=await import('/js/bridge.js');
+                  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2000);
+                  try{return await api.call('relais.kbza.status',
+                    {source:'cache',installation:'poste-local',diagnostic:true},{signal:controller.signal});}
+                  finally{clearTimeout(timer);}
+                }
+                """).WaitAsync(TimeSpan.FromSeconds(2));
+            Diagnostic("KBZA_PREPARATION: " + JsonSerializer.Serialize(new { utc = DateTimeOffset.UtcNow.ToString("O"), context, snapshot }));
+        }
+        catch (Exception error)
+        { Timing("kbza-diagnostic", "snapshot-unavailable", context + ": " + error.GetType().Name); }
+        try { await ReadNativeOperationTimingsAsync(page, context); }
+        catch (Exception error)
+        { Timing("bridge-operations", "snapshot-unavailable", context + ": " + error.GetType().Name); }
     }
 
     private async Task<JsonElement> NativeKbzaReadyAsync(IPage page)

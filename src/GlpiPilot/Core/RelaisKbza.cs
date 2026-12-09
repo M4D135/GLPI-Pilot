@@ -34,7 +34,9 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
     internal string Root { get; } = Path.GetFullPath(componentRoot);
     internal string DataRoot { get; } = Path.GetFullPath(dataRoot);
     private readonly SemaphoreSlim _preparation = new(1, 1);
+    private readonly RelaisKbzaPreparation _preparationProgress = new();
     private RelaisKbzaRuntime? _prepared;
+    internal RelaisKbzaPreparationSnapshot Preparation => _preparationProgress.Snapshot;
     internal bool RuntimeReady => testPython is not null || !OperatingSystem.IsWindows()
         || _prepared is { } runtime && File.Exists(runtime.Python) && File.Exists(runtime.Cygpath);
     internal bool Installed => File.Exists(Path.Combine(Root, "glpi_bridge.py")) && File.Exists(Path.Combine(Root, "upstream", "upstream.json"))
@@ -130,7 +132,18 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
             try
             {
                 if (_prepared is not null && File.Exists(_prepared.Python) && File.Exists(_prepared.Cygpath)) return _prepared;
-                return _prepared = await RelaisKbzaWindows.PrepareAsync(Root, DataRoot, ct).ConfigureAwait(false);
+                _preparationProgress.Start();
+                try
+                {
+                    _prepared = await RelaisKbzaWindows.PrepareAsync(Root, DataRoot, ct, _preparationProgress).ConfigureAwait(false);
+                    _preparationProgress.Ready();
+                    return _prepared;
+                }
+                catch (Exception error)
+                {
+                    _preparationProgress.Failed(error, ct.IsCancellationRequested);
+                    throw;
+                }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             { throw new TimeoutException("La préparation privée de KBZA a atteint son délai. Les conversations existantes sont conservées."); }

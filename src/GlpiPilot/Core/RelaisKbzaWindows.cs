@@ -23,7 +23,8 @@ internal static class RelaisKbzaWindows
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
     [SupportedOSPlatform("windows")]
-    internal static async Task<RelaisKbzaRuntime> PrepareAsync(string componentRoot, string dataRoot, CancellationToken ct)
+    internal static async Task<RelaisKbzaRuntime> PrepareAsync(string componentRoot, string dataRoot, CancellationToken ct,
+        RelaisKbzaPreparation progress)
     {
         using var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct);
         preparation.CancelAfter(TimeSpan.FromMinutes(3));
@@ -51,6 +52,7 @@ internal static class RelaisKbzaWindows
         if (entries.Count is < 6 or > 50000 || entries.Any(entry => !Hex(entry.Sha256))
             || entries.Select(entry => entry.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Count)
             throw new InvalidDataException("L’inventaire du runtime KBZA est incomplet ou ambigu.");
+        progress.Inventory(entries.Count);
         string Role(string role) => entries.Where(entry => entry.Role == role).Select(entry => entry.Path).SingleOrDefault()
             ?? throw new InvalidDataException("Le runtime KBZA ne désigne pas son composant " + role + ".");
         var python = Role("python"); var cygpath = Role("cygpath"); var identity = Role("id");
@@ -64,9 +66,12 @@ internal static class RelaisKbzaWindows
         PrivateDirectory(parent, sid);
         PrivateDirectory(dataRoot, sid);
         var target = Path.Combine(parent, approved);
+        progress.Phase("lock");
         using var locked = await LockAsync(Path.Combine(parent, "prepare.lock"), token).ConfigureAwait(false);
-        if (!await CurrentAsync(target, entries, approved, sid.Value, token).ConfigureAwait(false))
+        progress.Phase("current-check", resetFiles: true);
+        if (!await CurrentAsync(target, entries, approved, sid.Value, token, progress).ConfigureAwait(false))
         {
+            progress.Phase("copy", resetFiles: true);
             var stage = Path.Combine(parent, "preparation-" + Guid.NewGuid().ToString("N"));
             PrivateDirectory(stage, sid);
             try
@@ -79,11 +84,16 @@ internal static class RelaisKbzaWindows
                         throw new InvalidDataException("Un fichier du runtime KBZA a été modifié dans le pack.");
                     var to = Relative(stage, entry.Path);
                     Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    long copiedBytes;
                     await using (var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
                     await using (var output = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    {
                         await input.CopyToAsync(output, token).ConfigureAwait(false);
+                        copiedBytes = output.Position;
+                    }
                     if (await HashAsync(to, token).ConfigureAwait(false) != entry.Sha256)
                         throw new InvalidDataException("La copie privée du runtime KBZA n’est pas conforme.");
+                    progress.FileCompleted(copiedBytes);
                 }
                 if (Directory.Exists(target))
                 {
@@ -97,6 +107,7 @@ internal static class RelaisKbzaWindows
         PrivateDirectory(target, sid);
         var runtimePython = CheckedFile(target, python);
         var runtimeCygpath = CheckedFile(target, cygpath);
+        progress.Phase("identity");
         var account = (await RunAsync(CheckedFile(target, identity), ["-un"], target, token).ConfigureAwait(false)).Trim();
         if (account.Length is 0 or > 256 || account is "." or ".." || account.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || account.Contains('\n') || account.Contains('\r'))
             throw new InvalidDataException("Le nom du compte Cygwin ne permet pas de préparer son montage privé.");
@@ -108,11 +119,13 @@ internal static class RelaisKbzaWindows
         var mount = dataRoot.Replace('\\', '/').Replace(" ", "\\040", StringComparison.Ordinal).Replace("\t", "\\011", StringComparison.Ordinal)
             + " /kbza-home ntfs binary,acl,user 0 0\n";
         await File.WriteAllTextAsync(mountFile, mount, new UTF8Encoding(false), token).ConfigureAwait(false);
+        progress.Phase("cygpath");
         var converted = (await RunAsync(runtimeCygpath, ["-a", "-u", dataRoot], target, token).ConfigureAwait(false)).Trim();
         if (converted != "/kbza-home") throw new InvalidDataException("Le runtime du compte n’a pas confirmé le montage privé KBZA.");
         const string initialize = "import os,stat,sys; assert sys.platform.startswith('cygwin'); os.chmod('/',0o700); os.chmod('/kbza-home',0o700); os.makedirs('/kbza-home/tmp',mode=0o700,exist_ok=True); os.chmod('/kbza-home/tmp',0o700); "
             + "assert os.stat('/kbza-home',follow_symlinks=False).st_uid==os.getuid(); assert stat.S_IMODE(os.stat('/kbza-home',follow_symlinks=False).st_mode)==0o700; "
             + "fd=os.open('/kbza-home',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW); os.close(fd); print('private_mount_ready')";
+        progress.Phase("initialize");
         if ((await RunAsync(runtimePython, ["-I", "-B", "-c", initialize], target, token).ConfigureAwait(false)).Trim() != "private_mount_ready")
             throw new InvalidDataException("Le runtime n’a pas confirmé les protections privées de la mémoire.");
         await File.WriteAllTextAsync(Path.Combine(target, ".glpi-private-runtime.json"), JsonSerializer.Serialize(new {
@@ -180,7 +193,8 @@ internal static class RelaisKbzaWindows
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous | FileOptions.SequentialScan);
         return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)).ToLowerInvariant();
     }
-    private static async Task<bool> CurrentAsync(string root, IReadOnlyList<Entry> entries, string manifestHash, string sid, CancellationToken ct)
+    private static async Task<bool> CurrentAsync(string root, IReadOnlyList<Entry> entries, string manifestHash, string sid, CancellationToken ct,
+        RelaisKbzaPreparation progress)
     {
         if (!Directory.Exists(root)) return false;
         RefuseAncestorLinks(root);
@@ -217,6 +231,7 @@ internal static class RelaisKbzaWindows
             if (!File.Exists(target)) return false;
             target = CheckedFile(root, entry.Path);
             if (await HashAsync(target, ct).ConfigureAwait(false) != entry.Sha256) return false;
+            progress.FileCompleted();
         }
         return true;
     }

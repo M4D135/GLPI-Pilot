@@ -17,8 +17,28 @@ public sealed partial class PilotApplication
     private readonly object _kbzaPreparationGate = new();
     private Task? _kbzaPreparation;
     private string _kbzaPreparationError = "";
+    private string _kbzaPreparationState = "idle";
+    private string _kbzaPreparationErrorType = "";
+    private string _kbzaPreparationNotificationErrorType = "";
     private bool KbzaPreparing => _kbzaPreparation is { IsCompleted: false };
     private bool KbzaSimulation => (IsTestMode || IsSimulationInstance) && RelaisKbzaTest is null;
+
+    private object KbzaPreparationDiagnostic()
+    {
+        // Inspect only the in-memory bootstrap snapshot and file existence.
+        // This path neither starts preparation nor opens the private journal.
+        var component = Kbza;
+        lock (_kbzaPreparationGate)
+            return new
+            {
+                taskState = _kbzaPreparationState,
+                taskStatus = _kbzaPreparation?.Status.ToString() ?? "NotStarted",
+                runtimeReady = component.RuntimeReady,
+                errorType = _kbzaPreparationErrorType,
+                notificationErrorType = _kbzaPreparationNotificationErrorType,
+                preparation = component.Preparation
+            };
+    }
 
     private bool KbzaReadyForUse()
     {
@@ -28,19 +48,42 @@ public sealed partial class PilotApplication
         lock (_kbzaPreparationGate)
         {
             if (_kbzaPreparation is null)
+            {
+                _kbzaPreparationState = "queued";
                 _kbzaPreparation = Task.Run(async () =>
                 {
+                    var ready = false;
+                    lock (_kbzaPreparationGate) _kbzaPreparationState = "running";
                     try
                     {
                         await Kbza.PrepareRuntimeAsync(_lifetime.Token).ConfigureAwait(false);
-                        Publish("relais.kbza.ready", new { ready = true });
+                        ready = true;
+                        lock (_kbzaPreparationGate) _kbzaPreparationState = "ready";
                     }
-                    catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException or OperationCanceledException)
+                    catch (Exception error)
                     {
-                        _kbzaPreparationError = error is OperationCanceledException ? "La préparation de KBZA a été arrêtée." : error.Message;
-                        if (!_disposed) Publish("relais.kbza.ready", new { ready = false, message = _kbzaPreparationError });
+                        // Background failures must become terminal even when a
+                        // new exception type is not part of the recall filter.
+                        // Do not expose exception messages, paths or source text.
+                        lock (_kbzaPreparationGate)
+                        {
+                            _kbzaPreparationState = error is OperationCanceledException ? "cancelled" : error is TimeoutException ? "timeout" : "failed";
+                            _kbzaPreparationErrorType = error.GetType().Name;
+                            _kbzaPreparationError = error is OperationCanceledException ? "La préparation de KBZA a été arrêtée."
+                                : error is TimeoutException ? "La préparation privée de KBZA a atteint son délai. Les conversations existantes sont conservées."
+                                : "La préparation privée de KBZA a échoué. Vous pouvez réessayer depuis l’Assistant.";
+                        }
                     }
+                    if (!_disposed)
+                        try { Publish("relais.kbza.ready", new { ready, message = _kbzaPreparationError }); }
+                        catch (Exception error)
+                        {
+                            // A notification failure is distinct from a failed
+                            // bootstrap and must not hide either observed state.
+                            lock (_kbzaPreparationGate) _kbzaPreparationNotificationErrorType = error.GetType().Name;
+                        }
                 });
+            }
         }
         return false;
     }
@@ -55,17 +98,24 @@ public sealed partial class PilotApplication
         Register("relais.kbza.status", async (args, ct) =>
         {
             RequireRelaisMemory(args);
+            if (Flag(args, "diagnostic"))
+                return new { installed = Kbza.Installed, available = false, state = "diagnostic", simulation = KbzaSimulation,
+                    diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             if (KbzaSimulation) return new { installed = Kbza.Installed, available = false, state = "simulation", spaces = Array.Empty<string>(),
                 message = "La démonstration ne prépare ni ne consulte la mémoire réelle du poste. Revenez aux données réelles pour utiliser KBZA.", upstreamCommit = RelaisKbza.UpstreamCommit };
             if (Flag(args, "retry") && !Kbza.RuntimeReady)
                 lock (_kbzaPreparationGate)
-                    if (_kbzaPreparation is { IsCompleted: true }) { _kbzaPreparation = null; _kbzaPreparationError = ""; }
+                    if (_kbzaPreparation is { IsCompleted: true })
+                    {
+                        _kbzaPreparation = null; _kbzaPreparationError = ""; _kbzaPreparationState = "idle";
+                        _kbzaPreparationErrorType = ""; _kbzaPreparationNotificationErrorType = "";
+                    }
             var spaces = RelaisPublic ? [] : (await RelaisInstallationsAsync(ct).ConfigureAwait(false)).Prepend(RelaisKbzaScope.LocalInstallation).Distinct().ToArray();
             if (!Kbza.Installed) return new { installed = false, available = false, state = "not_installed", spaces,
-                message = "Le noyau KBZA complet et son runtime ne sont pas présents dans ce pack.", upstreamCommit = RelaisKbza.UpstreamCommit };
+                message = "Le noyau KBZA complet et son runtime ne sont pas présents dans ce pack.", diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             if (!KbzaReadyForUse()) return new { installed = true, available = false, state = KbzaPreparing ? "preparing" : "runtime_unavailable", spaces,
                 message = KbzaPreparing ? "KBZA prépare automatiquement son moteur privé pour ce compte Windows. Le chat reste utilisable pendant cette préparation."
-                    : _kbzaPreparationError, upstreamCommit = RelaisKbza.UpstreamCommit };
+                    : _kbzaPreparationError, diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit };
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             try
             {
@@ -74,10 +124,12 @@ public sealed partial class PilotApplication
                 status["installation"] = scope.Public ? "GLPI" : scope.Installation;
                 status["spaces"] = JsonSerializer.SerializeToNode(spaces, RelaisJson);
                 status["working"] = _kbzaProjections.ContainsKey(scope.Id);
+                status["diagnostic"] = JsonSerializer.SerializeToNode(KbzaPreparationDiagnostic(), RelaisJson);
                 return (object)status;
             }
             catch (Exception error) when (RelaisRecall.Unreadable(error) || error is TimeoutException)
-            { ct.ThrowIfCancellationRequested(); return new { installed = true, available = false, state = "runtime_unavailable", spaces, message = error.Message, upstreamCommit = RelaisKbza.UpstreamCommit }; }
+            { ct.ThrowIfCancellationRequested(); return new { installed = true, available = false, state = "runtime_unavailable", spaces, message = error.Message,
+                diagnostic = KbzaPreparationDiagnostic(), upstreamCommit = RelaisKbza.UpstreamCommit }; }
         });
         Register("relais.kbza.operation", async (args, ct) =>
         {

@@ -51,8 +51,17 @@ internal static class KbzaRuntimeChecks
             await using var f = new SessionFixture();
             var dataRoot = Path.Combine(f.Root, "kbza");
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, dataRoot, Python);
+            Task<JsonElement> Diagnostic() => f.Call("relais.kbza.status", new
+                { source = "cache", installation = "poste-local", diagnostic = true, retry = true });
             if (OperatingSystem.IsWindows())
             {
+                var idle = (await Diagnostic()).GetProperty("diagnostic");
+                Check(idle.GetProperty("taskState").GetString() == "idle"
+                    && idle.GetProperty("taskStatus").GetString() == "NotStarted"
+                    && idle.GetProperty("preparation").GetProperty("state").GetString() == "idle"
+                    && !idle.GetProperty("runtimeReady").GetBoolean()
+                    && !Directory.Exists(dataRoot) && !Directory.Exists(dataRoot + "-runtime"),
+                    "A diagnostic read, even with retry, must not start preparation or create private directories: " + idle.GetRawText());
                 // Hold the real preparation lock to observe the first-start
                 // fallback deterministically. No fake RuntimeReady or Python
                 // executable bypasses the production Windows bootstrap.
@@ -63,6 +72,24 @@ internal static class KbzaRuntimeChecks
                     var preparing = await f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local" });
                     Check(watch.Elapsed < TimeSpan.FromSeconds(5) && preparing.GetProperty("state").GetString() == "preparing"
                         && !preparing.GetProperty("available").GetBoolean(), preparing.GetRawText());
+                    using var observation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    JsonElement locked;
+                    do
+                    {
+                        locked = (await Diagnostic().WaitAsync(observation.Token)).GetProperty("diagnostic");
+                        if (locked.GetProperty("taskState").GetString() == "running"
+                            && locked.GetProperty("preparation").GetProperty("state").GetString() == "running"
+                            && locked.GetProperty("preparation").GetProperty("phase").GetString() == "lock") break;
+                        await Task.Delay(25, observation.Token);
+                    } while (true);
+                    var repeated = (await Diagnostic().WaitAsync(observation.Token)).GetProperty("diagnostic");
+                    var progress = repeated.GetProperty("preparation");
+                    Check(repeated.GetProperty("taskState").GetString() == "running" && !repeated.GetProperty("runtimeReady").GetBoolean()
+                        && progress.GetProperty("state").GetString() == "running" && progress.GetProperty("phase").GetString() == "lock"
+                        && progress.GetProperty("elapsedMs").GetInt64() >= locked.GetProperty("preparation").GetProperty("elapsedMs").GetInt64()
+                        && progress.GetProperty("completedFiles").GetInt32() == 0 && progress.GetProperty("copiedBytes").GetInt64() == 0
+                        && !Directory.EnumerateDirectories(dataRoot + "-runtime").Any(),
+                        "Diagnostics must observe the same blocked preparation without restarting it or passing its real lock: " + repeated.GetRawText());
                     var pending = await f.Call("library.relais.ask", new { question = "Question synthétique pendant la préparation.", installation = "",
                         useModel = false, memory = false, learn = false, history = true, sheets = false, historyConversationId = "not-yet-retained" });
                     Check(pending.GetProperty("learning").GetProperty("state").GetString() == "preparing"
@@ -71,6 +98,13 @@ internal static class KbzaRuntimeChecks
                 }
             }
             await f.App.PrepareKbzaFixture();
+            if (OperatingSystem.IsWindows())
+            {
+                var ready = (await Diagnostic()).GetProperty("diagnostic");
+                Check(ready.GetProperty("runtimeReady").GetBoolean()
+                    && ready.GetProperty("preparation").GetProperty("state").GetString() == "ready",
+                    "After releasing the real lock and preparing the runtime, diagnostics must report its actual readiness: " + ready.GetRawText());
+            }
             var empty = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "glpi-conversations", arguments = new { } });
             Check(empty.GetProperty("sessions").GetArrayLength() == 0, "A preparation fallback must not invent a stored conversation.");
             var first = await f.Call("library.relais.ask", new { question = "La recherche ne retourne aucun ticket, que faut-il contrôler ?", installation = "",
