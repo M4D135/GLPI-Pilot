@@ -262,6 +262,11 @@ public sealed partial class PilotApplication
                 throw new InvalidOperationException("L’identité ou les droits ont changé pendant l’accès à la mémoire.");
         }
         Current();
+        // History browsing can request BGE too, outside an active chat. Give
+        // every foreground journal call priority over the normal index and
+        // document work; nested chat pauses remain held by their own owners.
+        // A background projection must never pause the work it belongs to.
+        using var quiet = background ? null : QuietRelais();
         var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
         {
             Current();

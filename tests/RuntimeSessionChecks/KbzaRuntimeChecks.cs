@@ -134,6 +134,7 @@ internal static class KbzaRuntimeChecks
         }),
         ("KBZA: archive tools revalidate exact sources and user profile cannot read technical history", async () =>
         {
+            await ForegroundHistoryPriorityAsync();
             await using var f = new SessionFixture();
             f.App.SealRelaisMemoryFixture(); f.App.UseKbzaFixture(Pack, Path.Combine(f.Root, "kbza"), Python);
             await f.App.PrepareKbzaFixture();
@@ -168,6 +169,102 @@ internal static class KbzaRuntimeChecks
             await Refuse(() => archive.Search("copieur", default));
         })
     ];
+
+    private static async Task ForegroundHistoryPriorityAsync()
+    {
+        await using var f = new SessionFixture(loadResult: false);
+        f.App.SealRelaisMemoryFixture();
+        var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza-priority"), Python);
+        f.App.UsePreparedKbzaFixture(host);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int batches = 0, foregroundVectors = 0;
+        var index = f.App.UseKbzaBackgroundFixture(async (texts, ct) =>
+        {
+            if (Interlocked.Increment(ref batches) == 1)
+            {
+                entered.TrySetResult();
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+                finally { if (ct.IsCancellationRequested) stopped.TrySetResult(); }
+            }
+            resumed.TrySetResult();
+            return texts.Select(_ => new byte[] { 1, 2, 3 }).ToArray();
+        });
+        await host.PrepareRuntimeAsync(default);
+        await host.CallAsync(RelaisKbzaScope.Of("", false, ""), "glpi-capture", new
+        {
+            conversation = "foreground-priority", turn = "one", question = "Bonjour, priorité à la recherche dans l’historique.",
+            answer = "Échange synthétique conservé.", model = "sans-modele", sources = Array.Empty<object>(), learn = false
+        }, false, (name, value, _) => name == "visible"
+            ? Task.FromResult<object?>(value.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray())
+            : throw new InvalidOperationException("The seed must not request a model."), default);
+        // The lexical seed has no vector projection. Build that projection
+        // explicitly so the subsequent real search must request a query vector.
+        await host.CallAsync(RelaisKbzaScope.Of("", false, ""), "glpi-rebuild", new { id = "priority-vectors" }, true,
+            (name, value, _) => name == "embed" ? Task.FromResult<object?>(new
+            {
+                profile = RelaisKbza.VectorProfile,
+                vectors = value.GetProperty("texts").EnumerateArray().Select(_ =>
+                { var vector = new byte[1024]; vector[0] = 127; return Convert.ToBase64String(vector); }).ToArray()
+            }) : name == "visible" ? Task.FromResult<object?>(value.GetProperty("candidates").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray())
+            : throw new InvalidOperationException("The synthetic projection requested an unexpected capability."), default);
+
+        index.Wake();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        f.App.ScriptRelaisVectorsFixture(async (texts, ct) =>
+        {
+            Check(index.Paused && f.App.KbzaDocumentPausesFixture > 0,
+                "Foreground history must pause the index and documents before asking for BGE.");
+            await stopped.Task.WaitAsync(ct);
+            while (index.Working) await Task.Delay(10, ct);
+            Check(Volatile.Read(ref batches) == 1, "Background embeddings resumed inside a foreground journal call.");
+            Interlocked.Increment(ref foregroundVectors);
+            return texts.Select(_ => { var vector = new byte[1024]; vector[0] = 127; return vector; }).ToArray();
+        });
+        var found = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local",
+            action = "glpi-conversation-search", arguments = new { query = "priorité historique", limit = 12 } });
+        Check(found.GetProperty("matches").EnumerateArray().Any(row => row.GetProperty("conversation").GetString() == "foreground-priority")
+            && Volatile.Read(ref foregroundVectors) > 0 && stopped.Task.IsCompletedSuccessfully,
+            "The real journal search must interrupt the active background batch and verify its own vector callback: "
+            + $"vectors={foregroundVectors}, stopped={stopped.Task.IsCompletedSuccessfully}, batches={batches}; " + found.GetRawText());
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using (var observation = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            while (index.Working) await Task.Delay(10, observation.Token);
+        Check(!index.Paused && f.App.KbzaDocumentPausesFixture == 0 && Volatile.Read(ref batches) == 2,
+            "The interrupted background batch must resume once after the history call releases its pause.");
+
+        using (f.App.QuietKbzaFixture())
+        {
+            await Refuse(() => f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local",
+                action = "glpi-conversation-search", arguments = new { query = "" } }));
+            Check(index.Paused && f.App.KbzaDocumentPausesFixture == 1,
+                "A refused history call must release only its own foreground pause.");
+        }
+        Check(!index.Paused && f.App.KbzaDocumentPausesFixture == 0, "A failed history call leaked a pause.");
+
+        var cancelling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.App.ScriptRelaisVectorsFixture(async (_, ct) =>
+        {
+            Check(index.Paused && f.App.KbzaDocumentPausesFixture > 0, "The cancelled history callback lost its foreground pause.");
+            cancelling.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return null;
+        });
+        using var cancel = new CancellationTokenSource();
+        var search = f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local",
+            action = "glpi-conversation-search", arguments = new { query = "annulation de la recherche", limit = 12 } }, cancel.Token);
+        var observed = await Task.WhenAny(cancelling.Task, search).WaitAsync(TimeSpan.FromSeconds(25));
+        if (ReferenceEquals(observed, search))
+        {
+            await search;
+            throw new InvalidOperationException("The cancellable history search never requested its vector.");
+        }
+        cancel.Cancel();
+        try { await search; throw new InvalidOperationException("The foreground history search ignored cancellation."); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Check(!index.Paused && f.App.KbzaDocumentPausesFixture == 0, "Cancelling history left background work paused.");
+    }
 
     private sealed class BackgroundProbe
     {
@@ -345,6 +442,7 @@ namespace GlpiPilot.Runtime
     public sealed partial class PilotApplication
     {
         internal void UseKbzaFixture(string pack, string data, string? python) => RelaisKbzaTest = new(pack, data, python);
+        internal void UsePreparedKbzaFixture(RelaisKbza component) => RelaisKbzaTest = component;
         internal Task<RelaisKbzaRuntime> PrepareKbzaFixture() => Kbza.PrepareRuntimeAsync(default);
         internal Task QueuedKbzaFixture() { lock (_kbzaPreparationGate) return _kbzaPreparation ?? throw new InvalidOperationException("Bootstrap was not queued."); }
         internal JsonElement KbzaDiagnosticFixture() => JsonSerializer.SerializeToElement(KbzaPreparationDiagnostic(), Json);

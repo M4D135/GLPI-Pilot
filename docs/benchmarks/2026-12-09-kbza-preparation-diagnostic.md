@@ -422,18 +422,23 @@ recalculé `4cbea4ec95311d5fe853b5ad09dc918c7a7179fc3456fe5baf7b16a25c74a1d6`.
 ### Travail du profil normal pendant la démonstration
 
 Les visites de routes cumulent 321,104 secondes dans PROD et 274,278 dans LIGHT.
-Pendant la démonstration, les enfants GLPI compatibles avec le worker BGE
+Pendant la démonstration, les deux enfants GLPI longs compatibles avec l’index BGE
 consomment respectivement 106,171875 et 101,421875 secondes CPU mesurées.
+Dans PROD, un troisième enfant bref ajoute 0,171875 seconde CPU : le total des
+enfants mesurables est 106,34375 secondes. Dans LIGHT, un troisième enfant n’est
+observé qu’une fois et son delta CPU ne peut pas être calculé. Le nom du processus
+ne suffit pas à lui attribuer un rôle.
 Le code empêchait le démarrage de l'index propre à une instance de simulation,
 mais laissait celui du profil normal actif derrière cette instance.
 
 Cette activité n'explique pas seule les lenteurs. La route `planning` PROD dure
 52,157 secondes ; sur 48,185 secondes couvertes, un processus WebView consomme
-46,703 secondes CPU, contre 2,375 pour l'enfant BGE. Deux collectes de processus
+46,703 secondes CPU, contre 2,375 pour l’enfant GLPI long observé. Deux collectes de processus
 manquent dans cette fenêtre. Les compteurs bornent les observations et ne
 permettent pas d'attribuer toute la différence entre éditions à un seul moteur.
 
-Le candidat tient maintenant une pause du profil normal pendant la préparation
+La correction intégrée ensuite à `22ede4261822513b9a16ff70dc913fe04f31260c`
+tient une pause du profil normal pendant la préparation
 et toute la durée de la simulation. Le remplacement d'une simulation garde les
 pauses imbriquées ; une entrée échouée libère seulement sa propre pause. La sortie
 rend le travail attendu au profil normal et la fermeture libère la pause après
@@ -447,3 +452,123 @@ remplacement, remplacement annulé, pauses indépendantes, reprise d'un seul lot
 après la dernière libération et fermeture sans reprise. Ces contrôles utilisent
 une fiche et des vecteurs factices ; ils ne mesurent pas le gain de durée du
 parcours Windows avec BGE réel.
+
+## Candidat 22ede42 : préparation réussie, recherches natives interrompues
+
+Le [run privé 48301136929](https://github.com/M4D135/kbza/actions/runs/48301136929),
+tentative 1, porte sur le source applicatif
+`22ede4261822513b9a16ff70dc913fe04f31260c`, arbre
+`b2704d3b79c5de803c75afb3c05580d8b536e347`. Le workflow privé est épinglé à
+`0b869ef842b9a8214bc524f3e256aba9bb178151`. Les CI publiques
+[Chatbot 48301084175](https://github.com/M4D135/GLPI-Pilot/actions/runs/48301084175)
+et [Interface 48301084264](https://github.com/M4D135/GLPI-Pilot/actions/runs/48301084264)
+sont vertes à la première tentative sur ce même source, dont les 21 contrôles du
+harnais, les 76 contrôles de résolution et les 3 contrôles de pause du travail de fond.
+
+La qualification autonome privée passe **9/9 étapes**, avec 18 empreintes de
+journaux revérifiées, et **4/4 cas KBZA** avec le vrai Python isolé. Ces cas couvrent
+les périmètres et propriétaires, l’historique exact sans modèle, sa stabilité entre
+chats éphémères et la revalidation des sources et droits. Les étapes distinctes
+BGE réel, annulation et ACL du second compte réussissent également. Elles ne
+changent pas le verdict des essais natifs suivants.
+
+| Preuve du vrai EXE | PROD | PROD-LIGHT |
+| --- | ---: | ---: |
+| Runtime prêt et statut du journal, premier lancement | 52,642 s | 46,665 s |
+| Runtime prêt et statut du journal, redémarrage | 28,403 s | Non exécuté |
+| Assertions réussies avant l’arrêt | 33 | 15 |
+| Recherche interrompue | Après redémarrage, environ 20,165 s | Première recherche, 20,220 s |
+| Démonstration atteinte | Non | Non |
+
+PROD conserve les échanges « Bonjour » et « Merci », puis restaure exactement
+les quatre messages au redémarrage avant d’échouer sur la recherche.
+PROD-LIGHT conserve le premier échange de deux messages, puis échoue à sa
+première recherche ; le second échange et la reprise ne sont donc pas
+validées dans cette édition. Les durées « runtime prêt » incluent les appels de
+statut du journal. Le diagnostic terminal indique `runtimeReady=true` et une tâche
+de préparation terminée avec succès dans les deux cas.
+
+Les deux erreurs sont `AbortError: Opération annulée` dans
+`CheckNativeKbzaSearchAsync` / `NativeKbzaCallAsync`, pour
+`relais.kbza.operation` avec `glpi-conversation-search`. Le plafond de 20 secondes
+par opération reste inchangé. Les indicateurs de dépassement global KBZA et
+interface sont tous deux faux ; il ne s’agit pas des échecs de préparation à
+180 secondes ni du budget d’interface de 420 secondes des candidats précédents.
+Le harnais natif et ses budgets sont inchangés depuis `d07de17`.
+
+L’artefact final de petites preuves `16285654882` compte 356 628 octets ; son
+SHA-256 recalculé est
+`6524c02820698c1204ae1f3de039723cc0f1aa30c1b8c5a091f022b45462548d`.
+Les journaux natifs intermédiaires concordent avec ceux de cet artefact final.
+Les gros ZIP conservés pour diagnostic n’ont pas été retéléchargés : leurs
+empreintes sont celles des rapports du runner, pas un nouveau calcul local.
+**Le reçu de livraison est absent et les deux étapes de dépôt des packs qualifiés
+sont ignorées. Aucun ZIP de ce run n’est qualifié pour la livraison.**
+La simulation n’ayant jamais été atteinte, ce run ne mesure pas l’effet de sa
+pause d’indexation introduite dans `22ede42`.
+
+### Deux correctifs préparés après 22ede42, sans qualification native
+
+Les modifications de travail du prochain candidat donnent à chaque appel KBZA
+au premier plan une pause `QuietRelais()` sur l’index normal et les documents,
+conservée jusqu’à la fin de l’appel et libérée aussi sur erreur ou annulation.
+Les pauses détenues par une autre opération restent indépendantes.
+Les projections KBZA de fond gardent leur chemin `background: true` : cette
+correction ne les préempte pas. Un calcul déjà engagé peut encore occuper le
+verrou partagé d’inférence ; aucun interblocage recherche/projection n’est
+démontré par les preuves présentes. Il reste à mesurer la recherche dans le vrai
+pack avec ses composants, sans modifier son plafond de 20 secondes.
+
+Le contrôle local `RuntimeSessionChecks --kbza-only` passe 4/4 avec un interpréteur
+Python local et une fixture de 134 fichiers upstream épinglés, avec des vecteurs
+synthétiques, y compris les
+priorités, refus et annulations ajoutés. La compilation de ce projet termine sans
+erreur ni avertissement. Ce contrôle local ne remplace pas BGE réel dans l’EXE.
+
+Une règle de `web/css/home.css` suspend le décor d’Accueil lorsque
+`#app[data-busy=true]` est actif : orbes, lumières, icônes des compteurs, anneau et
+accent du titre. Le contrôle ciblé en Chromium 151 sous Linux passe **9/9** :
+les sept animations observées avancent avant l’opération, leur `currentTime`
+reste stable pendant la pause et reprend après, sans recréer les animations.
+La barre de progression reste visible et animée. Le test utilise les vrais modules
+et CSS de la page avec une API et un état d’opération synthétiques ; il n’exécute
+ni le pont C# ni l’EXE Windows. **Aucun gain CPU Windows n’est encore mesuré.**
+Ces deux modifications sont préparées après le source `22ede42` ; elles ne sont
+pas encore rattachées à un nouveau pack qualifié.
+
+### Parcours User 9B/OpenCode : repli à froid et préchauffage non concluant
+
+Le [run à froid 48304420285](https://github.com/M4D135/GLPI-Pilot/actions/runs/48304420285)
+exécute le produit `22ede42` avec le pilote
+`a7a66d93d9054262f24fad73c1370b400ea21f51`, le vrai Qwen3.5-9B et OpenCode,
+sur une FAQ synthétique. Les deux questions effectuent leurs deux appels d’outils
+autorisés, puis atteignent le plafond de 60 secondes avant la réponse OpenCode.
+Elles terminent en repli sur les bons extraits FAQ, après 139,481 et 134,751 secondes
+au total. L’opération technique fabriquée est refusée ; aucun accès interdit ni
+article non publié n’est observé. Le nettoyage interne et le contrôle CIM
+réussissent. Ce sont **deux échecs du parcours OpenCode attendu**, malgré le repli
+sûr. Le pilote froid n’appelait pas `relais.warm`, contrairement à l’ouverture de
+la page Assistant.
+
+Le [run avec préchauffage 48308220292](https://github.com/M4D135/GLPI-Pilot/actions/runs/48308220292)
+conserve le même produit et utilise le pilote
+`ff93b08b6536dc87d641deef3da20f393d5788d4`. Il appelle réellement `relais.warm`,
+puis attend séparément un groupe natif cohérent de mesures `Prompt`, `Generate`
+et `Total` à la question zéro. Cette barrière expire après **187,520 secondes**,
+sur un budget d’observation de 187 secondes : **aucune question n’est exécutée**.
+Les mesures reçues montrent la progression du prompt jusqu’à 1 723 tokens et
+`progress=1`, sans mesure `Prompt`, `Generate` ou `Total` complète observée.
+Elles n’établissent donc pas une prélecture suivie de génération achevée.
+Le nettoyage réussit et aucun accès interdit n’est observé ; aucune réponse ni
+citation User ne peut être qualifiée. Le préchauffage normal peut annuler son
+tour dès le premier fragment ; l’absence de ces trois mesures ne prouve donc pas
+une panne du produit. Les événements `Trace` n’ont pas été collectés et
+`progress=1` ne prouve pas la fin exacte de l’opération. Le run est en échec,
+mais son résultat reste **non concluant sur le préchauffage**. La limite de
+60 secondes par question n’a pas été augmentée.
+
+Ces diagnostics ne réattribuent pas à `22ede42` le benchmark technique 9B réussi
+sur `a8195c64aa7c4693e2e7acde281448e3f2420639`, et ne qualifient ni Qwen4-35B,
+ni une session GLPI réelle, ni les deux packs complets. Le blocage de publication
+du composant KBZA privé et les limites de migration automatique restent ceux de
+l’[audit de distribution](../RELEASE-5.8-PUBLICATION-AUDIT.md).
