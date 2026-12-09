@@ -1,0 +1,212 @@
+name: Chatbot 5.8 - real User OpenCode at 22ede42
+
+on:
+  push:
+    branches: [test/user-opencode-22ede42]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatbot-58-user-real-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  user-opencode:
+    if: github.repository == 'M4D135/GLPI-Pilot'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      APP_SOURCE_COMMIT: 22ede4261822513b9a16ff70dc913fe04f31260c
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      GLPI_PILOT_TEST_MODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '10.0.404'
+          architecture: x64
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c
+        with:
+          python-version: '3.12'
+
+      - name: Prove application identity and compile the separate driver
+        id: driver
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'artifacts/chatbot-58-user-real'
+          $profile = Join-Path $env:RUNNER_TEMP 'GLPI-Pilot-Checks-UserReal22ede42'
+          New-Item -ItemType Directory -Path $evidence, $profile -Force | Out-Null
+          "USER_REAL_EVIDENCE=$evidence" >> $env:GITHUB_ENV
+          "GLPI_PILOT_TEST_ROOT=$profile" >> $env:GITHUB_ENV
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          $driver = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -or $driver -ne $env:GITHUB_SHA) { throw 'The driver checkout does not match the workflow SHA.' }
+          $app = $env:APP_SOURCE_COMMIT
+          $appTree = (git rev-parse "${app}^{tree}").Trim()
+          if ($LASTEXITCODE -or $appTree -ne 'b2704d3b79c5de803c75afb3c05580d8b536e347') { throw 'The pinned application tree is unavailable or different.' }
+          $sourceTree = (git rev-parse "${app}:src").Trim()
+          if ($LASTEXITCODE) { throw 'Cannot resolve the pinned application source tree.' }
+          $driverSourceTree = (git rev-parse 'HEAD:src').Trim()
+          if ($LASTEXITCODE -or $driverSourceTree -ne $sourceTree) { throw 'Application sources differ from 22ede42.' }
+          $allowed = @('.github/workflows/chatbot-58-user-real.yml', 'tests/RelaisLiveChecks/Program.cs', 'tests/RelaisLiveChecks/UserHarnessRealChecks.cs')
+          $changed = @(git diff --name-only $app $driver)
+          if ($LASTEXITCODE -or @($changed | Where-Object { $_ -notin $allowed }).Count) { throw 'The driver changed files outside its three allowed paths.' }
+          git diff --exit-code $app $driver -- src build-tools tests/RelaisLiveChecks/RelaisLiveChecks.csproj tests/TicketResolutionChecks
+          if ($LASTEXITCODE) { throw 'The application, pinned staging tools or installation checks changed.' }
+          $sdk = (dotnet --version).Trim()
+          if ($LASTEXITCODE -or $sdk -ne '10.0.404') { throw 'Unexpected .NET SDK.' }
+          $browser = @('C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', 'C:\Program Files\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'An installed Chromium browser is required.' }
+          "GLPI_TEST_CHROMIUM=$browser" >> $env:GITHUB_ENV
+          [ordered]@{
+            schema = 'glpi-user-real-context/1'; appSourceCommit = $app; appSourceTree = $appTree
+            srcTree = $sourceTree; driverSrcTree = $driverSourceTree; driverCommit = $driver; changedFiles = $changed
+            driverSourceSha256 = (Get-FileHash 'tests/RelaisLiveChecks/UserHarnessRealChecks.cs' -Algorithm SHA256).Hash.ToLowerInvariant()
+            entryPointSha256 = (Get-FileHash 'tests/RelaisLiveChecks/Program.cs' -Algorithm SHA256).Hash.ToLowerInvariant()
+            workflowSha256 = (Get-FileHash '.github/workflows/chatbot-58-user-real.yml' -Algorithm SHA256).Hash.ToLowerInvariant()
+            run = $env:GITHUB_RUN_ID; attempt = $env:GITHUB_RUN_ATTEMPT; sdk = $sdk
+            os = [Environment]::OSVersion.VersionString; logicalProcessors = [Environment]::ProcessorCount
+            physicalMemoryBytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+            browserVersion = (Get-Item -LiteralPath $browser).VersionInfo.FileVersion
+            syntheticOnly = $true; privateKbzaIncluded = $false; chatWeightsUploaded = $false
+            scope = 'Two real application User questions on a synthetic FAQ; no native EXE, private history or full pack qualification.'
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $evidence 'context.json') -Encoding utf8
+          foreach ($project in @('RelaisLiveChecks', 'TicketResolutionChecks')) {
+            dotnet build "tests/$project/$project.csproj" -c Release -p:PlaywrightPlatform=win -p:NuGetAudit=false 2>&1 |
+              Tee-Object -FilePath (Join-Path $evidence "$project-build.log")
+            if ($LASTEXITCODE) { throw "Build failed: $project" }
+          }
+          $bin = (Resolve-Path 'tests/RelaisLiveChecks/bin/Release/net10.0').Path
+          "USER_REAL_BIN=$bin" >> $env:GITHUB_ENV
+          "USER_REAL_DRIVER=$(Join-Path $bin 'RelaisLiveChecks.dll')" >> $env:GITHUB_ENV
+          "USER_REAL_TICKETS=$((Resolve-Path 'tests/TicketResolutionChecks/bin/Release/net10.0/TicketResolutionChecks.dll').Path)" >> $env:GITHUB_ENV
+
+      - name: Stage only pinned public OpenCode, BGE and CPU runtime
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $support = Join-Path $env:RUNNER_TEMP 'user-real-public-support'
+          $cache = Join-Path $env:RUNNER_TEMP 'user-real-pinned-inputs'
+          python build-tools/knowledge_pack.py stage --download --cache "$cache" --output "$support" 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'support-stage.log')
+          if ($LASTEXITCODE) { throw 'Pinned public support staging failed.' }
+          python build-tools/relais_pack.py runtime --download --cache "$cache" --output (Join-Path $support 'wad/relais') 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'runtime-stage.log')
+          if ($LASTEXITCODE) { throw 'Pinned Windows runtime staging failed.' }
+          $destination = Join-Path $env:USER_REAL_BIN 'wad'
+          if (Test-Path -LiteralPath $destination) { throw 'The driver support destination must be fresh.' }
+          Copy-Item -LiteralPath (Join-Path $support 'wad') -Destination $destination -Recurse
+          python build-tools/knowledge_pack.py verify "$env:USER_REAL_BIN" --application 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'support-verify.log')
+          if ($LASTEXITCODE) { throw 'The support staged beside the driver failed verification.' }
+          $manifest = Join-Path $destination 'knowledge/manifest.json'
+          $inventory = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+          if ($inventory.components.kbza.included -ne $false -or (Test-Path -LiteralPath (Join-Path $destination 'components/kbza'))) { throw 'No private KBZA component may enter this diagnostic.' }
+          Copy-Item -LiteralPath $manifest -Destination (Join-Path $env:USER_REAL_EVIDENCE 'support-manifest.json')
+          Copy-Item -LiteralPath 'build-tools/relais/runtime.sha256' -Destination (Join-Path $env:USER_REAL_EVIDENCE 'runtime-sha256.txt')
+          $pack = Join-Path $destination 'relais'
+          "USER_REAL_PACK=$pack" >> $env:GITHUB_ENV
+          "USER_REAL_COMPONENT=$(Join-Path $destination 'components/opencode-2.4.2/opencode.exe')" >> $env:GITHUB_ENV
+          dotnet "$env:USER_REAL_TICKETS" --relais-llama-abi "$pack" 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'llama-abi.log')
+          if ($LASTEXITCODE) { throw 'The native Windows ABI check failed.' }
+
+      - name: Install and attest the real 9B weights in the isolated profile
+        id: weights
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet "$env:USER_REAL_TICKETS" --relais-install-check "$env:USER_REAL_PACK" qwen3.5-9b 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE '9b-download.log')
+          if ($LASTEXITCODE) { throw 'The catalogue download or weight verification failed.' }
+          $weights = Join-Path $env:GLPI_PILOT_TEST_ROOT 'Relais/models/qwen3.5-9b-q4_k_m.gguf'
+          $bge = Join-Path $env:USER_REAL_BIN 'wad/knowledge/embeddings/bge-m3-q4_k_m.gguf'
+          $server = Join-Path $env:USER_REAL_PACK 'bin/llama-server.exe'
+          $engineLine = @(Get-Content 'build-tools/relais/runtime.sha256' | Where-Object { $_ -match '  bin/llama-server\.exe$' })
+          if ($engineLine.Count -ne 1) { throw 'The pinned llama-server digest is not unique.' }
+          $inputs = @(
+            @{ name = 'qwen3.5-9b'; path = $weights; expected = '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8'; bytes = 5680522464L },
+            @{ name = 'bge-m3'; path = $bge; expected = '6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06'; bytes = 437778496L },
+            @{ name = 'opencode-2.4.2'; path = $env:USER_REAL_COMPONENT; expected = 'b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6'; bytes = 278504840L },
+            @{ name = 'llama-server-b13077'; path = $server; expected = $engineLine[0].Split(' ')[0]; bytes = (Get-Item -LiteralPath $server).Length }
+          )
+          $verified = @($inputs | ForEach-Object {
+            $file = Get-Item -LiteralPath $_.path
+            $hash = (Get-FileHash -LiteralPath $_.path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($file.Length -ne $_.bytes -or $hash -ne $_.expected) { throw "Input identity mismatch: $($_.name)" }
+            [ordered]@{ name = $_.name; bytes = $file.Length; sha256 = $hash }
+          })
+          if (Get-ChildItem -LiteralPath $env:USER_REAL_PACK -Recurse -Filter '*.gguf' -File) { throw 'Chat weights must stay outside the application support.' }
+          [ordered]@{
+            schema = 'glpi-user-real-inputs/1'; appSourceCommit = $env:APP_SOURCE_COMMIT; driverCommit = $env:GITHUB_SHA
+            inputs = $verified; driverAssemblySha256 = (Get-FileHash -LiteralPath $env:USER_REAL_DRIVER -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'inputs.json') -Encoding utf8
+
+      - name: Run two real application User questions without changing production limits
+        id: questions
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet "$env:USER_REAL_DRIVER" --user-harness-real "$env:USER_REAL_EVIDENCE" 2>&1 |
+            Tee-Object -FilePath (Join-Path $env:USER_REAL_EVIDENCE 'user-real.log')
+          $driverExit = $LASTEXITCODE
+          if ($driverExit) { throw "The real User diagnostic failed with exit code $driverExit." }
+          $report = Get-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'user-real.json') -Raw | ConvertFrom-Json
+          if ($report.schema -ne 'glpi-user-opencode-real/1' -or $report.passed -ne $true -or
+              $report.appSourceCommit -ne $env:APP_SOURCE_COMMIT -or $report.driverCommit -ne $env:GITHUB_SHA -or
+              $report.questions.Count -ne 2 -or @($report.questions | Where-Object { $_.passed -ne $true }).Count -or
+              $report.usesFakeEngine -ne $false -or $report.usesFakeComponent -ne $false -or $report.privateKbzaIncluded -ne $false -or
+              $report.maxTools -ne 2 -or $report.turnSeconds -ne 60 -or $report.cleanup.clean -ne $true -or
+              $report.permissions.technicalOperationDenied -ne $true -or $report.permissions.unauthorizedRequests -ne 0 -or
+              $report.permissions.unpublishedArticleReads -ne 0 -or $report.engineMeasures.Count -lt 1 -or
+              $report.generation.generation.effectiveThinking -ne 'off' -or $report.generation.generation.effectiveTemperature -ne 0.3) {
+            throw 'The real User evidence does not satisfy its explicit gates.'
+          }
+
+      - name: Verify cleanup and restrict retained evidence
+        if: always()
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:USER_REAL_EVIDENCE) { exit 0 }
+          $programs = @()
+          if ($env:USER_REAL_COMPONENT) { $programs += $env:USER_REAL_COMPONENT }
+          if ($env:USER_REAL_PACK) { $programs += (Join-Path $env:USER_REAL_PACK 'bin/llama-server.exe'), (Join-Path $env:USER_REAL_PACK 'bin/llama-completion.exe') }
+          $left = @(Get-CimInstance Win32_Process | Where-Object {
+            ($_.ExecutablePath -and $_.ExecutablePath -in $programs) -or
+            ($_.CommandLine -and $_.CommandLine -match '--relais-llama-worker|--relais-mcp' -and
+              (($env:USER_REAL_DRIVER -and $_.CommandLine.Contains($env:USER_REAL_DRIVER)) -or
+               ($env:USER_REAL_TICKETS -and $_.CommandLine.Contains($env:USER_REAL_TICKETS))))
+          })
+          [ordered]@{ schema = 'glpi-user-real-cleanup/1'; clean = $left.Count -eq 0;
+            processes = @($left | Select-Object Name, ProcessId) } | ConvertTo-Json -Depth 4 |
+            Set-Content -LiteralPath (Join-Path $env:USER_REAL_EVIDENCE 'cleanup.json') -Encoding utf8
+          if ($left.Count) {
+            $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            throw 'Owned qualification processes remained after the driver; forced cleanup is not a pass.'
+          }
+          if (Get-ChildItem -LiteralPath $env:USER_REAL_EVIDENCE -Recurse -File | Where-Object { $_.Extension -notin '.log', '.json', '.txt' }) {
+            throw 'Only synthetic logs and JSON or text evidence may be retained.'
+          }
+
+      - name: Retain only synthetic public evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: chatbot-58-user-real-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            artifacts/chatbot-58-user-real/*.json
+            artifacts/chatbot-58-user-real/*.log
+            artifacts/chatbot-58-user-real/*.txt
+          if-no-files-found: warn
+          retention-days: 14
