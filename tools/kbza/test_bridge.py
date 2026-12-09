@@ -4,9 +4,11 @@ Run with GLPI_KBZA_SOURCE pointing to a prepared source-only pack. No real
 conversation, model weights, user home or network connection is used.
 """
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -135,6 +137,23 @@ class HostConformance(unittest.TestCase):
             guard = patch.object(conversation_journal.Journal, "_files", observed_files)
             guard.start()
             cls.addClassCleanup(guard.stop)
+            original_error_code = conversation_journal._error_code
+            def observed_error_code(error):
+                # Preserve the original refusal; SQLite's numeric/name codes
+                # identify the primitive without logging its private message.
+                code = getattr(error, "sqlite_errorcode", None)
+                name = getattr(error, "sqlite_errorname", None)
+                receipt = {"schema": "glpi-kbza-sqlite-diagnostic/1", "refused": True,
+                    "code": code if type(code) is int else None,
+                    "name": name if type(name) is str and re.fullmatch(r"SQLITE_[A-Z0-9_]{1,80}", name) else None}
+                try:
+                    print(json.dumps(receipt, sort_keys=True), file=sys.stderr, flush=True)
+                except (OSError, ValueError):
+                    pass
+                return original_error_code(error)
+            errors = patch.object(conversation_journal, "_error_code", observed_error_code)
+            errors.start()
+            cls.addClassCleanup(errors.stop)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -474,7 +493,19 @@ class HostConformance(unittest.TestCase):
         self.host.correct({"id": "corr-window", "target": target, "text": "Le nom exact déclaré est BETA et remplace ALPHA."})
         packet = self.host.recall({"query": "ALPHA BETA"})
         self.assertTrue(any(row["correctionNotice"] for row in packet["sources"]), packet)
-        window = self.host.conversation_window({"event": event["event_id"]})
+        original_connection, active = self.host.journal._connection, False
+        @contextmanager
+        def single_snapshot(*args, **kwargs):
+            nonlocal active
+            self.assertFalse(active, "The window must not open a second journal connection inside its snapshot.")
+            active = True
+            try:
+                with original_connection(*args, **kwargs) as db:
+                    yield db
+            finally:
+                active = False
+        with patch.object(self.host.journal, "_connection", single_snapshot):
+            window = self.host.conversation_window({"event": event["event_id"]})
         self.assertTrue(any("BETA" in row["excerpt"] for row in window["matches"]))
         self.assertTrue(next(row for row in window["matches"] if row["message"] == event["event_id"])["correctionNotice"])
         refs = [{"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"], "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]} for row in window["matches"]]

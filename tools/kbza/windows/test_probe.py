@@ -115,7 +115,7 @@ class ProbeChecks(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertEqual(result["phase"], "data-root-guard")
             self.assertEqual(result["errno"], errno.ELOOP)
-            self.assertEqual(result["errnoName"], "ELOOP")
+            self.assertEqual(result["errnoName"], errno.errorcode[errno.ELOOP])
             self.assertNotIn(name, json.dumps(result))
             self.assertNotIn("private-account-name", json.dumps(result))
             self.assertEqual(list(Path(name).iterdir()), [])

@@ -908,7 +908,9 @@ class Bridge:
             if db is None:
                 rows = []
             elif "event" in args:
-                anchor = self.journal.read_record("event", identifier(args["event"]))
+                # Verify the anchor in this existing snapshot. read_record()
+                # would reopen the same journal while its transaction is held.
+                anchor = self.journal._record(db, "event", identifier(args["event"]))
                 sequence = db.execute("SELECT sequence FROM events WHERE event_id=?", (anchor["id"],)).fetchone()[0]
                 rows = db.execute("SELECT event_id FROM events WHERE session_id=? AND sequence>=? ORDER BY sequence LIMIT 8",
                     (anchor["session_id"], max(1, sequence - 3))).fetchall()

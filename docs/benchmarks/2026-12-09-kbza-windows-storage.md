@@ -35,11 +35,20 @@ Les 134 sources KBZA, les modes attendus, la vérification du propriétaire, les
 
 Les vérifications locales Linux passent : 32 tests du pont, 3 contrôles de préparation, 10 contrôles du probe et 4 scénarios d’intégration C#. Le lot ajoute une transaction réelle via l’API SQLite, l’entrée de production dans un nouvel interpréteur démarré avec un masque `0022`, et les refus d’initialisation/VFS/défaut invalides. Le composant utilisé par les contrôles C# a été reconstruit avec ce pont. Ces résultats ne qualifient pas le pack Windows.
 
+## Première relance du pont adapté
+
+Le [run privé 48237840633](https://github.com/M4D135/kbza/actions/runs/48237840633), sur le source `5e45724e6fe146002f41a332163d8b636f024dfa`, confirme la correction des permissions : **31 des 32 tests du pont passent sur Windows**, dont la transaction réelle, l’entrée de production après `exec`, la consolidation, l’oubli, les projections vectorielles du protocole et les sauvegardes. La recherche BGE réelle et les autres étapes de qualification restent en attente ; les vecteurs de la suite du pont sont une fixture explicite.
+
+Un seul test échoue, dans la fenêtre autour d’un message historique corrigé. L’adaptateur ouvre déjà une transaction, puis demande une nouvelle connexion par `read_record`. Le refus observé est `journal_database_error` ; le code SQLite sous-jacent n’est pas exposé dans ce run. Le défaut de réentrée est établi par le chemin d’appel, sans attribuer un code SQL non mesuré.
+
+L’adaptateur lit désormais l’ancre avec `_record` dans le snapshot déjà ouvert. Cette méthode conserve les vérifications du type, de l’identifiant, de la présence, du contenu, de la révision et de l’empreinte. Les contrôles de visibilité et de correction restent appliqués. Le test interdit toute réentrée de connexion pendant cette lecture, puis vérifie encore la correction et le retrait des droits. Les 32 tests du pont, les 3 de préparation et les 4 scénarios C# passent localement après ce changement. Une nouvelle exécution Windows reste requise.
+
 ## Empreintes du diagnostic
 
 - Runtime : `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`.
 - Pont avant adaptation : `6ef0061386f6c08bfd0916ac10f978f2cf7a14800d7c9e95aafd176fb18e8c50`.
 - Pont avec sélection POSIX : `7f9d98c2b05dbee8b5e2e99fbb0183351cdd45c7063dead6e4e25edec799d789`.
+- Pont avec lecture dans le snapshot existant : `6257f333d17800d66aa7a8512250301409d42d0bf92682fd073caaf18db0b56c`.
 - Probe : `595555f8b6b31f605b816c31ceedf545043f8c16d3f93e12be1916c96c382246`.
 - Sortie originale du probe : `bb50895f36350766b6c1a59fadc521e841228aa5c406089ff382db06a3be880d`.
 - Journal de la suite : `743ac8dfd95f65cdcf56fd8ca908f20e5046a397b8bbdf3333e24e5174bb5e8b`.
