@@ -101,6 +101,13 @@ try
         await Check("Assistant approfondi · mesures du moteur strictement numériques et bornées", RelaisHarnessEngineDiagnosticsChecks.RunAsync);
         Console.WriteLine($"{passed}/{total} engine diagnostic checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
     }
+    if (args is ["--user-harness"])
+    {
+        await Check("Utilisateur · catalogue MCP et refus des appels non annoncés", RelaisMcpChecks.ProtocolAsync);
+        await Check("Utilisateur · lecture d’aide obligatoire, droits et sources distinctes", RelaisUserToolsChecks.BoundariesAsync);
+        await Check("Utilisateur · hôte OpenCode, profils, capacités et révocation", () => RelaisHarnessChecks.UserAsync(Path.Combine(root, "harnais-utilisateur")));
+        Console.WriteLine($"{passed}/{total} user harness checks passed."); Environment.ExitCode = passed == total ? 0 : 1; return;
+    }
     await Check("Documents locaux · extraction, stockage et index vérifiables", () => RelaisDocumentChecks.RunAsync(Path.Combine(root, "documents-core")));
     await Check("Documents locaux · analyse LLM vérifiée et bornée", RelaisRagPreparationChecks.Run);
     await Check("Documents locaux · recherche, citations, OpenCode, droits et rapport sans contenu privé", () => RelaisDocumentAnswerChecks.RunAsync(Path.Combine(root, "documents-answer")));
@@ -113,6 +120,8 @@ try
     await Check("Assistant approfondi · outils : tube privé, jeton, session, relais perdu", RelaisMcpChecks.PipeAsync);
     await Check("Assistant approfondi · outils : paramètres contrôlés, périodes calculées par l’application", RelaisMcpChecks.Arguments);
     await Check("Assistant approfondi · outils : aperçus sans enregistrement, sorties bornées, étapes visibles", RelaisMcpChecks.ToolboxAsync);
+    await Check("Utilisateur · lecture d’aide obligatoire, droits et sources distinctes", RelaisUserToolsChecks.BoundariesAsync);
+    await Check("Utilisateur · hôte OpenCode, profils, capacités et révocation", () => RelaisHarnessChecks.UserAsync(Path.Combine(root, "harnais-utilisateur")));
     await Check("Assistant approfondi · outils sur la bibliothèque inventée : chercher, lire, compter, autre installation", () => RelaisMcpChecks.LibraryAsync(Path.Combine(root, "harnais-bibliotheque")));
     await Check("Assistant approfondi · composant épinglé : téléchargement, empreinte, reprise, archive importée, retrait", () => RelaisHarnessComponentChecks.InstallAsync(root));
     await Check("Assistant approfondi · réponses, outils, reprise et arrêt complet", () => RelaisHarnessChecks.AnswersAsync(Path.Combine(root, "harnais-reponses")));

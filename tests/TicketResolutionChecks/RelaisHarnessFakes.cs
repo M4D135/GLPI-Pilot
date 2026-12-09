@@ -140,6 +140,33 @@ internal static class RelaisHarnessFakes
                 {
                     case "texte": Say("Bonjour, dites-moi ce qui se passe."); End(); break;
                     case "phrases": Say("Bonjour. Voici « tout. » ce qu’il faut : relancez le client sur vpn.exemple.fr. Puis la session.\n1. Ouvrez le menu.\n2. Dites-moi ensuite."); End(); break;
+                    case "catalogue": Say(string.Join(',', tools!.Names)); End(); break;
+                    case "aide-outil-refuse":
+                        var (_, forbiddenCount) = await Call(RelaisTools.Count, new { });
+                        Say(forbiddenCount ? "Compte non autorisé." : "Compte exécuté."); End(); break;
+                    case "aide":
+                    case "aide-attente":
+                    case "aide-inventee":
+                    case "aide-titre":
+                        await Call(RelaisTools.SearchHelp, new { question = "imprimante USB" });
+                        if (scenario != "aide-titre") await Call(RelaisTools.ReadHelp, new { source = "A1" });
+                        if (scenario == "aide-attente")
+                        {
+                            var folder = Environment.GetEnvironmentVariable("HOME")!;
+                            File.WriteAllText(Path.Combine(folder, "aide-lue"), "read");
+                            var watch = Stopwatch.StartNew();
+                            while (!File.Exists(Path.Combine(folder, "aide-continuer")) && !cancelled.IsCancellationRequested && watch.Elapsed < TimeSpan.FromSeconds(15))
+                                await Task.Delay(25, cancelled);
+                        }
+                        Say("Rebranchez le câble USB. [" + (scenario == "aide-inventee" ? "A99" : "A1") + "]");
+                        End();
+                        break;
+                    case "histoire":
+                        await Call(RelaisTools.SearchConversations, new { question = "imprimante" });
+                        await Call(RelaisTools.ReadConversation, new { source = "C1" });
+                        Say("L’utilisateur avait décrit une panne. [C1]");
+                        End();
+                        break;
                     // The text of a ticket asks for an action, and the model obeys.
                     case "piege":
                         await Call(RelaisTools.Read, new { ticket = 42 });
@@ -291,6 +318,7 @@ internal static class RelaisHarnessFakes
     private sealed class Mcp
     {
         private Process? process;
+        internal string[] Names { get; private set; } = [];
         private readonly Dictionary<int, TaskCompletionSource<JsonElement>> waiting = [];
         private int last;
         internal void Start()
@@ -314,7 +342,8 @@ internal static class RelaisHarnessFakes
             if (!RequestAsync("server/discover", new { }).GetAwaiter().GetResult().TryGetProperty("error", out _)) throw new IOException("découverte");
             RequestAsync("initialize", new { protocolVersion = "2025-11-25", capabilities = new { }, clientInfo = new { name = "faux", version = "0" } }).GetAwaiter().GetResult();
             Send(new { jsonrpc = "2.0", method = "notifications/initialized" });
-            RequestAsync("tools/list", new { }).GetAwaiter().GetResult();
+            Names = RequestAsync("tools/list", new { }).GetAwaiter().GetResult().GetProperty("result").GetProperty("tools")
+                .EnumerateArray().Select(tool => tool.GetProperty("name").GetString()!).ToArray();
         }
         private void Send(object message) { lock (waiting) { process!.StandardInput.Write(JsonSerializer.Serialize(message, RelaisAcpClient.Json) + "\n"); process.StandardInput.Flush(); } }
         private Task<JsonElement> RequestAsync(string method, object parameters)

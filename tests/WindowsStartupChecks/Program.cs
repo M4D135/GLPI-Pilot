@@ -54,6 +54,7 @@ internal sealed partial class WindowsWebViewFixture
             _executable = Path.Combine(folder, "GLPI-Pilot.exe");
             // The complete pack carries its fixed runtime; the light pack declares the installed Evergreen runtime instead.
             var provenance = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "wad", "version.json"))).RootElement;
+            CheckNativeKbzaPack(provenance, folder);
             _lightPack = provenance.TryGetProperty("webview2_loader", out var loader) && loader.GetString() == "evergreen-installed";
             if (_lightPack ? Directory.Exists(Path.Combine(folder, "wad", "runtime")) : !File.Exists(Path.Combine(folder, "wad", "runtime", "webview2", "msedgewebview2.exe")))
                 throw new FileNotFoundException(_lightPack ? "The light pack must not carry a bundled runtime." : "The fixed WebView2 runtime is not in the pack.");
@@ -126,6 +127,7 @@ internal sealed partial class WindowsWebViewFixture
                         || !session.profile.canConfigure || session.profile.choices.join(',')!=='admin,tech,user')return false;
                       try{await api.call('admin.local.preview');return false;}catch(error){return error.message.includes('profil Administrateur');}}
                     """), "On an elevated CI account with no workstation assignment the launcher starts in Technician, lists its three available views and rejects direct administrative maintenance.");
+                await CheckNativeKbzaAsync(page, restarted: false);
                 await StopNormallyAsync(first);
             }
             Check(Digest(settingsPath) == initialHash, "Without the optional sites CSV, startup, read-only navigation inspection and shutdown preserve the exact synthetic settings bytes.");
@@ -146,6 +148,7 @@ internal sealed partial class WindowsWebViewFixture
                 if (args.Length == 6)
                     Check(await page.EvaluateAsync<bool>("async()=>!(await (await import('/js/bridge.js')).api.call('deployment.state')).offer.available"),
                         "Keeping the existing profile suppresses the same deployment file/version offer in a new native process.");
+                await CheckNativeKbzaAsync(page, restarted: true);
                 await NavigateAsync(page, "terrain-reference");
                 await page.GetByLabel("Type", new() { Exact = true }).SelectOptionAsync("site");
                 await page.GetByRole(AriaRole.Cell, new() { Name = "Site fictif Sud", Exact = true }).WaitForAsync();
@@ -316,7 +319,8 @@ internal sealed partial class WindowsWebViewFixture
             }
             await CheckRuntimeCrashAsync(playwright, settingsPath, browser: false);
             await CheckRuntimeCrashAsync(playwright, settingsPath, browser: true);
-            Check(Digest(_pack) == archiveHash, "The original validated production ZIP remains unchanged.");
+            using (TimePhase("archive-hash", "after native interactions"))
+                Check(await DigestAsync(_pack, _deadline.Token) == archiveHash, "The original validated production ZIP remains unchanged.");
             success = true;
         }
         catch (Exception error)

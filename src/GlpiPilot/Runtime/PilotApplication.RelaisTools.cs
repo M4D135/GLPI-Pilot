@@ -75,10 +75,13 @@ public sealed partial class PilotApplication
                     trace("solutions","Recherche dans la FAQ publiée de votre portail GLPI");
                     var articles = await Browser.SearchPublicFaqAsync(settings,nativeTerms,ct);
                     if (articles.Count == 0 && recall?.Rewordings(searchTerms) is { Count: > 0 } others)
-                        articles = await Browser.SearchPublicFaqAsync(settings,SupportSearchText(TicketLibraryResolutionService.RelaisTerms(others[0])),ct);
+                    {
+                        nativeTerms = SupportSearchText(TicketLibraryResolutionService.RelaisTerms(others[0]));
+                        articles = await Browser.SearchPublicFaqAsync(settings,nativeTerms,ct);
+                    }
                     articles = articles.Where(article => !RelaisRecall.Leaves(recall,article.Url)).ToList();
                     foreach (var article in articles)
-                        CiteRelais(chat,"FAQ GLPI · " + article.Title,article.Text,url:article.Url,verifiedSolution:true);
+                        RelaisFaqPiece(chat, article, nativeTerms);
                     if (articles.Count > 0) return Seen(articles.Count);
                 }
                 var matched = await ReadRelaisSolutionsAsync(chat,searchTerms,trace,ct);
@@ -143,7 +146,8 @@ public sealed partial class PilotApplication
         var retained = await TicketLibraryRelaisAssistant.CorroborateAsync(local.Sources.Where(source => !RelaisRecall.Leaves(_relaisRecall.Value,source.Key)).ToList(),async source =>
         {
             if (await CorroborateRelaisAsync(chat,source,ct) is not { } seen) return false;
-            CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true);
+            if (chat.Audience == "user") RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id);
+            else CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true);
             return true;
         });
         if (retained == 0) CiteRelais(chat,"Recherche de solutions",local.Mode == "undocumented" ? local.Message

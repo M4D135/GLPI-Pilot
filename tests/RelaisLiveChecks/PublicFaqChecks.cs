@@ -6,7 +6,7 @@ using System.Net;
 
 internal static class PublicFaqChecks
 {
-    internal static async Task RunAsync(IBrowser browser)
+    internal static async Task RunAsync(IBrowser browser, bool withHarness = false, bool withHistory = false)
     {
         const string baseUrl="https://faq.invalid/glpi/front/",faq=baseUrl+"helpdesk.faq.php", badge="Cet élément fait partie de la FAQ";
         await using var context=await browser.NewContextAsync();
@@ -22,22 +22,24 @@ internal static class PublicFaqChecks
             Task Html(string body)=>route.FulfillAsync(new(){ContentType="text/html; charset=utf-8",Body="<!doctype html><meta charset=utf-8>"+header+body});
             if(u.AbsolutePath.EndsWith("helpdesk.public.php")||u.AbsolutePath.EndsWith("ticket.php"))
             {
-                await Html("<div id='c_menu'><ul id='menu'><li>"+(menu?"<a href='helpdesk.faq.php'>FAQ</a>":"Accueil")+"</li></ul></div>");return;
+                await Html("<div id='c_menu'><ul id='menu'><li>"+(menu?"<a href='helpdesk.faq.php'>FAQ</a>":"Accueil")+"</li></ul></div>"
+                    +(u.AbsolutePath.EndsWith("ticket.php") ? UserHelpChecks.TicketList(u) : ""));return;
             }
+            if(u.AbsolutePath.EndsWith("ticket.form.php") && id=="42") { await Html(UserHelpChecks.TicketDetail(mode!="solution-private")); return; }
             if(!u.AbsolutePath.EndsWith("helpdesk.faq.php")){unexpected++;await route.AbortAsync();return;}
             if(mode=="forbidden"){await route.FulfillAsync(new(){Status=403,Body="Forbidden"});return;}
             if(id!=null)
             {
                 details.Add(id);bool good=mode!="negative"&&id!="3";
                 string footer=good?badge:"Cet élément ne fait pas partie de la FAQ";
-                string answer=good?"Rebranchez le câble USB.":"Éléments d’administration réservés.";
-                string title=mode=="mismatch"?"Autre document":"Imprimante "+id;
+                string answer=good?"Rebranchez le câble USB."+(mode=="long"?" "+new string('x',1050)+" QUEUE-HORS-PASSAGE":""):"Éléments d’administration réservés.";
+                string title=mode=="mismatch"?"Autre document":"Imprimante "+id+(mode=="long"?" "+new string('é',290):"");
                 await Html($"<table class='tab_cadre_fixe'><tr><th>Catégorie</th></tr><tr><td class='left'><h2>Sujet</h2>{title}</td></tr><tr><td class='left'><h2>Contenu</h2><div class='rich_text_container' id='kbanswer'>{answer}</div></td></tr><tr><th class='tdkb'>Auteur privé</th><th class='tdkb'>{(mode=="unpublished"?"<span class='red'>Non publié</span>":"")}<br>2 vues<br>{E(footer)}</th></tr></table>");return;
             }
             if(q["contains"]!=null && mode!="ignored")previous=q["contains"]!;
             string form=$"<form method='get' action='helpdesk.faq.php'><input type='text' name='contains' value='{E(previous)}'><input type='submit' value='Rechercher'></form>";
-            string Row(int i,bool open)=>$"<tr><td><div class='kb'><i class='fa fa-fw {(open?"fa-question-circle faq":"fa-eye-slash not-published")}' title='{(open?badge:"Pas publié")}'></i> <a href='helpdesk.faq.php?id={i}'>Imprimante {i}</a></div><div class='kb_resume'>extrait non prouvé</div></td></tr>";
-            await Html(form+"<table>"+(mode=="empty"?"":Row(44,false)+string.Concat(Enumerable.Range(1,6).Select(i=>Row(i,true))))+"</table>");
+            string Row(int i,bool open)=>$"<tr><td><div class='kb'><i class='fa fa-fw {(open?"fa-question-circle faq":"fa-eye-slash not-published")}' title='{(open?badge:"Pas publié")}'></i> <a href='helpdesk.faq.php?id={i}'>Imprimante {i}{(mode=="long"?" "+new string('é',290):"")}</a></div><div class='kb_resume'>extrait non prouvé</div></td></tr>";
+            await Html(form+"<table>"+(mode=="empty"||mode.StartsWith("solution",StringComparison.Ordinal)?"":Row(44,false)+string.Concat(Enumerable.Range(1,6).Select(i=>Row(i,true))))+"</table>");
         });
         var anchor=await context.NewPageAsync();await anchor.GotoAsync(baseUrl+"ticket.php");
         var client=new BrowserService(); client.AttachForTesting(context,anchor.Url);
@@ -84,7 +86,7 @@ internal static class PublicFaqChecks
                 "la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé");
             Require(reply.GetProperty("answer").GetString()!.Contains("câble USB",StringComparison.Ordinal)
                 &&(!reply.TryGetProperty("ticketDraft",out var draft)||draft.ValueKind==JsonValueKind.Null)
-                &&!reply.ToString().Contains("réservés")&&unexpected==0&&requests.Skip(start).All(u=>u.StartsWith("/glpi/front/helpdesk.faq.php",StringComparison.Ordinal)),
+                &&!reply.ToString().Contains("réservés")&&unexpected==0&&requests.Skip(start).All(u=>u.StartsWith("/glpi/front/helpdesk.faq.php",StringComparison.Ordinal)||u=="/glpi/front/helpdesk.public.php"),
                 "réponse sans modèle ni brouillon et aucun appel métier en écriture ou aux tickets");
             // With the local model: it writes from what the FAQ publishes, and says nothing on its own when that does not answer.
             var said=new List<string>();string output="Utiles : 1\nRebranchez le câble USB [1].";
@@ -92,9 +94,10 @@ internal static class PublicFaqChecks
             Task<JsonElement> Written()=>Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId,sheets=false});
             reply=await Written();
             var written=reply.GetProperty("sources").EnumerateArray().Single();
-            Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()=="Rebranchez le câble USB [1]."&&said.SequenceEqual(new[]{"understand","write"})
+            Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()=="Voici les passages vérifiés des sources trouvées."&&said.SequenceEqual(new[]{"understand","write"})
                 &&written.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · Imprimante",StringComparison.Ordinal)&&written.GetProperty("ticketId").GetString()==""&&written.GetProperty("url").GetString()==""
-                &&reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString()=="Rebranchez le câble USB."&&unexpected==0,"avec le modèle local, la réponse est écrite depuis la FAQ publiée");
+                &&reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString()=="Rebranchez le câble USB."
+                &&reply.GetProperty("unverified").GetArrayLength()==0&&unexpected==0,"avec le modèle local, seules les cartes de FAQ vérifiées étayent la réponse protégée");
             // A model that only reads: the application quotes the published FAQ, never an unsure sheet beside it, and writes nothing.
             app.QuoteRelaisFixture(true);said.Clear();
             reply=await Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId});
@@ -106,6 +109,11 @@ internal static class PublicFaqChecks
             app.QuoteRelaisFixture(false);
             output="Utiles : aucun";said.Clear();reply=await Written();
             Require(!said.Contains("general")&&reply.GetProperty("ticketDraft").ValueKind==JsonValueKind.Object&&reply.GetProperty("sources").GetArrayLength()==0&&unexpected==0,"sans article utile, un brouillon à transmettre et aucun conseil général");
+            app.ScriptRelaisModelFixture(null);
+            if (withHistory) await UserHelpHistoryChecks.RunAsync(app, Call, value => mode = value, scratch,
+                () => requests.Count(url => url.StartsWith("/glpi/front/helpdesk.faq.php", StringComparison.Ordinal)));
+            await UserHelpChecks.RunAsync(app, Call, value => mode = value, value => who = value, scratch, () => requests.Count, withHarness);
+            Require(unexpected == 0, "les outils Utilisateur et reçus n’ouvrent aucune route arbitraire et n’effectuent aucune écriture");
         }
         finally
         {

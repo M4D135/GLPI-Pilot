@@ -14,6 +14,7 @@ internal sealed record RelaisAgentCitation(string Key, string Label, string Text
 {
     public RelaisDocumentSource? Document { get; init; }
     public RelaisConversationSource? Conversation { get; init; }
+    public RelaisHelpSource? Help { get; init; }
 }
 internal sealed record RelaisAgentStep(string Tool, string Label);
 internal static class RelaisAgentProtocol

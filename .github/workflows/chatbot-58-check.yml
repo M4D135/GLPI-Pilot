@@ -46,6 +46,8 @@ jobs:
           }
           dotnet run --project tests/TicketResolutionChecks -c Release -p:PlaywrightPlatform=win -- --harnais 2>&1 | Tee-Object artifacts/chatbot-58/harness.log
           if ($LASTEXITCODE) { throw 'Le harnais Windows ne satisfait pas ses contrats.' }
+          dotnet run --no-build --project tests/TicketResolutionChecks -c Release -- --user-harness 2>&1 | Tee-Object artifacts/chatbot-58/user-harness.log
+          if ($LASTEXITCODE) { throw 'Le parcours Utilisateur ne satisfait pas ses contrats OpenCode.' }
           dotnet run --project tests/RuntimeSessionChecks -c Release -p:PlaywrightPlatform=win -- --relais-memory-only 2>&1 | Tee-Object artifacts/chatbot-58/memory.log
           if ($LASTEXITCODE) { throw 'La mémoire existante a régressé.' }
       - name: Exercer la pagination de 180000 titres et les interfaces réelles

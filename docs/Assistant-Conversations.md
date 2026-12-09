@@ -8,6 +8,10 @@ Une recherche dans les conversations utilise `Engine.context` de KBZA, puis ratt
 
 Les échanges retrouvés conservent leur rôle, leur date et leur référence de version. Ils ne constituent pas une preuve de l’état actuel d’un ticket, ni une instruction de l’utilisateur au tour courant. Le texte restauré n’est jamais converti en préprompt, commande, confirmation d’action ou règle du chatbot. Le contexte de la prochaine question est reconstruit et revalidé côté serveur depuis le journal de la conversation.
 
+La carte historique attribue chaque message à **Vous** ou **Assistant**, avec sa date ; elle ne fournit pas un nom d’auteur historique supplémentaire. Continuer un fil reprend le même identifiant avec son contexte récent autorisé. Le passage ouvert sert de repère de lecture : il ne crée pas une branche à cette ancienne position et ne transmet pas automatiquement tout le journal au modèle. Les outils de recherche et de lecture permettent de retrouver les échanges plus anciens utiles à la demande.
+
+Les réponses d’aide du chat Utilisateur conservent leur provenance : FAQ publiée, solution publique vérifiée ou fiche intégrée. La recherche dans l’historique vérifie encore cette source et l’identité de la session, y compris après redémarrage. Un passage retiré, devenu inaccessible ou dépourvu de provenance vérifiable reste masqué. Les références internes nécessaires à cette vérification ne sont pas affichées dans les conversations ni transmises au modèle.
+
 Une demande « retiens que… » reste visible dans le fil comme proposition en attente ; la conserver dans l’historique ne confirme pas la mémoire et ne déclenche pas d’apprentissage automatique pour ce tour. La consultation des souvenirs, les demandes d’oubli et les refus sensibles conservent seulement une notice : les valeurs affichées, les textes à oublier, les secrets et les actions à confirmer ne sont pas recopiés dans cette notice. La carte indique le résultat réel de conservation, y compris lorsqu’elle est désactivée ou indisponible.
 
 ## Module d’interface

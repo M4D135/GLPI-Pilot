@@ -10,6 +10,8 @@ await using var browser = await playwright.Chromium.LaunchAsync(new() { Executab
     Headless = true, Args = ["--no-sandbox"] });
 if (args.Contains("--only-support-login")) { await SupportLoginChecks.RunAsync(browser); return; }
 if (args.Contains("--only-faq")) { await PublicFaqChecks.RunAsync(browser); return; }
+if (args.Contains("--only-user-harness")) { await PublicFaqChecks.RunAsync(browser, withHarness: true); return; }
+if (args.Contains("--only-user-history")) { await PublicFaqChecks.RunAsync(browser, withHistory: true); return; }
 if (args.Contains("--only-create")) { await TicketCreateChecks.RunAsync(browser); return; }
 if (args.Contains("--only-written")) { await WrittenJourney.RunAsync(browser); return; }
 if (args.Contains("--only-harness")) { await HarnessJourney.RunAsync(browser); return; }
@@ -21,7 +23,7 @@ if (args.Contains("--only-select2"))
 if (!args.Contains("--only-agent"))
 {
     await SupportLoginChecks.RunAsync(browser);
-    await PublicFaqChecks.RunAsync(browser);
+    await PublicFaqChecks.RunAsync(browser, withHarness: true);
     await TicketCreateChecks.RunAsync(browser);
     await SupportFallbackChecks.RunAsync(browser);
     await WrittenJourney.RunAsync(browser);

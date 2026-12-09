@@ -81,11 +81,15 @@ class Wire:
     def __init__(self):
         self.calls = []
         self.visible = True
+        self.source_allowed = lambda source: True
+        self.visibility_candidates = []
 
     def request(self, action, args):
         self.calls.append(action)
         if action == "visible":
-            return [row["id"] for row in args["candidates"]] if self.visible else []
+            self.visibility_candidates.extend(json.loads(bridge.canonical(args["candidates"])))
+            return [row["id"] for row in args["candidates"]
+                    if self.visible and all(self.source_allowed(source) for source in row["sources"])]
         if action == "embed":
             result = []
             for value in args["texts"]:
@@ -240,6 +244,153 @@ class HostConformance(unittest.TestCase):
         packet = self.host.recall({"query": "journaux du serveur"})
         self.assertEqual(packet["sources"], [])
         self.assertGreater(packet["withheld"], 0)
+
+    @staticmethod
+    def help_source(marker="AIDEJOURNAL"):
+        passage = "Relisez les journaux du serveur " + marker + " avant de décider d’un redémarrage."
+        receipt = {"schema": "glpi-help-receipt/1", "kind": "faq", "installation": "fixture",
+            "owner": "a" * 64, "source": "https://glpi.example.invalid/front/helpdesk.faq.php?id=7",
+            "title": "Aide synthétique " + marker, "query": "journaux du serveur", "passage": passage,
+            "sha256": bridge.digest(passage)}
+        return {"key": "help:fixture", "ticket": "", "document": "", "conversation": "", "help": bridge.canonical(receipt)}
+
+    def assert_no_private_help(self, value):
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if type(item) is dict:
+                self.assertNotIn("help", item)
+                pending.extend(item.values())
+            elif type(item) is list:
+                pending.extend(item)
+
+    def test_help_receipts_keep_legacy_shapes_bounds_and_retry_integrity(self):
+        old = {"key": "ticket:fixture", "ticket": "fixture|Ticket|7", "document": ""}
+        for index, source in enumerate((old, {**old, "conversation": ""}, {**old, "help": ""}, {**old, "help": "x" * 3000})):
+            self.capture(conversation="legacy-" + str(index), sources=[source], learn=False)
+        for invalid in (None, 7, {}, "x" * 3001, "a\0b"):
+            with self.subTest(invalid_type=type(invalid).__name__):
+                with self.assertRaisesRegex(ValueError, "invalid_capture_source"):
+                    self.capture(conversation="invalid", sources=[{**old, "help": invalid}])
+        for invalid in ({"key": "help:fixture", "help": "receipt"}, {**old, "unexpected": "field"}):
+            with self.assertRaisesRegex(ValueError, "invalid_capture_source"):
+                self.capture(conversation="invalid", sources=[invalid])
+        source = self.help_source()
+        self.capture(sources=[source])
+        self.assertEqual(self.capture(sources=[source])["receipt"]["duplicates"], 2)
+        with self.assertRaisesRegex(ValueError, "glpi_source_receipt_changed"):
+            self.capture(sources=[{**source, "help": self.help_source("MODIFIE")["help"]}])
+        event = self.host.journal.read("c1")["events"][0]
+        record = self.host.journal.read_record("event", event["event_id"])
+        self.assertEqual(self.host._sources_of(record), [source])
+
+    def test_help_source_secrets_refuse_capture_before_any_durable_write(self):
+        from kbza_core.secret_filter import has_secret
+        synthetic = "ghp_" + "synthetic1" * 5
+        announced = "mot de passe : Synthese927!"
+        self.assertTrue(has_secret(synthetic) and has_secret(announced))
+        self.capture()
+        def files():
+            return {str(path.relative_to(self.temp.name)): path.read_bytes()
+                    for path in Path(self.temp.name).rglob("*") if path.is_file()}
+        before = files()
+        source = self.help_source()
+        receipt = json.loads(source["help"])
+        cases = []
+        for field, secret in (("passage", synthetic), ("query", announced)):
+            changed = {**receipt, field: secret}
+            changed["sha256"] = bridge.digest(changed["passage"])
+            cases.append(bridge.canonical(changed))
+        # Encoded JSON may hide a recognized token from a raw-text-only scan.
+        cases.append(cases[0].replace(synthetic, "".join("\\u%04x" % ord(character) for character in synthetic)))
+        cases.append(synthetic)  # No trusted schema is assumed by the bridge.
+        for index, encoded in enumerate(cases):
+            with self.subTest(case=index):
+                with self.assertRaisesRegex(ValueError, "^capture_source_contains_secret$"):
+                    self.capture(conversation="refused-help", turn="t" + str(index), sources=[{**source, "help": encoded}])
+                self.assertEqual(files(), before, "A refused source must not write events, receipts, proposals or projections.")
+        self.assertEqual(self.host.journal.status()["event_count"], 2)
+        for value in files().values():
+            self.assertNotIn(synthetic.encode(), value)
+            self.assertNotIn(announced.encode(), value)
+
+    def test_help_rights_revalidate_proposals_consolidations_and_cited_conversations(self):
+        source = self.help_source()
+        current = {"receipt": source["help"]}
+        self.wire.source_allowed = lambda row: not row["key"].startswith("help:") or row.get("help") == current["receipt"]
+        self.capture(sources=[source])
+        draft = self.draft()
+        self.apply_draft(draft)
+        found = self.host.conversation_search({"query": "journaux du serveur"})
+        row = next(row for row in found["matches"] if row["role"] == "user")
+        parent = {"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"],
+            "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]}
+        self.capture(conversation="derived-help", turn="derived", question="Retrouvons la proposition sur les journaux.",
+            answer="Le passage cité disait : " + row["excerpt"], learn=False,
+            sources=[{"key": "conversation:" + row["message"], "ticket": "", "document": "", "conversation": bridge.canonical(parent)}])
+        public = [found, self.host.recall({"query": "journaux du serveur"}),
+            self.host.conversation_read({"conversation": "c1"}), self.host.conversation_read({"conversation": "derived-help"}),
+            self.host.conversation_window({"event": row["message"]})]
+        for action, args, field in (("learn-review", {}, "items"), ("memory-views", {"view": "preference"}, "cards"),
+                                    ("consolidation-status", {"plan_id": draft["plan"]["id"]}, "plans")):
+            result = self.host.operate({"action": action, "arguments": args})
+            self.assertTrue(result[field])
+            public.append(result)
+        self.assert_no_private_help(public)
+        self.assertTrue(self.host.conversation_current({"references": [parent]})["current"])
+        derived = self.host.journal.read("derived-help")["events"][1]["event_id"]
+        self.assertTrue(any(row["id"] == derived and source in row["sources"] for row in self.wire.visibility_candidates))
+        learning = self.host.operate({"action": "learn-review", "arguments": {}})["items"]
+        self.assertTrue(any(source in row["sources"] for row in self.wire.visibility_candidates if row["id"] in {item["id"] for item in learning}))
+        current["receipt"] = "withdrawn-or-republished"
+        self.assertEqual(self.host.recall({"query": "journaux du serveur"})["sources"], [])
+        self.assertEqual(self.host.conversation_search({"query": "journaux du serveur"})["matches"], [])
+        self.assertFalse(self.host.conversation_current({"references": [parent]})["current"])
+        for conversation in ("c1", "derived-help"):
+            self.assertTrue(all(row["withheld"] and not row["content"] for row in self.host.conversation_read({"conversation": conversation})["messages"]))
+        for action, args, field in (("learn-review", {}, "items"), ("memory-views", {"view": "preference"}, "cards"),
+                                    ("consolidation-status", {"plan_id": draft["plan"]["id"]}, "plans")):
+            self.assertEqual(self.host.operate({"action": action, "arguments": args})[field], [])
+        with self.assertRaisesRegex(ValueError, "conversation_capture_source_changed"):
+            self.capture(conversation="refused-copy", sources=[{"key": "conversation:" + parent["id"], "ticket": "", "document": "", "conversation": bridge.canonical(parent)}])
+
+    def test_help_correction_preserves_receipt_and_invalidates_existing_copies(self):
+        source = self.help_source()
+        self.capture(question="Le serveur de test se nomme ALPHA.", sources=[source])
+        row = self.host.conversation_search({"query": "serveur ALPHA"})["matches"][0]
+        parent = {"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"],
+            "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]}
+        self.capture(conversation="copy-help", turn="copied", question="Rappel du nom déclaré.", answer=row["excerpt"], learn=False,
+            sources=[{"key": "conversation:" + row["message"], "ticket": "", "document": "", "conversation": bridge.canonical(parent)}])
+        self.host.correct({"id": "help-correction", "target": {"record_type": "event", **{key: parent[key] for key in ("id", "revision", "sha256")}},
+            "text": "Le nom exact déclaré est BETA et remplace ALPHA."})
+        self.assertFalse(self.host.conversation_current({"references": [parent]})["current"])
+        self.assertTrue(all(row["withheld"] for row in self.host.conversation_read({"conversation": "copy-help"})["messages"]))
+        window = self.host.conversation_window({"event": parent["id"]})
+        self.assertTrue(any(row["correctionNotice"] for row in window["matches"]))
+        corrected = next(row for row in window["matches"] if row["excerpt"].startswith("Le nom exact déclaré est BETA"))
+        record = self.host.journal.read_record("event", corrected["message"])
+        self.assertEqual(self.host._sources_of(record), [source])
+        self.assert_no_private_help(window)
+
+    def test_help_forgetting_removes_private_receipts_and_dependent_copies(self):
+        marker = "HELPMEMORYERASURE"
+        source = self.help_source(marker)
+        self.capture(question="Je préfère lire les journaux " + marker + " avant un essai.", sources=[source])
+        row = self.host.conversation_search({"query": marker})["matches"][0]
+        parent = {"conversation": row["conversation"], "id": row["message"], "revision": row["reference"]["revision"],
+            "sha256": row["reference"]["sha256"], "graph": row["revisionGraph"]}
+        self.capture(conversation="forgotten-help-copy", turn="copied", question="Rappel de la proposition.", answer=row["excerpt"], learn=False,
+            sources=[{"key": "conversation:" + row["message"], "ticket": "", "document": "", "conversation": bridge.canonical(parent)}])
+        self.host.operate({"action": "recovery-backup", "arguments": {"operation_id": "help-before-forget"}})
+        result = self.host.conversation_delete({"conversation": "c1", "mode": "all"})
+        self.assertTrue(result["deleted"] and result["nativePurged"])
+        self.assertFalse(self.host.conversation_current({"references": [parent]})["current"])
+        self.assertEqual(self.host.conversation_search({"query": marker})["matches"], [])
+        self.assertTrue(all(row["withheld"] for row in self.host.conversation_read({"conversation": "forgotten-help-copy"})["messages"]))
+        for path in Path(self.temp.name).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(marker.encode(), path.read_bytes())
 
     def test_revocation_hides_canonical_review_cards_plans_and_raw_read_alias(self):
         self.capture(sources=[{"key": "d1", "ticket": "", "document": "fixture|hash|passage|hash"}])

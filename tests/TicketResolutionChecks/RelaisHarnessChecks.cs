@@ -130,6 +130,36 @@ internal static class RelaisHarnessChecks
         Require(bench.Folders.Length == 0 && !bench.Harness.Running && !RelaisLocalModel.HandedOver, "rien ne reste après l’arrêt");
     }
 
+    internal static async Task UserAsync(string root)
+    {
+        using var bench = new Bench(root);
+        Task<RelaisHarnessResult> Ask(string scenario, RelaisToolbox tools) => bench.Harness.AskAsync(RelaisHarnessConfig.Prompt("[[" + scenario + "]] imprimante USB"), "", tools, _ => { }, null, default, "fast");
+        await bench.Harness.WarmAsync(RelaisToolbox.Names, default);
+        var technical = await Ask("catalogue", new RelaisHarnessFakes.Tools());
+        Require(technical.Answered && technical.Text.Split(',').Order().SequenceEqual(RelaisToolbox.Names.Order()), "catalogue technique réel avant changement : " + technical);
+        var before = bench.Folders.Single();
+        using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "user")))
+        {
+            var tools = new RelaisUserToolsChecks.Tools();
+            var user = await Ask("catalogue", tools);
+            Require(user.Answered && user.Text.Split(',').Order().SequenceEqual(RelaisToolbox.UserNames.Order()) && bench.Folders.Single() != before,
+                "passage technique vers utilisateur : nouveau composant et catalogue restreint");
+            var read = await Ask("aide", new RelaisUserToolsChecks.Tools());
+            Require(read is { Answered: true, Calls: 2 } && read.Text.Contains("[A1]", StringComparison.Ordinal), "parcours fast : recherche puis lecture d’aide");
+            Require((await Ask("aide-titre", new RelaisUserToolsChecks.Tools())).Stop == RelaisHarnessStop.Invented, "titre seul non admis par le vrai hôte");
+            Require((await Ask("aide-inventee", new RelaisUserToolsChecks.Tools())).Stop == RelaisHarnessStop.Invented, "repère inventé non admis par le vrai hôte");
+            Require((await Ask("aide", new RelaisUserToolsChecks.Tools { Current = false })).Stop == RelaisHarnessStop.Changed, "aide révoquée pendant la génération : réponse rejetée");
+            var forbiddenTools = new RelaisUserToolsChecks.Tools();
+            var refused = await Ask("aide-outil-refuse", forbiddenTools);
+            Require(refused.Answered && refused.Text == "Compte non autorisé." && forbiddenTools.TechnicalCalls == 0 && bench.Harness.Running,
+                "un appel technique direct est refusé par le catalogue restreint avant tout délégué");
+            before = bench.Folders.Single();
+        }
+        var restored = await Ask("catalogue", new RelaisHarnessFakes.Tools());
+        Require(restored.Answered && restored.Text.Split(',').Order().SequenceEqual(RelaisToolbox.Names.Order()) && bench.Folders.Single() != before,
+            "retour technique : capacités reconstruites, aucun catalogue hérité");
+    }
+
     internal static async Task RefusesAsync(string root)
     {
         using var bench = new Bench(root);

@@ -509,6 +509,26 @@ class Bridge:
     def allowed(action):
         return not action.startswith(EXTERNAL_PREFIXES) and action not in EXTERNAL_ACTIONS
 
+    @staticmethod
+    def _help_contains_secret(encoded):
+        from kbza_core.secret_filter import has_secret
+        pending = [encoded]
+        try:
+            pending.append(json.loads(encoded))
+        except json.JSONDecodeError:
+            pass  # It remains opaque to the adapter; the host admits its schema.
+        except RecursionError:
+            raise ValueError("invalid_capture_source") from None
+        while pending:
+            value = pending.pop()
+            if type(value) is str and has_secret(value):
+                return True
+            if type(value) is dict:
+                pending.extend(value.keys()); pending.extend(value.values())
+            elif type(value) is list:
+                pending.extend(value)
+        return False
+
     def capture(self, args):
         from kbza_core.conversation_import import Importer
         from kbza_core.conversation_journal import _now
@@ -530,9 +550,15 @@ class Bridge:
         if type(sources) is not list or len(sources) > 40:
             raise ValueError("invalid_capture_sources")
         for source in sources:
-            if (type(source) is not dict or set(source) not in ({"key", "ticket", "document"}, {"key", "ticket", "document", "conversation"})
+            if (type(source) is not dict or not {"key", "ticket", "document"} <= set(source)
+                    or set(source) - {"key", "ticket", "document", "conversation", "help"}
                     or any(type(value) is not str or len(value) > 3000 or "\0" in value for value in source.values())):
                 raise ValueError("invalid_capture_source")
+            # A receipt contains literal source text. Redacting it would break
+            # its exact-passage proof, so refuse the complete capture before
+            # appending events, source receipts or any learned proposal.
+            if source.get("help") and self._help_contains_secret(source["help"]):
+                raise ValueError("capture_source_contains_secret")
             if source.get("conversation"):
                 ref = json.loads(source["conversation"])
                 if not self.conversation_current({"references": [ref]})["current"]:
@@ -634,6 +660,13 @@ class Bridge:
                 return None
         sources.extend(inherited)
         return list({canonical(source): source for source in sources}.values())
+
+    @staticmethod
+    def _public_sources(sources):
+        # The host alone revalidates these opaque help receipts against the
+        # current GLPI identity, publication and exact passage. Their private
+        # lookup details must never leave the host callback through UI results.
+        return [{key: value for key, value in source.items() if key != "help"} for source in sources]
 
     def recall(self, args):
         self.configure()
@@ -851,7 +884,7 @@ class Bridge:
         for item in page["events"]:
             yes = item["event_id"] in visible and item["content"] != "[oublié]"
             messages.append({"id": item["event_id"], "sequence": item["sequence"], "role": item["role"], "content": item["content"] if yes else "",
-                "at": item["recorded_at"], "sources": visible.get(item["event_id"], []), "withheld": not yes,
+                "at": item["recorded_at"], "sources": self._public_sources(visible.get(item["event_id"], [])), "withheld": not yes,
                 "complete": item["content_is_full_event"], "offset": item["content_offset"], "totalChars": item["content_chars"],
                 "correctionNotice": notices.get(item["event_id"], "") if yes else "", "revisionGraph": revision_graph,
                 "reference": {"record_type": "event", "id": item["event_id"], "revision": item["revision"], "sha256": item["sha256"]}})
@@ -890,7 +923,7 @@ class Bridge:
                     "message": event["id"], "role": event["role"], "at": event["recorded_at"],
                     "excerpt": event["text"][:2400], "complete": len(event["text"]) <= 2400,
                     "reference": {key: event[key] for key in ("record_type", "id", "revision", "sha256")},
-                    "sources": self._sources_of(event) or [], "truth": "not_assessed",
+                    "sources": self._public_sources(self._sources_of(event) or []), "truth": "not_assessed",
                     "revisionGraph": found["revisionGraph"],
                     "correctionNotice": source.get("correctionNotice", "")})
                 if len(matches) >= limit:
@@ -923,7 +956,7 @@ class Bridge:
             "message": record["id"], "role": record["role"], "at": record["recorded_at"],
             "excerpt": record["text"][:2400], "complete": len(record["text"]) <= 2400,
             "reference": {key: record[key] for key in ("record_type", "id", "revision", "sha256")},
-            "sources": visible[record["id"]], "truth": "not_assessed", "revisionGraph": revision_graph,
+            "sources": self._public_sources(visible[record["id"]]), "truth": "not_assessed", "revisionGraph": revision_graph,
             "correctionNotice": notices.get(record["id"], "")}
             for record in records if record["id"] in visible and record["text"] != "[oublié]"]
         return {"matches": matches, "coverage": "window_around_exact_event", "hasMore": True,

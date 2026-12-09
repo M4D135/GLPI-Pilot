@@ -158,7 +158,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             bool open = false;
             try
             {
-                var current = await StartAsync(RelaisToolbox.Names, stage, () => { stop = RelaisHarnessStop.Component; Report("engine.ready", clock); }, ct).ConfigureAwait(false);
+                var current = await StartAsync(tools.AllowedNames, stage, () => { stop = RelaisHarnessStop.Component; Report("engine.ready", clock); }, ct).ConfigureAwait(false);
                 (started, open) = (clock.Elapsed.TotalMilliseconds, true);
                 Report("component.ready", clock);
                 // The tools are checked before every question: without them, the component would answer all the same.
@@ -396,7 +396,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 Forget();
                 if (++served > question.Calls) { call.Answer.TrySetResult(new("Trop d’appels : répondez avec ce que vous avez.", Failed: true)); stop = RelaisHarnessStop.Calls; return; }
                 active = clock.Elapsed;
-                string name = RelaisToolbox.Names.Contains(call.Call.Name, StringComparer.Ordinal) ? call.Call.Name : "other";
+                string name = RelaisTools.Known(call.Call.Name) ? call.Call.Name : "other";
                 Report("tool.begin", elapsed, served, name);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, call.Call.Cancelled);
                 var left = question.Turn - clock.Elapsed;

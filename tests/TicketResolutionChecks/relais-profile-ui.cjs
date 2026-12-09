@@ -32,6 +32,9 @@ module.exports = async function checkProfiles(browser) {
     if (op==='relais.agent.connect'){connected=true;return {available:true,session:session()};}
     if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
     if (op==='relais.agent.ask') return {conversationId:'conv1', answer:'Aucune solution vérifiée.', sources:[{key:'safe',label:'Source de test',text:'Notice de test'}],
+      components:{meaning:{state:'fallback',detail:'La recherche continue avec les mots.'},
+        opencode:{state:'used',detail:'OpenCode a recherché et relu une aide autorisée.',calls:2},
+        kbza:{state:'used',detail:'Échange conservé dans votre historique.'}},
       ticketDraft:{ title:'Incident fictif',description:'Détails du scénario fictif.' }, workspace:{page:'settings',label:'Espace technique'} };
     if (op==='relais.ticket.create.prepare') {
       token='preview-'+(++seq);
@@ -105,6 +108,13 @@ module.exports = async function checkProfiles(browser) {
     assert.equal(await page.getByRole('button',{name:'Ouvrir « Espace technique »'}).count(),0);
     assert.equal(await page.getByRole('button',{name:'Importer le pack LLM…'}).count(),0);
     assert.equal(await page.locator('details.assistant-trace').count(),0);
+    const componentReport=page.locator('.assistant-msg.is-assistant').last().getByRole('region',{name:'Moteurs de cette réponse'});
+    assert.equal(await componentReport.isVisible(),true,'The user sees the components actually used for this reply.');
+    assert.equal(await componentReport.locator('[data-component=opencode]').getAttribute('data-state'),'used');
+    assert.equal(await componentReport.locator('[data-component=meaning]').getAttribute('data-state'),'fallback');
+    assert.equal(await componentReport.locator('[data-component=kbza]').getAttribute('data-state'),'used');
+    assert.equal(await componentReport.getByText('OpenCode a recherché et relu une aide autorisée.',{exact:true}).count(),1);
+    assert.equal(await page.locator('.assistant-components [data-component]').count(),0,'Per-reply reports do not expose global administration controls.');
     // The ticket draft is a card of the thread; its rules are those of 5.3.
     await page.locator('.assistant-msg').last().getByRole('button',{name:'Rédiger un ticket'}).click();
     assert.equal(await page.getByLabel('Titre du ticket').inputValue(),'Incident fictif');

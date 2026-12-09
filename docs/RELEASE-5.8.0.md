@@ -103,7 +103,11 @@ Les PDF constitués d’images nécessitent une reconnaissance de texte préalab
 | **KBZA** | Conserve et retrouve les conversations, gère le rappel, les observations apprises, leur consolidation, les corrections et l’oubli. |
 | **Modèle local** | Comprend les demandes et participe à la recherche ou à la rédaction suivant ses capacités et les sources admises. |
 
-Le bandeau décrit ce qui est prêt sur le poste. Le bilan de chaque réponse distingue **Utilisé**, **Non sollicité**, **Repli** ou **Interrompu**. Installer OpenCode ou BGE ne suffit pas à justifier un badge d’utilisation sur une réponse qui ne les a pas sollicités.
+Le bandeau du chat technique décrit ce qui est prêt sur le poste. Dans les deux chats, le bilan de chaque réponse distingue **Utilisé**, **Non sollicité**, **Repli** ou **Interrompu**. Installer OpenCode ou BGE ne suffit pas à justifier un badge d’utilisation sur une réponse qui ne les a pas sollicités.
+
+Les deux chats disposent de leur propre parcours OpenCode lorsque le modèle local est disponible. Le chat technique peut rechercher dans les tickets autorisés, les documents et ses conversations. Le chat Utilisateur dispose de cinq outils : chercher une aide publiée, la relire, rappeler ses souvenirs, chercher ses conversations et relire un échange. L’aide regroupe la FAQ publiée du portail, les solutions publiques corroborées dans GLPI et les fiches intégrées activées. Un repère d’aide **A1** désigne un passage effectivement lu ; une conversation conserve son repère **C1**.
+
+La liste des outils est fixée par le profil côté application. Un appel technique fabriqué dans le chat Utilisateur est refusé, et un changement de profil renouvelle les outils du composant. Les passages sont revérifiés avant la réponse. Les demandes de création de ticket conservent leur parcours de brouillon à relire dans l’application.
 
 Une réponse factuelle doit rester appuyée sur les passages vérifiés. Une valeur, une procédure ou un résultat ajouté sans preuve conduit au retour aux extraits exacts ou à une demande de précision. Une ancienne proposition de l’assistant garde sa date et son attribution ; elle ne devient pas une résolution confirmée.
 
@@ -114,6 +118,8 @@ Une réponse factuelle doit rester appuyée sur les passages vérifiés. Une val
 Exemples de demandes : « Retrouve ce qu’on s’était dit lundi sur le copieur » ou « Tu te souviens de ce qu’on avait décidé pour Boréal ? ».
 
 Un résultat ouvre directement la fenêtre autour du message retrouvé. Une citation de conversation, telle que **C1**, conduit au même message, avec sa date et un éventuel avis de correction. Les boutons **Charger les messages précédents** et **Charger la suite de cette conversation** permettent de parcourir le reste du fil. Continuer conserve son identifiant ; le serveur reconstitue les derniers échanges autorisés pour la nouvelle question.
+
+Les messages sont attribués à **Vous** ou **Assistant**. Continuer reprend le fil avec son contexte récent ; cela ne crée pas une branche au message affiché. Les échanges plus anciens peuvent être retrouvés par la recherche, sans charger tout le journal dans chaque demande au modèle. Seuls les échanges effectivement enregistrés dans l’outil sont disponibles : cette version ne recrée pas un historique qui n’avait pas été conservé.
 
 Un message lié à une source devenue inaccessible reste masqué. Ouvrir l’historique ne restaure aucune ancienne commande, instruction système ou confirmation de modification GLPI.
 
@@ -143,7 +149,11 @@ Le catalogue principal comporte trois choix. Les tailles ci-dessous corresponden
 | **Qwen3.5-9B · Q4_K_M** | 5,68 Go | Modèle plus ample, à choisir selon la mémoire disponible. |
 | **Qwen4-35B-A3B · Q2_K** | 27,86 Go, en trois parties | Intégré au catalogue et au moteur avec son format natif de réflexion ; exécution et performances Windows à qualifier. |
 
-**Qwen4 n’a pas été exécuté dans cette qualification locale.** Aucune mesure de vitesse ou garantie de confort Windows n’est attribuée à ce modèle. Les mesures Linux sur des cas synthétiques des modèles 2B et 9B ne valent pas qualification de votre poste ou de vos données GLPI. Le contrôle des sources et le retour aux extraits restent actifs pour les trois modèles.
+**Qwen4 n’a pas été exécuté dans la qualification de ce candidat.** Aucune mesure de vitesse ou garantie de confort Windows n’est attribuée à ce modèle. Les essais synthétiques du 2B sur Linux et du 9B sur Linux puis Windows ne valent pas qualification de votre poste ou de vos données GLPI. Le contrôle des sources et le retour aux extraits restent actifs pour les trois modèles.
+
+Dans **Modèle, réflexion et mémoire**, choisir la réflexion automatique, désactivée, légère, approfondie ou maximale. La température peut rester sur le défaut du modèle ou être réglée entre 0 et 2. Ces choix s’appliquent à la prochaine question et à son parcours OpenCode. La profondeur des recherches reste un réglage distinct de la réflexion du modèle.
+
+Pour le **9B**, le défaut mesuré est la réflexion désactivée, une température de **0,3**, un top-p de **0,9** et aucune pénalité de présence. Ce profil réussit les douze réponses du corpus Windows, contre dix pour le profil de comparaison. Le **2B** conserve les réponses par extraits vérifiés : ses résultats ne justifient pas de lui confier une rédaction technique libre. Les réglages Qwen4 restent provisoires et identifiés comme tels. Les conditions, temps mesurés et limites sont détaillés dans [les essais Windows](benchmarks/2026-12-09-models-windows.md) et [les essais du 2B](benchmarks/2026-12-09-generation-2b-linux.md).
 
 Les anciens modèles déjà installés restent conservés pour compatibilité. Choisir un nouveau modèle ne supprime pas leurs poids. BGE reste un composant de recherche séparé du catalogue des modèles de chat.
 
@@ -153,6 +163,6 @@ Le pack complet préparé pour la qualification privée réunit BGE, OpenCode, l
 
 Aucune base de tickets, conversation, mémoire personnelle, pièce documentaire, session GLPI ou donnée utilisateur n’est incorporée au pack. Les sources KBZA privées et leur composant restent dans le circuit privé ; leur redistribution publique n’est pas autorisée par ce candidat.
 
-Les contrôles du candidat couvrent notamment les deux contextes, la relecture des droits, les citations exactes, l’index paginé et reprenable, la recherche de conversations longues, les corrections, l’oubli et le fonctionnement sans modèle. La qualification Windows du pack complet exige encore les preuves de démarrage, d’isolation entre comptes, de mémoire et BGE réels, d’annulation et d’absence de dépendances extérieures. Un contrôle absent ou non exécuté ne vaut pas réussite.
+Les contrôles du candidat couvrent notamment les deux contextes, la relecture des droits, les citations exactes, l’index paginé et reprenable, la recherche de conversations longues, les corrections, l’oubli et le fonctionnement sans modèle. La qualification Windows du pack complet exige les preuves de démarrage, d’isolation entre comptes, de mémoire et BGE réels, d’annulation et d’absence de dépendances extérieures. Le rapport de chaque pack rattache ces preuves à son code source et aux empreintes des ZIP ; un contrôle absent ou non exécuté ne vaut pas réussite.
 
 Pour le détail du protocole et des limites mesurées : [Qualification du chatbot](CHATBOT-QUALIFICATION.md), [Conversations enregistrées et reprise](Assistant-Conversations.md) et [Documents dans l’assistant](Documents-assistant.md).

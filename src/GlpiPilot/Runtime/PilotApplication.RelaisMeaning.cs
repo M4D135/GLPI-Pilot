@@ -49,7 +49,7 @@ public sealed partial class PilotApplication
             {
                 // The engine that will answer is the one that starts.
                 var id = RelaisModelCatalog.SelectedId(RelaisModelCatalog.PackDirectory);
-                if (OperatorView().Active != "user" && RelaisHarnessReady(id)) WarmRelaisHarness(id);
+                if (RelaisHarnessReady(id)) WarmRelaisHarness(id);
                 else WarmRelais();
             }
             WakeRelaisIndex();

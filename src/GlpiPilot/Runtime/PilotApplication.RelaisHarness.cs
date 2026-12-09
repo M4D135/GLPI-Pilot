@@ -139,7 +139,6 @@ public sealed partial class PilotApplication
     private void DescribeRelaisHarnessUse(string modelId, bool useModel)
     {
         var detail = !useModel ? "OpenCode n’est pas utilisé sans rédaction par le modèle local."
-            : OperatorView().Active == "user" ? "Le profil Utilisateur suit le parcours d’assistance sans OpenCode."
             : RelaisLocalModel.Tuning is not null || RelaisLocalModel.ShortProcessOnly ? "Cet essai mesure le moteur local avec des réglages particuliers, sans OpenCode."
             : RelaisTestHarness is not null ? "Cette demande ne nécessite pas les outils OpenCode."
             : !RelaisHarnessComponent.IsInstalled ? "OpenCode n’est pas installé sur ce poste."
@@ -198,6 +197,7 @@ public sealed partial class PilotApplication
     private void WarmRelaisHarness(string modelId)
     {
         if (RelaisDocumentsPreparing) return;
+        var names = OperatorView().Active == "user" ? RelaisToolbox.UserNames : RelaisToolbox.Names;
         _ = Task.Run(async () =>
         {
             try
@@ -205,7 +205,7 @@ public sealed partial class PilotApplication
                 if (RelaisDocumentsPreparing) return;
                 await VerifyRelaisHarnessAsync(modelId, _lifetime.Token).ConfigureAwait(false);
                 if (RelaisDocumentsPreparing) return;
-                await RelaisHarnessHost().WarmAsync(RelaisToolbox.Names, _lifetime.Token).ConfigureAwait(false);
+                await RelaisHarnessHost().WarmAsync(names, _lifetime.Token).ConfigureAwait(false);
             }
             catch (Exception) { }
         });

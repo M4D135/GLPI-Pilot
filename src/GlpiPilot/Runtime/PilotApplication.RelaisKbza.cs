@@ -18,9 +18,11 @@ public sealed partial class PilotApplication
     private Task? _kbzaPreparation;
     private string _kbzaPreparationError = "";
     private bool KbzaPreparing => _kbzaPreparation is { IsCompleted: false };
+    private bool KbzaSimulation => (IsTestMode || IsSimulationInstance) && RelaisKbzaTest is null;
 
     private bool KbzaReadyForUse()
     {
+        if (KbzaSimulation) return false;
         if (!Kbza.Installed) return false;
         if (Kbza.RuntimeReady) return true;
         lock (_kbzaPreparationGate)
@@ -42,7 +44,8 @@ public sealed partial class PilotApplication
         }
         return false;
     }
-    private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "");
+    private sealed record KbzaSource(string Key, string Ticket, string Document, string Conversation = "",
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Help = null);
     private static KbzaSource KbzaDependency(RelaisConversationSource source) => new(source.Key, "", "", JsonSerializer.Serialize(new {
         conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
         revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph }));
@@ -52,6 +55,8 @@ public sealed partial class PilotApplication
         Register("relais.kbza.status", async (args, ct) =>
         {
             RequireRelaisMemory(args);
+            if (KbzaSimulation) return new { installed = Kbza.Installed, available = false, state = "simulation", spaces = Array.Empty<string>(),
+                message = "La démonstration ne prépare ni ne consulte la mémoire réelle du poste. Revenez aux données réelles pour utiliser KBZA.", upstreamCommit = RelaisKbza.UpstreamCommit };
             if (Flag(args, "retry") && !Kbza.RuntimeReady)
                 lock (_kbzaPreparationGate)
                     if (_kbzaPreparation is { IsCompleted: true }) { _kbzaPreparation = null; _kbzaPreparationError = ""; }
@@ -77,6 +82,7 @@ public sealed partial class PilotApplication
         Register("relais.kbza.operation", async (args, ct) =>
         {
             RequireRelaisMemory(args);
+            if (KbzaSimulation) throw new InvalidOperationException("La mémoire réelle du poste n’est pas utilisée dans la démonstration.");
             if (!KbzaReadyForUse()) throw new InvalidOperationException(KbzaPreparing ? "KBZA prépare son moteur privé. L’historique sera disponible après cette préparation." : "KBZA n’est pas disponible. " + _kbzaPreparationError);
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             var action = Text(args, "action", 80);
@@ -229,14 +235,26 @@ public sealed partial class PilotApplication
             {
                 if (!payload.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() > 50)
                     throw new InvalidDataException("Rappel KBZA invalide.");
+                var identity = scope.Public ? Browser.RequireRelaisSupportIdentity(Settings) : "";
+                if (scope.Public && (!live || !ConversationOnly || scope.Owner != RelaisMemoryRules.Fingerprint(identity)))
+                    throw new RelaisScopeChangedException("L’identité de cette conversation n’est plus celle du portail ouvert.");
+                // A single window may repeat the same receipt on the question, the reply and their descendants. Only this callback
+                // shares exact validated receipts; a later callback, search or turn must re-read publication and passage again.
+                var helpSeen = new Dictionary<string, bool>(StringComparer.Ordinal);
                 var visible = new List<string>();
                 foreach (var candidate in candidates.EnumerateArray())
                 {
                     var yes = true;
                     if (!candidate.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array || sources.GetArrayLength() > 80) continue;
                     foreach (var source in sources.EnumerateArray())
-                        if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step).ConfigureAwait(false)) { yes = false; break; }
+                        if (!await KbzaSourceVisibleAsync(scope, source, live, sight, step, helpSeen).ConfigureAwait(false)) { yes = false; break; }
                     if (yes) visible.Add(Text(candidate, "id", 128));
+                }
+                if (scope.Public && visible.Count > 0)
+                {
+                    await Browser.VerifyRelaisSupportIdentityAsync(Settings.Copy(), identity, step).ConfigureAwait(false);
+                    if (scope.Owner != RelaisMemoryRules.Fingerprint(Browser.RequireRelaisSupportIdentity(Settings)))
+                        throw new RelaisScopeChangedException("L’identité a changé pendant la lecture de l’historique.");
                 }
                 Current();
                 return visible;
@@ -250,17 +268,46 @@ public sealed partial class PilotApplication
         return result;
     }
 
-    private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct)
+    private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct,
+        Dictionary<string, bool>? helpSeen = null)
     {
         var ticket = Text(source, "ticket", 3000);
         var document = Text(source, "document", 3000);
+        var key = Text(source, "key", 3000);
+        var hasHelp = source.TryGetProperty("help", out var help);
+        if (key.StartsWith(RelaisHelpReceipt.Prefix, StringComparison.Ordinal) || hasHelp && (help.ValueKind != JsonValueKind.String || help.GetString() is { Length: > 0 }))
+        {
+            if (!key.StartsWith(RelaisHelpReceipt.Prefix, StringComparison.Ordinal) || ticket.Length > 0 || document.Length > 0 || Text(source, "conversation", 3000).Length > 0
+                || !source.TryGetProperty("help", out help) || help.ValueKind != JsonValueKind.String || RelaisHelpReceipt.Read(help.GetString()) is not { } receipt) return false;
+            var encoded = help.GetString()!;
+            if (helpSeen?.TryGetValue(encoded, out var current) == true) return current;
+            var visible = await RelaisHelpVisibleAsync(scope, receipt, live, ct).ConfigureAwait(false);
+            if (helpSeen is not null) helpSeen[encoded] = visible;
+            return visible;
+        }
         if (document.Length > 0)
         {
             if (scope.Public || ConversationOnly) return false;
             var parts = document.Split('|');
             return parts.Length == 4 && await RelaisDocuments.CurrentAsync(parts[0], parts[1], parts[2], parts[3], ct).ConfigureAwait(false);
         }
-        if (ticket.Length == 0) return true;
+        if (ticket.Length == 0)
+        {
+            if (!scope.Public) return true;
+            // Old user FAQ receipts sometimes carried only an S-number. That cannot prove a publication today. Conversations are
+            // checked by the journal for their exact revision/graph and inherited sources before this callback; retain that typed path.
+            if (!key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) || Text(source, "conversation", 3000) is not { Length: > 0 } reference) return false;
+            try
+            {
+                using var parsed = JsonDocument.Parse(reference);
+                var value = parsed.RootElement;
+                var fields = new[] { "conversation", "id", "revision", "sha256", "graph" };
+                return value.ValueKind == JsonValueKind.Object && value.EnumerateObject().Count() == fields.Length
+                    && fields.All(field => value.TryGetProperty(field, out var part) && part.ValueKind == JsonValueKind.String && part.GetString() is { Length: > 0 })
+                    && key == RelaisConversationSource.Prefix + value.GetProperty("id").GetString();
+            }
+            catch (JsonException) { return false; }
+        }
         // The user chat does not gain access to ticket details through history.
         if (scope.Public) return false;
         var item = new RelaisMemoryItem { Installation = scope.Installation, Ticket = ticket };
@@ -464,8 +511,11 @@ public sealed partial class PilotApplication
             conversation = source.ConversationId, id = source.Key.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal) ? source.Key[RelaisConversationSource.Prefix.Length..] : "",
             revision = source.Revision, sha256 = source.Hash, graph = source.RevisionGraph });
         if (live && FindRelaisConversation(conversation) is { } chat)
-            return chat.Cited.Select(piece => new KbzaSource(piece.Source.Key, piece.Source.TicketId.Length > 0 ? RelaisTicketKey(piece.Source.TicketId, piece.Source.Url) : "",
-                Document(piece.Source.Document), Conversation(piece.Source.Conversation))).Distinct().ToList();
+            return chat.Cited.Select(piece => chat.Audience == "user" && piece.Source.Conversation is null
+                ? new KbzaSource(piece.HelpReceipt is { } receipt ? RelaisHelpDependencyKey(receipt) : RelaisHelpReceipt.Prefix + "unverified-" + piece.Source.Key,
+                    "", "", Help: piece.HelpReceipt?.Encode() ?? "")
+                : new KbzaSource(piece.Source.Key, piece.Source.TicketId.Length > 0 ? RelaisTicketKey(piece.Source.TicketId, piece.Source.Url) : "",
+                    Document(piece.Source.Document), Conversation(piece.Source.Conversation))).Distinct().ToList();
         if (live)
         {
             if (answer["sources"] is JsonArray { Count: > 0 }) throw new InvalidOperationException("La provenance GLPI de cet échange n’est plus disponible.");

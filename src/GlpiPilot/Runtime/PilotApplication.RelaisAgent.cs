@@ -38,6 +38,8 @@ public sealed partial class PilotApplication
         public string ObjectScope { get; set; } = "";
         public int Sequence { get; set; }
         public List<RelaisAgentCitation> Citations { get; } = [];
+        // Original published passages and their private receipts. UI citations keep their S-number; this map is never serialized.
+        public Dictionary<string, RelaisPiece> HelpPieces { get; } = new(StringComparer.Ordinal);
         public Dictionary<string,(string Module,string Id)> Objects { get; } = new();
         public Dictionary<string,RelaisLiveQuery> Searches { get; } = new();
     }
@@ -216,7 +218,7 @@ public sealed partial class PilotApplication
         var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
         void ForgetSources()
         {
-            foreach (var added in chat.Citations.Where(s => NumberRelaisSource(s) > firstNew)) { chat.Objects.Remove(added.Key); chat.Searches.Remove(added.Key); }
+            foreach (var added in chat.Citations.Where(s => NumberRelaisSource(s) > firstNew)) { chat.Objects.Remove(added.Key); chat.Searches.Remove(added.Key); chat.HelpPieces.Remove(added.Key); }
             chat.Citations.RemoveAll(s => NumberRelaisSource(s) > firstNew);
         }
         var steps = new List<RelaisAgentStep>(); var stage = "";
@@ -233,9 +235,9 @@ public sealed partial class PilotApplication
         }
         var modelReady = Flag(args, "useModel", true) && (RelaisTestModel is not null || model.Installed);
         using var quiet = QuietRelais();
-        var componentModel = Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
+        var componentModel = audience == "user" ? RelaisModelCatalog.SelectedId(root) : Text(args,"modelId",80,RelaisModelCatalog.SelectedId(root));
         DescribeRelaisHarnessUse(componentModel, modelReady);
-        using var again = audience != "user" && modelReady ? RelaisDeepAgain(componentModel, ct) : null;
+        using var again = modelReady ? RelaisDeepAgain(componentModel, ct) : null;
         try
         {
             await PrepareRelaisDocumentThreadAsync(new(chat, RelaisTalkOf(args, audience == "user" ? "user" : "live", model, null),
@@ -302,6 +304,20 @@ public sealed partial class PilotApplication
                 {
                     ReportRelaisComponent("opencode", "fallback", RelaisHarnessAnswer.Suspended);
                     Trace("harness-failed",RelaisHarnessAnswer.Suspended);
+                }
+            }
+            if (audience == "user" && modelReady && requestedAction.Length == 0)
+            {
+                if (RelaisHarnessReady(componentModel))
+                {
+                    if (await AnswerRelaisUserHarnessAsync(new(chat, RelaisTalkOf(args, "user", model, null), typed, request, false, steps, Trace, Stage), componentModel, ct) is { } helped)
+                        return helped;
+                    ForgetSources();
+                }
+                else if (RelaisHarnessServes(componentModel) && RelaisMessage.Alone(question) is null)
+                {
+                    ReportRelaisComponent("opencode", "fallback", RelaisHarnessAnswer.Suspended);
+                    Trace("harness-failed", RelaisHarnessAnswer.Suspended);
                 }
             }
             RelaisTurn? turn = null; var silent = false;
@@ -462,9 +478,19 @@ public sealed partial class PilotApplication
                 action = await RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = requestedAction,
                     installation = chat.Installation, conversationId = chat.Id }), ct);
             }
-            // A question about the ticket just read starts from what was read of it.
-            KeepRelaisTurn(chat,original,answer,sources.Where(s => chat.SelectedTicket.Length > 0 && s.TicketId == chat.SelectedTicket && s.Label.Contains(" · "))
-                .OrderByDescending(s => s.VerifiedSolution).Select(s => new RelaisPiece(s.Label + "\n" + s.Text,s,Unranked: true)));
+            // Every public source shown without a model must keep its original publication receipt too. Public cards themselves
+            // contain no native ticket identity. Technical follow-ups retain the existing selected-ticket behavior.
+            var keptSources = (audience == "user" ? verified.Select(source => chat.HelpPieces.GetValueOrDefault(source.Key)
+                    ?? new RelaisPiece(source.Label + "\n" + source.Text, source, Unranked: true))
+                : sources.Where(s => chat.SelectedTicket.Length > 0 && s.TicketId == chat.SelectedTicket && s.Label.Contains(" · "))
+                    .OrderByDescending(s => s.VerifiedSolution).Select(s => new RelaisPiece(s.Label + "\n" + s.Text,s,Unranked: true))).ToList();
+            if (audience == "user" && !await RelaisUserPiecesCurrentAsync(turn
+                ?? new(chat, RelaisTalkOf(args, "user", model, null), typed, request, false, steps, Trace, Stage), keptSources, ct))
+            {
+                sources = []; keptSources = []; answer = RelaisNoAccess;
+                ticketDraft ??= DraftFromRequest(request, "");
+            }
+            KeepRelaisTurn(chat,original,answer,keptSources);
             return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };

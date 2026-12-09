@@ -17,7 +17,7 @@ internal sealed class RelaisToolException(string message) : Exception(message);
 
 /// <summary>One valid call. Dates are computed here from the period the model names.</summary>
 internal sealed record RelaisToolCall(string Tool, string Text = "", string Ticket = "", int Limit = 3, string Category = "", DateOnly? From = null, DateOnly? Until = null,
-    string By = "", bool Mine = false, string Document = "", string Conversation = "")
+    string By = "", bool Mine = false, string Document = "", string Conversation = "", string Help = "")
 {
     /// <summary>The step shown while it runs.</summary>
     internal string Step => Tool switch
@@ -30,6 +30,8 @@ internal sealed record RelaisToolCall(string Tool, string Text = "", string Tick
         RelaisTools.ReadDocument => "Je lis un passage de document local",
         RelaisTools.SearchConversations => "Je cherche dans les conversations conservées",
         RelaisTools.ReadConversation => "Je relis une conversation conservée",
+        RelaisTools.SearchHelp => "Je cherche dans l’aide publiée de votre portail",
+        RelaisTools.ReadHelp => "Je relis un passage d’aide autorisé",
         _ => "Je prépare un aperçu"
     };
 }
@@ -40,6 +42,7 @@ internal static class RelaisTools
     internal const string Search = "chercher_tickets", Read = "lire_ticket", Count = "compter_tickets", Recall = "rappeler", Prepare = "preparer_action";
     internal const string SearchDocuments = "chercher_documents", ReadDocument = "lire_document";
     internal const string SearchConversations = "chercher_conversations", ReadConversation = "lire_conversation";
+    internal const string SearchHelp = "chercher_aide", ReadHelp = "lire_aide";
     private const int TextCharacters = 300;
     private static readonly string[] Periods = ["aujourdhui", "hier", "semaine", "semaine_derniere", "mois", "mois_dernier", "annee", "annee_derniere"];
     private static readonly string[] Groups = ["categorie", "mois", "statut"];
@@ -55,10 +58,13 @@ internal static class RelaisTools
         Tool(SearchDocuments, "Cherche dans les documents explicitement importés et activés sur ce poste. Rend des passages originaux citables par leur repère D1, D2 ; aucune lecture libre de fichier.", """{"question":{"type":"string","description":"le sujet ou le détail demandé"}}""", "question"),
         Tool(ReadDocument, "Relit un passage de document trouvé par chercher_documents. Accepte uniquement son repère D1, D2 ; aucun chemin ou URL.", """{"source":{"type":"string","description":"repère documentaire déjà trouvé, par exemple D1"}}""", "source"),
         Tool(SearchConversations, "Cherche par mots et par sens dans les conversations autorisées, même anciennes. Rend des passages originaux datés et attribués, citables par C1, C2. Une ancienne réponse est une proposition, pas une preuve de résolution.", """{"question":{"type":"string","description":"sujet, décision ou échange à retrouver"}}""", "question"),
-        Tool(ReadConversation, "Relit des échanges de la conversation d’un passage déjà trouvé par chercher_conversations. Conserve dates, rôles et provenance. Aucun accès aux conversations d’autres personnes.", """{"source":{"type":"string","description":"repère de conversation déjà trouvé, par exemple C1"}}""", "source")
+        Tool(ReadConversation, "Relit des échanges de la conversation d’un passage déjà trouvé par chercher_conversations. Conserve dates, rôles et provenance. Aucun accès aux conversations d’autres personnes.", """{"source":{"type":"string","description":"repère de conversation déjà trouvé, par exemple C1"}}""", "source"),
+        Tool(SearchHelp, "Cherche l’aide autorisée : FAQ publiée du portail, solutions publiques vérifiées et fiches intégrées activées. Rend des repères A1, A2 à lire avec lire_aide avant citation. Aucun inventaire ni détail de ticket privé.", """{"question":{"type":"string","description":"le problème ou la procédure à retrouver"}}""", "question"),
+        Tool(ReadHelp, "Relit et revérifie un passage d’aide déjà trouvé. Accepte uniquement un repère A1, A2 ; aucun numéro de ticket, chemin ou URL.", """{"source":{"type":"string","description":"repère d’aide déjà trouvé, par exemple A1"}}""", "source")
     ];
 
     internal static IReadOnlyList<RelaisToolDefinition> Definitions(IReadOnlyCollection<string> names) => All.Where(tool => names.Contains(tool.Name)).ToList();
+    internal static bool Known(string name) => All.Any(tool => tool.Name == name);
 
     private static RelaisToolDefinition Tool(string name, string description, string properties, params string[] required) =>
         new(name, description, JsonSerializer.Deserialize<JsonElement>("{\"type\":\"object\",\"properties\":" + properties + ",\"required\":" + JsonSerializer.Serialize(required) + ",\"additionalProperties\":false}"));
@@ -91,7 +97,12 @@ internal static class RelaisTools
         {
             case Search:
             case SearchDocuments:
+            case SearchHelp:
             case SearchConversations: return new(name, Text: Value("question"));
+            case ReadHelp:
+                var help = Value("source").Trim('[', ']').ToUpperInvariant();
+                return Regex.IsMatch(help, @"\AA[1-9][0-9]?\z", RegexOptions.CultureInvariant) ? new(name, Help: help)
+                    : throw new RelaisToolException("La source doit être un repère d’aide déjà trouvé, par exemple A1.");
             case ReadConversation:
                 var conversation = Value("source").Trim('[', ']').ToUpperInvariant();
                 return Regex.IsMatch(conversation, @"\AC[1-9][0-9]?\z", RegexOptions.CultureInvariant) ? new(name, Conversation: conversation)
@@ -170,15 +181,18 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     /// <summary>The same over GLPI and over the kept tickets, where no action can be prepared and the tool says so, and with a memory or
     /// without one: another list would be another start of the component, and another reading of what every question starts with.</summary>
     internal static readonly IReadOnlyList<string> Names = [RelaisTools.Search, RelaisTools.Read, RelaisTools.Count, RelaisTools.Recall, RelaisTools.Prepare, RelaisTools.SearchDocuments, RelaisTools.ReadDocument, RelaisTools.SearchConversations, RelaisTools.ReadConversation];
+    internal static readonly IReadOnlyList<string> UserNames = [RelaisTools.SearchHelp, RelaisTools.ReadHelp, RelaisTools.Recall, RelaisTools.SearchConversations, RelaisTools.ReadConversation];
+    internal virtual IReadOnlyList<string> AllowedNames => Names;
     internal RelaisNamed Named { get; } = named ?? RelaisNamed.None;
     /// <summary>The tickets shown so far, each once, with the most that was read of it.</summary>
     internal List<RelaisToolTicket> Tickets { get; } = [];
     internal List<RelaisToolDocument> Documents { get; } = [];
     internal List<RelaisToolConversation> Conversations { get; } = [];
-    internal IReadOnlyList<string> SourceIds => Tickets.Where(ticket => !ticket.IndexOnly).Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).Concat(Conversations.Select(conversation => conversation.Id)).ToList();
+    internal List<RelaisToolHelp> Help { get; } = [];
+    internal IReadOnlyList<string> SourceIds => Tickets.Where(ticket => !ticket.IndexOnly).Select(ticket => ticket.Id).Concat(Documents.Select(document => document.Id)).Concat(Conversations.Select(conversation => conversation.Id)).Concat(Help.Where(help => help.Read).Select(help => help.Id)).ToList();
     internal List<RelaisRecalled> Recalled { get; } = [];
     /// <summary>A ticket the answer may name: shown by a tool, or by a souvenir, or named before the question was asked.</summary>
-    internal bool Knows(string ticket) => ticket.StartsWith('C') ? Conversations.Any(conversation => conversation.Id == ticket) : ticket.StartsWith('D') ? Documents.Any(document => document.Id == ticket)
+    internal bool Knows(string ticket) => ticket.StartsWith('A') ? Help.Any(help => help.Id == ticket && help.Read) : ticket.StartsWith('C') ? Conversations.Any(conversation => conversation.Id == ticket) : ticket.StartsWith('D') ? Documents.Any(document => document.Id == ticket)
         : Tickets.Any(t => t.Id == ticket) || Recalled.Any(r => r.Ticket == ticket) || Named.Holds(ticket);
     /// <summary>The counts given, as they were told.</summary>
     internal List<string> Counts { get; } = [];
@@ -197,10 +211,15 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     protected abstract Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct);
     protected abstract Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct);
     protected abstract Task<string> CountAsync(RelaisToolCall call, CancellationToken ct);
+    protected virtual Task<IReadOnlyList<RelaisHelpSource>> SearchHelpAsync(string question, CancellationToken ct) => Task.FromResult<IReadOnlyList<RelaisHelpSource>>([]);
+    protected virtual Task<RelaisHelpSource?> ReadHelpAsync(string key, CancellationToken ct) => Task.FromResult<RelaisHelpSource?>(null);
+    protected virtual Task<bool> HelpCurrentAsync(IReadOnlyList<RelaisHelpSource> sources, CancellationToken ct) => Task.FromResult(false);
     protected virtual Task<(object? Action, string Told)> PrepareAsync(string request, CancellationToken ct) => Task.FromResult<(object?, string)>((null, "Aucun aperçu n’est possible ici."));
     /// <summary>What was shown to the model is still what its source holds.</summary>
     internal virtual async Task<bool> CurrentAsync(CancellationToken ct)
     {
+        var readHelp = Help.Where(help => help.Read).Select(help => help.Source).ToList();
+        if (readHelp.Count > 0 && !await HelpCurrentAsync(readHelp, ct).ConfigureAwait(false)) return false;
         if (Documents.Count > 0 && (talk?.Documents is not { } library || !await library.CurrentAsync(Documents.Select(document => document.Source), ct).ConfigureAwait(false))) return false;
         return Conversations.Count == 0 || talk?.Conversations is { } archive && await archive.Current(Conversations.Select(conversation => conversation.Source).ToList(), ct).ConfigureAwait(false);
     }
@@ -213,7 +232,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         RelaisToolCall call;
         try
         {
-            if (!Names.Contains(name)) throw new RelaisToolException("Outil inconnu.");
+            if (!AllowedNames.Contains(name)) throw new RelaisToolException("Cet outil n’est pas autorisé pour ce profil.");
             call = RelaisTools.Parse(name, arguments, DateOnly.FromDateTime(DateTime.Now));
         }
         catch (RelaisToolException error) { return Tell(new(error.Message, Failed: true)); }
@@ -226,7 +245,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         catch (RelaisToolException refused) { output = new(refused.Message, Failed: true); }
         catch (Exception error) when (error is not OperationCanceledException && error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException or IOException)
         {
-            if (call.Tool is RelaisTools.Search or RelaisTools.Read or RelaisTools.Count or RelaisTools.Recall or RelaisTools.SearchDocuments or RelaisTools.ReadDocument) FailedReadings++;
+            if (call.Tool is RelaisTools.Search or RelaisTools.Read or RelaisTools.Count or RelaisTools.Recall or RelaisTools.SearchDocuments or RelaisTools.ReadDocument or RelaisTools.SearchHelp or RelaisTools.ReadHelp) FailedReadings++;
             output = new("Lecture impossible. " + (error is InvalidDataException ? RelaisTools.Line(error.Message, 200) : "Essayez autrement ou dites-le."), Failed: true);
         }
         output = Tell(output);
@@ -246,6 +265,18 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     {
         switch (call.Tool)
         {
+            case RelaisTools.SearchHelp:
+                var assistance = (await SearchHelpAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).Select(ShowHelp).ToList();
+                return new(assistance.Count == 0 ? "Aucun passage d’aide autorisé ne correspond à cette recherche."
+                    : string.Join("\n", assistance.Select(help => "[" + help.Id + "] " + RelaisTools.Line(help.Source.Label, 200) + " — utilisez lire_aide pour lire et citer le passage.")));
+            case RelaisTools.ReadHelp:
+                var knownHelp = Help.FirstOrDefault(help => help.Id == call.Help);
+                if (knownHelp is null) return new("Ce passage d’aide n’a pas été trouvé pour cette question.", Failed: true);
+                var currentHelp = await ReadHelpAsync(knownHelp.Source.Key, ct).ConfigureAwait(false);
+                if (currentHelp is null || currentHelp != knownHelp.Source)
+                { ReadingFailed(); return new("Ce passage d’aide a changé ou n’est plus publié pour votre session.", Failed: true); }
+                Help[Help.IndexOf(knownHelp)] = knownHelp with { Read = true };
+                return new("[" + knownHelp.Id + "] " + currentHelp.EvidenceText);
             case RelaisTools.SearchConversations:
                 if (talk?.Conversations is not { } conversations) return new("L’historique autorisé n’est pas disponible pour ce chat.", Failed: true);
                 var remembered = await conversations.Search(call.Text, ct).ConfigureAwait(false);
@@ -303,6 +334,19 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
 
     private static string DocumentText(RelaisToolDocument document) => "[" + document.Id + "] Document local · "
         + RelaisTools.Line(document.Source.Label, 180) + "\nPassage original :\n" + document.Source.Excerpt;
+
+    private RelaisToolHelp ShowHelp(RelaisHelpSource source)
+    {
+        var previous = Help.FindIndex(item => item.Source.Key == source.Key);
+        if (previous < 0)
+        {
+            if (Help.Count >= 99) throw new RelaisToolException("Le nombre de passages d’aide a atteint sa limite.");
+            Help.Add(new("A" + (Help.Count + 1).ToString(CultureInfo.InvariantCulture), source));
+            previous = Help.Count - 1;
+        }
+        else if (Help[previous].Source != source) Help[previous] = Help[previous] with { Source = source, Read = false };
+        return Help[previous];
+    }
 
     private RelaisToolOutput ConversationText(IReadOnlyList<RelaisConversationSource> sources)
     {

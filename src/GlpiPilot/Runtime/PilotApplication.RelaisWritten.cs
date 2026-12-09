@@ -17,15 +17,19 @@ public sealed partial class PilotApplication
     /// them first.</summary>
     private sealed record RelaisPiece(string Text, RelaisAgentCitation Source, double? Closeness = null, bool Unranked = false, bool Precise = false)
     {
-        public bool IsSheet => Source.Key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal);
+        public bool IsSheet => Source.Key.StartsWith(RelaisSheet.Prefix, StringComparison.Ordinal) || Source.Help?.Kind == "sheet";
         public bool IsDocument => Source.Document is not null;
         public bool IsConversation => Source.Conversation is not null;
         /// <summary>The title of a ticket, for who may see it.</summary>
         public string Title { get; init; } = "";
         /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
         public string Told { get; init; } = "";
+        /// <summary>Private provenance of a published help passage, only for durable permission checks.</summary>
+        public RelaisHelpReceipt? HelpReceipt { get; init; }
         /// <summary>What it is known by from one turn to the next: a ticket by its key in the library.</summary>
-        public string Key => Source.TicketId.Length > 0 ? RelaisTicketKey(Source.TicketId, Source.Url) : IsSheet || IsDocument || IsConversation ? Source.Key : Source.Url;
+        public string Key => Source.TicketId.Length > 0 ? RelaisTicketKey(Source.TicketId, Source.Url)
+            : HelpReceipt is { Kind: "faq" or "sheet" } receipt ? receipt.Source
+            : IsSheet || IsDocument || IsConversation || Source.Help is not null ? Source.Key : Source.Url;
     }
     private static string RelaisTicketKey(string id, string url) => ObjectIdentity.Key(url, "Ticket", id);
 
@@ -37,6 +41,7 @@ public sealed partial class PilotApplication
         public byte[]? Vector { get; set; }
         public RelaisRanking Ranking { get; set; } = new([], new Dictionary<string, double>(), []);
         public bool Refused { get; set; }
+        public RelaisUserContext? UserContext { get; set; }
         public bool User => Chat.Audience == "user";
         public RelaisAsked Asked => Reading.Kind == RelaisReading.FollowUp ? new(Question, Chat.Thread, Reading.Failed) : new(Question);
     }
@@ -70,6 +75,11 @@ public sealed partial class PilotApplication
         // A greeting or thanks alone need no model.
         if (RelaisMessage.Alone(turn.Question) is { } courtesy) return TalkRelais(chat, RelaisMessage.Greeting, courtesy, turn.Steps, turn.Trace);
         await PrepareRelaisDocumentThreadAsync(turn, ct);
+        if (turn.User)
+        {
+            await RequireRelaisUserTurnAsync(chat, ct, fresh: true);
+            turn.UserContext = await RelaisUserContextAsync(turn, ct);
+        }
         turn.Stage("Je lis votre message");
         var figures = turn.Talk.Figures;
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -79,12 +89,20 @@ public sealed partial class PilotApplication
         if (turn.Reading.Kind == RelaisReading.Talk)
         {
             turn.Trace("talk", "Message de conversation : GLPI n’est pas consulté");
-            return RelaisReply(chat, RelaisMessage.Greeting, await RelaisAnswer.TalkAsync(turn.Talk, chat.Thread, turn.Question, ct), turn.Steps);
+            var said = await RelaisAnswer.TalkAsync(turn.Talk, chat.Thread, turn.Question, ct);
+            if (turn.User && !await RelaisUserPiecesCurrentAsync(turn, [], ct))
+                return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
+            return RelaisReply(chat, RelaisMessage.Greeting, said, turn.Steps);
         }
 
         turn.Stage("Je cherche");
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
-        if (turn.Reading.Retold && chat.Cited.Take(RelaisThresholds.Continued).Where(piece => piece.Told.Length > 0).ToList() is { Count: > 0 } told) return RetellRelais(turn, told);
+        if (turn.Reading.Retold && chat.Cited.Take(RelaisThresholds.Continued).Where(piece => piece.Told.Length > 0).ToList() is { Count: > 0 } told)
+        {
+            if (turn.User && !await RelaisUserPiecesCurrentAsync(turn, told, ct))
+                return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
+            return RetellRelais(turn, told);
+        }
         turn.Vector = await RelaisRecall.VectorAsync(turn.Talk, chat.Installation, turn.User, turn.Reading.Words(turn.Question), turn.Reading.Meaning(turn.Question, chat.Thread), ct);
         var found = await SearchRelaisPiecesAsync(turn, ct);
         figures.SearchMs = clock.ElapsedMilliseconds - figures.UnderstandMs;
@@ -117,8 +135,7 @@ public sealed partial class PilotApplication
                 {
                     turn.Trace("solutions", "Recherche dans la FAQ publiée de votre portail GLPI");
                     foreach (var article in (await Browser.SearchPublicFaqAsync(settings, terms, ct)).Where(a => !Known(a.Url)))
-                        pieces.Add(new(RelaisAnswer.SheetPiece(article.Title, article.Text), CiteRelais(chat, "FAQ GLPI · " + article.Title, article.Text, url: article.Url, verifiedSolution: true), Unranked: true)
-                        { Told = RelaisPrompts.ArticleTold(article.Title) });
+                        pieces.Add(RelaisFaqPiece(chat, article, terms));
                 });
         }
         if (pieces.Count < RelaisThresholds.Tickets) await Try(ReadKeptAsync);
@@ -234,6 +251,7 @@ public sealed partial class PilotApplication
     private static RelaisPiece RelaisTicketPiece(RelaisConversation chat, RelaisLiveDetail detail, string title, string solution, string label, double? closeness = null)
     {
         var user = chat.Audience == "user";
+        if (user) return RelaisUserHelpPiece(chat, "solution", label, solution, detail.Url, ticket: detail.Id, closeness: closeness);
         var shown = user ? "" : RelaisVectors.Flat(title);
         return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true), closeness)
         { Title = shown, Told = RelaisPrompts.TicketTold(shown) };
@@ -248,7 +266,7 @@ public sealed partial class PilotApplication
         var beside = RelaisAnswer.Beside(asked, reading.Search, found.Select(p => (p.Title, p.Closeness)).ToList(), found.Any(p => p.Precise),
             await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
-        var sheets = beside.Sheets.Select(s => new RelaisPiece(RelaisAnswer.SheetPiece(s.Title, s.Answer), new(s.Key, s.Title, s.Answer, "", "")) { Told = RelaisPrompts.SheetTold(s.Title) }).ToList();
+        var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
         var documents = !turn.User && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
@@ -286,6 +304,8 @@ public sealed partial class PilotApplication
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;
 
         var cited = written.Cited.Select(number => pieces[number - 1]).ToList();
+        if (turn.User && !await RelaisUserPiecesCurrentAsync(turn, cited, ct))
+            return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
         // The model may be wrong about what it left out: the person decides.
         var near = cited.Count > 0 || turn.User ? [] : found.Where(p => p.Source.TicketId.Length > 0 && p.Closeness >= RelaisThresholds.TicketNear)
             .Select(p => new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null)).ToList();
@@ -336,6 +356,6 @@ public sealed partial class PilotApplication
         chat.PreviousQuestion = question; chat.PreviousAnswer = answer;
         chat.Cited = cited.ToList();
         chat.Thread = RelaisThread.After(continued, subject.Length > 0 ? subject : question, question, answer, chat.Cited.Select(piece => piece.Key));
-        while (chat.Citations.Count > 120) { chat.Objects.Remove(chat.Citations[0].Key); chat.Searches.Remove(chat.Citations[0].Key); chat.Citations.RemoveAt(0); }
+        while (chat.Citations.Count > 120) { chat.Objects.Remove(chat.Citations[0].Key); chat.Searches.Remove(chat.Citations[0].Key); chat.HelpPieces.Remove(chat.Citations[0].Key); chat.Citations.RemoveAt(0); }
     }
 }

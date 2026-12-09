@@ -95,8 +95,8 @@ internal static class RelaisHarnessText
     /// only a text holds was not read.</summary>
     internal static List<string> Invented(string text, Func<string, bool> known) => References(text).Where(m => m.Sure && !known(m.Id)).Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
 
-    private static List<Mention> References(string text) => Mentions(text).Concat(Regex.Matches(text, @"\[(?<ids>\s*[DC][0-9]{1,20}(?:\s*(?:[,;/]|et)\s*[DC][0-9]{1,20})*)\s*\]", Options)
-        .SelectMany(bracket => Regex.Matches(bracket.Groups["ids"].Value, @"[DC][0-9]{1,20}", Options)
+    private static List<Mention> References(string text) => Mentions(text).Concat(Regex.Matches(text, @"\[(?<ids>\s*[DCA][0-9]{1,20}(?:\s*(?:[,;/]|et)\s*[DCA][0-9]{1,20})*)\s*\]", Options)
+        .SelectMany(bracket => Regex.Matches(bracket.Groups["ids"].Value, @"[DCA][0-9]{1,20}", Options)
             .Select(id => new Mention(bracket.Groups["ids"].Index + id.Index, id.Length, id.Value.ToUpperInvariant(), true, bracket.Index, bracket.Length))))
         .OrderBy(mention => mention.At).ToList();
 

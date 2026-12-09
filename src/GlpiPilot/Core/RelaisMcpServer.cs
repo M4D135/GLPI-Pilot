@@ -88,7 +88,10 @@ internal sealed class RelaisMcpServer(IReadOnlyList<RelaisToolDefinition> tools,
             {
                 var arguments = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("arguments", out var given) ? given : default;
                 var session = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("_meta", out var meta) ? RelaisAcpClient.Text(meta, SessionKey) : "";
-                result = await call(new(RelaisAcpClient.Text(parameters, "name"), arguments, session, cancelled.Token)).WaitAsync(cancelled.Token).ConfigureAwait(false);
+                var name = RelaisAcpClient.Text(parameters, "name");
+                result = tools.Any(tool => tool.Name == name)
+                    ? await call(new(name, arguments, session, cancelled.Token)).WaitAsync(cancelled.Token).ConfigureAwait(false)
+                    : new("Cet outil n’est pas autorisé pour ce profil.", Failed: true);
             }
             catch (OperationCanceledException) { result = new("Appel interrompu.", Failed: true); }
             // A tool that fails answers why by itself: nothing of another error is told.

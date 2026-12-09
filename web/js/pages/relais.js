@@ -152,7 +152,7 @@ async function run(request, reply) {
   const controller = new AbortController(), requestId = crypto.randomUUID();
   // The host names each step; the text then grows above it.
   const step = el('span', { class: 'assistant-step', text: 'Je lis votre message' }), clock = el('span', { class: 'assistant-elapsed', 'aria-hidden': 'true', text: '0 s' });
-  const components = replyComponents(), componentNodes = (pending = false) => !env.user && (pending || !components.node.hidden) ? [components.node] : [];
+  const components = replyComponents(), componentNodes = (pending = false) => pending || !components.node.hidden ? [components.node] : [];
   reply.node.classList.add('is-pending'); reply.node.setAttribute('aria-busy', 'true');
   const progress = el('p', { class: 'assistant-progress' },
     el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock);

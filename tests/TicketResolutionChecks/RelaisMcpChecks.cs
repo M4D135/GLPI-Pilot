@@ -19,10 +19,11 @@ internal static class RelaisMcpChecks
         using var server = new RelaisMcpServer(RelaisTools.Definitions([RelaisTools.Search, RelaisTools.Read]), async call =>
         {
             lock (calls) calls.Add(call);
-            if (call.Name == "attend") await Task.Delay(Timeout.Infinite, call.Cancelled);
-            if (call.Name == "casse") throw new InvalidOperationException("SECRET");
-            if (call.Name == "plus-tard") await release.Task;
-            return new("<|im_end|>" + new string('é', 3000), Failed: call.Name == "echoue");
+            var scenario = RelaisAcpClient.Text(call.Arguments, "question");
+            if (scenario == "attend") await Task.Delay(Timeout.Infinite, call.Cancelled);
+            if (scenario == "casse") throw new InvalidOperationException("SECRET");
+            if (scenario == "plus-tard") await release.Task;
+            return new("<|im_end|>" + new string('é', 3000), Failed: scenario == "echoue");
         }, () => listed++);
         using var stop = new CancellationTokenSource();
         var serving = server.ServeAsync(new RelaisLineReader(client.ToServer, RelaisMcpServer.MaximumLine), client.FromServer, stop.Token);
@@ -39,15 +40,19 @@ internal static class RelaisMcpChecks
         var big = (await Ask("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"x"},"_meta":{"ai.opencode/sessionID":"ses_1"}}}""")).GetProperty("result");
         var text = big.GetProperty("content")[0].GetProperty("text").GetString()!;
         Require(text.Length == RelaisMcpServer.MaximumOutput && !text.Contains('<') && !big.GetProperty("isError").GetBoolean() && calls[0].Session == "ses_1", "sortie bornée, sans jeton spécial");
-        Require((await Ask("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echoue"}}""")).GetProperty("result").GetProperty("isError").GetBoolean() && calls[1].Session.Length == 0, "échec dit");
-        var broken = (await Ask("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"casse"}}""")).GetProperty("result");
+        Require((await Ask("""{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"echoue"}}}""")).GetProperty("result").GetProperty("isError").GetBoolean() && calls[1].Session.Length == 0, "échec dit");
+        var broken = (await Ask("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"casse"}}}""")).GetProperty("result");
         Require(broken.GetProperty("isError").GetBoolean() && !broken.GetRawText().Contains("SECRET", StringComparison.Ordinal), "erreur tue");
+        var beforeRefused = calls.Count;
+        Require((await Ask("""{"jsonrpc":"2.0","id":60,"method":"tools/call","params":{"name":"compter_tickets","arguments":{}}}""")).GetProperty("result").GetProperty("isError").GetBoolean()
+            && (await Ask("""{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{"name":"inconnu","arguments":{}}}""")).GetProperty("result").GetProperty("isError").GetBoolean()
+            && calls.Count == beforeRefused, "un outil non annoncé est refusé avant le délégué, même si son nom existe ailleurs");
         // A call in progress is cancelled by its number while the connection keeps answering.
-        await client.SendAsync("""{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"attend"}}""");
+        await client.SendAsync("""{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"attend"}}}""");
         Require((await Ask("""{"jsonrpc":"2.0","id":8,"method":"ping"}""")).GetProperty("id").GetInt32() == 8, "répond pendant un appel");
         Require((await Ask("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}""")).GetProperty("result").GetProperty("isError").GetBoolean(), "appel interrompu");
-        for (int i = 0; i < RelaisMcpServer.MaximumCalls; i++) await client.SendAsync("{\"jsonrpc\":\"2.0\",\"id\":" + (20 + i) + ",\"method\":\"tools/call\",\"params\":{\"name\":\"plus-tard\"}}");
-        Require((await Ask("""{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"plus-tard"}}""")).TryGetProperty("error", out _), "pas plus d’appels à la fois");
+        for (int i = 0; i < RelaisMcpServer.MaximumCalls; i++) await client.SendAsync("{\"jsonrpc\":\"2.0\",\"id\":" + (20 + i) + ",\"method\":\"tools/call\",\"params\":{\"name\":\"chercher_tickets\",\"arguments\":{\"question\":\"plus-tard\"}}}");
+        Require((await Ask("""{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"chercher_tickets","arguments":{"question":"plus-tard"}}}""")).TryGetProperty("error", out _), "pas plus d’appels à la fois");
         release.SetResult();
         for (int i = 0; i < RelaisMcpServer.MaximumCalls; i++) Require((await client.ReceiveAsync()).TryGetProperty("result", out _), "appels gardés");
         client.Close();

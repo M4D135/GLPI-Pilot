@@ -56,17 +56,18 @@ internal static class RelaisHarnessAnswer
     }
 
     /// <summary>The tickets shown that the answer cites, in the order of its text, then the others.</summary>
-    internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null, RelaisConversationSource? Conversation = null);
+    internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null, RelaisConversationSource? Conversation = null, RelaisHelpSource? Help = null);
 
     internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
     {
         var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.SourceIds);
-        var sources = ids.Select(id => id.StartsWith('C') ? new Source(Conversation: tools.Conversations.Single(conversation => conversation.Id == id).Source)
+        var sources = ids.Select(id => id.StartsWith('A') ? new Source(Help: tools.Help.Single(help => help.Id == id).Source)
+            : id.StartsWith('C') ? new Source(Conversation: tools.Conversations.Single(conversation => conversation.Id == id).Source)
             : id.StartsWith('D') ? new Source(Document: tools.Documents.Single(document => document.Id == id).Source)
             : new Source(Ticket: tools.Tickets.Single(ticket => ticket.Id == id))).ToList();
         if (RelaisChatPolicy.StrictEvidence)
         {
-            var excerpts = sources.Select(source => source.Conversation?.EvidenceText ?? source.Document?.Excerpt ?? source.Ticket!.Solution).ToList();
+            var excerpts = sources.Select(source => source.Help?.EvidenceText ?? source.Conversation?.EvidenceText ?? source.Document?.Excerpt ?? source.Ticket!.Solution).ToList();
             for (var index = 0; index < excerpts.Count; index++)
                 if (excerpts[index].Length == 0) excerpts[index] = sources[index].Ticket?.Problem ?? "";
             if (sources.Count == 0)

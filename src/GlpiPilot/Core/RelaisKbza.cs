@@ -250,6 +250,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         "glpi_space_busy" => "Une opération de mémoire est encore en cours dans cet espace. Réessayez après sa fin.",
         "conversation_was_deleted" => "Cette conversation a été effacée. Commencez une nouvelle conversation pour conserver de nouveaux échanges.",
         "conversation_source_unavailable" or "conversation_anchor_unavailable" => "Ce passage ou sa source n’est plus vérifié dans cet espace. Aucun ancien contenu n’a été réutilisé.",
+        "capture_source_contains_secret" => "Cet échange n’a pas été conservé car un reçu de source contient un secret détecté.",
         "upstream_source_changed" or "upstream_version_mismatch" or "upstream_manifest_changed" => "Le noyau KBZA ne correspond plus au composant vérifié. Réparez le pack.",
         "bounded_search_platform_unqualified" => "La recherche KBZA avec borne de mémoire stricte n’est pas encore qualifiée sur ce runtime. Le journal et le rappel local restent distincts de cette fonction.",
         "external_capability_not_configured" => "Cette fonction KBZA demande un composant externe qui n’est pas configuré dans ce pack.",
