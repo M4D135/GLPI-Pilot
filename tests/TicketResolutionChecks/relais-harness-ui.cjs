@@ -86,7 +86,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => { H.reasoning = 'deep'; });
     await reload({ engineInstalled: false, modelReady: false, running: true });
     assert.deepEqual(await badges(), ['Activé, à compléter', 'Moteur chargé']);
-    await card.getByText('réparez-la ou réinstallez-la. Le modèle utilisé n’est pas compatible', { exact: false }).waitFor();
+    await card.getByText('Le serveur de modèle manque dans l’installation de l’application : réparez-la ou réinstallez-la.', { exact: false }).waitFor();
+    await card.getByText('Le modèle compatible n’est pas prêt : choisissez et installez un modèle de conversation adapté au poste dans le catalogue.', { exact: false }).waitFor();
     // Suspended after its failures: the person starts it again.
     await reload({ engineInstalled: true, modelReady: true, running: false, suspended: true });
     assert.deepEqual([await badges(), await actions()], [['Suspendu'], ['Relancer', 'Désactiver', 'Retirer']]);
@@ -149,7 +150,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await page.waitForFunction(() => !document.querySelector('.assistant-msg.is-pending'));
       return replies.nth(before);
     }
-    assert.deepEqual((await ops('relais.warm')).at(-1), { useModel: true, reasoning: 'deep' });
+    assert.deepEqual((await ops('relais.warm')).at(-1), { useModel: true, reasoning: 'deep', thinking: 'auto', temperature: null });
     const stack = page.getByRole('group', { name: 'Moteurs de l’assistant' });
     await stack.getByText('Prêt pour les questions', { exact: true }).waitFor();
     await stack.getByText('35 / 140 tickets prêts sur ce poste.', { exact: true }).waitFor();
@@ -192,7 +193,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await stack.getByText('Moteur indisponible', { exact: true }).count(), 0);
     await page.evaluate(() => { H.harnessSuspended = false; H.emit('relais.vectors.progress', { ready: 80, total: 140, working: false, state: 'partial' }); });
     await page.getByRole('button', { name: 'GLPI en direct', exact: true }).click();
-    await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
     // Only the matching request can change activity. Cancellation preserves completed BGE work but stops OpenCode.
     const input = page.getByLabel('Question à l’assistant', { exact: true });
     await input.fill('attends avant de répondre'); await input.press('Enter');
@@ -210,7 +211,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.locator('[data-component=opencode][data-state=stopped]').count(), 1);
     await page.evaluate(() => H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: { opencode: { state: 'used', detail: 'Arrivé après l’arrêt' } } }));
     assert.equal(await reply.getByText('Arrivé après l’arrêt').count(), 0);
-    await page.getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
+    await page.locator('.assistant-bar').getByRole('button', { name: 'Nouvelle conversation', exact: true }).click();
     reply = await ask('mon VPN coupe');
     if (process.env.GLPI_TEST_SCREENSHOTS) {
       await fs.mkdir(process.env.GLPI_TEST_SCREENSHOTS, { recursive: true });
@@ -223,7 +224,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     if (process.env.GLPI_TEST_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.GLPI_TEST_SCREENSHOTS, 'assistant-components-narrow.png'), fullPage: true });
     await page.evaluate(() => H.leave());
     assert.equal(await page.evaluate(() => H.listeners.get('relais.components').size), 0);
-    // The configuration puts BGE and OpenCode before the model catalogue's long list.
+    // The main chat context precedes the model card; BGE and OpenCode remain immediately beside its collapsed catalogue.
     await page.setViewportSize({ width: 1280, height: 1000 });
     await page.evaluate(async () => {
       const { createAssistantSettings } = await import('/js/pages/assistant-settings.js');
@@ -237,10 +238,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       });
       H.settingsController = new AbortController();
       H.settings = createAssistantSettings({ api, signal: H.settingsController.signal, navigate() {} });
-      H.root().append(...H.settings.cards.slice(0, 3));
+      H.root().append(...H.settings.cards.slice(0, 4));
       await H.settings.load();
     });
-    assert.deepEqual(await page.locator('.page-content > section.card > .card-heading > h2').allTextContents(), ['Assistant local', 'BGE · Recherche par le sens', 'OpenCode · Recherche et lecture']);
+    assert.deepEqual(await page.locator('.page-content > section.card > .card-heading > h2').allTextContents(), ['Contexte principal et deux chats', 'Assistant local', 'BGE · Recherche par le sens', 'OpenCode · Recherche et lecture']);
     assert.equal(await page.locator('.assistant-model-catalogue').getAttribute('open'), null);
     await page.locator('[data-setting=assistant-meaning]').getByRole('button', { name: 'Vérifier ou réparer bge-m3 Q4_K_M' }).waitFor();
     await page.locator('[data-setting=assistant-harness]').getByRole('button', { name: 'Désactiver', exact: true }).waitFor();
