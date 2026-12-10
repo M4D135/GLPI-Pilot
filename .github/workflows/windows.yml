@@ -50,7 +50,42 @@ jobs:
       contents: read
     outputs:
       skip: ${{ steps.check.outputs.skip }}
+      public-packs: ${{ steps.packs.outputs.public }}
     steps:
+      - name: Lire la version du projet
+        # Official release v7.0.1; immutable commit verified through the GitHub API.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: src/GlpiPilot/GlpiPilot.csproj
+          sparse-checkout-cone-mode: false
+
+      # Depuis la 5.8, build.ps1 exige le noyau KBZA, dont la redistribution publique n'est pas accordée
+      # (docs/RELEASE-5.8-PUBLICATION-AUDIT.md) : les packs sont construits et qualifiés dans le dépôt privé de
+      # qualification, et cette CI publique exécute tous les contrôles sans construire ni joindre de pack. Sans pack
+      # joint, publish-verified-release.yml refuse de publier depuis ce run. Le raccordement public décrit dans l'audit
+      # remplacera cette porte quand un composant redistribuable existera.
+      - id: packs
+        name: Packs publics possibles pour cette version ?
+        run: |
+          set -uo pipefail
+          # Fail closed: an unreadable version keeps the pack job, which then fails loudly instead of being skipped.
+          version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/GlpiPilot/GlpiPilot.csproj 2>/dev/null | head -n 1)
+          public=true
+          if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}
+            if (( major > 5 || (major == 5 && minor >= 8) )); then public=false; fi
+          fi
+          if [[ "$public" == false ]]; then
+            {
+              echo "## Packs $version : qualification privée"
+              echo "Les packs embarquent le noyau KBZA, dont la redistribution publique n’est pas accordée."
+              echo "Cette CI publique exécute les contrôles sans construire ni joindre de pack ; aucune publication n’est possible depuis ce run."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Version $version ; packs publics : $public"
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -291,7 +326,8 @@ jobs:
 
   windows:
     needs: already-qualified
-    if: needs.already-qualified.outputs.skip != 'true'
+    # Packs 5.8 et suivants : qualification privée, voir l'étape « Packs publics possibles » ci-dessus.
+    if: needs.already-qualified.outputs.skip != 'true' && needs.already-qualified.outputs.public-packs != 'false'
     name: Windows x64 · contrôles réels et packs
     runs-on: windows-2025
     # Le plafond du job doit dépasser la SOMME des plafonds de ses étapes (40+15+10+135 = 200 min plus la

@@ -35,6 +35,8 @@ Le sélecteur conserve sa CLI historique pour les anciennes versions. Pour 5.8, 
 
 `windows.yml`, `Invoke-WindowsCi.ps1` et `publish-verified-release.yml` n’ont pas été modifiés par cet audit. Leur état actuel reste incompatible avec une publication 5.8 complète et échoue sans promouvoir un pack partiel. Le workflow privé construit déjà les deux éditions avec `PrivateKnowledgeEvaluation` ; il reste le parcours de qualification du composant privé.
 
+**Fusion de la 5.8 dans `main` sans release publique (décision de David, 10 décembre 2026).** Pour que la qualification publique déclenchée par `main` reste exacte, `windows.yml` lit la version du projet : à partir de 5.8.0, le job `Windows x64 · contrôles réels et packs` n’est pas lancé, et le résumé du run l’annonce. Tous les autres contrôles s’exécutent. Aucun pack n’est construit ni joint, et `publish-verified-release.yml` refuse donc toute publication depuis ces runs. Les packs 5.8 qualifiés restent ceux du dépôt privé de qualification. Le raccordement ci-dessous remplacera cette porte quand un composant effectivement redistribuable existera.
+
 Le raccordement public minimal, après obtention d’un composant effectivement redistribuable, est le suivant :
 
 1. **Entrée de construction.** Fournir à l’étape `BuildPack` un répertoire de connaissances complet préalablement vérifié, son SHA-256 de manifeste runtime et son rapport Windows. Ajouter à `Invoke-WindowsCi.ps1` les paramètres correspondants et les transmettre à `build.ps1` : `-KnowledgePackDirectory`, `-KnowledgeRuntimeManifestSha256`, `-KnowledgeQualification`. Transmettre aussi le `-SourceCommit` attendu. Le parcours public ne doit pas passer `-PrivateKnowledgeEvaluation` ni offrir un commutateur de contournement dans son formulaire.
