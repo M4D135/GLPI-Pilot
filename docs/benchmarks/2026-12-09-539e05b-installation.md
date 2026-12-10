@@ -1,6 +1,6 @@
 # GLPI Pilot 5.8.0 — remise des packs et installation manuelle
 
-Les deux ZIP originaux de la tentative `48408502609/1` ont été téléchargés et vérifiés intégralement, avec leurs deux parcours natifs à **94/94** et un reçu final valide. Ils restent conservés dans un **brouillon de release non publié**, accessible avec les droits GitHub appropriés. Le workflow est désactivé ; le retour du dépôt temporaire en privé attend encore l’authentification GitHub.
+Les deux ZIP originaux de la tentative `48408502609/1` ont été téléchargés et vérifiés intégralement, avec leurs deux parcours natifs à **94/94** et un reçu final valide. Ils restent conservés dans un **brouillon de release non publié**, accessible avec les droits GitHub appropriés. Le workflow reste désactivé ; le dépôt temporaire est repassé en privé, avec confirmation par l’API GitHub le 10 décembre 2026 à **7 h 01 min 58 s à Paris (06:01:58 UTC)**.
 
 ## Choisir et vérifier le ZIP
 

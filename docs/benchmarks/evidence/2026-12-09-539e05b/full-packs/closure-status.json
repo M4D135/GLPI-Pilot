@@ -1,8 +1,8 @@
 {
   "schema": "glpi-qualification-closure/1",
-  "observedUtc": "2026-12-09 21:51:14 UTC",
+  "observedUtc": "2026-12-10 06:01:58 UTC",
   "repository": "M4D135/glpi-kbza-qualification",
-  "repositoryVisibility": "public",
+  "repositoryVisibility": "private",
   "workflow": {
     "id": 447506932,
     "path": ".github/workflows/glpi-58-draft-release.yml",
@@ -17,8 +17,8 @@
   "paidRunnersEnabled": false,
   "visibilityChange": {
     "requested": "private",
-    "completed": false,
-    "blocker": "GitHub Confirm access requires account verification before applying set_visibility",
+    "completed": true,
+    "blocker": null,
     "page": "https://github.com/M4D135/glpi-kbza-qualification/settings/set_visibility"
   },
   "originalKbzaRepository": {

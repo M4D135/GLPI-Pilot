@@ -2,7 +2,7 @@
 
 **Les deux packs Windows réussissent : PROD 94/94 et PROD-LIGHT 94/94. Le reçu final est valide et les deux ZIP originaux ont été téléchargés et vérifiés intégralement.** Le [run 48408502609](https://github.com/M4D135/glpi-kbza-qualification/actions/runs/48408502609), tentative 1, se termine avec succès le 9 décembre 2026 à **22 h 45 min 14 s à Paris (21:45:14 UTC)**. Le code applicatif reste `539e05b9e80674e4bf9351914b2cd83c7504560c` ; aucune modification du produit ou de ses délais n’a été nécessaire pour terminer cette qualification.
 
-La clôture administrative reste distincte : **workflow désactivé ; retour privé en attente d’authentification GitHub**. Les archives sont conservées dans un brouillon de release non publié, pas dans une release publique. La PR 9 reste en brouillon.
+La clôture administrative est confirmée : **workflow désactivé ; dépôt temporaire repassé en privé**, constaté par l’API GitHub le 10 décembre 2026 à **7 h 01 min 58 s à Paris (06:01:58 UTC)**. Les archives sont conservées dans un brouillon de release non publié, pas dans une release publique. La PR 9 reste en brouillon.
 
 ## Identités et périmètre
 
@@ -102,8 +102,8 @@ Les échecs de recherche de `22ede42`, les dépassements UI de `d07de17` et les 
 
 ## Clôture de l’évaluation temporaire
 
-Les calculs ont utilisé le runner standard `windows-2025` du dépôt temporairement public. Aucun runner payant ni augmentation de plafond de dépenses n’a été activé. L’API du run confirme zéro artefact Actions ; les fichiers sont conservés comme assets du brouillon de release. Le [constat de clôture](evidence/2026-12-09-539e05b/full-packs/closure-status.json) distingue le calcul terminé, le workflow désactivé et la visibilité restant à fermer. Le dépôt KBZA d’origine est resté privé.
+Les calculs ont utilisé le runner standard `windows-2025` du dépôt temporairement public. Aucun runner payant ni augmentation de plafond de dépenses n’a été activé. L’API du run confirme zéro artefact Actions ; les fichiers sont conservés comme assets du brouillon de release. Le [constat de clôture](evidence/2026-12-09-539e05b/full-packs/closure-status.json) distingue le calcul terminé, le workflow désactivé et la visibilité privée désormais confirmée. Le dépôt KBZA d’origine est resté privé.
 
-**Workflow désactivé ; retour privé en attente d’authentification GitHub.** Le workflow est confirmé `disabled_manually`. Le passage du dépôt temporaire de public à privé est bloqué par l’écran GitHub « Confirm access » demandant la double authentification. La dernière lecture API indique encore `public`. Aucun retour en privé n’est annoncé comme accompli.
+**Workflow désactivé ; dépôt temporaire repassé en privé.** La lecture de l’API GitHub du 10 décembre 2026 à **7 h 01 min 58 s à Paris (06:01:58 UTC)** confirme `visibility=private` pour `M4D135/glpi-kbza-qualification` et `state=disabled_manually` pour son workflow. La vérification du compte qui bloquait le changement est terminée. Cet horodatage est celui du constat, pas celui de l’application exacte du changement.
 
-La qualification technique, les originaux et leurs preuves sont conservés dans le brouillon de release. La PR reste en brouillon et la release non publiée. Cette évaluation ne qualifie pas la redistribution publique générale de KBZA, ni son mode de recherche imposant une borne stricte de mémoire virtuelle sous Cygwin. La clôture de visibilité doit être actualisée uniquement après confirmation réelle du changement par GitHub.
+La qualification technique, les originaux et leurs preuves sont conservés dans le brouillon de release. La PR reste en brouillon et la release non publiée. Cette évaluation ne qualifie pas la redistribution publique générale de KBZA, ni son mode de recherche imposant une borne stricte de mémoire virtuelle sous Cygwin. La clôture de visibilité est confirmée par la lecture API du 10 décembre 2026, consignée dans le constat de clôture.

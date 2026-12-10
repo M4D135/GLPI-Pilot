@@ -10,7 +10,7 @@ Le [bilan de qualification](../../../2026-12-09-539e05b-qualification-status.md)
 2. `independent-pack-verification.json` est le résultat local du vérificateur canonique du candidat. Il retrouve exactement le contenu du rapport produit sous Windows, avec 8 207 et 7 881 fichiers attestés.
 3. `private-delivery.json`, `qualification.json` et `SHA256SUMS.txt` sont les octets originaux conservés par le workflow. Les analyses natives et KBZA les recoupent avec les journaux téléchargés.
 4. Les fichiers `*.verification.json` attestent la réception des petites archives de preuves : SHA256 externe, taille, CRC, inventaire et hashes des membres. Le script `verify_downloaded_evidence.py` documente cette vérification.
-5. `closure-status.json` conserve l’état administratif observé : workflow désactivé et changement de visibilité encore en attente d’authentification GitHub à cet instant.
+5. `closure-status.json` conserve l’état administratif observé : workflow désactivé et visibilité privée confirmée à l’horodatage du constat.
 
 Les analyses `prod-native`, `light-native`, `qualification` et `receipt` gardent leur portée au moment de leur rédaction. Elles indiquaient encore les ZIP de distribution comme à vérifier séparément ; le rapport final de livraison ferme explicitement ces vérifications, sans réécrire les constats intermédiaires.
 
