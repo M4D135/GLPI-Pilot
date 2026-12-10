@@ -21,7 +21,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Même porte que windows.yml (« Packs publics possibles pour cette version ? ») : à partir de la 5.8, build.ps1
+  # exige le pack de connaissances (noyau KBZA), dont la redistribution publique n'est pas accordée. Cette CI
+  # publique ne peut donc pas construire le vrai pack ; le diagnostic appartient à la qualification privée.
+  public-packs:
+    name: Packs publics possibles pour cette version ?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      public: ${{ steps.packs.outputs.public }}
+    steps:
+      - name: Lire la version du projet
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: src/GlpiPilot/GlpiPilot.csproj
+          sparse-checkout-cone-mode: false
+
+      - id: packs
+        name: Packs publics possibles pour cette version ?
+        run: |
+          set -uo pipefail
+          # Fail closed: an unreadable version keeps the diagnostic, which then fails loudly instead of being skipped.
+          version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/GlpiPilot/GlpiPilot.csproj 2>/dev/null | head -n 1)
+          public=true
+          if [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            major=${BASH_REMATCH[1]}; minor=${BASH_REMATCH[2]}
+            if (( major > 5 || (major == 5 && minor >= 8) )); then public=false; fi
+          fi
+          if [[ "$public" == false ]]; then
+            {
+              echo "## Diagnostic PDF natif $version : qualification privée"
+              echo "Le vrai pack embarque le noyau KBZA, dont la redistribution publique n’est pas accordée."
+              echo "Cette CI publique ne construit pas le pack ; le diagnostic du pack réel et du PDF natif est passé."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Version $version ; packs publics : $public"
+          echo "public=$public" >> "$GITHUB_OUTPUT"
+
   native-export:
+    needs: public-packs
+    if: needs.public-packs.outputs.public != 'false'
     name: Diagnostic du pack réel et du PDF natif · aucune publication
     runs-on: windows-2025
     timeout-minutes: 45
