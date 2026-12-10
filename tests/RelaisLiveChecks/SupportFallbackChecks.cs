@@ -73,6 +73,7 @@ internal static class SupportFallbackChecks
             await using var app = new PilotApplication(new AgentJourney.NoDialogs(), (_, _) => { }, settings, service);
             async Task<JsonElement> Call(string name, object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name, JsonSerializer.SerializeToElement(input)), PilotApplication.Json);
             if (!(await Call("relais.agent.status", new { })).GetProperty("available").GetBoolean()) throw new Exception("Live assistant unavailable.");
+            var failures = new List<string>();
             async Task Ask(string question, string expected, int searches, string label)
             {
                 titleSearches.Clear(); details.Clear();
@@ -81,13 +82,21 @@ internal static class SupportFallbackChecks
                     .Select(s => s.GetProperty("ticketId").GetString()).Distinct().ToArray();
                 if (!cited.Contains(expected) || titleSearches.Count != searches || details.Distinct().Count() > 2
                     || titleSearches.Any(value => value.Contains(' ')) || details.Contains("73"))
-                    throw new Exception(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "]"
+                {
+                    // Every question is asked before the check fails, so that one run reports each of them.
+                    failures.Add(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "]"
                         // The assistant's own steps tell whether a search came back empty or another phase searched again.
                         + " · étapes [" + (reply.TryGetProperty("steps", out var steps) ? string.Join(" | ", steps.EnumerateArray().Select(step => step.GetRawText())) : "") + "]");
+                    return;
+                }
                 Console.WriteLine("PASS Support fallback · " + label);
             }
-            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 1, "the most distinctive title term finds the closed ticket");
+            // Since 5.8, a question asked without a ready model is answered by quoting verified tickets
+            // (AnswerRelaisTicketQuotesAsync): its title search always tries the two most distinctive words,
+            // then stops as soon as it holds a ticket.
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "the two most distinctive title terms find the closed ticket");
             await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 2, "a second short title search after an empty first one, never a third");
+            if (failures.Count > 0) throw new Exception(string.Join(" ‖ ", failures));
         }
         finally
         {
