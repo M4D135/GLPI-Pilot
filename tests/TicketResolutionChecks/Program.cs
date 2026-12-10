@@ -71,6 +71,8 @@ try
     }
     // The texts of the assistant and the vectors of the search by meaning, with real weights.
     if (args is ["--relais-writing", var writingPack, var writingId]) { await RelaisWritingChecks.RealAsync(writingPack, writingId); return; }
+    // Reranking is qualified separately: no language model or retrieval path is needed for these fixed pairs.
+    if (args is ["--relais-rank-real", var rankingPack]) { await RelaisRankRealChecks.RealAsync(rankingPack); return; }
     // Every way to look for tickets, measured on the invented library with the vectors of a pack.
     if (args is ["--relais-search", var searchPack, .. var searchFiles] && searchFiles.Length <= 2)
     {
