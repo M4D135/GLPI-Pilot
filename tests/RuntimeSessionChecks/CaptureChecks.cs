@@ -6,6 +6,7 @@ internal static class LibraryCaptureRuntimeChecks
 {
     internal const string TargetedRetryCase = "Real library capture counts failed and partial attempts and retries only currently accessible failures";
     internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
+    internal const string CancelFinalCase = "Cancelling after the last real ticket read commits a durable report without confirming its bodies";
     internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
     private static IPlaywright? _playwright;
     private static IBrowser? _browser;
@@ -22,7 +23,7 @@ internal static class LibraryCaptureRuntimeChecks
         {
             (TargetedRetryCase, TargetedRetry),
             (FailedFinalCase, FailedFinal),
-            ("Cancelling after the last real ticket read commits a durable report without confirming its bodies", CancelFinal),
+            (CancelFinalCase, CancelFinal),
             ("A stalled close recovers only the owned temporary target and preserves the search and detail pages", StalledTemporaryClose)
         };
     }
@@ -109,7 +110,9 @@ internal static class LibraryCaptureRuntimeChecks
         using var captureCancellation = new CancellationTokenSource();
         var capture = f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, captureCancellation.Token);
         // Bound each real transition, rather than all sequential reads, by the
-        // existing fifteen seconds. Program still bounds this whole scenario to 45 s.
+        // existing fifteen seconds. Program bounds this whole scenario above the sum
+        // of these five waits: a slow runner that passes every transition in time
+        // must not be failed by a shorter outer deadline.
         async Task WaitForStage(Func<bool> reached, string stage)
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
