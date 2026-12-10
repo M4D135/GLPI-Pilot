@@ -127,11 +127,20 @@ internal static class AgentHarnessJourney
                 "A conversation reply must not show a search step: " + result.GetProperty("steps").GetRawText());
             return result;
         }
+        // A missing generation or property fails its expectation instead of ending the journey.
+        string Text(int index) => index < texts.Count ? texts[index].Text : "";
+        string Kinds() => string.Join(",",texts.Select(t => t.Kind));
+        static string Field(JsonElement result,string name) => result.TryGetProperty(name,out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+        static bool Cites(JsonElement result,string ticket) => result.TryGetProperty("sources",out var given) && given.ValueKind == JsonValueKind.Array
+            && given.EnumerateArray().ToArray() is [var only] && only.GetProperty("ticketId").GetString() == ticket;
+        // Since 5.8 (RelaisChatPolicy.StrictEvidence), the model writes neither a conversation reply nor general advice, and a sentence it
+        // writes is shown only when it repeats a whole passage of the source it cites: otherwise the verified passages are shown.
+        const string verified = "Voici les passages vérifiés des sources trouvées.";
         var hello = await Talk("salut",null,"",RelaisMessage.Greeting);
         Ensure(RelaisMessage.Replies("greeting","live").Contains(hello.GetProperty("answer").GetString()),"A greeting alone is answered at once: " + hello.GetRawText());
-        var joke = await Talk("t’es nul",null,courtesy,RelaisMessage.Greeting,"understand","talk");
-        Ensure(joke.GetProperty("answer").GetString() == "Bonjour, décrivez le problème rencontré." && texts[0].Text == RelaisPrompts.UnderstandText(null,"t’es nul") && texts[1].Text == "Message : t’es nul",
-            "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + texts[1].Text);
+        var joke = await Talk("t’es nul",null,courtesy,RelaisMessage.Greeting,"understand");
+        Ensure(Field(joke,"answer") == RelaisChatPolicy.Unknown && Text(0) == RelaisPrompts.UnderstandText(null,"t’es nul"),
+            "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + Text(0));
         var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe","understand");
         Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
         Pass("« salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
@@ -142,33 +151,39 @@ internal static class AgentHarnessJourney
         var about = await Say("C’est quoi un diagnostic vérifié ?",balancedId,"""{"objet":"diagnostic","genre":"suite","echec":"non","recherche":"Imprimante, diagnostic vérifié"}""",
             "Utiles : 1\nLe diagnostic est noté visible et vérifié dans la fiche [1].");
         var searched = calls.Skip(counted).Select(Request).ToArray();
-        Ensure(about.GetProperty("mode").GetString() == "written" && about.GetProperty("answer").GetString() == "Le diagnostic est noté visible et vérifié dans la fiche [1]."
-            && about.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "1","The follow-up must be written from the ticket read: " + about.GetRawText());
-        Ensure(texts[0].Text.StartsWith("Fil :\nSujet : Quels tickets clos parlent de l’imprimante ?\nQuestion : Quels tickets clos parlent de l’imprimante ?\nRéponse : La fiche indique un diagnostic vérifié.",StringComparison.Ordinal)
-            && texts[1].Text.StartsWith("Cas résolus",StringComparison.Ordinal) && texts[1].Text.Contains("[1] Ticket #1",StringComparison.Ordinal) && texts[1].Text.Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
-            && texts[1].Text.EndsWith("Message : C’est quoi un diagnostic vérifié ?\n(Le message précise la situation ou demande un détail.)",StringComparison.Ordinal)
+        // The model rewords the ticket: its sentence is refused, and the verified passage of the ticket read is shown.
+        Ensure(Field(about,"mode") == "written" && Field(about,"answer") == verified && Cites(about,"1"),"The follow-up must show the ticket read: " + about.GetRawText());
+        Ensure(Text(0).StartsWith("Fil :\nSujet : Quels tickets clos parlent de l’imprimante ?\nQuestion : Quels tickets clos parlent de l’imprimante ?\nRéponse : ",StringComparison.Ordinal)
+            && Text(0).Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
+            && Text(1).StartsWith("Cas résolus",StringComparison.Ordinal) && Text(1).Contains("[1] Ticket #1",StringComparison.Ordinal) && Text(1).Contains("Diagnostic visible et vérifié",StringComparison.Ordinal)
+            && Text(1).EndsWith("Message : C’est quoi un diagnostic vérifié ?\n(Le message précise la situation ou demande un détail.)",StringComparison.Ordinal)
             && texts.Count == 2 && prompts.Count == 0,"The follow-up must read the previous exchange: " + string.Join("\n---\n",texts.Select(t => t.Text)));
         Ensure(searched.Count(r => r.Contains("[field]=1&",StringComparison.Ordinal)) <= 4 && searched.Count(r => r.StartsWith("ticket.form.php",StringComparison.Ordinal)) <= RelaisThresholds.Tickets,
             "Too many GLPI requests: " + string.Join(" | ",searched));
         // Courtesy after the answer leaves the exchange as it was.
         await Talk("merci",balancedId,"",RelaisMessage.Greeting);
-        await Talk("tant pis",balancedId,courtesy,RelaisMessage.Greeting,"understand","talk");
-        // It did not help and nothing else is found: the agent looks for something, then general advice is given as such.
+        await Talk("tant pis",balancedId,courtesy,RelaisMessage.Greeting,"understand");
+        // It did not help: the other tickets GLPI holds are read, without a confirmed resolution. The model finds none useful, and the
+        // application says that it has nothing else, without asking the agent and without general advice.
         finishes = true;
         var after = await Say("Et si ça ne marche pas ?",balancedId,"""{"objet":"rien","genre":"suite","echec":"oui","recherche":"Imprimante, diagnostic"}""","Utiles : aucun");
-        Ensure(texts[0].Text.StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : Le diagnostic est noté visible et vérifié dans la fiche.\n\n",StringComparison.Ordinal),
-            "The exchange must keep the question about the answer and leave courtesy out: " + texts[0].Text);
-        Ensure(after.GetProperty("mode").GetString() == "advice" && after.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true) && after.GetProperty("sources").GetArrayLength() == 0
-            && after.GetProperty("answer").GetString() == "Vérifiez le câble et redémarrez l’appareil." && prompts.Select(p => p.Kind).SequenceEqual(["plan"])
-            && texts[^1].Kind == "general" && texts[^1].Text.StartsWith("Question précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : Le diagnostic",StringComparison.Ordinal),"General advice after a failure: " + after.GetRawText());
-        Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord ; après un échec sans autre solution, conseil général annoncé comme tel");
+        Ensure(Text(0).StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : " + verified + "\n\n",StringComparison.Ordinal),
+            "The exchange must keep the question about the answer and leave courtesy out: " + Text(0));
+        Ensure(Field(after,"mode") == "advice" && Field(after,"mark") == "" && Field(after,"answer") == RelaisPrompts.UnknownAgain
+            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand,write"
+            && Text(1).Contains("sans résolution confirmée",StringComparison.Ordinal)
+            && Text(1).EndsWith("\n\nQuestion précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : " + verified + "\n\nMessage : Et si ça ne marche pas ?\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)",StringComparison.Ordinal),
+            "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
+        Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord, sa reformulation est refusée ; après un échec, l’application dit qu’elle n’a rien d’autre, sans conseil général");
 
-        // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: general advice, without source.
+        // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: the application says that it does not know,
+        // without general advice and without source.
         var unknown = await Say("Mon traceur Zorglub ne fonctionne plus",null,"""{"objet":"traceur Zorglub","genre":"recherche","recherche":"Traceur Zorglub en panne (alimentation)"}""","Utiles : aucun");
-        Ensure(steps.Contains("search") && prompts.Select(p => p.Kind).SequenceEqual(["plan"]) && unknown.GetProperty("mode").GetString() == "advice" && unknown.GetProperty("sources").GetArrayLength() == 0
-            && unknown.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(false) && texts[^1].Text == "Message : Mon traceur Zorglub ne fonctionne plus","General advice without a solution: " + unknown.GetRawText());
+        Ensure(steps.Contains("search") && prompts.Select(p => p.Kind).SequenceEqual(["plan"]) && Field(unknown,"mode") == "advice" && unknown.GetProperty("sources").GetArrayLength() == 0
+            && Field(unknown,"mark") == "" && Field(unknown,"answer") == RelaisPrompts.Unknown && texts.All(t => t.Kind != "general"),
+            "No solution and no general advice: " + unknown.GetRawText() + " / " + Kinds());
         finishes = false;
-        Pass("Aucune solution dans GLPI : l’agent cherche, puis conseil général marqué et sans source");
+        Pass("Aucune solution dans GLPI : l’agent cherche, puis l’application dit qu’elle ne sait pas, sans conseil général ni source");
 
         // A question that only looks like a list of GLPI is answered first; without a useful piece, the agent lists.
         var listed = await Say("Donne-moi la liste des imprimantes",null,"""{"objet":"imprimantes","genre":"recherche","recherche":"Liste des imprimantes"}""","Utiles : aucun");
