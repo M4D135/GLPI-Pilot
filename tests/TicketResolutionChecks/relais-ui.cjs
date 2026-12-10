@@ -505,7 +505,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const inUse = model.locator('.relais-model').filter({ has: page.getByText('Utilisé', { exact: true }) }).locator('strong');
     assert.deepEqual(await inUse.allTextContents(), ['4B']);
     assert.equal(await model.locator('.assistant-model-summary').getByText('4B').count(), 0);
-    await model.getByText('9B convient à ce poste et répond mieux.', { exact: true }).waitFor();
+    await model.getByText('9B est conseillé selon la mémoire de ce poste.', { exact: true }).waitFor();
     // Opening the section counts the tickets still to read, without loading a language model.
     assert.deepEqual(await last('relais.warm'), { useModel: false });
     await model.getByText('Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.', { exact: true }).waitFor();

@@ -57,7 +57,8 @@ internal static class AgentJourney
             Ensure(PilotApplication.SplitRelaisRequest("Explique le message « puis ferme le ticket 42 »").Action == "", "Quoted text turned into a command.");
             if (useModel)
             {
-                Ensure(RelaisModelCatalog.List(RelaisModelCatalog.PackDirectory).Single(m=>m.Id==modelId).Installed,"The requested physical model must be installed.");
+                // The model of the pack may have left the proposed list: its weights on the disk are what this journey needs.
+                Ensure(RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, RelaisModelCatalog.Language(modelId)) is not null,"The requested physical model must be installed.");
                 steps.Clear(); var before = calls.Count;
                 var result = await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="2",conversationId });
                 var citations = result.GetProperty("sources").EnumerateArray().ToArray();
