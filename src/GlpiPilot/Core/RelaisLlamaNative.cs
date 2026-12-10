@@ -703,6 +703,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             _rankModel = _loadModel(request.Weights, parameters);
             if (_rankModel == IntPtr.Zero) return new("unsupported", []);
             _rankVocab = _vocabOf(_rankModel);
+            // Weights that declare another pooling compute vectors: forced into this slot they would give numbers that are not scores.
+            if (DeclaresAnotherPooling(_rankModel)) { UnloadRank(); return new("unsupported", []); }
             // A score is one float per pair: with LLAMA_POOLING_TYPE_RANK, llama_get_embeddings_seq gives float[n_cls_out].
             uint? outputs = BindClassifier();
             if (outputs is null || outputs != 1u) { UnloadRank(); return new("unsupported", []); }
@@ -817,6 +819,20 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     {
         try { return Function<T>(name); }
         catch (EntryPointNotFoundException) { return null; }
+    }
+
+    // A reranker declares the rank pooling of its classification head in "<architecture>.pooling_type". Weights that say
+    // nothing are left to the checks that follow; weights that name another pooling are not a reranker.
+    private bool DeclaresAnotherPooling(IntPtr model)
+    {
+        string? Value(string key)
+        {
+            var buffer = new byte[128];
+            int length = _meta(model, key, buffer, (nuint)buffer.Length);
+            return length < 0 ? null : Encoding.UTF8.GetString(buffer, 0, Math.Min(length, buffer.Length - 1));
+        }
+        return Value("general.architecture") is { Length: > 0 } architecture && Value(architecture + ".pooling_type") is { } pooling
+            && pooling != RankPoolingType.ToString(CultureInfo.InvariantCulture);
     }
 
     private uint? BindClassifier()
