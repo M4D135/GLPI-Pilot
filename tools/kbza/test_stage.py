@@ -34,7 +34,7 @@ class Staging(unittest.TestCase):
 
     def test_explicit_private_staging_rechecks_sources_and_never_qualifies_fake_windows(self):
         result = stage.verify(self.root, self.hash)
-        self.assertEqual(result["sourceFiles"], 134)
+        self.assertEqual(result["sourceFiles"], 135)
         self.assertFalse(result["windowsQualified"])
         self.assertEqual(result["publicationLicense"], "not_granted_by_upstream")
         with self.assertRaisesRegex(ValueError, "has not passed integration"):

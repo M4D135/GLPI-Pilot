@@ -13,8 +13,8 @@ import shutil
 import tempfile
 
 HERE = Path(__file__).absolute().parent
-SOURCE_HASH = "740f6d23de3552a059a745793312837a48a9db39296e54f6b5c702c5694b2fd3"
-UPSTREAM = "01dd0682aec02d75b2daf6be92910b8eada50c0e"
+SOURCE_HASH = "35df9cfa1dfa122e22699c93dbc3ffefbae4e855e16fa101f2f1ea8a96bea10f"
+UPSTREAM = "eb476750d385bd7911fe1b364b14ba60db80aec8"
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -56,7 +56,7 @@ def verify(component_root, runtime_manifest_sha256, qualification_path=None, req
     if sha(source) != SOURCE_HASH or sha(HERE / "upstream.json") != SOURCE_HASH:
         raise ValueError("KBZA source allowlist does not match the pinned inventory")
     inventory = json.loads(source.read_text(encoding="utf-8"))
-    if inventory["commit"] != UPSTREAM or len(inventory["files"]) != 134:
+    if inventory["commit"] != UPSTREAM or len(inventory["files"]) != 135:
         raise ValueError("KBZA source inventory is incomplete")
     files = ["upstream/upstream.json", "glpi_bridge.py", "NOTICE-KBZA.txt", "component.json", "runtime.json", "qualification-manifest.json"]
     for row in inventory["files"]:
@@ -72,7 +72,7 @@ def verify(component_root, runtime_manifest_sha256, qualification_path=None, req
         raise ValueError("The upstream licensing notice changed")
     metadata = json.loads(file(root, "component.json").read_text(encoding="utf-8"))
     if (metadata.get("schema") != "glpi-kbza-component/1" or metadata.get("upstreamCommit") != UPSTREAM
-            or metadata.get("sourceFiles") != 134 or metadata.get("bridgeSha256") != bridge_hash
+            or metadata.get("sourceFiles") != 135 or metadata.get("bridgeSha256") != bridge_hash
             or metadata.get("containsUserData") is not False or metadata.get("containsChatWeights") is not False):
         raise ValueError("The component receipt is invalid")
     runtime = json.loads(file(root, "runtime.json").read_text(encoding="utf-8"))
@@ -126,7 +126,7 @@ def verify(component_root, runtime_manifest_sha256, qualification_path=None, req
         and all(checks.get(name) is True for name in needed))
     if require_windows_qualified and not qualified:
         raise ValueError("The actual pinned Windows journal/vector/ACL pack has not passed integration qualification")
-    return {"schema": "glpi-kbza-stage/1", "files": files, "sourceFiles": 134, "upstreamCommit": UPSTREAM,
+    return {"schema": "glpi-kbza-stage/1", "files": files, "sourceFiles": 135, "upstreamCommit": UPSTREAM,
         "bridgeSha256": bridge_hash, "runtimeManifestSha256": runtime_manifest_sha256,
         "windowsQualified": qualified, "boundedKbzaSearch": False, "containsUserData": False,
         "containsChatWeights": False, "publicationLicense": "not_granted_by_upstream",

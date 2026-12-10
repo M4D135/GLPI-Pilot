@@ -16,7 +16,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ApprovedManifest = '438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33'
-$ApprovedCommit = '01dd0682aec02d75b2daf6be92910b8eada50c0e'
+$ApprovedCommit = 'eb476750d385bd7911fe1b364b14ba60db80aec8'
 $ApprovedBge = '6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06'
 $Repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $Utf8 = [Text.UTF8Encoding]::new($false)
@@ -304,7 +304,7 @@ try {
     Require ($Report.bridgeSha256 -eq (Hash-File (Join-Path $Repository 'tools/kbza/glpi_bridge.py'))) 'The component bridge differs from the code being qualified.'
     Require ((Hash-File (Join-Path $ComponentRoot 'qualification-manifest.json')) -eq $ApprovedManifest) 'The runtime manifest does not match the independently approved pin.'
     $metadata = Get-Content -LiteralPath (Join-Path $ComponentRoot 'component.json') -Raw | ConvertFrom-Json -AsHashtable
-    Require ($metadata.upstreamCommit -eq $ApprovedCommit -and $metadata.sourceFiles -eq 134) 'The component source receipt is not the pinned 134-file source pack.'
+    Require ($metadata.upstreamCommit -eq $ApprovedCommit -and $metadata.sourceFiles -eq 135) 'The component source receipt is not the pinned 135-file source pack.'
     $bgePath = Join-Path (Split-Path -Parent $InferenceRoot) 'knowledge/embeddings/bge-m3-q4_k_m.gguf'
     Require ([IO.File]::Exists($bgePath) -and (Get-Item -LiteralPath $bgePath).Length -eq 437778496 -and (Hash-File $bgePath) -eq $ApprovedBge) 'The inference pack must have the pinned BGE model in its sibling knowledge directory.'
     $Report.bgeSha256 = $ApprovedBge
