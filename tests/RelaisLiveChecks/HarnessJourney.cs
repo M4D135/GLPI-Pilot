@@ -358,7 +358,13 @@ internal static class HarnessJourney
             Ensure(status.GetProperty("running").GetBoolean() && !status.GetProperty("suspended").GetBoolean() && !status.GetProperty("enabled").GetBoolean() && status.GetProperty("downloadBytes").GetInt64() == RelaisHarnessComponent.Published.Bytes, "status", status.GetRawText());
             var pids = File.ReadAllLines(engines).Where(l => l.StartsWith("pid ", StringComparison.Ordinal)).Select(l => int.Parse(l[4..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             await app.DisposeAsync();
-            Ensure(starts > 0 && pids.Length > 0 && pids.All(pid => { try { using var p = System.Diagnostics.Process.GetProcessById(pid); return p.HasExited; } catch (ArgumentException) { return true; } }) && Directory.GetDirectories(Path.Combine(scratch, "marche")).Length == 0, "nothing is left", string.Join(",", pids));
+            // The application ends the job of its children and waits two seconds for it: on a loaded runner Windows may take longer to end
+            // them and release their folders, so what is left is checked again for up to ten seconds.
+            static bool Ended(int pid) { try { using var p = System.Diagnostics.Process.GetProcessById(pid); return p.HasExited; } catch (ArgumentException) { return true; } }
+            string[] Folders() => Directory.GetDirectories(Path.Combine(scratch, "marche"));
+            for (var look = 0; look < 40 && (pids.Any(pid => !Ended(pid)) || Folders().Length > 0); look++) await Task.Delay(250);
+            Ensure(starts > 0 && pids.Length > 0 && pids.All(Ended) && Folders().Length == 0, "nothing is left", "processus " + string.Join(",", pids)
+                + " · encore actifs : " + string.Join(",", pids.Where(pid => !Ended(pid))) + " · dossiers restants : " + string.Join(",", Folders().Select(folder => Path.GetFileName(folder))));
             Pass("arrêt par la personne, état, fermeture sans processus ni dossier restant");
         }
         finally

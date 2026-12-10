@@ -73,7 +73,11 @@ internal static class AgentJourney
                 Console.WriteLine($"Moteur résident dans le parcours : {RelaisLocalModel.ResidentAnswers} générations, {RelaisLocalModel.ReusedTokens} tokens repris du cache");
                 long reused = RelaisLocalModel.ReusedTokens; int answered = RelaisLocalModel.ResidentAnswers;
                 steps.Clear();
-                await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="4" });
+                // Only the cache is checked here. The small model sometimes adds a filter that GLPI does not offer, and in a new conversation
+                // that refusal ends the turn: the planner itself is checked above.
+                try { await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="4" }); }
+                catch (InvalidDataException refused) when (refused.Message == "Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.")
+                { Console.WriteLine("Nouvelle conversation : le modèle a demandé un filtre absent de GLPI, recherche refusée ; seul le cache est vérifié ici"); }
                 Ensure(steps.Contains("plan") && RelaisLocalModel.ResidentAnswers > answered && RelaisLocalModel.ReusedTokens > reused,
                     "A new conversation must take the constant head of the application from the cache of the resident engine.");
                 Console.WriteLine($"PASS Nouvelle conversation : {RelaisLocalModel.ResidentAnswers - answered} générations du moteur résident, {RelaisLocalModel.ReusedTokens - reused} tokens repris du cache");
