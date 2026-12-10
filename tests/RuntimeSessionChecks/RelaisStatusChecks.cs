@@ -67,8 +67,53 @@ internal static class RelaisStatusChecks
             if (status.GetProperty("profile").GetProperty("active").GetString() != "user"
                 || status.TryGetProperty("models", out _) || status.TryGetProperty("selectedModel", out _)
                 || status.TryGetProperty("modelId", out _) || status.TryGetProperty("selectedId", out _)
-                || status.TryGetProperty("selectionNotice", out _))
+                || status.TryGetProperty("selectionNotice", out _) || status.TryGetProperty("ranking", out _))
                 throw new InvalidOperationException("The conversation-only status must retain its restricted fields.");
+        }),
+        ("Relais downloads: ranking status and confirmed removal preserve chat and BGE", async () =>
+        {
+            await using var f = new SessionFixture();
+            var absent = (await f.Call("relais.agent.status")).GetProperty("ranking");
+            if (absent.GetProperty("id").GetString() != RelaisModelCatalog.RankingId
+                || absent.GetProperty("installed").GetBoolean() || absent.GetProperty("recommended").GetBoolean()
+                || absent.GetProperty("downloadBytes").GetInt64() != RelaisModelCatalog.Ranking.Bytes)
+                throw new InvalidOperationException("The optional ranker must have its own uninstalled status.");
+            var directory = Path.Combine(f.Root, "Relais", "models");
+            Directory.CreateDirectory(directory);
+            var rankPath = Path.Combine(directory, RelaisModelCatalog.Ranking.FileName);
+            var meaningPath = Path.Combine(directory, RelaisModelCatalog.Meaning.FileName);
+            var chat = RelaisModelCatalog.Language(RelaisModelCatalog.FastId);
+            var chatPath = Path.Combine(directory, chat.FileName);
+            WriteWeights(rankPath, RelaisModelCatalog.Ranking);
+            WriteWeights(meaningPath, RelaisModelCatalog.Meaning);
+            WriteWeights(chatPath, chat);
+            RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory, chat.Id);
+            var installed = await f.Call("relais.agent.status");
+            if (!installed.GetProperty("ranking").GetProperty("installed").GetBoolean()
+                || installed.GetProperty("models").EnumerateArray().Any(row => row.GetProperty("id").GetString() == RelaisModelCatalog.RankingId)
+                || installed.GetProperty("selectedId").GetString() != chat.Id)
+                throw new InvalidOperationException("Installing the ranker must not change the selected chat model or its catalogue.");
+            try { await f.Call("relais.agent.remove", new { modelId = RelaisModelCatalog.RankingId }); throw new Exception("Unconfirmed removal accepted."); }
+            catch (InvalidOperationException) { }
+            foreach (var refused in new[] { chat.Id, RelaisModelCatalog.MeaningId, "../weights" })
+            {
+                try { await f.Call("relais.agent.remove", new { modelId = refused, confirmed = true }); throw new Exception("Non-ranker removal accepted."); }
+                catch (InvalidDataException) { }
+            }
+            if (!File.Exists(rankPath) || !File.Exists(meaningPath) || !File.Exists(chatPath))
+                throw new InvalidOperationException("Rejected removals must leave every component intact.");
+            using (var file = File.OpenWrite(rankPath)) file.SetLength(24);
+            var damaged = (await f.Call("relais.agent.status")).GetProperty("ranking");
+            if (damaged.GetProperty("installed").GetBoolean() || string.IsNullOrEmpty(damaged.GetProperty("issue").GetString()))
+                throw new InvalidOperationException("A damaged ranker must be reported for repair.");
+            var removed = await f.Call("relais.agent.remove", new { modelId = RelaisModelCatalog.RankingId, confirmed = true });
+            var after = await f.Call("relais.agent.status");
+            if (!removed.GetProperty("removed").GetBoolean() || File.Exists(rankPath)
+                || after.GetProperty("ranking").GetProperty("installed").GetBoolean()
+                || !after.GetProperty("meaning").GetProperty("installed").GetBoolean()
+                || after.GetProperty("selectedId").GetString() != chat.Id || !File.Exists(chatPath)
+                || RelaisLocalModel.PackWrites != 0)
+                throw new InvalidOperationException("Removing a damaged ranker must preserve BGE, the selected chat model and the released pack lease.");
         })
     ];
 

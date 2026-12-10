@@ -89,6 +89,47 @@ internal static class RelaisModelChecks
             catch (InvalidDataException) { }
         }
         finally { File.Delete(vectors); }
+        var ranking = RelaisModelCatalog.RankingOption(pack);
+        if (ranking is not { Id: RelaisModelCatalog.RankingId, Installed: false, EngineInstalled: true, Recommended: false }
+            || options.Any(row => row.Id == ranking.Id) || RelaisModelCatalog.ChatIds.Contains(ranking.Id)
+            || RelaisModelCatalog.Get(ranking.Id) != RelaisModelCatalog.Ranking)
+            throw new Exception("Le reclasseur doit rester un composant distinct du catalogue de chat.");
+        var rankWeights = Path.Combine(directory, RelaisModelCatalog.Ranking.FileName);
+        var bundledRank = Path.Combine(pack, "models", RelaisModelCatalog.Ranking.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(bundledRank)!);
+        WriteWeights(rankWeights, RelaisModelCatalog.Ranking);
+        WriteWeights(bundledRank, RelaisModelCatalog.Ranking);
+        File.WriteAllBytes(rankWeights + ".partial", [1, 2, 3]);
+        try
+        {
+            if (!RelaisModelCatalog.RankingOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed)
+                || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DistilledId || RelaisModelCatalog.LanguageForWeights(rankWeights) is not null)
+                throw new Exception("Le reclasseur installé ne doit jamais devenir le modèle de langage.");
+            try { RelaisModelCatalog.Select(pack, ranking.Id); throw new Exception("Le reclasseur a été choisi pour écrire."); }
+            catch (InvalidDataException) { }
+            WriteWeights(vectors, RelaisModelCatalog.Meaning);
+            WriteWeights(phantom, mini);
+            RelaisModelCatalog.RemoveRanking(pack);
+            if (File.Exists(rankWeights) || File.Exists(bundledRank) || File.Exists(rankWeights + ".partial")
+                || RelaisModelCatalog.RankingOption(pack).Installed || !RelaisModelCatalog.MeaningOption(pack).Installed
+                || RelaisModelCatalog.WeightsPath(pack, mini) != phantom)
+                throw new Exception("Le retrait doit effacer seulement les poids du reclasseur, sans repli sur une autre copie.");
+            File.WriteAllBytes(rankWeights, [0, 0, 0]);
+            if (RelaisModelCatalog.RankingOption(pack) is not { Installed: false, Issue.Length: > 0 })
+                throw new Exception("Un reclasseur tronqué doit être proposé à la réparation.");
+            var bundleLease = Path.Combine(pack, "models", ".install.lock");
+            File.Delete(bundleLease);
+            RelaisModelCatalog.RemoveRanking(pack);
+            if (RelaisModelCatalog.RankingOption(pack) is not { Installed: false, Issue.Length: 0 } || File.Exists(bundleLease))
+                throw new Exception("Le retrait doit rendre un état absent sans écrire dans le pack qui ne contient pas de reclasseur.");
+            File.WriteAllBytes(rankWeights + ".partial", [1, 2, 3]);
+            if (RelaisModelCatalog.RankingOption(pack) is not { Installed: false, Issue.Length: 0, Removable: true })
+                throw new Exception("Un téléchargement de reclasseur interrompu doit rester retirable après réouverture.");
+            RelaisModelCatalog.RemoveRanking(pack);
+            if (RelaisModelCatalog.RankingOption(pack).Removable || File.Exists(rankWeights + ".partial"))
+                throw new Exception("Le retrait doit aussi effacer les poids partiels du reclasseur.");
+        }
+        finally { File.Delete(rankWeights); File.Delete(rankWeights + ".partial"); File.Delete(bundledRank); File.Delete(vectors); File.Delete(phantom); }
         // Without a valid choice, the only installed model serves, whatever it is.
         foreach (var only in new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId, RelaisModelCatalog.DistilledId })
         {
@@ -314,7 +355,9 @@ internal static class RelaisModelChecks
             (RelaisModelCatalog.Qwen4Id, "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15537914144L,
                 "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033", RelaisPromptStyle.Qwen4),
             (RelaisModelCatalog.MeaningId, "gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf", 437778496L,
-                "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06", RelaisPromptStyle.Gguf)
+                "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06", RelaisPromptStyle.Gguf),
+            (RelaisModelCatalog.RankingId, "gpustack/bge-reranker-v2-m3-GGUF/resolve/3093af03b1a635e67b084b1d8c03c5f5e020fd05/bge-reranker-v2-m3-Q8_0.gguf", 635676416L,
+                "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3", RelaisPromptStyle.Gguf)
         })
         {
             var pinned = RelaisModelCatalog.Get(id);
@@ -334,14 +377,19 @@ internal static class RelaisModelChecks
             || ngram.FileName != "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf" || ngram.Bytes != 21760487616L
             || ngram.Sha256 != "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e")
             throw new Exception("La table n-gram de Qwen4 doit conserver son chemin distant et être renommée comme seconde partie à côté du modèle.");
-        foreach (var file in current.SelectMany(id => RelaisModelCatalog.Get(id).Files))
+        var installedIds = current.Concat([RelaisModelCatalog.MeaningId, RelaisModelCatalog.RankingId]).ToArray();
+        if (installedIds.Distinct(StringComparer.Ordinal).Count() != installedIds.Length
+            || RelaisModelCatalog.Ranking.FileName != "bge-reranker-v2-m3-q8_0.gguf"
+            || RelaisModelCatalog.Ranking.Source != "BAAI/bge-reranker-v2-m3")
+            throw new Exception("Les composants doivent conserver des identifiants distincts et le fichier publié du reclasseur.");
+        foreach (var file in installedIds.SelectMany(id => RelaisModelCatalog.Get(id).Files))
         {
             if (file.Bytes <= 0 || file.Sha256.Length != 64 || file.Sha256.Any(c => !Uri.IsHexDigit(c))
                 || file.Revision.Length != 40 || file.Revision.Any(c => !Uri.IsHexDigit(c))
                 || Path.GetFileName(file.FileName) != file.FileName || !file.FileName.EndsWith(".gguf", StringComparison.Ordinal))
                 throw new Exception("Taille, empreinte, révision ou nom local incorrect dans le catalogue : " + file.FileName + ".");
         }
-        var fileNames = current.SelectMany(id => RelaisModelCatalog.Get(id).Files).Select(file => file.FileName).ToArray();
+        var fileNames = installedIds.SelectMany(id => RelaisModelCatalog.Get(id).Files).Select(file => file.FileName).ToArray();
         if (fileNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fileNames.Length)
             throw new Exception("Deux fichiers du catalogue ne doivent pas partager le même nom local.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))

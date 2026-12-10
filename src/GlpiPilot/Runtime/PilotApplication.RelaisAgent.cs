@@ -98,7 +98,7 @@ public sealed partial class PilotApplication
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
             return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
                 canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
-                meaning = RelaisModelCatalog.MeaningOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id) });
+                meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id) });
         });
         Register("relais.agent.connect", async (_, ct) =>
         {
@@ -137,7 +137,8 @@ public sealed partial class PilotApplication
                     throw new InvalidOperationException(running.ModelId == model.Id ? "Ce modèle est déjà en cours de téléchargement."
                         : "Un autre modèle est en cours de téléchargement. Attendez sa fin ou interrompez-le.");
                 // The search by meaning comes with a language model in one click, after it.
-                StartRelaisInstall(model, Flag(a,"withMeaning") && model != RelaisModelCatalog.Meaning && !RelaisMeaningInstalled ? RelaisModelCatalog.Meaning : null);
+                StartRelaisInstall(model, Flag(a,"withMeaning") && model.Id is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)
+                    && !RelaisMeaningInstalled ? RelaisModelCatalog.Meaning : null);
             }
             return Task.FromResult<object?>(new { started = true, modelId = model.Id });
         });
@@ -145,6 +146,23 @@ public sealed partial class PilotApplication
         {
             lock (_relaisInstallGate) { if (_relaisInstall is { State: "downloading" } job) job.Cancellation.Cancel(); }
             return Task.FromResult<object?>(new { cancelled = true });
+        });
+        Register("relais.agent.remove", async (a, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (Text(a, "modelId", 80) != RelaisModelCatalog.RankingId)
+                throw new InvalidDataException("Seul le composant de reclassement peut être retiré ici.");
+            if (!Flag(a, "confirmed")) throw new InvalidOperationException("Confirmez le retrait du composant de reclassement.");
+            lock (_relaisInstallGate)
+                if (_relaisInstall is { State: "downloading" })
+                    throw new InvalidOperationException("Attendez la fin du téléchargement ou interrompez-le avant de retirer le composant.");
+            await StopDocumentJobAsync();
+            using (await RelaisLocalModel.WritingPackAsync(ct))
+            {
+                ct.ThrowIfCancellationRequested();
+                RelaisModelCatalog.RemoveRanking(RelaisModelCatalog.PackDirectory);
+            }
+            return new { removed = true, modelId = RelaisModelCatalog.RankingId };
         });
         Register("relais.agent.import", async (_, ct) =>
         {
@@ -156,7 +174,7 @@ public sealed partial class PilotApplication
             using (await RelaisLocalModel.WritingPackAsync(ct))
             {
                 modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
-                if (modelId != RelaisModelCatalog.MeaningId) RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
+                if (modelId is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)) RelaisModelCatalog.Select(RelaisModelCatalog.PackDirectory,modelId);
             }
             WakeRelaisIndex();
             return new { cancelled = false, modelId };
@@ -562,7 +580,7 @@ public sealed partial class PilotApplication
     private Func<string,string,CancellationToken,IProgress<long>,Task> _relaisInstaller = async (root,id,ct,progress) =>
     {
         await RelaisModelCatalog.InstallAsync(root,id,ct,progress).ConfigureAwait(false);
-        if (id != RelaisModelCatalog.MeaningId) RelaisModelCatalog.Select(root,id);
+        if (id is not (RelaisModelCatalog.MeaningId or RelaisModelCatalog.RankingId)) RelaisModelCatalog.Select(root,id);
     };
 
     // Called under the gate.

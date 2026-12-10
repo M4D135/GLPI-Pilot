@@ -35,6 +35,9 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
   });
   await componentModule.evaluate();
+  const preferences = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/assistant-preferences.js'), 'utf8'), { context });
+  await preferences.link(() => { throw new Error('Unexpected preference import.'); });
+  await preferences.evaluate();
   const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
     './relais-components.js': componentModule.namespace,
@@ -42,8 +45,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
     './relais-chat-context.js': { relaisChatContextCard: () => ({ node: el('section', {}), load() {} }) },
-    '../assistant-preferences.js': { readPreference: () => 'on', savePreference() {},
-      readGenerationPreference: () => ({ thinking: 'auto', temperature: null }), saveGenerationPreference() {} } };
+    '../assistant-preferences.js': preferences.namespace };
   const source = process.argv[2] || path.resolve(__dirname, '../../web/js/pages/assistant-settings.js');
   const module = new vm.SourceTextModule(await fs.readFile(source, 'utf8'), { context });
   await module.link(async name => {
@@ -55,6 +57,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     { id: '2b', name: '2B', installed: false, downloadBytes: 1.3e9, issue: 'Fichier incomplet.' },
     { id: '4b', name: '4B', installed: false, downloadBytes: 2.7e9 }
   ], meaning: { id: 'sens', name: 'Recherche par le sens', installed: false, engineInstalled: true, downloadBytes: .44e9 },
+    ranking: { id: 'bge-reranker-v2-m3', name: 'Reclasseur', installed: false, engineInstalled: true, downloadBytes: .635e9 },
     install: { modelId: '2b', state: 'downloading', received: 0, total: 1.3e9 } };
   const listeners = new Map(), pending = [], calls = [];
   let releaseLibrary, hold = false;
@@ -65,6 +68,7 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
       calls.push({ op, args });
       if (op === 'library.relais.status') return library;
       if (op === 'relais.agent.status') { const snapshot = structuredClone(state); return hold ? new Promise(resolve => pending.push(() => resolve(snapshot))) : snapshot; }
+      if (op === 'relais.agent.remove') { state.ranking.installed = false; state.ranking.issue = ''; state.ranking.removable = false; return { removed: true }; }
       return op === 'relais.agent.install' ? { started: true, modelId: args.modelId } : {};
     }
   };
@@ -74,9 +78,9 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   const findButton = label => all().find(node => node.tag === 'button' && node['aria-label'] === label);
   const inUse = () => all().filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length;
   const report = (stage, id, message = '') => {
-    const model = id === 'sens' ? state.meaning : state.models.find(item => item.id === id);
+    const model = id === 'sens' ? state.meaning : id === state.ranking.id ? state.ranking : state.models.find(item => item.id === id);
     state.install = { state: stage, modelId: id, received: stage === 'installed' ? model.downloadBytes : 0, total: model.downloadBytes, message };
-    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens') state.modelId = id; }
+    if (stage === 'installed') { model.installed = true; model.issue = ''; if (id !== 'sens' && id !== state.ranking.id) state.modelId = id; }
     void listeners.get('relais.agent.install.progress')(structuredClone(state.install));
   };
   const loaded = panel.load(); await settle();
@@ -126,6 +130,50 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   assert.equal(later.find(node => node['aria-label'] === 'Réparer 2B (1,3 Go)')?.disabled, false);
   assert.equal(later.filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length, 0);
   nextController.abort(); nextPanel.dispose();
+
+  hold = false; state.install = null; state.meaning.installed = false;
+  const rankController = new AbortController();
+  const rankPanel = module.namespace.createAssistantSettings({ api, signal: rankController.signal, navigate() {} });
+  await rankPanel.load(); await settle();
+  const rankCard = rankPanel.cards.find(node => node.dataset.setting === 'assistant-ranking');
+  const rankNodes = () => nodes(rankCard);
+  const rankButton = label => rankNodes().find(node => node.tag === 'button' && node['aria-label'] === label);
+  const rerank = rankNodes().find(node => node.tag === 'input' && node.type === 'checkbox');
+  assert.equal(rerank.checked, false, 'Conversation ranking must remain off on a new profile.');
+  assert.ok(rankCard.textContent.includes('Le gain de qualité n’est pas encore mesuré'));
+  rerank.checked = true; rerank.listeners.get('change')();
+  assert.equal(preferences.namespace.readPreference('rerank'), 'on', 'The checkbox must persist like the other assistant settings.');
+  await rankButton('Télécharger Reclasseur (0,6 Go)').action();
+  assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify({ op: 'relais.agent.install', args: { modelId: state.ranking.id } }),
+    'Ranker installation must not chain BGE or select a chat model.');
+  const previousModel = state.modelId;
+  report('installed', state.ranking.id); await settle();
+  assert.equal(state.modelId, previousModel);
+  assert.equal(rankButton('Utiliser Reclasseur'), undefined);
+  await rankButton('Vérifier ou réparer Reclasseur').action();
+  assert.equal(JSON.stringify(calls.at(-1).args), JSON.stringify({ modelId: state.ranking.id }));
+  report('failed', state.ranking.id, 'Vérification du reclasseur interrompue.'); await settle();
+  assert.ok(rankCard.textContent.includes('Vérification du reclasseur interrompue.'));
+  assert.ok(!rankPanel.cards.find(node => node.dataset.setting === 'assistant-model').textContent.includes('Vérification du reclasseur interrompue.'));
+  await rankButton('Retirer Reclasseur').action();
+  assert.equal(JSON.stringify(calls.findLast(call => call.op === 'relais.agent.remove').args), JSON.stringify({ modelId: state.ranking.id, confirmed: true }));
+  assert.ok(rankButton('Télécharger Reclasseur (0,6 Go)'));
+  assert.ok(rankCard.textContent.includes('Le reclasseur a été retiré de ce poste.'));
+  assert.equal(state.modelId, previousModel);
+  rankController.abort(); rankPanel.dispose();
+  state.ranking.removable = true;
+  const reopenedController = new AbortController();
+  const reopened = module.namespace.createAssistantSettings({ api, signal: reopenedController.signal, navigate() {} });
+  await reopened.load(); await settle();
+  const reopenedRank = reopened.cards.find(node => node.dataset.setting === 'assistant-ranking');
+  assert.equal(nodes(reopenedRank).find(node => node.tag === 'input' && node.type === 'checkbox').checked, true);
+  const removePartial = nodes(reopenedRank).find(node => node['aria-label'] === 'Retirer Reclasseur');
+  assert.ok(removePartial, 'Interrupted ranker weights must remain removable after reopening settings.');
+  await removePartial.action();
+  assert.equal(state.ranking.removable, false);
+  reopenedController.abort(); reopened.dispose();
+  preferences.namespace.savePreference('rerank', 'invalid');
+  assert.equal(preferences.namespace.readPreference('rerank'), 'off', 'An unknown saved preference must fail closed.');
 
   const currentModels = [
     { id: 'qwen3.8-4b-distill', name: 'Qwen3.8-4B distillé', installed: false, recommended: true },

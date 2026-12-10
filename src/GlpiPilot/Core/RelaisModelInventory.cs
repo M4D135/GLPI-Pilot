@@ -63,6 +63,31 @@ internal static partial class RelaisModelCatalog
         else if (info.Exists) Rejected[info.FullName] = new(info.Length, info.LastWriteTimeUtc);
     }
 
+    /// <summary>Remove only the optional ranker, after the host releases the resident engine.</summary>
+    internal static void RemoveRanking(string packRoot)
+    {
+        var targets = RankingTargets(packRoot).ToArray();
+        // Validate every exact catalogue path before deleting any file; never follow a link or remove a language model.
+        foreach (var target in targets) UpdateService.EnsureNoLinks(target);
+        var leases = new List<FileStream>();
+        try
+        {
+            // A read-only application pack may hold only chat weights. It needs no write lease for a user-installed ranker.
+            foreach (var directory in targets.Where(File.Exists).Select(path => Path.GetDirectoryName(path)!).Distinct(StringComparer.OrdinalIgnoreCase))
+                leases.Add(LockDirectory(directory, Path.Combine(directory, Ranking.FileName)));
+            foreach (var target in targets)
+            {
+                UpdateService.EnsureNoLinks(target);
+                if (File.Exists(target)) File.Delete(target);
+                Rejected.TryRemove(Path.GetFullPath(target), out _);
+            }
+        }
+        finally { foreach (var lease in leases) lease.Dispose(); }
+    }
+
+    private static IEnumerable<string> RankingTargets(string packRoot) =>
+        WeightsCandidates(packRoot, Ranking).SelectMany(path => new[] { path, path + ".partial" });
+
     // Called only after the replacement passed its full SHA-256 check, with the directory lease still held.
     // File.Replace commits atomically and preserves the old bytes: a failed download/import never moves the old file.
     private static void PublishWeights(string prepared, string target)

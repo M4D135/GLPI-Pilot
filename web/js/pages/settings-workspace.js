@@ -77,6 +77,7 @@ const INDEX = [
   ['Rouvrir la dernière archive au démarrage', 'demarrage rouvrir derniere archive', 'historique', 'restoreLastOnStartup'],
   ['Modèle local de l’assistant', 'modele llm local ia telecharger utiliser qwen poids assistant relais', 'assistant', 'assistant-model'],
   ['Recherche par le sens', 'recherche par le sens semantique paraphrase fautes autres mots bge telecharger tickets lus avancement assistant', 'assistant', 'assistant-meaning'],
+  ['Reclassement des résultats', 'reclasser reclasseur classement souvenirs conversation rerank bge telecharger verifier retirer assistant', 'assistant', 'assistant-ranking'],
   ['Importer le pack LLM', 'pack llm moteur importer zip hors ligne assistant', 'assistant', 'assistant-pack'],
   ['Source des réponses de l’assistant', 'source glpi direct hors connexion fiches conservees installation assistant redaction', 'assistant', 'assistant-source'],
   ['Fiches intégrées de l’assistant', 'fiches integrees generales windows microsoft 365 reseau impression assistant', 'assistant', 'assistant-sheets'],

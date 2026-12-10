@@ -173,7 +173,7 @@ async function run(request, reply) {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference() }, { signal });
+        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference() }, { signal });
       if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
       // What speaks to the memory is neither a question nor a part of the exchange.
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
@@ -190,7 +190,7 @@ async function run(request, reply) {
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...readGenerationPreference(), ...plain, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...readGenerationPreference(), ...plain, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
@@ -872,7 +872,7 @@ export async function renderRelais(ctx) {
     const generation = ++harnessRead;
     const [latest, kbza] = await Promise.all([
       api.call('relais.harness.status', {}, { signal }).catch(() => null),
-      api.call('relais.kbza.status', { source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation }, { signal }).catch(() => ({ unreadable: true }))
+      api.call('relais.kbza.status', { source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation, ...(readPreference('rerank') === 'on' ? { rerank: true } : {}) }, { signal }).catch(() => ({ unreadable: true }))
     ]);
     if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
     env.harness = latest || { unreadable: true };

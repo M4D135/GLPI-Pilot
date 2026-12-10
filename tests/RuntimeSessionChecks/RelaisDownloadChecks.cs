@@ -70,6 +70,31 @@ internal static class RelaisDownloadChecks
                 Require(log.Contains(expected, StringComparison.Ordinal) && !log.Contains("private.invalid", StringComparison.Ordinal)
                     && !log.Contains("token-secret", StringComparison.Ordinal), "The diagnostic log must retain only the safe cause.");
             }
+        }),
+        ("Relais downloads: ranking installation shares cancellation and blocks removal until the download stops", async () =>
+        {
+            await using var f = new SessionFixture();
+            var entered = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.App.UseRelaisInstallerFixture(async (_, id, ct, _) =>
+            {
+                entered.TrySetResult(id);
+                await Task.Delay(Timeout.Infinite, ct);
+            });
+            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.RankingId, withMeaning = true });
+            Require(await entered.Task.WaitAsync(TimeSpan.FromSeconds(10)) == RelaisModelCatalog.RankingId,
+                "The ranker must use the existing installer under its own catalogue ID.");
+            try { await f.Call("relais.agent.remove", new { modelId = RelaisModelCatalog.RankingId, confirmed = true }); throw new Exception("Removal during installation accepted."); }
+            catch (InvalidOperationException) { }
+            await f.Call("relais.agent.install.cancel");
+            var cancelled = await LastAsync(f, "cancelled");
+            Require(cancelled.GetProperty("modelId").GetString() == RelaisModelCatalog.RankingId && RelaisLocalModel.PackWrites == 0,
+                "Ranker cancellation must report its component and release the resident engine.");
+            var installedIds = new List<string>();
+            f.App.UseRelaisInstallerFixture((_, id, _, _) => { installedIds.Add(id); return Task.CompletedTask; });
+            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.RankingId, withMeaning = true });
+            await LastAsync(f, "installed");
+            Require(installedIds.SequenceEqual([RelaisModelCatalog.RankingId]),
+                "Installing the ranker must not chain an unrequested BGE download or select a language model.");
         })
     ];
 

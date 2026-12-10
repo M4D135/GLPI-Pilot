@@ -13,6 +13,7 @@ import { relaisChatContextCard } from './relais-chat-context.js';
 const gigabytes = bytes => formatNumber(bytes / 1e9, { maximumFractionDigits: 1 }) + ' Go';
 const hostOf = url => { try { return new URL(url).host || url; } catch { return url; } };
 const MEANING_READY = 'La recherche par le sens est installée. Les tickets résolus de ce poste sont lus en arrière-plan.';
+const RANKING_READY = 'Le reclasseur est installé. La case ci-dessous permet de l’activer pour les souvenirs de conversation ; le gain de qualité n’est pas encore mesuré.';
 
 export function createAssistantSettings({ api, signal, navigate, state }) {
   const call = (name, args = {}) => api.call(name, args, { signal });
@@ -25,18 +26,20 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const modelList = el('ul', { class: 'relais-models', 'aria-label': 'Modèles locaux' });
   // The search by meaning is installed beside a model, in the same click unless it is refused, and never used as one.
   const meaningList = el('ul', { class: 'relais-models', 'aria-label': 'Recherche par le sens' });
+  const rankingList = el('ul', { class: 'relais-models', 'aria-label': 'Reclassement des résultats' });
   const withMeaning = el('input', { type: 'checkbox', checked: true });
   const withMeaningField = field('Télécharger aussi la recherche par le sens', withMeaning, 'Elle retrouve les tickets et documents qui parlent de la même chose avec d’autres mots.');
   const indexBar = el('progress', { max: 1, value: 0, 'aria-label': 'Lecture des tickets pour la recherche par le sens' }), indexText = el('span', { class: 'help' });
   const index = el('div', { class: 'row relais-model-progress' }, indexBar, indexText);
   const modelNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
   const meaningNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  const rankingNotice = el('p', { class: 'help assistant-settings-status', role: 'status' });
   function notice(text, modelId = '') {
     noticeId = modelId; noticeText = text; drawNotice();
   }
   function drawNotice() {
-    modelNotice.textContent = ''; meaningNotice.textContent = '';
-    (isMeaning(noticeId) ? meaningNotice : modelNotice).textContent = noticeText;
+    modelNotice.textContent = ''; meaningNotice.textContent = ''; rankingNotice.textContent = '';
+    (isMeaning(noticeId) ? meaningNotice : isRanking(noticeId) ? rankingNotice : modelNotice).textContent = noticeText;
   }
   const engineNote = el('p', { class: 'help' });
   const importPack = button('Importer le pack LLM…', async () => {
@@ -44,7 +47,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     if (signal.aborted || imported?.cancelled) return;
     const revision = installRevision;
     if (!await reread() || revision !== installRevision) return;
-    notice(isMeaning(imported.modelId) ? MEANING_READY
+    notice(isMeaning(imported.modelId) ? MEANING_READY : isRanking(imported.modelId) ? RANKING_READY
       : (status?.models?.find(model => model.id === imported.modelId)?.name || 'Le modèle du pack') + ' est installé et utilisé.', imported.modelId);
   }, { icon: 'folder' });
   importPack.dataset.setting = 'assistant-pack';
@@ -57,6 +60,17 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const meaningCard = mark(card('BGE · Recherche par le sens',
     el('p', { class: 'help', text: 'La recherche par le sens complète les mots de votre question, y compris lorsque les tickets ou documents emploient d’autres termes. Elle sert aussi aux recherches menées par OpenCode. Les passages prêts sont utilisables immédiatement ; aucune question n’attend la fin de l’indexation.' }),
     meaningList, index, meaningNotice), 'assistant-meaning');
+  const rerank = el('input', { type: 'checkbox', checked: readPreference('rerank') === 'on' });
+  const rankingSaved = el('p', { class: 'help assistant-settings-status', role: 'status' });
+  rerank.addEventListener('change', () => {
+    savePreference('rerank', rerank.checked ? 'on' : 'off');
+    rankingSaved.textContent = 'Préférence enregistrée sur ce poste.';
+  });
+  const rankingCard = mark(card('Reclassement des résultats',
+    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré ; le reclassement est désactivé par défaut.' }),
+    rankingList,
+    field('Reclasser les souvenirs de conversation', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
+    rankingSaved, rankingNotice), 'assistant-ranking');
 
   // ----- Source of a new conversation -----
   const saved = el('p', { class: 'help assistant-settings-status', role: 'status' });
@@ -131,6 +145,8 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     installationField.hidden = !installations.length; libraryEmpty.hidden = !!installations.length;
   }
   const isMeaning = id => !!id && id === status?.meaning?.id;
+  const isRanking = id => !!id && id === status?.ranking?.id;
+  const isComponent = id => isMeaning(id) || isRanking(id);
   const hasEngine = () => !!status?.engineInstalled || (status?.models || []).some(model => model.engineInstalled);
   function drawComponents() { components.update({ agent: status, harness: harnessStatus, documents: documentStatus, kbza: kbzaStatus }); }
   // One row per catalogue model. A model is downloaded from its own row, then becomes the working model.
@@ -153,8 +169,9 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
       : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
     modelList.replaceChildren(...models.map(model => modelRow(model, used)));
-    withMeaningField.hidden = !offersMeaning() || models.every(model => model.installed) || isMeaning(install?.modelId);
+    withMeaningField.hidden = !offersMeaning() || models.every(model => model.installed) || isComponent(install?.modelId);
     meaningList.replaceChildren(...(meaning ? [modelRow(meaning, used)] : []));
+    rankingList.replaceChildren(...(status?.ranking ? [modelRow(status.ranking, used)] : []));
     drawIndex();
   }
   const offersMeaning = () => !!status?.meaning && !status.meaning.installed && hasEngine();
@@ -170,7 +187,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     drawComponents();
   }
   function modelRow(model, used) {
-    const current = used?.id === model.id, downloading = install?.modelId === model.id, meaning = isMeaning(model.id);
+    const current = used?.id === model.id, downloading = install?.modelId === model.id, meaning = isMeaning(model.id), ranking = isRanking(model.id);
     const size = gigabytes(model.downloadBytes || 0) + (model.installed ? ' sur le disque' : ' à télécharger');
     // A need that was never measured says so.
     const memory = model.memoryBytes ? ' · environ ' + formatNumber(model.memoryBytes / 2 ** 30, { maximumFractionDigits: 1 }) + ' Gio de mémoire vive'
@@ -200,7 +217,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         button('Interrompre', () => call('relais.agent.install.cancel'), { attributes: { 'aria-label': 'Interrompre le téléchargement de ' + model.name } })));
     } else {
       const actions = [];
-      if (model.installed && !meaning && !current)
+      if (model.installed && !meaning && !ranking && !current)
         actions.push(button('Utiliser', () => useModel(model), { attributes: { 'aria-label': 'Utiliser ' + model.name } }));
       if (model.installed)
         actions.push(button('Vérifier / réparer', () => downloadModel(model), { icon: 'refresh', disabled: !!install,
@@ -211,13 +228,16 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
           { icon: 'download', primary: meaning ? !!used : !!model.recommended, disabled: !!install,
             attributes: { 'aria-label': label + ' ' + model.name + ' (' + gigabytes(model.downloadBytes || 0) + ')' } }));
       }
+      if (ranking && (model.removable || model.installed || model.issue))
+        actions.push(button('Retirer', () => removeRanking(model), { danger: true, disabled: !!install,
+          attributes: { 'aria-label': 'Retirer ' + model.name } }));
       if (actions.length) row.append(el('div', { class: 'row' }, ...actions));
     }
     return row;
   }
   async function downloadModel(model) {
     const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
-    const both = !model.installed && !isMeaning(model.id) && offersMeaning() && withMeaning.checked;
+    const both = !model.installed && !isComponent(model.id) && offersMeaning() && withMeaning.checked;
     const action = model.installed ? 'Vérifier' : model.issue ? 'Réparer' : 'Télécharger';
     const explanation = model.installed
       ? 'Le fichier présent est vérifié par son empreinte SHA-256. S’il est incomplet ou endommagé, les poids (' + gigabytes(model.downloadBytes || 0) + ') sont téléchargés de nouveau. L’opération se poursuit en arrière-plan.'
@@ -240,6 +260,16 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     await call('relais.agent.select', { modelId: model.id });
     const revision = installRevision;
     if (await reread() && revision === installRevision) notice(model.name + ' sert aux prochaines questions.', model.id);
+  }
+  async function removeRanking(model) {
+    if (!await confirm('Retirer le reclasseur ?', 'Les poids du reclasseur sont supprimés de ce poste. Les souvenirs de conversation restent conservés et retrouvent leur ordre habituel.', 'Retirer')) return;
+    const revision = ++installRevision;
+    try {
+      await call('relais.agent.remove', { modelId: model.id, confirmed: true });
+      if (await reread() && revision === installRevision) notice('Le reclasseur a été retiré de ce poste.', model.id);
+    } catch (error) {
+      if (!signal.aborted && revision === installRevision) notice(error?.message || 'Le reclasseur n’a pas pu être retiré.', model.id);
+    }
   }
   async function reread() {
     const read = ++statusRead, before = installRevision;
@@ -288,7 +318,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
           // A chained download may already have started or failed in the snapshot, before its event arrives here.
           if (status.install && (status.install.modelId !== event.modelId || status.install.state !== event.state)) return;
           if (event.state !== 'installed') { notice(stopped, event.modelId); return; }
-          notice(isMeaning(event.modelId) ? MEANING_READY
+          notice(isMeaning(event.modelId) ? MEANING_READY : isRanking(event.modelId) ? RANKING_READY
             : (status.models?.find(model => model.id === event.modelId)?.name || 'Le modèle') + ' est installé. Il sert aux prochaines questions.', event.modelId);
         } catch (error) {
           if (!signal.aborted && revision === installRevision)
@@ -305,7 +335,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       documents.node.hidden = !documentsAllowed();
       if (documentsAllowed()) { offs.push(documents.dispose); void documents.load(); }
       void memory.load();
-      void call('relais.kbza.status', { source: 'cache', installation: installation.value || '' }).then(value => {
+      void call('relais.kbza.status', { source: 'cache', installation: installation.value || '', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}) }).then(value => {
         if (!signal.aborted) { kbzaStatus = value; drawComponents(); }
       }).catch(() => { if (!signal.aborted) { kbzaStatus = { unreadable: true }; drawComponents(); } });
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
@@ -317,5 +347,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [chatContexts.node, modelCard, meaningCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [chatContexts.node, modelCard, meaningCard, rankingCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }

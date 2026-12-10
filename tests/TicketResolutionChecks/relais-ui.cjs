@@ -438,12 +438,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       // The search by meaning: downloaded with a model or alone, never used as one.
       const meaning = { id: 'sens', name: 'Recherche par le sens', generation: '', installed: false, downloadBytes: 0.44e9, engineInstalled: true,
         description: 'Retrouve les tickets qui parlent de la même chose avec d’autres mots.' };
+      const ranking = { id: 'bge-reranker-v2-m3', name: 'Reclasseur BGE', installed: false, downloadBytes: 635676416, engineInstalled: true,
+        description: 'Relit les souvenirs de conversation déjà trouvés.' };
       let modelId = '4b', install = null, benchRows = [], vectors = { ready: 0, total: 0, working: false };
       // The host reports the background download through events, then selects the verified weights itself.
       H.reportInstall = (state, received, message = '', id = '9b') => {
-        const total = id === 'sens' ? meaning.downloadBytes : 5e9;
+        const total = id === 'sens' ? meaning.downloadBytes : id === ranking.id ? ranking.downloadBytes : 5e9;
         install = state === 'downloading' ? { modelId: id, received, total, state, message } : null;
         if (state === 'installed' && id === 'sens') { meaning.installed = true; vectors = { ready: 312, total: 878, working: true }; }
+        else if (state === 'installed' && id === ranking.id) { ranking.installed = true; ranking.removable = true; }
         else if (state === 'installed') { models.find(model => model.id === id).installed = true; modelId = id; }
         H.emit('relais.agent.install.progress', { modelId: id, received, total, state, message });
       };
@@ -455,7 +458,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         if (op === 'settings.get') return structuredClone(settings);
         if (op === 'deployment.state') return { simulation: false, fileName: 'configuration.json', defaultPath: 'C:\\Exemple\\wad\\configuration.json', seedStatus: 'none', seedMessage: 'Aucune configuration par défaut.' };
         if (op === 'relais.agent.status') return { available: true, canConnect: false, installation: 'https://glpi.exemple.test/', engineInstalled: true, modelId, models: structuredClone(models), install,
-          meaning: structuredClone(meaning), vectors, hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
+          meaning: structuredClone(meaning), ranking: structuredClone(ranking), vectors, hardware: { summary: 'Machine synthétique', devices: ['GPU synthétique'], backend: 'CPU · .NET' } };
         if (op === 'relais.warm') return null;
         if (op === 'library.relais.status') return { installations: ['https://portail-a.exemple.test/', 'https://portail-b.exemple.test/'], installed: true, model: 'Qwen fictif' };
         if (op === 'relais.agent.import') return { cancelled: true };
@@ -470,6 +473,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           return { started: true, modelId: args.modelId };
         }
         if (op === 'relais.agent.install.cancel') return { cancelled: true };
+        if (op === 'relais.agent.remove') { ranking.installed = false; ranking.removable = false; return { removed: true }; }
         // The host replays and judges the bench questions. The page only receives the rows of the report to hand over.
         if (op === 'relais.bench.starter') return { cancelled: false, name: 'Questions de démarrage', count: 2, questions: [{ id: 'actifs' }, { id: 'modules' }] };
         if (op === 'relais.bench.start') {
@@ -561,7 +565,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
     // The search by meaning follows on its own; the model in use does not change. Then its tickets are read in the background.
     assert.equal(await both.isVisible(), false);
-    assert.deepEqual(await page.getByRole('button', { name: /^Télécharger / }).evaluateAll(buttons => buttons.map(item => item.getAttribute('aria-label'))), ['Télécharger Recherche par le sens (0,4 Go)']);
+    assert.deepEqual(await page.getByRole('button', { name: /^Télécharger / }).evaluateAll(buttons => buttons.map(item => item.getAttribute('aria-label'))),
+      ['Télécharger Recherche par le sens (0,4 Go)', 'Télécharger Reclasseur BGE (0,6 Go)']);
     await page.evaluate(() => H.reportInstall('downloading', 0.22e9, '', 'sens'));
     await sense.getByText(/^0,2 Go sur 0,4 Go · 50\s%$/).waitFor();
     await page.evaluate(() => H.reportInstall('installed', 0.44e9, '', 'sens'));
@@ -576,6 +581,37 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await meaningCard.getByText('878 tickets prêts.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.equal(await model.locator('.assistant-model-summary').isVisible(), false);
+    // The ranker has its own lifecycle and opt-in; installation never selects it as a chat model.
+    const rankingCard = pane.locator('[data-setting=assistant-ranking]');
+    await rankingCard.getByRole('heading', { name: 'Reclassement des résultats', exact: true }).waitFor();
+    const rerank = rankingCard.getByLabel('Reclasser les souvenirs de conversation', { exact: true });
+    assert.equal(await rerank.isChecked(), false);
+    await rankingCard.getByText(/Le gain de qualité n’est pas encore mesuré/).waitFor();
+    await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
+    assert.deepEqual(await last('relais.agent.install'), { modelId: 'bge-reranker-v2-m3' });
+    await page.evaluate(() => H.reportInstall('installed', 635676416, '', 'bge-reranker-v2-m3'));
+    await rankingCard.getByText(/^Le reclasseur est installé\./).waitFor();
+    assert.deepEqual(await inUse.allTextContents(), ['9B']);
+    assert.equal(await rerank.isChecked(), false, 'Installing the ranker must not opt in to an unmeasured setting.');
+    assert.equal(await rankingCard.getByRole('button', { name: 'Utiliser Reclasseur BGE' }).count(), 0);
+    await rankingCard.getByRole('button', { name: 'Vérifier ou réparer Reclasseur BGE' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Vérifier / réparer', exact: true }).click();
+    assert.deepEqual(await last('relais.agent.install'), { modelId: 'bge-reranker-v2-m3' });
+    await page.evaluate(() => H.reportInstall('installed', 635676416, '', 'bge-reranker-v2-m3'));
+    await rankingCard.getByRole('button', { name: 'Retirer Reclasseur BGE' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Annuler', exact: true }).click();
+    assert.equal((await ops('relais.agent.remove')).length, 0, 'Cancelling component removal must not call the host.');
+    await rankingCard.getByRole('button', { name: 'Retirer Reclasseur BGE' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Retirer', exact: true }).click();
+    await rankingCard.getByText('Le reclasseur a été retiré de ce poste.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.agent.remove'), { modelId: 'bge-reranker-v2-m3', confirmed: true });
+    assert.deepEqual(await inUse.allTextContents(), ['9B']);
+    await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).waitFor();
+    await rerank.check();
+    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'on');
+    await rerank.uncheck();
+    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'off');
     await page.getByRole('button', { name: 'Utiliser 4B' }).click();
     await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
     assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
@@ -631,7 +667,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
     await page.locator('#cfg-search-list [role=option]', { hasText: 'Banc d’essai de l’assistant' }).first().waitFor();
-    for (const [words, label] of [['recherche sens', 'Recherche par le sens'], ['fiches integrees', 'Fiches intégrées de l’assistant']]) {
+    for (const [words, label] of [['recherche sens', 'Recherche par le sens'], ['fiches integrees', 'Fiches intégrées de l’assistant'], ['reclasser souvenirs', 'Reclassement des résultats']]) {
       await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill(words);
       await page.locator('#cfg-search-list [role=option]', { hasText: label }).first().waitFor();
     }
@@ -953,8 +989,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // ----- Real Assistant integration: open, continue and erase dated history without a chat model -----
     await page.evaluate(async () => {
       const { readPreference, savePreference } = await import('/js/assistant-preferences.js');
-      H.historyPreferences = Object.fromEntries(['source', 'model', 'history'].map(name => [name, readPreference(name)]));
-      savePreference('source', 'cache'); savePreference('model', 'off'); savePreference('history', 'on');
+      H.historyPreferences = Object.fromEntries(['source', 'model', 'history', 'rerank'].map(name => [name, readPreference(name)]));
+      savePreference('source', 'cache'); savePreference('model', 'off'); savePreference('history', 'on'); savePreference('rerank', 'on');
       const at = '2025-01-07T09:15:00+01:00';
       const quoted = 'Proposition historique <img src=x> : essayer le port 8443. Résultat non confirmé.';
       const records = {
@@ -1036,6 +1072,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const historySearch = historyPane.getByRole('searchbox', { name: 'Rechercher dans les conversations', exact: true });
     await historySearch.fill('Ce qu’on avait proposé pour Boréal'); await historySearch.press('Enter');
     await historyPane.getByText('Recherche par mots et par le sens.', { exact: false }).waitFor();
+    assert.equal((await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-search').at(-1).rerank, true,
+      'Conversation search must forward the explicit ranking preference to the host.');
     await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).click();
     const cachedAnchor = historical.cache + '-event-80', liveAnchor = historical.live + '-event-80';
     await page.locator('[data-message="' + cachedAnchor + '"]').waitFor();
@@ -1062,7 +1100,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     reply = await ask('Que proposais-tu dans cette conversation sur Boréal ?');
     const continued = await last('library.relais.ask');
     assert.equal(continued.conversationId, historical.cache); assert.equal(continued.historyConversationId, historical.cache);
-    assert.equal(continued.history, true); assert.equal(continued.useModel, false);
+    assert.equal(continued.history, true); assert.equal(continued.useModel, false); assert.equal(continued.rerank, true);
     assert.equal(continued.previous, ''); assert.equal(continued.thread, null, 'The host restores authorized history; displayed text is not promoted into a trusted thread.');
     const cachedHistoryCard = reply.locator('.assistant-conversation-source');
     assert.equal(await cachedHistoryCard.locator('blockquote').innerText(), await page.evaluate(() => H.historyQuoted));
@@ -1080,7 +1118,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await historyPane.getByRole('button', { name: 'Ouvrir Diagnostic Boréal conservé', exact: true }).count(), 0, 'Switching source replaces the scoped history list.');
     reply = await ask('Retrouve notre conversation sur Boréal');
     const liveHistoryArgs = await last('relais.agent.ask');
-    assert.equal(liveHistoryArgs.useModel, false); assert.equal(liveHistoryArgs.history, true);
+    assert.equal(liveHistoryArgs.useModel, false); assert.equal(liveHistoryArgs.history, true); assert.equal(liveHistoryArgs.rerank, true);
     assert.match(liveHistoryArgs.historyConversationId, /^[\w-]{36}$/);
     const liveHistoryCard = reply.locator('.assistant-conversation-source');
     await reply.locator('.assistant-answer').getByRole('button', { name: 'Source 1', exact: true }).click();
@@ -1100,7 +1138,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await historyPane.getByText('Aucune conversation enregistrée dans cet espace.', { exact: true }).waitFor();
     assert.equal(await page.locator('.assistant-items > *').count(), 0, 'Deleting the current history clears its visible thread.');
     const erased = (await ops('relais.kbza.operation')).filter(item => item.action === 'glpi-conversation-delete').at(-1);
-    assert.deepEqual(erased, { installation: 'https://portail-a.exemple.test/', source: 'live', action: 'glpi-conversation-delete', arguments: { conversation: historical.live, mode: 'all' }, confirmed: true });
+    assert.deepEqual(erased, { installation: 'https://portail-a.exemple.test/', source: 'live', action: 'glpi-conversation-delete', arguments: { conversation: historical.live, mode: 'all' }, rerank: true, confirmed: true });
     await ask('Nouvelle question sans historique');
     assert.notEqual((await last('relais.agent.ask')).historyConversationId, historical.live, 'The erased identifier is never silently reused.');
     assert.doesNotMatch(await page.locator('.assistant-items').innerText(), /Proposition historique|SECRET HISTORIQUE/);

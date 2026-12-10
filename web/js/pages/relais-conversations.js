@@ -1,5 +1,6 @@
 import { el, button, field, toolbar, dialog, formatDate } from '../ui.js';
 import { openKbzaSpaceClear } from './assistant-kbza.js';
+import { readPreference } from '../assistant-preferences.js';
 
 const PAGE = 30, MESSAGES = 40;
 const at = value => value && Number.isFinite(new Date(value).getTime()) ? formatDate(value) : 'Date non précisée';
@@ -106,7 +107,7 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
     return { token: generation, captured, signal: pending.signal };
   }
   const operation = (action, args, request, confirmed = false) => api.call('relais.kbza.operation',
-    { ...request.captured, action, arguments: args, ...(confirmed ? { confirmed: true } : {}) }, { signal: request.signal });
+    { ...request.captured, action, arguments: args, ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...(confirmed ? { confirmed: true } : {}) }, { signal: request.signal });
   function failed(error) {
     if (disposed || signal?.aborted || error?.name === 'AbortError' || error?.code === 'CANCELLED') return;
     notice.textContent = 'Historique indisponible : ' + (error?.message || 'la lecture n’a pas abouti.'); retry.hidden = false;

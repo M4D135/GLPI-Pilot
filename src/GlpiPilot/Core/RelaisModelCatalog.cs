@@ -10,7 +10,7 @@ namespace GlpiPilot.Core;
 // weights. MemoryEstimated: that need was not measured yet.
 internal sealed record RelaisModelOption(string Id, string Name, long DownloadBytes, bool Installed, bool EngineInstalled,
     bool Recommended, string SourceUrl, string QuantizationUrl, string Description, long MemoryBytes = 0, string Fit = "unknown", string FitNote = "",
-    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "");
+    bool MemoryShort = false, string Generation = "", bool Slow = false, bool MemoryEstimated = false, string Issue = "", bool Removable = false);
 
 /// <summary>How a request is written for the weights. Gguf: the template of the weights, which has no reasoning mode. Thinking:
 /// ChatML with Qwen's suffixes, and a private draft before a balanced or deep answer. Direct: ChatML with the empty think block
@@ -45,6 +45,7 @@ internal static partial class RelaisModelCatalog
     internal const string ExpertId = "qwen3.8-27b";
     internal const string BonsaiId = "bonsai-2.5-27b";
     internal const string MeaningId = "bge-m3";
+    internal const string RankingId = "bge-reranker-v2-m3";
     internal const string Qwen4Id = "qwen4-35b-a3b";
     internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Id];
     internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
@@ -106,6 +107,11 @@ internal static partial class RelaisModelCatalog
         "2d48f1737679ad900d5c26c5aad5410e9c70fdca", "bge-m3-Q4_K_M.gguf", "bge-m3-q4_k_m.gguf", 437778496,
         "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
         "Retrouve les tickets qui parlent de la même chose avec d’autres mots, même mal écrits.", "", RelaisPromptStyle.Gguf);
+    /// <summary>A separate cross-encoder for conversation recall. It never writes answers or joins the chat catalogue.</summary>
+    internal static readonly RelaisModelFile Ranking = new(RankingId, "Reclassement des résultats · bge-reranker-v2-m3 Q8_0", "BAAI/bge-reranker-v2-m3", "gpustack/bge-reranker-v2-m3-GGUF",
+        "3093af03b1a635e67b084b1d8c03c5f5e020fd05", "bge-reranker-v2-m3-Q8_0.gguf", "bge-reranker-v2-m3-q8_0.gguf", 635676416,
+        "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+        "Relit les souvenirs de conversation déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré.", "", RelaisPromptStyle.Gguf);
     private static readonly HttpClient Downloads = new(new HttpClientHandler { UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
     // A proxy can hold a stalled connection open. Without new bytes for this long, the download stops and stays resumable.
     internal static TimeSpan DownloadIdleTimeout { get; set; } = TimeSpan.FromSeconds(90);
@@ -114,7 +120,7 @@ internal static partial class RelaisModelCatalog
     internal static string PackDirectory => Path.Combine(AppContext.BaseDirectory, "wad", "relais");
     internal static string ExecutablePath(string root) => Path.GetFullPath(Path.Combine(root, "bin", OperatingSystem.IsWindows() ? "llama-completion.exe" : "llama-completion"));
     /// <summary>Anything the catalogue installs.</summary>
-    internal static RelaisModelFile Get(string id) => id == MeaningId ? Meaning : Language(id);
+    internal static RelaisModelFile Get(string id) => id switch { MeaningId => Meaning, RankingId => Ranking, _ => Language(id) };
     /// <summary>A model that writes answers.</summary>
     internal static RelaisModelFile Language(string id) => Models.FirstOrDefault(model => model.Id == id)
         ?? throw new InvalidDataException("Modèle absent du catalogue Relais.");
@@ -209,6 +215,12 @@ internal static partial class RelaisModelCatalog
         File.Exists(ExecutablePath(packRoot)), false, "https://huggingface.co/" + Meaning.Source,
         $"https://huggingface.co/{Meaning.Repository}/blob/{Meaning.Revision}/{Meaning.RemoteFile}", Meaning.Description,
         Issue: WeightsIssue(packRoot, Meaning));
+
+    /// <summary>The optional ranking component, with the same inventory checks as semantic embeddings.</summary>
+    internal static RelaisModelOption RankingOption(string packRoot) => new(Ranking.Id, Ranking.Name, Ranking.Bytes, WeightsPath(packRoot, Ranking) is not null,
+        File.Exists(ExecutablePath(packRoot)), false, "https://huggingface.co/" + Ranking.Source,
+        $"https://huggingface.co/{Ranking.Repository}/blob/{Ranking.Revision}/{Ranking.RemoteFile}", Ranking.Description,
+        Issue: WeightsIssue(packRoot, Ranking), Removable: RankingTargets(packRoot).Any(File.Exists));
 
     internal static string SelectedId(string? packRoot = null)
     {
