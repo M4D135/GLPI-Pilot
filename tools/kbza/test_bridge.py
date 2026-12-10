@@ -83,9 +83,14 @@ class Wire:
         self.visible = True
         self.source_allowed = lambda source: True
         self.visibility_candidates = []
+        self.rerank = None  # a host that does not announce a reranker is never asked for a score
+        self.rerank_requests = []
 
     def request(self, action, args):
         self.calls.append(action)
+        if action == "rerank" and self.rerank is not None:
+            self.rerank_requests.append(json.loads(bridge.canonical(args)))
+            return self.rerank(args)
         if action == "visible":
             self.visibility_candidates.extend(json.loads(bridge.canonical(args["candidates"])))
             return [row["id"] for row in args["candidates"]
@@ -422,6 +427,57 @@ class HostConformance(unittest.TestCase):
         status = self.host.status()["engine"]["native_status"]
         self.assertGreater(status["stored_vectors"], 0)
         self.assertEqual(status["model_revision"], bridge.VECTOR_PROFILE)
+
+    def test_host_reranker_orders_the_recalled_passages_and_any_refusal_keeps_the_fusion_order(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True, rerank=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        told = {"c1": "Le papier reste coincé dans le bac de l’imprimante du service comptable.",
+                "c2": "L’imprimante réseau ne répond plus depuis la mise à jour du pilote.",
+                "c3": "Le copieur de l’accueil imprime des pages blanches."}
+        for conversation, question in told.items():
+            self.capture(conversation=conversation, question=question, answer="Observation conservée.")
+        self.assertEqual(self.host.operate({"action": "engine-run", "arguments": {"operation_id": "projection-rerank"}})["state"], "complete")
+        self.assertTrue(self.host.status()["capabilities"]["rerank"])
+        # The score is the host's alone: this frozen one prefers a single word, and verifies the protocol, not a real model.
+        def prefer(word):
+            return lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [5.0 if word in value else -5.0 for value in args["texts"]]}
+        query = "imprimante bloquée"
+        self.wire.rerank = prefer("pilote")
+        first = self.host.recall({"query": query})
+        self.assertEqual(first["rerank"], "applied")
+        self.assertIn("pilote", first["sources"][0]["text"])
+        asked = self.wire.rerank_requests[-1]
+        self.assertEqual((asked["profile"], asked["query"]), (bridge.RERANK_PROFILE, query))
+        self.assertGreaterEqual(len(asked["texts"]), 2)
+        self.wire.rerank = prefer("pages blanches")
+        self.assertIn("pages blanches", self.host.recall({"query": query})["sources"][0]["text"])
+        # Without a confirmed score KBZA answers exactly as it does for a host that has no reranker, and says so.
+        plain = bridge.Bridge(bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True), self.api)
+        fusion = [row["id"] for row in plain.recall({"query": query})["sources"]]
+        self.assertTrue(fusion)
+        def refused(args):
+            raise ValueError("host_callback_unconfirmed")
+        for reply in (refused, lambda args: {"profile": "another-model/1", "scores": [0.0] * len(args["texts"])},
+                      lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [1.0]},
+                      lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [float("nan")] * len(args["texts"])},
+                      lambda args: {"profile": bridge.RERANK_PROFILE, "scores": [True] * len(args["texts"])}):
+            self.wire.rerank = reply
+            kept = self.host.recall({"query": query})
+            self.assertEqual(kept["rerank"], "failed")
+            self.assertIn("conversation_rerank_unconfirmed; fusion_order", kept["warnings"])
+            self.assertEqual([row["id"] for row in kept["sources"]], fusion)
+
+    def test_without_an_announced_reranker_no_score_is_ever_requested(self):
+        self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)
+        self.host = bridge.Bridge(self.adapter, self.api)
+        self.capture(question="Le papier reste coincé dans la file et ne sort plus.", answer="Vérifiez la file en attente.")
+        self.host.operate({"action": "engine-run", "arguments": {"operation_id": "projection-plain"}})
+        self.wire.rerank = lambda args: self.fail("A host without a reranker was asked for a score.")
+        result = self.host.recall({"query": "imprimante bloquée"})
+        self.assertEqual(result["rerank"], "disabled")
+        self.assertTrue(result["sources"])
+        self.assertNotIn("rerank", self.wire.calls)
+        self.assertFalse(self.host.status()["capabilities"]["rerank"])
 
     def test_forget_removes_original_title_learning_and_native_vectors(self):
         self.adapter = bridge.GlpiAdapter(self.temp.name, "1" * 64, self.wire, embeddings=True)

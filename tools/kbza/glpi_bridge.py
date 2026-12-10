@@ -23,6 +23,8 @@ SCHEMA = "glpi-kbza/1"
 UPSTREAM = "eb476750d385bd7911fe1b364b14ba60db80aec8"
 SOURCE_MANIFEST_SHA256 = "35df9cfa1dfa122e22699c93dbc3ffefbae4e855e16fa101f2f1ea8a96bea10f"
 VECTOR_PROFILE = "glpi-bge-m3-q4_k_m-int8-normalized/1"
+# The reranker GLPI serves beside BGE. Its scores only order one answer and are never stored.
+RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"
 MAX_WIRE = 2 * 1024 * 1024
 MAX_TURN = 128 * 1024
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
@@ -201,7 +203,40 @@ class NoReranker:
         raise ValueError("reranker_not_configured")
 
 
-def bge_connector(journal, home, encoder, audit=None):
+class HostReranker:
+    """Relevance scores from the reranker of the GLPI process.
+
+    KBZA already retrieved the passages; a score only chooses which of them come
+    first. Any refusal, wrong count or non-finite score is a ValueError, which
+    the unchanged KBZA connector answers with its own fusion order.
+    """
+    # The pool the connector reorders and the passage length upstream scores.
+    CANDIDATES, MAX_PASSAGE_CHARS, MAX_QUERY_CHARS = 20, 1200, 4096
+
+    def __init__(self, wire):
+        self.wire = wire
+
+    def availability(self):
+        return {"ready": True, "disabled": False, "model_available": True, "model_id": RERANK_PROFILE,
+                "model_revision": RERANK_PROFILE, "candidates": self.CANDIDATES, "fallback": "fusion_order"}
+
+    def score(self, query, texts):
+        if (type(query) is not str or type(texts) is not list or not 1 <= len(texts) <= 64
+                or any(type(value) is not str for value in texts)):
+            raise ValueError("rerank_request_invalid")
+        reply = self.wire.request("rerank", {"query": query[:self.MAX_QUERY_CHARS], "profile": RERANK_PROFILE,
+                                             "texts": [value[:self.MAX_PASSAGE_CHARS] for value in texts]})
+        if type(reply) is not dict or reply.get("profile") != RERANK_PROFILE:
+            raise ValueError("rerank_profile_changed")
+        scores = reply.get("scores")
+        if type(scores) is not list or len(scores) != len(texts):
+            raise ValueError("rerank_count_mismatch")
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in scores):
+            raise ValueError("rerank_score_invalid")
+        return [float(value) for value in scores]
+
+
+def bge_connector(journal, home, encoder, audit=None, reranker=None):
     # Reuse the actual KBZA journal validation, segmented SQLite vectors,
     # binary-signature candidate scan and reciprocal-rank lexical fusion.
     from conversation_backends import E5Connector
@@ -217,10 +252,11 @@ def bge_connector(journal, home, encoder, audit=None):
             if audit is not None:
                 audit({"vectorsScanned": result.get("search_metrics", {}).get("vectors_scanned", 0),
                     "embeddingCompleted": result.get("embedding_inference", {}).get("completed") is True,
+                    "rerank": result.get("rerank", {}).get("state", ""),
                     "comparedIds": [row["id"] for row in result.get("results", []) if "e5" in row.get("channel", "")]})
             return result
 
-    return GlpiBgeConnector(journal, home=home, encoder=encoder, reranker=NoReranker(), embedding="bge-m3")
+    return GlpiBgeConnector(journal, home=home, encoder=encoder, reranker=reranker or NoReranker(), embedding="bge-m3")
 
 
 class GlpiAdapter:
@@ -228,7 +264,7 @@ class GlpiAdapter:
     component = "glpi-pilot"
     machine = "glpi-pilot"
 
-    def __init__(self, home, scope, wire, embeddings=False):
+    def __init__(self, home, scope, wire, embeddings=False, rerank=False):
         if type(scope) is not str or not _SHA.fullmatch(scope):
             raise ValueError("invalid_glpi_scope")
         self.home = Path(home).absolute()
@@ -236,6 +272,9 @@ class GlpiAdapter:
         self.private = self.home / ".kbza/workbench" / scope
         self._scope, self.wire, self.embeddings = scope, wire, embeddings
         self.encoder = HostEncoder(wire, embeddings)
+        # Only a host that announced its reranker is ever asked for a score.
+        self.rerank = rerank is True
+        self.reranker = HostReranker(wire) if self.rerank else NoReranker()
         self.last_search = {}
 
     def scope(self):
@@ -248,7 +287,8 @@ class GlpiAdapter:
             raise ValueError("glpi_scope_changed")
 
     def conversation_connector(self, journal):
-        return bge_connector(journal, self.home, self.encoder, lambda report: setattr(self, "last_search", report))
+        return bge_connector(journal, self.home, self.encoder, lambda report: setattr(self, "last_search", report),
+                             self.reranker)
 
     def conversation_storage(self, journal):
         from conversation_storage import VectorStorage
@@ -499,6 +539,7 @@ class Bridge:
                 "conversation_model_required": False, "network": "not_used", "private": True,
                 "encryption": "not_provided_by_kbza", "scope": self.adapter.scope(),
                 "capabilities": {"history": True, "lexicalRecall": True, "vectorRecall": self.adapter.embeddings,
+                    "rerank": self.adapter.rerank,
                     "extraction": True, "consolidation": True, "correction": True, "forget": True,
                     "vectorMaintenance": True, "backup": True, "backupVerification": True,
                     "backupRestore": False, "appliedConsolidationUndo": False, "explicitSpaceErasure": True,
@@ -707,6 +748,7 @@ class Bridge:
                 "revisionGraph": packet.get("revision_graph", self._revision_graph()),
                 "vectorComparison": self.adapter.last_search.get("embeddingCompleted", False) and self.adapter.last_search.get("vectorsScanned", 0) > 0,
                 "comparedIds": [row["id"] for row in kept if row["id"] in self.adapter.last_search.get("comparedIds", [])],
+                "rerank": self.adapter.last_search.get("rerank", ""),
                 "truth": "not_assessed", "network": "not_used"}
 
     def _visible_records(self, records):
@@ -1266,13 +1308,14 @@ def main():
     parser.add_argument("--home", required=True)
     parser.add_argument("--scope", required=True)
     parser.add_argument("--embeddings", action="store_true")
+    parser.add_argument("--rerank", action="store_true")
     args = parser.parse_args()
     wire = Wire()
     try:
         # All automatic external activity is absent. Product modules only open
         # explicit local sources; this adapter supplies no remote capability.
         api = load_upstream(args.upstream)
-        adapter = GlpiAdapter(args.home, args.scope, wire, args.embeddings)
+        adapter = GlpiAdapter(args.home, args.scope, wire, args.embeddings, args.rerank)
         result = Bridge(adapter, api).operate(wire.read())
         wire.write({"schema": SCHEMA, "kind": "result", "ok": True, "result": result})
         return 0
