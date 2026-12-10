@@ -28,9 +28,16 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     field: (label, control) => el('label', {}, label, control), select: () => el('select', {}), toolbar: (...children) => el('div', {}, ...children),
     badge: text => el('span', { class: 'badge', text }), confirm: async () => true,
     formatNumber: (value, options = {}) => new Intl.NumberFormat('fr-FR', options).format(value) };
+  // Use the real selection helper and component rendering, while keeping only the DOM adapter synthetic.
+  const componentModule = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/pages/relais-components.js'), 'utf8'), { context });
+  await componentModule.link(async name => {
+    assert.equal(name, '../ui.js', 'Unexpected component import: ' + name);
+    return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
+  });
+  await componentModule.evaluate();
   const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
-    './relais-components.js': { assistantComponents: () => ({ node: el('div', {}), update() {} }) },
+    './relais-components.js': componentModule.namespace,
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
@@ -119,5 +126,40 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   assert.equal(later.find(node => node['aria-label'] === 'Réparer 2B (1,3 Go)')?.disabled, false);
   assert.equal(later.filter(node => node.class === 'badge' && node.textContent === 'Utilisé').length, 0);
   nextController.abort(); nextPanel.dispose();
-  console.log('PASS Download state: slow library, events before status, damaged-file repair, installed-model verification and out-of-order status reads.');
+
+  const currentModels = [
+    { id: 'qwen3.8-4b-distill', name: 'Qwen3.8-4B distillé', installed: false, recommended: true },
+    { id: 'qwen3.8-9b-distill', name: 'Qwen3.8-9B distillé', installed: false },
+    { id: 'qwen4-35b-a3b', name: 'Qwen4-35B-A3B', installed: false }
+  ];
+  const legacy = { id: 'qwen3.5-2b', name: 'Qwen3.5-2B · Q4_K_M', installed: true };
+  const migration = 'Votre ancien modèle est conservé et reste utilisable. Choisissez l’un des trois modèles du catalogue pour le remplacer.';
+  for (const installed of [true, false]) {
+    const snapshot = { engineInstalled: true, modelId: legacy.id, selectedId: legacy.id,
+      selectedModel: { ...legacy, installed }, models: currentModels, selectionNotice: installed ? migration : '' };
+    const checkController = new AbortController();
+    const checkPanel = module.namespace.createAssistantSettings({
+      api: { on: () => () => {}, call: async operation => operation === 'relais.agent.status' ? snapshot
+        : operation === 'library.relais.status' ? { installations: [] } : {} },
+      signal: checkController.signal, navigate() {}
+    });
+    await checkPanel.load(); await settle();
+    const local = checkPanel.cards.find(node => node.dataset.setting === 'assistant-model');
+    const rows = nodes(local).filter(node => node.tag === 'li' && node.class === 'relais-model');
+    assert.equal(rows.length, 3, 'A selected legacy model must not add a fourth catalogue card.');
+    assert.ok(rows.every(row => !row.textContent.includes(legacy.name)), 'The legacy selection belongs to the summary, outside the offered models.');
+    if (installed) {
+      assert.ok(local.textContent.includes('Modèle utilisé : ' + legacy.name + '.') && local.textContent.includes(migration),
+        'Settings must name the installed legacy selection and retain its migration notice.');
+      assert.ok(!local.textContent.includes('Aucun modèle installé n’est sélectionné.'), 'Legacy weights must not be announced as absent.');
+    } else {
+      assert.ok(local.textContent.includes('Aucun modèle installé n’est sélectionné.') && !local.textContent.includes('Modèle utilisé : ' + legacy.name),
+        'An uninstalled selected-model snapshot must not be announced as an installed legacy model.');
+    }
+    assert.ok(local.textContent.includes('est conseillé selon la mémoire de ce poste.')
+      && !local.textContent.includes('répond mieux') && !local.textContent.includes('plus capable'),
+      'The model recommendation must describe memory suitability without claiming measured response quality.');
+    checkController.abort(); checkPanel.dispose();
+  }
+  console.log('PASS Download state: slow library, events before status, damaged-file repair, installed-model verification, out-of-order reads and preserved legacy selections.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

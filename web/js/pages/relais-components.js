@@ -6,6 +6,15 @@ const states = { skipped: ['Non sollicité', ''], working: ['En cours', 'accent'
   fallback: ['Repli', 'warning'], stopped: ['Interrompu', 'warning'] };
 const count = value => formatNumber(Math.max(0, Number(value) || 0));
 
+// The selected model can be a preserved legacy installation outside the current catalogue.
+// An explicit host snapshot wins over a stale catalogue row; older hosts still use that row.
+export function selectedAssistantModel(agent) {
+  const id = agent?.modelId || agent?.selectedId || agent?.selectedModel?.id;
+  if (agent?.selectedModel !== undefined)
+    return agent.selectedModel?.id === id && agent.selectedModel?.installed ? agent.selectedModel : null;
+  return agent?.models?.find(model => model.installed && model.id === id) || null;
+}
+
 export function assistantComponents({ navigate, compact = false } = {}) {
   const node = el('div', { class: 'assistant-components' + (compact ? ' is-compact' : ''), role: 'group', 'aria-label': 'Moteurs de l’assistant' });
   const tiles = {};
@@ -20,7 +29,7 @@ export function assistantComponents({ navigate, compact = false } = {}) {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
   function update({ agent, library, harness, documents, kbza, source = 'live', useModel = true } = {}) {
-    const selected = agent?.models?.find(model => model.installed && model.id === (agent.modelId || agent.selectedId));
+    const selected = selectedAssistantModel(agent);
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
     const enabled = useModel;
     set('model', !enabled ? 'Rédaction désactivée' : model || (agent ? 'À installer' : 'Lecture de l’état…'),

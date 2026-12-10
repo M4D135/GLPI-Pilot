@@ -48,4 +48,33 @@ module.exports = async ({page,reset,ok}) => {
   ok(await page.evaluate(()=>componentRequests.every(value=>value.archive==='C:\\Fictif\\composant.zip' && value.sha256==='a'.repeat(64)))
     && await page.evaluate(()=>componentNotices.length)===1,
     'The component form sends the actual trimmed path and checksum and refreshes after success');
+
+  await reset();
+  const selection = await page.evaluate(async () => {
+    const {assistantComponents,selectedAssistantModel} = await window.importProduction('/web/js/pages/relais-components.js');
+    const model = {id:'qwen3.5-2b',name:'Qwen3.5-2B · Q4_K_M',installed:true};
+    const current = [
+      {id:'qwen3.8-4b-distill',name:'Qwen3.8-4B distillé',installed:false},
+      {id:'qwen3.8-9b-distill',name:'Qwen3.8-9B distillé',installed:false},
+      {id:'qwen4-35b-a3b',name:'Qwen4-35B-A3B',installed:false}
+    ];
+    const agent = {modelId:model.id,selectedId:model.id,selectedModel:model,models:current};
+    const components = assistantComponents();
+    document.querySelector('#root').append(components.node);
+    components.update({agent});
+    const tile = components.node.querySelector('[data-component="model"]');
+    const legacy = {text:tile.innerText,tone:tile.dataset.tone,selected:selectedAssistantModel(agent)?.id};
+    components.update({agent:{...agent,selectedModel:{...model,installed:false},models:[model,...current]}});
+    const uninstalled = {text:tile.innerText,tone:tile.dataset.tone};
+    const mismatch = selectedAssistantModel({...agent,modelId:current[0].id});
+    const absent = selectedAssistantModel({modelId:'missing',models:current});
+    const oldHost = selectedAssistantModel({selectedId:current[0].id,models:[{...current[0],installed:true},...current.slice(1)]});
+    return {legacy,uninstalled,mismatch,absent,oldHost:oldHost?.id,count:agent.models.length};
+  });
+  ok(selection.legacy.selected==='qwen3.5-2b' && selection.legacy.text.includes('Qwen3.5-2B') && selection.legacy.tone==='ready' && selection.count===3,
+    'An installed legacy selection appears ready without joining the three current catalogue choices');
+  ok(selection.uninstalled.text.includes('À installer') && selection.uninstalled.tone==='muted' && selection.mismatch===null && selection.absent===null,
+    'Explicit missing weights, mismatched snapshots and absent model IDs never become an installed selection');
+  ok(selection.oldHost==='qwen3.8-4b-distill',
+    'Hosts without the selected-model field still resolve an installed current catalogue row');
 };

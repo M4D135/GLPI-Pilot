@@ -2,7 +2,7 @@ import { el, button, card, field, select, toolbar, badge, confirm, formatNumber 
 import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
-import { assistantComponents } from './relais-components.js';
+import { assistantComponents, selectedAssistantModel } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
 import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls } from './relais-generation.js';
@@ -137,15 +137,17 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   function drawModels() {
     drawHardware(); drawNotice();
     const models = status?.models || [], meaning = status?.meaning;
-    const used = models.find(model => model.installed && model.id === (status.modelId || status.selectedId));
+    const used = selectedAssistantModel(status);
     const advised = models.find(model => model.recommended);
     if (status && !catalogueRead) { modelCatalogue.open = !used; catalogueRead = true; }
     drawComponents();
     showInstall = null;
-    // The model in use carries its badge in the list: the summary only says what the list does not.
+    // A preserved legacy selection has no catalogue card, so its name belongs in the summary.
     modelSummary.replaceChildren(...[status?.selectionNotice ? el('p', { class: 'notice warning', text: status.selectionNotice }) : null,
-      used ? null : el('p', {}, el('strong', { text: 'Aucun modèle du catalogue actuel sélectionné.' })),
-      advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.installed ? 'Un modèle plus capable est installé : ' + advised.name + '.' : advised.name + ' convient à ce poste et répond mieux.' }) : null,
+      used ? models.some(model => model.id === used.id) ? null : el('p', {}, el('strong', { text: 'Modèle utilisé : ' + used.name + '.' }))
+        : el('p', {}, el('strong', { text: 'Aucun modèle installé n’est sélectionné.' })),
+      advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.name + ' est conseillé selon la mémoire de ce poste.'
+        + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     modelSummary.hidden = !modelSummary.childElementCount;
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
