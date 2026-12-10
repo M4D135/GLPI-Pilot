@@ -20,14 +20,21 @@ if (args.Contains("--only-select2"))
     await Select2ClaimsChecks.Run(browser, Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") ?? throw new Exception("Set GLPI_TEST_SELECT2_DIR"));
     return;
 }
+// Every journey runs even after another one fails, so that one CI run reports all of them; the program still fails at the end.
+var failedJourneys = new System.Collections.Generic.List<string>();
+async Task RunJourney(string name, Func<Task> journey)
+{
+    try { await journey(); }
+    catch (Exception error) { failedJourneys.Add(name); Console.Error.WriteLine("FAIL " + name + " · " + error); }
+}
 if (!args.Contains("--only-agent"))
 {
-    await SupportLoginChecks.RunAsync(browser);
-    await PublicFaqChecks.RunAsync(browser, withHarness: true);
-    await TicketCreateChecks.RunAsync(browser);
-    await SupportFallbackChecks.RunAsync(browser);
-    await WrittenJourney.RunAsync(browser);
-    await HarnessJourney.RunAsync(browser);
+    await RunJourney("SupportLoginChecks", () => SupportLoginChecks.RunAsync(browser));
+    await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true));
+    await RunJourney("TicketCreateChecks", () => TicketCreateChecks.RunAsync(browser));
+    await RunJourney("SupportFallbackChecks", () => SupportFallbackChecks.RunAsync(browser));
+    await RunJourney("WrittenJourney", () => WrittenJourney.RunAsync(browser));
+    await RunJourney("HarnessJourney", () => HarnessJourney.RunAsync(browser));
 }
 await using var context = await browser.NewContextAsync();
 const string source = "https://glpi-live.invalid/glpi/front/ticket.php";
@@ -152,9 +159,9 @@ await Reject(()=>service.VerifyRelaisScopeAsync(settings,ticket.Scope,default),"
 await Reject(()=>service.ShowRelaisQueryAsync(settings,request,ticket.Scope,default),"Aggregate citation cannot cross scope");
 lastScope="Nord"; await service.ShowRelaisQueryAsync(settings,request,first.Scope,default);
 Require(context.Pages.Count==2&&context.Pages.Any(p=>p.Url==first.SourceUrl),"Explicitly opened citation keeps original structured query in the browser");
-await ConversationRecoveryChecks.RunAsync(context,source,settings,scope => lastScope = scope);
-await AgentHarnessJourney.RunAsync(context,source,settings,calls);
-await AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model"));
+await RunJourney("ConversationRecoveryChecks", () => ConversationRecoveryChecks.RunAsync(context,source,settings,scope => lastScope = scope));
+await RunJourney("AgentHarnessJourney", () => AgentHarnessJourney.RunAsync(context,source,settings,calls));
+await RunJourney("AgentJourney", () => AgentJourney.RunAsync(service,settings,calls,scope => lastScope = scope,args.Contains("--with-model")));
 await using (var captured = await browser.NewContextAsync())
 {
     const string native95 = "http://glpi95.test/front/ticket.php";
@@ -178,4 +185,5 @@ await using (var captured = await browser.NewContextAsync())
         "Archived native GLPI 9.5 HTML: Tous, counts, authenticated controls and distinct pages");
 }
 if (Environment.GetEnvironmentVariable("GLPI_TEST_SELECT2_DIR") is { Length: >0 } widgetAssets) await Select2ClaimsChecks.Run(browser,widgetAssets);
+if (failedJourneys.Count > 0) throw new Exception(failedJourneys.Count + " journeys failed: " + string.Join(", ", failedJourneys));
 Console.WriteLine(scenarios+" live browser checks passed.");

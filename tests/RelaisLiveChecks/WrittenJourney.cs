@@ -10,10 +10,14 @@ using System.Text.Json;
 // The model and the search by meaning are scripted; the portal is synthetic.
 internal static class WrittenJourney
 {
+    // Every expectation is checked before the journey fails, so that one run reports all of them.
+    private static readonly List<string> Failures = new();
+
     private sealed record Ticket(string Id, string Title, string Problem, string Solution);
 
     internal static async Task RunAsync(IBrowser browser)
     {
+        Failures.Clear();
         const string source = "https://glpi-written.invalid/glpi/front/ticket.php";
         static string Url(string id) => source.Replace("ticket.php", "ticket.form.php?id=" + id);
         Ticket[] tickets =
@@ -94,7 +98,7 @@ internal static class WrittenJourney
                 if (kind == "write") writing?.Invoke();
                 return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => planned, _ => "" });
             });
-            static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
+            static void Ensure(bool condition, string label, string detail) { if (!condition) { Failures.Add(label); Console.WriteLine("FAIL Live answer · " + label + " · " + detail); } }
             void Pass(string label) => Console.WriteLine("PASS Live answer · " + label);
             static string Read(string kind, string subject, string search, string failed = "") => JsonSerializer.Serialize(failed.Length == 0
                 ? new { objet = subject, genre = kind, recherche = search } : (object)new { objet = subject, genre = kind, echec = failed, recherche = search });
@@ -337,6 +341,7 @@ internal static class WrittenJourney
                 "without an LLM the document is quoted directly, without GLPI requests", Trace(reply));
             Pass("documents : question RH hors informatique, origine citée, désactivation immédiate et extraits sans LLM");
 
+            if (Failures.Count > 0) throw new InvalidDataException(Failures.Count + " expectations failed: " + string.Join(" ‖ ", Failures));
             static TicketLibrarySeed Seed(Ticket ticket)
             {
                 var date = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);

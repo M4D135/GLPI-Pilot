@@ -21,6 +21,7 @@ internal static class TargetedCollectionJourneyChecks
         var globalQueries = 0; var modified = false; var extraTicket = false;
         var bulkSelection = 0; var crossBatchDrift = false; var driftQueryBase = 0;
         var scopeChanged = false; var readsAfterDrift = 0;
+        var servedEntity = new ConcurrentQueue<string>();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true,
             ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"), Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
@@ -46,6 +47,7 @@ internal static class TargetedCollectionJourneyChecks
                     // With no visible source page, each batch can independently
                     // observe a valid scope while the aggregate crosses scopes.
                     var entity = crossBatchDrift && queries.Count > driftQueryBase + (targeted ? 2 : 1) ? "B" : "A";
+                    if (targeted) servedEntity.Enqueue(entity);
                     if (entity == "B") scopeChanged = true;
                     var fields = targeted ? string.Join("", ids.Select((id, i) =>
                         $"<select name='criteria[{i}][field]'><option value='12'>Statut</option><option value='92' selected>ID</option></select>"
@@ -253,9 +255,22 @@ internal static class TargetedCollectionJourneyChecks
                 Require(result.GetProperty("collectionState").GetString() == "attention" && reads.Values.Sum() == before + 25
                     && readsAfterDrift == 0 && queries.Count == driftQueryBase + 3 && globalQueries == 0,
                     "Metadata observed under scope A was used to read bodies after GLPI switched to scope B.");
-                var events = await Call(app, "library.collection.events", new { runId = result.GetProperty("runId").GetString() });
-                Require(events.GetProperty("items").EnumerateArray().Any(item => item.GetProperty("code").GetString() == "index-scope"
-                    && item.GetProperty("level").GetString() == "error"), "Scope drift was not recorded as an explicit collection error.");
+                var driftRun = result.GetProperty("runId").GetString();
+                var events = await Call(app, "library.collection.events", new { runId = driftRun, limit = 1000 });
+                var driftEvents = events.GetProperty("items").EnumerateArray().Select(item => new
+                    { code = item.GetProperty("code").GetString(), level = item.GetProperty("level").GetString() }).ToArray();
+                var driftRecorded = driftEvents.Any(item => item.code == "index-scope" && item.level == "error");
+                // Intermittent on CI: the trace tells a drift logged as a warning, a lost event, or a fixture boundary that moved.
+                if (!driftRecorded)
+                {
+                    var driftStatus = await Call(app, "library.collection.status", new { });
+                    Console.Error.WriteLine("TARGETED SCOPE DRIFT " + JsonSerializer.Serialize(new
+                    {
+                        driftRun, result, driftStatus = driftStatus.GetRawText(), events = driftEvents, entities = servedEntity.ToArray(),
+                        queriesSinceDriftBase = queries.Skip(driftQueryBase).ToArray(), queryCount = queries.Count - driftQueryBase, readsAfterDrift, scopeChanged
+                    }, PilotApplication.Json));
+                }
+                Require(driftRecorded, "Scope drift was not recorded as an explicit collection error.");
             });
             await check("A completed 25-ticket window survives restart and only the remaining two tickets are indexed and read", async () =>
             {
