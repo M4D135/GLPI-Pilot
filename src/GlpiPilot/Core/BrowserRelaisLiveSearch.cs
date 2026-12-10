@@ -38,7 +38,7 @@ public sealed partial class BrowserService
                 if (!id && observation.Remote)
                 {
                     if (!await RelaisFindSelect2Async(page, source, label, ct))
-                        throw new InvalidDataException("Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.");
+                        throw new InvalidDataException(UnknownLabel(field, label));
                     observation = await ReadControl(page, field);
                 }
             }
@@ -49,7 +49,7 @@ public sealed partial class BrowserService
             {
                 var matches = observation.Choices.Where(c => SameLabel(c.Label, label) && c.Value.Length is > 0 and <= 20
                     && c.Value.All(char.IsAsciiDigit)).ToArray();
-                if (matches.Length != 1) throw new InvalidDataException("Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.");
+                if (matches.Length != 1) throw new InvalidDataException(UnknownLabel(field, label));
                 criteria.Add(new(field, "equals", matches[0].Value, Label: matches[0].Label));
             }
         }
@@ -64,6 +64,9 @@ public sealed partial class BrowserService
         Task<LiveControl> ReadControl(IPage p, string key) => ReadJsonAsync<LiveControl>(p.MainFrame, LiveControlScript,
             new { field = key, url = source.AbsoluteUri }, ct);
         static bool SameLabel(string a, string b) => string.Equals(a.Trim().Normalize(), b.Trim().Normalize(), StringComparison.OrdinalIgnoreCase);
+        // The refusal names the filter and the label, so the operator knows which word GLPI does not offer.
+        static string UnknownLabel(string field, string label) => "Le libellé « " + (label.Length <= 80 ? label : label[..80] + "…") + " » demandé pour "
+            + field switch { "5" => "le technicien", "8" => "le groupe", "80" => "l’entité", _ => "la catégorie" } + " est absent ou ambigu dans les choix GLPI autorisés.";
     }
 
     private static async Task<bool> RelaisFindSelect2Async(IPage page, Uri source, string label, CancellationToken ct)

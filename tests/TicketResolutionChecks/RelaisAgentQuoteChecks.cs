@@ -56,6 +56,14 @@ internal static class RelaisAgentQuoteChecks
             && Filters(new("search", DateFrom: "2026-11-23"), "depuis la semaine dernière") == new RelaisAgentMove("search", DateFrom: "2026-11-23")
             && Filters(new("search"), "depuis la semaine dernière") == new RelaisAgentMove("search") && Filters(new("search"), "les tickets d’avant-hier") == new RelaisAgentMove("search")
             && Filters(new("search", Text: "Réseau", Group: "Réseau"), "groupe Réseau, dont le titre contient réseau").Text == "Réseau", "What the request names must filter, once.");
+        // The title a request asks for, written once more as a label: the planner of a new conversation did so, and GLPI refused the search.
+        const string titled = "Recherche les tickets clos dont le titre contient Imprimante.";
+        Require(Filters(new("search", Text: "Imprimante", StatusGroup: "closed", Category: "Imprimante"), titled) == new RelaisAgentMove("search", Text: "Imprimante", StatusGroup: "closed")
+            && Filters(new("search", Text: "Imprimante", Technician: "imprimante", Group: "Imprimantes", Entity: "Imprimante"), titled) == new RelaisAgentMove("search", Text: "Imprimante")
+            && Filters(new("search", Text: "VPN", Technician: "Martin"), "les tickets de Martin dont le titre contient VPN") == new RelaisAgentMove("search", Text: "VPN", Technician: "Martin")
+            && Filters(new("search", Text: "Imprimante", Category: "Imprimante"), "catégorie Imprimante, dont le titre contient Imprimante").Category == "Imprimante"
+            && Filters(new("search", Category: "Imprimante"), "les tickets d’imprimantes").Category == "Imprimante",
+            "A title the request asks for is not a label as well, unless the request names that filter.");
         RelaisAgentMove Title(string text, string question) => RelaisAgentProtocol.RespectExplicitCriteria(new("search", Text: text), question);
         Require(Title("attente", "Combien de tickets en attente ?") == new RelaisAgentMove("search", StatusCode: 4) && Title("résolu", "les tickets résolus du mois") == new RelaisAgentMove("search", StatusCode: 5)
             && Title("clos", "les tickets clos dont le titre contient clos").Text == "clos" && Title("écran", "les tickets clos sur un écran").Text == "écran", "The status the request names is not a title.");

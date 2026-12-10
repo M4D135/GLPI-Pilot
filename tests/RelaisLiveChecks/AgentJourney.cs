@@ -72,12 +72,16 @@ internal static class AgentJourney
                 // with the same kind of request reads its head from the cache.
                 Console.WriteLine($"Moteur résident dans le parcours : {RelaisLocalModel.ResidentAnswers} générations, {RelaisLocalModel.ReusedTokens} tokens repris du cache");
                 long reused = RelaisLocalModel.ReusedTokens; int answered = RelaisLocalModel.ResidentAnswers;
-                steps.Clear();
-                // Only the cache is checked here. The small model sometimes adds a filter that GLPI does not offer, and in a new conversation
-                // that refusal ends the turn: the planner itself is checked above.
-                try { await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="4" }); }
-                catch (InvalidDataException refused) when (refused.Message == "Le libellé demandé est absent ou ambigu dans les choix GLPI autorisés.")
-                { Console.WriteLine("Nouvelle conversation : le modèle a demandé un filtre absent de GLPI, recherche refusée ; seul le cache est vérifié ici"); }
+                steps.Clear(); before = calls.Count;
+                // In a new conversation the small planner wrote the requested title once more as a label that GLPI does not offer, and the
+                // refusal ended the turn. The application now keeps a title out of the filters the request does not name.
+                var fresh = await Call("relais.agent.ask",new { question="Recherche les tickets clos dont le titre contient Imprimante.", reasoning="fast",modelId,requestId="4" });
+                var asked = calls.Skip(before).Select(url => Uri.UnescapeDataString(url)).ToArray();
+                Ensure(steps.Contains("search") && fresh.GetProperty("sources").EnumerateArray().Any()
+                    && asked.Any(url => url.Contains("Imprimante",StringComparison.OrdinalIgnoreCase) && url.Contains("=6") && url.Contains("[field]=12"))
+                    // Technician, category, group and entity are the native labels: the request names none of them.
+                    && !asked.Any(url => System.Text.RegularExpressions.Regex.IsMatch(url,@"\[field\]=(?:5|7|8|80)(?:&|$)")),
+                    "A new conversation must run the requested native search, and only it: " + string.Join(" | ",asked));
                 Ensure(steps.Contains("plan") && RelaisLocalModel.ResidentAnswers > answered && RelaisLocalModel.ReusedTokens > reused,
                     "A new conversation must take the constant head of the application from the cache of the resident engine.");
                 Console.WriteLine($"PASS Nouvelle conversation : {RelaisLocalModel.ResidentAnswers - answered} générations du moteur résident, {RelaisLocalModel.ReusedTokens - reused} tokens repris du cache");

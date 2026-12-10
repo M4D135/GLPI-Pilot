@@ -70,8 +70,12 @@ internal static class RelaisAgentProtocol
         continued ??= new();
         var asked = Words(question);
         var known = new[] { before, continued.Technician, continued.Group, continued.Entity, continued.Category }.SelectMany(Words).Concat(asked).ToArray();
+        // A request that says what the title holds names no label by it: the same words in a filter it does not name are the title, written twice.
+        var title = Titled(question) ? Words(move.Text) : [];
+        bool Says(string filter) => asked.Any(word => word.StartsWith(filter, StringComparison.Ordinal));
         var labels = new (string Filter, string Label)[] { ("technicien", move.Technician), ("groupe", move.Group), ("categorie", move.Category), ("entite", move.Entity) }
-            .Where(named => Words(named.Label).Any(word => Among(word, known))).OrderByDescending(named => asked.Any(word => word.StartsWith(named.Filter, StringComparison.Ordinal)))
+            .Where(named => Words(named.Label).Any(word => Among(word, known)) && (title.Length == 0 || Says(named.Filter) || !Words(named.Label).All(word => Among(word, title))))
+            .OrderByDescending(named => Says(named.Filter))
             .DistinctBy(named => DashboardService.Normalize(named.Label)).ToDictionary(named => named.Filter, named => named.Label);
         string Label(string filter) => labels.GetValueOrDefault(filter, "");
         var periods = Periods(today, question);

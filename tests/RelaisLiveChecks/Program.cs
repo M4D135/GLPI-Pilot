@@ -123,6 +123,8 @@ var second=await Search(request,first.NextCursor);
 Require(second.Start==25&&second.Rows.Count==25&&second.Rows[0].Id=="26"&&second.Rows[^1].Id=="50"&&second.NextCursor!="","At most one following slice per action, unique references");
 await Reject(()=>Search(request,first.NextCursor),"Consumed cursor rejected");
 await Reject(()=>Search(new(Technician:"Introuvable")),"Unknown dropdown label rejected");
+try{await Search(new(Technician:"Introuvable"));throw new Exception("Unknown dropdown label accepted.");}
+catch(InvalidDataException refused){Require(refused.Message=="Le libellé « Introuvable » demandé pour le technicien est absent ou ambigu dans les choix GLPI autorisés.","The refusal names the filter and the label");}
 mode="ignored";await Reject(()=>Search(new(Text:"Imprimante")),"Ignored filter rejected");mode="";
 mode="wrong-id";await Reject(()=>Search(new(TicketId:"42")),"Rows contradicting the native ID rejected");mode="";
 mode="scope";await Reject(()=>Search(new(Text:"Imprimante")),"Entity change during a search rejected");mode="";
