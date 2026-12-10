@@ -351,12 +351,15 @@ internal static class RelaisActionChecks
                     "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
                 });
             });
+            // Since 5.8 (RelaisChatPolicy.StrictEvidence), a sentence written by the model is shown only when it repeats a whole
+            // original passage of the source it cites: the paraphrase « Remplacez le galet [1]. » is refused and the verified passage
+            // of the ticket is shown instead, and a failed follow-up no longer receives general advice.
             f.Host.OpenPath = Path.Combine(f.Root, "locales.json");
             await File.WriteAllTextAsync(f.Host.OpenPath, """
                 {"format":"glpi-aipilot-banc-questions/1","questions":[
                   {"id":"liste","question":"Liste les tickets clos","attendu":{"outil":"search"}},
                   {"id":"trouvee","categorie":"solutions","question":"L’imprimante Orion est bloquée",
-                   "attendu":{"outil":"solutions","ticketsCites":["73101"],"solutionVerifiee":true,"reponseModele":true,"tousLesMots":["galet"]}},
+                   "attendu":{"outil":"solutions","ticketsCites":["73101"],"solutionVerifiee":true,"reponseModele":true,"tousLesMots":["solution"],"motsInterdits":["galet"]}},
                   {"id":"suite","question":"ça marche toujours pas","enchaine":true,"attendu":{"abstention":true}},
                   {"id":"salut","question":"salut","attendu":{"abstention":true}},
                   {"id":"longue","question":"LONGUE"},
@@ -387,9 +390,9 @@ internal static class RelaisActionChecks
                 && rows[0].GetProperty("ignoree").GetString()!.StartsWith("Question posée à GLPI lui-même", StringComparison.Ordinal) && rows[4].GetProperty("ignoree").GetString()!.Contains("600 caractères", StringComparison.Ordinal)
                 && rows[5].GetProperty("ignoree").GetString()!.Contains("n’a pas laissé de conversation", StringComparison.Ordinal) && rows[6].GetProperty("ignoree").GetString()!.Contains("aucune écriture", StringComparison.Ordinal),
                 "Only what the kept tickets can answer is replayed: " + report.GetRawText());
-            Require(string.Join(",", asked) == "understand,write,understand,general" && Nature(1) == "modele" && Nature(2) == "conseil" && Nature(3) == "conversation"
+            Require(string.Join(",", asked) == "understand,write,understand" && Nature(1) == "modele" && Nature(2) == "aucune" && Nature(3) == "conversation"
                 && Reached(1, "genre") == "recherche" && Reached(1, "provenance") == "tickets" && Reached(1, "ticketsMontres") == "1" && Reached(1, "fichesMontrees") == "0" && Reached(1, "retenus") == "1"
-                && Reached(2, "genre") == "suite" && Reached(2, "echec") == "True" && Reached(2, "provenance") == "conseil général" && Reached(2, "ticketsMontres") == "0" && Reached(3, "mode") == "chat",
+                && Reached(2, "genre") == "suite" && Reached(2, "echec") == "True" && Reached(2, "provenance") == "" && Reached(2, "ticketsMontres") == "0" && Reached(3, "mode") == "chat",
                 "A row must tell how its answer was reached: " + report.GetRawText());
             Require(report.GetProperty("source").GetString() == "Bibliothèque locale" && !report.GetProperty("fichesIntegrees").GetBoolean() && rows[1].GetProperty("ticketAttendu").GetBoolean()
                 && rows[1].GetProperty("reponse").GetProperty("syntheseVerifiee").GetBoolean() && rows[2].GetProperty("reponse").GetProperty("sansSolutionDocumentee").GetBoolean()
@@ -397,8 +400,8 @@ internal static class RelaisActionChecks
             var shared = await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.json")) + await File.ReadAllTextAsync(Path.Combine(folder, "rapport-a-transmettre.md"));
             var journal = await File.ReadAllTextAsync(Path.Combine(folder, "journal-complet-PRIVE.jsonl"));
             Require(!shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("Remplacez", StringComparison.Ordinal) && !shared.Contains("73101", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal)
-                && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal) && journal.Contains("Remplacez le galet [1].", StringComparison.Ordinal),
-                "The report of a local run must keep the answers and the tickets in the private journal.");
+                && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal) && !journal.Contains("Remplacez le galet", StringComparison.Ordinal),
+                "The report of a local run must keep the answers and the tickets in the private journal, and the refused paraphrase nowhere.");
             // The sheets complete the tickets unless they are refused, and a model that fails leaves the solutions quoted as they are.
             f.App.ScriptRelaisModelFixture((kind, _, _) => kind == "understand" ? Task.FromResult("""{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""") : throw new TimeoutException("Le temps de réponse du moteur a été dépassé."));
             (report, _) = await Run(new { source = "cache" });
