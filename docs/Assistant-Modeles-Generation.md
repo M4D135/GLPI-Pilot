@@ -2,7 +2,7 @@
 
 ## Catalogue de chat de la 5.9
 
-Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct. Ce lot prépare la 5.9 sans modifier le numéro de version de l’application ni le modèle Qwen3.5-2B livré dans les packs et utilisé par défaut en CI ; ce changement appartient au lot C.
+Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Ce lot prépare la 5.9 sans modifier le numéro de version de l’application ni le modèle Qwen3.5-2B livré dans les packs et utilisé par défaut en CI ; ce changement appartient au lot C.
 
 | Taille | Modèle et identifiant | Fichiers | Téléchargement | Mémoire estimée |
 | --- | --- | --- | ---: | ---: |
@@ -60,6 +60,41 @@ Le premier fichier contient les tenseurs : `MetadataOnly` vaut **false**. Le sec
 Selon ISTA-DASLab, llama.cpp lit la table n-gram sur le SSD sans la charger en RAM. La taille totale sur disque ne représente donc pas le besoin en mémoire vive. La qualité de 100,2 % de la moyenne du modèle complet, annoncée sur trois bancs par le fournisseur, n’est pas une mesure de GLPI-Pilot. [Fichiers à la révision retenue](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed).
 
 Chaque fichier possède un téléchargement reprenable et une empreinte entière vérifiée avant publication. La progression et le contrôle de place disque portent sur le groupe complet. L’import ZIP exige exactement les fichiers locaux attendus ; les fichiers supplémentaires, manquants ou dupliqués sont refusés. Aucun fichier existant n’est remplacé tant que tous les nouveaux fichiers n’ont pas passé leur contrôle d’intégrité. Le fichier principal est publié en dernier.
+
+## Composant de reclassement des souvenirs
+
+Le lot R ajoute `bge-reranker-v2-m3` au catalogue des composants, sans l’ajouter à `ChatIds` ni aux modèles sélectionnables pour la conversation. Le modèle relit chaque paire « question, passage » déjà retrouvée et rend un score ; il ne produit pas une réponse et ne découvre pas de nouvelle source.
+
+| Champ | Valeur épinglée |
+| --- | --- |
+| Source | `BAAI/bge-reranker-v2-m3`, révision `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e` |
+| Licence | Apache 2.0 |
+| Dépôt GGUF | `gpustack/bge-reranker-v2-m3-GGUF` |
+| Révision GGUF | `3093af03b1a635e67b084b1d8c03c5f5e020fd05` |
+| Fichier distant | `bge-reranker-v2-m3-Q8_0.gguf` |
+| Nom local | `bge-reranker-v2-m3-q8_0.gguf` |
+| Taille | 635 676 416 octets |
+| SHA-256 | `a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3` |
+
+Ces valeurs reprennent le [cahier du lot R](chantier-5.9/LOT-R-RECLASSEUR.md), sans nouveau relevé du fournisseur. [Source BAAI](https://huggingface.co/BAAI/bge-reranker-v2-m3/tree/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e) et [fichiers GGUF à la révision retenue](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/tree/3093af03b1a635e67b084b1d8c03c5f5e020fd05).
+
+Dans Réglages › Assistant, la carte « Reclassement des résultats » permet d’installer, de vérifier et de retirer ce composant. Le téléchargement est explicite et reprenable, avec la vérification d’intégrité déjà employée pour BGE. L’import du reclasseur n’en fait pas le modèle de chat courant. Le retrait se limite à ses propres poids et téléchargements incomplets ; il ne supprime ni modèle de chat, ni BGE-M3, ni conversation. Un téléchargement partiel reste retirable après réouverture des réglages. Retirer les poids conserve le choix de la case ; l’absence du composant suffit à rétablir l’ordre habituel.
+
+La case « Reclasser les souvenirs de conversation » est **décochée par défaut** et enregistrée comme les autres préférences de l’assistant. Elle concerne les souvenirs KBZA et les recherches de conversations ; le reclassement des tickets et des documents relève du lot suivant R3b. BGE-M3 doit aussi être disponible, car le pont reclasse les candidats de son connecteur de recherche par le sens ; installer le reclasseur seul ne change pas le rappel lexical. Sans choix activé, sans poids ou sans moteur résident disponible, l’ordre actuel de recherche reste utilisé. Un calcul refusé, absent ou dont les scores ne correspondent pas aux textes laisse le pont conserver son ordre de fusion. Les droits et preuves sont toujours vérifiés par les chemins existants.
+
+Q8_0 est retenu pour la première mesure conformément à la priorité donnée à la qualité. Q4_K_M n’est pas ajouté dans ce lot. **Le gain de justesse, la mémoire et le délai sur le poste cible ne sont pas encore mesurés** : aucun défaut automatique ni promesse de vitesse n’en est déduit.
+
+### Contrôle réel préparé
+
+Sous Windows x64, après installation vérifiée du moteur, de BGE-M3 et du reclasseur dans le pack :
+
+```powershell
+dotnet run --no-build -c Release --project tests/TicketResolutionChecks -- --relais-rank-real C:\qualification\relais
+```
+
+Le contrôle exige les poids présents : il n’en télécharge aucun. Il vérifie la pertinence de passages français, la répétabilité de deux appels, l’indépendance d’une paire seule ou accompagnée et la permutation des scores lorsque l’ordre des textes change. Les comparaisons d’indépendance et de permutation tolèrent 1e-4. Il passe aussi les poids vectoriels BGE-M3 au reclasseur, attend `null`, puis exige que le même moteur serve la demande suivante. Le temps par paire est imprimé comme mesure, sans seuil de réussite.
+
+Le workflow `relais-v5-check.yml` installe le composant par `--relais-install-check`, lance ce contrôle et retire ses poids dans le nettoyage existant, y compris après un échec. La compilation et cette exécution Windows restent à réaliser par Claude. Ce petit corpus synthétique ne remplace ni le banc avec/sans reclassement sur des questions reformulées, ni la mesure sur un PC de 32 Go avec le gros modèle chargé. Le passage éventuel à Q4_K_M et l’activation par défaut restent à trancher après ces mesures.
 
 ## Moteur
 

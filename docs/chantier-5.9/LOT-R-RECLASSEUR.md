@@ -40,9 +40,11 @@ Vérifié dans les sources de llama.cpp `b13077`, la version épinglée par le p
 | --- | --- | --- |
 | R0 | Pont KBZA : `HostReranker`, appel `rerank`, drapeau `--rerank`, repli sur l'ordre de fusion. | Fait, `fa4fc60`, 42 contrôles locaux |
 | R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel.RankAsync` ; contrôles statiques des liaisons. Aucun appelant. | Fait, `22a1b62` ; liaisons vérifiées sur le vrai `llama.dll` (run 48598375567) |
-| R2 | Composant : entrée de catalogue calquée sur `RelaisModelCatalog.Meaning`, téléchargement à la demande, réglage « Reclasser les résultats », désactivé tant que le gain n'est pas mesuré. | À faire |
-| R3 | Branchements : l'hôte KBZA répond à `rerank` et passe `--rerank` ; la recherche des tickets et des documents reclasse ses premiers candidats avant de choisir ses sources. | À faire |
-| R4 | Mesure, puis décision du réglage par défaut. | À faire |
+| R2 | Composant : catalogue Q8_0, installation explicite, vérification, reprise, retrait et réglage de conversation désactivé par défaut. | Code et contrôles sans modèle ajoutés dans `agent/chatgpt-59-reclasseur` ; compilation à confirmer en CI. |
+| R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Code et contrôles du rappel ajoutés ; qualification intégrée avec KBZA à rejouer. |
+| R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | À faire dans le lot suivant ; aucun branchement dans ce lot. |
+| R4a | Contrôle réel Windows `--relais-rank-real`, installation du reclasseur et exécution dans `relais-v5-check.yml`. | Contrôle et étape ajoutés ; compilation et exécution avec les poids exacts à réaliser par Claude. |
+| R4 (suite) | Banc avec/sans reclassement, mémoire et délai sur le poste cible, puis décision du réglage par défaut. | À faire ; aucun gain ni défaut nouveau annoncé. |
 
 ## Lot confié à l'agent qui écrit le code : R2, R3a et R4a
 
@@ -79,6 +81,19 @@ Pour ChatGPT, depuis GitHub. Les règles du dépôt sont celles du lot A (`LOT-A
 - La recherche des tickets et des documents : c'est R3b, le lot suivant.
 - Le noyau KBZA, et le pont sauf erreur avérée, à décrire dans la PR.
 - `build.ps1`, `build-tools/`, les autres workflows, le numéro de version, la preuve stricte.
+
+### Choix de réalisation R2, R3a et R4a
+
+- Base retenue : `1a542393cbf3b4d3388ab39bc78deaea953cd729`, tête de `feat/59-reclasseur` contenant déjà le lot A et sa correction `5f1f77e`. Les changements du reclasseur restent sur `agent/chatgpt-59-reclasseur`.
+- La préférence `rerank` utilise le stockage local existant des réglages de l’assistant (`glpi-pilot:relais:rerank`, valeur par défaut `off`) et voyage comme booléen dans les demandes de chat et de mémoire. Installer les poids ne l’active pas.
+- Le raccord utilise le connecteur BGE existant du pont. BGE-M3 doit donc être disponible en plus du reclasseur ; aucun classement lexical séparé ni téléchargement automatique de BGE n’est ajouté.
+- Le résident est évalué comme une capacité disponible : il peut démarrer au premier rappel après l’inactivité. Le mode processus court, le prêt au harnais, une modification du pack et les arrêts ayant rendu le résident indisponible empêchent son annonce. Un refus ultérieur de `RankAsync` conserve le repli du pont.
+- Le classement reçoit un budget propre de deux minutes. Seulement lorsqu’il est annoncé, l’enveloppe KBZA ajoute ce budget aux 20 secondes de premier plan ou aux 45 secondes d’arrière-plan, afin que le pont puisse recevoir un échec du classement et rendre son ordre de fusion. Les annulations utilisateur et les budgets supérieurs existants des tours restent prioritaires.
+- Le retrait des poids n’existait pas pour BGE dans cette interface. L’opération ajoutée est limitée au reclasseur, avec confirmation explicite, libération du moteur, verrouillage des dossiers concernés et refus des liens. Les modèles de chat, BGE-M3 et les données de mémoire ne sont pas retirés par cette opération.
+- Le statut `removable` conserve le bouton de retrait lorsqu’il ne reste qu’un téléchargement `.partial`. Les copies du reclasseur reconnues par le catalogue sont retirées ensemble ; un dossier de pack sans fichier concerné ne reçoit aucun verrou d’écriture. Le choix de la case est conservé après le retrait.
+- Le contrôle réel utilise une procédure VPN, un contexte général VPN et une recette hors sujet. Deux appels identiques exigent les mêmes scores ; l’indépendance, la permutation et la demande après refus acceptent un écart de `1e-4`. Une garde globale de huit minutes et une étape CI de dix minutes bornent les blocages, sans fixer de seuil de performance. Le nettoyage existant avec `if: always()` couvre déjà le nouveau GGUF.
+
+Ces changements ne constituent ni une compilation validée ni une mesure de qualité. Les contrôles C# sans modèle, le vrai moteur Windows et le parcours avec le noyau KBZA doivent être exécutés par Claude. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
 
 ## Mesure (R4)
 
