@@ -23,7 +23,7 @@ internal sealed record RelaisModelFile(string Id, string Name, string Source, st
 {
     /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
     internal string? Release { get; init; }
-    /// <summary>Split GGUFs are one model. The first file contains metadata only in the official Qwen4 export.</summary>
+    /// <summary>Companion GGUFs form one model. MetadataOnly distinguishes metadata-only exports from tensor-bearing first files.</summary>
     internal IReadOnlyList<RelaisModelFile> AdditionalFiles { get; init; } = [];
     internal bool MetadataOnly { get; init; }
     internal IReadOnlyList<RelaisModelFile> Files => [this, .. AdditionalFiles];
@@ -41,33 +41,31 @@ internal static partial class RelaisModelCatalog
     internal const string PortableId = "qwen3.5-4b";
     internal const string BalancedId = "qwen3.5-9b";
     internal const string DistilledId = "qwen3.8-4b-distill";
+    internal const string MediumId = "qwen3.8-9b-distill";
     internal const string ExpertId = "qwen3.8-27b";
     internal const string BonsaiId = "bonsai-2.5-27b";
     internal const string MeaningId = "bge-m3";
     internal const string Qwen4Id = "qwen4-35b-a3b";
-    internal static readonly string[] ChatIds = [FastId, BalancedId, Qwen4Id];
+    internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Id];
     internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
     internal static string SelectionNotice(string modelId) => IsCurrent(modelId) ? "" :
         "Votre ancien modèle est conservé et reste utilisable. Choisissez l’un des trois modèles du catalogue pour le remplacer.";
     // Three current chat models. Older entries remain readable/installable for compatibility; no user weights are deleted.
-    // Qwen4 is the official text-only ggml-org conversion. PLE tensors are lazy-loaded, but its working set still needs measurement.
+    // Qwen4 GSQ-RCO keeps its n-gram table beside the tensor-bearing model; its Windows working set remains an estimate.
     private static readonly RelaisModelFile[] Models =
     [
-        new(Qwen4Id, "Qwen4-35B-A3B · Q2_K", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
-            "Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf", "qwen4-35b-a3b-q2_k-00001-of-00003.gguf", 10948256,
-            "6461af7b5ba3b888925e85cfbd15834705e30e69234c528963170b1ee051efd1",
-            "Qwen4 officiel, avec réglage natif de l’effort de réflexion. Trois fichiers, 27,9 Go sur le disque ; mémoire estimée et performances Windows à qualifier. Réservé aux postes disposant de beaucoup de mémoire libre.",
+        new(Qwen4Id, "Qwen4-35B-A3B · GSQ-RCO IQ3_XXS", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5ad37d0645bfce69cab202c1077fad1243e25bed",
+            "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", "qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf", 15537914144,
+            "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
+            "Gros modèle pour les postes de 32 Go, avec réglage de l’effort de réflexion et mémoire estimée à 16,5 Gio. Ses deux fichiers restent ensemble ; la table n-gram est lue sur le SSD, et les performances Windows restent à mesurer.",
             "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
         {
-            MetadataOnly = true,
+            MetadataOnly = false,
             AdditionalFiles =
             [
-                new(Qwen4Id, "Qwen4 · partie 2/3", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
-                    "Qwen4-35B-A3B-Q2_K-00002-of-00003.gguf", "qwen4-35b-a3b-q2_k-00002-of-00003.gguf", 23459811904,
-                    "71b83f6501e5356adffa7ae5c4dbb485018e2c47b9c1784b44d903cc31af174f", "", "Qwen 4", RelaisPromptStyle.Qwen4),
-                new(Qwen4Id, "Qwen4 · partie 3/3", "Qwen/Qwen4-35B-A3B", "ggml-org/Qwen4-35B-A3B-GGUF", "a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11",
-                    "Qwen4-35B-A3B-Q2_K-00003-of-00003.gguf", "qwen4-35b-a3b-q2_k-00003-of-00003.gguf", 4393913760,
-                    "92caba995e51efe9f9ccca4752f14d4cf753d893e7ed57d5d171483f66a86f8f", "", "Qwen 4", RelaisPromptStyle.Qwen4)
+                new(Qwen4Id, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5ad37d0645bfce69cab202c1077fad1243e25bed",
+                    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf", 21760487616,
+                    "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e", "", "Qwen 4", RelaisPromptStyle.Qwen4)
             ]
         },
         new(FastId, "Qwen3.5-2B · Q4_K_M", "Qwen/Qwen3.5-2B", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
@@ -84,6 +82,10 @@ internal static partial class RelaisModelCatalog
             "Qwen3.8-4B-Q4_K_M.gguf", "qwen3.8-4b-distill-q4_k_m.gguf", 2783446304, "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
             "Français plus fluide, mais il invente plus souvent un détail quand la question est précise. Qwen3.5-4B réentraîné par Empero sur des textes de Qwen 3.8.",
             "Distillé de Qwen 3.8", RelaisPromptStyle.Direct),
+        new(MediumId, "Qwen3.8-9B distillé · Q4_K_M", "empero-ai/Qwen3.8-9B", "empero-ai/Qwen3.8-9B-Distill-GGUF", "760121cd70bb4c36b2b5ec58eb765e0df5987efe",
+            "Qwen3.8-9B-Q4_K_M.gguf", "qwen3.8-9b-distill-q4_k_m.gguf", 5780090176, "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+            "Modèle moyen pour les postes de 16 Go, distillé de Qwen3.8 dans l’architecture Qwen3.5-9B, avec réglage de la réflexion. Mémoire estimée à 8,2 Gio ; qualité et performances Windows restent à mesurer.",
+            "Distillé de Qwen 3.8", RelaisPromptStyle.Thinking),
         new(BalancedId, "Qwen3.5-9B · Q4_K_M", "Qwen/Qwen3.5-9B", "unsloth/Qwen3.5-9B-GGUF", "3885219b6810b007914f3a7950a8d1b469d598a5",
             "Qwen3.5-9B-Q4_K_M.gguf", "qwen3.5-9b-q4_k_m.gguf", 5680522464, "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
             "Équilibré. Plus de capacité pour les questions complexes, avec un coût de calcul supérieur au 4B.", "Qwen 3.5", RelaisPromptStyle.Thinking),
@@ -133,11 +135,13 @@ internal static partial class RelaisModelCatalog
     // Peak working set of one generation process with the 4,096-token context of RelaisLocalModel.
     // Measured on the v5 benches for the 2B (1.9 GiB) and the 9B (8.2 GiB), and on the Windows runner of the CI for Bonsai
     // (7.4 GiB, resident engine). The others are estimates: each 4B is scaled from its weights with the same ratio; the Qwen 3.8
-    // 27B counts its weights (10.2 GiB) plus the context and buffers.
+    // 27B counts its weights (10.2 GiB) plus the context and buffers. The distilled 9B borrows the measured need of its
+    // Qwen3.5-9B architecture; Qwen4 counts 14.5 GiB of resident weights plus context and buffers, excluding the SSD n-gram table.
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
         [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [PortableId] = 41 * Gibibyte / 10, [DistilledId] = 41 * Gibibyte / 10,
-        [BalancedId] = 82 * Gibibyte / 10, [Qwen4Id] = 24 * Gibibyte, [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
+        [BalancedId] = 82 * Gibibyte / 10, [MediumId] = 82 * Gibibyte / 10, [Qwen4Id] = 165 * Gibibyte / 10,
+        [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
 
@@ -152,25 +156,26 @@ internal static partial class RelaisModelCatalog
         return need * 10 > total * 4 ? "tight" : "ok";
     }
 
-    // What a workstation is advised, from the most capable. The 9B leaves too little to a workstation of less than 24 GB, which
-    // announces a little less than that. The others stay an explicit choice: the two 27B take minutes per answer on a laptop processor.
-    private static readonly string[] Advised = [BalancedId, FastId];
-    private const long LargeMemory = 23 * Gibibyte;
-    // What answers without a valid choice, among what is installed: the most capable first, the slow ones last.
-    private static readonly string[] Preferred = [BalancedId, FastId, Qwen4Id, PortableId, DefaultId, DistilledId, BonsaiId, ExpertId];
+    // Thresholds allow for the memory reserved by hardware on nominal 16 GB and 32 GB workstations.
+    private static readonly string[] Advised = [Qwen4Id, MediumId, DistilledId];
+    private const long LargeMemory = 30 * Gibibyte;
+    private const long MediumMemory = 15 * Gibibyte;
+    // Prefer current models by capacity without overriding a saved installed choice; retain the older fallback order.
+    private static readonly string[] Preferred = [Qwen4Id, MediumId, DistilledId, BalancedId, FastId, PortableId, DefaultId, BonsaiId, ExpertId];
 
     /// <summary>The most capable model this workstation runs. A tight model is only advised while it fits
-    /// in the free memory.</summary>
+    /// in the free memory. An empty id means no model meets the known memory limits.</summary>
     internal static string RecommendedId((long Total, long Available) memory)
     {
         foreach (var id in Advised)
         {
-            if (id == BalancedId && memory.Total < LargeMemory) continue;
+            if ((id == Qwen4Id && memory.Total < LargeMemory) || (id == MediumId && memory.Total < MediumMemory)) continue;
             long need = MemoryNeeds[id];
             var fit = Fit(need, memory.Total);
             if (fit == "ok" || (fit == "tight" && memory.Available >= need + Gibibyte)) return id;
         }
-        return FastId;
+        // Unknown hardware keeps a default suggestion; known shortages must not bypass the tight-model margin.
+        return memory.Total <= 0 ? DistilledId : string.Empty;
     }
 
     internal static string FitNote(long need, (long Total, long Available) memory)
@@ -218,7 +223,7 @@ internal static partial class RelaisModelCatalog
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        return Preferred.FirstOrDefault(id => WeightsPath(root, Language(id)) is not null) ?? FastId;
+        return Preferred.FirstOrDefault(id => WeightsPath(root, Language(id)) is not null) ?? DistilledId;
     }
 
     internal static void Select(string packRoot, string modelId)
@@ -269,7 +274,7 @@ internal static partial class RelaisModelCatalog
             completed += part.Bytes;
         }
         ct.ThrowIfCancellationRequested();
-        // Metadata is published last, after all companion files passed their complete SHA-256 checks.
+        // The entry file is published last, after all companion files passed their complete SHA-256 checks.
         foreach (var (partial, destination) in prepared.AsEnumerable().Reverse()) PublishWeights(partial, destination);
     }
 

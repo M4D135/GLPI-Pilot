@@ -118,7 +118,9 @@ public sealed partial class PilotApplication
 
     // Its engine reads the same weights as the usual one. A model that takes minutes per answer is not for a conversation with tools,
     // nor one whose answers the application quotes because it invents when it writes.
-    internal static bool RelaisHarnessFits(RelaisModelFile model) => RelaisModelCatalog.ChatIds.Contains(model.Id) || !model.Quotes && !model.Slow;
+    // The extractive 2B remains bundled and usable even after leaving the proposed catalogue.
+    internal static bool RelaisHarnessFits(RelaisModelFile model) => RelaisModelCatalog.IsCurrent(model.Id)
+        || model.Id == RelaisModelCatalog.FastId || !model.Quotes && !model.Slow;
 
     private static string? RelaisHarnessWeights(string modelId)
     {

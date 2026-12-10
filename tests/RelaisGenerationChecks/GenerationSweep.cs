@@ -67,7 +67,9 @@ internal static class GenerationSweep
     internal static async Task<int> RunAsync(string pack, string modelId, string output, string[] options)
     {
         modelId = modelId switch { "2b" => RelaisModelCatalog.FastId, "9b" => RelaisModelCatalog.BalancedId, "qwen4" => RelaisModelCatalog.Qwen4Id, _ => modelId };
-        if (!RelaisModelCatalog.IsCurrent(modelId)) throw new ArgumentException("Le sweep porte sur les trois modèles de chat actuels.");
+        // Historical 2B/9B sweeps still qualify the bundled model and its measured profiles during the catalogue migration.
+        if (!RelaisModelCatalog.IsCurrent(modelId) && modelId is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
+            throw new ArgumentException("Le sweep porte sur les trois modèles de chat actuels ou sur les anciens Qwen3.5-2B et Qwen3.5-9B mesurés.");
         var model = RelaisModelCatalog.Language(modelId);
         var parsed = options.Where(option => option != "--linux-native").Select(option => option.Split('=', 2)).ToArray();
         if (parsed.Any(pair => pair.Length != 2 || pair[0] is not ("--modes" or "--minutes" or "--pairs" or "--cases" or "--turn-seconds"))) throw new ArgumentException("Option de sweep inconnue.");

@@ -4,7 +4,7 @@ import { openLibraryTicket } from '../library-ticket.js';
 import { readPreference, savePreference, readGenerationPreference, saveGenerationPreference } from '../assistant-preferences.js';
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
-import { assistantComponents, replyComponents } from './relais-components.js';
+import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
 import { openRelaisDocuments, openRelaisDocument } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard } from './relais-conversations.js';
 
@@ -654,7 +654,7 @@ export async function renderRelais(ctx) {
   const preferences = el('details', { class: 'assistant-conversation-preferences' },
     el('summary', { text: 'Modèle, réflexion et mémoire' }),
     el('p', { class: 'help', text: user ? 'Votre chat utilise le modèle installé et autorisé sur ce poste.'
-      : 'Modèle sélectionné : ' + (agent?.models?.find(item => item.id === agent.modelId)?.name || 'aucun modèle installé') + '. Le catalogue se trouve dans Réglages › Assistant.' }),
+      : 'Modèle sélectionné : ' + (selectedAssistantModel(agent)?.name || 'aucun modèle installé') + '. Le catalogue se trouve dans Réglages › Assistant.' }),
     el('label', {}, useModel, ' Utiliser le modèle local'),
     el('p', { class: 'help', text: 'Sans modèle, la recherche, la lecture des sources et la mémoire restent disponibles. Les réponses reprennent les extraits trouvés.' }),
     searchDepth ? el('label', {}, 'Profondeur de recherche ', searchDepth) : null, generation.node,
@@ -796,7 +796,7 @@ export async function renderRelais(ctx) {
     intro.hidden = chat.thread.childElementCount > 0;
     const live = chat.source === 'live', meaning = env.agent?.meaning;
     // With a model and without the search by meaning, tickets are found by the words of the question alone: said here only.
-    const offered = available && !user && !!meaning && !meaning.installed && (env.agent.models || []).some(model => model.installed);
+    const offered = available && !user && !!meaning && !meaning.installed && !!selectedAssistantModel(env.agent);
     const key = [live, available, offered, hasDocuments(), !!chat.installation].join('|');
     if (intro.hidden || key === introKey) return;
     introKey = key;

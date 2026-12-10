@@ -93,8 +93,11 @@ public sealed partial class PilotApplication
                     canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl) });
             var models = RelaisModelCatalog.List(root);
             var id = RelaisModelCatalog.SelectedId(root);
+            var selected = RelaisModelCatalog.Language(id);
+            // A saved legacy model stays usable without joining the three current catalogue cards.
+            var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
             return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
-                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
+                canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
                 meaning = RelaisModelCatalog.MeaningOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id) });
         });
         Register("relais.agent.connect", async (_, ct) =>

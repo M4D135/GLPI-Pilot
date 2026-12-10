@@ -41,7 +41,7 @@ try
     {
         if (AppPaths.TestDataRoot is null) throw new InvalidOperationException("Profil de test isolé requis.");
         var imported = await RelaisModelCatalog.ImportPackAsync(importPack, archive, default);
-        if (!RelaisModelCatalog.List(importPack).Single(option => option.Id == imported).Installed)
+        if (RelaisModelCatalog.WeightsPath(importPack, RelaisModelCatalog.Get(imported)) is null)
             throw new InvalidOperationException("Les poids importés ne sont pas reconnus.");
         Console.WriteLine("Import ZIP et poids vérifiés " + imported + " · sélection automatique " + RelaisModelCatalog.SelectedId(importPack));
         return;
