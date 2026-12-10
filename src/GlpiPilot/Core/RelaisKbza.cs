@@ -28,6 +28,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
 {
     internal const string Schema = "glpi-kbza/1";
     internal const string VectorProfile = "glpi-bge-m3-q4_k_m-int8-normalized/1";
+    internal const string RankingProfile = "glpi-bge-reranker-v2-m3/1";
     internal const string UpstreamCommit = "eb476750d385bd7911fe1b364b14ba60db80aec8";
     internal const int MaximumWireCharacters = 2 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -43,7 +44,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         && (testPython is not null || File.Exists(Path.Combine(Root, "runtime.json")));
 
     internal async Task<JsonObject> CallAsync(RelaisKbzaScope scope, string action, object arguments, bool embeddings,
-        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null)
+        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct, TimeSpan? deadline = null, bool rerank = false)
     {
         if (!Installed) throw new InvalidOperationException("Le composant KBZA complet n’est pas installé sur ce poste.");
         // The one-time private runtime copy has its own bounded preparation
@@ -66,6 +67,7 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
         foreach (var argument in new[] { "-I", "-B", script, "--upstream", upstream, "--home", home, "--scope", scope.Id })
             start.ArgumentList.Add(argument);
         if (embeddings) start.ArgumentList.Add("--embeddings");
+        if (rerank) start.ArgumentList.Add("--rerank");
         using var process = Process.Start(start) ?? throw new IOException("KBZA n’a pas démarré.");
         using var kill = token.Register(() => Stop(process));
         // Even trusted dependencies may mention source text in an exception. Never log stderr.
@@ -99,9 +101,9 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
                     throw new InvalidDataException("Le dialogue KBZA dépasse sa limite.");
                 var id = body.GetProperty("id").GetInt32();
                 var name = body.GetProperty("action").GetString() ?? "";
-                if (name is not ("embed" or "visible" or "source")) throw new InvalidDataException("Appel KBZA inconnu.");
+                if (name is not ("embed" or "visible" or "source" or "rerank")) throw new InvalidDataException("Appel KBZA inconnu.");
                 object? reply;
-                try { reply = await callback(name, body.GetProperty("arguments"), token).ConfigureAwait(false); }
+                try { reply = await InvokeCallbackAsync(name, body.GetProperty("arguments"), rerank, callback, token).ConfigureAwait(false); }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
                     await WriteAsync(process, new { schema = Schema, id, ok = false }, token).ConfigureAwait(false);
@@ -119,6 +121,14 @@ internal sealed class RelaisKbza(string componentRoot, string dataRoot, string? 
             throw new InvalidDataException("Le dialogue du composant KBZA n’est pas conforme au protocole attendu.", error);
         }
         finally { await StopAndJoinAsync(process).ConfigureAwait(false); }
+    }
+
+    internal static Task<object?> InvokeCallbackAsync(string name, JsonElement arguments, bool rerank,
+        Func<string, JsonElement, CancellationToken, Task<object?>> callback, CancellationToken ct)
+    {
+        // A bridge request cannot grant itself a capability omitted by its host.
+        if (name == "rerank" && !rerank) throw new InvalidDataException("Le reclassement KBZA n’a pas été activé pour cette opération.");
+        return callback(name, arguments, ct);
     }
 
     internal Task<RelaisKbzaRuntime> PrepareRuntimeAsync(CancellationToken ct) => RuntimeAsync(ct);

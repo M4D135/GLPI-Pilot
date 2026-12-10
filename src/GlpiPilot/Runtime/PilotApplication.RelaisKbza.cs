@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GlpiPilot.Core;
@@ -22,6 +23,9 @@ public sealed partial class PilotApplication
     private string _kbzaPreparationNotificationErrorType = "";
     private bool KbzaPreparing => _kbzaPreparation is { IsCompleted: false };
     private bool KbzaSimulation => (IsTestMode || IsSimulationInstance) && RelaisKbzaTest is null;
+    // Checks replace only the score provider, without loading any weights of the pack.
+    private Func<string, IReadOnlyList<string>, CancellationToken, bool, Task<float[]?>>? RelaisTestRanking { get; set; }
+    private static readonly TimeSpan KbzaRankingLimit = TimeSpan.FromMinutes(2);
 
     private object KbzaPreparationDiagnostic()
     {
@@ -125,7 +129,7 @@ public sealed partial class PilotApplication
             var scope = await KbzaScopeAsync(args, ct).ConfigureAwait(false);
             try
             {
-                var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), ct).ConfigureAwait(false);
+                var status = await KbzaCallAsync(scope, "glpi-status", new { }, KbzaLive(args), new("", ""), ct, rerank: Flag(args, "rerank")).ConfigureAwait(false);
                 status["installed"] = true; status["available"] = status["erasurePending"]?.GetValue<bool>() != true;
                 status["installation"] = scope.Public ? "GLPI" : scope.Installation;
                 status["spaces"] = JsonSerializer.SerializeToNode(spaces, RelaisJson);
@@ -152,7 +156,7 @@ public sealed partial class PilotApplication
                 : JsonSerializer.SerializeToElement(new { });
             if (action == "glpi-correct" && RelaisMemorySecrets.Found(Text(payload, "text", 128 * 1024)) is not null)
                 throw new InvalidOperationException("Cette correction contient un secret et ne peut pas être conservée.");
-            var result = await KbzaCallAsync(scope, action, payload, KbzaLive(args), new(Text(args, "conversationId", 64), ""), ct).ConfigureAwait(false);
+            var result = await KbzaCallAsync(scope, action, payload, KbzaLive(args), new(Text(args, "conversationId", 64), ""), ct, rerank: Flag(args, "rerank")).ConfigureAwait(false);
             if (action is "glpi-space-clear-plan" or "glpi-space-clear-apply")
             {
                 result["audience"] = scope.Public ? "user" : "technical";
@@ -178,6 +182,19 @@ public sealed partial class PilotApplication
     }
 
     private bool KbzaEmbeddings => RelaisTestVectors is not null || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true };
+
+    private bool KbzaRerankEnabled(bool requested)
+    {
+        if (!requested || RelaisLocalModel.ShortProcessOnly || RelaisLocalModel.HandedOver || RelaisLocalModel.PackWrites > 0
+            || RelaisLocalModel.ResidentStops >= RelaisLocalModel.ResidentStopLimit) return false;
+        if (RelaisTestRanking is not null) return true;
+        // The resident starts on demand, including after an idle unload. A warm
+        // process is not required; RankAsync remains the final availability check.
+        var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(RelaisModelCatalog.PackDirectory))!;
+        return !KbzaSimulation && OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+            && RelaisModelCatalog.RankingOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true }
+            && File.Exists(Path.Combine(bin, "llama.dll")) && File.Exists(Path.Combine(bin, "ggml.dll"));
+    }
 
     private RelaisConversationArchive? KbzaArchive(JsonElement args, string where)
     {
@@ -212,7 +229,7 @@ public sealed partial class PilotApplication
             ReportRelaisComponent("kbza", result.Count > 0 ? "used" : "skipped", result.Count > 0 ? result.Count + " passages datés retrouvés dans les conversations autorisées." : "Aucun passage correspondant dans la mémoire accessible.");
             return result;
         }
-        return new(async (query, ct) => Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-search", new { query, limit = 12 }, live, sight, ct).ConfigureAwait(false)),
+        return new(async (query, ct) => Sources(await KbzaCallAsync(await Scope(ct).ConfigureAwait(false), "glpi-conversation-search", new { query, limit = 12 }, live, sight, ct, rerank: Flag(saved, "rerank")).ConfigureAwait(false)),
             async (anchor, ct) =>
             {
                 if (!anchor.StartsWith(RelaisConversationSource.Prefix, StringComparison.Ordinal))
@@ -252,7 +269,7 @@ public sealed partial class PilotApplication
             { Root = RelaisVectors.Cut(question, RelaisThread.QuestionCharacters), ConversationSources = sources };
     }
 
-    private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false)
+    private async Task<JsonObject> KbzaCallAsync(RelaisKbzaScope scope, string action, object args, bool live, RelaisSight sight, CancellationToken ct, bool background = false, bool rerank = false)
     {
         var expectedSpace = RelaisMemorySpace();
         var revision = Revision;
@@ -267,9 +284,14 @@ public sealed partial class PilotApplication
         // document work; nested chat pauses remain held by their own owners.
         // A background projection must never pause the work it belongs to.
         using var quiet = background ? null : QuietRelais();
+        var ranking = KbzaRerankEnabled(rerank);
+        // Keep the bridge alive long enough to receive a ranking refusal and
+        // return its fusion order. The caller's cancellation still takes priority.
+        var deadline = (background ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20)) + (ranking ? KbzaRankingLimit : TimeSpan.Zero);
         var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
         {
             Current();
+            if (name == "rerank") return await KbzaRankAsync(payload, ranking, background, Current, step).ConfigureAwait(false);
             if (name == "embed")
             {
                 if (Text(payload, "profile", 100) != RelaisKbza.VectorProfile || !payload.TryGetProperty("texts", out var texts)
@@ -324,11 +346,49 @@ public sealed partial class PilotApplication
             }
             // External paths from an archived message never become file reads.
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
-        }, ct, background ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+        }, ct, deadline, rerank: ranking).ConfigureAwait(false);
         Current();
         if (!background && result["vectorComparison"]?.GetValue<bool>() == true)
             RelaisMeaningForTurn?.Memory((result["comparedIds"]?.AsArray() ?? []).Select(value => value?.GetValue<string>() ?? "").Where(value => value.Length > 0));
         return result;
+    }
+
+    private async Task<object?> KbzaRankAsync(JsonElement payload, bool enabled, bool background, Action current, CancellationToken ct)
+    {
+        current();
+        if (!enabled || !KbzaRerankEnabled(true)) throw new InvalidDataException("Le reclassement KBZA n’est pas disponible pour cette opération.");
+        if (payload.ValueKind != JsonValueKind.Object
+            || !payload.TryGetProperty("profile", out var profile) || profile.ValueKind != JsonValueKind.String || profile.GetString() != RelaisKbza.RankingProfile
+            || !payload.TryGetProperty("query", out var query) || query.ValueKind != JsonValueKind.String || query.GetString() is not { Length: > 0 and <= 4096 } question
+            || !payload.TryGetProperty("texts", out var texts) || texts.ValueKind != JsonValueKind.Array || texts.GetArrayLength() is 0 or > 64)
+            throw new InvalidDataException("Lot de reclassement KBZA invalide.");
+        var values = new List<string>(texts.GetArrayLength());
+        foreach (var value in texts.EnumerateArray())
+        {
+            if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: <= 1200 } text)
+                throw new InvalidDataException("Passage de reclassement KBZA invalide.");
+            values.Add(text);
+        }
+        ct.ThrowIfCancellationRequested();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(KbzaRankingLimit);
+        float[]? scores;
+        try
+        {
+            scores = RelaisTestRanking is { } test ? await test(question, values, limit.Token, background).ConfigureAwait(false)
+                : RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, RelaisModelCatalog.Ranking) is { } weights
+                    ? await RelaisLocalModel.RankAsync(RelaisModelCatalog.PackDirectory, weights, question, values, limit.Token, background).ConfigureAwait(false) : null;
+            limit.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            throw new TimeoutException("Le reclassement KBZA a atteint son délai. L’ordre de recherche est conservé.");
+        }
+        current();
+        ct.ThrowIfCancellationRequested();
+        if (scores is null || scores.Length != values.Count || scores.Any(value => !float.IsFinite(value)))
+            throw new InvalidDataException("Le reclasseur n’a pas confirmé les scores de la mémoire.");
+        return new { profile = RelaisKbza.RankingProfile, scores };
     }
 
     private async Task<bool> KbzaSourceVisibleAsync(RelaisKbzaScope scope, JsonElement source, bool live, RelaisSight sight, CancellationToken ct,
@@ -378,12 +438,12 @@ public sealed partial class PilotApplication
     }
 
     private async Task<IReadOnlyList<RelaisMemoryNote>> KbzaRecallAsync(string installation, bool published, string question,
-        string owner, bool live, RelaisSight sight, CancellationToken ct)
+        string owner, bool live, RelaisSight sight, CancellationToken ct, bool rerank = false)
     {
         if (!KbzaReadyForUse() || SessionLocked || published != RelaisPublic || IsTestMode && RelaisKbzaTest is null) return [];
         var scope = RelaisKbzaScope.Of(installation, published, owner);
         ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
-        var result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, ct).ConfigureAwait(false);
+        var result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, ct, rerank: rerank).ConfigureAwait(false);
         var notes = new List<RelaisMemoryNote>();
         foreach (var source in result["sources"]?.AsArray() ?? [])
         {

@@ -28,6 +28,7 @@ internal static class KbzaRuntimeChecks
                 && user.Id != RelaisKbzaScope.Of("https://fixture.test/glpi", false, "proven-one").Id, "KBZA scope collision.");
             return Refuse(() => Task.FromResult(RelaisKbzaScope.Of("", true, "")));
         }),
+        ("KBZA: the real pipe advertises optional ranking and preserves fusion after a refused score", RankingHostAsync),
         ("KBZA: actual isolated Python pipe captures and reopens exact history without a model", async () =>
         {
             await using var f = new SessionFixture();
@@ -169,6 +170,66 @@ internal static class KbzaRuntimeChecks
             await Refuse(() => archive.Search("copieur", default));
         })
     ];
+
+    private static async Task RankingHostAsync()
+    {
+        await using var f = new SessionFixture(loadResult: false);
+        f.App.SealRelaisMemoryFixture();
+        var host = new RelaisKbza(Pack, Path.Combine(f.Root, "kbza-ranking"), Python);
+        f.App.UsePreparedKbzaFixture(host);
+        await host.PrepareRuntimeAsync(default);
+        var scope = RelaisKbzaScope.Of("", false, "");
+        foreach (var (conversation, question) in new[]
+        {
+            ("rank-paper", "Le papier reste coincé dans le bac de l’imprimante du service comptable."),
+            ("rank-driver", "L’imprimante réseau ne répond plus depuis la mise à jour du pilote."),
+            ("rank-white", "Le copieur de l’accueil imprime des pages blanches.")
+        })
+            await host.CallAsync(scope, "glpi-capture", new { conversation, turn = "one", question, answer = "Observation conservée.",
+                model = "sans-modele", sources = Array.Empty<object>(), learn = false }, false,
+                (_, _, _) => throw new InvalidOperationException("Seeding history must not request a model."), default);
+        f.App.ScriptRelaisVectorsFixture((texts, _) => Task.FromResult<byte[][]?>(texts.Select(text =>
+        {
+            var vector = new byte[1024];
+            vector[text.Contains("papier", StringComparison.OrdinalIgnoreCase) || text.Contains("imprimante", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("copieur", StringComparison.OrdinalIgnoreCase) ? 0 : 1] = 127;
+            return vector;
+        }).ToArray()));
+        await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "engine-run", confirmed = true,
+            arguments = new { operation_id = "ranking-projection" } });
+        var rankingCalls = 0;
+        f.App.ScriptRelaisRankingFixture((query, texts, _, background) =>
+        {
+            Check(query == "imprimante bloquée" && texts.Count >= 2 && !background && f.App.KbzaDocumentPausesFixture > 0,
+                "Foreground ranking lost its exact pairs or the pause of ordinary background work.");
+            rankingCalls++;
+            return Task.FromResult<float[]?>(texts.Select(text => text.Contains("pilote", StringComparison.Ordinal) ? 5f : -5f).ToArray());
+        });
+        Task<JsonElement> Status(bool rerank) => f.Call("relais.kbza.status", new { source = "cache", installation = "poste-local", rerank });
+        Task<JsonElement> Recall(bool rerank) => f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local",
+            action = "glpi-recall", rerank, arguments = new { query = "imprimante bloquée" } });
+        Check(!(await Status(false)).GetProperty("capabilities").GetProperty("rerank").GetBoolean()
+            && (await Status(true)).GetProperty("capabilities").GetProperty("rerank").GetBoolean(),
+            "The real bridge did not receive the exact --rerank setting of each call.");
+        var fusion = await Recall(false);
+        var order = fusion.GetProperty("sources").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
+        Check(order.Length > 0 && rankingCalls == 0 && fusion.GetProperty("rerank").GetString() == "disabled",
+            "An unannounced reranker was called or the baseline search was empty.");
+        var ranked = await Recall(true);
+        Check(rankingCalls > 0 && ranked.GetProperty("rerank").GetString() == "applied"
+            && ranked.GetProperty("sources")[0].GetProperty("text").GetString()!.Contains("pilote", StringComparison.Ordinal),
+            "The host scores did not reach the actual KBZA search: " + ranked.GetRawText());
+        foreach (var timedOut in new[] { false, true })
+        {
+            f.App.ScriptRelaisRankingFixture((_, _, _, _) => timedOut
+                ? throw new TimeoutException("Synthetic ranking deadline.") : Task.FromResult<float[]?>([]));
+            var fallback = await Recall(true);
+            Check(fallback.GetProperty("rerank").GetString() == "failed"
+                && fallback.GetProperty("sources").EnumerateArray().Select(row => row.GetProperty("id").GetString()).SequenceEqual(order),
+                "A refused count or ranking timeout did not preserve the exact fusion order: " + fallback.GetRawText());
+        }
+        Check(f.App.KbzaDocumentPausesFixture == 0, "A ranking callback left background work paused.");
+    }
 
     private static async Task ForegroundHistoryPriorityAsync()
     {

@@ -299,6 +299,7 @@ Add("Busy events finish one operation before announcing the next", async f =>
 tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
+tests.AddRange(KbzaRankingChecks.Create());
 if (args.Contains("--kbza-only", StringComparer.Ordinal) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GLPI_KBZA_PACK")))
     tests.AddRange(KbzaRuntimeChecks.Create());
 tests.AddRange(RelaisMeaningRuntimeChecks.Create());
