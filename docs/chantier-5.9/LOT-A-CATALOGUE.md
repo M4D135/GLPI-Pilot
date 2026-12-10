@@ -6,7 +6,7 @@ Rédigé le 10 décembre 2026 par Claude Code, à partir des décisions de David
 ## Où travailler
 
 - Dépôt : `M4D135/GLPI-Pilot`.
-- Base : branche `integration/5.9.0` (la 5.8 plus l'alignement de ses tests).
+- Base : branche `integration/5.9.0`. Elle part de `main`, où la 5.8 est fusionnée depuis le 10 décembre avec ses correctifs, et y ajoute ce cahier et la mise à niveau du noyau KBZA.
 - Tes commits : branche `agent/chatgpt-59-catalogue`, créée depuis `integration/5.9.0`.
 - Livraison : une PR **brouillon** de `agent/chatgpt-59-catalogue` vers `integration/5.9.0`.
 - Ne pousse jamais sur `main`, `integration/5.9.0` ni `ci/packs-prives-5.8`. Ne fusionne rien.
@@ -83,7 +83,7 @@ Déjà au catalogue (`DistilledId`, `qwen3.8-4b-distill`). Rien à changer dans 
 
 ## Ce qu'il ne faut pas toucher
 
-- `tests/RelaisLiveChecks/WrittenJourney.cs`, `AgentHarnessJourney.cs`, `SupportFallbackChecks.cs`, `Program.cs` et `tests/LibraryCollectionJourneyChecks/TargetedCollectionJourneyChecks.cs` : Claude les modifie en ce moment sur la 5.8.
+- `tests/RelaisLiveChecks/WrittenJourney.cs`, `AgentHarnessJourney.cs`, `AgentJourney.cs`, `SupportFallbackChecks.cs`, `Program.cs` et `tests/LibraryCollectionJourneyChecks/TargetedCollectionJourneyChecks.cs` : ils viennent d'être alignés sur la 5.8 et qualifiés. N'y change que ce que le catalogue impose (un identifiant de modèle), et dis-le dans la PR.
 - `.github/workflows/`, `build.ps1`, `build-tools/` : le modèle livré en pack et le modèle par défaut de la CI restent le Qwen3.5-2B dans ce lot. Leur passage au mini est le lot C.
 - Le numéro de version (5.8.0), le moteur, KBZA, la politique de preuve stricte.
 - Aucun comportement hors du catalogue, du conseil par poste et des profils de génération.
