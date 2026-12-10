@@ -39,10 +39,46 @@ Vérifié dans les sources de llama.cpp `b13077`, la version épinglée par le p
 | Étape | Contenu | État |
 | --- | --- | --- |
 | R0 | Pont KBZA : `HostReranker`, appel `rerank`, drapeau `--rerank`, repli sur l'ordre de fusion. | Fait, `fa4fc60`, 42 contrôles locaux |
-| R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel` ; contrôles statiques des liaisons. Aucun appelant. | À faire |
+| R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel.RankAsync` ; contrôles statiques des liaisons. Aucun appelant. | Fait, `22a1b62` ; liaisons vérifiées sur le vrai `llama.dll` (run 48598375567) |
 | R2 | Composant : entrée de catalogue calquée sur `RelaisModelCatalog.Meaning`, téléchargement à la demande, réglage « Reclasser les résultats », désactivé tant que le gain n'est pas mesuré. | À faire |
 | R3 | Branchements : l'hôte KBZA répond à `rerank` et passe `--rerank` ; la recherche des tickets et des documents reclasse ses premiers candidats avant de choisir ses sources. | À faire |
 | R4 | Mesure, puis décision du réglage par défaut. | À faire |
+
+## Lot confié à l'agent qui écrit le code : R2, R3a et R4a
+
+Pour ChatGPT, depuis GitHub. Les règles du dépôt sont celles du lot A (`LOT-A-CATALOGUE.md`, « Règles du dépôt ») : tu ne peux pas compiler, relis chaque signature ; Claude lance la CI et te rapporte les erreurs.
+
+### Où travailler
+
+- Base : branche `feat/59-reclasseur`. Tes commits : branche `agent/chatgpt-59-reclasseur`, créée depuis elle.
+- Livraison : une PR **brouillon** vers `feat/59-reclasseur`. Ne pousse ni sur `main`, ni sur `integration/5.9.0`, ni sur `feat/59-reclasseur`. Ne fusionne rien.
+
+### Ce qui existe déjà, à ne pas refaire
+
+- Pont (`tools/kbza/glpi_bridge.py`) : `HostReranker`, drapeau `--rerank`, `RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"`. L'appel `rerank` envoie `{query, texts, profile}` (64 textes au plus, 1 200 caractères chacun, question de 4 096 caractères au plus) et attend `{profile, scores}`, un nombre fini par texte. Tout autre résultat rend l'ordre de fusion.
+- Moteur : `RelaisLocalModel.RankAsync(packRoot, weights, question, passages, ct, background)` rend `float[]?`. `null` veut dire « pas de classement ici » : l'appelant garde son ordre.
+
+### À faire
+
+1. **Catalogue (R2)**, `RelaisModelCatalog.cs` : `RankingId = "bge-reranker-v2-m3"` et `Ranking`, calqué sur `Meaning`, avec le fichier Q8_0 du tableau ci-dessus (dépôt, révision, nom distant, nom local `bge-reranker-v2-m3-q8_0.gguf`, octets, SHA-256). `Get(id)` le rend. Il n'entre ni dans `ChatIds` ni dans ce qui se sélectionne comme modèle de langage. `RankingOption(packRoot)` calqué sur `MeaningOption`. Installation, vérification, reprise et retrait passent par les chemins existants, avec les mêmes contrôles que BGE.
+2. **Statut et réglages** : l'état de l'assistant expose `ranking` à côté de `meaning`. Dans Réglages › Assistant, une carte « Reclassement des résultats » calquée sur celle de BGE (installer, vérifier, retirer), et une case « Reclasser les souvenirs de conversation », décochée par défaut et enregistrée comme les autres réglages de l'assistant. Le texte dit que le gain n'est pas encore mesuré.
+3. **Hôte KBZA (R3a)** :
+   - `RelaisKbza.cs` : un paramètre `rerank` ajoute l'argument `--rerank` ; l'appel `rerank` n'est accepté que si ce drapeau a été passé.
+   - `PilotApplication.RelaisKbza.cs` : le drapeau est passé quand la case est cochée, que les poids sont installés et que le moteur résident sert. Le rappel valide le profil (une constante partagée, comme `RelaisKbza.VectorProfile`), la question et les textes aux bornes ci-dessus, puis appelle `RankAsync`. Sur `null` ou un nombre de scores différent, il lève une exception : le pont garde alors l'ordre de fusion. Mêmes règles que `embed` pour l'arrière-plan, la priorité et la vérification d'identité.
+4. **Contrôle réel (R4a)**, `tests/TicketResolutionChecks` : `--relais-rank-real <pack>`, sous Windows seulement, poids installés exigés.
+   - En français, un passage pertinent obtient un score supérieur à un passage hors sujet ; deux appels identiques rendent les mêmes scores.
+   - Indépendance des paires : le score d'un passage est le même seul ou accompagné, à 1e-4 près, et l'ordre inversé des passages permute les scores.
+   - Les poids de BGE-M3 passés comme reclasseur rendent `null`, et le moteur sert encore la demande suivante.
+   - Le contrôle imprime le temps par paire : une mesure, pas un seuil.
+   - `relais-v5-check.yml`, seul workflow que tu peux modifier : `bge-reranker-v2-m3` s'ajoute aux identifiants installés par `--relais-install-check`, puis une étape lance ce contrôle. Les poids sont retirés à la fin comme les autres.
+5. **Contrôles sans modèle** : catalogue (identifiant unique, taille et empreinte au bon format, absent de `ChatIds`), statut et option, rappel de l'hôte avec un faux classement calqué sur `RelaisTestVectors` (scores transmis, refus sans drapeau, exception sur un nombre inexact), carte et case dans `relais-ui.cjs`.
+6. **Documentation** : la ligne « Reclassement » de `docs/KBZA-INTEGRATION.md`, le composant dans `docs/Assistant-Modeles-Generation.md`, et les états R2, R3a et R4a de ce cahier.
+
+### Ce que ce lot ne touche pas
+
+- La recherche des tickets et des documents : c'est R3b, le lot suivant.
+- Le noyau KBZA, et le pont sauf erreur avérée, à décrire dans la PR.
+- `build.ps1`, `build-tools/`, les autres workflows, le numéro de version, la preuve stricte.
 
 ## Mesure (R4)
 
