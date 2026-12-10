@@ -89,11 +89,13 @@ internal static class RelaisGenerationSettings
         var thinking = settings.Thinking == "auto" ? Reasoning(reasoning) switch { "fast" => "off", "deep" => "high", _ => "low" } : settings.Thinking;
         if (model.Style is RelaisPromptStyle.Gguf or RelaisPromptStyle.Direct) thinking = "off";
         bool on = thinking != "off", qwen4 = model.Id == RelaisModelCatalog.Qwen4Id;
-        if (!RelaisModelCatalog.IsCurrent(model.Id))
+        // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
+        if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
             return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });
         // Published Qwen text profiles. These are provisional until the packaged Windows benchmark has measured them.
         // Qwen3.5-2B differs from 9B in non-thinking text mode; Qwen4 removes the presence penalty in thinking mode.
-        double temperature = on ? 1 : model.Id == RelaisModelCatalog.FastId ? 1 : .7;
+        // The distilled 9B publishes a lower thinking temperature. Unspecified penalties and its off profile retain the 9B baseline.
+        double temperature = on ? model.Id == RelaisModelCatalog.MediumId ? .6 : 1 : model.Id == RelaisModelCatalog.FastId ? 1 : .7;
         double topP = on ? .95 : model.Id == RelaisModelCatalog.FastId ? 1 : .8;
         double presence = on && qwen4 ? 0 : !on && model.Id == RelaisModelCatalog.FastId ? 2 : 1.5;
         int budget = thinking switch { "low" => 128, "high" => 512, "xhigh" => 1024, _ => 0 };
