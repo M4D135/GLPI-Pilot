@@ -45,32 +45,32 @@ internal static class RelaisModelChecks
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
         var options = RelaisModelCatalog.List(pack);
         if (options.Count != 3 || options.Any(row => row.Installed || !row.EngineInstalled)
-            || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.FastId) throw new Exception("État du catalogue vide incorrect.");
-        var fast = RelaisModelCatalog.Get(RelaisModelCatalog.FastId);
-        var phantom = Path.Combine(directory, fast.FileName);
-        using (var weights = File.Create(phantom)) weights.SetLength(fast.Bytes);
+            || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DistilledId) throw new Exception("État du catalogue vide incorrect.");
+        var mini = RelaisModelCatalog.Get(RelaisModelCatalog.DistilledId);
+        var phantom = Path.Combine(directory, mini.FileName);
+        using (var weights = File.Create(phantom)) weights.SetLength(mini.Bytes);
         try
         {
-            var row = RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id);
-            if (row.Installed || row.Issue.Length == 0 || RelaisModelCatalog.WeightsPath(pack, fast) is not null)
+            var row = RelaisModelCatalog.List(pack).Single(option => option.Id == mini.Id);
+            if (row.Installed || row.Issue.Length == 0 || RelaisModelCatalog.WeightsPath(pack, mini) is not null)
                 throw new Exception("Un fichier rempli de zéros à la bonne taille ne doit pas être annoncé installé.");
-            WriteWeights(phantom, fast);
-            if (RelaisModelCatalog.WeightsPath(pack, fast) != phantom) throw new Exception("Un en-tête GGUF plausible doit être lisible sans parcourir tous les poids.");
+            WriteWeights(phantom, mini);
+            if (RelaisModelCatalog.WeightsPath(pack, mini) != phantom) throw new Exception("Un en-tête GGUF plausible doit être lisible sans parcourir tous les poids.");
             foreach (var corrupt in new[] { 0, 4, 8, 16 })
             {
                 var header = Header(); header[corrupt] = 0;
                 using (var weights = File.OpenWrite(phantom)) weights.Write(header);
-                if (RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id).Installed)
+                if (RelaisModelCatalog.List(pack).Single(option => option.Id == mini.Id).Installed)
                     throw new Exception("En-tête GGUF invalide accepté : " + corrupt + ".");
             }
             var excessive = Header(); excessive.AsSpan(8, 8).Fill(0xff);
             using (var weights = File.OpenWrite(phantom)) weights.Write(excessive);
-            if (RelaisModelCatalog.WeightsPath(pack, fast) is not null) throw new Exception("Nombre de tenseurs incohérent accepté.");
-            WriteWeights(phantom, fast);
-            using (var weights = File.OpenWrite(phantom)) weights.SetLength(fast.Bytes - 1);
-            if (RelaisModelCatalog.WeightsPath(pack, fast) is not null) throw new Exception("Poids tronqués acceptés.");
+            if (RelaisModelCatalog.WeightsPath(pack, mini) is not null) throw new Exception("Nombre de tenseurs incohérent accepté.");
+            WriteWeights(phantom, mini);
+            using (var weights = File.OpenWrite(phantom)) weights.SetLength(mini.Bytes - 1);
+            if (RelaisModelCatalog.WeightsPath(pack, mini) is not null) throw new Exception("Poids tronqués acceptés.");
             File.Move(phantom, phantom + ".partial");
-            if (RelaisModelCatalog.List(pack).Single(option => option.Id == fast.Id) is not { Installed: false, Issue.Length: 0 })
+            if (RelaisModelCatalog.List(pack).Single(option => option.Id == mini.Id) is not { Installed: false, Issue.Length: 0 })
                 throw new Exception("Un téléchargement partiel ne doit pas être annoncé installé.");
         }
         finally { File.Delete(phantom); File.Delete(phantom + ".partial"); }
@@ -83,18 +83,42 @@ internal static class RelaisModelChecks
         WriteWeights(vectors, RelaisModelCatalog.Meaning);
         try
         {
-            if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.FastId)
+            if (!RelaisModelCatalog.MeaningOption(pack).Installed || RelaisModelCatalog.List(pack).Any(row => row.Installed) || RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DistilledId)
                 throw new Exception("La recherche par le sens est prise pour un modèle de langage.");
             try { RelaisModelCatalog.Select(pack, meaning.Id); throw new Exception("La recherche par le sens a été choisie pour écrire."); }
             catch (InvalidDataException) { }
         }
         finally { File.Delete(vectors); }
         // Without a valid choice, the only installed model serves, whatever it is.
-        foreach (var only in new[] { RelaisModelCatalog.PortableId, RelaisModelCatalog.DistilledId })
+        foreach (var only in new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId, RelaisModelCatalog.DistilledId })
         {
             var path = Path.Combine(directory, RelaisModelCatalog.Get(only).FileName);
             WriteWeights(path, RelaisModelCatalog.Get(only));
-            try { if (RelaisModelCatalog.SelectedId(pack) != only) throw new Exception("Seul modèle installé ignoré : " + only + "."); }
+            try
+            {
+                if (RelaisModelCatalog.SelectedId(pack) != only) throw new Exception("Seul modèle installé ignoré : " + only + ".");
+                RelaisModelCatalog.Select(pack, only);
+                if (RelaisModelCatalog.SelectedId(pack) != only || !new RelaisLocalModel(pack, only).Installed)
+                    throw new Exception("Un modèle déjà installé doit rester sélectionnable et utilisable : " + only + ".");
+                if (!RelaisModelCatalog.IsCurrent(only) && (RelaisModelCatalog.SelectionNotice(only).Length == 0
+                    || RelaisModelCatalog.List(pack).Any(option => option.Id == only)))
+                    throw new Exception("Un ancien modèle doit rester utilisable sans revenir dans la liste proposée : " + only + ".");
+                if (only == RelaisModelCatalog.FastId)
+                {
+                    var currentPath = Path.Combine(directory, mini.FileName);
+                    WriteWeights(currentPath, mini);
+                    try
+                    {
+                        if (RelaisModelCatalog.SelectedId(pack) != only)
+                            throw new Exception("L’installation d’un modèle courant ne doit pas remplacer le choix explicite d’un ancien modèle.");
+                        File.Delete(Path.Combine(scope, "Relais", "selected-model.txt"));
+                        if (RelaisModelCatalog.SelectedId(pack) != RelaisModelCatalog.DistilledId)
+                            throw new Exception("Sans choix explicite, le mini installé doit être préféré à l’ancien 2B.");
+                        RelaisModelCatalog.Select(pack, only);
+                    }
+                    finally { File.Delete(currentPath); }
+                }
+            }
             finally { File.Delete(path); }
         }
         byte[] bytes = new byte[128]; Header().CopyTo(bytes, 0); Encoding.UTF8.GetBytes("poids de démonstration").CopyTo(bytes, 64);
@@ -217,44 +241,66 @@ internal static class RelaisModelChecks
         catch (IOException) { }
     }
 
-    // The advised model follows the memory of the workstation. The former list always advised the 9B.
+    // Advice follows installed memory, while tight models also need their full working set plus one free GiB.
     internal static Task Advice(string root)
     {
         const long gib = 1L << 30;
         var pack = Path.Combine(root, "pack-advice");
         Directory.CreateDirectory(Path.Combine(pack, "bin"));
         File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
-        // The current catalogue is exactly 2B / 9B / Qwen4. Old weights still exist in the compatibility inventory.
-        foreach (var (total, available, fast, balanced, qwen4, advised) in new[]
+        // The current catalogue is exactly the distilled 4B / distilled 9B / Qwen4. Old models remain selectable.
+        string[] current = [RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Id];
+        if (!RelaisModelCatalog.ChatIds.SequenceEqual(current) || RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() != 3
+            || !RelaisModelCatalog.List(pack).Select(option => option.Id).SequenceEqual(current)
+            || current.Any(id => !RelaisModelCatalog.IsCurrent(id) || RelaisModelCatalog.SelectionNotice(id).Length != 0)
+            || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.FastId) || RelaisModelCatalog.IsCurrent(RelaisModelCatalog.BalancedId))
+            throw new Exception("La liste proposée doit contenir seulement les trois modèles de la 5.9, dans l’ordre mini, moyen, gros.");
+        foreach (var (total, available, mini, medium, qwen4, advised) in new[]
         {
-            (78 * gib / 10, 3 * gib, "ok", "too-large", "too-large", RelaisModelCatalog.FastId),
-            (156 * gib / 10, 101 * gib / 10, "ok", "tight", "too-large", RelaisModelCatalog.FastId),
-            (229 * gib / 10, 20 * gib, "ok", "ok", "too-large", RelaisModelCatalog.FastId),
-            (236 * gib / 10, 4 * gib, "ok", "ok", "too-large", RelaisModelCatalog.BalancedId),
-            (316 * gib / 10, 20 * gib, "ok", "ok", "too-large", RelaisModelCatalog.BalancedId),
-            (64 * gib, 50 * gib, "ok", "ok", "ok", RelaisModelCatalog.BalancedId),
-            (0L, 0L, "unknown", "unknown", "unknown", RelaisModelCatalog.FastId)
+            (8 * gib, 6 * gib, "tight", "too-large", "too-large", RelaisModelCatalog.DistilledId),
+            (8 * gib, 51 * gib / 10, "tight", "too-large", "too-large", RelaisModelCatalog.DistilledId),
+            (8 * gib, 51 * gib / 10 - 1, "tight", "too-large", "too-large", ""),
+            (8 * gib, 3 * gib, "tight", "too-large", "too-large", ""),
+            (4 * gib, 3 * gib, "too-large", "too-large", "too-large", ""),
+            (15 * gib - 1, 10 * gib, "ok", "tight", "too-large", RelaisModelCatalog.DistilledId),
+            (15 * gib, 92 * gib / 10, "ok", "tight", "too-large", RelaisModelCatalog.MediumId),
+            (15 * gib, 92 * gib / 10 - 1, "ok", "tight", "too-large", RelaisModelCatalog.DistilledId),
+            (16 * gib, 10 * gib, "ok", "tight", "too-large", RelaisModelCatalog.MediumId),
+            (16 * gib, 6 * gib, "ok", "tight", "too-large", RelaisModelCatalog.DistilledId),
+            (23 * gib, 4 * gib, "ok", "ok", "too-large", RelaisModelCatalog.MediumId),
+            (30 * gib - 1, 20 * gib, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (30 * gib, 175 * gib / 10, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Id),
+            (30 * gib, 175 * gib / 10 - 1, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (32 * gib, 20 * gib, "ok", "ok", "tight", RelaisModelCatalog.Qwen4Id),
+            (32 * gib, 16 * gib, "ok", "ok", "tight", RelaisModelCatalog.MediumId),
+            (64 * gib, 50 * gib, "ok", "ok", "ok", RelaisModelCatalog.Qwen4Id),
+            (0L, 0L, "unknown", "unknown", "unknown", RelaisModelCatalog.DistilledId)
         })
         {
             var options = RelaisModelCatalog.List(pack, (total, available)).ToDictionary(option => option.Id);
             string Fit(string id) => options[id].Fit;
-            if (options.Count != 3 || Fit(RelaisModelCatalog.FastId) != fast || Fit(RelaisModelCatalog.BalancedId) != balanced || Fit(RelaisModelCatalog.Qwen4Id) != qwen4
-                || options.Values.Count(option => option.Recommended) != 1 || !options[advised].Recommended
+            if (options.Count != 3 || Fit(RelaisModelCatalog.DistilledId) != mini || Fit(RelaisModelCatalog.MediumId) != medium || Fit(RelaisModelCatalog.Qwen4Id) != qwen4
+                || options.Values.Count(option => option.Recommended) != (advised.Length > 0 ? 1 : 0)
+                || (advised.Length > 0 && !options[advised].Recommended)
+                || RelaisModelCatalog.RecommendedId((total, available)) != advised
                 || options.Values.Any(option => option.MemoryBytes != RelaisModelCatalog.MemoryNeed(option.Id)
                     || option.MemoryShort != (total > 0 && available < option.MemoryBytes + gib)))
                 throw new Exception($"Conseil de modèle incorrect pour {total / (double)gib:0.#} Gio dont {available / (double)gib:0.#} libres.");
         }
         var laptop = RelaisModelCatalog.List(pack, (156 * gib / 10, 101 * gib / 10)).ToDictionary(option => option.Id);
         var busy = RelaisModelCatalog.List(pack, (156 * gib / 10, 6 * gib)).ToDictionary(option => option.Id);
-        if (!laptop[RelaisModelCatalog.BalancedId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
-            || laptop[RelaisModelCatalog.FastId].FitNote != "Adapté à la mémoire de ce poste."
+        if (!laptop[RelaisModelCatalog.MediumId].FitNote.StartsWith("Possible sur ce poste.", StringComparison.Ordinal)
+            || laptop[RelaisModelCatalog.DistilledId].FitNote != "Adapté à la mémoire de ce poste."
             || !laptop[RelaisModelCatalog.Qwen4Id].MemoryEstimated || laptop[RelaisModelCatalog.Qwen4Id].Recommended
-            || !busy[RelaisModelCatalog.BalancedId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
+            || !busy[RelaisModelCatalog.MediumId].FitNote.StartsWith("8,2 Gio nécessaires, 6 Gio libres en ce moment.", StringComparison.Ordinal)
             || RelaisModelCatalog.List(pack, (0, 0)).Any(option => option.FitNote.Length > 0))
             throw new Exception("Explication du conseil de modèle incorrecte.");
+        if (RelaisModelCatalog.MemoryNeed(RelaisModelCatalog.MediumId) != 82 * gib / 10
+            || RelaisModelCatalog.MemoryNeed(RelaisModelCatalog.Qwen4Id) != 165 * gib / 10
+            || RelaisModelCatalog.List(pack).Any(option => !option.MemoryEstimated))
+            throw new Exception("Les besoins des modèles courants doivent rester des estimations, dont 8,2 Gio pour le moyen et 16,5 Gio pour le gros.");
 
-        // Each of these downloads the file read in the Hugging Face API, at its pinned revision. Only the two slow Qwen 3.8 get
-        // 12 minutes per generation: the fast range keeps 4. The 2B, the 9B and Bonsai needs were measured, not estimated.
+        // Exact pinned records protect both current downloads and the compatibility inventory against accidental substitutions.
         foreach (var (id, url, size, sha, style) in new[]
         {
             (RelaisModelCatalog.BonsaiId, "prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/28a7093cc25bc151cc2b284c5570f12ce343fdcf/Ternary-Bonsai-2.5-27B-Q2_0.gguf", 7673194848L,
@@ -263,6 +309,10 @@ internal static class RelaisModelChecks
                 "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4", RelaisPromptStyle.Thinking),
             (RelaisModelCatalog.DistilledId, "empero-ai/Qwen3.8-4B-Distill-GGUF/resolve/391fc7d103e3942a408def3e4f51c2f85d464417/Qwen3.8-4B-Q4_K_M.gguf", 2783446304L,
                 "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790", RelaisPromptStyle.Direct),
+            (RelaisModelCatalog.MediumId, "empero-ai/Qwen3.8-9B-Distill-GGUF/resolve/760121cd70bb4c36b2b5ec58eb765e0df5987efe/Qwen3.8-9B-Q4_K_M.gguf", 5780090176L,
+                "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a", RelaisPromptStyle.Thinking),
+            (RelaisModelCatalog.Qwen4Id, "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15537914144L,
+                "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033", RelaisPromptStyle.Qwen4),
             (RelaisModelCatalog.MeaningId, "gpustack/bge-m3-GGUF/resolve/2d48f1737679ad900d5c26c5aad5410e9c70fdca/bge-m3-Q4_K_M.gguf", 437778496L,
                 "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06", RelaisPromptStyle.Gguf)
         })
@@ -273,19 +323,38 @@ internal static class RelaisModelChecks
         }
         if (!RelaisModelCatalog.Get(RelaisModelCatalog.DistilledId).Description.StartsWith("Français plus fluide, mais il invente plus souvent un détail quand la question est précise.", StringComparison.Ordinal))
             throw new Exception("Le modèle distillé ne dit pas son défaut.");
+        var qwen4Model = RelaisModelCatalog.Get(RelaisModelCatalog.Qwen4Id);
+        if (qwen4Model.MetadataOnly || qwen4Model.Files.Count != 2 || qwen4Model.DownloadBytes != 37298401760L
+            || qwen4Model.FileName != "qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf")
+            throw new Exception("Qwen4 GSQ-RCO doit être un seul modèle de deux fichiers dont le premier contient les tenseurs.");
+        var ngram = qwen4Model.AdditionalFiles.Single();
+        if (ngram.Id != RelaisModelCatalog.Qwen4Id || ngram.Repository != qwen4Model.Repository || ngram.Revision != qwen4Model.Revision
+            || ngram.RemoteFile != "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+            || ngram.DownloadUrl != "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5ad37d0645bfce69cab202c1077fad1243e25bed/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+            || ngram.FileName != "qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf" || ngram.Bytes != 21760487616L
+            || ngram.Sha256 != "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e")
+            throw new Exception("La table n-gram de Qwen4 doit conserver son chemin distant et être renommée comme seconde partie à côté du modèle.");
+        foreach (var file in current.SelectMany(id => RelaisModelCatalog.Get(id).Files))
+        {
+            if (file.Bytes <= 0 || file.Sha256.Length != 64 || file.Sha256.Any(c => !Uri.IsHexDigit(c))
+                || file.Revision.Length != 40 || file.Revision.Any(c => !Uri.IsHexDigit(c))
+                || Path.GetFileName(file.FileName) != file.FileName || !file.FileName.EndsWith(".gguf", StringComparison.Ordinal))
+                throw new Exception("Taille, empreinte, révision ou nom local incorrect dans le catalogue : " + file.FileName + ".");
+        }
+        var fileNames = current.SelectMany(id => RelaisModelCatalog.Get(id).Files).Select(file => file.FileName).ToArray();
+        if (fileNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fileNames.Length)
+            throw new Exception("Deux fichiers du catalogue ne doivent pas partager le même nom local.");
         foreach (var option in RelaisModelCatalog.List(pack, (316 * gib / 10, 30 * gib)))
         {
             bool slow = option.Id == RelaisModelCatalog.Qwen4Id;
             var generation = option.Id switch
             {
                 RelaisModelCatalog.Qwen4Id => "Qwen 4",
-                RelaisModelCatalog.DefaultId => "Qwen 3",
-                RelaisModelCatalog.FastId or RelaisModelCatalog.PortableId or RelaisModelCatalog.BalancedId => "Qwen 3.5",
-                RelaisModelCatalog.DistilledId => "Distillé de Qwen 3.8",
-                _ => "Qwen 3.8"
+                RelaisModelCatalog.DistilledId or RelaisModelCatalog.MediumId => "Distillé de Qwen 3.8",
+                _ => throw new Exception("Modèle inattendu dans la liste proposée.")
             };
-            if (option.Slow != slow || RelaisModelCatalog.Get(option.Id).GenerationLimit != TimeSpan.FromMinutes(slow ? 12 : 4) || (slow && option.Recommended)
-                || option.Generation != generation || option.MemoryEstimated != (option.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId or RelaisModelCatalog.BonsaiId)))
+            if (option.Slow != slow || RelaisModelCatalog.Get(option.Id).GenerationLimit != TimeSpan.FromMinutes(slow ? 12 : 4)
+                || option.Generation != generation || !option.MemoryEstimated || option.Recommended != (option.Id == RelaisModelCatalog.Qwen4Id))
                 throw new Exception("Génération, lenteur ou délai par génération incorrect pour " + option.Id + ".");
         }
         return Task.CompletedTask;

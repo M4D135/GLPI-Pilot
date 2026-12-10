@@ -98,7 +98,7 @@ internal static class HarnessJourney
             app.DecideRelaisFixture(_ => new("", 0, "Indisponible"));
             static void Ensure(bool condition, string label, string detail) { if (!condition) throw new InvalidDataException(label + " · " + detail); }
             void Pass(string label) => Console.WriteLine("PASS OpenCode answer · " + label);
-            var chatModels = new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.Qwen4Id };
+            var chatModels = new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Id };
             Ensure(RelaisModelCatalog.ChatIds.SequenceEqual(chatModels)
                 && chatModels.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id))),
                 "OpenCode orchestre les trois modèles de conversation", string.Join(", ", chatModels));

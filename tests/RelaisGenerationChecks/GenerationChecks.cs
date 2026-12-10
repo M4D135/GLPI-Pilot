@@ -24,9 +24,23 @@ internal static class GenerationChecks
             var model = RelaisModelCatalog.Language(id);
             var off = RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create("off"));
             var on = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create("high"));
-            Require(off.Temperature == (id == RelaisModelCatalog.FastId ? 1 : .7) && off.ThoughtTokens == 0, "Default off profile must match the model card.");
-            Require(on.Temperature == 1 && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Default thinking profile must be real and bounded.");
+            Require(off is { Thinking: "off", Temperature: .7, TopP: .8, TopK: 20, ThoughtTokens: 0 }, "Current off profiles must keep their provisional text defaults.");
+            if (id == RelaisModelCatalog.DistilledId)
+                Require(on == off, "The direct distilled 4B must keep thinking off even when a higher mode is requested.");
+            else
+                Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
+                    && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
             Require(on.PresencePenalty == (id == RelaisModelCatalog.Qwen4Id ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+            foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
+            {
+                var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
+                Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
+                    && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
+                    "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
+            }
+            foreach (var thinking in RelaisGenerationSettings.Modes)
+                Require(RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking)).DefaultStatus == "official-provisional",
+                    "Every current model must be marked provisional at every thinking level.");
             foreach (var thinking in new[] { "off", "low", "high", "xhigh" })
             foreach (var temperature in new[] { 0d, .35, 2d })
             {
@@ -43,7 +57,8 @@ internal static class GenerationChecks
             var fastProfile = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(id), RelaisGenerationSettings.Create(), search);
             Require(fastProfile.Thinking == "off" && fastProfile.Temperature == .3 && fastProfile.PresencePenalty == 0 && fastProfile.TopP == .9, "Measured 2B/9B defaults must stay off at every search depth.");
             var explicitThinking = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(id), RelaisGenerationSettings.Create("high", .8), search);
-            Require(explicitThinking.Thinking == "high" && explicitThinking.Temperature == .8, "An explicit thinking/temperature choice must be respected.");
+            Require(explicitThinking is { Thinking: "high", Temperature: .8, TopP: .95, TopK: 20, PresencePenalty: 1.5, ThoughtTokens: 512 },
+                "An explicit legacy thinking/temperature choice must keep the original sampling baseline.");
             var description = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(), search);
             Require(description.DefaultStatus == (id == RelaisModelCatalog.FastId ? "measured-extractive" : "measured-synthetic"), "The 2B extraction limitation must not be presented as the 9B synthetic result.");
         }
@@ -51,6 +66,15 @@ internal static class GenerationChecks
         Require(custom9b.Thinking == "off" && custom9b.Temperature == .65, "Measured automatic thinking must preserve a custom temperature.");
         var published9b = RelaisGenerationSettings.Published(RelaisModelCatalog.Language(RelaisModelCatalog.BalancedId), RelaisGenerationSettings.Create("off"));
         Require(published9b is { Temperature: .7, TopP: .8, PresencePenalty: 1.5 }, "The original 9B benchmark baseline must stay independent from application defaults.");
+        var published2b = RelaisGenerationSettings.Published(RelaisModelCatalog.Language(RelaisModelCatalog.FastId), RelaisGenerationSettings.Create("off"));
+        Require(published2b is { Temperature: 1, TopP: 1, TopK: 20, PresencePenalty: 2 }, "Removing the 2B from current choices must not change its historical benchmark baseline.");
+        var medium = RelaisModelCatalog.Language(RelaisModelCatalog.MediumId);
+        foreach (var (thinking, budget) in new[] { ("low", 128), ("high", 512), ("xhigh", 1024) })
+        {
+            var profile = RelaisGenerationSettings.Resolve(medium, RelaisGenerationSettings.Create(thinking));
+            Require(profile.Temperature == .6 && profile.TopP == .95 && profile.TopK == 20 && profile.ThoughtTokens == budget && !profile.Qwen4,
+                "The distilled 9B must apply its published thinking profile without claiming native Qwen4 effort.");
+        }
         foreach (var invalid in new[] { -.01, 2.01, double.NaN, double.PositiveInfinity })
         {
             try { RelaisGenerationSettings.Create("off", invalid); throw new Exception("invalid temperature accepted"); }
@@ -101,10 +125,12 @@ internal static class GenerationChecks
             Require(body.GetProperty("temperature").GetDouble() == .85 && body.GetProperty("presence_penalty").GetDouble() == 0
                 && body.GetProperty("chat_template_kwargs").GetProperty("reasoning_effort").GetString() == "xhigh", "Provider request overlays must not erase the user's sampling choice.");
         }
-        Require(qwen4.Files.Count == 3 && qwen4.DownloadBytes == 27_864_673_920 && qwen4.MetadataOnly
-            && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11", StringComparison.Ordinal)), "Official Qwen4 parts must stay pinned as a complete set.");
-        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.Qwen4Id })
-            && RelaisModelCatalog.SelectionNotice(RelaisModelCatalog.PortableId).Length > 0, "Exactly three visible chat models; legacy choice requires an explicit migration notice.");
+        Require(qwen4.Files.Count == 2 && qwen4.DownloadBytes == 37_298_401_760 && !qwen4.MetadataOnly
+            && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("5ad37d0645bfce69cab202c1077fad1243e25bed", StringComparison.Ordinal)), "GSQ-RCO Qwen4 parts must stay pinned as a complete model with tensors in its first file.");
+        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Id })
+            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 3
+            && new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId }.All(id => RelaisModelCatalog.SelectionNotice(id).Length > 0),
+            "Exactly three distinct current chat models; all legacy choices require an explicit migration notice.");
         await SplitWeightsAsync(qwen4);
         Require(RelaisGenerationOutput.Visible("Réponse <thi") == "Réponse " && RelaisGenerationOutput.Visible("Réponse <think>privé") == "Réponse "
             && RelaisGenerationOutput.Visible("<think>privé</think>Réponse") == "Réponse" && RelaisLocalModel.Written("<think>privé") == "", "Neither complete nor split private thoughts may appear in a streamed or final response.");
@@ -136,34 +162,60 @@ internal static class GenerationChecks
             var pack = Path.Combine(root, "pack"); var destination = Path.Combine(root, "Relais", "models");
             Directory.CreateDirectory(Path.Combine(pack, "bin")); Directory.CreateDirectory(destination);
             File.WriteAllBytes(RelaisModelCatalog.ExecutablePath(pack), []);
-            byte[][] content = [Bytes(1, true), Bytes(2), Bytes(3)];
-            var parts = qwen4.Files.Select((part, index) => part with { FileName = $"split-{index}.gguf", RemoteFile = $"split-{index}.gguf", Bytes = 128,
+            byte[][] content = [Bytes(1), Bytes(2)];
+            // Keep the real remote paths and local names: the n-gram URL has a subdirectory, the local shard must not.
+            var parts = qwen4.Files.Select((part, index) => part with { Bytes = 128,
                 Sha256 = Convert.ToHexString(SHA256.HashData(content[index])), AdditionalFiles = [] }).ToArray();
             var model = parts[0] with { AdditionalFiles = parts.Skip(1).ToArray() };
             await File.WriteAllBytesAsync(Path.Combine(destination, model.FileName), content[0]);
-            Require(RelaisModelCatalog.WeightsPath(pack, model) is null, "A metadata-only first shard is not an installed model.");
+            Require(RelaisModelCatalog.WeightsPath(pack, model) is null, "The model without its n-gram companion is not installed.");
             Directory.CreateDirectory(Path.Combine(pack, "models"));
-            for (int i = 1; i < 3; i++) await File.WriteAllBytesAsync(Path.Combine(pack, "models", parts[i].FileName), content[i]);
+            for (int i = 1; i < parts.Length; i++) await File.WriteAllBytesAsync(Path.Combine(pack, "models", parts[i].FileName), content[i]);
             Require(RelaisModelCatalog.WeightsPath(pack, model) is null, "Companion shards cannot be mixed across installation folders.");
+            await File.WriteAllBytesAsync(Path.Combine(destination, parts[1].FileName), content[1]);
+            Require(RelaisModelCatalog.WeightsPath(pack, model) == Path.Combine(destination, model.FileName), "Both GSQ-RCO files in one directory must be recognized as one installed model.");
+            await File.WriteAllBytesAsync(Path.Combine(destination, model.FileName), Bytes(1, true));
+            Require(RelaisModelCatalog.WeightsPath(pack, model) is null, "The GSQ-RCO first shard must contain tensors; metadata alone is invalid.");
+            Require(RelaisModelCatalog.WeightsPath(pack, model with { MetadataOnly = true }) == Path.Combine(destination, model.FileName),
+                "The explicit metadata-only flag must still support compatible older split formats.");
+            var oldFirst = content[0].ToArray(); oldFirst[^1] ^= 0xff;
+            await File.WriteAllBytesAsync(Path.Combine(destination, model.FileName), oldFirst);
+            File.Delete(Path.Combine(destination, parts[1].FileName));
             bool badLast = true;
+            var requests = new List<string>();
             using var http = new HttpClient(new Reply(request =>
             {
-                int index = int.Parse(Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath).Split('-')[1]);
-                var bytes = content[index].ToArray(); if (badLast && index == 2) bytes[^1] ^= 0xff;
+                string url = request.RequestUri!.AbsoluteUri;
+                int index = Array.FindIndex(parts, part => part.DownloadUrl == url);
+                if (index < 0) throw new InvalidOperationException("Unexpected model download URL: " + url);
+                requests.Add(url);
+                var bytes = content[index].ToArray(); if (badLast && index == parts.Length - 1) bytes[^1] ^= 0xff;
                 return new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
             }));
             try { await RelaisModelCatalog.InstallFileAsync(pack, model, destination, http, default); throw new Exception("bad part accepted"); }
             catch (InvalidDataException) { assertions++; }
-            Require(!File.Exists(Path.Combine(destination, parts[1].FileName)) && File.Exists(Path.Combine(destination, parts[1].FileName + ".partial")), "No companion is published until all hashes pass; valid downloads remain resumable.");
+            Require(!File.Exists(Path.Combine(destination, parts[1].FileName)) && File.Exists(Path.Combine(destination, parts[0].FileName + ".partial"))
+                && (await File.ReadAllBytesAsync(Path.Combine(destination, parts[0].FileName))).SequenceEqual(oldFirst),
+                "No file is published until all hashes pass; the old first file stays intact and its verified replacement remains resumable.");
+            int firstDownloads = requests.Count(url => url == parts[0].DownloadUrl);
             badLast = false;
             var progress = new List<long>();
             await RelaisModelCatalog.InstallFileAsync(pack, model, destination, http, default, new Progress(progress.Add));
-            Require(RelaisModelCatalog.WeightsPath(pack, model) == Path.Combine(destination, model.FileName) && progress[^1] == 384, "Download must verify and report the entire model, not the small metadata file only.");
+            Require(RelaisModelCatalog.WeightsPath(pack, model) == Path.Combine(destination, model.FileName) && progress[^1] == 256
+                && requests.Count(url => url == parts[0].DownloadUrl) == firstDownloads,
+                "Download must verify and report both files as one model, reusing the already verified partial first file.");
+            Require(requests.Contains(parts[1].DownloadUrl) && parts[1].RemoteFile.StartsWith("ngram/", StringComparison.Ordinal)
+                && parts[1].DownloadUrl.Contains("/ngram/", StringComparison.Ordinal)
+                && !Directory.Exists(Path.Combine(destination, "ngram"))
+                && File.Exists(Path.Combine(destination, parts[1].FileName))
+                && RelaisModelCatalog.LanguageForWeights(Path.Combine(destination, model.FileName))?.Id == model.Id
+                && RelaisModelCatalog.ChatIds.Count(id => id == model.Id) == 1,
+                "The remote n-gram subdirectory must map to a sibling local shard without becoming a separate chat model.");
             var archive = Path.Combine(root, "model.zip");
             void Zip(bool duplicate)
             {
                 File.Delete(archive); using var zip = ZipFile.Open(archive, ZipArchiveMode.Create);
-                for (int i = 0; i < 3; i++) { using var item = zip.CreateEntry(parts[i].FileName).Open(); item.Write(content[i]); }
+                for (int i = 0; i < parts.Length; i++) { using var item = zip.CreateEntry(parts[i].FileName).Open(); item.Write(content[i]); }
                 if (duplicate) { using var item = zip.CreateEntry(parts[1].FileName).Open(); item.Write(content[1]); }
             }
             Zip(true);

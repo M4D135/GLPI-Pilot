@@ -7,6 +7,19 @@ using GlpiPilot.Runtime;
 internal static class RelaisDownloadChecks
 {
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Relais catalogue: current models and the bundled legacy 2B remain eligible for OpenCode", () =>
+        {
+            var bundled = RelaisModelCatalog.Language(RelaisModelCatalog.FastId);
+            Require(!RelaisModelCatalog.IsCurrent(bundled.Id) && bundled.Quotes && PilotApplication.RelaisHarnessFits(bundled),
+                "Removing the extractive 2B from current choices must not disable OpenCode for the shipped pack.");
+            Require(RelaisModelCatalog.ChatIds.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id)))
+                && PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.BalancedId)),
+                "The current trio and the compatible legacy 9B must remain eligible for the harness.");
+            Require(!PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.BonsaiId))
+                && !PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.ExpertId)),
+                "Catalogue migration must not admit the formerly excluded slow legacy models to the harness.");
+            return Task.CompletedTask;
+        }),
         ("Relais downloads: preparation is visible before a byte arrives and cancellation releases the installer", async () =>
         {
             await using var f = new SessionFixture();
@@ -16,7 +29,7 @@ internal static class RelaisDownloadChecks
                 entered.TrySetResult();
                 await Task.Delay(Timeout.Infinite, ct);
             });
-            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
+            await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.DistilledId });
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var current = (await f.Call("relais.agent.status")).GetProperty("install");
             Require(current.GetProperty("state").GetString() == "downloading" && current.GetProperty("received").GetInt64() == 0
@@ -45,7 +58,7 @@ internal static class RelaisDownloadChecks
             {
                 await using var f = new SessionFixture();
                 f.App.UseRelaisInstallerFixture((_, _, _, _) => throw error);
-                await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.FastId });
+                await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.DistilledId });
                 var failed = await LastAsync(f, "failed");
                 var message = failed.GetProperty("message").GetString()!;
                 Require(message.Contains(expected, StringComparison.Ordinal) && message.Contains("reprenable", StringComparison.Ordinal)
