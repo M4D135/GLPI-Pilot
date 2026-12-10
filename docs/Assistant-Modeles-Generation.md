@@ -1,34 +1,65 @@
 # Modèles, réflexion et réglages de génération
 
-## Catalogue de chat
+## Catalogue de chat de la 5.9
 
-Le catalogue visible contient exactement trois modèles. BGE-M3 est un composant d’indexation et de recherche, distinct de ce catalogue.
+Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct. Ce lot prépare la 5.9 sans modifier le numéro de version de l’application ni le modèle Qwen3.5-2B livré dans les packs et utilisé par défaut en CI ; ce changement appartient au lot C.
 
-| Modèle | Fichier(s) | Téléchargement | Usage dans l’application |
+| Taille | Modèle et identifiant | Fichiers | Téléchargement | Mémoire estimée |
+| --- | --- | --- | ---: | ---: |
+| Mini | Qwen3.8-4B distillé, `qwen3.8-4b-distill` | GGUF Q4_K_M existant | 2 783 446 304 octets | 4,1 Gio |
+| Moyen | Qwen3.8-9B distillé, `qwen3.8-9b-distill` | GGUF Q4_K_M | 5 780 090 176 octets | 8,2 Gio |
+| Gros | Qwen4-35B-A3B, `qwen4-35b-a3b` | GSQ-RCO IQ3_XXS et table n-gram Q8_0 | 37 298 401 760 octets | 16,5 Gio |
+
+La qualité de réponse est prioritaire dans cet ordre de choix par poste. Aucune mesure de qualité, de mémoire ni de vitesse sous Windows n’existe encore pour le moyen et le gros. Le besoin du moyen reprend **comme estimation** les 8,2 Gio mesurés pour Qwen3.5-9B Q4_K_M, dont il partage l’architecture. Le besoin du gros estime 14,5 Gio pour les poids en mémoire, plus le contexte et les tampons. Le mini conserve ses fichiers et son estimation antérieure de 4,1 Gio. Ces trois besoins restent hors de la liste des besoins mesurés.
+
+### Conseil par poste
+
+| RAM installée annoncée au programme | Premier modèle examiné |
+| --- | --- |
+| À partir de 30 Gio, pour les postes de 32 Go | Gros : Qwen4 |
+| À partir de 15 Gio, pour les postes de 16 Go | Moyen : Qwen3.8-9B distillé |
+| En dessous, notamment les postes de 8 Go | Mini : Qwen3.8-4B distillé |
+
+Le contrôle de mémoire reste actif : un modèle est `tight` s’il demande plus de 40 % et au plus 70 % de la RAM installée. Il n’est conseillé dans ce cas que si la mémoire libre du moment couvre son besoin avec **1 Gio de marge**. Cela représente au moins 5,1 Gio libres pour le mini sur un poste de 8 Gio, 9,2 Gio pour le moyen sur un poste de 16 Gio et 17,5 Gio pour le gros sur un poste de 32 Gio. Sinon, le conseil examine le modèle suivant. Lorsque la RAM est connue et qu’aucun modèle ne satisfait ces conditions, **aucun modèle n’est marqué conseillé** : par exemple, le mini ne reçoit pas ce badge sur un poste de 8 Gio dont seuls 4 Gio sont libres. Si la RAM ne peut pas être déterminée, le conseil revient au mini.
+
+La sélection conserve son propre repli. Sans choix valide enregistré, l’application privilégie parmi les modèles installés le gros, puis le moyen, puis le mini, puis les entrées historiques. Si aucun modèle n’est installé, le choix proposé reste le mini, même si les conditions de mémoire empêchent de le marquer conseillé. L’avertissement de mémoire éventuel reste affiché. Ni le conseil ni cette sélection par défaut n’installent ou ne remplacent automatiquement des poids.
+
+### Compatibilité des installations existantes
+
+Qwen3.5-2B et Qwen3.5-9B quittent la liste proposée mais leurs entrées restent lisibles et installables. Une sélection enregistrée de ces modèles est conservée lorsque les poids sont présents ; elle reste utilisable avec une invitation à choisir l’un des trois modèles actuels. Son nom et son état installé restent affichés dans les composants, les préférences et le résumé des réglages, sans ajouter de quatrième carte au catalogue. Leurs profils mesurés et les protections du 2B sont conservés. Les autres anciens identifiants restent également dans l’inventaire de compatibilité. Aucun poids d’utilisateur n’est supprimé.
+
+L’identifiant `qwen4-35b-a3b` désigne désormais la variante GSQ-RCO IQ3_XXS. Les anciens fichiers Q2_K ne satisfont pas l’installation de cette nouvelle variante et ne sont pas effacés par le changement de catalogue.
+
+Sources et décisions : [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md), [mini Empero](https://huggingface.co/empero-ai/Qwen3.8-4B-Distill), [moyen Empero](https://huggingface.co/empero-ai/Qwen3.8-9B), [modèle Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B), [quantification ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF).
+
+## Fichiers et intégrité
+
+Les révisions, tailles et empreintes ci-dessous reprennent les relevés Hugging Face du cahier du 10 décembre 2026. Elles constituent des valeurs attendues de téléchargement, sans nouvelle qualification des poids dans ce lot. Les modèles sources sont sous licence Apache 2.0.
+
+### Moyen : Qwen3.8-9B distillé
+
+Source affichée : `empero-ai/Qwen3.8-9B`. Dépôt des fichiers : `empero-ai/Qwen3.8-9B-Distill-GGUF`, révision `760121cd70bb4c36b2b5ec58eb765e0df5987efe`.
+
+| Fichier distant | Nom local | Octets | SHA-256 |
 | --- | --- | ---: | --- |
-| Qwen3.5-2B | GGUF Q4_K_M | 1 280 835 840 octets | Petit poste, compréhension et recherche ; les réponses restent des passages cités lorsque le modèle est trop faible pour les rédiger. |
-| Qwen3.5-9B | GGUF Q4_K_M | 5 680 522 464 octets | Modèle conseillé sur les postes disposant de la mémoire nécessaire. |
-| Qwen4-35B-A3B | GGUF Q2_K officiel ggml-org, trois parties | 27 864 673 920 octets | Effort de réflexion natif, choix explicite ; mémoire et vitesse du pack Windows à mesurer avant toute recommandation automatique. |
+| `Qwen3.8-9B-Q4_K_M.gguf` | `qwen3.8-9b-distill-q4_k_m.gguf` | 5 780 090 176 | `df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a` |
 
-Les anciens modèles sont conservés dans l’inventaire de compatibilité. Une sélection ancienne installée reste utilisable, accompagnée d’une invitation explicite à choisir un modèle actuel. Le changement de catalogue ne supprime ni poids, ni préférences, ni données.
+Le modèle distille Qwen3.8 2.4T A95B dans l’architecture Qwen3.5-9B. Son gabarit de conversation est inclus dans le GGUF ; le style `Thinking` permet au réglage de réflexion de s’appliquer. [Fichiers à la révision retenue](https://huggingface.co/empero-ai/Qwen3.8-9B-Distill-GGUF/tree/760121cd70bb4c36b2b5ec58eb765e0df5987efe).
 
-Qwen4 désigne ici **Qwen/Qwen4-35B-A3B**, publié officiellement, et non un Qwen3.5 de quatre milliards de paramètres. Sa fiche indique un transformeur d’environ 35 milliards de paramètres, dont environ 3,8 milliards actifs, auquel s’ajoutent les embeddings PLE. Le GGUF officiel possède l’architecture interne `qwen4exp`, tandis que la configuration Transformers utilise `qwen4_moe`. Les parties PLE sont lues paresseusement depuis le disque ; la taille du téléchargement n’est donc pas une mesure de RAM. Le catalogue annonce une **estimation** prudente de 24 Gio pour Qwen4, sans la qualifier de mesure. Le modèle n’est pas conseillé automatiquement.
+### Gros : Qwen4 GSQ-RCO IQ3_XXS
 
-Sources primaires : [fiche Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B), [annonce Hugging Face](https://huggingface.co/blog/qwen4), [conversion officielle ggml-org](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF), [arbre à la révision retenue](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF/tree/a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11).
+Source affichée : `Qwen/Qwen4-35B-A3B`. Dépôt des fichiers : `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`, révision `5ad37d0645bfce69cab202c1077fad1243e25bed`.
 
-## Intégrité des parties Qwen4
+| Fichier distant | Nom local | Octets | SHA-256 |
+| --- | --- | ---: | --- |
+| `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf` | `qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf` | 15 537 914 144 | `6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033` |
+| `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` | `qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf` | 21 760 487 616 | `537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e` |
 
-Révision de conversion : `a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11`. Licence du modèle source : Apache-2.0.
+Le premier fichier contient les tenseurs : `MetadataOnly` vaut **false**. Le second est téléchargé depuis le sous-dossier distant `ngram/`, puis enregistré sous le nom local de seconde partie, à côté du premier. Le `/` distant ne crée pas de sous-dossier local. Le catalogue les reconnaît ensemble comme **un seul modèle installé** ; une partie isolée, un groupe incomplet ou des parties réparties entre plusieurs dossiers ne suffisent pas.
 
-| Partie Q2_K | Octets | SHA-256 |
-| --- | ---: | --- |
-| `Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf` | 10 948 256 | `6461af7b5ba3b888925e85cfbd15834705e30e69234c528963170b1ee051efd1` |
-| `Qwen4-35B-A3B-Q2_K-00002-of-00003.gguf` | 23 459 811 904 | `71b83f6501e5356adffa7ae5c4dbb485018e2c47b9c1784b44d903cc31af174f` |
-| `Qwen4-35B-A3B-Q2_K-00003-of-00003.gguf` | 4 393 913 760 | `92caba995e51efe9f9ccca4752f14d4cf753d893e7ed57d5d171483f66a86f8f` |
+Selon ISTA-DASLab, llama.cpp lit la table n-gram sur le SSD sans la charger en RAM. La taille totale sur disque ne représente donc pas le besoin en mémoire vive. La qualité de 100,2 % de la moyenne du modèle complet, annoncée sur trois bancs par le fournisseur, n’est pas une mesure de GLPI-Pilot. [Fichiers à la révision retenue](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed).
 
-La première partie contient les métadonnées et **zéro tenseur** : ce cas a été vérifié sur le fichier réellement téléchargé et contrôlé par SHA-256. L’exception de contrôle structurel est réservée à cette entrée du catalogue accompagnée de toutes ses parties. Une partie isolée, un groupe mélangé entre deux dossiers ou un groupe incomplet n’est jamais annoncé installé.
-
-Chaque partie possède un téléchargement reprenable et une empreinte entière vérifiée avant publication. La progression et le contrôle de place disque portent sur le groupe complet. L’import ZIP exige exactement les parties attendues ; les parties supplémentaires, manquantes ou dupliquées sont refusées. Aucune partie existante n’est remplacée tant que toutes les nouvelles parties n’ont pas passé leur contrôle d’intégrité. Les métadonnées sont publiées en dernier.
+Chaque fichier possède un téléchargement reprenable et une empreinte entière vérifiée avant publication. La progression et le contrôle de place disque portent sur le groupe complet. L’import ZIP exige exactement les fichiers locaux attendus ; les fichiers supplémentaires, manquants ou dupliqués sont refusés. Aucun fichier existant n’est remplacé tant que tous les nouveaux fichiers n’ont pas passé leur contrôle d’intégrité. Le fichier principal est publié en dernier.
 
 ## Moteur
 
@@ -50,7 +81,9 @@ Deux réglages distincts sont appliqués.
 | Réflexion approfondie | Budget privé de 512 tokens ; effort natif `high` pour Qwen4. |
 | Réflexion maximale | Budget privé de 1 024 tokens ; effort natif `xhigh` pour Qwen4. |
 
-Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour Qwen4, « Automatique » choisit respectivement sans réflexion, légère et approfondie selon la profondeur de recherche. Pour le 2B et le 9B, les essais retiennent sans réflexion à toutes les profondeurs de recherche ; les budgets de recherche restent distincts et un choix explicite de réflexion reste respecté. Qwen3.5 ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
+Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour le moyen et Qwen4, « Automatique » garde la correspondance rapide → `off`, équilibrée → `low`, approfondie → `high`. Le mini conserve son style `Direct` : sa réflexion reste désactivée, y compris si un niveau explicite a été choisi. Le réglage fin des modes est un autre lot.
+
+Les anciens Qwen3.5-2B et Qwen3.5-9B conservent leur défaut mesuré sans réflexion à toutes les profondeurs de recherche ; leurs budgets de recherche restent distincts et un choix explicite de réflexion reste respecté. Le moyen, comme Qwen3.5, ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
 
 Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
 
@@ -58,11 +91,25 @@ L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixe
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2. Pour le 2B et le 9B sans réflexion, le mode recommandé utilise le profil mesuré : température **0,3**, top-p **0,9**, présence **0**. Le 2B est identifié `measured-extractive` : ses citations contrôlées restent nécessaires et la rédaction libre n’est pas qualifiée. [Résultats du 2B](benchmarks/2026-12-09-generation-2b-linux.md). Le 9B est identifié `measured-synthetic` : les six cas à froid et à chaud passent avec ce profil. Sur Linux, la réflexion légère est environ quatre fois plus lente sans améliorer le score. [Résultats Linux du 9B](benchmarks/2026-12-09-generation-9b-linux.md).
+La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les trois modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, jamais avec un statut de mesure. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
 
-Le [run Windows réel](benchmarks/2026-12-09-models-windows.md) confirme séparément les **12/12** du profil retenu, un p50 au rang de première réponse utile à chaud de **10,47 s** (médiane conventionnelle : **11,58 s**) et l’annulation suivie d’une reprise conforme. Il réussit aussi quatre questions avec OpenCode réel, une analyse documentaire citée et une recherche BGE réelle. Ce corpus reste synthétique et borné : il ne qualifie ni le noyau KBZA privé, ni Qwen4, ni la vitesse sur le poste cible.
+| Modèle actuel et mode | Température | Top-p | Top-k | Présence | Origine du choix |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Mini, réflexion toujours désactivée | 0,7 | 0,8 | 20 | 1,5 | Référence non réfléchie de l’architecture Qwen3.5-4B ; choix provisoire, sans recommandation spécifique Empero vérifiée. |
+| Moyen, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence non réfléchie de Qwen3.5-9B conservée en l’absence de consigne spécifique. |
+| Moyen, avec réflexion | 0,6 | 0,95 | 20 | 1,5 | Température, top-p et top-k publiés par Empero, d’après le cahier ; présence héritée de Qwen3.5-9B. |
+| Gros Qwen4, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence Qwen4 déjà appliquée. |
+| Gros Qwen4, avec réflexion | 1,0 | 0,95 | 20 | 0 | Référence Qwen4 déjà appliquée. |
 
-Pour Qwen4 et les modes explicitement réfléchis du 2B et du 9B, le mode recommandé conserve les profils officiels provisoires ci-dessous, sans les déclarer optimaux avant qualification Windows. Le tableau présente ces **références officielles**, que le banc garde indépendantes des défauts mesurés de l’application.
+Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les trois modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
+
+### Mesures historiques conservées
+
+Pour les anciens Qwen3.5-2B et Qwen3.5-9B sans réflexion, le mode recommandé utilise toujours le profil mesuré : température **0,3**, top-p **0,9**, présence **0**. Le 2B est identifié `measured-extractive` : ses citations contrôlées restent nécessaires et la rédaction libre n’est pas qualifiée. [Résultats du 2B](benchmarks/2026-12-09-generation-2b-linux.md). Le 9B Qwen3.5 est identifié `measured-synthetic` : les six cas à froid et à chaud passent avec ce profil. Sur Linux, sa réflexion légère est environ quatre fois plus lente sans améliorer le score. [Résultats Linux du 9B](benchmarks/2026-12-09-generation-9b-linux.md).
+
+Le [run Windows réel du Qwen3.5-9B](benchmarks/2026-12-09-models-windows.md) confirme séparément les **12/12** du profil retenu, un p50 au rang de première réponse utile à chaud de **10,47 s** (médiane conventionnelle : **11,58 s**) et l’annulation suivie d’une reprise conforme. Il réussit aussi quatre questions avec OpenCode réel, une analyse documentaire citée et une recherche BGE réelle. Ce corpus reste synthétique et borné : il ne qualifie ni le noyau KBZA privé, ni les trois modèles du catalogue 5.9, ni la vitesse sur le poste cible.
+
+Le retrait des anciens 2B et 9B de la liste visible ne modifie pas non plus leurs profils publiés. Le banc garde ces **références officielles historiques** indépendantes des défauts mesurés de l’application, et un mode de réflexion explicite continue à les utiliser.
 
 | Modèle et mode | Température | Top-p | Top-k | Présence |
 | --- | ---: | ---: | ---: | ---: |
@@ -70,12 +117,10 @@ Pour Qwen4 et les modes explicitement réfléchis du 2B et du 9B, le mode recomm
 | Qwen3.5-2B, avec réflexion, texte | 1,0 | 0,95 | 20 | 1,5 |
 | Qwen3.5-9B, sans réflexion | 0,7 | 0,8 | 20 | 1,5 |
 | Qwen3.5-9B, avec réflexion | 1,0 | 0,95 | 20 | 1,5 |
-| Qwen4, sans réflexion | 0,7 | 0,8 | 20 | 1,5 |
-| Qwen4, avec réflexion | 1,0 | 0,95 | 20 | 0 |
 
 Dans ces profils, min-p vaut 0 et la pénalité de répétition 1. Les paramètres sont explicites dans le moteur natif, dans le CLI et dans l’overlay de requête du fournisseur OpenCode. La température est effectivement utilisée dans la chaîne d’échantillonnage native ; un changement de température ne recharge pas les poids du moteur résident. Un changement de profil OpenCode réinitialise son moteur et son composant pour éviter un réglage hérité du tour précédent.
 
-Sources : [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), [Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B), [arguments llama.cpp épinglés](https://github.com/ggml-org/llama.cpp/blob/9b2d8001a3c9a1451e5de7cc480833801b8f4b82/common/arg.cpp), [schéma OpenCode 2.4.2 des overlays de modèles](https://github.com/anomalyco/opencode/blob/v2.4.2/packages/schema/src/config/provider.ts).
+Sources : [cahier du lot A et profil Empero](chantier-5.9/LOT-A-CATALOGUE.md), [Qwen3.5-2B](https://huggingface.co/Qwen/Qwen3.5-2B), [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), [Qwen4](https://huggingface.co/Qwen/Qwen4-35B-A3B), [arguments llama.cpp épinglés](https://github.com/ggml-org/llama.cpp/blob/9b2d8001a3c9a1451e5de7cc480833801b8f4b82/common/arg.cpp), [schéma OpenCode 2.4.2 des overlays de modèles](https://github.com/anomalyco/opencode/blob/v2.4.2/packages/schema/src/config/provider.ts).
 
 Un tour capture `RelaisGenerationChoice` et `RelaisChatSnapshot` dans deux scopes immuables. Deux conversations parallèles ne partagent pas de température mutable. Le contexte maître et les règles de l’audience sont incorporés au prompt ; leur empreinte invalide le composant OpenCode devenu obsolète. Les appels historiques sans scope gardent leur fonctionnement pour préserver les tests et les traitements qui n’ont pas choisi de nouveau profil.
 
@@ -91,12 +136,12 @@ Exemple PowerShell, après préparation du moteur et téléchargement vérifié 
 
 ```powershell
 dotnet run --project tests/RelaisGenerationChecks -- `
-  --sweep C:\qualification\relais qwen3.5-9b C:\qualification\bench-9b.json `
+  --sweep C:\qualification\relais qwen3.8-9b-distill C:\qualification\bench-9b-distill.json `
   --modes=off,low,high,xhigh --pairs=2 --minutes=180 --turn-seconds=240
 ```
 
-Les identifiants courts `2b`, `9b` et `qwen4` sont acceptés. `--cases=1` sert uniquement à une vérification rapide ; le protocole de sélection exige les six cas. Le rapport est sauvegardé après chaque cas et reste marqué incomplet jusqu’à la fin. Les codes de sortie sont 0 pour un candidat satisfaisant les critères dans chaque mode, 2 pour un budget global épuisé, 3 pour un essai terminé sans candidat qualifié. Aucun résultat ne modifie automatiquement les préférences enregistrées.
+Les trois identifiants complets du catalogue sont acceptés. Les alias historiques `2b` et `9b` désignent toujours Qwen3.5-2B et Qwen3.5-9B pour reproduire leurs mesures et conserver les commandes de CI ; `qwen4` désigne la variante Qwen4 courante. Le mini reste sans réflexion, quel que soit le mode demandé au banc. `--cases=1` sert uniquement à une vérification rapide ; le protocole de sélection exige les six cas. Le rapport est sauvegardé après chaque cas et reste marqué incomplet jusqu’à la fin. Les codes de sortie sont 0 pour un candidat satisfaisant les critères dans chaque mode, 2 pour un budget global épuisé, 3 pour un essai terminé sans candidat qualifié. Aucun résultat ne modifie automatiquement les préférences enregistrées.
 
 La commande `--linux-native` est réservée au banc Linux, avec les bibliothèques Linux officielles du même commit placées dans le dossier du pack. Elle ne constitue pas une qualification Windows. L’identité de naissance du parent Linux est lue exactement dans `/proc/<pid>/stat`, et celle de Windows conserve ses ticks natifs ; aucun écart de temps arbitraire n’est accepté pour lancer un worker.
 
-La sélection finale des défauts doit passer les mêmes cas sur le pack Windows, puis les essais intégrés de recherche, de RAG, de BGE, de mémoire, d’OpenCode et d’abstention. Un ordinateur dépourvu de la RAM nécessaire à Qwen4 ne peut pas qualifier ce modèle par extrapolation depuis le 2B.
+La sélection finale des défauts doit passer les mêmes cas sur le pack Windows, puis les essais intégrés de recherche, de RAG, de BGE, de mémoire, d’OpenCode et d’abstention. Un ordinateur dépourvu de la RAM nécessaire à Qwen4 ne peut pas qualifier ce modèle par extrapolation depuis le 2B. Le lot A ne compile ni n’exécute ce banc : sa CI et les mesures Windows restent à réaliser par Claude, sans nouvelle preuve de qualité, de mémoire ou de vitesse annoncée ici.
