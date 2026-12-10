@@ -81,7 +81,9 @@ internal static class SupportFallbackChecks
                     .Select(s => s.GetProperty("ticketId").GetString()).Distinct().ToArray();
                 if (!cited.Contains(expected) || titleSearches.Count != searches || details.Distinct().Count() > 2
                     || titleSearches.Any(value => value.Contains(' ')) || details.Contains("73"))
-                    throw new Exception(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "]");
+                    throw new Exception(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "]"
+                        // The assistant's own steps tell whether a search came back empty or another phase searched again.
+                        + " · étapes [" + (reply.TryGetProperty("steps", out var steps) ? string.Join(" | ", steps.EnumerateArray().Select(step => step.GetRawText())) : "") + "]");
                 Console.WriteLine("PASS Support fallback · " + label);
             }
             await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 1, "the most distinctive title term finds the closed ticket");
