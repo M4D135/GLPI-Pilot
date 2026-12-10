@@ -43,6 +43,14 @@ internal static class RelaisGenerationSettings
     internal static IDisposable Measure(RelaisSamplingProfile profile, string reasoning = "balanced") =>
         Open(new(Create(profile.Thinking, profile.Temperature), Reasoning(reasoning), profile));
 
+    /// <summary>An agent plan is a move that the application executes. Without thinking it is decoded greedily, as before 5.8, so that the
+    /// same request always gives the same move: sampled, the small model sometimes adds a filter that GLPI does not offer. A plan that
+    /// thinks, and everything else in the turn, keep the profile of the turn.</summary>
+    internal static IDisposable Planning(RelaisModelFile model) =>
+        Current.Value is { } turn && (turn.Override ?? Resolve(model, turn.Choice, turn.Reasoning)) is { Thinks: false } profile
+            ? Open(turn with { Override = profile with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
+            : new Restore(() => { });
+
     private static IDisposable Open(Turn turn)
     {
         var previous = Current.Value;

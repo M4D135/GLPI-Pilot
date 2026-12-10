@@ -76,6 +76,19 @@ internal static class GenerationChecks
             Require(parallel.SequenceEqual(new[] { .4, .8, 1.2 }) && RelaisGenerationSettings.Capture(qwen4)!.Temperature == .2, "Parallel chats cannot overwrite each other's generation settings.");
         }
         Require(RelaisGenerationSettings.Capture(qwen4) is null, "Scope restores the prior state.");
+        // An agent plan without thinking is decoded greedily whatever the turn chose; a plan that thinks keeps its sampling.
+        var small = RelaisModelCatalog.Language(RelaisModelCatalog.FastId);
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "fast"))
+        {
+            using (RelaisGenerationSettings.Planning(small))
+                Require(RelaisGenerationSettings.Capture(small) is { Thinks: false, Temperature: 0.0, PresencePenalty: 0.0, RepeatPenalty: 1.0 }, "An agent plan without thinking must be decoded greedily.");
+            Require(RelaisGenerationSettings.Capture(small)!.Temperature == .3, "Written answers keep the profile of the turn.");
+        }
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high", .8)))
+        using (RelaisGenerationSettings.Planning(qwen4))
+            Require(RelaisGenerationSettings.Capture(qwen4) is { Thinks: true, Temperature: .8 }, "A plan that thinks keeps its sampling.");
+        using (RelaisGenerationSettings.Planning(qwen4))
+            Require(RelaisGenerationSettings.Capture(qwen4) is null, "A plan outside a turn stays unscoped.");
         Require(RelaisLocalModel.Qwen4Header("low") == "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n", "Qwen4 effort must be model-native instruction.");
         Require(RelaisLocalModel.Qwen4Template("high", true).EndsWith("{{ '<think>' }}{% endif %}", StringComparison.Ordinal), "Qwen4 must not use the Qwen3.5 newline suffix.");
         var selected = RelaisGenerationSettings.Resolve(qwen4, RelaisGenerationSettings.Create("xhigh", .85));

@@ -206,7 +206,11 @@ internal sealed class RelaisLocalModel
     internal Task<string> GenerateAsync(string input, CancellationToken ct) => GenerateAsync(input, Instructions, Schema, 384, ct, "fast", null);
     // Schemas are application protocol constants. GLPI fields only travel through the process pipe. The system instructions and
     // the declared head are application constants too: the resident engine may keep its state for those only.
-    internal Task<string> GeneratePlanAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "", string? stable = null) => GenerateAsync(input, Planner + " " + audiencePrompt, schema, 256, ct, reasoning, stable);
+    internal async Task<string> GeneratePlanAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "", string? stable = null)
+    {
+        using var planning = RelaisGenerationSettings.Planning(_model);
+        return await GenerateAsync(input, Planner + " " + audiencePrompt, schema, 256, ct, reasoning, stable).ConfigureAwait(false);
+    }
     internal Task<string> GenerateSynthesisAsync(string input, string schema, CancellationToken ct, string reasoning = "balanced", string audiencePrompt = "", string? stable = null) => GenerateAsync(input, Synthesis + " " + audiencePrompt, schema, 512, ct, reasoning, stable);
 
     private async Task<string> GenerateAsync(string input, string instructions, string schema, int tokens, CancellationToken ct, string reasoning, string? stable)
