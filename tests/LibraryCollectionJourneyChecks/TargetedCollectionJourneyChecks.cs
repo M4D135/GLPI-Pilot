@@ -256,17 +256,23 @@ internal static class TargetedCollectionJourneyChecks
                     && readsAfterDrift == 0 && queries.Count == driftQueryBase + 3 && globalQueries == 0,
                     "Metadata observed under scope A was used to read bodies after GLPI switched to scope B.");
                 var driftRun = result.GetProperty("runId").GetString();
-                var events = await Call(app, "library.collection.events", new { runId = driftRun, limit = 1000 });
-                var driftEvents = events.GetProperty("items").EnumerateArray().Select(item => new
-                    { code = item.GetProperty("code").GetString(), level = item.GetProperty("level").GetString() }).ToArray();
-                var driftRecorded = driftEvents.Any(item => item.code == "index-scope" && item.level == "error");
+                // The journal is read to its end, by pages of at most 100 events: one default page of 50 can stop before the last event.
+                var driftEvents = new List<(string Code, string Level)>();
+                while (true)
+                {
+                    var journalPage = await Call(app, "library.collection.events", new { runId = driftRun, offset = driftEvents.Count, limit = 100 });
+                    var journalItems = journalPage.GetProperty("items").EnumerateArray().ToArray();
+                    driftEvents.AddRange(journalItems.Select(item => (item.GetProperty("code").GetString() ?? "", item.GetProperty("level").GetString() ?? "")));
+                    if (journalItems.Length == 0 || driftEvents.Count >= journalPage.GetProperty("total").GetInt64()) break;
+                }
+                var driftRecorded = driftEvents.Any(item => item.Code == "index-scope" && item.Level == "error");
                 // Intermittent on CI: the trace tells a drift logged as a warning, a lost event, or a fixture boundary that moved.
                 if (!driftRecorded)
                 {
                     var driftStatus = await Call(app, "library.collection.status", new { });
                     Console.Error.WriteLine("TARGETED SCOPE DRIFT " + JsonSerializer.Serialize(new
                     {
-                        driftRun, result, driftStatus = driftStatus.GetRawText(), events = driftEvents, entities = servedEntity.ToArray(),
+                        driftRun, result, driftStatus = driftStatus.GetRawText(), events = driftEvents.Select(item => item.Level + ":" + item.Code).ToArray(), entities = servedEntity.ToArray(),
                         queriesSinceDriftBase = queries.Skip(driftQueryBase).ToArray(), queryCount = queries.Count - driftQueryBase, readsAfterDrift, scopeChanged
                     }, PilotApplication.Json));
                 }

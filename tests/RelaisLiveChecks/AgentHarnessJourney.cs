@@ -6,6 +6,10 @@ using System.Text.Json.Nodes;
 // The agent loop on the synthetic portal with a scripted planner and writer in place of the local model.
 internal static class AgentHarnessJourney
 {
+    // Every expectation is checked before the journey fails, so that one run reports all of them.
+    private static readonly List<string> Failures = new();
+    private static int Reported;
+
     internal static async Task RunAsync(Microsoft.Playwright.IBrowserContext context,string source,AppSettings settings,List<string> calls)
     {
         var root = Path.Combine(Path.GetTempPath(),"GLPI-Pilot-Checks-Harness-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +33,10 @@ internal static class AgentHarnessJourney
 
     private static async Task CheckAsync(PilotApplication app,List<string> calls,List<string> steps)
     {
-        static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
+        Failures.Clear(); Reported = 0;
+        static void Ensure(bool condition,string message) { if (!condition) { Failures.Add(message.Length > 120 ? message[..120] : message); Console.WriteLine("FAIL Agent harness · " + message); } }
+        // A group passes only when none of its expectations failed.
+        static void Pass(string label) { if (Failures.Count == Reported) Console.WriteLine("PASS " + label); Reported = Failures.Count; }
         var prompts = new List<(string Kind,JsonObject Input)>();
         // What a written answer asks of the model, and what the model says: how it reads the message, then what it writes of the pieces.
         var texts = new List<(string Kind,string Text)>(); var understood = ""; var wrote = ""; var finishes = false;
@@ -73,8 +80,9 @@ internal static class AgentHarnessJourney
         Ensure(glpi.SequenceEqual([search,restore,shown,byId,restore,"ticket.form.php?id=1","ticket.php"]),"Unexpected GLPI requests: " + string.Join(" | ",glpi));
         var cited = balanced.GetProperty("sources").EnumerateArray().First(s => s.GetProperty("text").GetString()!.Contains("Diagnostic visible",StringComparison.Ordinal));
         Ensure(cited.GetProperty("ticketId").GetString() == "1","The read ticket is not the first search hit.");
-        Ensure(balanced.GetProperty("answer").GetString() == "La fiche indique un diagnostic vérifié.\n\n« Diagnostic visible et vérifié » [" + cited.GetProperty("key").GetString() + "]",
-            "The answer does not quote the read detail: " + balanced.GetProperty("answer").GetString());
+        // Since 5.8 (RelaisChatPolicy.StrictEvidence), the sentence written by the model is not shown: the whole passage read is quoted.
+        Ensure(balanced.GetProperty("answer").GetString() == "Passage de la source lue :\n\n« " + cited.GetProperty("text").GetString() + " » [" + cited.GetProperty("key").GetString() + "]",
+            "The answer does not quote the read detail: " + balanced.GetProperty("answer").GetString() + " / " + cited.GetRawText());
         Ensure(balanced.GetProperty("stopReason").GetString() == "finish" && balanced.GetProperty("toolsUsed").GetInt32() == 2 && balanced.GetProperty("toolBudget").GetInt32() == 3,
             "Unexpected stop: " + balanced.GetRawText());
         Ensure(steps.Where(s => s != "decision").SequenceEqual(["plan","search","plan","read","plan","answer"]),"Unexpected steps: " + string.Join(",",steps));
@@ -84,7 +92,7 @@ internal static class AgentHarnessJourney
             && prompts[2].Input["observations"]![1]!["sections"]!.GetValue<int>() > 0 && prompts[2].Input["toolsLeft"]!.GetValue<int>() == 1,
             "The planner did not see the structured observations: " + prompts[2].Input["observations"]!.ToJsonString());
         Ensure(prompts.Max(p => p.Input.ToJsonString().Length) < 9000,"A prompt is too long for a 4,096-token context.");
-        Console.WriteLine("PASS Balanced agent: live search, read of the best ticket, finish and an answer quoting its detail after one quote retry");
+        Pass("Balanced agent: live search, read of the best ticket, finish and an answer quoting its detail after one quote retry");
 
         var (fast,fastGlpi) = await Ask("fast");
         Ensure(fastGlpi.SequenceEqual([search,restore,"ticket.php"]),"Unexpected GLPI requests in fast mode: " + string.Join(" | ",fastGlpi));
@@ -95,7 +103,7 @@ internal static class AgentHarnessJourney
         // The refused quote falls back to the plain list of the first four sources, as before.
         Ensure(fast.GetProperty("answer").GetString() == string.Join("\n",fastSources.Take(4).Select(s => s.GetProperty("label").GetString() + " — " + s.GetProperty("text").GetString())),
             "Fast mode no longer falls back to the source list: " + fast.GetProperty("answer").GetString());
-        Console.WriteLine("PASS Fast agent: one planned search, no read, no answer retry and the same source-list fallback");
+        Pass("Fast agent: one planned search, no read, no answer retry and the same source-list fallback");
 
         // What the model reads of a message decides what is done with it.
         async Task<JsonElement> Say(string question,string? conversationId,string reading,string answer = "")
@@ -126,7 +134,7 @@ internal static class AgentHarnessJourney
             "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + texts[1].Text);
         var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe","understand");
         Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
-        Console.WriteLine("PASS « salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
+        Pass("« salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
 
         // A question about the answer of the agent: the ticket it read is the first piece, beside what GLPI holds about it.
         var balancedId = balanced.GetProperty("conversationId").GetString();
@@ -153,20 +161,21 @@ internal static class AgentHarnessJourney
         Ensure(after.GetProperty("mode").GetString() == "advice" && after.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(true) && after.GetProperty("sources").GetArrayLength() == 0
             && after.GetProperty("answer").GetString() == "Vérifiez le câble et redémarrez l’appareil." && prompts.Select(p => p.Kind).SequenceEqual(["plan"])
             && texts[^1].Kind == "general" && texts[^1].Text.StartsWith("Question précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : Le diagnostic",StringComparison.Ordinal),"General advice after a failure: " + after.GetRawText());
-        Console.WriteLine("PASS Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord ; après un échec sans autre solution, conseil général annoncé comme tel");
+        Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord ; après un échec sans autre solution, conseil général annoncé comme tel");
 
         // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: general advice, without source.
         var unknown = await Say("Mon traceur Zorglub ne fonctionne plus",null,"""{"objet":"traceur Zorglub","genre":"recherche","recherche":"Traceur Zorglub en panne (alimentation)"}""","Utiles : aucun");
         Ensure(steps.Contains("search") && prompts.Select(p => p.Kind).SequenceEqual(["plan"]) && unknown.GetProperty("mode").GetString() == "advice" && unknown.GetProperty("sources").GetArrayLength() == 0
             && unknown.GetProperty("mark").GetString() == RelaisPrompts.GeneralMark(false) && texts[^1].Text == "Message : Mon traceur Zorglub ne fonctionne plus","General advice without a solution: " + unknown.GetRawText());
         finishes = false;
-        Console.WriteLine("PASS Aucune solution dans GLPI : l’agent cherche, puis conseil général marqué et sans source");
+        Pass("Aucune solution dans GLPI : l’agent cherche, puis conseil général marqué et sans source");
 
         // A question that only looks like a list of GLPI is answered first; without a useful piece, the agent lists.
         var listed = await Say("Donne-moi la liste des imprimantes",null,"""{"objet":"imprimantes","genre":"recherche","recherche":"Liste des imprimantes"}""","Utiles : aucun");
         Ensure(prompts.Any(p => p.Kind == "plan") && listed.GetProperty("sources").GetArrayLength() > 0 && !listed.TryGetProperty("mode",out _) && texts.All(t => t.Kind != "general"),
             "A list must come back to the agent: " + listed.GetRawText());
-        Console.WriteLine("PASS Liste demandée à GLPI : l’agent la donne quand aucun ticket n’y répond");
+        Pass("Liste demandée à GLPI : l’agent la donne quand aucun ticket n’y répond");
+        if (Failures.Count > 0) throw new InvalidDataException(Failures.Count + " expectations failed: " + string.Join(" ‖ ", Failures));
     }
 
     // Path and decoded query: enough to compare request sequences.
