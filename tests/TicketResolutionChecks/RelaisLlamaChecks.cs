@@ -110,6 +110,17 @@ internal static class RelaisLlamaChecks
         // Sizes of llama_model_params, llama_context_params, llama_perf_context_data, llama_token_data,
         // llama_token_data_array and llama_chat_message on x64 (include/llama.h at b12921).
         Require(RelaisLlamaNative.Sizes.SequenceEqual([80, 176, 56, 12, 32, 16]), "C# copies of the llama.cpp structures: " + string.Join(", ", RelaisLlamaNative.Sizes));
+        // R1 adds no field to any structure: the sizes above are the ones of before, and the reranker reads a few exports more.
+        Require(new[] { "llama_vocab_bos", "llama_vocab_eos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
+            "llama_vocab_get_add_sep", "llama_model_n_cls_out", "llama_model_chat_template", "llama_get_embeddings_seq" }
+            .All(name => RelaisLlamaNative.Exports.Contains(name, StringComparer.Ordinal)),
+            "Les exports du reclasseur ne sont pas tous liés au moteur.");
+        // One pair is ordered as the server orders it when the weights carry no rerank template.
+        int[] asked = [11, 12], read = [21, 22, 23];
+        Require(RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, true, true, true).SequenceEqual([0, 11, 12, 2, 100, 21, 22, 23, 2])
+            && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, true, false).SequenceEqual([11, 12, 2, 21, 22, 23, 2])
+            && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, false, true).SequenceEqual([11, 12, 100, 21, 22, 23]),
+            "L'ordre d'une paire doit suivre format_prompt_rerank : BOS, question, EOS, SEP, passage, EOS.");
         Require(RelaisLlamaNative.Printed([0x41, 0x0A, 0x0D, 0x0A]).SequenceEqual(new byte[] { 0x41, 0x0D, 0x0A, 0x0D, 0x0D, 0x0A }),
             "Each line feed leaves llama-completion as CR LF on Windows.");
         // A snapshot holds the common head of the prompt and of the stable text alone, cut where llama-completion cuts its micro-batches:

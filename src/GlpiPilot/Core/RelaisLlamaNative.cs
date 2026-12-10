@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -66,6 +67,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Piece(IntPtr vocab, int token, byte[] buffer, int length, int strip, [MarshalAs(UnmanagedType.U1)] bool special);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool TokenTest(IntPtr vocab, int token);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Count(IntPtr vocab);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int Special(IntPtr vocab); // llama_vocab_bos, llama_vocab_eos, llama_vocab_sep
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] [return: MarshalAs(UnmanagedType.U1)] private delegate bool AddSpecial(IntPtr vocab); // llama_vocab_get_add_bos, _eos, _sep
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate uint Outputs(IntPtr model); // llama_model_n_cls_out
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Suppressed(IntPtr vocab, out int count);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void MemoryClear(IntPtr memory, [MarshalAs(UnmanagedType.U1)] bool data);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int AddToken(IntPtr batch, int sequence, int token);
@@ -105,11 +109,21 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
         "llama_sampler_init_greedy", "llama_sampler_init_top_p", "llama_sampler_init_min_p", "llama_sampler_init_temp", "llama_sampler_init_dist", "llama_sampler_init_penalties", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
         "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
-        "llama_get_embeddings_seq", "llama_model_n_embd"];
+        "llama_get_embeddings_seq", "llama_model_n_embd",
+        // Bound with the reranker, on its first load only: a llama.dll that predates them must not stop the resident engine.
+        "llama_vocab_bos", "llama_vocab_eos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
+        "llama_vocab_get_add_sep", "llama_model_n_cls_out"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
     private const int EncodeProcess = 0, DecodeProcess = 1; // LLAMA_PROCESS_TYPE_ENCODE, LLAMA_PROCESS_TYPE_DECODE
     /// <summary>The tokens of a text that its vector represents: the context of the search by meaning.</summary>
     internal const int VectorTokens = 512;
+    // One reranked pair: the question is cut to a bounded part, the passage to what is left, so the pair always fits and no
+    // context shift silently drops half of it. Four tokens are left for BOS, EOS and SEP.
+    internal const int RankContextTokens = 1024, RankQuestionTokens = 256, RankSpecialTokens = 4;
+    // LLAMA_POOLING_TYPE_RANK (include/llama.h:184): llama_get_embeddings_seq then gives the score of the sequence.
+    internal const int RankPoolingType = 4;
+    /// <summary>One score takes four bytes in the reply of the worker, one float.</summary>
+    internal const int ScoreBytes = 4;
 
     // Snapshots of declared constant heads. Qwen3.5 mixes attention with recurrent layers whose state cannot be cut at a
     // position, so a head is kept whole: llama_state_seq_get_data after its last token.
@@ -153,6 +167,14 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private string? _vectorWeights;
     private IntPtr _vectorModel, _vectorContext, _vectorBatch;
     private int _vectorThreads;
+    // The reranker, loaded beside the two others: never two copies of the language model, but three weights may be resident.
+    private string? _rankWeights;
+    private IntPtr _rankModel, _rankVocab, _rankContext, _rankBatch;
+    private int _rankThreads;
+    private RankSpecials _rankSpecials;
+
+    /// <summary>The special tokens of the loaded reranker and what it asks for; read once per load.</summary>
+    private readonly record struct RankSpecials(int Bos, int Eos, int Sep, bool AddBos, bool AddEos, bool AddSep);
 
     internal RelaisLlamaNative(string bin)
     {
@@ -211,7 +233,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
     {
         _cancel = cancel;
-        try { return request.Texts is { } texts ? Vectors(request, texts) : Answer(request, piece); }
+        try
+        {
+            if (request.Texts is { } texts) return Vectors(request, texts);
+            if (request.Passages is { } passages) return Rank(request, request.Question ?? "", passages);
+            return Answer(request, piece);
+        }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
         finally { _cancel = default; }
     }
@@ -264,6 +291,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         }
         if (_batch != IntPtr.Zero) _clearBatch(_batch);
         if (_vectorContext != IntPtr.Zero) { _synchronize(_vectorContext); _clearBatch(_vectorBatch); }
+        if (_rankContext != IntPtr.Zero) { _synchronize(_rankContext); _clearBatch(_rankBatch); }
         Array.Clear(_logits); Array.Clear(_candidates);
     }
 
@@ -660,6 +688,159 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _vectorWeights = null;
     }
 
+    /// <summary>The score of one question against each passage, in the order of the passages. One pair is decoded at a time and
+    /// the memory of the context is emptied between them: no score sees the passage before it. Weights that cannot rank are
+    /// refused and the engine goes on.</summary>
+    private RelaisLlamaReply Rank(RelaisLlamaRequest request, string question, string[] passages)
+    {
+        var clock = Stopwatch.StartNew();
+        bool loaded = false;
+        if (!string.Equals(_rankWeights, request.Weights, StringComparison.Ordinal))
+        {
+            UnloadRank();
+            var parameters = _modelDefaults();
+            parameters.NGpuLayers = 0;
+            _rankModel = _loadModel(request.Weights, parameters);
+            if (_rankModel == IntPtr.Zero) return new("unsupported", []);
+            _rankVocab = _vocabOf(_rankModel);
+            // A score is one float per pair: with LLAMA_POOLING_TYPE_RANK, llama_get_embeddings_seq gives float[n_cls_out].
+            uint? outputs = BindClassifier();
+            if (outputs is null || outputs != 1u) { UnloadRank(); return new("unsupported", []); }
+            // A weight that declares its own rerank template is rendered by the server; this slot reads the order built when
+            // there is none (format_prompt_rerank, tools/server/server-common.cpp).
+            var name = Marshal.StringToCoTaskMemUTF8("rerank");
+            try { if (_template(_rankModel, name) != IntPtr.Zero) { UnloadRank(); return new("unsupported", []); } }
+            finally { Marshal.FreeCoTaskMem(name); }
+            var specials = BindRankSpecials();
+            if (specials is null) { UnloadRank(); return new("unsupported", []); }
+            _rankSpecials = specials.Value;
+            _rankWeights = request.Weights;
+            loaded = true;
+        }
+        if ((_rankContext == IntPtr.Zero || _rankThreads != request.Threads) && !CreateRankContext(request.Threads)) { UnloadRank(); return new("unsupported", []); }
+        double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
+        int read = 0;
+        var scores = new float[passages.Length];
+        for (int i = 0; i < passages.Length; i++)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            var tokens = Pair(question, passages[i]);
+            if (tokens.Length == 0) continue; // an empty pair scores nothing: it keeps the score of zero, close to nothing
+            if (_memoryOf(_rankContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
+            Fill(_rankBatch, tokens, 0, everyOutput: true);
+            int status = _process(_rankContext, EncodeProcess, _rankBatch);
+            if (status != 0)
+            {
+                _cancel.ThrowIfCancellationRequested();
+                throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+            }
+            var pointer = _vectorOf(_rankContext, 0); // llama_get_embeddings_seq: the score of the sequence
+            if (pointer == IntPtr.Zero) { UnloadRank(); return new("unsupported", []); }
+            var one = new float[1];
+            Marshal.Copy(pointer, one, 0, 1);
+            scores[i] = one[0];
+            read += tokens.Length;
+        }
+        var output = new byte[checked(scores.Length * ScoreBytes)];
+        for (int i = 0; i < scores.Length; i++) BinaryPrimitives.WriteSingleLittleEndian(output.AsSpan(i * ScoreBytes, ScoreBytes), scores[i]);
+        return new("ok", output, loaded, Math.Round(loading, 1), read, Math.Round(clock.Elapsed.TotalMilliseconds - loading, 1));
+    }
+
+    // One pair, in the order the server builds without a rerank template: the question and the passage tokenized without any
+    // special token, then BOS, EOS and SEP added only where the weights ask for them.
+    private int[] Pair(string question, string passage)
+    {
+        var query = Cut(_rankVocab, question, RankQuestionTokens);
+        var doc = Cut(_rankVocab, passage, RankContextTokens - RankQuestionTokens - RankSpecialTokens);
+        return RankTokens(query, doc, _rankSpecials.Bos, _rankSpecials.Eos, _rankSpecials.Sep, _rankSpecials.AddBos, _rankSpecials.AddEos, _rankSpecials.AddSep);
+    }
+
+    /// <summary>The order of format_prompt_rerank for weights that carry no rerank template: [BOS] question [EOS] [SEP] passage
+    /// [EOS], each special token only where the weights ask for it. Question and passage hold no special token of their own.</summary>
+    internal static int[] RankTokens(int[] question, int[] passage, int bos, int eos, int sep, bool addBos, bool addEos, bool addSep)
+    {
+        var tokens = new List<int>(question.Length + passage.Length + 3);
+        if (addBos) tokens.Add(bos);
+        tokens.AddRange(question);
+        if (addEos) tokens.Add(eos);
+        if (addSep) tokens.Add(sep);
+        tokens.AddRange(passage);
+        if (addEos) tokens.Add(eos);
+        return [.. tokens];
+    }
+
+    // The tokens of one side of a pair, without any special token and cut so that the pair always fits the context.
+    private int[] Cut(IntPtr vocab, string text, int limit)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var tokens = new int[bytes.Length + 1];
+        int count = _tokenize(vocab, bytes, bytes.Length, tokens, tokens.Length, false, false);
+        if (count == int.MinValue) throw new InvalidDataException("Demande trop longue pour le moteur local.");
+        if (count < 0) { tokens = new int[-count]; count = _tokenize(vocab, bytes, bytes.Length, tokens, tokens.Length, false, false); }
+        return tokens[..Math.Min(Math.Max(count, 0), limit)];
+    }
+
+    private bool CreateRankContext(int threads)
+    {
+        FreeRankContext();
+        var parameters = _contextDefaults();
+        parameters.NCtx = parameters.NBatch = parameters.NUbatch = RankContextTokens;
+        parameters.NThreads = parameters.NThreadsBatch = threads;
+        parameters.Embeddings = 1;
+        // The weights are a classifier: the graph is pooled on its classification head, not on a vector.
+        parameters.PoolingType = RankPoolingType;
+        _rankContext = _initContext(_rankModel, parameters);
+        if (_rankContext == IntPtr.Zero) return false;
+        _setAbort(_rankContext, _abortCheck, IntPtr.Zero);
+        _rankThreads = threads;
+        _rankBatch = _batchInit(_rankContext);
+        return _rankBatch != IntPtr.Zero;
+    }
+
+    private void FreeRankContext()
+    {
+        if (_rankBatch != IntPtr.Zero) { _freeBatch(_rankBatch); _rankBatch = IntPtr.Zero; }
+        if (_rankContext != IntPtr.Zero) { _freeContext(_rankContext); _rankContext = IntPtr.Zero; }
+    }
+
+    private void UnloadRank()
+    {
+        FreeRankContext();
+        if (_rankModel != IntPtr.Zero) { _freeModel(_rankModel); _rankModel = IntPtr.Zero; }
+        _rankVocab = IntPtr.Zero;
+        _rankWeights = null;
+    }
+
+    // The reranker exports are bound here, never in the constructor: a pack whose llama.dll predates them must not take the
+    // whole resident engine down, only this ranking is refused then.
+    private T? Optional<T>(string name) where T : Delegate
+    {
+        try { return Function<T>(name); }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    private uint? BindClassifier()
+    {
+        var outputs = Optional<Outputs>("llama_model_n_cls_out");
+        return outputs is null ? null : outputs(_rankModel);
+    }
+
+    private RankSpecials? BindRankSpecials()
+    {
+        var bos = Optional<Special>("llama_vocab_bos");
+        var eos = Optional<Special>("llama_vocab_eos");
+        var sep = Optional<Special>("llama_vocab_sep");
+        var addBos = Optional<AddSpecial>("llama_vocab_get_add_bos");
+        var addEos = Optional<AddSpecial>("llama_vocab_get_add_eos");
+        var addSep = Optional<AddSpecial>("llama_vocab_get_add_sep");
+        if (bos is null || eos is null || sep is null || addBos is null || addEos is null || addSep is null) return null;
+        // As the rerank prompt of the server: a weight with no end-of-sentence token takes the separator there. A negative id is
+        // not a token of the vocabulary.
+        int end = eos(_rankVocab);
+        if (end < 0) end = sep(_rankVocab);
+        return new(bos(_rankVocab), end, sep(_rankVocab), addBos(_rankVocab), addEos(_rankVocab), addSep(_rankVocab));
+    }
+
     // Snapshots belong to one context and one model: they go with them.
     private void FreeContext()
     {
@@ -679,7 +860,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _logits = []; _candidates = []; _weights = null; _refusal = null; _vocab = IntPtr.Zero;
     }
 
-    public void Dispose() { Unload(); UnloadVectors(); }
+    public void Dispose() { Unload(); UnloadVectors(); UnloadRank(); }
 }
 
 /// <summary>Snapshots of declared constant heads for one context, found by their exact tokens. Beyond the bounds in count and in

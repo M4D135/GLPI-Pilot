@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -380,6 +381,10 @@ internal sealed class RelaisLocalModel
 
     private static readonly TimeSpan VectorLimit = TimeSpan.FromMinutes(2);
 
+    // A reranking reads a bounded number of pairs. The same delay as a vector, and the same rule: never a generation.
+    private static readonly TimeSpan RankLimit = TimeSpan.FromMinutes(2);
+    internal const int MaxRankedPassages = 64;
+
     /// <summary>The vector of each text for the search by meaning, or null when there is none to have here: no weights for it, or no
     /// resident engine. In the background it takes fewer threads.</summary>
     internal static async Task<byte[][]?> VectorsAsync(string packRoot, IReadOnlyList<string> texts, CancellationToken ct, bool background = false)
@@ -393,6 +398,26 @@ internal sealed class RelaisLocalModel
             var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0, Texts: [.. texts]), VectorLimit, ct).ConfigureAwait(false);
             if (reply is null || reply.Output.Length == 0 || reply.Output.Length % texts.Count != 0) return null;
             return reply.Output.Chunk(reply.Output.Length / texts.Count).ToArray();
+        }
+        finally { Release(background); }
+    }
+
+    /// <summary>The score of one question against each passage, or null when there is no reranker here: no weights for it, no
+    /// resident engine, or weights it refuses. The order of the passages is kept whatever the answer: without one, the caller
+    /// keeps the order of the search by meaning.</summary>
+    internal static async Task<float[]?> RankAsync(string packRoot, string weights, string question, IReadOnlyList<string> passages, CancellationToken ct, bool background = false)
+    {
+        if (passages.Count is 0 or > MaxRankedPassages || question.Length == 0 || !File.Exists(weights)) return null;
+        int threads = background ? Math.Max(1, RelaisEngineTuning.DefaultThreads / 2) : RelaisEngineTuning.DefaultThreads;
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0,
+                Question: question, Passages: [.. passages]), RankLimit, ct).ConfigureAwait(false);
+            if (reply is null || reply.Output.Length != passages.Count * RelaisLlamaNative.ScoreBytes) return null;
+            var scores = new float[passages.Count];
+            for (int i = 0; i < scores.Length; i++) scores[i] = BinaryPrimitives.ReadSingleLittleEndian(reply.Output.AsSpan(i * RelaisLlamaNative.ScoreBytes, RelaisLlamaNative.ScoreBytes));
+            return scores;
         }
         finally { Release(background); }
     }
@@ -492,8 +517,8 @@ internal sealed class RelaisLocalModel
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(allowed);
-        // Vectors are not a generation: neither measured nor counted as one.
-        var observer = request.Texts is null ? Observer.Value : null;
+        // Vectors and rerankings are not generations: neither measured nor counted as one.
+        var observer = request.Texts is null && request.Passages is null ? Observer.Value : null;
         var clock = Stopwatch.StartNew();
         double started = 0, sent = 0;
         RelaisLlamaReply reply;
@@ -531,7 +556,7 @@ internal sealed class RelaisLocalModel
             if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
             return null;
         }
-        if (request.Texts is not null) return reply;
+        if (request.Texts is not null || request.Passages is not null) return reply;
         ResidentAnswers++;
         ReusedTokens += reply.ReusedTokens;
         LastResident = reply with { Output = [] };

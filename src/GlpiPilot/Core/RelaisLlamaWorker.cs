@@ -17,9 +17,12 @@ namespace GlpiPilot.Core;
 /// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
     int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null, bool Plain = false, bool Streamed = false,
-    string[]? Texts = null, RelaisSamplingProfile? Sampling = null, string? ReasoningEffort = null);
+    string[]? Texts = null, RelaisSamplingProfile? Sampling = null, string? ReasoningEffort = null,
+    // Passages asks for the score of one question against each of them, with Weights as the reranker. Four bytes per score, in
+    // the order of the passages: the reranker never writes.
+    string? Question = null, string[]? Passages = null);
 
-/// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request or the vectors asked for,
+/// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
 /// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
 /// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
 /// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
