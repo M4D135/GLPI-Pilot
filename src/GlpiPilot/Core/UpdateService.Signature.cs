@@ -47,16 +47,37 @@ public static partial class UpdateService
         start.ArgumentList.Add("-NoLogo"); start.ArgumentList.Add("-NoProfile"); start.ArgumentList.Add("-NonInteractive");
         start.ArgumentList.Add("-EncodedCommand"); start.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(command)));
         start.Environment.Remove("PSModulePath");
-        start.Environment["GLPI_UPDATE_VERIFY_FILE"] = Path.GetFullPath(executable);
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(TimeSpan.FromSeconds(30));
+        var full = Path.GetFullPath(executable);
+        start.Environment["GLPI_UPDATE_VERIFY_FILE"] = full;
+        // This bounds one file checked by one cold Windows PowerShell child, from Process.Start to its exit, module imports
+        // included. On a signed pack the child also builds the publisher chain and may wait for online revocation. Thirty
+        // seconds failed a starved CI runner on an unsigned file (run 48640172163): the bound now only detects a blockage.
+        const int SignatureBudgetSeconds = 120, ForcedStopSeconds = 5;
+        var clock = Stopwatch.StartNew();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(TimeSpan.FromSeconds(SignatureBudgetSeconds));
         using var process = Process.Start(start) ?? throw new IOException("Le contrôle de signature Windows n’a pas démarré.");
+        var startedMs = clock.ElapsedMilliseconds; var stopped = false; var stoppedMs = 0L; var stoppedOk = false;
+        async Task StopAsync()
+        {
+            if (stopped || process.HasExited) return;
+            stopped = true; var stopClock = Stopwatch.StartNew();
+            try { process.Kill(entireProcessTree: true); } catch (Exception stopError) when (stopError is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(ForcedStopSeconds));
+            try { await process.WaitForExitAsync(cleanup.Token); } catch (OperationCanceledException) { }
+            stoppedMs = stopClock.ElapsedMilliseconds; stoppedOk = process.HasExited;
+        }
+        var output = process.StandardOutput.ReadToEndAsync(budget.Token); var error = process.StandardError.ReadToEndAsync(budget.Token);
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(budget.Token); var error = process.StandardError.ReadToEndAsync(budget.Token);
             await process.WaitForExitAsync(budget.Token);
             return ParseSignatureResponse(process.ExitCode, await output, await error);
         }
-        finally { if (!process.HasExited) { process.Kill(entireProcessTree: true); using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5)); await process.WaitForExitAsync(cleanup.Token); } }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            await StopAsync();
+            throw new InvalidDataException($"Le contrôle de signature Windows de « {full} » n’a pas abouti : Windows PowerShell aurait dû rendre le résultat Authenticode d’un seul fichier en moins de {SignatureBudgetSeconds} s. Observé : vérificateur lancé après {startedMs} ms, attendu {clock.ElapsedMilliseconds - startedMs} ms sans rendu, sortie standard {(output.IsCompleted ? "achevée" : "en attente")}, sortie d’erreur {(error.IsCompleted ? "achevée" : "en attente")}, arrêt forcé {(stoppedOk ? "confirmé" : "non confirmé")} après {stoppedMs} ms. Aucune signature n’a été lue ; la préparation est abandonnée sans rien installer.");
+        }
+        finally { await StopAsync(); }
     }
 
     internal static UpdateSignature ParseSignatureResponse(int exitCode, string output, string error)
