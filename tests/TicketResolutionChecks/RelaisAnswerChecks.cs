@@ -294,11 +294,11 @@ internal static class RelaisAnswerChecks
         var asked = new List<string>();
         var progress = new List<string>();
         var shown = new List<string>();
-        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false, Action<string>? early = null)
+        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false, Action<string>? early = null, bool search = false)
         {
             asked.Clear(); progress.Clear(); shown.Clear();
             return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, progress: progress.Add,
-                talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Written = shown.Add, Early = early, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
+                talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Written = shown.Add, Early = early, Search = search, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
@@ -355,7 +355,22 @@ internal static class RelaisAnswerChecks
             Require(earlySeen.Count == 1 && earlySeen[0].StartsWith("La fiche générale « Se reconnecter au VPN » dit [1] :\n1. Cliquez sur Reconnecter dans le client VPN.", StringComparison.Ordinal),
                 "Passages montrés avant d’écrire : " + string.Join(" | ", earlySeen));
             Require(shownAtWrite == 1 && shown.Count == 0 && answer.Points.Count > 0, "Rien d’écrit montré, la réponse arrive après : " + Show(answer));
+            // Its wording does not copy the passage: the steps of the piece it chose are quoted instead, and only those.
+            Require(answer.Mode == "written" && answer.Message.StartsWith("La fiche générale « Se reconnecter au VPN » dit [1] :\n1. Cliquez sur Reconnecter dans le client VPN.", StringComparison.Ordinal)
+                && !answer.Message.Contains(" dit [2]", StringComparison.Ordinal) && answer.Unverified.Count == 0 && answer.Steps.Any(s => s.Label == RelaisAnswer.Refused),
+                "Rédaction écartée, étapes citées : " + Show(answer));
+            // Nothing sure: the passages are shown as they are, not quoted as an answer.
+            answer = await Ask(new() { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", embed: Words, withSheets: false);
+            Require(answer.Mode != "written" || !answer.Steps.Any(s => s.Label == RelaisAnswer.Refused), "Rien de sûr n’est cité comme une réponse : " + Show(answer));
+            // A message taken for conversation is not answered without a source: searching it is offered, and searches it as a question.
+            var talked = new Model { Reading = Read("conversation", "", ""), Answer = earlyModel.Answer, General = earlyModel.General };
+            answer = await Ask(talked, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText));
+            Require(answer.Mode == "chat" && answer.Message == RelaisChatPolicy.Unknown && answer.Searchable, "Conversation sans source : " + Show(answer));
+            answer = await Ask(new() { Reading = talked.Reading, Answer = talked.Answer, General = talked.General }, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), search: true);
+            Require(answer.Mode == "written" && !answer.Searchable && answer.Points.Count > 0, "Recherche demandée : " + Show(answer));
         }
+        answer = await Ask(new() { Reading = Read("conversation", "", ""), Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", quotes: true);
+        Require(!answer.Searchable, "Hors de la règle, rien n’est proposé à chercher : " + Show(answer));
         earlySeen.Clear();
         answer = await Ask(new() { Reading = earlyModel.Reading, Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), early: earlySeen.Add);
         Require(earlySeen.Count == 0, "Hors de la règle, rien n’est montré d’avance : " + string.Join(" | ", earlySeen));

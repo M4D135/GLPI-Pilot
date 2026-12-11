@@ -40,6 +40,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public int Examined { get; init; }
     /// <summary>For a reply without tickets: salutation, suite, or describe when the problem must be described.</summary>
     public string Talk { get; init; } = "";
+    /// <summary>A message taken for conversation that strict evidence left unanswered: searching it as a question is offered.</summary>
+    public bool Searchable { get; init; }
     /// <summary>What the application says before the answer.</summary>
     public string Notice { get; init; } = "";
     /// <summary>The mark shown with a reply the local model wrote on its own, without any ticket to back it.</summary>
@@ -65,6 +67,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal Action<string>? Early { get; init; }
     /// <summary>The model reads the message and does not write: the steps of the sources are shown as they are.</summary>
     internal bool Quotes { get; init; }
+    /// <summary>The person asked to search a message that the reading took for conversation: it is searched as a question.</summary>
+    internal bool Search { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
     /// <summary>The reranker of this request: the question, the passages in the order of the search, and one score per passage. Null

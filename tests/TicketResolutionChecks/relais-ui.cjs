@@ -813,6 +813,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           if (args.question === 'Erreur') throw new Error('Le moteur local ne répond pas.');
           if (args.question === 'Tickets ouverts') await new Promise(resolve => { H.finishRead = resolve; });
           if (stops[args.question]) return { conversationId: 'stop', answer: 'Réponse ' + args.question, steps: [], sources: [], hasMore: false, ...stops[args.question] };
+          if (args.question === 'explique le DNS') return args.search ? talk('salutation', 'Recherche faite.', 'Recherche demandée')
+            : { ...talk('salutation', 'Je ne dispose pas d’une source vérifiée suffisante pour répondre à cette question.', 'Message de conversation : GLPI n’est pas consulté'), searchable: true };
           if (args.question === 'salut') return talk('salutation', 'Bonjour ! Quel problème rencontrez-vous ?', 'Message de conversation : GLPI n’est pas consulté');
           if (args.question === 'ça marche pas') return talk('describe', 'De quoi s’agit-il ?', 'Message sans appareil, logiciel ni symptôme : GLPI n’est pas consulté');
           if (args.question === 'Bourrage papier') return new Promise(resolve => {
@@ -932,6 +934,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       await reply.getByText('Arrêt : Réponse sans consulter GLPI.', { exact: true }).waitFor();
       assert.equal(await reply.getByText(/^Observé dans GLPI le /).count(), 0);
     }
+    // Under strict evidence a message taken for conversation that no source answers may be searched as a question.
+    reply = await ask('explique le DNS');
+    assert.deepEqual(await reply.locator('.assistant-suggestions button').allTextContents(), ['Chercher dans les sources', 'Créer une demande', 'Reformuler']);
+    count = await replies.count();
+    await reply.getByRole('button', { name: 'Chercher dans les sources' }).click(); await replies.nth(count).waitFor(); await settled();
+    assert.equal((await last('relais.agent.ask')).search, true);
+    assert.equal(await replies.nth(count).locator('.assistant-answer').innerText(), spaced('Recherche faite.'));
+    assert.equal(await replies.nth(count).locator('.assistant-suggestions').count(), 0);
     // A question: the text as it is written, then its sources read in GLPI and the sheets of the application.
     count = await replies.count();
     await input.fill('Bourrage papier'); await input.press('Enter');

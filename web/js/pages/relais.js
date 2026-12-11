@@ -178,7 +178,7 @@ async function run(request, reply) {
   env.page?.paint();
   const { api, state } = env, signal = controller.signal;
   // A message taken for a word to the memory may be asked as it is.
-  const plain = request.plain ? { plain: true } : {}, ask = () => send(request.text, { display: request.display, plain: true });
+  const plain = { ...(request.plain ? { plain: true } : {}), ...(request.search ? { search: true } : {}) }, ask = () => send(request.text, { display: request.display, plain: true });
   try {
     if (request.source === 'cache') {
       const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
@@ -416,6 +416,10 @@ function elsewhere(request) {
   next.push({ label: 'Reformuler', run: () => env.page?.fill(request.text) });
   return next;
 }
+// A message taken for conversation that strict evidence left unanswered: it may be searched as a question, or taken elsewhere.
+function searchAnyway(request) {
+  return [{ label: 'Chercher dans les sources', run: () => send(request.text, { display: request.display, search: true }) }, ...elsewhere(request)];
+}
 function sheetCard(sheet, number = 0) {
   return el('article', { class: 'assistant-source is-sheet', tabIndex: -1, 'aria-label': (number ? 'Source ' + number + ' · ' : '') + 'fiche intégrée' },
     el('header', { class: 'assistant-source-head' }, number ? el('span', { class: 'assistant-source-n', text: String(number) }) : null,
@@ -444,7 +448,7 @@ function localReply(result, request, reply) {
     const done = trace(result.steps, result.stopReason);
     const examples = result.mode === 'describe' ? nextSteps(result.suggestions) : [];
     return [talkReply(result.message), examples.length ? el('p', { class: 'assistant-lead', text: 'Sujets fréquents dans les fiches conservées :' }) : null,
-      suggestions(examples), done].filter(Boolean);
+      suggestions(result.searchable ? searchAnyway(request) : examples), done].filter(Boolean);
   }
   const points = (result.points || []).filter(point => !env.user || !point.document), sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
@@ -536,6 +540,7 @@ function liveReply(answer, action, request, reply) {
       const workspace = answer.workspace;
       next.push({ label: 'Ouvrir « ' + workspace.label + ' »', run: () => env.navigate(workspace.page, workspace.panel ? { panel: workspace.panel } : {}) });
     }
+    if (answer.talk && answer.searchable) next.push(...searchAnyway(request));
     if (env.user && !answer.ticketDraft && sources.length) next.push(...unsolved());
     if (!env.user && answer.ticketDraft && env.installations.length) next.push({ label: 'Chercher dans les fiches conservées', run: () => {
       switchSource('cache'); send(request.text, { display: request.display });

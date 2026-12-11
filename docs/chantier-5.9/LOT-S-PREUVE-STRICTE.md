@@ -1,0 +1,32 @@
+# Lot S — des réponses à preuve stricte plus utiles
+
+## Pourquoi
+
+Depuis la 5.8, la règle de preuve stricte s'applique à chaque réponse. La vérification n'admet un texte rédigé par le modèle que s'il recopie des passages entiers. En pratique, elle écarte presque toujours la rédaction. L'assistant répondait alors « Voici les passages vérifiés des sources trouvées. », suivi des passages bruts. Les étapes montrées pendant la rédaction (lot P) disparaissaient, et aucune suite n'était proposée.
+
+Un message pris pour de la conversation recevait « Je ne dispose pas d'une source vérifiée suffisante… je peux poursuivre la recherche. ». Aucun bouton ne permettait de lancer cette recherche.
+
+## Ce qui change
+
+- Quand la vérification écarte la rédaction, l'application cite elle-même les étapes des passages retenus par le modèle, telles qu'elles sont écrites, comme pour un modèle qui ne rédige pas (`RelaisAnswer.QuoteRefused`).
+  - Ce sont les étapes déjà montrées pendant la rédaction (lot P).
+  - La réponse garde ses sources.
+  - Le technicien retrouve « Ça ne marche toujours pas » et « Créer une demande », la personne « Ça n'a pas suffi ».
+  - La trace le dit : « Rédaction du modèle écartée : elle ne reprenait pas les sources mot pour mot. Étapes citées telles qu'elles sont écrites. »
+- Rien n'est cité ainsi sans un passage sûr. Les passages restent alors montrés tels quels, comme avant.
+- Sous « Je ne dispose pas d'une source vérifiée suffisante… », la page propose « Chercher dans les sources ». Le même message est alors cherché comme une question (`search: true`), dans les fiches conservées comme dans GLPI en direct. La page propose aussi les suites habituelles : créer une demande en direct, changer de source, reformuler.
+
+## Non couvert
+
+- Le moteur d'agent (OpenCode) garde sa propre réponse de refus.
+- Surligner plusieurs étapes dans une même carte de source : la carte surligne toujours une phrase.
+
+## Vérification sur le Mac, 11 décembre 2026
+
+- `tests/TicketResolutionChecks` : 78 contrôles.
+  - Rédaction écartée : étapes citées de la seule pièce retenue, sans passage non vérifié.
+  - Rien de sûr : aucune citation présentée comme une réponse.
+  - Message de conversation refusé : la recherche est proposée.
+  - Recherche demandée : réponse avec ses sources.
+  - Hors de la règle : rien n'est proposé.
+- `relais-ui.cjs` : sous un refus en direct, les boutons « Chercher dans les sources », « Créer une demande » et « Reformuler » ; la recherche part avec `search: true`.

@@ -519,6 +519,17 @@ internal static class RelaisAnswer
         talk.Figures.ShownEarly();
     }
 
+    /// <summary>Under strict evidence the wording of a model is refused unless it copies whole passages. The steps of the pieces it
+    /// chose are then quoted as their sources write them, as for a model that does not write. Null when that quotation would show
+    /// nothing: the passages are then shown as they are.</summary>
+    internal static RelaisWritten? QuoteRefused(RelaisTalk talk, RelaisWritten written, IReadOnlyList<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, RelaisAsked asked)
+    {
+        if (talk.Quotes || !RelaisChatPolicy.StrictEvidence || written is not { Text.Length: 0, Cited.Count: > 0 }) return null;
+        var chosen = pieces.Select((piece, i) => written.Cited.Contains(i + 1) ? piece : (piece.Source, (IReadOnlyList<string>)[]));
+        return Quote(chosen, certain, false, asked) is { Text.Length: > 0 } quoted ? quoted : null;
+    }
+    internal const string Refused = "Rédaction du modèle écartée : elle ne reprenait pas les sources mot pour mot. Étapes citées telles qu’elles sont écrites.";
+
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
     internal static async Task<string> TalkAsync(RelaisTalk talk, RelaisThread? thread, string message, CancellationToken ct)
     {
@@ -616,6 +627,7 @@ internal static class RelaisAnswer
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
         var reading = await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
+        if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
@@ -624,8 +636,11 @@ internal static class RelaisAnswer
                 Steps = [new("Message sans appareil, logiciel ni symptôme : les tickets ne sont pas consultés.")]
             };
         if (reading.Kind == RelaisReading.Talk)
-            return new("chat", await TalkAsync(talk, thread, message, ct).ConfigureAwait(false), [])
-            { Talk = RelaisMessage.Greeting, Steps = [new("Message de conversation : les tickets ne sont pas consultés.")] };
+        {
+            var said = await TalkAsync(talk, thread, message, ct).ConfigureAwait(false);
+            return new("chat", said, [])
+            { Talk = RelaisMessage.Greeting, Searchable = said == RelaisChatPolicy.Unknown, Steps = [new("Message de conversation : les tickets ne sont pas consultés.")] };
+        }
 
         progress?.Invoke("Je cherche");
         var part = System.Diagnostics.Stopwatch.StartNew();
@@ -668,7 +683,9 @@ internal static class RelaisAnswer
             talk.Written?.Invoke("");
             return RelaisDocumentRecall.Changed();
         }
-        steps.Add(new(talk.Quotes ? Quoted : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
+        var refused = QuoteRefused(talk, written, pieces.Select(p => Told(p, publicOnly)).ToList(), certain, asked);
+        if (refused is not null) written = refused;
+        steps.Add(new(talk.Quotes ? Quoted : refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
@@ -696,7 +713,7 @@ internal static class RelaisAnswer
         var answer = written.Text.Length > 0 ? written.Text : "Voici les passages vérifiés des sources trouvées.";
         return new(written.Text.Length > 0 ? "written" : "sources", answer, sources)
         {
-            Points = points, Unverified = talk.Quotes ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
+            Points = points, Unverified = talk.Quotes || refused is not null ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
             Mark = sources.Count == 0 && fromDocuments == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "", Steps = steps, Examined = cases.Count + documents.Count
         };
     }

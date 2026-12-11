@@ -14,8 +14,9 @@ public sealed partial class PilotApplication
     };
 
     // A turn of the live conversation that reads nothing in GLPI: it has no observation date.
-    private static object RelaisReply(RelaisConversation chat,string kind,string answer,List<RelaisAgentStep> steps) =>
-        new { conversationId = chat.Id, answer, talk = kind, steps, sources = Array.Empty<RelaisAgentCitation>(), stopReason = "conversation", hasMore = false };
+    // A message taken for conversation that strict evidence left unanswered may be searched as a question: the page offers it.
+    private static object RelaisReply(RelaisConversation chat,string kind,string answer,List<RelaisAgentStep> steps,bool searchable = false) =>
+        new { conversationId = chat.Id, answer, talk = kind, steps, sources = Array.Empty<RelaisAgentCitation>(), stopReason = "conversation", hasMore = false, searchable };
 
     // A message that names nothing: what is missing is asked, and the next message continues it.
     private static object DescribeRelais(RelaisConversation chat,string message,string question,List<RelaisAgentStep> steps,Action<string,string> trace)

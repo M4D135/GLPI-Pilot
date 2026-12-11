@@ -84,6 +84,7 @@ public sealed partial class PilotApplication
         var figures = turn.Talk.Figures;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         turn.Reading = await RelaisReading.ReadAsync(turn.Talk.Write!, turn.Question, chat.Thread, ct, turn.User ? null : turn.Talk.Documents);
+        if (turn.Talk.Search && turn.Reading.Kind is RelaisReading.Talk or RelaisReading.Vague) turn.Reading = turn.Reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (turn.Reading.Kind, turn.Reading.Failed, clock.ElapsedMilliseconds);
         if (turn.Reading.Kind == RelaisReading.Vague) return DescribeRelais(chat, turn.Question, RelaisPrompts.Vague, turn.Steps, turn.Trace);
         if (turn.Reading.Kind == RelaisReading.Talk)
@@ -92,7 +93,7 @@ public sealed partial class PilotApplication
             var said = await RelaisAnswer.TalkAsync(turn.Talk, chat.Thread, turn.Question, ct);
             if (turn.User && !await RelaisUserPiecesCurrentAsync(turn, [], ct))
                 return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
-            return RelaisReply(chat, RelaisMessage.Greeting, said, turn.Steps);
+            return RelaisReply(chat, RelaisMessage.Greeting, said, turn.Steps, searchable: said == RelaisChatPolicy.Unknown);
         }
 
         turn.Stage("Je cherche");
@@ -290,6 +291,8 @@ public sealed partial class PilotApplication
         RelaisAnswer.ShowEarly(talk, quoted, certain || faq, asked);
         var written = talk.Quotes ? RelaisAnswer.Quote(quoted, certain || faq, turn.Vector is null && !turn.User, asked)
             : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, certain, advise, asked, talk.Written, ct, documents.Count > 0);
+        var refused = RelaisAnswer.QuoteRefused(talk, written, quoted, certain || faq, asked);
+        if (refused is not null) { written = refused; turn.Trace("answer", RelaisAnswer.Refused); }
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct))
         {
             talk.Written?.Invoke("");
@@ -317,7 +320,7 @@ public sealed partial class PilotApplication
         return AnsweredRelais(turn, cited, answer, reading.Search,
             (text, number) => TicketLibraryRelaisAssistant.Passage(text, RelaisAnswer.Supported(written.Text, number, turn.Question + " " + reading.Search)),
             cited.Count == 0 ? written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "" : cited.All(piece => piece.IsSheet) ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "",
-            cited.Count > 0 && !talk.Quotes ? RelaisAnswerText.Unverified(answer, known) : [], near);
+            cited.Count > 0 && !talk.Quotes && refused is null ? RelaisAnswerText.Unverified(answer, known) : [], near);
     }
 
     /// <summary>What the previous answer was drawn from, told step by step as it was read: a model that rewords it adds to it.</summary>
