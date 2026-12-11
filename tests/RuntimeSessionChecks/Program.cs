@@ -337,6 +337,9 @@ if (args.Contains("--file-source-only", StringComparer.Ordinal)) tests = tests.W
 if (args.Contains("--site-patch-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Site patch:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--source-cache-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Source cache:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--deployment-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Deployment:", StringComparison.Ordinal)).ToList();
+// Replays only the real-browser capture cases, which need GLPI_TEST_CHROMIUM, to examine one of them without the whole suite.
+if (args.Contains("--library-capture-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name is LibraryCaptureRuntimeChecks.TargetedRetryCase
+    or LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.CancelFinalCase).ToList();
 if (args.Contains("--startup-collection-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Startup collection:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--collection-scheduling-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Collection scheduling:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-export-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais export:", StringComparison.Ordinal)).ToList();
@@ -356,11 +359,15 @@ foreach (var test in tests)
 {
     // Both retry cases perform two complete captures with independent cancellation
     // deadlines. Their sequential waits must fit without outliving a timed-out test.
-    // The final-cancellation case waits for five real transitions, each bounded to
-    // fifteen seconds: its outer deadline must exceed their sum as well.
+    // The final-cancellation case waits for five real transitions, each bounded by
+    // StageTimeout, then for the cancelled report and one whole retry: its outer
+    // deadline exceeds those five bounds plus two CaptureTimeout, so the case reports
+    // its own slow step instead of being cut by this deadline.
     var timeout = OperatingSystem.IsWindows() && test.Name.StartsWith("KBZA:", StringComparison.Ordinal)
         ? TimeSpan.FromMinutes(5)
-        : test.Name is LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.TargetedRetryCase or LibraryCaptureRuntimeChecks.CancelFinalCase
+        : test.Name == LibraryCaptureRuntimeChecks.CancelFinalCase
+        ? LibraryCaptureRuntimeChecks.StageTimeout * 5 + LibraryCaptureRuntimeChecks.CaptureTimeout * 2
+        : test.Name is LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.TargetedRetryCase
         ? LibraryCaptureRuntimeChecks.CaptureTimeout * 2 : TimeSpan.FromSeconds(45);
     try { await test.Run().WaitAsync(timeout); Console.WriteLine("PASS " + test.Name); }
     catch (Exception error) { failures++; Console.WriteLine("FAIL " + test.Name + "\n" + error); }

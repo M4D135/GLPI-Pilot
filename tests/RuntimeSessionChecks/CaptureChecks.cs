@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GlpiPilot.Core;
+using GlpiPilot.Runtime;
 using Microsoft.Playwright;
 
 internal static class LibraryCaptureRuntimeChecks
@@ -8,6 +9,13 @@ internal static class LibraryCaptureRuntimeChecks
     internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
     internal const string CancelFinalCase = "Cancelling after the last real ticket read commits a durable report without confirming its bodies";
     internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
+    // Bounds one real transition observed by CancelFinal, only to detect a blockage: the
+    // same 45 seconds as CaptureTimeout, which bounds a whole capture. Between the index
+    // and the first ticket the application legitimately chains several navigations paced
+    // at 1000 ms (ConfigureFixturePacing), durable journal writes and waits bounded by
+    // ListTimeoutSeconds: fifteen seconds per transition failed a slow runner (run
+    // 48640172163, attempt 2) while the capture was still progressing.
+    internal static readonly TimeSpan StageTimeout = TimeSpan.FromSeconds(45);
     private static IPlaywright? _playwright;
     private static IBrowser? _browser;
     public static IReadOnlyList<(string Name, Func<Task> Run)> Create() => new (string, Func<Task>)[]
@@ -92,14 +100,25 @@ internal static class LibraryCaptureRuntimeChecks
         using var initialDeadline = new CancellationTokenSource(CaptureTimeout);
         var result = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, initialDeadline.Token);
         var run = result.GetProperty("runId").GetString();
-        Require(result.GetProperty("read").GetInt32() == 3 && result.GetProperty("unconfirmed").GetInt32() == 3 && !result.GetProperty("finalScopeVerified").GetBoolean());
-        var store = Store(); Require((await store.SearchAsync(new() { ResolvedOnly = true })).Total == 0);
-        Require((await new TicketLibraryStore(store.DatabasePath).LatestCaptureAsync())!.RunId == run);
+        Require(result.GetProperty("read").GetInt32() == 3 && result.GetProperty("unconfirmed").GetInt32() == 3 && !result.GetProperty("finalScopeVerified").GetBoolean(),
+            "The pass whose final index failed must keep its three received bodies unconfirmed and leave its scope unverified. Received " + Received(result, "status", "targeted", "read", "unconfirmed", "failed", "partial", "finalScopeVerified", "limitations") + ".");
+        var store = Store();
+        var pending = await store.SearchAsync(new() { ResolvedOnly = true });
+        Require(pending.Total == 0, "A received but unconfirmed body must stay out of the resolved search before a successful final check. Received " + pending.Total + " resolved tickets.");
+        var latest = (await new TicketLibraryStore(store.DatabasePath).LatestCaptureAsync())!;
+        Require(latest.RunId == run, "The newest local journal must be this run " + run + ". Received " + latest.RunId + ".");
         glpi.FailIndexNumber = 0;
         using var retryDeadline = new CancellationTokenSource(CaptureTimeout);
+        // On run 48640172163 (attempt 1) the retry published one progress line and returned without reading a ticket:
+        // what it targeted, what the fake GLPI served and how long it ran tell an empty retry from a failed index read.
+        var indexBefore = glpi.AllIndexRequests; var detailsBefore = glpi.DetailRequests.Count; var clock = System.Diagnostics.Stopwatch.StartNew();
         var retry = await f.Call("library.capture", new { mode = "retry", runId = run }, retryDeadline.Token);
-        Require(retry.GetProperty("read").GetInt32() == 3 && retry.GetProperty("unconfirmed").GetInt32() == 0 && retry.GetProperty("retryCount").GetInt32() == 0);
-        Require((await store.SearchAsync(new() { ResolvedOnly = true })).Total == 3);
+        Require(retry.GetProperty("read").GetInt32() == 3 && retry.GetProperty("unconfirmed").GetInt32() == 0 && retry.GetProperty("retryCount").GetInt32() == 0,
+            "The explicit retry must read the three bodies again, confirm all of them and leave nothing retryable. Received " + Received(retry, "status", "targeted", "processed", "read", "reused", "unconfirmed", "retryCount", "failed", "partial", "conflicts", "finalScopeVerified", "limitations")
+            + "; the fake GLPI served " + (glpi.AllIndexRequests - indexBefore) + " index and " + (glpi.DetailRequests.Count - detailsBefore) + " detail requests to it in " + clock.ElapsedMilliseconds
+            + " ms; last application progress: " + LastProgress(f) + ".");
+        var confirmed = await store.SearchAsync(new() { ResolvedOnly = true });
+        Require(confirmed.Total == 3, "The three bodies confirmed by the retry must be readable as resolved. Received " + confirmed.Total + " resolved tickets.");
     }
     private static async Task CancelFinal()
     {
@@ -109,27 +128,36 @@ internal static class LibraryCaptureRuntimeChecks
         await ConfigureFixturePacing(f);
         using var captureCancellation = new CancellationTokenSource();
         var capture = f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, captureCancellation.Token);
-        // Bound each real transition, rather than all sequential reads, by the
-        // existing fifteen seconds. Program bounds this whole scenario above the sum
-        // of these five waits: a slow runner that passes every transition in time
-        // must not be failed by a shorter outer deadline.
+        // Bound each real transition, rather than all sequential reads, by StageTimeout.
+        // Program bounds this whole scenario above the sum of these five waits: a slow
+        // runner that passes every transition in time must not be failed by a shorter
+        // outer deadline. Each measured step, the requests really served and the last
+        // progress the application published are reported, so a slow runner can be told
+        // apart from a real blockage without guessing where the capture stood.
+        var whole = System.Diagnostics.Stopwatch.StartNew(); var passed = new List<string>();
         async Task WaitForStage(Func<bool> reached, string stage)
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var step = System.Diagnostics.Stopwatch.StartNew();
+            using var deadline = new CancellationTokenSource(StageTimeout);
             while (!reached())
             {
                 if (capture.IsCompleted)
                 {
                     await capture; // Preserve the real capture failure when there is one.
-                    throw new InvalidOperationException("Capture completed before " + stage + ".");
+                    throw new InvalidOperationException("Capture completed before " + stage + " after " + step.ElapsedMilliseconds
+                        + " ms; steps already passed: " + Describe(passed) + "; last application progress: " + LastProgress(f) + ".");
                 }
                 try { await Task.Delay(20, deadline.Token); }
                 catch (OperationCanceledException)
                 {
-                    throw new TimeoutException("Capture did not reach " + stage + " within 15 seconds. Index requests: "
-                        + glpi.AllIndexRequests + "; detail IDs: " + string.Join(",", glpi.DetailRequests) + ".");
+                    throw new TimeoutException("Capture did not reach " + stage + " within " + StageTimeout.TotalSeconds
+                        + " seconds. Expected a real GLPI request for it; observed " + glpi.AllIndexRequests + " index requests and "
+                        + glpi.DetailRequests.Count + " detail requests (" + string.Join(",", glpi.DetailRequests)
+                        + "); this step ran " + step.ElapsedMilliseconds + " ms, the steps already passed ran " + Describe(passed)
+                        + ", the case ran " + whole.ElapsedMilliseconds + " ms; last application progress: " + LastProgress(f) + ".");
                 }
             }
+            step.Stop(); passed.Add(stage + " " + step.ElapsedMilliseconds + " ms");
         }
         try
         {
@@ -148,7 +176,8 @@ internal static class LibraryCaptureRuntimeChecks
         await f.Call("operations.cancel");
         try { await capture; throw new InvalidOperationException("Expected capture cancellation."); } catch (OperationCanceledException) { }
         var report = await f.Call("library.capture.latest");
-        Require(report.GetProperty("status").GetString() == "cancelled" && report.GetProperty("read").GetInt32() == 3 && report.GetProperty("unconfirmed").GetInt32() == 3);
+        Require(report.GetProperty("status").GetString() == "cancelled" && report.GetProperty("read").GetInt32() == 3 && report.GetProperty("unconfirmed").GetInt32() == 3,
+            "The cancelled capture must stay cancelled with its three received bodies unconfirmed. Received " + Received(report, "status", "read", "unconfirmed", "retryCount") + ".");
         Require((await Store().SearchAsync(new() { ResolvedOnly = true })).Total == 0, "Cancelled content became eligible for resolution.");
         // Closing a Chromium target is acknowledged separately from the context's
         // page-closed event. Observe the actual target disappearing, under a bound.
@@ -159,7 +188,8 @@ internal static class LibraryCaptureRuntimeChecks
             "Unexpected fixture page after cancellation: " + string.Join(" | ", glpi.Context.Pages.Select(p => $"{p.Url} closed={p.IsClosed} source={ReferenceEquals(p, glpi.Page)} detail={ReferenceEquals(p, glpi.Service.TicketPage)}")) + " / " + string.Join(" / ", closing));
         glpi.PauseIndexNumber = 0;
         var retry = await f.Call("library.capture", new { mode = "retry", runId = report.GetProperty("runId").GetString() });
-        Require(retry.GetProperty("retryCount").GetInt32() == 0 && retry.GetProperty("finalScopeVerified").GetBoolean());
+        Require(retry.GetProperty("retryCount").GetInt32() == 0 && retry.GetProperty("finalScopeVerified").GetBoolean(),
+            "The explicit retry after the cancellation must confirm the preserved bodies and verify its final scope. Received " + Received(retry, "retryCount", "finalScopeVerified", "read", "unconfirmed", "failed", "partial") + ".");
     }
     private static async Task StalledTemporaryClose()
     {
@@ -197,5 +227,10 @@ internal static class LibraryCaptureRuntimeChecks
     }
     private static async Task Refuse(Func<Task> action)
     { try { await action(); } catch (Exception e) when (e is InvalidOperationException or InvalidDataException) { return; } throw new InvalidOperationException("Expected refusal."); }
+    private static string Describe(List<string> steps) => steps.Count == 0 ? "none" : string.Join(" | ", steps);
+    private static string LastProgress(SessionFixture fixture) => string.Join(" | ", fixture.Events
+        .Where(entry => entry.Name == "operation.progress").TakeLast(3).Select(entry => JsonSerializer.Serialize(entry.Data, PilotApplication.Json)));
+    private static string Received(JsonElement value, params string[] properties) => string.Join(", ", properties.Select(property => property
+        + "=" + (value.TryGetProperty(property, out var item) ? item.ValueKind == JsonValueKind.String ? '"' + item.GetString() + '"' : item.GetRawText() : "absent")));
     private static void Require(bool condition, string message = "Library runtime capture assertion failed.") { if (!condition) throw new InvalidOperationException(message); }
 }
