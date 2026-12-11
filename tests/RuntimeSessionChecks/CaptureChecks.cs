@@ -78,13 +78,16 @@ internal static class LibraryCaptureRuntimeChecks
         await ConfigureFixturePacing(f);
         using var initialDeadline = new CancellationTokenSource(CaptureTimeout);
         var first = await f.Call("library.capture", new { mode = "all", confirmedGlobal = true }, initialDeadline.Token); var run = first.GetProperty("runId").GetString();
-        Require(first.GetProperty("observed").GetInt32() == 3 && first.GetProperty("read").GetInt32() == 2 && first.GetProperty("failed").GetInt32() == 1 && first.GetProperty("partial").GetInt32() == 1);
-        Require(first.GetProperty("retryCount").GetInt32() == 2 && first.GetProperty("finalScopeVerified").GetBoolean());
+        // A count that differs is told with all the others: the cause of an intermittent difference is in their combination.
+        Require(first.GetProperty("observed").GetInt32() == 3 && first.GetProperty("read").GetInt32() == 2 && first.GetProperty("failed").GetInt32() == 1 && first.GetProperty("partial").GetInt32() == 1,
+            "First pass: " + Received(first, "observed", "read", "failed", "partial", "retryCount"));
+        Require(first.GetProperty("retryCount").GetInt32() == 2 && first.GetProperty("finalScopeVerified").GetBoolean(), "First pass: " + Received(first, "retryCount", "finalScopeVerified"));
         var before = glpi.DetailRequests.Count; glpi.FailDetails.Clear(); glpi.PartialDetails.Clear(); glpi.TicketIds.Remove("42");
         using var retryDeadline = new CancellationTokenSource(CaptureTimeout);
         var retry = await f.Call("library.capture", new { mode = "retry", runId = run }, retryDeadline.Token);
-        Require(retry.GetProperty("observed").GetInt32() == 2 && retry.GetProperty("targeted").GetInt32() == 2 && retry.GetProperty("read").GetInt32() == 1);
-        Require(glpi.DetailRequests.Skip(before).SequenceEqual(["43"]));
+        Require(retry.GetProperty("observed").GetInt32() == 2 && retry.GetProperty("targeted").GetInt32() == 2 && retry.GetProperty("read").GetInt32() == 1,
+            "Targeted retry: " + Received(retry, "observed", "targeted", "read", "failed", "partial", "retryCount", "finalScopeVerified") + "; details read: " + string.Join(", ", glpi.DetailRequests.Skip(before)));
+        Require(glpi.DetailRequests.Skip(before).SequenceEqual(["43"]), "Targeted retry should read only ticket 43. Read: " + string.Join(", ", glpi.DetailRequests.Skip(before)));
         var entries = await f.Call("library.capture.entries", new { runId = retry.GetProperty("runId").GetString(), retryOnly = true });
         Require(entries.GetProperty("total").GetInt32() == 1 && entries.GetProperty("items")[0].GetProperty("ticketId").GetString() == "42"
             && entries.GetProperty("items")[0].GetProperty("category").GetString() == "no-longer-visible",
