@@ -93,14 +93,24 @@ jobs:
           EVENT: ${{ github.event_name }}
           SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
+          PUBLIC_PACKS: ${{ steps.packs.outputs.public }}
+          PACKS_JOB: Windows x64 · contrôles réels et packs
+          WEBVIEW_JOB: Windows x64 · interfaces WebView complètes
         run: |
           set -uo pipefail
           # Fail open: when the API is unavailable the full qualification simply runs, as before this gate existed.
+          # A complete run is proved by its successful pack job. From 5.8 that job is always skipped (packs are
+          # qualified privately): the proof is then that every other job succeeded, the complete WebView job
+          # included, which a skipped repetition never has. Without it the gate could never skip from 5.8 on.
+          proof='[.jobs[] | select(.name == env.PACKS_JOB and .conclusion == "success")] | length'
+          if [[ "$PUBLIC_PACKS" == false ]]; then
+            proof='if ([.jobs[] | select(.name == env.WEBVIEW_JOB and .conclusion == "success")] | length) == 1 and ([.jobs[] | select(.conclusion != "success" and .name != env.PACKS_JOB)] | length) == 0 then 1 else 0 end'
+          fi
           skip=false
           if [[ "$EVENT" == push ]]; then
             runs=$(gh api "repos/$GH_REPO/actions/workflows/windows.yml/runs?head_sha=$SHA&status=success&per_page=20" --jq ".workflow_runs[] | select(.id != $RUN_ID) | .id") || { echo 'API GitHub indisponible : qualification complète lancée.' >> "$GITHUB_STEP_SUMMARY"; runs=; }
             for run in $runs; do
-              complete=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.name == "Windows x64 · contrôles réels et packs" and .conclusion == "success")] | length') || complete=0
+              complete=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq "$proof") || complete=0
               if [[ "$complete" == 1 ]]; then
                 echo "Commit $SHA déjà qualifié par le run complet $run ; cette répétition est passée." >> "$GITHUB_STEP_SUMMARY"
                 skip=true; break
