@@ -30,3 +30,12 @@ Un message pris pour de la conversation recevait « Je ne dispose pas d'une sour
   - Recherche demandée : réponse avec ses sources.
   - Hors de la règle : rien n'est proposé.
 - `relais-ui.cjs` : sous un refus en direct, les boutons « Chercher dans les sources », « Créer une demande » et « Reformuler » ; la recherche part avec `search: true`.
+
+## Première qualification Windows, 11 décembre 2026
+
+Le run 48775047149 sur `6044372` a fait tomber deux contrôles du moteur Relais. Tous deux attendaient l'ancien comportement :
+- `PublicFaqChecks` : pour une FAQ publiée, la réponse cite désormais l'étape de l'article retenu au lieu de « Voici les passages vérifiés… ».
+- `WrittenJourney`, « after a failure » : la réponse précédente cite les étapes du ticket « Kyocera FS-2100 », et le tour suivant les reçoit sous « Déjà proposé ». C'est voulu : le modèle sait ce qui n'a pas suffi.
+  - Le contrôle interdisait toute mention de ce ticket dans la consigne. Il vérifie désormais que le ticket n'est pas redonné comme pièce à lire, et qu'il figure dans « Déjà proposé ».
+
+Le troisième échec du run, `FailedFinal`, est le contrôle de collecte intermittent du lot F (voir `LOT-F-FIABILITE-CI.md`).

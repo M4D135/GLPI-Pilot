@@ -94,7 +94,9 @@ internal static class PublicFaqChecks
             Task<JsonElement> Written()=>Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId,sheets=false});
             reply=await Written();
             var written=reply.GetProperty("sources").EnumerateArray().Single();
-            Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()=="Voici les passages vérifiés des sources trouvées."&&said.SequenceEqual(new[]{"understand","write"})
+            // Its wording does not copy the article whole: the application quotes the step of the article it chose instead.
+            Require(reply.GetProperty("mode").GetString()=="written"&&reply.GetProperty("answer").GetString()!.Contains("\n1. Rebranchez le câble USB.",StringComparison.Ordinal)
+                &&reply.GetProperty("steps").EnumerateArray().Any(s=>s.GetProperty("label").GetString()==RelaisAnswer.Refused)&&said.SequenceEqual(new[]{"understand","write"})
                 &&written.GetProperty("label").GetString()!.StartsWith("FAQ GLPI · Imprimante",StringComparison.Ordinal)&&written.GetProperty("ticketId").GetString()==""&&written.GetProperty("url").GetString()==""
                 &&reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString()=="Rebranchez le câble USB."
                 &&reply.GetProperty("unverified").GetArrayLength()==0&&unexpected==0,"avec le modèle local, seules les cartes de FAQ vérifiées étayent la réponse protégée");

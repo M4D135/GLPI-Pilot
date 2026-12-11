@@ -146,7 +146,9 @@ internal static class WrittenJourney
                 && Cites(reply, "71", true) && read.Count <= 3, "a message that precises", Trace(reply) + asked[0].Text + " ‖ " + asked[^1].Text);
             // It did not help: what was cited is left out, and the other documented solution is shown.
             reply = await Ask("ça n’a pas suffi", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "Utiles : 2\nRecréez la file d’impression [2].", chat);
-            Ensure(!asked.Any(a => a.Kind == "write" && a.Text.Contains("FS-2100", StringComparison.Ordinal)) && Piece(1).Contains("sans résolution confirmée", StringComparison.Ordinal)
+            // The steps quoted before are told to the model as already proposed, never given again as a piece to read.
+            Ensure(!asked.Any(a => a.Kind == "write" && a.Text.Split("\n\nQuestion précédente : ")[0].Contains("FS-2100", StringComparison.Ordinal))
+                && asked[^1].Text.Contains("\nDéjà proposé : Le ticket résolu « Kyocera FS-2100", StringComparison.Ordinal) && Piece(1).Contains("sans résolution confirmée", StringComparison.Ordinal)
                 && Piece(2).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && !read.Contains("71")
                 && asked[^1].Text.EndsWith("(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal)
                 && Cites(reply, "72", true) && reply.GetProperty("answer").GetString() == verified && reply.GetProperty("mark").GetString() == "", "after a failure", Trace(reply) + asked[^1].Text);
