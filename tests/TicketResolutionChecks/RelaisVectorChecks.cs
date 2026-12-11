@@ -310,6 +310,82 @@ internal static class RelaisVectorChecks
         SqliteConnection.ClearAllPools();
     }
 
+    // What the reranker did for one question: working while a search waits for it, used once it ordered, a fallback that says why, and an
+    // unavailable reranker that never erases what an earlier search of the same question did.
+    internal static void RankRun()
+    {
+        var published = new List<RelaisComponent>();
+        var run = new RelaisRankRun { Changed = published.Add };
+        Require(run.View.State == "skipped" && published.Count == 0, "Un reclasseur sans recherche n’a rien fait.");
+        run.Starting();
+        Require(published[^1] is { State: "working", Calls: 1 }, "Une recherche qui attend le reclasseur est en cours.");
+        run.Ranked(10);
+        Require(published[^1] is { State: "used", Calls: 1, Texts: 10 }, "Une recherche ordonnée compte ses sources.");
+        run.Unavailable();
+        Require(run.View is { State: "used", Texts: 10 }, "Un reclasseur devenu indisponible n’efface pas ce qu’il a fait.");
+        run.Starting();
+        run.Kept("Le reclassement a atteint son délai de 30 secondes.");
+        Require(run.View is { State: "fallback", Calls: 2, Texts: 10 } && run.View.Detail.Contains("sources qu’il n’a pas classées", StringComparison.Ordinal),
+            "Un repli après un reclassement dit que l’ordre est conservé pour le reste.");
+        var missing = new RelaisRankRun();
+        missing.Unavailable();
+        Require(missing.View is { State: "fallback", Calls: 0 } && missing.View.Detail.EndsWith("L’ordre de la recherche est conservé.", StringComparison.Ordinal),
+            "Un reclasseur indisponible le dit.");
+    }
+
+    // The reranker of a request: the same library and the same tickets as KeptAsync, read first without it.
+    internal static async Task RerankedAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        await IndexedAsync(store);
+        const string question = "vpn coupé";
+        var found = await RelaisSearch.RankAsync(store, installation, "le tunnel du télétravail lâche", Embed("le tunnel du télétravail lâche"), false, default);
+        var pool = await RelaisSearch.CasesAsync(store, installation, found.Keys, question, RelaisThresholds.RerankTickets, false, default);
+        Require(pool.Count > RelaisThresholds.Tickets + 1, "La bibliothèque inventée doit offrir assez de cas au reclasseur : " + pool.Count);
+        var keys = pool.Select(c => c.Ticket.Document.Key).ToList();
+        // Every key reads whatever its closeness, so that what changes comes from the reranker alone.
+        var ranking = new RelaisRanking(keys, keys.ToDictionary(key => key, _ => .9, StringComparer.Ordinal), []);
+        var plain = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default);
+        Require(plain.Count == RelaisThresholds.Tickets && plain.Select(c => c.Ticket.Document.Key).SequenceEqual(keys.Take(RelaisThresholds.Tickets)),
+            "Sans reclasseur, les premiers cas de l’ordre de recherche sont lus.");
+        // The last passage of the search scores highest: the order is reversed.
+        static Task<float[]?> Reverse(string asked, IReadOnlyList<string> passages, CancellationToken token)
+            => Task.FromResult<float[]?>(passages.Select((text, index) => (float)(index + 1)).ToArray());
+        var inverted = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default, Reverse);
+        Require(inverted.Count == RelaisThresholds.Tickets && inverted[0].Ticket.Document.Key == pool[^1].Ticket.Document.Key,
+            "Un classement qui inverse l’ordre change les cas lus.");
+        var tied = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default,
+            (_, passages, _) => Task.FromResult<float[]?>(passages.Select(_ => .5f).ToArray()));
+        Require(tied.Select(c => c.Ticket.Document.Key).SequenceEqual(plain.Select(c => c.Ticket.Document.Key)), "À score égal, l’ordre de recherche départage.");
+        // What the message names exactly stays first, whatever the scores say.
+        var exact = ranking with { Precise = [keys[0]] };
+        var head = await RelaisSearch.ReadAsync(store, installation, exact, question, null, false, default);
+        Require(head[0] is { Precise: true } && head[0].Ticket.Document.Key == keys[0], "Le ticket exact est lu d’abord.");
+        var moved = await RelaisSearch.ReadAsync(store, installation, exact, question, null, false, default, Reverse);
+        Require(moved.Count == RelaisThresholds.Tickets && moved[0] is { Precise: true } && moved[0].Ticket.Document.Key == keys[0]
+            && moved[1].Ticket.Document.Key == pool[^1].Ticket.Document.Key, "Un score ne déplace jamais ce que le message nomme exactement.");
+        // Nothing else counts as a reranking: the reading is exactly the one without it.
+        foreach (var broken in new Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>[]
+        {
+            (_, _, _) => Task.FromResult<float[]?>(null),
+            (_, _, _) => Task.FromResult<float[]?>(new float[] { .5f }),
+            (_, passages, _) => Task.FromResult<float[]?>(passages.Select((text, index) => index == 0 ? float.NaN : 1f).ToArray()),
+            (_, _, _) => throw new InvalidDataException("Le reclasseur n’a pas confirmé les scores.")
+        })
+            Require((await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default, broken)).Select(c => c.Ticket.Document.Key)
+                .SequenceEqual(plain.Select(c => c.Ticket.Document.Key)), "Un reclasseur inutilisable laisse la lecture d’aujourd’hui.");
+        // A stopping of the caller is not swallowed into a reranking.
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, stop.Token,
+                (_, _, token) => { stop.Cancel(); return Task.FromCanceled<float[]?>(token); });
+            throw new InvalidOperationException("Annulation perdue.");
+        }
+        catch (OperationCanceledException) { }
+        SqliteConnection.ClearAllPools();
+    }
+
     internal static async Task SheetsAsync(string root)
     {
         var sheets = RelaisSheets.All;

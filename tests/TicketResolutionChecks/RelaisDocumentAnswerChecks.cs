@@ -157,5 +157,37 @@ internal static class RelaisDocumentAnswerChecks
         permitted = false;
         Require((await recall.SearchAsync("Orion", null, default)).Count == 0 && !await recall.AnyAsync(default)
             && await recall.ReadAsync(otherPassage.Id, default) is null, "Un changement de droits ferme chaque accès au corpus.");
+
+        // The reranker orders the passages found, and never chooses otherwise than what the search had found. The right is given back,
+        // and the notice disabled during a generation above is enabled again, to try it on a corpus open again.
+        permitted = true;
+        await documents.EnabledAsync(imported.Id, true, default);
+        var moreFile = Path.Combine(root, "notice-delta.txt");
+        await File.WriteAllTextAsync(moreFile, "L’imprimante Delta E42 se réinitialise depuis le panneau de l’imprimante, puis le poste la redemande.");
+        await documents.ImportAsync(moreFile, default);
+        const string reranked = "imprimante";
+        var ordinary = await recall.SearchAsync(reranked, null, default);
+        Require(ordinary.Count >= 2, "Deux passages au moins doivent être offerts au reclasseur : " + ordinary.Count);
+        var inverted = await recall.SearchAsync(reranked, null, default, null, 3,
+            (ask, passages, token) => Task.FromResult<float[]?>(passages.Select((text, index) => (float)(index + 1)).ToArray()));
+        Require(inverted.Count == ordinary.Count && inverted[0].Source.Key != ordinary[0].Source.Key, "Un classement qui inverse l’ordre change les passages rendus.");
+        var tied = await recall.SearchAsync(reranked, null, default, null, 3, (_, passages, _) => Task.FromResult<float[]?>(passages.Select(_ => .5f).ToArray()));
+        Require(tied.Select(match => match.Source.Key).SequenceEqual(ordinary.Select(match => match.Source.Key)), "À score égal, l’ordre de recherche départage.");
+        foreach (var broken in new Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>[]
+        {
+            (_, _, _) => Task.FromResult<float[]?>(null),
+            (_, _, _) => Task.FromResult<float[]?>(new float[] { .5f }),
+            (_, passages, _) => Task.FromResult<float[]?>(passages.Select((text, index) => index == 0 ? float.NaN : 1f).ToArray()),
+            (_, _, _) => throw new InvalidDataException("Le reclasseur n’a pas confirmé les scores.")
+        })
+            Require((await recall.SearchAsync(reranked, null, default, null, 3, broken)).Select(match => match.Source.Key)
+                .SequenceEqual(ordinary.Select(match => match.Source.Key)), "Un reclasseur inutilisable laisse la recherche d’aujourd’hui.");
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            await recall.SearchAsync(reranked, null, stop.Token, null, 3, (_, _, token) => { stop.Cancel(); return Task.FromCanceled<float[]?>(token); });
+            throw new InvalidOperationException("Annulation perdue.");
+        }
+        catch (OperationCanceledException) { }
     }
 }

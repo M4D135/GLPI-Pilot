@@ -26,6 +26,9 @@ public sealed partial class PilotApplication
     // Checks replace only the score provider, without loading any weights of the pack.
     private Func<string, IReadOnlyList<string>, CancellationToken, bool, Task<float[]?>>? RelaisTestRanking { get; set; }
     private static readonly TimeSpan KbzaRankingLimit = TimeSpan.FromMinutes(2);
+    // What the ranking of one answer may take. It bounds the reading of the passages of one answer that is about to be written; it never
+    // bounds a generation, and it is not the delay of the bridge.
+    private static readonly TimeSpan RelaisAnswerRankLimit = TimeSpan.FromSeconds(30);
 
     private object KbzaPreparationDiagnostic()
     {
@@ -351,6 +354,50 @@ public sealed partial class PilotApplication
         if (!background && result["vectorComparison"]?.GetValue<bool>() == true)
             RelaisMeaningForTurn?.Memory((result["comparedIds"]?.AsArray() ?? []).Select(value => value?.GetValue<string>() ?? "").Where(value => value.Length > 0));
         return result;
+    }
+
+    /// <summary>The reranker of one question, for the tickets and the documents it reads, or null: not asked for, or not possible here, which
+    /// the component of the question then says. What each search does with it is the component "rerank" of the question.</summary>
+    private Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? RelaisRankerOf(bool requested)
+    {
+        if (!requested) return null;
+        var run = RelaisRankForTurn ?? new();
+        if (!KbzaRerankEnabled(true)) { run.Unavailable(); return null; }
+        return async (question, passages, ct) =>
+        {
+            run.Starting();
+            // A stopping of the caller leaves the component working: the question marks it stopped.
+            var (scores, kept) = await RelaisRankAsync(question, passages, ct).ConfigureAwait(false);
+            if (scores is null) run.Kept(kept); else run.Ranked(passages.Count);
+            return scores;
+        };
+    }
+
+    /// <summary>One ranking for a question: the question, the passages in the order of the search, and one score per passage in that order,
+    /// or why there is none: the delay passed, the weights are gone, the engine failed, or it did not confirm one finite score per passage.
+    /// The caller then keeps the order of its search. A stopping of the caller is not swallowed.</summary>
+    private async Task<(float[]? Scores, string Kept)> RelaisRankAsync(string question, IReadOnlyList<string> passages, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(RelaisAnswerRankLimit);
+        float[]? scores;
+        try
+        {
+            if (RelaisTestRanking is { } test) scores = await test(question, passages, limit.Token, false).ConfigureAwait(false);
+            else if (RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, RelaisModelCatalog.Ranking) is { } weights)
+                scores = await RelaisLocalModel.RankAsync(RelaisModelCatalog.PackDirectory, weights, question, passages, limit.Token).ConfigureAwait(false);
+            else return (null, "Les poids du reclasseur ne sont plus installés.");
+            limit.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            return (null, "Le reclassement a atteint son délai de " + (int)RelaisAnswerRankLimit.TotalSeconds + " secondes.");
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return (null, "Le moteur du reclasseur a échoué."); }
+        ct.ThrowIfCancellationRequested();
+        return scores is not null && scores.Length == passages.Count && scores.All(float.IsFinite) ? (scores, "")
+            : (null, "Le reclasseur n’a pas rendu un score par source.");
     }
 
     private async Task<object?> KbzaRankAsync(JsonElement payload, bool enabled, bool background, Action current, CancellationToken ct)

@@ -584,7 +584,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // The ranker has its own lifecycle and opt-in; installation never selects it as a chat model.
     const rankingCard = pane.locator('[data-setting=assistant-ranking]');
     await rankingCard.getByRole('heading', { name: 'Reclassement des résultats', exact: true }).waitFor();
-    const rerank = rankingCard.getByLabel('Reclasser les souvenirs de conversation', { exact: true });
+    const rerank = rankingCard.getByLabel('Reclasser les souvenirs, tickets et documents', { exact: true });
     assert.equal(await rerank.isChecked(), false);
     await rankingCard.getByText(/Le gain de qualité n’est pas encore mesuré/).waitFor();
     await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).click();

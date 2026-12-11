@@ -42,7 +42,7 @@ Vérifié dans les sources de llama.cpp `b13077`, la version épinglée par le p
 | R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel.RankAsync` ; contrôles statiques des liaisons. Aucun appelant. | Fait, `22a1b62` ; liaisons vérifiées sur le vrai `llama.dll` (run 48598375567) |
 | R2 | Composant : catalogue Q8_0, installation explicite, vérification, reprise, retrait et réglage de conversation désactivé par défaut. | Code et contrôles sans modèle ajoutés dans `agent/chatgpt-59-reclasseur` ; compilation à confirmer en CI. |
 | R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Code et contrôles du rappel ajoutés ; qualification intégrée avec KBZA à rejouer. |
-| R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | À faire dans le lot suivant ; aucun branchement dans ce lot. |
+| R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | Code et contrôles sans modèle ; mesure R4 à faire. |
 | R4a | Contrôle réel Windows `--relais-rank-real`, installation du reclasseur et exécution dans `relais-v5-check.yml`. | Contrôle et étape ajoutés ; compilation et exécution avec les poids exacts à réaliser par Claude. |
 | R4 (suite) | Banc avec/sans reclassement, mémoire et délai sur le poste cible, puis décision du réglage par défaut. | À faire ; aucun gain ni défaut nouveau annoncé. |
 
@@ -94,6 +94,38 @@ Pour ChatGPT, depuis GitHub. Les règles du dépôt sont celles du lot A (`LOT-A
 - Le contrôle réel utilise une procédure VPN, un contexte général VPN et une recette hors sujet. Deux appels identiques exigent les mêmes scores ; l’indépendance, la permutation et la demande après refus acceptent un écart de `1e-4`. Une garde globale de huit minutes et une étape CI de dix minutes bornent les blocages, sans fixer de seuil de performance. Le nettoyage existant avec `if: always()` couvre déjà le nouveau GGUF.
 
 Ces changements ne constituent ni une compilation validée ni une mesure de qualité. Les contrôles C# sans modèle, le vrai moteur Windows et le parcours avec le noyau KBZA doivent être exécutés par Claude. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
+
+### Réalisation R3b, 11 décembre 2026
+
+Premier jet écrit par le Spark, relu, corrigé et complété par Claude sur `feat/59-reclasseur-r3b`.
+
+- **Branchement.** `RelaisTalk.Rank` porte le reclasseur de la question. `RelaisRankerOf` ne le fournit que si la case est cochée et que `KbzaRerankEnabled` confirme les poids et le moteur résident. Sinon il vaut `null`, et chaque recherche suit son code d'aujourd'hui.
+- **Tickets.** `RelaisSearch.ReadAsync` lit un vivier de 10 cas (`RelaisThresholds.RerankTickets`), avec le même ordre, les mêmes exclusions et les mêmes regroupements par solution. Les cas qui contiennent ce que le message nomme exactement restent en tête, dans leur ordre, et aucun score ne les écarte. Les autres sont classés par score décroissant, l'ordre de fusion départageant les égalités, jusqu'à 3 cas au total. Le reclasseur lit le titre et l'extrait de la meilleure solution (1 200 caractères), avec la question bornée à 4 096 caractères.
+- **Documents.** `RelaisDocumentRecall.SearchAsync` classe de la même façon un vivier de 10 passages (`RerankPassages`) et rend le même nombre de passages qu'aujourd'hui. Les droits, l'empreinte et l'activation de chaque passage sont revérifiés comme avant.
+- **Repli exact.** Le chemin d'aujourd'hui est recalculé tel quel, sans approximation, dans ces cas :
+  - moins de deux cas à classer ;
+  - aucun score, un nombre de scores différent ou un score non fini ;
+  - une erreur du moteur, un délai dépassé (30 s par recherche) ou des poids retirés.
+
+  L'annulation de l'appelant reste une annulation.
+- **Compte de la question.** `RelaisRankRun` publie le composant `rerank` à côté de BGE, OpenCode et KBZA :
+  - en cours ;
+  - utilisé, avec le nombre de sources ordonnées ;
+  - repli, avec sa raison, y compris un reclasseur demandé mais indisponible.
+
+  La réponse l'affiche (« Reclasseur · Ordre des sources ») et le banc l'enregistre dans chaque ligne.
+- **Banc.** `relais.bench.start` accepte `rerank`, le transmet à chaque question et l'inscrit dans l'en-tête du rapport (`reclassement` : non demandé, demandé, ou demandé mais indisponible sur ce poste). Le tableau des composants gagne les colonnes « Reclasseur » et « Sources ordonnées ». Réglages › Assistant lance le banc avec la case du reclasseur.
+- **Interface.** La case devient « Reclasser les souvenirs, tickets et documents ». Elle reste décochée par défaut, et sa clé ne change pas.
+- **Non couverts.**
+  - Le parcours sans modèle de langage : `TicketLibraryRelaisAssistant.FindAsync` reclasse ses documents, pas ses tickets.
+  - Les outils de l'agent OpenCode : `RelaisMcpTools.cs`, `PilotApplication.RelaisWritten.cs` et l'appel à `CasesAsync` de `RelaisAnswer.cs` gardent leur ordre.
+- **Contrôles sans modèle.**
+  - `RelaisVectorChecks.RerankedAsync` : ordre inversé, égalités, cas exact en tête, quatre réponses inutilisables, annulation.
+  - `RelaisVectorChecks.RankRun` : le compte de la question.
+  - La partie reclassement de `RelaisDocumentAnswerChecks`.
+  - `RuntimeSessionChecks --relais-ranking-only` : branchement, composant, repli et annulation.
+
+  Aucun de ces contrôles ne mesure un gain : c'est l'objet de R4.
 
 ## Mesure (R4)
 

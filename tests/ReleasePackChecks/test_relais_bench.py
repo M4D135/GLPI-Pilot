@@ -78,6 +78,17 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Après : application 5.1.0 aaaaaaa · Modèle fictif · fast · Bibliothèque locale', '\n'.join(bench.compare(self.before, local)[0]))
         self.assertNotIn('Parcours', '\n'.join(bench.summary(self.before)))
 
+    def test_rerank_setting_and_use_are_told(self):
+        def rerank(state):
+            return dict(composants=dict(rerank=dict(etat=state, appels=1, textes=10)))
+        ranked = report([question('actifs', 'reussie', 2.0, **rerank('used')), question('titre', 'reussie', 12.0, **rerank('fallback')),
+                         question('lente', 'reussie', 9.0)], reclassement='demandé')
+        text = '\n'.join(bench.summary(ranked))
+        self.assertIn('Reclassement : demandé', text)
+        self.assertIn('Reclasseur : 1 utilisé, 1 repli', text)
+        self.assertIn('Après : application 5.1.0 aaaaaaa · Modèle fictif · fast · reclassement demandé', '\n'.join(bench.compare(self.before, ranked)[0]))
+        self.assertNotIn('Reclass', '\n'.join(bench.summary(self.before)))
+
     def test_engine_measures_setting_and_expected_tickets(self):
         def run(load, prompt, generation, tokens=(300, 40), first=1200.0):
             return dict(chargementMs=load, tokensPrompt=tokens[0], lecturePromptMs=prompt, tokensGeneres=tokens[1], generationMs=generation,

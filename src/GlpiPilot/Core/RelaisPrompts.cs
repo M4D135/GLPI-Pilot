@@ -23,6 +23,8 @@ internal static class RelaisThresholds
     // What is read: the tickets close enough. After a failure they must be closer, and nearly as close as the closest of all.
     internal const int Tickets = 3;
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
+    // What the reranker reads before it orders: a wider pool of tickets and of document passages, the number above kept afterwards.
+    internal const int RerankTickets = 10, RerankPassages = 10;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets

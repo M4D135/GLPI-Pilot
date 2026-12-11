@@ -23,6 +23,10 @@ internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictio
 /// <summary>Which solved tickets answer a message: those that share its words and those that share its meaning, merged by their ranks.</summary>
 internal static class RelaisSearch
 {
+    // What the reranker reads: the title of a ticket and the text of its best solution, and the question. Cut as the passages of a
+    // document are, so that no passage is longer than what the engine reads; the search of documents cuts its question the same way.
+    internal const int RankedCharacters = 1200, RankedQuestion = 4096;
+
     /// <summary>Only the rank in each list counts: scores of words and of meaning do not compare. Equal ranks keep the order of the words.
     /// The first keys of what the previous answer was drawn from count for more, and so do those that worked for such a question.</summary>
     internal static List<string> Fuse(IReadOnlyList<string> words, IReadOnlyList<string> meaning, IReadOnlyList<string>? cited = null, IReadOnlyList<string>? worked = null)
@@ -77,9 +81,11 @@ internal static class RelaisSearch
     }
 
     /// <summary>What is read for a message: first the tickets that hold what it names exactly, then those close enough by their meaning, in
-    /// the order of the ranking. After a failure, what did not help is left out with all that says the same.</summary>
+    /// the order of the ranking. After a failure, what did not help is left out with all that says the same. The reranker, when there is
+    /// one, orders only what follows those: it never moves them and never drops them.</summary>
     internal static async Task<List<RelaisCase>> ReadAsync(TicketLibraryStore store, string installation, RelaisRanking ranking, string question,
-        IReadOnlyCollection<string>? failed, bool publicOnly, CancellationToken ct)
+        IReadOnlyCollection<string>? failed, bool publicOnly, CancellationToken ct,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
     {
         var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
         bool Close(string key) => ranking.Reads(ranking.Closeness(key), failed is not null);
@@ -87,8 +93,37 @@ internal static class RelaisSearch
         if (precise.Count > 0)
             precise = (await CasesAsync(store, installation, left.Union(precise).ToList(), question, RelaisThresholds.PreciseRead, publicOnly, ct, left).ConfigureAwait(false))
                 .Select(c => c.Ticket.Document.Key).ToList();
-        var cases = await CasesAsync(store, installation, left.Union(precise).Union(ranking.Keys.Where(Close)).ToList(), question, RelaisThresholds.Tickets, publicOnly, ct, left).ConfigureAwait(false);
-        return cases.Select(c => c with { Precise = precise.Contains(c.Ticket.Document.Key) }).ToList();
+        var candidates = left.Union(precise).Union(ranking.Keys.Where(Close)).ToList();
+        var heads = precise.ToHashSet(StringComparer.Ordinal);
+        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, heads, rank).ConfigureAwait(false);
+        var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left).ConfigureAwait(false);
+        return cases.Select(c => c with { Precise = heads.Contains(c.Ticket.Document.Key) }).ToList();
+    }
+
+    /// <summary>The reading a reranker gives: a wider pool of the same candidates, read and left out the same way, ordered by its score
+    /// with the order of the search breaking a tie, and the tickets that hold what the message names exactly kept first. Null whenever it
+    /// cannot be used here: fewer than two cases to order, no scores, another number of them, one that is not a number, or a failure. The
+    /// caller then reads exactly as it does without a reranker. A stopping of the caller is not a failure of the reranker.</summary>
+    private static async Task<List<RelaisCase>?> RankedAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> candidates, string question,
+        bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
+    {
+        var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left).ConfigureAwait(false);
+        var kept = pool.Where(found => heads.Contains(found.Ticket.Document.Key)).ToList();
+        var rest = pool.Where(found => !heads.Contains(found.Ticket.Document.Key)).ToList();
+        if (rest.Count < 2) return null;
+        float[]? scores;
+        try
+        {
+            scores = await rank(RelaisVectors.Cut(question, RankedQuestion),
+                rest.Select(found => RelaisVectors.Cut(found.Ticket.Document.Seed.Title + "\n" + found.Ticket.Excerpt, RankedCharacters)).ToList(), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return null; }
+        if (scores is null || scores.Length != rest.Count || scores.Any(score => !float.IsFinite(score))) return null;
+        var ordered = rest.Select((found, index) => (Found: found, Score: scores[index], Rank: index))
+            .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
+        return kept.Concat(ordered.Select(item => item.Found).Take(Math.Max(0, RelaisThresholds.Tickets - kept.Count))).ToList();
     }
 
     /// <summary>The first documented solutions of a ranking, each read from the passage that speaks most of the question. Tickets that

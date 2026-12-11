@@ -26,8 +26,10 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
     internal async Task<bool> AnyAsync(CancellationToken ct) => Allowed
         && (await store.ListAsync(ct).ConfigureAwait(false)).Any(document => document.Enabled && document.PassageCount > 0) && Allowed;
 
+    /// <summary>The passages found for a search. The reranker, when there is one, orders a wider pool of the same passages; whatever it
+    /// answers, the search gives back what it always gave. It proves nothing: permission, hash and enabled checks apply again after it.</summary>
     internal async Task<IReadOnlyList<RelaisDocumentMatch>> SearchAsync(string words, byte[]? vector, CancellationToken ct,
-        RelaisMeaningRun? meaning = null, int limit = 3)
+        RelaisMeaningRun? meaning = null, int limit = 3, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
     {
         if (!Allowed || string.IsNullOrWhiteSpace(words)) return [];
         limit = Math.Clamp(limit, 1, 6);
@@ -62,16 +64,41 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
         var wordsKnown = TicketLibraryResolutionService.RelaisContentWords(words).ToHashSet(StringComparer.Ordinal);
         bool StrongWords(RelaisDocumentSource source) => TicketLibraryResolutionService.RelaisContentWords(source.Name + " " + source.Excerpt)
             .Intersect(wordsKnown).Take(2).Count() >= Math.Min(2, wordsKnown.Count) && wordsKnown.Count > 0;
-        var picked = new List<RelaisDocumentMatch>();
-        foreach (var key in RelaisSearch.Fuse(lexical.Select(hit => hit.Passage.Id).ToList(),
-            byMeaning.OrderByDescending(pair => pair.Value).Select(pair => pair.Key).ToList()))
+        async Task<List<RelaisDocumentMatch>> Pick(int keep)
         {
-            ct.ThrowIfCancellationRequested();
-            var source = sources[key];
-            if (picked.Count(item => item.Source.DocumentId == source.DocumentId) >= 2 || !await CurrentAsync([source], ct).ConfigureAwait(false)) continue;
-            picked.Add(new(source, byMeaning.TryGetValue(key, out var close) ? close : null, lexicalIds.Contains(key) && StrongWords(source)));
-            if (picked.Count == limit) break;
+            var picked = new List<RelaisDocumentMatch>();
+            foreach (var key in RelaisSearch.Fuse(lexical.Select(hit => hit.Passage.Id).ToList(),
+                byMeaning.OrderByDescending(pair => pair.Value).Select(pair => pair.Key).ToList()))
+            {
+                ct.ThrowIfCancellationRequested();
+                var source = sources[key];
+                if (picked.Count(item => item.Source.DocumentId == source.DocumentId) >= 2 || !await CurrentAsync([source], ct).ConfigureAwait(false)) continue;
+                picked.Add(new(source, byMeaning.TryGetValue(key, out var close) ? close : null, lexicalIds.Contains(key) && StrongWords(source)));
+                if (picked.Count == keep) break;
+            }
+            return picked;
         }
+        // The reranker orders a wider pool of the same passages, the same number kept. Whatever it answers, the search gives back what it
+        // always gave; a stopping of the caller is not a failure of the reranker.
+        async Task<IReadOnlyList<RelaisDocumentMatch>?> Ordered(int keep, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
+        {
+            var pool = await Pick(RelaisThresholds.RerankPassages).ConfigureAwait(false);
+            if (pool.Count < 2) return null;
+            float[]? scores;
+            try
+            {
+                scores = await rank(RelaisVectors.Cut(words, RelaisSearch.RankedQuestion),
+                    pool.Select(match => RelaisVectors.Cut(match.Source.Name + "\n" + match.Source.Excerpt, MaximumPassage)).ToList(), ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { return null; }
+            if (scores is null || scores.Length != pool.Count || scores.Any(score => !float.IsFinite(score))) return null;
+            var ordered = pool.Select((match, index) => (Match: match, Score: scores[index], Rank: index))
+                .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
+            return ordered.Select(item => item.Match).Take(keep).ToList();
+        }
+        IReadOnlyList<RelaisDocumentMatch> picked = await Pick(limit).ConfigureAwait(false);
+        if (rank is not null) picked = await Ordered(limit, rank).ConfigureAwait(false) ?? picked;
         return Allowed ? picked : [];
     }
 

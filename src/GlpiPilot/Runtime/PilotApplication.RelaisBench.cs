@@ -32,6 +32,8 @@ public sealed partial class PilotApplication
         public bool Local { get; init; }
         public bool Sheets { get; init; }
         public bool Documents { get; init; }
+        // The reranker asked for every question of the run, to measure it against a run without it.
+        public bool Rerank { get; init; }
         public RelaisThread? Thread { get; set; }
         public DateTimeOffset Started { get; } = DateTimeOffset.Now;
         public int Next { get; set; }
@@ -136,10 +138,10 @@ public sealed partial class PilotApplication
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
                 Generation = RelaisGenerationOf(a), ChatPolicy = CurrentRelaisChat(),
                 Tuning = tuning, ShortProcess = Flag(a, "shortProcess"), Installation = installation, Local = source == "cache",
-                Sheets = Flag(a, "sheets", true), Documents = Flag(a, "documents", true)
+                Sheets = Flag(a, "sheets", true), Documents = Flag(a, "documents", true), Rerank = Flag(a, "rerank")
             };
             return new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "",
-                shortProcess = _relaisBench.ShortProcess, source };
+                shortProcess = _relaisBench.ShortProcess, source, rerank = _relaisBench.Rerank };
         });
         Register("relais.bench.next", async (a, ct) =>
         {
@@ -162,6 +164,7 @@ public sealed partial class PilotApplication
                 ["format"] = RelaisBench.ReportFormat, ["application"] = AppPaths.ApplicationVersion, ["commit"] = RelaisBenchCommit(),
                 ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
                 ["source"] = run.Local ? "Bibliothèque locale" : "GLPI en direct", ["fichesIntegrees"] = run.Sheets, ["rechercheParLeSens"] = RelaisBenchMeaning(),
+                ["reclassement"] = !run.Rerank ? "non demandé" : KbzaRerankEnabled(true) ? "demandé" : "demandé, indisponible sur ce poste",
                 ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
                 ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
@@ -262,7 +265,7 @@ public sealed partial class PilotApplication
                 {
                     var thread = question.SameConversation ? run.Thread : null;
                     var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
-                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, sheets = run.Sheets, documents = run.Documents, thread }, RelaisJson), ct);
+                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank, thread }, RelaisJson), ct);
                     // As on the page, courtesy leaves the exchange as it was.
                     run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
                     mode = found.Mode;
@@ -277,7 +280,7 @@ public sealed partial class PilotApplication
                     var args = JsonSerializer.SerializeToElement(new
                     {
                         question = question.Question, requestId, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
-                        audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets, documents = run.Documents
+                        audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank
                     }, RelaisJson);
                     var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);
                     static bool Present(JsonElement root, string name) => root.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);

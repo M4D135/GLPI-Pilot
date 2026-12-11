@@ -10,6 +10,7 @@ public sealed partial class PilotApplication
     // a background index must never inherit the previous answer's “used” badge.
     private readonly AsyncLocal<RelaisExecution?> _relaisExecution = new();
     private RelaisMeaningRun? RelaisMeaningForTurn => _relaisExecution.Value?.Meaning;
+    private RelaisRankRun? RelaisRankForTurn => _relaisExecution.Value?.Rank;
 
     private sealed class RelaisExecution(Action<IReadOnlyDictionary<string, RelaisComponent>> changed)
     {
@@ -22,6 +23,7 @@ public sealed partial class PilotApplication
         };
         private bool closed;
         internal RelaisMeaningRun Meaning { get; } = new();
+        internal RelaisRankRun Rank { get; } = new();
         internal IReadOnlyDictionary<string, RelaisComponent> Snapshot { get { lock (gate) return new Dictionary<string, RelaisComponent>(components); } }
         internal void Report(string name, RelaisComponent component)
         {
@@ -58,6 +60,7 @@ public sealed partial class PilotApplication
             if (requestId.Length > 0) Publish("relais.components", new { requestId, components });
         });
         execution.Meaning.Changed = component => execution.Report("meaning", component);
+        execution.Rank.Changed = component => execution.Report("rerank", component);
         _relaisExecution.Value = execution;
         try
         {

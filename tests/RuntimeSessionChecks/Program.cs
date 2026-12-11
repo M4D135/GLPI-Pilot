@@ -337,6 +337,8 @@ if (args.Contains("--file-source-only", StringComparer.Ordinal)) tests = tests.W
 if (args.Contains("--site-patch-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Site patch:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--source-cache-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Source cache:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--deployment-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Deployment:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--relais-ranking-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais memory: ranking", StringComparison.Ordinal)
+    || test.Name.StartsWith("Relais answer: the reranker", StringComparison.Ordinal)).ToList();
 // Replays only the real-browser capture cases, which need GLPI_TEST_CHROMIUM, to examine one of them without the whole suite.
 if (args.Contains("--library-capture-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name is LibraryCaptureRuntimeChecks.TargetedRetryCase
     or LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.CancelFinalCase).ToList();

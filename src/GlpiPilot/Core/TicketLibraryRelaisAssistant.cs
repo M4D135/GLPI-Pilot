@@ -64,6 +64,9 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal bool Quotes { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>
     internal Func<IReadOnlyList<string>, CancellationToken, Task<byte[][]?>>? Vectors { get; init; }
+    /// <summary>The reranker of this request: the question, the passages in the order of the search, and one score per passage. Null
+    /// without an explicit choice, without the weights of the ranker or without the resident engine.</summary>
+    internal Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? Rank { get; init; }
     /// <summary>The actual use of BGE for this request, shared by every search and every tool call.</summary>
     internal RelaisMeaningRun Meaning { get; init; } = new();
     /// <summary>The sheets of the application, unless they are not wanted.</summary>
@@ -341,7 +344,7 @@ public static class TicketLibraryRelaisAssistant
         progress?.Invoke("Je cherche");
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, meaning, meaning, ct).ConfigureAwait(false);
         talk.FoundDocuments = !publicOnly && talk.Documents is { } documents
-            ? await documents.SearchAsync(RelaisRecall.Words(talk.Recall, meaning), vector, ct, talk.Meaning).ConfigureAwait(false) : [];
+            ? await documents.SearchAsync(RelaisRecall.Words(talk.Recall, meaning), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false) : [];
         var ranking = await RelaisSearch.RankAsync(store, installation, string.Join(' ', primary.Concat(context).Select(t => t.Text)), vector, publicOnly, ct, recall: talk.Recall, meaningRun: talk.Meaning).ConfigureAwait(false);
         var keys = ranking.Keys.Take(CandidateTickets).ToList();
         // A sheet of the application is offered as it is when it is about most of what the question names.

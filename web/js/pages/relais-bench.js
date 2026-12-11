@@ -14,7 +14,7 @@ const natures = {
 const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
 const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
 
-export function relaisBenchPanel({ api, signal, model, reasoning, generation = () => ({}), sheets = () => true, documents = () => true }) {
+export function relaisBenchPanel({ api, signal, model, reasoning, generation = () => ({}), sheets = () => true, documents = () => true, rerank = () => false }) {
   const call = (name, args = {}, ct = signal) => api.call(name, args, { signal: ct });
   let questions = null, running = null, report = null;
   const state = el('p', { class: 'help', role: 'status', text: 'Aucune question chargée.' });
@@ -82,10 +82,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning, generation = (
       const trial = tuning();
       started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), ...generation(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
         ...(sheets() ? {} : { sheets: false }), ...(documents() ? {} : { documents: false }),
-        ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}) });
+        ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}), ...(rerank() ? { rerank: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
         state.textContent = 'Question ' + formatNumber(rows.children.length + 1) + ' sur ' + formatNumber(started.total) + ' · ' + started.model + (started.source === 'cache' ? ' · bibliothèque locale' : '')
-          + (started.tuning ? ' · réglage d’essai ' + started.tuning : '') + (started.shortProcess ? ' · processus court' : '');
+          + (started.tuning ? ' · réglage d’essai ' + started.tuning : '') + (started.shortProcess ? ' · processus court' : '') + (started.rerank ? ' · reclassement demandé' : '');
         const step = await call('relais.bench.next', { runId: started.runId }, controller.signal);
         if (step.row) rows.append(row(step.row));
         done = step.done;

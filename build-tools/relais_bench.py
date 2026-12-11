@@ -127,6 +127,14 @@ def summary(report):
         lines.append(f"Réglage du moteur : {report['reglageMoteur']}")
     if report.get('moteurDemande'):
         lines.append(f"Moteur demandé : {report['moteurDemande']}")
+    if report.get('reclassement'):
+        lines.append(f"Reclassement : {report['reclassement']}")
+    # What the reranker did for each question, where it was asked for: a run is compared with another only where it was used.
+    ranked = collections.Counter(((question.get('composants') or {}).get('rerank') or {}).get('etat') for question in questions)
+    ranked.pop(None, None)
+    if ranked:
+        lines.append('Reclasseur : ' + ', '.join(f'{ranked[state]} {label}' for state, label in
+                                                 (('used', 'utilisé'), ('fallback', 'repli'), ('stopped', 'arrêté'), ('skipped', 'non sollicité')) if ranked[state]))
     if not report.get('complet', True):
         lines.append('Passage interrompu : le rapport ne couvre pas toutes les questions.')
     counts = collections.Counter(question['verdict'] for question in questions)
@@ -177,7 +185,8 @@ def compare(before, after):
         lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}"
                      + (f" · {report['source']}" if report.get('source') else '')
                      + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else '')
-                     + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else ''))
+                     + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else '')
+                     + (f" · reclassement {report['reclassement']}" if report.get('reclassement') else ''))
     shared = [key for key in old if key in new]
     for key in shared:
         was, now = old[key]['verdict'], new[key]['verdict']

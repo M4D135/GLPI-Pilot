@@ -113,6 +113,47 @@ internal static class KbzaRankingChecks
                 throw new InvalidOperationException("The callback returned scores after caller cancellation.");
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        }),
+        ("Relais answer: the reranker of a question reports what it did and keeps the search order otherwise", async () =>
+        {
+            await using var f = new SessionFixture(loadResult: false);
+            string[] two = ["Vider la file du copieur.", "Les congés se posent dans le portail RH."];
+            var (quiet, untouched) = await f.App.RelaisRankTurnFixture(false, two);
+            Check(quiet is null && !untouched.ContainsKey("rerank"), "A question without the explicit choice reached the reranker or reported it.");
+            var (missing, unavailable) = await f.App.RelaisRankTurnFixture(true, two);
+            Check(missing is null && unavailable.GetValueOrDefault("rerank") is { State: "fallback", Calls: 0 },
+                "A reranker asked for but not installed must say that the search order is kept.");
+            var calls = 0;
+            f.App.ScriptRelaisRankingFixture((question, passages, ct, background) =>
+            {
+                calls++;
+                Check(!background && question == "Comment débloquer le copieur ?" && passages.SequenceEqual(two), "The answer ranking changed its pairs or its priority.");
+                return Task.FromResult<float[]?>([0.25f, 0.75f]);
+            });
+            var (scores, used) = await f.App.RelaisRankTurnFixture(true, two);
+            Check(calls == 1 && scores is [0.25f, 0.75f] && used.GetValueOrDefault("rerank") is { State: "used", Calls: 1, Texts: 2 },
+                "The ranking of a question must be applied and counted.");
+            foreach (var broken in new Func<string, IReadOnlyList<string>, CancellationToken, bool, Task<float[]?>>[]
+            {
+                (_, _, _, _) => Task.FromResult<float[]?>(null),
+                (_, _, _, _) => Task.FromResult<float[]?>([1f]),
+                (_, _, _, _) => Task.FromResult<float[]?>([1f, float.PositiveInfinity]),
+                (_, _, _, _) => throw new InvalidDataException("Synthetic engine failure.")
+            })
+            {
+                f.App.ScriptRelaisRankingFixture(broken);
+                var (none, kept) = await f.App.RelaisRankTurnFixture(true, two);
+                Check(none is null && kept.GetValueOrDefault("rerank") is { State: "fallback", Calls: 1, Texts: 0 },
+                    "An unusable ranking must keep the search order and say so.");
+            }
+            using var cancel = new CancellationTokenSource();
+            f.App.ScriptRelaisRankingFixture((_, _, _, _) => { cancel.Cancel(); return Task.FromResult<float[]?>([1, 0]); });
+            try
+            {
+                await f.App.RelaisRankTurnFixture(true, two, cancel.Token);
+                throw new InvalidOperationException("The answer ranking returned scores after caller cancellation.");
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         })
     ];
 }
@@ -123,6 +164,11 @@ namespace GlpiPilot.Runtime
     {
         internal void ScriptRelaisRankingFixture(Func<string, IReadOnlyList<string>, CancellationToken, bool, Task<float[]?>> ranking) => RelaisTestRanking = ranking;
         internal bool KbzaRankingEnabledFixture(bool requested) => KbzaRerankEnabled(requested);
+        // One question that asks the reranker of the answer once, with the components that question reports.
+        internal Task<(float[]? Value, IReadOnlyDictionary<string, RelaisComponent> Components)> RelaisRankTurnFixture(bool requested,
+            IReadOnlyList<string> passages, CancellationToken ct = default) =>
+            RunRelaisComponentsAsync<float[]?>("", async () => RelaisRankerOf(requested) is { } rank
+                ? await rank("Comment débloquer le copieur ?", passages, ct).ConfigureAwait(false) : null);
         internal Task<object?> KbzaRankingCallbackFixture(JsonElement payload, bool enabled = true, bool background = false, CancellationToken ct = default, Action? current = null) =>
             RelaisKbza.InvokeCallbackAsync("rerank", payload, enabled,
                 (_, arguments, step) => KbzaRankAsync(arguments, enabled, background, current ?? (() => { }), step), ct);

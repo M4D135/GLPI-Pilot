@@ -1,7 +1,8 @@
 import { el, badge, formatNumber } from '../ui.js';
 
 // Availability belongs to the workstation. Use belongs to one reply and is reported by the host only.
-const labels = { meaning: 'BGE · Recherche par le sens', opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire' };
+const labels = { meaning: 'BGE · Recherche par le sens', opencode: 'OpenCode · Recherche et lecture', kbza: 'KBZA · Conversations et mémoire',
+  rerank: 'Reclasseur · Ordre des sources' };
 const states = { skipped: ['Non sollicité', ''], working: ['En cours', 'accent'], used: ['Utilisé', 'success'],
   fallback: ['Repli', 'warning'], stopped: ['Interrompu', 'warning'] };
 const count = value => formatNumber(Math.max(0, Number(value) || 0));

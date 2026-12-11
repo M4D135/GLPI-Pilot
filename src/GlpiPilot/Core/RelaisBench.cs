@@ -557,12 +557,14 @@ internal static class RelaisBench
         if (observedComponents.Count > 0)
         {
             static string State(object? state) => (state as string) switch { "used" => "utilisé", "fallback" => "repli", "skipped" => "non sollicité", "stopped" => "arrêté", _ => "inconnu" };
-            text.Append("\n## Composants utilisés\n\n| Id | OpenCode | Appels d’outil | BGE-M3 | Tickets comparés | Fiches comparées | Souvenirs comparés | Documents comparés |\n| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |\n");
+            text.Append("\n## Composants utilisés\n\n| Id | OpenCode | Appels d’outil | BGE-M3 | Tickets comparés | Fiches comparées | Souvenirs comparés | Documents comparés | Reclasseur | Sources ordonnées |\n| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: |\n");
             foreach (var row in observedComponents)
             {
                 var parts = (Dictionary<string, Dictionary<string, object?>>)row["composants"]!;
                 var code = parts.GetValueOrDefault("opencode") ?? new(); var meaning = parts.GetValueOrDefault("meaning") ?? new();
-                text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {State(code.GetValueOrDefault("etat"))} | {Cell(code.GetValueOrDefault("appels"))} | {State(meaning.GetValueOrDefault("etat"))} | {Cell(meaning.GetValueOrDefault("tickets"))} | {Cell(meaning.GetValueOrDefault("fiches"))} | {Cell(meaning.GetValueOrDefault("souvenirs"))} | {Cell(meaning.GetValueOrDefault("documents"))} |\n");
+                // The reranker reports only where it was asked for.
+                var rank = parts.GetValueOrDefault("rerank");
+                text.Append(CultureInfo.InvariantCulture, $"| {Cell(row["id"])} | {State(code.GetValueOrDefault("etat"))} | {Cell(code.GetValueOrDefault("appels"))} | {State(meaning.GetValueOrDefault("etat"))} | {Cell(meaning.GetValueOrDefault("tickets"))} | {Cell(meaning.GetValueOrDefault("fiches"))} | {Cell(meaning.GetValueOrDefault("souvenirs"))} | {Cell(meaning.GetValueOrDefault("documents"))} | {(rank is null ? "non demandé" : State(rank.GetValueOrDefault("etat")))} | {Cell(rank?.GetValueOrDefault("textes"))} |\n");
             }
         }
         text.Append("\n## Questions\n\n| Id | Catégorie | Verdict | Durée | Réponse | Sources | Critères en échec | Générations |\n| --- | --- | --- | ---: | --- | ---: | --- | --- |\n");

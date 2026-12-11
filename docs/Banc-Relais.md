@@ -231,6 +231,17 @@ python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json
 python build-tools/relais_bench.py resume rapport.json
 ```
 
+## Comparer avec et sans reclassement
+
+Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et la même bibliothèque. La première fois, décocher **Reclasser les souvenirs, tickets et documents** dans Réglages › Assistant ; la seconde, la cocher. Le banc reprend ce choix au lancement, l'affiche pendant le passage et l'inscrit dans l'en-tête du rapport : `reclassement` vaut « non demandé », « demandé », ou « demandé, indisponible sur ce poste » sans poids ni moteur résident. Puis :
+
+```
+python build-tools/relais_bench.py compare rapport-sans-reclassement.json rapport-avec-reclassement.json
+python build-tools/relais_bench.py resume rapport-avec-reclassement.json
+```
+
+Le résumé compte les questions où le reclasseur a servi et celles où il s'est replié ; le tableau « Composants utilisés » du rapport Markdown le dit question par question. Un écart ne s'attribue au reclassement que pour les questions où il a servi. Les questions tirées de l'historique reprennent le titre exact du ticket et le trouvent déjà sans reclassement : pour mesurer un gain, employer des questions reformulées.
+
 ## Comparer les deux moteurs
 
 Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et le même réglage : une fois avec la case **Répondre avec le processus court**, une fois sans. Puis :

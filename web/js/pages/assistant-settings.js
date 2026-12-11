@@ -67,9 +67,9 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     rankingSaved.textContent = 'Préférence enregistrée sur ce poste.';
   });
   const rankingCard = mark(card('Reclassement des résultats',
-    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré ; le reclassement est désactivé par défaut.' }),
+    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets résolus et les documents locaux déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré ; le reclassement est désactivé par défaut.' }),
     rankingList,
-    field('Reclasser les souvenirs de conversation', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
+    field('Reclasser les souvenirs, tickets et documents', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
     rankingSaved, rankingNotice), 'assistant-ranking');
 
   // ----- Source of a new conversation -----
@@ -340,7 +340,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       }).catch(() => { if (!signal.aborted) { kbzaStatus = { unreadable: true }; drawComponents(); } });
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         generation: readGenerationPreference,
-        sheets: () => readPreference('sheets') === 'on', documents: () => readPreference('documents') === 'on' }));
+        sheets: () => readPreference('sheets') === 'on', documents: () => readPreference('documents') === 'on', rerank: () => readPreference('rerank') === 'on' }));
       if (!status) return;
       // The tickets still to read are counted, and read, from now on.
       call('relais.warm', { useModel: false }).catch(() => {});
