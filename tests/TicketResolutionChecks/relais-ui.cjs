@@ -118,6 +118,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           text('Un autre début'); text(''); text('Le galet bleu était usé [1].\n1. Ouvrez le capot <i>av');
           H.release = () => resolve(structuredClone(written));
         }),
+        // Passages found before a model that writes: shown as they are, then replaced by the answer.
+        'passages trouvés': args => new Promise(resolve => {
+          const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi à quelle étape vous bloquez.';
+          const text = value => H.emit('relais.answer.text', { requestId: args.requestId, text: value });
+          H.drop = () => text('');
+          H.again = () => H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
+          H.emit('relais.answer.early', { requestId: 'autre', text: 'AUTRE PASSAGE' });
+          H.emit('relais.agent.progress', { requestId: args.requestId, label: 'J’écris' });
+          H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
+          H.release = () => resolve(structuredClone(vpn));
+        }),
         'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
         'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau ; attendez [1].', sources: [], points: [written.points[2]], unverified: [] },
@@ -425,6 +436,24 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button').allTextContents(), ['Chercher dans GLPI en direct', 'Reformuler']);
     await page.locator('.assistant-model-link').click();
     assert.deepEqual(await page.evaluate(() => H.navigations.at(-1)), { page: 'settings', params: { section: 'assistant', setting: 'assistant-model' } });
+    // The passages found are shown while the model writes, then the answer replaces them. Never that of another request. Asked last: no later check reads it in the history.
+    const found = await replies.count();
+    await input.fill('passages trouvés'); await input.press('Enter');
+    reply = replies.nth(found);
+    const early = reply.locator('.assistant-early');
+    await early.waitFor();
+    assert.equal(await early.locator('.assistant-early-label').innerText(), 'Passages trouvés · le modèle vérifie sa réponse');
+    assert.deepEqual(await early.locator('ol > li').allTextContents(), ['Renouvelez le certificat du poste.']);
+    assert.equal(await early.getByRole('button').count(), 0, 'A reference leads nowhere before its source is known');
+    assert.equal(await reply.getAttribute('aria-busy'), 'true', 'Passages still shown are not read aloud');
+    assert.equal(await page.getByText('AUTRE PASSAGE').count(), 0);
+    await page.evaluate(() => H.drop());
+    assert.equal(await early.count(), 0, 'An empty text removes what was shown');
+    await page.evaluate(() => H.again());
+    await early.waitFor();
+    await page.evaluate(() => H.release()); await settled();
+    assert.equal(await early.count(), 0, 'The answer replaces the passages shown');
+    assert.equal(await reply.getByText('Une solution documentée, tirée de 1 ticket résolu.', { exact: true }).count(), 1);
     await freshConversation();
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
 

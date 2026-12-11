@@ -185,6 +185,13 @@ internal sealed class RelaisFigures
     public long SearchMs { get; set; }
     public long ReadMs { get; set; }
     public long WriteMs { get; set; }
+    /// <summary>How long after the start of the turn the passages found were first shown, before the model wrote; null when none were.</summary>
+    public long? EarlyMs { get; set; }
+
+    // The figures are made with the talk of the turn: their age is that of the turn.
+    private readonly System.Diagnostics.Stopwatch _early = System.Diagnostics.Stopwatch.StartNew();
+    /// <summary>Only the first showing counts: a later one replaces passages the person already sees.</summary>
+    internal void ShownEarly() => EarlyMs ??= _early.ElapsedMilliseconds;
 
     internal void Found(bool vectors, RelaisRanking ranking, int tickets, RelaisBeside beside)
     {
@@ -500,6 +507,18 @@ internal static class RelaisAnswer
         return new(asked.Thread is { } before && before.Repeats(text) ? RelaisPrompts.SameAs(text) : text, told.Select(p => p.Number).ToList());
     }
 
+    /// <summary>Shows, before a model that writes under strict evidence, what the application quotes without a model: the steps of the
+    /// passages found. Nothing when that quotation would show nothing: no piece sure, or a follow-up to an answer that did not help.</summary>
+    internal static void ShowEarly(RelaisTalk talk, IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, RelaisAsked asked)
+    {
+        var show = talk.Early;
+        if (talk.Quotes || show is null || !RelaisChatPolicy.StrictEvidence) return;
+        var quoted = Quote(pieces, certain, false, asked);
+        if (quoted.Text.Length == 0) return;
+        show(quoted.Text);
+        talk.Figures.ShownEarly();
+    }
+
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
     internal static async Task<string> TalkAsync(RelaisTalk talk, RelaisThread? thread, string message, CancellationToken ct)
     {
@@ -640,6 +659,8 @@ internal static class RelaisAnswer
         part.Restart();
 
         progress?.Invoke("J’écris");
+        // A model that writes would show nothing while it writes under strict evidence: the passages found are shown first.
+        ShowEarly(talk, pieces.Select(p => Told(p, publicOnly)), certain, asked);
         var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), certain, vector is null && !publicOnly, asked)
             : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0).ConfigureAwait(false);
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct).ConfigureAwait(false))

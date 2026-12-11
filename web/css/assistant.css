@@ -122,10 +122,13 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-answer { white-space: pre-wrap; line-height: 1.6; }
 /* A written answer: paragraphs and steps, its references, and what no ticket holds. */
 .assistant-written { display: grid; gap: 8px; min-width: 0; line-height: 1.6; }
-.assistant-written p { white-space: pre-wrap; overflow-wrap: anywhere; }
-.assistant-written ol, .assistant-written ul { margin: 0; padding-left: 22px; display: grid; gap: 5px; }
-.assistant-written li { overflow-wrap: anywhere; }
-.assistant-written li::marker { color: var(--muted); font-weight: 650; }
+.assistant-written p, .assistant-early p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-written ol, .assistant-written ul, .assistant-early ol, .assistant-early ul { margin: 0; padding-left: 22px; display: grid; gap: 5px; }
+.assistant-written li, .assistant-early li { overflow-wrap: anywhere; }
+.assistant-written li::marker, .assistant-early li::marker { color: var(--muted); font-weight: 650; }
+/* Passages found before a model that writes: what the application shows without a model, then replaced by the answer. */
+.assistant-early { display: grid; gap: 8px; min-width: 0; line-height: 1.6; border-left: 1px solid var(--border); padding-left: 12px; color: var(--muted); }
+.assistant-early-label { font-size: 12px; color: var(--faint); }
 .assistant-written.is-writing > :last-child::after, .assistant-written.is-writing > :last-child > li:last-child::after { content: ''; display: inline-block; width: 7px; height: 1em; margin-left: 3px; vertical-align: -2px; border-radius: 2px; background: var(--accent); }
 .assistant-written.is-writing > ol:last-child::after, .assistant-written.is-writing > ul:last-child::after { display: none; }
 :root[data-motion=normal] .assistant-written.is-writing > :last-child::after, :root[data-motion=normal] .assistant-written.is-writing > :last-child > li:last-child::after { animation: assistant-caret 1s steps(2, start) infinite; }

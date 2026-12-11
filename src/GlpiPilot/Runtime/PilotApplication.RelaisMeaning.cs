@@ -134,6 +134,7 @@ public sealed partial class PilotApplication
         {
             // A scripted model is not one of the catalog.
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
+            Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where),
             // The reranker of this question, only when it is asked for and possible here; every search keeps its order without it.

@@ -442,13 +442,16 @@ internal static class RelaisBench
     {
         if (seen.Figures is not { } f || seen.Skipped.Length > 0) return null;
         static double? Near(double? closeness) => closeness is { } value ? Math.Round(value, 3) : null;
-        return new(StringComparer.Ordinal)
+        var journey = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["mode"] = seen.Mode, ["genre"] = f.Kind, ["echec"] = f.Failed, ["vecteurs"] = f.Vectors, ["meilleurTicket"] = Near(f.Closest), ["plancherAtteint"] = f.Reached,
             ["meilleurTicketLu"] = Near(f.Ticket), ["premiereFiche"] = Near(f.Sheet), ["jetonPrecis"] = f.Precise, ["certain"] = f.Certain,
             ["ticketsMontres"] = f.Tickets, ["fichesMontrees"] = f.Sheets, ["documentsMontres"] = f.Documents, ["retenus"] = f.Kept, ["provenance"] = f.Drawn,
             ["comprehensionMs"] = f.UnderstandMs, ["rechercheMs"] = f.SearchMs, ["lectureMs"] = f.ReadMs, ["ecritureMs"] = f.WriteMs
         };
+        // Passages shown before the model wrote are told only where there were some: a row without them reads as before.
+        if (f.EarlyMs is { } early) journey["passagesMs"] = early;
+        return journey;
     }
     private static IReadOnlyList<Dictionary<string, object?>> Journeys(IEnumerable<Dictionary<string, object?>> rows) =>
         rows.Select(row => row.GetValueOrDefault("parcours")).OfType<Dictionary<string, object?>>().ToArray();
@@ -462,15 +465,17 @@ internal static class RelaisBench
         // Steps that were not reached and proximities that are not known do not count.
         double? Median(string name)
         {
-            var values = all.Select(j => j[name]).Where(value => value is double or long and > 0).Select(value => Convert.ToDouble(value, CultureInfo.InvariantCulture)).Order().ToArray();
+            var values = all.Select(j => j.GetValueOrDefault(name)).Where(value => value is double or long and > 0).Select(value => Convert.ToDouble(value, CultureInfo.InvariantCulture)).Order().ToArray();
             return values.Length == 0 ? null : values[(values.Length - 1) / 2];
         }
-        return new(StringComparer.Ordinal)
+        var totals = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["questions"] = all.Count, ["parGenre"] = Counts("genre"), ["parProvenance"] = Counts("provenance"), ["avecVecteurs"] = Count("vecteurs"), ["plancherAtteint"] = Count("plancherAtteint"),
             ["certain"] = Count("certain"), ["meilleurTicketMedian"] = Median("meilleurTicket"), ["premiereFicheMediane"] = Median("premiereFiche"),
             ["comprehensionMedianeMs"] = Median("comprehensionMs"), ["rechercheMedianeMs"] = Median("rechercheMs"), ["lectureMedianeMs"] = Median("lectureMs"), ["ecritureMedianeMs"] = Median("ecritureMs")
         };
+        if (Median("passagesMs") is { } early) totals["passagesMedianeMs"] = early;
+        return totals;
     }
 
     /// <summary>The complete row of the private journal. It contains the answer and the texts read from GLPI.</summary>

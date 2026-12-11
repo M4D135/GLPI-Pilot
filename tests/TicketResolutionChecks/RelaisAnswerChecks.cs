@@ -294,11 +294,11 @@ internal static class RelaisAnswerChecks
         var asked = new List<string>();
         var progress = new List<string>();
         var shown = new List<string>();
-        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false)
+        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false, Action<string>? early = null)
         {
             asked.Clear(); progress.Clear(); shown.Clear();
             return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, progress: progress.Add,
-                talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Written = shown.Add, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
+                talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Written = shown.Add, Early = early, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
@@ -343,6 +343,28 @@ internal static class RelaisAnswerChecks
         Require(answer.Mode == "written" && answer.Message.StartsWith("La fiche générale « Se reconnecter au VPN » dit [1] :\n1. Cliquez sur Reconnecter dans le client VPN.", StringComparison.Ordinal) && answer.Message.Contains(" dit [2] :\n1. ", StringComparison.Ordinal)
             && answer.Points.Count == 2 && answer.Unverified.Count == 0 && answer.Steps.Any(s => s.Label == RelaisAnswer.Quoted) && !Show(answer).Contains("Inventé", StringComparison.Ordinal) && shown.Count == 0, "Étapes citées : " + Show(answer));
         var quotedOnce = answer.Thread;
+        // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, exactly as a
+        // model that does not write quotes them, and the answer then replaces them.
+        var earlySeen = new List<string>();
+        var earlyModel = new Model { Reading = Read("recherche", "vpn", "VPN refusé (certificat, client)"), Answer = "Utiles : 1\nCliquez sur Reconnecter dans le client VPN [1].", General = "Connu : oui\nInventé." };
+        var shownAtWrite = -1;
+        earlyModel.Fails = writing => { if (Model.IsAnswer(writing)) shownAtWrite = earlySeen.Count; return null; };
+        using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
+        {
+            answer = await Ask(earlyModel, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), early: earlySeen.Add);
+            Require(earlySeen.Count == 1 && earlySeen[0].StartsWith("La fiche générale « Se reconnecter au VPN » dit [1] :\n1. Cliquez sur Reconnecter dans le client VPN.", StringComparison.Ordinal),
+                "Passages montrés avant d’écrire : " + string.Join(" | ", earlySeen));
+            Require(shownAtWrite == 1 && shown.Count == 0 && answer.Points.Count > 0, "Rien d’écrit montré, la réponse arrive après : " + Show(answer));
+        }
+        earlySeen.Clear();
+        answer = await Ask(new() { Reading = earlyModel.Reading, Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), early: earlySeen.Add);
+        Require(earlySeen.Count == 0, "Hors de la règle, rien n’est montré d’avance : " + string.Join(" | ", earlySeen));
+        using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
+        {
+            earlySeen.Clear();
+            answer = await Ask(new() { Reading = earlyModel.Reading, Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true, early: earlySeen.Add);
+            Require(earlySeen.Count == 0, "Un modèle qui cite montre sa réponse, rien d’avance : " + string.Join(" | ", earlySeen));
+        }
         answer = await Ask(model = new() { Reading = model.Reading.Replace("recherche\",\"recherche", "suite\",\"echec\":\"non\",\"recherche", StringComparison.Ordinal), Answer = model.Answer, General = model.General }, "et mon certificat ?", quotedOnce, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true);
         Require(!Show(answer).Contains("Inventé", StringComparison.Ordinal) && answer.Points.Count > 0, "Suite citée : " + Show(answer));
         // Nothing sure: the closest tickets, or that nothing is known. Without a meaning to compare, the cards.

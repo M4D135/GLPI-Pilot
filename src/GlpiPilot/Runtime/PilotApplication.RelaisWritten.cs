@@ -285,8 +285,10 @@ public sealed partial class PilotApplication
         static bool Published(RelaisPiece p) => p.Unranked && p.Source.VerifiedSolution;
         var faq = turn.User && !beside.Certain && found.Any(Published);
         string Told(RelaisPiece p) => p.Told.Length > 0 ? p.Told : !turn.User && Published(p) && p.Source.TicketId.Length > 0 ? RelaisPrompts.TicketTold(TitleOf(p.Source)) : "";
-        var written = talk.Quotes ? RelaisAnswer.Quote(pieces.Select(p => (Told(p), (IReadOnlyList<string>)(Told(p).Length > 0 && (!faq || Published(p)) ? RelaisAnswerText.Steps(p.Source.Text) : []))),
-                certain || faq, turn.Vector is null && !turn.User, asked)
+        var quoted = pieces.Select(p => (Told(p), (IReadOnlyList<string>)(Told(p).Length > 0 && (!faq || Published(p)) ? RelaisAnswerText.Steps(p.Source.Text) : []))).ToList();
+        // A model that writes would show nothing while it writes under strict evidence: the passages found are shown first.
+        RelaisAnswer.ShowEarly(talk, quoted, certain || faq, asked);
+        var written = talk.Quotes ? RelaisAnswer.Quote(quoted, certain || faq, turn.Vector is null && !turn.User, asked)
             : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, certain, advise, asked, talk.Written, ct, documents.Count > 0);
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct))
         {
@@ -297,8 +299,9 @@ public sealed partial class PilotApplication
         var fromSheets = written.Cited.Count(number => pieces[number - 1].IsSheet);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].IsDocument);
         talk.Figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
-        // A list that nothing answers is the affair of the agent. Elsewhere the application says that it does not know.
-        if (written.Cited.Count == 0 && written.Text.Length == 0 && (!advise || turn.Listing)) return null;
+        // A list that nothing answers is the affair of the agent. Elsewhere the application says that it does not know. What was shown
+        // of the passages dropped must not stay while the agent looks further.
+        if (written.Cited.Count == 0 && written.Text.Length == 0 && (!advise || turn.Listing)) { talk.Early?.Invoke(""); return null; }
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;

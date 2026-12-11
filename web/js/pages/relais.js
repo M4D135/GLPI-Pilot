@@ -158,13 +158,23 @@ async function run(request, reply) {
     el('span', { class: 'assistant-dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), step, clock);
   reply.bubble.replaceChildren(...componentNodes(true), progress);
   const writing = el('div', { class: 'assistant-written is-writing' });
-  const show = text => {
-    if (!text) { writing.remove(); return; }
-    writing.replaceChildren(...answerBlocks(text));
-    if (!writing.isConnected) reply.bubble.insertBefore(writing, progress);
+  // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, then the answer replaces them.
+  const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Passages trouvés · le modèle vérifie sa réponse' });
+  const earlyBlock = el('div', { class: 'assistant-early' }, earlyLabel);
+  const early = text => {
+    if (!text) { earlyBlock.remove(); return; }
+    earlyBlock.replaceChildren(earlyLabel, ...answerBlocks(text));
+    if (!earlyBlock.isConnected) reply.bubble.insertBefore(earlyBlock, writing.isConnected ? writing : progress);
     env.page?.follow(reply.node);
   };
-  chat.pending = { controller, requestId, reply, step, clock, show, components, started: performance.now(), reason: '' };
+  const show = text => {
+    if (!text) { writing.remove(); earlyBlock.remove(); return; }
+    writing.replaceChildren(...answerBlocks(text));
+    if (!writing.isConnected) reply.bubble.insertBefore(writing, progress);
+    earlyBlock.remove();
+    env.page?.follow(reply.node);
+  };
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(), reason: '' };
   env.page?.paint();
   const { api, state } = env, signal = controller.signal;
   // A message taken for a word to the memory may be asked as it is.
@@ -906,6 +916,9 @@ export async function renderRelais(ctx) {
   const offText = api.on('relais.answer.text', event => {
     if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.show(event.text || '');
   });
+  const offEarly = api.on('relais.answer.early', event => {
+    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.early(event.text || '');
+  });
   const offComponents = api.on('relais.components', event => {
     if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.components.update(event.components);
   });
@@ -952,7 +965,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     history.dispose();

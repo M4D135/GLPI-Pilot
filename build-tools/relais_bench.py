@@ -88,6 +88,9 @@ def journey_lines(questions):
         (('comprendre', 'comprehensionMs'), ('chercher', 'rechercheMs'), ('lire', 'lectureMs'), ('écrire', 'ecritureMs'))) if values]
     if times:
         lines.append('Durée médiane par étape : ' + ', '.join(times))
+    passages = [j['passagesMs'] for j in journeys if j.get('passagesMs') is not None]
+    if passages:
+        lines.append(f'Passages montrés avant la rédaction : {len(passages)} réponse{"s" if len(passages) > 1 else ""} sur {len(journeys)}, après {seconds(statistics.median(passages) / 1000)} en médiane')
     return lines
 
 

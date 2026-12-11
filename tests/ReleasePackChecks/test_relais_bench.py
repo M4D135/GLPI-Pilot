@@ -61,11 +61,11 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Après : application 5.1.0 aaaaaaa · Autre modèle · fast', text)
 
     def test_summary_tells_how_the_answers_were_reached(self):
-        def journey(kind, drawn, ticket, sheet, reached, *ms):
+        def journey(kind, drawn, ticket, sheet, reached, *ms, passages=None):
             return dict(mode='written', genre=kind, provenance=drawn, meilleurTicket=ticket, premiereFiche=sheet, plancherAtteint=reached,
-                        comprehensionMs=ms[0], rechercheMs=ms[1], lectureMs=ms[2], ecritureMs=ms[3])
+                        comprehensionMs=ms[0], rechercheMs=ms[1], lectureMs=ms[2], ecritureMs=ms[3], passagesMs=passages)
         local = report([
-            question('proche', 'reussie', 9.0, parcours=journey('recherche', 'tickets', .72, .41, True, 1500, 60, 20, 6000)),
+            question('proche', 'reussie', 9.0, parcours=journey('recherche', 'tickets', .72, .41, True, 1500, 60, 20, 6000, passages=900)),
             question('suite', 'reussie', 11.0, parcours=journey('suite', 'fiche', .48, .65, False, 1700, 80, 0, 8000)),
             question('salut', 'reussie', .1, parcours=journey('', '', None, None, False, 0, 0, 0, 0)),
             question('liste', 'ignoree', 0, parcours=None)],
@@ -75,8 +75,13 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertIn('Parcours : 1 recherche, 1 suite, 1 sans modèle · provenance : 1 tickets, 1 fiche, 1 aucune', text)
         self.assertIn('Proximité médiane : meilleur ticket 0,60, première fiche 0,53 · plancher atteint 1 fois sur 3', text)
         self.assertIn('Durée médiane par étape : comprendre 1,6 s, chercher 0,1 s, lire 0,0 s, écrire 7,0 s', text)
+        self.assertIn('Passages montrés avant la rédaction : 1 réponse sur 3, après 0,9 s en médiane', text)
         self.assertIn('Après : application 5.1.0 aaaaaaa · Modèle fictif · fast · Bibliothèque locale', '\n'.join(bench.compare(self.before, local)[0]))
         self.assertNotIn('Parcours', '\n'.join(bench.summary(self.before)))
+        plain = report([question('proche', 'reussie', 9.0, parcours=journey('recherche', 'tickets', .72, .41, True, 1500, 60, 20, 6000))],
+                       source='Bibliothèque locale')
+        self.assertIn('Durée médiane par étape : comprendre 1,5 s, chercher 0,1 s, lire 0,0 s, écrire 6,0 s', '\n'.join(bench.summary(plain)))
+        self.assertNotIn('Passages montrés', '\n'.join(bench.summary(plain)))
 
     def test_rerank_setting_and_use_are_told(self):
         def rerank(state):

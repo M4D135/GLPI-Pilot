@@ -182,6 +182,7 @@ Quand le modèle local lit le message, hors connexion ou en direct, `parcours` d
 | `ticketsMontres`, `fichesMontrees`, `retenus` | pièces données à lire au modèle, et pièces dont la réponse est tirée |
 | `provenance` | `tickets`, `fiche`, `tickets et fiche`, `conseil général`, ou vide |
 | `comprehensionMs`, `rechercheMs`, `lectureMs`, `ecritureMs` | durée de chaque étape ; en direct, la recherche comprend la lecture dans GLPI |
+| `passagesMs` | délai entre le début du tour et l’affichage des passages trouvés, avant la rédaction du modèle ; absent quand rien n’a été montré, comme `passagesMedianeMs` dans les totaux |
 
 Les totaux `parcours` comptent les réponses par genre et par provenance, et donnent les proximités et les durées médianes. Les seuils de l’assistant ont été réglés sur une bibliothèque inventée : ces proximités, à côté de `ticketAttendu`, permettent de les revoir sur vos tickets.
 
