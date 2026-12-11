@@ -133,3 +133,18 @@ Sur `ab14460` (run 48831076534, tentative 1), deux contrôles de la collecte au 
 Dans le même job, la démonstration a mis 46 s à enregistrer ses 60 fiches fictives, contre 1,2 s sur le run vert de `05c7970`, et 68 s pour ses ressources de planning. Ces fiches sont écrites en une seule transaction : la lenteur ne vient donc pas des validations, mais du runner lui-même. `FailedFinal` est passé dans ce job.
 
 Aucune correction : un runner 38 fois plus lent que d'habitude dépasse n'importe quel délai raisonnable. Le job a été relancé.
+
+### Porte « commit déjà qualifié », 11 décembre 2026
+
+Depuis la 5.8, le job des packs est toujours sauté dans cette CI. La porte « Commit déjà qualifié par un run complet ? » de `windows.yml` cherchait ce job réussi. Elle ne reconnaissait donc plus aucun run complet : chaque avance rapide de `main` sur un commit qualifié relançait toute la qualification.
+
+Sans pack public, la preuve devient : tous les autres jobs ont réussi, dont les interfaces WebView complètes (`a510b10`). Une répétition sautée ne donne jamais cette preuve, et une API indisponible lance toujours la qualification complète. La porte a été vérifiée sur le run complet 48831076534 et sur deux listes de jobs fabriquées. En vrai, l'avance de `main` sur `f904e80` a reconnu le run 48882457942 et a tout sauté en 14 s (run 48889338128).
+
+### Contrôle FAQ Utilisateur et vrai modèle, 11 décembre 2026
+
+Sur `a510b10` (run 48875406242), « la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé » (`PublicFaqChecks.cs:84`) a échoué dans l'étape qui éprouve le vrai modèle. Il était passé dans l'étape sur fixtures du même job.
+
+- **Cause :** le profil Utilisateur prend le modèle installé et ignore le `modelId` demandé (`PilotApplication.RelaisAgent.cs:231`). Le contrôle attendait une réponse sans modèle, mais ne le demandait pas.
+- **Effet :** l'étape avec le vrai modèle installe le mini, et la demande passait par lui. Elle prenait 113 s sur le run vert 48831076534, contre 2 s sur fixtures. Sur le run en échec, elle a rendu d'autres sources après 37 s. C'est le premier échec relevé de ce contrôle pendant le chantier 5.9.
+- **Correction (`f904e80`) :** la demande passe `useModel=false`, comme `UserHelpChecks` et `UserHelpHistoryChecks`, et le message d'échec donne les sources reçues. Sur le run 48882457942, la demande prend 1,2 s dans les deux étapes.
+- **Non couvert :** aucun contrôle n'éprouve la réponse Utilisateur avec un vrai modèle installé. C'est pourtant le cas d'un poste réel où le mini est installé.

@@ -1,6 +1,6 @@
 # GLPI-AIPilot 5.9.0 — version candidate
 
-**État au 11 décembre 2026 : candidat non publié, branche `integration/5.9.0`.** Ces notes décrivent les fonctions présentes sur cette branche. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié. `main` reste sur la 5.8 (`3434d27`), et le numéro du projet est encore 5.8.0 dans `GlpiPilot.csproj`.
+**État au 11 décembre 2026 : fusionnée dans `main` sans release.** Ces notes décrivent la 5.9.0, fusionnée dans `main` le 11 décembre 2026 sans publication. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié.
 
 Le détail de chaque lot, ses choix et ses limites sont dans les cahiers de [`docs/chantier-5.9/`](chantier-5.9/).
 
@@ -57,7 +57,8 @@ Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changement
 
 ## État de qualification
 
-- **Qualification publique Windows :** run 48831076534 sur `ab14460`, 16 jobs verts. Le job des interfaces WebView est passé à la seconde tentative, après un runner lent (voir le cahier du lot F). Le job des packs est sauté, car la CI publique ne peut pas construire les packs : ils embarquent le noyau KBZA, dont la redistribution publique n'est pas accordée. Ces notes sont ajoutées après ce run, sans changer de code.
+- **Qualification publique Windows :** run 48831076534 sur `ab14460`, 16 jobs verts. Le job des interfaces WebView est passé à la seconde tentative, après un runner lent (voir le cahier du lot F). Le job des packs est sauté, car la CI publique ne peut pas construire les packs : ils embarquent le noyau KBZA, dont la redistribution publique n'est pas accordée.
+- **Numéro 5.9.0 et fusion :** run 48882457942 sur `f904e80`, 16 jobs verts dès la première tentative. Ce commit ajoute au code qualifié le numéro 5.9.0, la porte de qualification réparée et une correction du contrôle FAQ Utilisateur (cahier du lot F). `main` a été avancé sur ce commit : la porte a reconnu ce run et n'a pas relancé la qualification (run 48889338128, 14 s). Ces notes sont mises à jour ensuite, sans changer de code.
 - **Vrais modèles (lot C) :** la qualification complète éprouve désormais le mini avec ses vrais poids, à la place du Qwen3.5-2B, qui sort de la gamme. Le moyen est éprouvé à part, comme diagnostic de ses poids. Les mesures sont dans la section suivante.
 - **Non vérifié :**
   - les packs 5.9 avec le vrai noyau KBZA (qualification privée) ;
@@ -90,14 +91,14 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 3. Régler les modes de réflexion d'après ces mesures.
 4. Prévoir les cartes NVIDIA, avec un composant CUDA téléchargé à la demande. Il faut un emplacement de téléchargement : les releases d'un dépôt privé ne sont pas téléchargeables sans compte.
 5. Choisir le modèle du pack livré. Il reste le Qwen3.5-2B (`build-tools/relais_pack.py`) : le lot C n'a changé que la CI.
-6. Passer le numéro à 5.9.0, fusionner dans `main` et décider de la publication.
+6. Décider de la publication.
 
 ## Dépôt privé depuis le 11 décembre 2026
 
-Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée.
+Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée. Le soir même, avec son accord, il a été rendu public environ deux heures, le temps de qualifier la fusion dans `main`, puis remis en privé.
 
 - La mise à jour des postes n'est pas touchée : elle passe par un dossier partagé (`SharedUpdateFolder`), pas par GitHub.
 - Les releases et leurs fichiers ne sont plus téléchargeables sans compte autorisé.
 - Les liens vers le dépôt dans la documentation ne s'ouvrent plus sans compte.
 - L'agent utilisateur des tuiles OpenStreetMap donne l'adresse du dépôt comme contact. La politique d'OpenStreetMap demande un contact joignable : il faudra une autre adresse.
-- La CI consomme les minutes incluses du compte GitHub, plus vite pour les runners Windows.
+- La CI ne démarre plus. En privé, GitHub refuse les jobs : « recent account payments have failed or your spending limit needs to be increased ». Avant un run, il faut relever la limite de dépense des Actions ou rendre le dépôt public le temps du run. Une qualification complète consomme environ 420 minutes de quota : à peu près 205 minutes Windows, qui comptent double, et 10 minutes Linux.
