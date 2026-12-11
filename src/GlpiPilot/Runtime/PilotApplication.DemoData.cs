@@ -84,9 +84,11 @@ public sealed partial class PilotApplication
             InterventionCalendarService.ValidateResource(resource);
             await TeamWorkspace.SaveAsync(CalendarWorkspaceDocuments.ForResource(resource, "Démonstration"), null, ct).ConfigureAwait(false);
         }
+        progress("Ressources de planning fictives enregistrées");
         var firstDay = DateTime.Today.AddDays(1);
         while (firstDay.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) firstDay = firstDay.AddDays(1);
         var catalog = CalendarCatalog(ct);
+        progress("Catalogue de planning préparé");
         for (var index = 0; index < Math.Min(6, people.Length); index++)
         {
             var ticket = catalog[index]; var start = firstDay.AddDays(index < 2 ? -7 : 0).AddHours(9 + index % 3 * 2);
@@ -103,6 +105,7 @@ public sealed partial class PilotApplication
             InterventionCalendarService.Validate(visit);
             await TeamWorkspace.SaveAsync(CalendarWorkspaceDocuments.ForIntervention(visit, "Démonstration"), null, ct).ConfigureAwait(false);
         }
+        progress("Interventions fictives enregistrées");
         var absence = new CalendarIntervention
         {
             Title = "Démonstration · formation de " + people[1].Name, Kind = "unavailability", ParticipantKeys = [people[1].Key],

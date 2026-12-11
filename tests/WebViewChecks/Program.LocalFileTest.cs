@@ -59,9 +59,15 @@ internal static partial class Program
             lock (gate) delivery = delivery.ContinueWith(async _ =>
             { if (!page.IsClosed) await page.EvaluateAsync("json => window.__pilotDeliver(JSON.parse(json))", json); }, TaskScheduler.Default).Unwrap();
         }
+        System.Diagnostics.Stopwatch? demoClock = null; var demoStages = new List<string>();
         await using var app = new PilotApplication(host, (name, data) =>
         {
-            if (name == "operation.progress") Console.WriteLine("TRACE import progress " + JsonSerializer.Serialize(data, PilotApplication.Json));
+            if (name == "operation.progress")
+            {
+                var stage = JsonSerializer.Serialize(data, PilotApplication.Json);
+                Console.WriteLine("TRACE import progress " + stage);
+                if (demoClock is { } clock) lock (demoStages) demoStages.Add($"{clock.ElapsedMilliseconds} ms {stage}");
+            }
             bridge?.Publish(name, data);
         }, new AppSettings
         { Theme = "dark", PortalUrl = QualityFixture().SourceUrl, ExportFolder = Path.Combine(_root, "Exports"), Automation = new() { CollectOnStartup = false } });
@@ -599,23 +605,30 @@ internal static partial class Program
             if (Interlocked.CompareExchange(ref nextDemonstration, completed, null) is not null)
                 throw new InvalidOperationException("A demonstration operation is already being awaited.");
             var before = contextCalls.Count(call => call.Operation == "app.demo");
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            lock (demoStages) demoStages.Clear(); demoClock = started;
             try
             {
                 await confirmation.GetByRole(AriaRole.Button, new() { Name = "Ouvrir la démonstration", Exact = true }).ClickAsync();
-                // The fixture's C# operation budget matches RuntimeSessionChecks.
-                // Ready(home) still has its independent 20-second navigation
-                // deadline after the native operation completes; no retry runs.
-                await completed.Task.WaitAsync(TimeSpan.FromSeconds(45));
+                // This bound only detects a real blockage of the preparation. A
+                // healthy run publishes every stage in about 2.7 s, while a hosted
+                // runner was still writing its fictitious records after 45 s (run
+                // 48535192750): 120 s is not a performance budget and no retry
+                // follows it. The WebView suite bound in Invoke-WindowsCi.ps1 stays
+                // above it. Ready(home) still has its independent 20-second
+                // navigation deadline after the native operation completes.
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(120));
                 if (contextCalls.Count(call => call.Operation == "app.demo") != before + 1)
                     throw new InvalidOperationException("One confirmation must invoke exactly one real demonstration operation.");
             }
             catch (TimeoutException) when (!completed.Task.IsCompleted)
             {
-                Console.WriteLine($"TRACE demonstration operation deadline: busy={app.IsBusy}; operation={app.CurrentOperation}; simulation={app.IsTestMode}; requests={contextCalls.Count(call => call.Operation == "app.demo") - before}");
+                string stages = ""; lock (demoStages) stages = string.Join(" -> ", demoStages);
+                Console.WriteLine($"TRACE demonstration operation deadline after {started.ElapsedMilliseconds} ms: expected one app.demo to finish and publish every preparation stage; observed busy={app.IsBusy}; operation={app.CurrentOperation}; simulation={app.IsTestMode}; requests={contextCalls.Count(call => call.Operation == "app.demo") - before}; stages=[{stages}]");
                 await Capture("simulation-demo-operation-timeout");
                 throw;
             }
-            finally { Interlocked.CompareExchange(ref nextDemonstration, null, completed); }
+            finally { demoClock = null; Interlocked.CompareExchange(ref nextDemonstration, null, completed); }
         }
         async Task BridgeIdle() => await WaitForPageAsync(page, "async()=>!(await import('/js/bridge.js')).api.pending");
         async Task<string> AnnotateReader(string text, string readingFilter)
