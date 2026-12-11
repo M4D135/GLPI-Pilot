@@ -117,3 +117,11 @@ Chaque opération de la bibliothèque ouvre sa propre connexion SQLite, sans ord
 - **Correction :** le journal écrit d'un coup, dans une seule transaction, tout ce qui attend dans sa file (200 événements au plus). L'écriture de la collecte attend désormais une seule validation, plus une rafale.
 - **Contrôle ajouté :** un lot s'écrit en entier et dans l'ordre, ou pas du tout s'il contient un événement invalide.
 - **Non vérifié :** que ce soit la seule source de conflit. Si l'échec revient, le message dira de nouveau sa cause.
+
+### `FailedFinal` coupé par le budget du contrôle, 11 décembre 2026
+
+Après le regroupement des écritures du journal, `FailedFinal` n'est plus retombé sur une base occupée. Une troisième forme est apparue sur `44df8fa` (run 48822333551) :
+- la relance explicite lisait encore sa troisième fiche quand le contrôle l'a annulée (`OperationCanceledException`) ;
+- le budget du contrôle, 45 s pour toute une collecte, ne laissait pas de marge : une relance saine des trois fiches, cadencées à 1 s, avait pris 38 s sur un runner (run 48780301677).
+
+Le budget d'une collecte passe à 90 s. Il ne sert qu'à détecter un blocage ; le budget d'une transition reste à 45 s. La suite dure environ 3 minutes sur un runner, pour un plafond de 10 minutes dans la CI.

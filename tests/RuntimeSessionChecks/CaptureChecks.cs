@@ -10,9 +10,11 @@ internal static class LibraryCaptureRuntimeChecks
     internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
     internal const string CancelFinalCase = "Cancelling after the last real ticket read commits a durable report without confirming its bodies";
     internal const string StorageMessagesCase = "A busy library database or a file held by another program is told as such, with its codes";
-    internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
-    // Bounds one real transition observed by CancelFinal, only to detect a blockage: the
-    // same 45 seconds as CaptureTimeout, which bounds a whole capture. Between the index
+    // Bounds a whole capture, only to detect a blockage. A healthy explicit retry of three paced tickets took 38 s on a
+    // runner (run 48780301677) and 45 s cut one that was still reading its third ticket (run 48822333551).
+    internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(90);
+    // Bounds one real transition observed by CancelFinal, only to detect a blockage: 45
+    // seconds, half of CaptureTimeout, which bounds a whole capture. Between the index
     // and the first ticket the application legitimately chains several navigations paced
     // at 1000 ms (ConfigureFixturePacing), durable journal writes and waits bounded by
     // ListTimeoutSeconds: fifteen seconds per transition failed a slow runner (run
