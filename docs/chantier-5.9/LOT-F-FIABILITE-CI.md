@@ -42,3 +42,24 @@ Les deux premiers contrôles tournent à la fin du job « Windows x64 · interfa
 - La cause trouvée pour chaque contrôle, avec fichier et ligne, et ce qui reste une hypothèse.
 - Les fichiers modifiés et pourquoi.
 - Ce qui n'est pas vérifié : tu ne peux ni compiler ni reproduire un runner lent.
+
+## Réalisation, 11 décembre 2026
+
+ChatGPT n'étant pas joignable, l'analyse a été faite par le Spark à partir des journaux et du code, puis relue, complétée et compilée par Claude Code. Les horodatages des journaux sont ceux de la vidange en fin de processus : aucune durée n'en sort, d'où les mesures ajoutées.
+
+| Contrôle | Cause retenue | Correction |
+| --- | --- | --- |
+| `CancelFinal` | Dans le contrôle : 15 s par étape, alors qu'entre l'index et la première fiche l'application enchaîne des navigations cadencées à 1 s, des écritures du journal et des attentes bornées par `ListTimeoutSeconds`. La collecte progressait encore. | `StageTimeout` de 45 s, la même borne que `CaptureTimeout` ; le message donne la durée de chaque étape franchie, les requêtes servies et les trois derniers messages de l'application. Délai global du cas : 5 × 45 s + 2 × 45 s. |
+| `FailedFinal` | Non établie. La relance a publié un seul message, puis rendu la main sans lire une fiche : relance vide ou index en échec, le message générique ne permettait pas de trancher. | Chaque `Require` dit ce qui était attendu et ce qui a été reçu : statut, cibles, lectures, limites, requêtes servies par le faux GLPI et durée de la relance. |
+| Lanceur Admin, mise à jour | Dans l'application : 30 s pour un `powershell.exe` démarré à froid qui vérifie un fichier, et une annulation nue sans nom de fichier. Un vrai poste lent la subirait aussi. | Budget de 120 s par fichier, `InvalidDataException` qui nomme le fichier, le démarrage, l'attente, l'état des sorties et l'arrêt forcé ; l'annulation de l'appelant reste une annulation. |
+| Ouverture de la démonstration | Dans le contrôle : 45 s présentées comme un budget, alors que l'opération travaillait encore (60 fiches fictives écrites en 17,8 s au lieu de 1 s). Cause de la lenteur des écritures non établie. | Borne de 120 s qui ne détecte qu'un blocage ; trois étapes de progression de plus dans `PilotApplication.DemoData.cs` ; le message liste chaque étape avec son temps depuis le clic. |
+
+Plafonds extérieurs relevés pour que chaque contrôle lent se nomme avant d'être coupé :
+- `RuntimeSessionChecks` : de 360 à 600 s, la suite ayant pris 255 et 292 s le 10 décembre.
+- `UpdateChecks` : de 180 à 420 s.
+- `WebViewChecks` : de 240 à 360 s.
+- Étape `BclChecks` de `windows.yml` : de 18 à 24 minutes, pour 13,6 minutes observées.
+
+Ajout : `--library-capture-only` rejoue les trois cas de collecte réelle. Ils passent sur le Mac avec Chrome (65 s).
+
+Non vérifié : le comportement sur un runner lent. Le prochain échec, s'il y en a un, dira lui-même l'étape lente.
