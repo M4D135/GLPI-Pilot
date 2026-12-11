@@ -341,7 +341,7 @@ if (args.Contains("--relais-ranking-only", StringComparer.Ordinal)) tests = test
     || test.Name.StartsWith("Relais answer: the reranker", StringComparison.Ordinal)).ToList();
 // Replays only the real-browser capture cases, which need GLPI_TEST_CHROMIUM, to examine one of them without the whole suite.
 if (args.Contains("--library-capture-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name is LibraryCaptureRuntimeChecks.TargetedRetryCase
-    or LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.CancelFinalCase).ToList();
+    or LibraryCaptureRuntimeChecks.FailedFinalCase or LibraryCaptureRuntimeChecks.CancelFinalCase or LibraryCaptureRuntimeChecks.StorageMessagesCase).ToList();
 if (args.Contains("--startup-collection-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Startup collection:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--collection-scheduling-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Collection scheduling:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--relais-export-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais export:", StringComparison.Ordinal)).ToList();

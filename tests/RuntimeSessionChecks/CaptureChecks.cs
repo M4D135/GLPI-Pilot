@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
+using Microsoft.Data.Sqlite;
 using Microsoft.Playwright;
 
 internal static class LibraryCaptureRuntimeChecks
@@ -8,6 +9,7 @@ internal static class LibraryCaptureRuntimeChecks
     internal const string TargetedRetryCase = "Real library capture counts failed and partial attempts and retries only currently accessible failures";
     internal const string FailedFinalCase = "Real final GLPI index failure leaves received bodies unconfirmed until a successful explicit retry";
     internal const string CancelFinalCase = "Cancelling after the last real ticket read commits a durable report without confirming its bodies";
+    internal const string StorageMessagesCase = "A busy library database or a file held by another program is told as such, with its codes";
     internal static readonly TimeSpan CaptureTimeout = TimeSpan.FromSeconds(45);
     // Bounds one real transition observed by CancelFinal, only to detect a blockage: the
     // same 45 seconds as CaptureTimeout, which bounds a whole capture. Between the index
@@ -21,8 +23,23 @@ internal static class LibraryCaptureRuntimeChecks
     public static IReadOnlyList<(string Name, Func<Task> Run)> Create() => new (string, Func<Task>)[]
     {
         ("Library capture journal survives interruption and exposes only paged fixed diagnostic categories", Journal),
-        ("Library retry refuses a changed active source before any browser navigation", ChangedContext)
+        ("Library retry refuses a changed active source before any browser navigation", ChangedContext),
+        (StorageMessagesCase, StorageMessages)
     };
+    // FailedFinal failed on run 48775047149 with the generic local storage message after 16.6 s: a database kept busy past the
+    // 10 s timeout of the store and a full disk read the same. Each cause now says itself.
+    private static Task StorageMessages()
+    {
+        var busy = PilotApplication.LibraryCaptureFailureMessage(new SqliteException("database is locked", 5, 5));
+        var disk = PilotApplication.LibraryCaptureFailureMessage(new SqliteException("disk I/O error", 10, 3850));
+        var held = PilotApplication.LibraryCaptureFailureMessage(new IOException("in use", unchecked((int)0x80070020)));
+        var other = PilotApplication.LibraryCaptureFailureMessage(new IOException("other"));
+        Require(busy.StartsWith("La bibliothèque locale est restée occupée par une autre opération (SQLite 5/5).", StringComparison.Ordinal)
+            && disk.StartsWith("L’enregistrement local n’a pas abouti (SQLite 10/3850).", StringComparison.Ordinal)
+            && held.StartsWith("Un fichier de la bibliothèque locale est resté ouvert par un autre programme", StringComparison.Ordinal)
+            && other == TicketLibraryCaptureMessages.For("local-storage"), "Storage failures must name their cause: " + string.Join(" | ", busy, disk, held, other));
+        return Task.CompletedTask;
+    }
     public static async Task<IReadOnlyList<(string Name, Func<Task> Run)>> CreateBrowser(string executable)
     {
         _playwright = await Playwright.CreateAsync();

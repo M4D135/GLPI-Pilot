@@ -55,7 +55,7 @@ public sealed partial class PilotApplication
         TimeoutException => "read-timeout", PlaywrightException => "browser-unavailable", InvalidDataException or JsonException => "invalid-content",
         SqliteException or IOException or UnauthorizedAccessException => "local-storage", _ => "local-changed"
     };
-    private static string LibraryCaptureFailureMessage(Exception error) => error switch
+    internal static string LibraryCaptureFailureMessage(Exception error) => error switch
     {
         GlpiLibraryIndexException index => index.Message,
         LibraryCollectorLeaseException lease => lease.Message,
@@ -64,6 +64,10 @@ public sealed partial class PilotApplication
         CollectionPreparationException preparation => preparation.Message,
         GlpiLibraryPageException page => "Liste GLPI non reconnue : " + page.Message,
         NpgsqlException => "Le verrou de collecte sur la base partagée n’a pas pu être confirmé. Vérifiez la connexion PostgreSQL avant de reprendre.",
+        // A database kept busy or a file held by another program is not a full disk: the person is told which, the codes name it.
+        SqliteException { SqliteErrorCode: 5 or 6 } busy => $"La bibliothèque locale est restée occupée par une autre opération (SQLite {busy.SqliteErrorCode}/{busy.SqliteExtendedErrorCode}). Réessayez dans un instant ; les contenus enregistrés sont conservés.",
+        SqliteException sql => $"L’enregistrement local n’a pas abouti (SQLite {sql.SqliteErrorCode}/{sql.SqliteExtendedErrorCode}). Vérifiez le dossier et l’espace disponibles.",
+        IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) } => "Un fichier de la bibliothèque locale est resté ouvert par un autre programme, comme un antivirus ou une sauvegarde. Réessayez dans un instant ; les contenus enregistrés sont conservés.",
         _ => TicketLibraryCaptureMessages.For(LibraryCaptureFailureCategory(error))
     };
     private static void NormalizeLibraryDate(TicketLibrarySeed seed, LibraryPreferences preferences)

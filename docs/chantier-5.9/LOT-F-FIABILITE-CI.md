@@ -93,3 +93,12 @@ Run 48775047149 sur `6044372`, job « interfaces WebView complètes ». Le contr
 - elle a échoué à l'enregistrement local, avec la limite « L'enregistrement local n'a pas abouti. Vérifiez le dossier et l'espace… ».
 
 Ce n'est donc ni une relance vide ni un index GLPI en échec, mais un échec de stockage local sur le runner, avant toute lecture. La piste à vérifier est un verrou de fichier ou de base SQLite encore tenu par l'opération précédente. Le message ne donne pas l'exception d'origine : la prochaine étape est de l'ajouter au diagnostic du contrôle.
+
+Suite donnée le même jour :
+- **Hypothèse :** la relance a duré 16,6 s, avec une seule requête d'index servie et aucune fiche, et la bibliothèque ouvre SQLite avec un délai de 10 s. La relance est donc probablement restée bloquée sur une base occupée par une autre opération.
+- **Message précis :** l'échec d'enregistrement de la bibliothèque dit maintenant sa cause.
+  - Une base occupée (SQLite 5 ou 6) est nommée comme telle, avec ses codes.
+  - Les autres erreurs SQLite donnent leurs codes.
+  - Un fichier tenu par un autre programme (antivirus, sauvegarde) est signalé.
+  - Le prochain échec de `FailedFinal` donnera sa cause dans `limitations`, et la personne qui voit ce message saura quoi faire.
+- **Contrôle sans navigateur :** il fixe ces trois messages et rejoint `--library-capture-only` (4 cas sur 4 sur le Mac).
