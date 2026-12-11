@@ -40,10 +40,10 @@ Vérifié dans les sources de llama.cpp `b13077`, la version épinglée par le p
 | --- | --- | --- |
 | R0 | Pont KBZA : `HostReranker`, appel `rerank`, drapeau `--rerank`, repli sur l'ordre de fusion. | Fait, `fa4fc60`, 42 contrôles locaux |
 | R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel.RankAsync` ; contrôles statiques des liaisons. Aucun appelant. | Fait, `22a1b62` ; liaisons vérifiées sur le vrai `llama.dll` (run 48598375567) |
-| R2 | Composant : catalogue Q8_0, installation explicite, vérification, reprise, retrait et réglage de conversation désactivé par défaut. | Code et contrôles sans modèle ajoutés dans `agent/chatgpt-59-reclasseur` ; compilation à confirmer en CI. |
-| R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Code et contrôles du rappel ajoutés ; qualification intégrée avec KBZA à rejouer. |
-| R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | Code et contrôles sans modèle ; mesure R4 à faire. |
-| R4a | Contrôle réel Windows `--relais-rank-real`, installation du reclasseur et exécution dans `relais-v5-check.yml`. | Contrôle et étape ajoutés ; compilation et exécution avec les poids exacts à réaliser par Claude. |
+| R2 | Composant : catalogue Q8_0, installation explicite, vérification, reprise, retrait et réglage de conversation désactivé par défaut. | Fait, `61547b2` à `f418a91` ; qualifié par windows.yml (run 48640172163) et intégré. |
+| R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Fait, `f6dcf1d`, et intégré. Côté hôte, qualifié par windows.yml (`KbzaRankingChecks`, run 48640172163). Le parcours avec le vrai noyau KBZA (`KbzaRuntimeChecks`) demande le pack privé : il reste à rejouer dans la qualification privée. |
+| R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | Fait, `20ce081` et `80d18ed` ; qualifié par windows.yml (run 48755931277) et intégré. Aucun gain mesuré : R4. |
+| R4a | Contrôle réel Windows `--relais-rank-real`, installation du reclasseur et exécution dans `relais-v5-check.yml`. | Fait, `b6df0b7` ; vert avec les poids exacts (run 48640163675), puis à chaque qualification par windows.yml. |
 | R4 (suite) | Banc avec/sans reclassement, mémoire et délai sur le poste cible, puis décision du réglage par défaut. | À faire ; aucun gain ni défaut nouveau annoncé. |
 
 ## Lot confié à l'agent qui écrit le code : R2, R3a et R4a
@@ -93,7 +93,7 @@ Pour ChatGPT, depuis GitHub. Les règles du dépôt sont celles du lot A (`LOT-A
 - Le statut `removable` conserve le bouton de retrait lorsqu’il ne reste qu’un téléchargement `.partial`. Les copies du reclasseur reconnues par le catalogue sont retirées ensemble ; un dossier de pack sans fichier concerné ne reçoit aucun verrou d’écriture. Le choix de la case est conservé après le retrait.
 - Le contrôle réel utilise une procédure VPN, un contexte général VPN et une recette hors sujet. Deux appels identiques exigent les mêmes scores ; l’indépendance, la permutation et la demande après refus acceptent un écart de `1e-4`. Une garde globale de huit minutes et une étape CI de dix minutes bornent les blocages, sans fixer de seuil de performance. Le nettoyage existant avec `if: always()` couvre déjà le nouveau GGUF.
 
-Ces changements ne constituent ni une compilation validée ni une mesure de qualité. Les contrôles C# sans modèle, le vrai moteur Windows et le parcours avec le noyau KBZA doivent être exécutés par Claude. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
+Ces changements ont depuis été compilés et qualifiés sous Windows : contrôles C# sans modèle, vrai moteur avec les poids exacts et côté hôte du rappel KBZA (runs 48640163675 et 48640172163). Le parcours avec le vrai noyau KBZA reste à rejouer dans la qualification privée. Rien de cela ne mesure la qualité. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
 
 ### Réalisation R3b, 11 décembre 2026
 
