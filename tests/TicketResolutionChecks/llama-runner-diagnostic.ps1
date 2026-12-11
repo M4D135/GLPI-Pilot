@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Pack)
+param([Parameter(Mandatory)][string]$Pack, [string]$Model = 'qwen3.8-4b-distill')
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path (Join-Path $Pack 'bin')).Path
 $os = Get-CimInstance Win32_OperatingSystem
@@ -10,7 +10,10 @@ Write-Host ("CPU {0}, {1} logical processors, free RAM {2:N0} / {3:N0} MiB, free
 $stdout = Join-Path $env:RUNNER_TEMP 'relais-synthetic-probe.out'
 $stderr = Join-Path $env:RUNNER_TEMP 'relais-synthetic-probe.err'
 try {
-    $arguments = '-m ..\models\qwen3.5-2b-q4_k_m.gguf --offline --no-conversation --simple-io --no-display-prompt --no-warmup -c 4096 -b 256 -ub 128 -n 2 -t 2 -ngl 0 -p OK'
+    # The weights of the model under qualification: the first file of its name, in the order the catalogue gives its parts.
+    $weights = Get-ChildItem -LiteralPath (Join-Path $Pack 'models') -Filter '*.gguf' -File | Where-Object { $_.Name -like "$Model*" } | Sort-Object Name | Select-Object -First 1
+    if (-not $weights) { throw "Aucun poids $Model dans le pack de qualification." }
+    $arguments = '-m "..\models\' + $weights.Name + '" --offline --no-conversation --simple-io --no-display-prompt --no-warmup -c 4096 -b 256 -ub 128 -n 2 -t 2 -ngl 0 -p OK'
     $probe = Start-Process -FilePath (Join-Path $directory 'llama-completion.exe') -WorkingDirectory $directory -ArgumentList $arguments -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     try {
         if ($probe.WaitForExit(60000)) { Write-Host ('Synthetic llama exit 0x{0:X8}' -f $probe.ExitCode) }

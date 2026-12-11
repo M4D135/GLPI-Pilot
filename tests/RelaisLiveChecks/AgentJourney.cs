@@ -21,7 +21,10 @@ internal static class AgentJourney
             static void Ensure(bool condition,string message) { if (!condition) throw new InvalidDataException(message); }
             var status = await Call("relais.agent.status",new {});
             Ensure(status.GetProperty("available").GetBoolean(), "Live assistant must work before collecting tickets.");
-            var modelId = useModel ? RelaisModelCatalog.FastId : RelaisModelCatalog.ExpertId;
+            // The real model is the one whose weights the qualification placed in the pack: the mini of the catalogue unless it names another.
+            var qualified = Environment.GetEnvironmentVariable("RELAIS_MODEL") is { Length: > 0 } named
+                && RelaisModelCatalog.ChatIds.Concat([RelaisModelCatalog.FastId]).Contains(named, StringComparer.Ordinal) ? named : RelaisModelCatalog.DistilledId;
+            var modelId = useModel ? qualified : RelaisModelCatalog.ExpertId;
             // « salut » reads nothing in GLPI: the local model replies when it is installed, the application otherwise.
             var greetingCalls = calls.Count; steps.Clear();
             var clock = System.Diagnostics.Stopwatch.StartNew();
