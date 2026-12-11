@@ -92,10 +92,12 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 5. Choisir le modèle du pack livré. Il reste le Qwen3.5-2B (`build-tools/relais_pack.py`) : le lot C n'a changé que la CI.
 6. Passer le numéro à 5.9.0, fusionner dans `main` et décider de la publication.
 
-## Si le dépôt devient privé
+## Dépôt privé depuis le 11 décembre 2026
+
+Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée.
 
 - La mise à jour des postes n'est pas touchée : elle passe par un dossier partagé (`SharedUpdateFolder`), pas par GitHub.
-- Les releases et leurs fichiers ne seront plus téléchargeables sans compte autorisé.
-- Les liens vers le dépôt dans la documentation ne s'ouvriront plus sans compte.
+- Les releases et leurs fichiers ne sont plus téléchargeables sans compte autorisé.
+- Les liens vers le dépôt dans la documentation ne s'ouvrent plus sans compte.
 - L'agent utilisateur des tuiles OpenStreetMap donne l'adresse du dépôt comme contact. La politique d'OpenStreetMap demande un contact joignable : il faudra une autre adresse.
-- La CI consommera les minutes incluses du compte GitHub, plus vite pour les runners Windows.
+- La CI consomme les minutes incluses du compte GitHub, plus vite pour les runners Windows.
