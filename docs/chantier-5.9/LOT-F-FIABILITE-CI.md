@@ -74,3 +74,14 @@ Non vérifié : le comportement sur un runner lent. Le prochain échec, s'il y e
   - le temps écoulé depuis son dernier changement (`unchangedMs`) ;
   - si une étape scriptée est en vol (`stepInFlight`). Si aucune ne l'est, l'attente se situe dans le magasin, entre deux étapes.
 - La borne de 15 s reste : le travail légitime prend environ une seconde.
+
+### Nouveaux échecs intermittents, 11 décembre 2026
+
+Run 48762281698 sur `cb99a44`, première tentative. Deux échecs sans rapport avec le diagnostic qualifié, verts en relançant les seuls jobs en échec :
+
+| Contrôle | Ce qui s'est passé | Suite |
+| --- | --- | --- |
+| `TargetedRetry`, `tests/RuntimeSessionChecks/CaptureChecks.cs` | Assertion sans détail : impossible de dire si la relance ciblée a lu, échoué ou n'a rien relancé. | Le message donne désormais les compteurs des deux passages (`observed`, `targeted`, `read`, `failed`, `partial`, `retryCount`, `finalScopeVerified`) et les détails demandés à GLPI (`e6ffd3b`). |
+| Fenêtre surgissante des contrôles d'automatisation | `WaitForLoadStateAsync` coupé à 30 s (`Program.cs:329`). | Cause non établie ; à surveiller. |
+
+Les deux ont passé à la deuxième tentative du même run.
