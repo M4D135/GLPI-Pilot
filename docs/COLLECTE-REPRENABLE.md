@@ -14,6 +14,8 @@ Reprendre reutilise le meme journal, apres verification de l'installation, du co
 
 Fermer le panneau pendant sa requete peut interrompre la collecte ; la progression reste reprenable. Ce lot ne promet pas une collecte independante de toute navigation. L'application reste necessaire a la programmation. Une pause, un arret, une interruption inattendue ou un etat a verifier bloquent les relances automatiques jusqu'a une action explicite. Un budget atteint peut etre repris lors du prochain passage autorise. Un arret du processus pendant la lecture est detecte a la reouverture.
 
+Mise en veille du poste : quand Windows annonce la veille, la collecte en cours se met en pause apres la lecture en cours, comme avec Pause, et son point de reprise est conserve. Une lecture qui echoue a ce moment-la (reseau coupe, navigateur fige) compte comme cette pause, pas comme un etat a verifier. Au reveil, la collecte est reprise une seule fois, sur le meme journal et avec les memes verifications que Reprendre, des que la session est deverrouillee et le reseau disponible. Une collecte manuelle reste manuelle. Ne sont jamais repris au reveil : une pause ou un arret demandes, un etat a verifier, une collecte reprise ou remplacee entre-temps, ni une collecte d'une application redemarree pendant la veille.
+
 Les cibles d'une reprise des erreurs ne sont pas elargies silencieusement a tous les tickets. Une fiche absente du nouvel index est conservee et signalee, pas supprimee.
 
 ## Rythme et programmation

@@ -63,6 +63,7 @@ internal static class CollectionJourneyChecks
                 var value = JsonSerializer.SerializeToElement(data, PilotApplication.Json);
                 if (value.GetProperty("state").GetString() != "running" || value.GetProperty("processed").GetInt32() != 1) return;
                 sent = true;
+                if (stopAction == "sleep") { Require(app!.PauseLibraryCollectionForSleep(), "The sleep of the computer did not pause the active capture."); return; }
                 // ExecuteAsync's narrow control fast lane completes synchronously even
                 // while capture owns the normal business semaphore.
                 var result = app!.ExecuteAsync("library.collection.control", JsonSerializer.SerializeToElement(new { action = stopAction, sessionId = value.GetProperty("sessionId").GetString() })).GetAwaiter().GetResult();
@@ -505,6 +506,52 @@ internal static class CollectionJourneyChecks
             }
             var next = await Call(reopened, "library.capture", new { mode = "incremental", confirmedGlobal = true });
             Require(!next.GetProperty("allTicketTabs").GetBoolean() && next.GetProperty("read").GetInt32() == 0, "A new standard run did not reuse fully archived bodies.");
+        });
+        await check("A sleep pauses the collection after the read in progress and waking resumes the same run once", async () =>
+        {
+            // Reads are shared by every check: each one counts its own.
+            int Read() => reads.Values.Sum();
+            static async Task Slow(PilotApplication app)
+            {
+                var page = await Call(app, "library.collection.get", new { });
+                await Call(app, "library.collection.settings", new { revision = page.GetProperty("state").GetProperty("revision").GetInt64(),
+                    options = new LibraryCollectionOptions { LargeInventory = true, DelayMilliseconds = 500, BatchPauseSeconds = 0, MaximumMinutes = 5 } });
+            }
+            static string State(JsonElement collection) => collection.GetProperty("state").GetProperty("state").GetString() ?? "";
+            var total = expanded ? 3 : 2;
+            preferences.LocalFolder = Path.Combine(root, "sleep-journey-library"); new LibraryPreferencesStore().Save(preferences);
+            await using (var app = await Open("sleep"))
+            {
+                await Slow(app);
+                var before = Read();
+                var paused = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+                var run = paused.GetProperty("runId").GetString()!;
+                var told = (await Call(app, "library.collection.status", new { })).GetProperty("message").GetString() ?? "";
+                Require(paused.GetProperty("collectionState").GetString() == "paused" && Read() - before == 1 && told.Contains("veille", StringComparison.Ordinal),
+                    $"The sleep did not pause after the read in progress: {paused.GetProperty("collectionState").GetString()}, {Read() - before} read, « {told} »");
+                // Asleep, the schedule resumes nothing.
+                await app.TickAsync();
+                Require(State(await Call(app, "library.collection.get", new { })) == "paused" && Read() - before == 1, "A collection paused by the sleep was resumed before the computer woke.");
+                app.ResumeLibraryCollectionAfterSleep();
+                await app.TickAsync();
+                var woken = await Call(app, "library.collection.get", new { });
+                Require(State(woken) == "completed" && woken.GetProperty("state").GetProperty("runId").GetString() == run && Read() - before == total,
+                    $"Waking did not resume the same run once: {State(woken)}, {Read() - before} reads of {total}");
+                await app.TickAsync();
+                Require(Read() - before == total, "A second pass of the schedule read again after the resumed run.");
+            }
+            // A pause asked for is never resumed by the computer waking.
+            preferences.LocalFolder = Path.Combine(root, "sleep-pause-journey-library"); new LibraryPreferencesStore().Save(preferences);
+            await using (var app = await Open("pause"))
+            {
+                await Slow(app);
+                var before = Read();
+                var paused = await Call(app, "library.capture", new { mode = "incremental", confirmedGlobal = true });
+                app.ResumeLibraryCollectionAfterSleep();
+                await app.TickAsync();
+                Require(paused.GetProperty("collectionState").GetString() == "paused" && State(await Call(app, "library.collection.get", new { })) == "paused" && Read() - before == 1,
+                    "A pause asked for was resumed when the computer woke.");
+            }
         });
 
     }

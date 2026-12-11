@@ -394,7 +394,12 @@ internal sealed class MainForm : Form, IPilotHost
         return new Rectangle(Math.Clamp(bounds.X, area.Left, area.Right - width), Math.Clamp(bounds.Y, area.Top, area.Bottom - height), width, height);
     }
     private void SessionChanged(object sender, SessionSwitchEventArgs e) => _application.SessionLocked = e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect;
-    private void PowerChanged(object sender, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) _application.ResumeAutomaticSchedule(); }
+    // A collection in progress pauses when the computer goes to sleep, and is resumed once when it wakes.
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend) _application.PauseLibraryCollectionForSleep();
+        else if (e.Mode == PowerModes.Resume) { _application.ResumeAutomaticSchedule(); _application.ResumeLibraryCollectionAfterSleep(); }
+    }
     private void NetworkChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e) { if (e.IsAvailable) _application.ResumeAutomaticSchedule(); }
     private async Task WatchCloseHandshakeAsync(string token)
     {

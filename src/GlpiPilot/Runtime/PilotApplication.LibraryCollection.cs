@@ -13,6 +13,16 @@ public sealed partial class PilotApplication
     private CancellationTokenSource? _collectionCancellation;
     private string _collectionIntent = "";
     private CollectionActivity _collectionActivity = new();
+    // A collection paused by the sleep of the computer, to resume once when it wakes. In memory only: a restarted application resumes
+    // nothing by itself.
+    private sealed record SleepPause(string Context, string Session, bool Automatic)
+    {
+        public string RunId { get; init; } = "";
+        public bool Woken { get; init; }
+    }
+    private SleepPause? _sleepPause;
+    private bool _collectionAutomatic;
+    private const string SleepPaused = "Mise en veille du poste : collecte en pause ; elle reprendra d’elle-même au réveil, sur le même journal.";
     private sealed record CollectionActivity
     {
         public string SessionId { get; init; } = "";
@@ -109,6 +119,37 @@ public sealed partial class PilotApplication
         Publish("library.collection.progress", ReadCollectionActivity());
         return new { requested = true, message = "Arrêt des nouvelles lectures ; conservation du point de reprise en cours." };
     }
+
+    /// <summary>Called by the desktop when Windows announces that the computer goes to sleep. The collection in progress pauses after
+    /// the read in progress, as with Pause, to be resumed once when the computer wakes; a pause or a stop already asked for stays as it
+    /// is. Returns at once: the computer does not wait.</summary>
+    public bool PauseLibraryCollectionForSleep()
+    {
+        CancellationTokenSource cancellation;
+        lock (_collectionGate)
+        {
+            if (_collectionCancellation is null || _collectionIntent is "pause" or "stop") return false;
+            _collectionIntent = "sleep";
+            _sleepPause = new(_collectionContextFingerprint, _collectionActivity.SessionId, _collectionAutomatic);
+            _collectionActivity = _collectionActivity with
+            {
+                State = "pausing", Message = "Mise en veille du poste : pause de la collecte après la lecture en cours.", UpdatedAt = DateTimeOffset.UtcNow
+            };
+            cancellation = _collectionCancellation;
+        }
+        try { cancellation.Cancel(); } catch (ObjectDisposedException) { }
+        Publish("library.collection.progress", ReadCollectionActivity());
+        return true;
+    }
+
+    /// <summary>Called by the desktop when the computer wakes. A collection paused by its sleep is resumed by the next pass of the
+    /// schedule, which already waits for an unlocked session and the network.</summary>
+    public void ResumeLibraryCollectionAfterSleep()
+    {
+        lock (_collectionGate)
+            if (_sleepPause is { } pause) _sleepPause = pause with { Woken = true };
+    }
+    private string CollectionIntent() { lock (_collectionGate) return _collectionIntent; }
     private void CollectionProgress(Func<CollectionActivity, CollectionActivity> change)
     {
         object snapshot;
@@ -176,7 +217,7 @@ public sealed partial class PilotApplication
         lock (_collectionGate)
         {
             if (_collectionCancellation is not null) throw new InvalidOperationException("Une collecte est déjà active sur ce poste.");
-            _collectionCancellation = controlled; _collectionIntent = "";
+            _collectionCancellation = controlled; _collectionIntent = ""; _collectionAutomatic = Flag(args, "automatic");
             _collectionActivity = new() { SessionId = session, State = "running", Phase = "Préparation du journal", PhaseCode = "prepare" };
             _collectionContextFingerprint = context.Fingerprint;
             _collectionSourceIdentity = CollectionSourceIdentity();
@@ -363,10 +404,20 @@ public sealed partial class PilotApplication
         catch (OperationCanceledException)
         {
             string intent; lock (_collectionGate) intent = _collectionIntent;
-            outcome = intent == "stop" ? "stopped" : intent == "pause" ? "paused" : budget.IsCancellationRequested && !requestCancellation.IsCancellationRequested ? "budget" : "interrupted";
-            limits.Add(outcome == "budget" ? "Budget de temps atteint ; contenus conservés. La reprise revalide l’index sans réaspirer les contenus inchangés." : "Collecte suspendue ; les contenus enregistrés et le journal sont conservés.");
+            outcome = intent == "stop" ? "stopped" : intent is "pause" or "sleep" ? "paused" : budget.IsCancellationRequested && !requestCancellation.IsCancellationRequested ? "budget" : "interrupted";
+            limits.Add(intent == "sleep" ? SleepPaused
+                : outcome == "budget" ? "Budget de temps atteint ; contenus conservés. La reprise revalide l’index sans réaspirer les contenus inchangés." : "Collecte suspendue ; les contenus enregistrés et le journal sont conservés.");
             CollectionDiagnostic(journal, "interrupted", "Collecte suspendue", "collection-" + outcome, limits[^1], "warning");
             CollectionProgress(s => s with { Message = limits[^1], ErrorCode = "collection-" + outcome });
+        }
+        // A read that fails once the computer goes to sleep fails because of the sleep (network cut, browser frozen): the collection is
+        // paused as for the sleep, not left to be checked. A local storage failure stays one.
+        catch (Exception error) when (IsLibraryCaptureFailure(error) && error is not (SqliteException or IOException or UnauthorizedAccessException) && CollectionIntent() == "sleep")
+        {
+            outcome = "paused";
+            limits.Add(SleepPaused);
+            CollectionDiagnostic(journal, "interrupted", "Collecte suspendue", "collection-paused", SleepPaused + " Lecture interrompue : " + LibraryCaptureFailureMessage(error), "warning");
+            CollectionProgress(s => s with { Message = SleepPaused, ErrorCode = "collection-paused" });
         }
         catch (Exception error) when (IsLibraryCaptureFailure(error))
         {
@@ -420,7 +471,13 @@ public sealed partial class PilotApplication
             finally
             {
                 if (ownsJournal) TicketLibraryStore.ReleaseCapture(runId);
-                lock (_collectionGate) { _collectionCancellation = null; _collectionIntent = ""; }
+                lock (_collectionGate)
+                {
+                    _collectionCancellation = null; _collectionIntent = "";
+                    // The pause of a sleep is kept only when this collection did pause with its resume point saved.
+                    if (_sleepPause is { RunId.Length: 0 } pause && pause.Session == session)
+                        _sleepPause = outcome == "paused" && runId.Length > 0 ? pause with { RunId = runId } : null;
+                }
                 await journal.CompleteAsync(saveBudget.Token).ConfigureAwait(false);
                 CollectionProgress(s => s with { State = outcome, WaitSeconds = 0 });
                 Publish("library.changed", new { captured = true, runId });
@@ -448,6 +505,24 @@ public sealed partial class PilotApplication
             || !Uri.TryCreate(Settings.PortalUrl, UriKind.Absolute, out var portal) || portal.Scheme is not ("http" or "https")) return false;
         var context = LibraryCaptureContext(Settings, LibrarySettings);
         var state = await TicketLibrary.CollectionStateAsync(context.Fingerprint, ct).ConfigureAwait(false);
+        // A collection paused by the sleep of the computer is resumed once, as with Resume, after the computer woke. One resumed,
+        // stopped or replaced since, or of another source, is left as it is. A manual collection stays manual: the schedule is untouched.
+        SleepPause? woke = null;
+        lock (_collectionGate)
+            if (_sleepPause is { Woken: true, RunId.Length: > 0 } pause && _collectionCancellation is null) { woke = pause; _sleepPause = null; }
+        if (woke is not null && woke.Context == context.Fingerprint && state.State == "paused" && state.RunId == woke.RunId)
+        {
+            lock (_executionAdmission)
+            {
+                if (_collectionRequestReserved) return false;
+                CurrentOperation = "library.capture";
+            }
+            EnsureCachedSourceOperationAllowed("library.capture"); EnsureSourceOperationAllowed("library.capture");
+            Log("Réveil du poste : reprise de la collecte mise en pause par la veille.");
+            var resume = JsonSerializer.SerializeToElement(new { mode = "resume", runId = woke.RunId, automatic = woke.Automatic }, Json);
+            Publish("operation.state", new { busy = true, operation = "library.capture" });
+            await CaptureLibraryAsync(resume, ct).ConfigureAwait(false); return true;
+        }
         if (!state.Options.Automatic || !state.Scope.Enabled || state.Held || state.State == "running" || state.NextAt is null || state.NextAt > DateTimeOffset.UtcNow || !state.Options.Allows(DateTimeOffset.UtcNow)) return false;
         lock (_executionAdmission)
         {
