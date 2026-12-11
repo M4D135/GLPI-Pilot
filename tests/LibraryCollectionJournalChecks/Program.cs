@@ -40,6 +40,15 @@ try
             && first.Items.Last().Sequence > second.Items.First().Sequence);
         await store.FinishCaptureAsync(run, "completed", []);
     });
+    await Check("A burst of events is written in one transaction, in order, or not at all", async () =>
+    {
+        var store = Store("batch"); var run = await store.BeginCaptureAsync(context, "incremental");
+        await store.AppendCollectionEventsAsync(run, context, [Event("batch-0", "Lot 0"), Event("batch-1", "Lot 1"), Event("batch-2", "Lot 2")]);
+        await Reject(() => store.AppendCollectionEventsAsync(run, context, [Event("batch-3", "Lot 3"), Event("bad\ncode", "Message.")]));
+        var page = await store.CollectionEventsAsync(run, context);
+        Require(page.Total == 3 && page.Items.Select(x => x.Code).SequenceEqual(["batch-2", "batch-1", "batch-0"]));
+        await store.FinishCaptureAsync(run, "completed", []);
+    });
     await Check("Resuming a capture appends diagnostics without deleting its earlier failure", async () =>
     {
         var store = Store("resume"); var run = await store.BeginCaptureAsync(context, "incremental");

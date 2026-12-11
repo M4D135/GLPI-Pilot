@@ -29,18 +29,27 @@ public sealed class TicketLibraryCollectionEventPage
 public sealed partial class TicketLibraryStore
 {
     public Task AppendCollectionEventAsync(string runId, TicketLibraryCaptureContext context,
-        TicketLibraryCollectionEvent item, CancellationToken ct = default)
+        TicketLibraryCollectionEvent item, CancellationToken ct = default) => AppendCollectionEventsAsync(runId, context, [item], ct);
+
+    /// <summary>Records the events of a run in one transaction. The journal of a collection writes beside its reads and writes: one
+    /// commit per event let a burst of events hold the database, commit after commit, past the wait of the collection's own write
+    /// on a slow disk (FailedFinal, SQLite 5/5 on run 48780301677).</summary>
+    public Task AppendCollectionEventsAsync(string runId, TicketLibraryCaptureContext context,
+        IReadOnlyList<TicketLibraryCollectionEvent> items, CancellationToken ct = default)
     {
-        ValidateRunId(runId); ValidateCaptureContext(context); ValidateCollectionEvent(item);
+        ValidateRunId(runId); ValidateCaptureContext(context);
+        foreach (var item in items) ValidateCollectionEvent(item);
+        if (items.Count == 0) return Task.CompletedTask;
         return Run(c =>
         {
             using var tx = c.BeginTransaction();
             RequireCollectionEventContext(c, tx, runId, context);
-            Execute(c, tx, """
-                INSERT INTO ticket_library_collection_events(run_id,recorded_at,level,stage,code,message,ticket_id)
-                VALUES($run,$at,$level,$stage,$code,$message,$ticket)
-                """, ("$run", runId), ("$at", item.At.ToUniversalTime().ToString("O")), ("$level", item.Level),
-                ("$stage", item.Stage), ("$code", item.Code), ("$message", item.Message), ("$ticket", item.TicketId));
+            foreach (var item in items)
+                Execute(c, tx, """
+                    INSERT INTO ticket_library_collection_events(run_id,recorded_at,level,stage,code,message,ticket_id)
+                    VALUES($run,$at,$level,$stage,$code,$message,$ticket)
+                    """, ("$run", runId), ("$at", item.At.ToUniversalTime().ToString("O")), ("$level", item.Level),
+                    ("$stage", item.Stage), ("$code", item.Code), ("$message", item.Message), ("$ticket", item.TicketId));
             ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
         }, ct);
     }

@@ -102,3 +102,18 @@ Suite donnée le même jour :
   - Un fichier tenu par un autre programme (antivirus, sauvegarde) est signalé.
   - Le prochain échec de `FailedFinal` donnera sa cause dans `limitations`, et la personne qui voit ce message saura quoi faire.
 - **Contrôle sans navigateur :** il fixe ces trois messages et rejoint `--library-capture-only` (4 cas sur 4 sur le Mac).
+
+### Cause nommée : base occupée (SQLite 5/5), 11 décembre 2026
+
+Le run 48780301677, sur `a396323`, porte le message précis. `FailedFinal` y est retombé avec « La bibliothèque locale est restée occupée par une autre opération (SQLite 5/5) » :
+- la relance avait lu ses trois fiches (`processed=3`, `read=3`) ;
+- elle n'a pas pu les confirmer (`unconfirmed=3`) ;
+- elle a duré 38 s, pour deux requêtes d'index et trois lectures de fiche.
+
+Chaque opération de la bibliothèque ouvre sa propre connexion SQLite, sans ordre d'écriture partagé, avec 10 s d'attente au plus. Pendant une collecte, le journal écrit ses événements depuis une boucle de fond, en parallèle des écritures de la collecte, à raison d'une transaction par événement.
+
+- **Hypothèse retenue :** sur un disque Windows lent, une rafale d'événements enchaîne les validations. L'écriture de la collecte, qui réessaie à intervalles, n'obtient pas le verrou avant 10 s.
+- **Mesure sur le Mac :** avec une attente ramenée à 1 s et une trace des opérations longues (instrumentation locale, non commitée), aucune opération n'a dépassé 250 ms et aucun conflit n'est apparu en deux passages. Le conflit ne se reproduit donc que sur un disque lent.
+- **Correction :** le journal écrit d'un coup, dans une seule transaction, tout ce qui attend dans sa file (200 événements au plus). L'écriture de la collecte attend désormais une seule validation, plus une rafale.
+- **Contrôle ajouté :** un lot s'écrit en entier et dans l'ordre, ou pas du tout s'il contient un événement invalide.
+- **Non vérifié :** que ce soit la seule source de conflit. Si l'échec revient, le message dira de nouveau sa cause.

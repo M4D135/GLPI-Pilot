@@ -8,7 +8,7 @@ namespace GlpiPilot.Core;
 /// <summary>A bounded live tail plus an ordered durable writer; browser callbacks never wait on SQLite.</summary>
 internal sealed class LibraryCollectionJournalSession
 {
-    private const int MemoryLimit = 1000;
+    private const int MemoryLimit = 1000, BatchLimit = 200;
     private readonly object _gate = new();
     private readonly TicketLibraryStore? _store;
     private readonly Action _storageFailure;
@@ -69,14 +69,18 @@ internal sealed class LibraryCollectionJournalSession
     {
         try
         {
-            await foreach (var pending in _writes.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            await foreach (var first in _writes.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
             {
+                // What waits is written in one transaction: the collection's own writes then wait for one commit, not for a burst.
+                var pending = new List<(string RunId, TicketLibraryCollectionEvent Item)> { first };
+                while (pending.Count < BatchLimit && _writes.Reader.TryRead(out var next)) pending.Add(next);
                 bool failed; lock (_gate) failed = _failed;
                 if (failed) continue;
                 try
                 {
                     if (_store is null) throw new InvalidOperationException("Stockage du journal indisponible.");
-                    await _store.AppendCollectionEventAsync(pending.RunId, Context, pending.Item, _stop.Token).ConfigureAwait(false);
+                    foreach (var run in pending.GroupBy(p => p.RunId))
+                        await _store.AppendCollectionEventsAsync(run.Key, Context, run.Select(p => p.Item).ToList(), _stop.Token).ConfigureAwait(false);
                 }
                 catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or InvalidOperationException)
                 { StorageFailed(); }
