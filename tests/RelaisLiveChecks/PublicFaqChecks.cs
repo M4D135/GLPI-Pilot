@@ -79,11 +79,13 @@ internal static class PublicFaqChecks
             await Call("profile.select",new{audience="user"});
             await Call("relais.agent.connect",new{});
             int start=requests.Count;
-            var reply=await Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId});
+            // Without a model, said explicitly as in UserHelpChecks: the User profile otherwise uses the installed model, which the
+            // CI step with real weights provides (113 s instead of 2 s, and other sources once, run 48875406242).
+            var reply=await Call("relais.agent.ask",new{question="Mon imprimante USB ne fonctionne plus",audience="user",reasoning="fast",modelId=RelaisModelCatalog.ExpertId,useModel=false});
             var sources=reply.GetProperty("sources");
-            Require(sources.GetArrayLength()==2&&sources.EnumerateArray().All(s=>s.GetProperty("verifiedSolution").GetBoolean()
-                &&s.GetProperty("text").GetString()=="Rebranchez le câble USB." && s.GetProperty("ticketId").GetString()==""),
-                "la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé");
+            bool cited=sources.GetArrayLength()==2&&sources.EnumerateArray().All(s=>s.GetProperty("verifiedSolution").GetBoolean()
+                &&s.GetProperty("text").GetString()=="Rebranchez le câble USB." && s.GetProperty("ticketId").GetString()=="");
+            Require(cited,"la demande Utilisateur cite deux articles FAQ vérifiés sans précédent privé"+(cited?"":" · sources reçues : "+sources));
             Require(reply.GetProperty("answer").GetString()!.Contains("câble USB",StringComparison.Ordinal)
                 &&(!reply.TryGetProperty("ticketDraft",out var draft)||draft.ValueKind==JsonValueKind.Null)
                 &&!reply.ToString().Contains("réservés")&&unexpected==0&&requests.Skip(start).All(u=>u.StartsWith("/glpi/front/helpdesk.faq.php",StringComparison.Ordinal)||u=="/glpi/front/helpdesk.public.php"),
