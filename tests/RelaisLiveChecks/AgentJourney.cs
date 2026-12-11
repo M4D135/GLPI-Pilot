@@ -71,7 +71,7 @@ internal static class AgentJourney
                 Ensure(result.GetProperty("answer").GetString()!.Length>0,"No grounded response.");
                 var next = await Call("relais.agent.ask",new {question="La suite", modelId,reasoning="fast",requestId="3",conversationId});
                 Ensure(next.GetProperty("sources").EnumerateArray().Any(s=>s.GetProperty("ticketId").GetString()=="26"), "The next turn lost or skipped the result cursor.");
-                Console.WriteLine("PASS Agent GUI bridge + real 2B planner + native AND search + sourced answer + continuation");
+                Console.WriteLine("PASS Agent GUI bridge + real planner " + modelId + " + native AND search + sourced answer + continuation");
                 // Through the application, which declares the constant head of each request to the resident engine: a new conversation
                 // with the same kind of request reads its head from the cache.
                 Console.WriteLine($"Moteur résident dans le parcours : {RelaisLocalModel.ResidentAnswers} générations, {RelaisLocalModel.ReusedTokens} tokens repris du cache");
