@@ -125,3 +125,11 @@ Après le regroupement des écritures du journal, `FailedFinal` n'est plus retom
 - le budget du contrôle, 45 s pour toute une collecte, ne laissait pas de marge : une relance saine des trois fiches, cadencées à 1 s, avait pris 38 s sur un runner (run 48780301677).
 
 Le budget d'une collecte passe à 90 s. Il ne sert qu'à détecter un blocage ; le budget d'une transition reste à 45 s. La suite dure environ 3 minutes sur un runner, pour un plafond de 10 minutes dans la CI.
+
+### Runner lent, 11 décembre 2026
+
+Sur `ab14460` (run 48831076534, tentative 1), deux contrôles de la collecte au démarrage ont dépassé leur délai : « the demonstration never dispatches a real or simulated startup collection » et « ordinary home and identity reads do not interrupt automatic collection » (`StartupCollectionChecks.cs:296`).
+
+Dans le même job, la démonstration a mis 46 s à enregistrer ses 60 fiches fictives, contre 1,2 s sur le run vert de `05c7970`, et 68 s pour ses ressources de planning. Ces fiches sont écrites en une seule transaction : la lenteur ne vient donc pas des validations, mais du runner lui-même. `FailedFinal` est passé dans ce job.
+
+Aucune correction : un runner 38 fois plus lent que d'habitude dépasse n'importe quel délai raisonnable. Le job a été relancé.
