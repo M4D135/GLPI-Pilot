@@ -24,6 +24,8 @@ public sealed partial class PilotApplication
         internal Task Completion = Task.CompletedTask;
         internal string State = "working", Phase = "import", DocumentId = "", Message = "Préparation des documents.";
         internal int Completed, Total;
+        // When the progress last changed, to tell a stalled preparation from a slow one.
+        internal long ChangedAt = Environment.TickCount64;
         internal readonly List<object> Issues = [];
     }
 
@@ -143,6 +145,7 @@ public sealed partial class PilotApplication
         {
             if (job.State == state && job.Phase == phase && job.DocumentId == id && job.Completed == completed && job.Total == total && job.Message == message) return;
             (job.State, job.Phase, job.DocumentId, job.Completed, job.Total, job.Message) = (state, phase, id, completed, total, message);
+            job.ChangedAt = Environment.TickCount64;
         }
         PublishDocumentProgress();
     }

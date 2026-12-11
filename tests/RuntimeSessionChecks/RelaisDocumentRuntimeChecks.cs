@@ -165,6 +165,9 @@ namespace GlpiPilot.Runtime
                             completionStatus = completion.Status.ToString(), progressAvailable = entered,
                             state = entered ? job?.State : null, phase = entered ? job?.Phase : null,
                             completed = entered ? job?.Completed : null, total = entered ? job?.Total : null,
+                            // A step in flight waits for the scripted analysis or vectors; none, for the store between two steps.
+                            message = entered ? job?.Message : null, stepInFlight = entered ? _relaisDocumentStep is not null : (bool?)null,
+                            unchangedMs = entered && job is not null ? Environment.TickCount64 - job.ChangedAt : (long?)null,
                             isBusy = IsBusy, currentOperation = CurrentOperation,
                             pauseCount = entered ? (int?)_relaisDocumentPauses : null,
                             sessionLocked = SessionLocked, conversationOnly = ConversationOnly, testMode = IsTestMode

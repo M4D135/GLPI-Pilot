@@ -63,3 +63,14 @@ Plafonds extérieurs relevés pour que chaque contrôle lent se nomme avant d'ê
 Ajout : `--library-capture-only` rejoue les trois cas de collecte réelle. Ils passent sur le Mac avec Chrome (65 s).
 
 Non vérifié : le comportement sur un runner lent. Le prochain échec, s'il y en a un, dira lui-même l'étape lente.
+
+### Qualification, 11 décembre 2026
+
+- Run 48750150218 sur `702da3b` : vert à la deuxième tentative. Tous les contrôles visés par le lot ont passé dès la première.
+- L'échec de la première tentative est nouveau : « Relais documents: explicit import… », dans `relais-v5`. Le contrôle attendait 15 s la fin d'un import aux vecteurs factices. Il l'a trouvé en cours, au premier lot de vecteurs (0 sur 21), sans pause.
+- Le même contrôle a passé en relançant le seul job, puis dans le run 48755931277 de R3b. Cause non établie.
+- Diagnostic ajouté au message de délai :
+  - le dernier message de progression ;
+  - le temps écoulé depuis son dernier changement (`unchangedMs`) ;
+  - si une étape scriptée est en vol (`stepInFlight`). Si aucune ne l'est, l'attente se situe dans le magasin, entre deux étapes.
+- La borne de 15 s reste : le travail légitime prend environ une seconde.
