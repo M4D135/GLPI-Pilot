@@ -116,9 +116,14 @@ Premier jet écrit par le Spark, relu, corrigé et complété par Claude sur `fe
   La réponse l'affiche (« Reclasseur · Ordre des sources ») et le banc l'enregistre dans chaque ligne.
 - **Banc.** `relais.bench.start` accepte `rerank`, le transmet à chaque question et l'inscrit dans l'en-tête du rapport (`reclassement` : non demandé, demandé, ou demandé mais indisponible sur ce poste). Le tableau des composants gagne les colonnes « Reclasseur » et « Sources ordonnées ». Réglages › Assistant lance le banc avec la case du reclasseur.
 - **Interface.** La case devient « Reclasser les souvenirs, tickets et documents ». Elle reste décochée par défaut, et sa clé ne change pas.
+- **Chemins couverts.**
+  - La réponse rédigée depuis la bibliothèque : `RelaisAnswer`, pour les tickets et les documents.
+  - La recherche de tickets des outils OpenCode : `RelaisLibraryTools`.
+  - La réponse rédigée en direct à partir des tickets conservés : `PilotApplication.RelaisWritten.cs`.
 - **Non couverts.**
   - Le parcours sans modèle de langage : `TicketLibraryRelaisAssistant.FindAsync` reclasse ses documents, pas ses tickets.
-  - Les outils de l'agent OpenCode : `RelaisMcpTools.cs`, `PilotApplication.RelaisWritten.cs` et l'appel à `CasesAsync` de `RelaisAnswer.cs` gardent leur ordre.
+  - L'appel de la bibliothèque par l'agent (`RelaisAgentTalk`) : il ne reçoit pas le choix de la question.
+  - `RetellAsync` garde volontairement l'ordre de la réponse précédente qu'il raconte.
 - **Contrôles sans modèle.**
   - `RelaisVectorChecks.RerankedAsync` : ordre inversé, égalités, cas exact en tête, quatre réponses inutilisables, annulation.
   - `RelaisVectorChecks.RankRun` : le compte de la question.

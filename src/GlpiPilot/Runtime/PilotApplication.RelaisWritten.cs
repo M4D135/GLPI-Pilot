@@ -158,7 +158,7 @@ public sealed partial class PilotApplication
         async Task ReadKeptAsync()
         {
             turn.Ranking = await RelaisSearch.RankAsync(TicketLibrary, chat.Installation, reading.Words(turn.Question), turn.Vector, user, ct, cited.Select(p => p.Key).ToList(), turn.Question, turn.Talk.Recall, turn.Talk.Meaning);
-            var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct);
+            var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct, turn.Talk.Rank);
             if (cases.Count == 0) return;
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
             var sources = cases.SelectMany((found, group) => found.Also.Take(RelaisAnswer.OthersCited).Prepend(found.Ticket).Select(view => TicketLibraryRelaisAssistant.Source(view, group, user)));

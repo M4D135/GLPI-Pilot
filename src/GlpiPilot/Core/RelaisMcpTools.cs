@@ -396,7 +396,7 @@ internal sealed class RelaisLibraryTools(TicketLibraryStore store, string instal
     {
         var vector = await RelaisRecall.VectorAsync(Conversation!, installation, publicOnly: false, question, question, ct).ConfigureAwait(false);
         var ranking = await RelaisSearch.RankAsync(store, installation, question, vector, publicOnly: false, ct, message: question, recall: Conversation!.Recall, meaningRun: Conversation.Meaning).ConfigureAwait(false);
-        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct).ConfigureAwait(false);
+        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, publicOnly: false, ct, rank: Conversation.Rank).ConfigureAwait(false);
         return cases.Select(found => Ticket(found.Ticket, found.Ticket.Excerpt)).ToList();
     }
 
