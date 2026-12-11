@@ -238,6 +238,9 @@ public sealed partial class PilotApplication
         {
             try
             {
+                // Each batch gets the generation limit of its model, like every other generation. Two minutes made a 9B on a modest
+                // processor fail the same batch at every resume (qwen3.8-9b-distill on a Windows runner, run 48811441803).
+                var batchLimit = RelaisDocumentTestAnalysis is not null ? TimeSpan.FromMinutes(2) : RelaisModelCatalog.Language(modelId).GenerationLimit;
                 while (analyzed < passages.Count)
                 {
                     var batch = RelaisRagPreparation.Next(passages, analyzed);
@@ -246,7 +249,7 @@ public sealed partial class PilotApplication
                     var notes = await DocumentStepAsync(job, async step =>
                     {
                         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(step);
-                        deadline.CancelAfter(TimeSpan.FromMinutes(2));
+                        deadline.CancelAfter(batchLimit);
                         try
                         {
                             var prompt = RelaisRagPreparation.Prompt(item.Name, batch);
@@ -255,7 +258,7 @@ public sealed partial class PilotApplication
                             return RelaisRagPreparation.Read(raw, batch);
                         }
                         catch (OperationCanceledException) when (!step.IsCancellationRequested)
-                        { throw new TimeoutException("L’analyse d’un lot a dépassé deux minutes. Les lots terminés sont conservés ; vous pouvez reprendre."); }
+                        { throw new TimeoutException($"L’analyse d’un lot a dépassé {batchLimit.TotalMinutes:0} minutes. Les lots terminés sont conservés ; vous pouvez reprendre."); }
                     });
                     analyzed += batch.Count;
                     summary = RelaisRagPreparation.Append(summary, notes, out var bounded);

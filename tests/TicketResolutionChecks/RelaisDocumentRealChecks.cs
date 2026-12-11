@@ -35,7 +35,8 @@ internal static class RelaisDocumentRealChecks
             string raw;
             using (var analysisLimit = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                analysisLimit.CancelAfter(TimeSpan.FromMinutes(2));
+                // The limit of the application for one batch: the generation limit of the model.
+                analysisLimit.CancelAfter(RelaisModelCatalog.Language(modelId).GenerationLimit);
                 raw = await local.WriteAsync(RelaisRagPreparation.Writing,
                     RelaisRagPreparation.Prompt(imported.Name, passages), analysisLimit.Token);
             }
