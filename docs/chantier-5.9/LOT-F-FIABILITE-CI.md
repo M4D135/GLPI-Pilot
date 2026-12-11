@@ -85,3 +85,11 @@ Run 48762281698 sur `cb99a44`, première tentative. Deux échecs sans rapport av
 | Fenêtre surgissante des contrôles d'automatisation | `WaitForLoadStateAsync` coupé à 30 s (`Program.cs:329`). | Cause non établie ; à surveiller. |
 
 Les deux ont passé à la deuxième tentative du même run.
+
+### `FailedFinal` de nouveau, 11 décembre 2026
+
+Run 48775047149 sur `6044372`, job « interfaces WebView complètes ». Le contrôle est sans lien avec le lot qualifié. Son message enrichi tranche enfin entre les hypothèses du 11 décembre :
+- la relance explicite n'a rien lu : `processed=0`, `read=0`, `failed=0`, `partial=0`, `retryCount=3`, `finalScopeVerified=false` ;
+- elle a échoué à l'enregistrement local, avec la limite « L'enregistrement local n'a pas abouti. Vérifiez le dossier et l'espace… ».
+
+Ce n'est donc ni une relance vide ni un index GLPI en échec, mais un échec de stockage local sur le runner, avant toute lecture. La piste à vérifier est un verrou de fichier ou de base SQLite encore tenu par l'opération précédente. Le message ne donne pas l'exception d'origine : la prochaine étape est de l'ajouter au diagnostic du contrôle.
