@@ -442,7 +442,9 @@ try {
                 @{ Project = 'CompletionChecks'; Log = 'completion-checks.log'; Summary = '46/46 Completion checks passed.' },
                 @{ Project = 'AdministrationChecks'; Log = 'administration-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 administration checks passed\.\r?$' },
                 @{ Project = 'ComponentChecks'; Log = 'component-checks.log'; Summary = ''; Pattern = '(?m)^([1-9]\d*)/\1 vérifications de composants réussies\.\r?$' },
-                @{ Project = 'UpdateChecks'; Log = 'update-checks.log'; Summary = ''; Pattern = '\d+/\d+ update checks passed\.' },
+                # Each Windows signature check may take up to 120 seconds before it reports a blockage, and a check prepares two
+                # launchers: the suite bound stays above its usual minute plus two such waits, so the failing check names itself.
+                @{ Project = 'UpdateChecks'; Log = 'update-checks.log'; Summary = ''; Pattern = '\d+/\d+ update checks passed\.'; TimeoutSeconds = 420 },
                 @{ Project = 'LanguageAssistantChecks'; Log = 'language-assistant-checks.log'; Summary = ''; Pattern = '\d+/\d+ language assistant checks passed; synthetic handlers only, no provider contacted\.' },
                 @{ Project = 'NativeImportChecks'; Log = 'native-import-checks.log'; Summary = '40/40' },
                 @{ Project = 'ExportChecks'; Log = 'export-checks.log'; Summary = '6/6' },
@@ -565,8 +567,11 @@ try {
                 # The memory of the assistant added its checks to the runtime session suite: 180 to 200 seconds on a hosted runner, which a slow one exceeds.
                 $timeout = 240
                 switch ($suite) {
-                    'WebViewChecks' { $arguments += @('--', '--screenshots', (Join-Path $logs 'web-preview')); $pattern += 'WebView integration checks passed\.' }
-                    'RuntimeSessionChecks' { $pattern = '(?m)^([1-9]\d*)/\1 Runtime session isolation and shutdown checks passed\.\r?$'; $timeout = 360 }
+                    # About 110 seconds on a hosted runner; the demonstration it opens may wait 120 seconds before it reports a blockage.
+                    'WebViewChecks' { $arguments += @('--', '--screenshots', (Join-Path $logs 'web-preview')); $pattern += 'WebView integration checks passed\.'; $timeout = 360 }
+                    # 255 and 292 seconds on the slow runners of 10 December 2026, and a slow capture case may take up to 315 seconds
+                    # before it reports its own step: this bound must stay above both, or the process is cut without naming the slow case.
+                    'RuntimeSessionChecks' { $pattern = '(?m)^([1-9]\d*)/\1 Runtime session isolation and shutdown checks passed\.\r?$'; $timeout = 600 }
                     'AnalyticsBridgeChecks' { $arguments += @('--', '--web'); $pattern += 'analytics bridge and scoped-history checks passed\.' }
                     'WorkplaceBridgeChecks' { $pattern += 'Workplace bridge and WebView checks passed\.' }
                     'TerrainBridgeChecks' { $pattern += 'terrain bridge checks passed\.' }

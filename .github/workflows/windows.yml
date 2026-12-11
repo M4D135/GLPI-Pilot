@@ -250,7 +250,9 @@ jobs:
             Set-Content -LiteralPath artifacts/windows-ci/logs/build-context.log -Encoding utf8
 
       - name: Diagnostics, pilotage, calendrier et partage métier
-        timeout-minutes: 18
+        # 13,6 minutes sur la tentative verte du run 48640172163 ; une vérification de signature bloquée peut ajouter
+        # quatre minutes avant de se nommer (UpdateChecks, 420 s) : la borne de l'étape reste au-dessus.
+        timeout-minutes: 24
         run: ./build-tools/Invoke-WindowsCi.ps1 -Stage BclChecks
 
       - name: Vérifier le navigateur et les exports sur des pages synthétiques
