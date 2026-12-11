@@ -95,7 +95,7 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 
 ## Dépôt privé depuis le 11 décembre 2026
 
-Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée. Le soir même, avec son accord, il a été rendu public environ deux heures, le temps de qualifier la fusion dans `main`, puis remis en privé.
+Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée. Le soir même, avec son accord, il a été rendu public une heure et demie, le temps de qualifier la fusion dans `main`, puis remis en privé.
 
 - La mise à jour des postes n'est pas touchée : elle passe par un dossier partagé (`SharedUpdateFolder`), pas par GitHub.
 - Les releases et leurs fichiers ne sont plus téléchargeables sans compte autorisé.
