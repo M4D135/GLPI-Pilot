@@ -3,6 +3,8 @@ import importlib.util
 import io
 import json
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -25,6 +27,18 @@ def report(questions, **header):
 
 
 class RelaisBenchReportChecks(unittest.TestCase):
+    def run_comparison(self, before, after, *, strict=True):
+        with tempfile.TemporaryDirectory() as folder:
+            first, second = (pathlib.Path(folder) / name for name in ('avant.json', 'apres.json'))
+            first.write_text(json.dumps(before), encoding='utf-8')
+            second.write_text(json.dumps(after), encoding='utf-8')
+            command = [sys.executable, '-X', 'utf8', str(path), 'compare', str(first), str(second)]
+            if strict:
+                command.append('--strict')
+            result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', check=False)
+        self.assertEqual(result.stderr, '')
+        return result
+
     def setUp(self):
         self.before = report([
             question('actifs', 'reussie', 2.0, steps=(('search', 1500), ('answer', 500))),
@@ -176,6 +190,63 @@ class RelaisBenchReportChecks(unittest.TestCase):
             wrong.write_text(json.dumps(duplicated), encoding='utf-8')
             with self.assertRaises(ValueError):
                 bench.load(wrong)
+
+    def test_strict_cli_rejects_every_lost_success(self):
+        before = report([question('preuve', 'reussie', 1.0)])
+        for verdict in ('echouee', 'erreur', 'ignoree', 'observee'):
+            with self.subTest(verdict=verdict):
+                after = report([question('preuve', verdict, 1.0)])
+                result = self.run_comparison(before, after)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f'preuve : reussie → {verdict}', result.stdout)
+                self.assertIn('PREUVE PERDUE' if verdict in ('ignoree', 'observee') else 'RÉGRESSION', result.stdout)
+
+    def test_strict_cli_rejects_a_missing_success_but_keeps_the_descriptive_report(self):
+        before = report([question('conservee', 'reussie', 1.0), question('retiree', 'reussie', 2.0)])
+        after = report([question('conservee', 'reussie', 1.0)])
+        for strict, code in ((True, 1), (False, 0)):
+            with self.subTest(strict=strict):
+                result = self.run_comparison(before, after, strict=strict)
+                self.assertEqual(result.returncode, code)
+                self.assertIn('PREUVE PERDUE retiree : reussie → absente du rapport', result.stdout)
+                self.assertIn('Questions retirées : retiree', result.stdout)
+                self.assertIn('Réussies sur les 1 questions communes : 1 → 1', result.stdout)
+
+    def test_strict_cli_does_not_turn_other_catalogue_changes_into_lost_proofs(self):
+        before = report([question('conservee', 'reussie', 1.0), *[
+            question(verdict, verdict, 1.0) for verdict in ('echouee', 'erreur', 'ignoree', 'observee')]])
+        after = report([question('conservee', 'reussie', 1.0), question('nouvelle', 'echouee', 1.0)],
+                       jeu='Autre nom', modele='Autre modèle', source='Bibliothèque locale')
+        result = self.run_comparison(before, after)
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn('PREUVE PERDUE', result.stdout)
+        self.assertNotIn('RÉGRESSION', result.stdout)
+        self.assertIn('Questions retirées : echouee, erreur, ignoree, observee', result.stdout)
+        self.assertIn('Questions ajoutées : nouvelle', result.stdout)
+
+    def test_strict_cli_distinguishes_interrupted_reports_from_regressions(self):
+        for side in ('Avant', 'Après'):
+            with self.subTest(side=side):
+                before = report([question('preuve', 'reussie', 1.0)], complet=side != 'Avant')
+                after = report([question('preuve', 'reussie', 1.0)], complet=side != 'Après')
+                result = self.run_comparison(before, after)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f'COMPARAISON PARTIELLE {side} : passage interrompu', result.stdout)
+                self.assertIn('Réussies sur les 1 questions communes : 1 → 1', result.stdout)
+                self.assertEqual(self.run_comparison(before, after, strict=False).returncode, 0)
+        after = report([question('preuve', 'echouee', 1.0)], complet=False)
+        result = self.run_comparison(report([question('preuve', 'reussie', 1.0)]), after)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('RÉGRESSION preuve : reussie → echouee', result.stdout)
+
+    def test_strict_cli_keeps_older_reports_without_completion_field_compatible(self):
+        before = report([question('preuve', 'reussie', 1.0)])
+        after = report([question('preuve', 'reussie', 1.0)])
+        del before['complet']
+        del after['complet']
+        result = self.run_comparison(before, after)
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn('COMPARAISON PARTIELLE', result.stdout)
 
 
 if __name__ == '__main__':

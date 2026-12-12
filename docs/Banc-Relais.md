@@ -232,6 +232,28 @@ python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json
 python build-tools/relais_bench.py resume rapport.json
 ```
 
+### Comparaison stricte
+
+Pour vérifier que les réussites acquises sont toujours démontrées :
+
+```
+python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json --strict
+```
+
+La commande affiche toujours le rapport de comparaison, puis rend le code de sortie suivant :
+
+| Code | Signification |
+| --- | --- |
+| `0` | Toutes les questions auparavant réussies sont encore présentes et réussies ; aucun des deux rapports ne déclare un passage interrompu. |
+| `1` | Une réussite est devenue un échec ou une erreur, ou sa preuve a disparu : question absente, ignorée ou simplement observée. |
+| `2` | Au moins un rapport déclare `complet: false`. La comparaison est partielle ; les pertes visibles restent affichées, mais elle ne conclut pas sur le passage entier. |
+
+« RÉGRESSION » désigne une réussite devenue un échec ou une erreur. « PREUVE PERDUE » désigne une réussite qui n’est plus vérifiée : elle n’établit pas à elle seule une régression de l’application. Une question ajoutée ou le retrait d’une question qui n’était pas réussie dans le rapport de référence ne font pas échouer cette vérification de conservation des réussites. Elle ne remplace donc pas la lecture des échecs propres au nouveau passage.
+
+Un changement de modèle, de source ou de nom du jeu ne bloque pas à lui seul la comparaison. Les identifiants doivent continuer de désigner les mêmes questions et les mêmes critères ; le script ne peut pas établir cette équivalence pour les textes masqués ni garantir que les documents et tickets sources sont restés identiques. Pour explorer deux catalogues différents, la comparaison sans `--strict` conserve un code de sortie nul tout en affichant les questions ajoutées, retirées et les preuves perdues.
+
+Les anciens rapports sans champ `complet` restent lisibles et sont traités comme auparavant. En revanche, un passage explicitement interrompu ne peut plus donner un succès strict, même si les quelques questions présentes sont toutes réussies.
+
 ## Comparer avec et sans reclassement
 
 Passer le même fichier de questions deux fois, avec le même modèle, le même raisonnement et la même bibliothèque. La première fois, décocher **Reclasser les souvenirs, tickets et documents** dans Réglages › Assistant ; la seconde, la cocher. Le banc reprend ce choix au lancement, l'affiche pendant le passage et l'inscrit dans l'en-tête du rapport : `reclassement` vaut « non demandé », « demandé », ou « demandé, indisponible sur ce poste » sans poids ni moteur résident. Puis :

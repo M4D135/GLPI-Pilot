@@ -180,7 +180,11 @@ def summary(report):
 
 
 def compare(before, after):
-    """Lines describing what changed between two runs of the same questions, and the regressions."""
+    """Compare stable question IDs and return lost successes, including proofs no longer exercised.
+
+    Model, source and catalogue names may differ: they do not themselves lose a proof. A new question or a
+    removed unsuccessful question is descriptive only. Reusing an ID assumes the same question and criteria.
+    """
     old = {question['id']: question for question in before['questions']}
     new = {question['id']: question for question in after['questions']}
     lines, regressions = [], []
@@ -190,6 +194,8 @@ def compare(before, after):
                      + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else '')
                      + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else '')
                      + (f" · reclassement {report['reclassement']}" if report.get('reclassement') else ''))
+        if not report.get('complet', True):
+            lines.append(f'COMPARAISON PARTIELLE {name} : passage interrompu ; seules les questions présentes sont comparées.')
     shared = [key for key in old if key in new]
     for key in shared:
         was, now = old[key]['verdict'], new[key]['verdict']
@@ -199,13 +205,19 @@ def compare(before, after):
         if now == 'erreur':
             detail = (new[key].get('erreur') or {}).get('message', '')
         line = f'{key} : {was} → {now}' + (f' ({detail})' if detail else '')
-        if was == 'reussie' and now in ('echouee', 'erreur'):
+        if was == 'reussie':
             regressions.append(line)
-            lines.append('RÉGRESSION ' + line)
+            # A skipped or unjudged answer lost its evidence; it does not prove a functional regression.
+            lines.append(('RÉGRESSION ' if now in ('echouee', 'erreur') else 'PREUVE PERDUE ') + line)
         elif now == 'reussie':
             lines.append('PROGRÈS ' + line)
         else:
             lines.append('CHANGEMENT ' + line)
+    for key in old:
+        if key not in new and old[key]['verdict'] == 'reussie':
+            line = f'{key} : reussie → absente du rapport'
+            regressions.append(line)
+            lines.append('PREUVE PERDUE ' + line)
     for key in shared:
         was, now = old[key]['dureeS'], new[key]['dureeS']
         if 'erreur' in (old[key]['verdict'], new[key]['verdict']) or abs(now - was) < 2 or abs(now - was) < .25 * max(was, .1):
@@ -246,14 +258,21 @@ def main(arguments=None):
     both = commands.add_parser('compare', help='comparer deux passages du même fichier de questions')
     both.add_argument('before')
     both.add_argument('after')
-    both.add_argument('--strict', action='store_true', help='code de sortie 1 si une question réussie ne réussit plus')
+    both.add_argument('--strict', action='store_true', help='code 1 si une réussite est perdue ; code 2 si un passage est interrompu')
     args = parser.parse_args(arguments)
     if args.command == 'resume':
         print('\n'.join(summary(load(args.report))))
         return 0
-    lines, regressions = compare(load(args.before), load(args.after))
+    before, after = load(args.before), load(args.after)
+    lines, regressions = compare(before, after)
     print('\n'.join(lines))
-    return 1 if args.strict and regressions else 0
+    if not args.strict:
+        return 0
+    # Older reports do not declare completeness. Explicit interruptions cannot pass a strict comparison,
+    # even if every question written before the stop still succeeded. Keep the report and its losses visible.
+    if any(not report.get('complet', True) for report in (before, after)):
+        return 2
+    return 1 if regressions else 0
 
 
 if __name__ == '__main__':
