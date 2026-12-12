@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import json
+import re
 import subprocess
 import sys
 
@@ -14,7 +15,10 @@ parser.add_argument(
     type=Path,
     help="rapports comparables de la première campagne pour rejouer les mêmes cas du 9B",
 )
+parser.add_argument("--commit", help="révision Git complète du binaire qui a produit ces relevés")
 args = parser.parse_args()
+if args.commit and not re.fullmatch(r"[a-f0-9]{40}", args.commit):
+    parser.error("--commit exige les 40 chiffres hexadécimaux de la révision mesurée")
 w = args.dossier.resolve()
 repo = Path(__file__).resolve().parents[5]
 bench = args.banc or repo / "build-tools/relais_bench.py"
@@ -43,7 +47,7 @@ def export(file, title, setting, complete, rows, model, reasoning):
         dict(
             format="glpi-aipilot-banc/1",
             application=title,
-            commit="335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+            **({"commit": args.commit} if args.commit else {}),
             modele=model,
             raisonnement=reasoning,
             reglageMoteur=setting,

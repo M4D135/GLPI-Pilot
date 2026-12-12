@@ -67,6 +67,8 @@ Le script suppose le client .NET installé dans `~/.dotnet`. Les journaux, le ra
 
 ## Comparer les résultats
 
+Pour attribuer les rapports dérivés à un exécutable, passer `--commit` avec les 40 caractères de sa révision de construction. Quand cette provenance est inconnue, le rapport omet le champ.
+
 Le comparateur de la PR #14 a également servi pour les relevés publiés. Depuis un clone qui possède la révision, les commandes suivantes créent les rapports du banc, vérifient les questions et critères puis enregistrent le code de sortie de chaque paire. Sans `--banc`, le script prend `build-tools/relais_bench.py` du clone courant.
 
 ```sh
