@@ -679,7 +679,7 @@ public static class TicketLibraryRelaisAssistant
 
     /// <summary>The passage of an excerpt to highlight: the sentence naming most requested terms, otherwise the first one,
     /// joined to the next while short. It is always an exact slice of the excerpt.</summary>
-    internal static string Passage(string excerpt, IReadOnlySet<string> terms)
+    internal static string Passage(string excerpt, IReadOnlySet<string> terms, bool coverAnswer = false)
     {
         var spans = new List<(int Start, int End)>();
         void Add(int start, int end)
@@ -698,6 +698,26 @@ public static class TicketLibraryRelaisAssistant
         var index = Enumerable.Range(0, spans.Count).OrderByDescending(i => Hits(spans[i])).ThenBy(i => i).First();
         var (start, end) = spans[index];
         for (var next = index + 1; end - start < 80 && next < spans.Count && spans[next].End - start <= 320; next++) end = spans[next].End;
+        // Under a single citation several sentences may support different parts of the answer.
+        // Add an adjacent sentence only when the wider exact slice supplies additional evidence.
+        if (coverAnswer && terms.Count > 0)
+        {
+            var words = spans.Select(span => TicketLibraryResolutionService.RelaisContentWords(excerpt[span.Start..span.End]).Where(terms.Contains).ToArray()).ToArray();
+            var best = words.Skip(index).TakeWhile((_, offset) => spans[index + offset].End <= end).SelectMany(group => group).Distinct().Count();
+            var minimumGain = best + 1;
+            for (var first = index; first >= 0 && spans[index].End - spans[first].Start <= 320; first--)
+            {
+                var covered = new HashSet<string>(StringComparer.Ordinal);
+                for (var last = first; last < spans.Count && spans[last].End - spans[first].Start <= 320; last++)
+                {
+                    covered.UnionWith(words[last]);
+                    if (last < index || covered.Count < minimumGain || covered.Count < best
+                        || covered.Count == best && spans[last].End - spans[first].Start >= end - start) continue;
+                    best = covered.Count;
+                    (start, end) = (spans[first].Start, spans[last].End);
+                }
+            }
+        }
         if (end - start > 320)
         {
             var cut = excerpt.LastIndexOf(' ', start + 319, 280);

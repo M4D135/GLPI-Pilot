@@ -37,6 +37,18 @@ internal static class RelaisAttributionChecks
         Require(Choose("Le dossier #8811 confirme-t-il que le témoin violet clignote deux fois ?", fact).Grounded
             && !Choose("Le dossier #8811 confirme-t-il que le témoin violet clignote trois fois ?", fact).Grounded,
             "Une affirmation hors vocabulaire des gestes peut être confirmée mot pour mot.");
+        var version = pump with { Solution = "La mise à jour a été effectuée hier." };
+        const string operation = "Dans le dossier #8811, le service a-t-il effectivement réalisé la mise à jour après le blocage, ou reste-t-elle à faire ?";
+        Require(Choose(operation, version).Grounded
+            && !Choose(operation, version with { Solution = "La mise à jour a été planifiée. Le remplacement a été effectué." }).Grounded
+            && !Choose(operation, version with { Solution = "La mise à jour nécessite une autorisation, le contrôle a été effectué." }).Grounded
+            && !Choose(operation, version with { Solution = "La mise à jour n’a pas été effectuée." }).Grounded,
+            "Une intervention réalisée se distingue de sa planification, de sa négation et de l’achèvement d’une autre action.");
+        const string steps = "Le tableau de contrôle fonctionne à nouveau. Le nouveau profil colorimétrique est maintenant visible dans la console. L’accusé a été transmis par SMS à la permanence.";
+        var words = RelaisAnswer.Supported("Le dossier colorimétrique [1]. " + steps, 1, "Par quel canal la permanence a-t-elle reçu l’accusé ?");
+        var proof = TicketLibraryRelaisAssistant.Passage(steps, words, coverAnswer: true);
+        Require(steps.Contains(proof) && proof.Contains("transmis par SMS") && proof.Length <= 320,
+            "La citation inclut la modalité demandée, même lorsqu’une autre étape du même dossier la précède.");
         var unrelated = Item("8813", "Travaux sur le réseau", "Le routeur a perdu son alimentation.", "La batterie a été changée.");
         var matching = Choose("Le routeur a perdu son alimentation, quelle batterie ?", pump, unrelated);
         Require(matching.Evidence.SequenceEqual([1]) && matching.Nearby.SequenceEqual([1]), "Un dossier sans rapport ne donne ni étape ni carte.");
@@ -60,7 +72,9 @@ internal static class RelaisAttributionChecks
             "Le voyant de la station clignote.", [], $"Le connecteur de la station a été nettoyé sur le port {i}.", i));
         var target = new RelaisQualityChecks.Ticket("8940", "espace", "Activation du profil personnel", "Atelier", "La station attend l’espace partagé.", [],
             "Une fois activé, rattacher l’espace partagé au profil personnel pour le rendre visible.", 12);
-        var library = distractors.Append(target).ToArray();
+        var shortEntry = new RelaisQualityChecks.Ticket("8941", "version", "La mise à jour a été effectuée", "Atelier",
+            "Le traitement des images de la sonde est interrompu.", [], "La mise à jour a été effectuée.", 13);
+        var library = distractors.Append(target).Append(shortEntry).ToArray();
         var (store, installation) = await RelaisQualityChecks.OpenAsync(root, new(library, []));
         var keys = library.Select(t => ObjectIdentity.Key(installation,"Ticket",t.Id)).ToList();
         var ranking = new RelaisRanking(keys, keys.ToDictionary(key => key, _ => .55), []) { OperatorQuestion = question };
@@ -79,6 +93,10 @@ internal static class RelaisAttributionChecks
         var technical = await Ask(question);
         Require(technical.Sources.Select(s => s.Ticket.Id).SequenceEqual([target.Id]) && technical.Points.Single().Quote.Contains("espace partagé"),
             "La réponse et sa carte ne créditent que le dossier qui documente la suite.");
+        var restored = await Ask("Dans le dossier #8941, le service a-t-il réalisé la mise à jour après le blocage, ou reste-t-elle à faire ?");
+        Require(restored.Sources.Select(s => s.Ticket.Id).SequenceEqual([shortEntry.Id])
+            && restored.Points.Single().Quote.Contains("mise à jour a été effectuée"),
+            "Une intervention consignée en peu de mots dans la rubrique Solution du ticket nommé reste lisible.");
         var mismatch = await Ask("Dans le ticket #8940, le technicien confirme-t-il avoir remplacé le ventilateur ?");
         Require(mismatch.Message.Contains("confirmer") && mismatch.Sources.Count == 0 && mismatch.Points.Count == 0
             && mismatch.Similar.Single().Ticket.Id == target.Id && mismatch.Similar[0].Passages.Any(p => p.Section == "Rubrique Solution" && target.Solution.Contains(p.Texte)),

@@ -21,8 +21,12 @@ internal static class RelaisAttribution
     private static readonly Regex TimeEvidence = new(@"\b(?:synchronis\w*|propag\w*|replic\w*|traitement differe|en arriere.plan|instantan\w*|immediat\w*|attendre|attente|prend\w*\s+(?:du|un peu de)\s+temps|peut\s+prendre|\d+\s*(?:s|min|h|secondes?|minutes?|heures?|jours?))\b", RegexOptions.CultureInvariant);
     private static readonly Regex QuantityAsked = new(@"\b(?:combien de (?:secondes|minutes|heures|jours)|(?:delai|duree) (?:exact\w*|precis\w*|chiffr\w*))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Quantity = new(@"\b(?:\d+(?:[,.]\d+)?|une?|deux|trois|quatre|cinq|dix|quinze|trente)\s*(?:s|min|h|secondes?|minutes?|heures?|jours?)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Action = new(@"\b(?<action>remplac\w*|chang\w*|redemarr\w*|relanc\w*|reinitialis\w*|reinstall\w*|desinstall\w*|install\w*|supprim\w*|ajout\w*|branch\w*|debranch\w*|desactiv\w*|activ\w*|associ\w*|rattach\w*|nettoy\w*|restaur\w*)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Action = new(@"\b(?<action>(?:mis(?:e?s?)?|mettre)\s+a\s+jour|actualis\w*|remplac\w*|chang\w*|redemarr\w*|relanc\w*|reinitialis\w*|reinstall\w*|desinstall\w*|install\w*|supprim\w*|ajout\w*|branch\w*|debranch\w*|desactiv\w*|activ\w*|associ\w*|rattach\w*|nettoy\w*|restaur\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Confirms = new(@"\b(?:confirm\w*|prescrit\w*|recommand\w*|attest\w*|effectivement|a.t.il|a.t.elle|indiqu\w*\s+(?:avoir|que)|a ete|ont ete|a.remplace|a.redemarre)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex NominalUpdate = new(@"\b(?:la|une|cette|sa|de|les|des)\s+$", RegexOptions.CultureInvariant);
+    private static readonly Regex DoneAfter = new(@"^\s*(?:(?:de|du|des|d['’]|sur)\s*(?:[\p{L}\p{N}-]+\s*){1,5})?(?:(?:a|ont|avait|avaient)\s+(?:bien\s+|deja\s+)?ete\s+|(?:est|sont)\s+)?(?:bien\s+|deja\s+)?(?:effectue\w*|realise\w*|termine\w*|acheve\w*)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex DoneBefore = new(@"\b(?:a|ont|avait|avaient)(?:\s+bien|\s+deja)?\s+(?:ete\s+|(?:effectue|realise|termine|acheve)\s+(?:la|le|une?|sa|son|les)\s+)?$", RegexOptions.CultureInvariant);
+    private static readonly Regex Proposed = new(@"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*|planifi\w*|demande de|a faire|a verifier|a confirmer)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequestedObjectEnd = new(@"[,;:.!?]|\b(?:est|sont|a ete|pour|selon|et|car|apres|avant|dans le (?:ticket|dossier)|en vue de|afin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Clauses = new(@"[.;!?\n]|\b(?:mais|puis|tandis que|alors que)\b", RegexOptions.CultureInvariant);
@@ -60,6 +64,7 @@ internal static class RelaisAttribution
     private static string[] BodyTerms(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Select(Term).ToArray();
     private static string Family(string form) => form switch
     {
+        _ when form.EndsWith("a jour", StringComparison.Ordinal) || form.StartsWith("actualis", StringComparison.Ordinal) => "actualiser",
         _ when form.StartsWith("remplac") || form.StartsWith("chang") => "remplacer",
         _ when form.StartsWith("redemarr") || form.StartsWith("relanc") => "redémarrer",
         _ when form.StartsWith("associ") || form.StartsWith("rattach") => "associer",
@@ -75,16 +80,25 @@ internal static class RelaisAttribution
         var tail = RequestedObjectEnd.Split(text[start..], 2)[0];
         return ObjectWords(tail);
     }
+    // A short entry may reuse only terms from its title. For an explicitly requested ticket,
+    // a completed operation written in its Solution can still be read and checked against the question.
+    internal static bool RecordedOperation(string solution) => Clauses.Split(Normalize(solution)).Any(clause =>
+        !Unperformed.IsMatch(clause) && !Proposed.IsMatch(clause) && Action.Matches(clause).Any(action => CompletedAt(clause, action)));
+
+    private static bool CompletedAt(string clause, Match action) =>
+        DoneAfter.IsMatch(clause[(action.Index + action.Length)..]) || DoneBefore.IsMatch(clause[..action.Index]);
+
     private static bool SupportsAction(string solution, string family, string[] target, bool completed)
     {
         foreach (var clause in Clauses.Split(Normalize(solution)))
         {
-            if (Unperformed.IsMatch(clause) || completed && Regex.IsMatch(clause, @"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*)\b")) continue;
+            if (Unperformed.IsMatch(clause) || completed && Proposed.IsMatch(clause)) continue;
             var actions = Action.Matches(clause);
             for (int i = 0; i < actions.Count; i++)
             {
                 var action = actions[i];
                 if (Family(action.Value) != family) continue;
+                if (family == "actualiser" && completed && !CompletedAt(clause, action)) continue;
                 if (target.Length == 0) return true;
                 var end = i + 1 == actions.Count ? clause.Length : actions[i + 1].Index;
                 var direct = ObjectAfter(clause[..end], action.Index + action.Length);
@@ -166,7 +180,8 @@ internal static class RelaisAttribution
         var action = Action.Match(normalized);
         var claim = exclusive && action.Success;
         var target = claim ? ObjectAfter(normalized, action.Index + action.Length) : [];
-        if (claim && target.Length == 0 && Confirms.IsMatch(normalized))
+        if (claim && target.Length == 0 && Confirms.IsMatch(normalized)
+            && !(action.Value.StartsWith("mise", StringComparison.Ordinal) && NominalUpdate.IsMatch(normalized[..action.Index])))
         {
             var before = Regex.Split(normalized[..action.Index], @"[,;:!?]").Last();
             var subject = Regex.Replace(before, @"\b(?:a-t-il|a-t-elle|ont-ils|ont-elles|a|ont|bien|deja|ete|est|sont)\b", " ");

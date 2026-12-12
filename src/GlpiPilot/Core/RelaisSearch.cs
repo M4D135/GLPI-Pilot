@@ -97,9 +97,10 @@ internal static class RelaisSearch
     {
         var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
         bool Close(string key) => ranking.Reads(ranking.Closeness(key), failed is not null);
+        var named = publicOnly ? [] : RelaisAttribution.ReferencedIds(ranking.OperatorQuestion);
         var precise = ranking.Precise.Where(key => failed is null || Close(key)).ToList();
         if (precise.Count > 0)
-            precise = (await CasesAsync(store, installation, left.Union(precise).ToList(), question, RelaisThresholds.PreciseRead, publicOnly, ct, left).ConfigureAwait(false))
+            precise = (await CasesAsync(store, installation, left.Union(precise).ToList(), question, RelaisThresholds.PreciseRead, publicOnly, ct, left, named).ConfigureAwait(false))
                 .Select(c => c.Ticket.Document.Key).ToList();
         var candidates = left.Union(precise).Union(ranking.Keys.Where(Close)).ToList();
         var heads = precise.ToHashSet(StringComparer.Ordinal);
@@ -108,7 +109,7 @@ internal static class RelaisSearch
         {
             // Before truncating to three answers, check actual passages for the object and its qualifying detail.
             var pool = await CasesAsync(store, installation, left.Union(ranking.Precise).Union(ranking.Keys.Take(RelaisThresholds.Depth)).ToList(),
-                question, RelaisThresholds.RerankTickets * 2, publicOnly, ct, left).ConfigureAwait(false);
+                question, RelaisThresholds.RerankTickets * 2, publicOnly, ct, left, named).ConfigureAwait(false);
             var members = pool.SelectMany(c => c.Also.Prepend(c.Ticket)).Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
             var choice = RelaisAttribution.Choose(ranking.OperatorQuestion, [], members);
             if (choice.Grounded)
@@ -118,8 +119,8 @@ internal static class RelaisSearch
                 protectedHeads.UnionWith(matching);
             }
         }
-        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, rank).ConfigureAwait(false);
-        var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left).ConfigureAwait(false);
+        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, named, rank).ConfigureAwait(false);
+        var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left, named).ConfigureAwait(false);
         return cases.Select(c => c with { Precise = heads.Contains(c.Ticket.Document.Key) }).ToList();
     }
 
@@ -128,10 +129,10 @@ internal static class RelaisSearch
     /// cannot be used here: fewer than two cases to order, no scores, another number of them, one that is not a number, or a failure. The
     /// caller then reads exactly as it does without a reranker. A stopping of the caller is not a failure of the reranker.</summary>
     private static async Task<List<RelaisCase>?> RankedAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> candidates, string question,
-        bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads,
+        bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads, IReadOnlyList<string> named,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
     {
-        var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left).ConfigureAwait(false);
+        var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named).ConfigureAwait(false);
         var kept = pool.Where(found => heads.Contains(found.Ticket.Document.Key)).ToList();
         var rest = pool.Where(found => !heads.Contains(found.Ticket.Document.Key)).ToList();
         if (rest.Count < 2) return null;
@@ -152,7 +153,7 @@ internal static class RelaisSearch
     /// <summary>The first documented solutions of a ranking, each read from the passage that speaks most of the question. Tickets that
     /// record the same solution make one case; those to leave out, and those that say the same, make none.</summary>
     internal static async Task<List<RelaisCase>> CasesAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> ranking, string question,
-        int keep, bool publicOnly, CancellationToken ct, IReadOnlyCollection<string>? leave = null)
+        int keep, bool publicOnly, CancellationToken ct, IReadOnlyCollection<string>? leave = null, IReadOnlyList<string>? named = null)
     {
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         var terms = TicketLibraryResolutionService.RelaisContentWords(question).ToHashSet(StringComparer.Ordinal);
@@ -165,7 +166,8 @@ internal static class RelaisSearch
             {
                 var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
                 // The solution that speaks most of the question, then the one that says most.
-                view.Best = view.Solutions.Where(s => s.Documented).OrderBy(s => procedure && RelaisAdministrativeClosure.Only(s))
+                view.Best = view.Solutions.Where(s => s.Documented || named?.Contains(document.Seed.Ticket.Id) == true
+                    && s.Parts.Any(p => RelaisAttribution.RecordedOperation(p.Excerpt))).OrderBy(s => procedure && RelaisAdministrativeClosure.Only(s))
                     .ThenByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
                 if (view.Best is null) continue;
                 var same = RelaisClosures.Key(view.Best.Words);

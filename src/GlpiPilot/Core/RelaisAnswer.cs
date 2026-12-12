@@ -388,6 +388,9 @@ internal static class RelaisAnswerText
             if (Numbers(run.Value).Contains(number)) words.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text[from..run.Index]));
             from = run.Index + run.Length;
         }
+        // A single source can be named before the verbatim steps that follow its reference.
+        if (from > 0 && number == 1 && References.Matches(text).SelectMany(run => Numbers(run.Value)).All(n => n == number))
+            words.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text[from..]));
         return words;
     }
 
@@ -753,11 +756,15 @@ internal static class RelaisAnswer
             talk.Written?.Invoke("");
             return RelaisDocumentRecall.Changed();
         }
+        var groundedQuote = false;
         if (choice.Grounded && evidence.Count > 0 && written.Cited.Count == 0 && written.Text.Length == 0 && !asked.Failed)
+        {
             written = Quote(pieces.Select(p => p.Case is null ? ("", (IReadOnlyList<string>)[]) : Told(p, publicOnly)), true, false, asked);
+            groundedQuote = written.Cited.Count > 0;
+        }
         var refused = QuoteRefused(talk, written, pieces.Select(p => Told(p, publicOnly)).ToList(), certain, asked);
         if (refused is not null) written = refused;
-        steps.Add(new(talk.Quotes ? Quoted : refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
+        steps.Add(new(talk.Quotes ? Quoted : groundedQuote || refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
@@ -799,7 +806,7 @@ internal static class RelaisAnswer
         }
 
         var (sources, points) = Cards(written.Cited.Select(number => pieces[number - 1]),
-            (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt, Supported(written.Text, number, message + " " + reading.Search)), publicOnly);
+            (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt, Supported(written.Text, number, message + " " + reading.Search), coverAnswer: true), publicOnly);
         // Whatever the model read must still be what the library holds, cited or not.
         var read = cases.Concat(evidence).DistinctBy(c => c.Ticket.Document.Key)
             .Select((c, index) => TicketLibraryRelaisAssistant.Source(c.Ticket, index, publicOnly)).Concat(sources).ToList();
