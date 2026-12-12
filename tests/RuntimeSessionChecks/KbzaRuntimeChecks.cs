@@ -472,6 +472,15 @@ internal static class KbzaRuntimeChecks
             && Contents(notices).Any(text => text.Contains("n’a exécuté aucun effacement", StringComparison.Ordinal)),
             "Consultation, found/missing forget and clear notices must not recreate the values being forgotten: " + notices.GetRawText());
 
+        var filtered = await f.Call("library.relais.ask", new
+        {
+            question = "Le mot de passe de la borne est Zephyr-2041!", installation = "", useModel = false,
+            history = true, memory = false, learn = false, sheets = false, plain = true, historyConversationId = "filtered-turn"
+        });
+        var filter = filtered.GetProperty("learning");
+        Check(filter.GetProperty("state").GetString() == "filtered" && filter.GetProperty("message").GetString()!.Contains("secret détecté", StringComparison.Ordinal)
+            && Contents(await Read("filtered-turn")).Length == 0, "A detected secret in a regular chat turn must leave no journal entry.");
+
         var refusedSecret = await Ask("Retiens que le mot de passe de la borne est Zephyr-2041!", "secret-refusal");
         Stored(refusedSecret);
         Check(refusedSecret.GetProperty("memoryCard").GetProperty("action").GetString() == "refused", refusedSecret.GetRawText());
