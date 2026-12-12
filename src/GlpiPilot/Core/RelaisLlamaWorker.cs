@@ -29,7 +29,7 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
-    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0);
+    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false);
 
 internal interface IRelaisLlamaEngine
 {
@@ -83,8 +83,8 @@ internal sealed class RelaisLlamaWorker : IDisposable
     {
         hostReady = true;
         exitCode = 0;
-        if (args.Length != 2 || args[0] != Switch) return false;
-        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1]));
+        if (args.Length is not (2 or 3) || args[0] != Switch || args.Length == 3 && args[2] != RelaisCudaRuntime.Device) return false;
+        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1], cuda: args.Length == 3));
         return true;
     }
 
@@ -93,12 +93,12 @@ internal sealed class RelaisLlamaWorker : IDisposable
 
     /// <summary>The checks pass their error stream, for synthetic requests only, to show why an engine stopped, and may name another
     /// host executable: the application as the pack publishes it.</summary>
-    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null)
+    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null, bool cuda = false)
     {
         string bin = Path.GetFullPath(Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(packRoot))!);
         if (!(hostReady || host is not null) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || !File.Exists(Path.Combine(bin, "llama.dll")) || !File.Exists(Path.Combine(bin, "ggml.dll"))) return null;
-        return await StartAsync([Switch, bin], bin, ct, diagnostics, host).ConfigureAwait(false);
+        return await StartAsync(cuda ? [Switch, bin, RelaisCudaRuntime.Device] : [Switch, bin], bin, ct, diagnostics, host).ConfigureAwait(false);
     }
 
     internal static async Task<RelaisLlamaWorker> StartAsync(string[] arguments, string workingDirectory, CancellationToken ct, Stream? diagnostics = null, string? host = null)
@@ -117,6 +117,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
         // As for the short process, no LLAMA_* or GGML_* variable of the session changes the engine.
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
+        if (arguments.Length == 3 && arguments[0] == Switch && arguments[2] == RelaisCudaRuntime.Device) RelaisCudaRuntime.Isolate(start);
         using (var owner = Process.GetCurrentProcess())
             start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{RelaisWorkerLifetime.Stamp(owner)}");
         foreach (var argument in arguments) start.ArgumentList.Add(argument);

@@ -11,6 +11,7 @@ internal static partial class RelaisCudaRuntime
 {
     internal const string Device = "CUDA0";
     internal const int ReserveMiB = 1024;
+    internal static readonly string[] FitArguments = ["--fit", "on", "--fit-target", ReserveMiB.ToString(System.Globalization.CultureInfo.InvariantCulture)];
     internal static readonly RelaisModelFile Engine = Archive("llama-b13077-bin-win-cuda-13.5-x64.zip", 235293162, "553194b3c8a9206aa686b2afe26b7f1ee8fe77194cd5ab6fb71888bcd37c4e09");
     internal static readonly RelaisModelFile Libraries = Archive("cudart-llama-bin-win-cuda-13.5-x64.zip", 426314199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba");
     private static RelaisModelFile Archive(string name, long size, string sha) => new RelaisModelFile("cuda", name, "ggml-org/llama.cpp", "", "", "", name, size, sha, "", "", RelaisPromptStyle.Direct)
@@ -19,10 +20,43 @@ internal static partial class RelaisCudaRuntime
     internal static string Root => Path.Combine(AppPaths.DataRoot, "Relais", "cuda-b13077");
     private static string Current => Path.Combine(Root, "installation");
     private static string Choice => Path.Combine(Root, "CUDA0");
-    internal static bool Enabled => File.Exists(Choice);
-    internal static bool Installed => Generation() is { } path && Directory.Exists(Path.Combine(path, "bin"));
-    internal static bool Removable => Directory.Exists(Root) && Directory.EnumerateFileSystemEntries(Root).Any(x => !x.EndsWith(".lock", StringComparison.Ordinal));
-    private static string? checkedStamp, suspended;
+    internal static bool Enabled
+    {
+        get
+        {
+            try
+            {
+                if (new FileInfo(Choice) is not { Exists: true, Length: 5 }) return false;
+                UpdateService.EnsureNoLinks(Choice);
+                return File.ReadAllText(Choice) == Device;
+            }
+            catch (Exception e) when (StorageError(e)) { return false; }
+        }
+    }
+    internal static bool Installed
+    {
+        get
+        {
+            try { return Generation() is { } path && Directory.Exists(Path.Combine(path, "bin")); }
+            catch (Exception e) when (StorageError(e)) { return false; }
+        }
+    }
+    internal static bool Removable
+    {
+        get
+        {
+            try
+            {
+                if (!Directory.Exists(Root)) return false;
+                UpdateService.EnsureNoLinks(Root);
+                return Directory.EnumerateFileSystemEntries(Root).Any(x => !x.EndsWith(".lock", StringComparison.Ordinal));
+            }
+            catch (Exception e) when (StorageError(e)) { return true; }
+        }
+    }
+    private static bool StorageError(Exception e) => e is IOException or InvalidDataException or UnauthorizedAccessException;
+    private static string? suspended;
+    internal static bool CleanupPending { get; private set; }
     private static string last = "Aucun moteur de génération observé dans cette session.";
     internal static string Last => Volatile.Read(ref last);
     private static void Notice(string text)
@@ -54,7 +88,7 @@ internal static partial class RelaisCudaRuntime
         finally { File.Delete(temporary); }
     }
 
-    private static readonly Entry[] Files = [.. EngineFiles, .. LibraryFiles];
+    private static IEnumerable<Entry> Files => EngineFiles.Concat(LibraryFiles);
     private static readonly SemaphoreSlim VerifyGate = new(1, 1);
 
     internal static async Task<string> VerifyAsync(string generation, CancellationToken ct)
@@ -67,23 +101,14 @@ internal static partial class RelaisCudaRuntime
             // ggml discovers backends dynamically. An extra DLL is as much a failure as a missing DLL.
             if (!Directory.EnumerateFileSystemEntries(bin).Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal)
                 .SetEquals(Files.Select(file => file.Name))) throw new InvalidDataException("Le contenu du composant CUDA a changé.");
-            var stamp = new System.Text.StringBuilder(bin);
             foreach (var entry in Files)
             {
                 ct.ThrowIfCancellationRequested();
-                var file = new FileInfo(Path.Combine(bin, entry.Name));
-                UpdateService.EnsureNoLinks(file.FullName);
-                if (!file.Exists || file.Length != entry.Bytes) throw new InvalidDataException("Le composant CUDA est incomplet.");
-                stamp.Append('|').Append(file.LastWriteTimeUtc.Ticks);
-            }
-            var mark = stamp.ToString();
-            if (checkedStamp == mark) return generation;
-            foreach (var entry in Files)
-            {
-                await using var input = File.OpenRead(Path.Combine(bin, entry.Name));
+                var path = Path.Combine(bin, entry.Name);
+                UpdateService.EnsureNoLinks(path);
+                await using var input = File.OpenRead(path);
                 if (!await MatchesAsync(input, entry.Bytes, entry.Sha256, ct)) throw new InvalidDataException("Une empreinte du composant CUDA diffère.");
             }
-            checkedStamp = mark;
             return generation;
         }
         finally { VerifyGate.Release(); }
@@ -92,10 +117,15 @@ internal static partial class RelaisCudaRuntime
     private static async Task<bool> MatchesAsync(Stream input, long bytes, string sha, CancellationToken ct) =>
         input.Length == bytes && Convert.ToHexString(await SHA256.HashDataAsync(input, ct).ConfigureAwait(false)).Equals(sha, StringComparison.OrdinalIgnoreCase);
 
-    internal static async Task<string?> SelectedAsync(string packRoot, CancellationToken ct)
+    internal static async Task<string?> SelectedAsync(string packRoot, CancellationToken ct, string? runningGeneration = null)
     {
         if (!Available || packRoot != RelaisModelCatalog.PackDirectory || !Enabled || Volatile.Read(ref suspended) is not null) return null;
-        try { return await VerifyAsync(Generation() ?? throw new InvalidDataException("Composant CUDA incomplet."), ct); }
+        try
+        {
+            var generation = Generation() ?? throw new InvalidDataException("Composant CUDA incomplet.");
+            // A live child has loaded these libraries already. Every new process and every explicit activation verifies all hashes.
+            return generation == runningGeneration ? generation : await VerifyAsync(generation, ct);
+        }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
         { Fallback("Installation CUDA non vérifiée. Réparez le composant."); return null; }
     }
@@ -136,7 +166,13 @@ internal static partial class RelaisCudaRuntime
                 AtomicWrite(Current, id);
                 published = true;
                 Volatile.Write(ref suspended, null);
-                Clean(Root, fresh);
+                try { Clean(Root, fresh); CleanupPending = false; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    // The new pointer is already committed. Keep serving it; a repair or removal retries the owned leftovers.
+                    CleanupPending = true;
+                    AppPaths.AppendLog("CUDA · nouvelle installation vérifiée ; nettoyage à reprendre.");
+                }
             }, ct);
         }
         finally { if (!published && Directory.Exists(fresh)) Directory.Delete(fresh, recursive: true); }
@@ -145,13 +181,21 @@ internal static partial class RelaisCudaRuntime
     // Only owned generations, pointer temporaries and the two fixed download names.
     private static void Clean(string root, string? keep)
     {
-        foreach (var path in Directory.EnumerateDirectories(root))
-            if (path != keep && Guid.TryParseExact(Path.GetFileName(path), "N", out _))
-            { UpdateService.EnsureNoLinks(path); Directory.Delete(path, recursive: true); }
+        Exception? firstFailure = null;
+        void TryClean(string path, Action remove)
+        {
+            try { UpdateService.EnsureNoLinks(path); remove(); }
+            catch (Exception e) when (StorageError(e)) { firstFailure ??= e; }
+        }
         foreach (var file in Directory.EnumerateFiles(root))
             if (file == Path.Combine(root, Engine.FileName + ".partial") || file == Path.Combine(root, Libraries.FileName + ".partial")
                 || Path.GetExtension(file) == ".tmp" && Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out _))
-            { UpdateService.EnsureNoLinks(file); File.Delete(file); }
+                TryClean(file, () => File.Delete(file));
+        foreach (var path in Directory.EnumerateDirectories(root))
+            if (path != keep && Guid.TryParseExact(Path.GetFileName(path), "N", out _))
+                TryClean(path, () => Directory.Delete(path, recursive: true));
+        if (firstFailure != null) throw new IOException("Des fichiers du composant CUDA restent à retirer.", firstFailure);
+
     }
 
     internal static async Task SelectAsync(bool on, CancellationToken ct)
@@ -184,6 +228,7 @@ internal static partial class RelaisCudaRuntime
             File.Delete(Current);
             Volatile.Write(ref suspended, null);
             Clean(Root, null);
+            CleanupPending = false;
             Notice("Composant CUDA retiré. Processeur sélectionné.");
         }, ct);
     }
@@ -211,14 +256,35 @@ internal static partial class RelaisCudaRuntime
             var stdout = RelaisLocalModel.DrainAsync(process.StandardOutput, 32768);
             var stderr = RelaisLocalModel.DrainAsync(process.StandardError, 32768);
             await process.WaitForExitAsync(limit.Token);
-            var lines = await Task.WhenAll(stdout, stderr);
-            if (process.ExitCode != 0 || !lines.Any(output => output != null && Regex.IsMatch(output, @"(?m)^\s*CUDA0: [^\r\n]+")))
+            await Task.WhenAll(stdout, stderr);
+            var devices = await stdout;
+            if (process.ExitCode != 0 || devices is null || !devices.Split('\n').Any(line => line.TrimEnd('\r') == "Available devices:"))
+                throw new IOException("La sonde llama.cpp a échoué. Vérifiez le pilote NVIDIA et le runtime Visual C++ x64.");
+            if (!Regex.IsMatch(devices, @"(?m)^ +CUDA0: [^\r\n]+ \([0-9]+ MiB, [0-9]+ MiB free\)\r?$"))
                 throw new InvalidOperationException("Aucun périphérique CUDA0 disponible. Vérifiez le pilote NVIDIA et le runtime Visual C++ x64.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("La détection NVIDIA a dépassé son délai."); }
         finally { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } }
     }
 
-    internal static bool Offloaded(string line) => line.Length <= 200 && OffloadLine.IsMatch(line);
-    private static readonly Regex OffloadLine = new(@"\A(?:(?:[0-9]{1,6}\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} )?I )?load_tensors: offloaded [1-9][0-9]{0,3}/[1-9][0-9]{0,3} layers to GPU\r?\n?\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    // A configured layer count alone does not establish a CUDA allocation. Only the two exact
+    // startup records from b13077 (llama-model.cpp, load_tensors) are retained, as flags.
+    internal sealed class OffloadEvidence
+    {
+        private bool layers, buffer;
+        internal bool Confirmed => layers && buffer;
+        internal void Read(string line)
+        {
+            if (line.Length > 200 || Confirmed) return;
+            if (LayerLine.Match(line) is { Success: true } match)
+                layers = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                    <= int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            else if (BufferLine.Match(line) is { Success: true } allocation)
+                buffer = allocation.Groups[1].Value.Any(c => c >= '1' && c <= '9');
+        }
+        private const string Prefix = @"\A(?:(?:[0-9]{1,6}\.[0-9]{2}\.[0-9]{3}\.[0-9]{3} )?I )?load_tensors:";
+        private const string End = @"\r?\n?\z";
+        private static readonly Regex LayerLine = new(Prefix + @" offloaded ([1-9][0-9]{0,3})/([1-9][0-9]{0,3}) layers to GPU" + End, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+        private static readonly Regex BufferLine = new(Prefix + @" +CUDA0 model buffer size = +([0-9]{1,8}\.[0-9]{2}) MiB" + End, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    }
 }

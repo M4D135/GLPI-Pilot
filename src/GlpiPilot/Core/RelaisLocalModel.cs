@@ -18,7 +18,7 @@ namespace GlpiPilot.Core;
 /// snapshot of the constant head; Loaded tells whether this generation paid for loading the model, and LoadMs what that cost:
 /// the start, load and context of the resident engine, or the run of the short process besides its prompt read and generation.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
-    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0)
+    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0, string Backend = "non confirmé")
 {
     /// <summary>The fixed label of the engine that answered, for the bench report.</summary>
     internal static string EngineLabel(bool resident) => resident ? "résident" : "processus court";
@@ -395,6 +395,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (!RetrievalFitsBesideHarness(packRoot)) return null;
             var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0, Texts: [.. texts]), VectorLimit, ct).ConfigureAwait(false);
             if (reply is null || reply.Output.Length == 0 || reply.Output.Length % texts.Count != 0) return null;
             return reply.Output.Chunk(reply.Output.Length / texts.Count).ToArray();
@@ -412,6 +413,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (!RetrievalFitsBesideHarness(packRoot)) return null;
             var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0,
                 Question: question, Passages: [.. passages]), RankLimit, ct).ConfigureAwait(false);
             if (reply is null || reply.Output.Length != passages.Count * RelaisLlamaNative.ScoreBytes) return null;
@@ -420,6 +422,17 @@ internal sealed class RelaisLocalModel
             return scores;
         }
         finally { Release(background); }
+    }
+
+    // The CUDA harness can keep the chat model on the card while its tools request CPU embeddings and scores.
+    // Budget the two installed weight files together, plus the same 1 GiB host margin used for suggested chat models.
+    private static bool RetrievalFitsBesideHarness(string packRoot)
+    {
+        if (packRoot != RelaisModelCatalog.PackDirectory || !RelaisHarnessServer.CudaActive) return true;
+        var available = RelaisDecisionHardware.Memory().Available;
+        long weights = RelaisModelCatalog.Meaning.Bytes;
+        if (RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Ranking) is not null) weights += RelaisModelCatalog.Ranking.Bytes;
+        return available <= 0 || available >= weights + (1L << 30);
     }
 
     private async Task<string> RunOnceAsync(string input, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
@@ -529,6 +542,9 @@ internal sealed class RelaisLocalModel
     // second stop the short process answers until the application restarts.
     private static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null)
     {
+        bool generation = request.Texts is null && request.Passages is null;
+        string? cuda = generation ? await RelaisCudaRuntime.SelectedAsync(packRoot, ct, resident is { Alive: true } ? residentPack : null).ConfigureAwait(false) : null;
+        string engineRoot = cuda ?? packRoot;
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(allowed);
@@ -539,11 +555,13 @@ internal sealed class RelaisLocalModel
         RelaisLlamaReply reply;
         try
         {
-            if (resident is null || residentPack != packRoot)
+            if (resident is null || residentPack != engineRoot)
             {
                 StopResident();
-                if ((resident = await startResident(packRoot, limit.Token).ConfigureAwait(false)) is null) return null;
-                residentPack = packRoot;
+                resident = cuda is null ? await startResident(packRoot, limit.Token).ConfigureAwait(false)
+                    : await RelaisLlamaWorker.ForPackAsync(cuda, Stream.Null, limit.Token, cuda: true).ConfigureAwait(false);
+                if (resident is null) return null;
+                residentPack = engineRoot;
                 started = clock.Elapsed.TotalMilliseconds;
                 Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
             }
@@ -561,7 +579,8 @@ internal sealed class RelaisLocalModel
         catch (Exception error)
         {
             // Any other stop of this optional engine: the short process answers this request.
-            residentStops++;
+            if (cuda is null) residentStops++;
+            else RelaisCudaRuntime.Fallback("Le moteur résident CUDA0 s’est interrompu pendant le chargement ou le calcul.");
             ResidentFailure = error.Message;
             StopResident();
             return null;
@@ -572,18 +591,35 @@ internal sealed class RelaisLocalModel
             return null;
         }
         if (request.Texts is not null || request.Passages is not null) return reply;
+        if (cuda != null && !reply.Cuda) throw new IOException("Le moteur résident n’a pas confirmé le calcul CUDA.");
+        if (packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(reply.Cuda, request.Tokens == 0 ? "préchauffage résident" : "génération résidente");
         ResidentAnswers++;
         ReusedTokens += reply.ReusedTokens;
         LastResident = reply with { Output = [] };
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
             Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
-            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory));
+            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory, reply.Cuda ? RelaisCudaRuntime.Device : "CPU"));
         return reply;
     }
 
     // A text of the assistant ends with the answer itself: its grammar, if any, is passed as it is and nothing else stops it.
     private async Task<string> RunProcessAsync(string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing = null)
+    {
+        var cuda = _device is null ? await RelaisCudaRuntime.SelectedAsync(_packRoot, ct).ConfigureAwait(false) : null;
+        if (cuda is not null)
+        {
+            try { return await RunCompletionAsync(RelaisModelCatalog.ExecutablePath(cuda), RelaisCudaRuntime.Device, true, prompt, instructions, schema, tokens, weights, ct, writing); }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is CudaUnavailable or System.ComponentModel.Win32Exception)
+            { RelaisCudaRuntime.Fallback("Le processus court CUDA0 a échoué ou n’a confirmé aucune couche sur la carte."); }
+        }
+        return await RunCompletionAsync(_executable, _device, false, prompt, instructions, schema, tokens, weights, ct, writing);
+    }
+
+    private sealed class CudaUnavailable(string message) : IOException(message);
+    private static IOException EngineFailure(bool cuda, string message) => cuda ? new CudaUnavailable(message) : new IOException(message);
+
+    private async Task<string> RunCompletionAsync(string executable, string? device, bool cuda, string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing)
     {
         // The b12921 interactive stdin path subtracts the input tokens from -n.
         // File-prompt mode reads the same private pipe to EOF before token generation.
@@ -591,15 +627,16 @@ internal sealed class RelaisLocalModel
         using var pipe = OperatingSystem.IsWindows()
             ? CreateLocalInputPipe(pipeName)
             : null;
-        var start = new ProcessStartInfo(_executable)
+        var start = new ProcessStartInfo(executable)
         {
-            WorkingDirectory = Path.GetDirectoryName(_executable)!, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(executable)!, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
         };
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
-        foreach (var argument in EngineArguments(weights, tokens, _device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning, RelaisGenerationSettings.Capture(_model)))
+        if (cuda) RelaisCudaRuntime.Isolate(start);
+        foreach (var argument in EngineArguments(weights, tokens, device is not null, instructions, pipe is null ? "/dev/stdin" : @"\\.\pipe\" + pipeName, Tuning, RelaisGenerationSettings.Capture(_model)))
             start.ArgumentList.Add(argument);
         if (_model.Style != RelaisPromptStyle.Gguf)
         {
@@ -610,7 +647,8 @@ internal sealed class RelaisLocalModel
         if (writing is not null) { if (writing.Grammar is { } grammar) { start.ArgumentList.Add("--grammar"); start.ArgumentList.Add(grammar); } }
         else if (schema is not null) { start.ArgumentList.Add("--json-schema"); start.ArgumentList.Add(schema); }
         else { start.ArgumentList.Add("--reverse-prompt"); start.ArgumentList.Add("</think>"); }
-        if (_device is not null) { start.ArgumentList.Add("--device"); start.ArgumentList.Add(_device); }
+        if (device is not null) { start.ArgumentList.Add("--device"); start.ArgumentList.Add(device); }
+        if (cuda) foreach (var argument in RelaisCudaRuntime.FitArguments) start.ArgumentList.Add(argument);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(_model.GenerationLimit);
         using var process = new Process { StartInfo = start };
@@ -618,7 +656,7 @@ internal sealed class RelaisLocalModel
         var observer = Observer.Value;
         var clock = observer is null ? null : Stopwatch.StartNew();
         double firstOutput = 0;
-        if (!process.Start()) throw new IOException("Le moteur Relais n’a pas démarré.");
+        if (!process.Start()) throw EngineFailure(cuda, "Le moteur Relais n’a pas démarré.");
         var memory = observer is null ? Task.FromResult(0L) : MeasureMemoryAsync(process);
         // Kill before waiting for a blocked pipe on cancellation. Model diagnostics
         // may include input tokens. Drain and discard stderr; never journal it.
@@ -629,7 +667,8 @@ internal sealed class RelaisLocalModel
         });
         var output = DrainAsync(process.StandardOutput, keep: 65536, clock is null ? null : () => firstOutput = clock.Elapsed.TotalMilliseconds);
         // Outside the bench stderr is drained and discarded as before. Under the bench only the measure lines are read.
-        var timings = observer is null ? null : MeasureAsync(process.StandardError);
+        var evidence = cuda ? new RelaisCudaRuntime.OffloadEvidence() : null;
+        var timings = observer is null && !cuda ? null : MeasureAsync(process.StandardError, evidence is null ? null : evidence.Read);
         Task errors = timings is null ? DrainAsync(process.StandardError, keep: 0) : timings;
         try
         {
@@ -641,7 +680,7 @@ internal sealed class RelaisLocalModel
                 if (await Task.WhenAny(connection, process.WaitForExitAsync(limit.Token)).ConfigureAwait(false) != connection)
                 {
                     await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
-                    throw new IOException($"Le moteur s’est arrêté avant de recevoir la demande locale (code 0x{unchecked((uint)process.ExitCode):X8}).");
+                    throw EngineFailure(cuda, $"Le moteur s’est arrêté avant de recevoir la demande locale (code 0x{unchecked((uint)process.ExitCode):X8}).");
                 }
                 await connection.ConfigureAwait(false);
                 if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid) || pid != (uint)process.Id)
@@ -656,7 +695,9 @@ internal sealed class RelaisLocalModel
             await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);
             await Task.WhenAll(output, errors).ConfigureAwait(false);
             limit.Token.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0) throw new IOException($"Le moteur a signalé un échec (code 0x{unchecked((uint)process.ExitCode):X8}).");
+            if (process.ExitCode != 0) throw EngineFailure(cuda, $"Le moteur a signalé un échec (code 0x{unchecked((uint)process.ExitCode):X8}).");
+            if (cuda && evidence?.Confirmed != true) throw new CudaUnavailable("Aucune couche CUDA0 confirmée dans le processus court.");
+            if (_device is null && _packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(cuda, "processus court");
             var result = await output.ConfigureAwait(false)
                 ?? throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
             return writing is not null ? result : schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
@@ -679,7 +720,7 @@ internal sealed class RelaisLocalModel
             {
                 var measured = await timings.ConfigureAwait(false);
                 double total = clock.Elapsed.TotalMilliseconds;
-                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true, PeakMemoryBytes = await memory.ConfigureAwait(false) });
+                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true, PeakMemoryBytes = await memory.ConfigureAwait(false), Backend = evidence?.Confirmed == true ? RelaisCudaRuntime.Device : !cuda && device is null ? "CPU" : "non confirmé" });
             }
         }
     }
@@ -709,7 +750,7 @@ internal sealed class RelaisLocalModel
 
     /// <summary>Reads stderr to its end and keeps the numbers of the allow-listed measure lines only.
     /// A line is held at most <see cref="MeasureLineLimit"/> characters while it is compared, then dropped.</summary>
-    internal static async Task<RelaisGenerationMeasure> MeasureAsync(StreamReader stream)
+    internal static async Task<RelaisGenerationMeasure> MeasureAsync(StreamReader stream, Action<string>? observeLine = null)
     {
         var buffer = new char[2048]; var line = new StringBuilder(MeasureLineLimit);
         bool tooLong = false; int read;
@@ -719,6 +760,7 @@ internal sealed class RelaisLocalModel
             if (!tooLong && line.Length > 0)
             {
                 var text = line.ToString();
+                observeLine?.Invoke(text);
                 if (LoadLine.Match(text) is { Success: true } l) load = Number(l.Groups[1].Value);
                 else if (PromptLine.Match(text) is { Success: true } p) { prompt = Number(p.Groups[1].Value); promptTokens = Count(p.Groups[2].Value); }
                 else if (EvalLine.Match(text) is { Success: true } e) { generation = Number(e.Groups[1].Value); generated = Count(e.Groups[2].Value); }

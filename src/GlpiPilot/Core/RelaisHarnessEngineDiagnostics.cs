@@ -48,12 +48,17 @@ internal sealed class RelaisHarnessEngineDiagnostics
 
     private static readonly AsyncLocal<Observation?> Current = new();
     private static int nextInstance;
-    private readonly Observation observation;
+    private readonly Observation? observation;
+    private readonly bool observeCuda;
+    private readonly RelaisCudaRuntime.OffloadEvidence evidence = new();
+    private volatile bool offloaded;
+    internal bool Offloaded => offloaded;
+    internal bool CaptureTimings => observation is not null;
     private readonly int instance = Interlocked.Increment(ref nextInstance);
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly HashSet<(int Slot, int Task)> cached = [];
 
-    private RelaisHarnessEngineDiagnostics(Observation observation) => this.observation = observation;
+    private RelaisHarnessEngineDiagnostics(Observation? observation, bool cuda) => (this.observation, observeCuda) = (observation, cuda);
 
     internal static IDisposable Observe(Action<RelaisHarnessEngineMeasure> observer)
     {
@@ -64,7 +69,7 @@ internal sealed class RelaisHarnessEngineDiagnostics
     }
 
     /// <summary>A captured process remains attached to this scope only; disposal also revokes inherited async flows.</summary>
-    internal static RelaisHarnessEngineDiagnostics? Capture() => Active(Current.Value) is { } scope ? new(scope) : null;
+    internal static RelaisHarnessEngineDiagnostics? Capture(bool cuda = false) => Active(Current.Value) is { } scope ? new(scope, cuda) : cuda ? new(null, true) : null;
 
     private static Observation? Active(Observation? scope)
     {
@@ -105,9 +110,14 @@ internal sealed class RelaisHarnessEngineDiagnostics
         bool ignored = false;
         void Close()
         {
-            if (!ignored && length > 0 && observation.Alive)
+            if (!ignored && length > 0 && (observeCuda && !offloaded || observation?.Alive == true))
             {
-                try { Parse(new string(line, 0, length)); }
+                try
+                {
+                    var text = new string(line, 0, length);
+                    if (observeCuda && !offloaded) { evidence.Read(text); offloaded = evidence.Confirmed; }
+                    if (observation?.Alive == true) Parse(text);
+                }
                 catch (RegexMatchTimeoutException) { }
             }
             Array.Clear(line);
@@ -120,7 +130,7 @@ internal sealed class RelaisHarnessEngineDiagnostics
             int read;
             while ((read = await stream.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
             {
-                if (!observation.Alive)
+                if (observation?.Alive != true && (!observeCuda || offloaded))
                 {
                     Array.Clear(line);
                     Array.Clear(buffer);
@@ -172,7 +182,7 @@ internal sealed class RelaisHarnessEngineDiagnostics
             // Later iterations include the tokens just evaluated. Only the first value is n_prompt_cached.
             // Saturation stops collecting cache counts instead of evicting and accidentally accepting an old duplicate.
             if (phase == RelaisHarnessEnginePhase.Cached && (cached.Count >= MaximumCachedTasks || !cached.Add((slot, task)))) return;
-            observation.Send(new(phase, clock.Elapsed.TotalMilliseconds, slot, task, tokens,
+            observation?.Send(new(phase, clock.Elapsed.TotalMilliseconds, slot, task, tokens,
                 phase == RelaisHarnessEnginePhase.PromptProgress ? seconds * 1000 : ms, rate, progress, instance));
             return;
         }
