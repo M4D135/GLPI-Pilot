@@ -420,7 +420,7 @@ internal static class RelaisBench
             // llama.cpp and the workstation clock, the prompt tokens taken from the cache and whether it paid for loading the model.
             ["generations"] = (seen.Generations ?? []).Select(g => new Dictionary<string, object>(StringComparer.Ordinal)
             {
-                ["moteur"] = RelaisGenerationMeasure.EngineLabel(g.Resident), ["chargementPaye"] = g.Loaded,
+                ["moteur"] = RelaisGenerationMeasure.EngineLabel(g.Resident), ["peripherique"] = g.BackendLabel(), ["chargementPaye"] = g.Loaded,
                 ["chargementMs"] = Math.Round(g.LoadMs, 1), ["tokensRepris"] = g.ReusedTokens, ["tokensPrompt"] = g.PromptTokens, ["lecturePromptMs"] = Math.Round(g.PromptMs, 1),
                 ["tokensGeneres"] = g.GeneratedTokens, ["generationMs"] = Math.Round(g.GenerationMs, 1), ["premiereSortieMs"] = Math.Round(g.FirstOutputMs, 1),
                 ["totalMs"] = Math.Round(g.TotalMs, 1)

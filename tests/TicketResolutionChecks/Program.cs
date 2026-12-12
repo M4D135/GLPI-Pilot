@@ -9,6 +9,18 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
     return;
 }
+if (args is ["--cuda-reception", .. var options])
+{
+    if (options is not [] and not ["--sans-carte", _]) throw new ArgumentException("Option de réception CUDA inconnue.");
+    await RelaisCudaChecks.DownloadAsync(options is ["--sans-carte", var cpuId] ? cpuId : null);
+    return;
+}
+if (args is ["--cuda-composant", var archives, .. var mode])
+{
+    if (mode.Length > 0 && mode is not ["--sans-carte"] and not ["--modele", _]) throw new ArgumentException("Option de qualification CUDA inconnue.");
+    await RelaisCudaChecks.RunAsync(archives, mode is ["--sans-carte"], mode is ["--modele", var id] ? id : null);
+    return;
+}
 if (RelaisHarnessFakes.TryRun(args, out var harnessCode)) { Environment.ExitCode = harnessCode; return; }
 if (args is ["--harnais-reel", var harnessFolder, var harnessTools, var harnessEngine, var harnessWeights, var harnessComponent, .. var harnessArguments])
 {

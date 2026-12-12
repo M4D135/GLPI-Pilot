@@ -19,7 +19,8 @@ internal sealed class RelaisHarnessServer : IDisposable
     private static readonly HttpClient Local = new(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) }) { Timeout = TimeSpan.FromSeconds(5) };
     private readonly object gate = new();
     private readonly Action stop;
-    private readonly RelaisHarnessEngineDiagnostics? diagnostics = RelaisHarnessEngineDiagnostics.Capture();
+    private RelaisHarnessEngineDiagnostics? diagnostics;
+    private bool cuda;
     private RelaisHarnessChild? child;
     private bool stopped;
 
@@ -33,6 +34,8 @@ internal sealed class RelaisHarnessServer : IDisposable
         ? RelaisGenerationSettings.Capture(model) : null;
     internal bool SameSettings(string weights) => (Sampling?.Identity ?? "") == (Profile(weights)?.Identity ?? "");
     /// <summary>False once it was stopped, or ended by itself.</summary>
+    private static RelaisHarnessServer? activeCuda;
+    internal static bool CudaActive => Volatile.Read(ref activeCuda) is { Alive: true };
     internal bool Alive { get { lock (gate) return !stopped && child is { Alive: true }; } }
 
     internal static string ExecutablePath(string packRoot) => Path.GetFullPath(Path.Combine(packRoot, "bin", OperatingSystem.IsWindows() ? "llama-server.exe" : "llama-server"));
@@ -41,11 +44,12 @@ internal sealed class RelaisHarnessServer : IDisposable
     /// leaves the reader. A running server captures this scope at its start; normal conversations do not enable it.</summary>
     internal static IDisposable Observe(Action<RelaisHarnessEngineMeasure> observer) => RelaisHarnessEngineDiagnostics.Observe(observer);
 
-    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false, RelaisSamplingProfile? sampling = null)
+    internal static List<string> Arguments(string weights, int port, int threads, bool diagnostics = false, RelaisSamplingProfile? sampling = null, bool cuda = false)
     {
         List<string> arguments = ["-m", weights, "--host", "127.0.0.1", "--port", port.ToString(CultureInfo.InvariantCulture),
-            "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
+            "-c", Context.ToString(CultureInfo.InvariantCulture), "-np", "1", "-ngl", cuda ? "auto" : "0", "-t", threads.ToString(CultureInfo.InvariantCulture), "--jinja", "--no-webui", "--offline", "--no-slots",
             "--reasoning", sampling?.Thinks == true ? "on" : "off", "--cache-ram", "256", "-a", RelaisHarnessConfig.Model];
+        if (cuda) arguments.AddRange(["--device", RelaisCudaRuntime.Device, .. RelaisCudaRuntime.FitArguments]);
         RelaisGenerationSettings.AddSamplingArguments(arguments, sampling);
         if (sampling is not null)
         {
@@ -62,12 +66,31 @@ internal sealed class RelaisHarnessServer : IDisposable
     /// <remarks>The checks name another executable, whose first arguments come before those of the engine.</remarks>
     internal static async Task<RelaisHarnessServer> StartAsync(string executable, IReadOnlyList<string> first, string weights, TimeSpan limit, CancellationToken ct)
     {
+        bool bundled = first.Count == 0 && executable == ExecutablePath(RelaisModelCatalog.PackDirectory);
+        bool tryCuda = bundled;
         for (int attempt = 1; ; attempt++)
         {
-            var server = new RelaisHarnessServer { Weights = weights, Sampling = Profile(weights) };
+            string? selected = null;
+            var server = new RelaisHarnessServer() { Weights = weights, Sampling = Profile(weights) };
             // From here the resident engine is stopped, and one that starts again ends this one first.
             await RelaisLocalModel.HandOverAsync(server.stop, ct).ConfigureAwait(false);
-            try { await server.OpenAsync(executable, first, limit, ct).ConfigureAwait(false); return server; }
+            try
+            {
+                selected = tryCuda ? await RelaisCudaRuntime.SelectedAsync(RelaisModelCatalog.PackDirectory, ct) : null;
+                if (server.stopped) throw Taken();
+                server.cuda = selected != null;
+                server.diagnostics = RelaisHarnessEngineDiagnostics.Capture(server.cuda);
+                await server.OpenAsync(selected is null ? executable : ExecutablePath(selected), first, limit, ct).ConfigureAwait(false);
+                if (selected is not null) Volatile.Write(ref activeCuda, server);
+                if (bundled) RelaisCudaRuntime.Used(selected != null, "serveur OpenCode");
+                return server;
+            }
+            catch (Exception e) when (selected != null && !server.stopped && !ct.IsCancellationRequested && e is IOException or TimeoutException or System.ComponentModel.Win32Exception)
+            {
+                server.Dispose();
+                tryCuda = false;
+                RelaisCudaRuntime.Fallback("Le serveur OpenCode CUDA0 n’a pas confirmé le chargement du modèle sur la carte.");
+            }
             // Another program took the port meanwhile: once more, on another one.
             catch (IOException) when (attempt == 1 && !server.stopped && !ct.IsCancellationRequested) { server.Dispose(); }
             catch { server.Dispose(); throw; }
@@ -82,7 +105,7 @@ internal sealed class RelaisHarnessServer : IDisposable
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) environment[name] = value;
         environment["PATH"] = OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin";
         var directory = Path.GetDirectoryName(executable)!;
-        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads, diagnostics is not null, Sampling)], directory, environment, drained: true, diagnostics: diagnostics);
+        var started = RelaisHarnessChild.Start(executable, [.. first, .. Arguments(Weights, Port, RelaisEngineTuning.DefaultThreads, diagnostics?.CaptureTimings == true, Sampling, cuda)], directory, environment, drained: true, diagnostics: diagnostics);
         lock (gate)
         {
             if (!stopped) child = started;
@@ -95,6 +118,18 @@ internal sealed class RelaisHarnessServer : IDisposable
             if (!Alive) throw new IOException("Le moteur local d’OpenCode s’est arrêté au démarrage.");
             if (clock.Elapsed > limit) throw new TimeoutException("Le moteur local d’OpenCode n’a pas démarré à temps.");
             await Task.Delay(100, ct).ConfigureAwait(false);
+        }
+        if (cuda)
+        {
+            // Health and the startup log travel on independent pipes. Wait for the bounded reader before accepting the backend.
+            var proof = Stopwatch.StartNew();
+            while (diagnostics?.Offloaded != true)
+            {
+                if (stopped) throw Taken();
+                if (!Alive || proof.Elapsed > TimeSpan.FromSeconds(2))
+                    throw new IOException("Le moteur OpenCode n’a confirmé aucune couche sur CUDA0.");
+                await Task.Delay(20, ct).ConfigureAwait(false);
+            }
         }
         // The process on this port is this one: it refuses a request without the key, accepts the key, and is still running.
         if (!await AnswersAsync("/v1/models", "", HttpStatusCode.Unauthorized, ct).ConfigureAwait(false) || !await AnswersAsync("/v1/models", Key, HttpStatusCode.OK, ct).ConfigureAwait(false) || !Alive)
@@ -130,6 +165,7 @@ internal sealed class RelaisHarnessServer : IDisposable
     {
         RelaisHarnessChild? ended;
         lock (gate) { stopped = true; ended = child; }
+        Interlocked.CompareExchange(ref activeCuda, null, this);
         ended?.Dispose();
     }
 
