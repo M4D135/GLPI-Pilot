@@ -163,7 +163,12 @@ public sealed partial class PilotApplication
             var cases = await RelaisSearch.ReadAsync(TicketLibrary, chat.Installation, turn.Ranking, turn.Question + " " + reading.Search, turn.Asked.Failed ? said : null, user, ct, turn.Talk.Rank);
             if (cases.Count == 0) return;
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
-            var sources = cases.SelectMany((found, group) => found.Also.Take(RelaisAnswer.OthersCited).Prepend(found.Ticket).Select(view => TicketLibraryRelaisAssistant.Source(view, group, user)));
+            // Select before the live-read budget. A more distant candidate may be the only one documenting the requested action.
+            var members = cases.SelectMany((found, group) => found.Also.Prepend(found.Ticket).Select(view => (View: view, Group: group))).ToList();
+            var choice = RelaisAttribution.Choose(turn.Question, turn.Asked.Thread?.Cited ?? [],
+                members.Select(m => RelaisAttributionItem.Of(m.View, user)).ToList());
+            var sources = choice.Evidence.Concat(choice.Nearby).Distinct().Select(index => members[index])
+                .Select(m => TicketLibraryRelaisAssistant.Source(m.View, m.Group, user));
             await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key)), async source =>
             {
                 if (await CorroborateRelaisAsync(chat, source, ct) is not { } seen) return false;
