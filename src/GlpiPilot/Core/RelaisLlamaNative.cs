@@ -133,6 +133,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private const string StableEnd = "\u0001\u0002\u0003";
 
     private static readonly LogCallback Silent = (_, _, _) => { }; // Diagnostics may quote the request: none is written.
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr FindDevice([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DeviceMemory(IntPtr device, out nuint free, out nuint total);
+    private readonly IntPtr _cudaDevice;
+    private readonly DeviceMemory? _deviceMemory;
     private readonly IntPtr _llama;
     private readonly ModelDefaults _modelDefaults; private readonly ContextDefaults _contextDefaults;
     private readonly LoadModelFn _loadModel; private readonly InitContext _initContext;
@@ -176,7 +180,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     /// <summary>The special tokens of the loaded reranker and what it asks for; read once per load.</summary>
     private readonly record struct RankSpecials(int Bos, int Eos, int Sep, bool AddBos, bool AddEos, bool AddSep);
 
-    internal RelaisLlamaNative(string bin)
+    internal RelaisLlamaNative(string bin, bool cuda = false)
     {
         bin = Path.GetFullPath(bin);
         var library = Path.Combine(bin, "llama.dll");
@@ -217,6 +221,14 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         // llama-completion loads the backends of its own folder: the CPU variant chosen for this processor, then the others.
         Marshal.GetDelegateForFunctionPointer<LoadBackends>(NativeLibrary.GetExport(ggml, BackendExport))(bin);
         Function<Run>("llama_backend_init")();
+        if (cuda)
+        {
+            _cudaDevice = Marshal.GetDelegateForFunctionPointer<FindDevice>(NativeLibrary.GetExport(ggml, "ggml_backend_dev_by_name"))(RelaisCudaRuntime.Device);
+            if (_cudaDevice == IntPtr.Zero) throw new InvalidOperationException("CUDA0 introuvable.");
+            var ggmlBase = LoadLibraryEx(Path.Combine(bin, "ggml-base.dll"), IntPtr.Zero, 0x1100);
+            if (ggmlBase == IntPtr.Zero) throw new DllNotFoundException("Bibliothèque ggml-base absente.");
+            _deviceMemory = Marshal.GetDelegateForFunctionPointer<DeviceMemory>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_memory"));
+        }
     }
 
     private T Function<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_llama, name));
@@ -235,9 +247,11 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _cancel = cancel;
         try
         {
+            if (_cudaDevice != IntPtr.Zero && (request.Texts != null || request.Passages != null))
+                return new("declined", []);
             if (request.Texts is { } texts) return Vectors(request, texts);
             if (request.Passages is { } passages) return Rank(request, request.Question ?? "", passages);
-            return Answer(request, piece);
+            return Answer(request, piece) with { Cuda = _cudaDevice != IntPtr.Zero };
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
         finally { _cancel = default; }
@@ -358,8 +372,36 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private void LoadModel(string weights)
     {
         var parameters = _modelDefaults();
-        parameters.NGpuLayers = 0; // -ngl 0: the only value RelaisLocalModel passes without a device
-        _model = _loadModel(weights, parameters);
+        parameters.NGpuLayers = 0;
+        if (_cudaDevice == IntPtr.Zero) _model = _loadModel(weights, parameters);
+        else
+        {
+            _deviceMemory!(_cudaDevice, out var free, out _);
+            long estimate = RelaisModelCatalog.LanguageForWeights(weights) is { } model
+                ? RelaisModelCatalog.MemoryNeed(model.Id) : new FileInfo(weights).Length;
+            if ((ulong)free < (ulong)(estimate + ((long)RelaisCudaRuntime.ReserveMiB << 20)))
+                throw new InvalidOperationException("Mémoire disponible insuffisante pour le modèle résident CUDA.");
+            // The null-terminated device list is read by llama_model_load_from_file. Only CUDA0 receives weights.
+            var devices = GCHandle.Alloc(new[] { _cudaDevice, IntPtr.Zero }, GCHandleType.Pinned);
+            var evidence = new RelaisCudaRuntime.OffloadEvidence();
+            LogCallback watchLoad = (_, text, _) =>
+            {
+                if (text == IntPtr.Zero || evidence.Confirmed) return;
+                int length = 0;
+                while (length < 200 && Marshal.ReadByte(text, length) != 0) length++;
+                if (length < 200) evidence.Read(Marshal.PtrToStringUTF8(text, length) ?? "");
+            };
+            var log = Function<LogSet>("llama_log_set");
+            try
+            {
+                log(watchLoad, IntPtr.Zero);
+                parameters.NGpuLayers = -1;
+                parameters.Devices = devices.AddrOfPinnedObject();
+                _model = _loadModel(weights, parameters);
+            }
+            finally { log(Silent, IntPtr.Zero); GC.KeepAlive(watchLoad); devices.Free(); }
+            if (!evidence.Confirmed) throw new InvalidOperationException("Le moteur résident n’a confirmé aucune couche sur CUDA0.");
+        }
         if (_model == IntPtr.Zero) throw new InvalidOperationException("Le modèle local n’a pas pu être chargé.");
         _weights = weights;
         _vocab = _vocabOf(_model);
