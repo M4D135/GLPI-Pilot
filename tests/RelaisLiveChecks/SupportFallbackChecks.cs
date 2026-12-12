@@ -80,7 +80,9 @@ internal static class SupportFallbackChecks
                 var reply = await Call("relais.agent.ask", new { question, reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });
                 var cited = reply.GetProperty("sources").EnumerateArray().Where(s => s.GetProperty("text").GetString()!.Contains("Procédure appliquée"))
                     .Select(s => s.GetProperty("ticketId").GetString()).Distinct().ToArray();
-                if (!cited.Contains(expected) || titleSearches.Count != searches || details.Distinct().Count() > 2
+                var leads = reply.TryGetProperty("similar", out var similar) ? similar.EnumerateArray().ToArray() : [];
+                if (cited.Length != 0 || !leads.Any(m => m.GetProperty("ticket").GetProperty("id").GetString() == expected)
+                    || titleSearches.Count != searches || details.Distinct().Count() > 2
                     || titleSearches.Any(value => value.Contains(' ')) || details.Contains("73"))
                 {
                     // Every question is asked before the check fails, so that one run reports each of them.

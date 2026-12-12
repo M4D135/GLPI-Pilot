@@ -332,7 +332,7 @@ public sealed partial class PilotApplication
         if (turn.User && !await RelaisUserPiecesCurrentAsync(turn, cited, ct))
             return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
         // The model may be wrong about what it left out: the person decides.
-        var terms = TicketLibraryResolutionService.RelaisQueryTerms(turn.Question).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        var terms = TicketLibraryResolutionService.RelaisQueryTerms(RelaisAttribution.ForThread(turn.Question, asked.Thread)).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         var near = cited.Count > 0 || turn.User ? [] : attribution.Nearby.Select(index => tickets[index])
             .Where(p => attribution.Exclusive || p.Closeness is null || p.Closeness >= RelaisThresholds.TicketNear)
             .Select(p =>
@@ -372,6 +372,8 @@ public sealed partial class PilotApplication
         var sources = cited.Where(piece => !piece.IsSheet).Select(piece => turn.User ? PublicRelaisSource(piece.Source) : piece.Source).ToList();
         if (asked.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, answer, cited, subject, asked.Thread);
+        if (similar is { Count: > 0 } && chat.Thread is { } current)
+            chat.Thread = current with { Said = current.Said.Concat(similar.Select(m => RelaisTicketKey(m.Ticket.Id, m.Ticket.Url))).Distinct().TakeLast(RelaisThread.Keys).ToList() };
         return new
         {
             conversationId = chat.Id, mode = mode ?? (cited.Count > 0 ? "written" : "advice"), answer, points, sources, unverified = unverified ?? [], mark, similar = similar ?? [],

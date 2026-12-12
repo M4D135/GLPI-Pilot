@@ -33,7 +33,7 @@ internal static class RelaisAttribution
     private static readonly HashSet<string> EmptyObject = new(("quel quelle quels quelles quoi comment pourquoi technicien techniciens technicienne agent agents ticket tickets incident dossier " +
         "prescrit prescrite prescrire confirme confirment confirmation selon indique effectue fait faut fait-il ici avoir ensuite exactement exact etape suite meme cette ce cet").Split(' '), StringComparer.Ordinal);
 
-    private static readonly Regex Elliptical = new(@"(?:^|\b)(?:le detail|les details|plus de details|toujours pareil|toujours le meme probleme|une autre (?:solution|piste)|une alternative|autre chose|ca ne marche (?:toujours )?pas|et maintenant|et ensuite)\s*[?.!]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex Elliptical = new(@"(?:^|\b)(?:le detail|les details|plus de details|toujours pareil|toujours le meme probleme|(?:ca|cela) n.a pas suffi|une autre (?:solution|piste)|une alternative|autre chose|ca ne marche (?:toujours )?pas|et maintenant|et ensuite)\s*[?.!]*$", RegexOptions.CultureInvariant);
 
     internal static string ForThread(string question, RelaisThread? thread)
     {
