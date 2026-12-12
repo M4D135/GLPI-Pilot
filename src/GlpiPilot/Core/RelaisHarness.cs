@@ -44,14 +44,14 @@ internal sealed record RelaisHarnessLimits
 internal static class RelaisHarnessStop
 {
     internal const string Calls = "calls", Time = "time", Frozen = "frozen", Silent = "silent", Retries = "retries", Empty = "empty", Incomplete = "incomplete",
-        Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
+        UnfinishedSearch = "unfinished-search", Invented = "invented", Reading = "reading", Changed = "changed", Tools = "tools", Engine = "engine", Component = "component", Refused = "refused";
     /// <summary>The model or a reading is what failed, not the component: the next question may well succeed.</summary>
-    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or Invented or Reading or Changed;
+    internal static bool Model(string stop) => stop is Calls or Empty or Incomplete or UnfinishedSearch or Invented or Reading or Changed;
     internal static string Told(string stop) => stop switch
     {
         Calls => "trop de recherches pour cette question", Time => "le temps prévu est dépassé", Frozen => "la réponse s’est figée", Silent => "le modèle n’a rien écrit à temps",
         Retries => "le moteur local a échoué plusieurs fois", Empty => "aucune réponse n’a été écrite", Incomplete => "la réponse est restée inachevée",
-        Invented => "la réponse citait une source qui n’a pas été lue", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
+        UnfinishedSearch => "la recherche annoncée n’a pas donné de réponse vérifiée", Invented => "la réponse citait une source qui n’a pas été lue", Reading => "une lecture des sources n’a pas abouti", Changed => "une source lue a changé entre-temps", Tools => "ses outils de lecture ne sont plus joignables", Engine => "le moteur local n’a pas démarré",
         Component => "le composant s’est arrêté", _ => "le composant a refusé la demande"
     };
 }
@@ -62,6 +62,7 @@ internal static class RelaisHarnessStop
 internal sealed record RelaisHarnessResult(string Stop, string Text, IReadOnlyList<string> Unverified, int Calls, int Retries, int Refused, double StartMs, double FirstWordMs, double TotalMs)
 {
     internal bool Answered => Stop.Length == 0;
+    internal bool SearchContinued { get; init; }
     /// <summary>The model said it did something: that was left out of the text, and the person is told.</summary>
     internal bool Claimed { get; init; }
     internal static RelaisHarnessResult Failed(string stop) => new(stop, "", [], 0, 0, 0, 0, 0, 0);
@@ -366,10 +367,11 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         var calls = new HashSet<string>(StringComparer.Ordinal);
         var toolProgress = new Dictionary<string, int>(StringComparer.Ordinal);
         int served = 0, retries = 0;
-        bool writing = false, sentence = false;
+        bool writing = false, sentence = false, continued = false;
         int whole = 0, wordsForCalls = -1;
         double firstWord = 0;
-        string stop = "";
+        string stop = "", answered = "";
+        bool claimed = false;
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? broken = null;
         // Its own end only: a question that is stopped is cancelled in the component too.
         Report("question.prompt", elapsed);
@@ -382,10 +384,11 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         void Show(string piece)
         {
             sentence |= piece.AsSpan().IndexOfAny(".!?…\n") >= 0;
-            if (written is null || !sentence || !piece.Any(char.IsWhiteSpace)) return;
+            // After a search-only turn, publish the follow-up only after its sources have been checked.
+            if (written is null || continued || !sentence || !piece.Any(char.IsWhiteSpace)) return;
             sentence = piece[^1] is '.' or '!' or '?' or '…';
             var shown = RelaisHarnessText.Shown(text.ToString(), tools.Tickets, tools.Knows);
-            if (shown.Length > whole) written(shown);
+            if (shown.Length > whole && !RelaisHarnessText.OnlyAnnouncesSearch(shown)) written(shown);
             whole = Math.Max(whole, shown.Length);
         }
         async Task TakeAsync(object item)
@@ -489,7 +492,23 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
                 if (silence <= TimeSpan.Zero) { stop = writing ? RelaisHarnessStop.Frozen : RelaisHarnessStop.Silent; break; }
                 if (events.Reader.TryRead(out var item)) { await TakeAsync(item).ConfigureAwait(false); continue; }
                 // Everything the component said before its answer was read before it.
-                if (asked.IsCompleted) { if (events.Reader.TryPeek(out _)) continue; break; }
+                if (asked.IsCompleted)
+                {
+                    if (events.Reader.TryPeek(out _)) continue;
+                    if (!asked.IsCompletedSuccessfully || RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason") != "end_turn") break;
+                    (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
+                    if (!RelaisHarnessText.OnlyAnnouncesSearch(answered)) break;
+
+                    // An ACP end_turn may contain only an announcement. Keep the same question, scope, clock and call budgets.
+                    if (continued || Math.Max(served, calls.Count) >= question.Calls) { stop = RelaisHarnessStop.UnfinishedSearch; break; }
+                    ct.ThrowIfCancellationRequested();
+                    continued = true;
+                    Forget();
+                    active = clock.Elapsed;
+                    asked = current.Acp.RequestAsync("session/prompt", Prompt(session, RelaisHarnessConfig.ContinueSearch), CancellationToken.None);
+                    Report("question.continue-search", elapsed, Math.Max(served, calls.Count));
+                    continue;
+                }
                 // The tools end with the component too: which of the two ended is seen a moment later.
                 if (lost.IsCompleted) { stop = await Task.WhenAny(current.Acp.Closed, Task.Delay(500, ct)).ConfigureAwait(false) == current.Acp.Closed ? RelaisHarnessStop.Component : RelaisHarnessStop.Tools; break; }
                 if (more is null or { IsCompleted: true }) more = events.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
@@ -508,16 +527,15 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
         if (broken is { SourceException: RelaisScopeChangedException }) broken.Throw();
         if (broken is not null) stop = RelaisHarnessStop.Reading;
-        var answered = "";
-        bool claimed = false;
         if (stop.Length == 0)
             try
             {
                 var ended = RelaisAcpClient.Text(await asked.ConfigureAwait(false), "stopReason");
-                (answered, claimed) = RelaisHarnessText.Clean(text.ToString(), tools.Tickets);
+                int cited = RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count;
                 stop = ended is "max_tokens" or "max_turn_requests" ? RelaisHarnessStop.Incomplete : ended != "end_turn" ? RelaisHarnessStop.Refused : answered.Length == 0 ? RelaisHarnessStop.Empty
                     : RelaisHarnessText.Invented(answered, tools.Knows).Count > 0 ? RelaisHarnessStop.Invented
-                    : !tools.Rests(RelaisHarnessText.Numbered(answered, tools.SourceIds).Cited.Count) ? RelaisHarnessStop.Reading
+                    : continued && !RelaisHarnessAnswer.HasSearchResult(answered, cited, tools) ? RelaisHarnessStop.UnfinishedSearch
+                    : !tools.Rests(cited) ? RelaisHarnessStop.Reading
                     : !await tools.CurrentAsync(ct).ConfigureAwait(false) ? RelaisHarnessStop.Changed : "";
             }
             catch (RelaisAcpException) { stop = RelaisHarnessStop.Refused; }
@@ -532,7 +550,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             if (engine is not null && (Failures > 0 && stop is RelaisHarnessStop.Silent or RelaisHarnessStop.Frozen || !await engine.HealthyAsync(ct).ConfigureAwait(false))) StopEngine();
         }
         var unverified = stop.Length == 0 ? RelaisHarnessText.Unverified(answered, tools.Told + "\n" + known) : [];
-        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed };
+        return new(stop, stop.Length == 0 ? answered : "", unverified, Math.Max(served, calls.Count), retries, current.Acp.Refused - refusedBefore, started, firstWord, started + clock.Elapsed.TotalMilliseconds) { Claimed = claimed, SearchContinued = continued };
     }
 
     // True once the question ended. The component answers the question it was asked to cancel.
