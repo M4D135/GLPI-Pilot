@@ -9,7 +9,11 @@ internal static class Parcours
         var corpus = RelaisQualityChecks.Shipped();
         var ids = new[] { "imprimante-file-1", "imprimante-file-5", "imprimante-traits-4", "hors-1" };
         var questions = ids.Select(id => corpus.Questions.Single(q => q.Id == id)).ToArray();
-        var library = new RelaisQualityChecks.Library(corpus.Tickets.Where(t => int.Parse(t.Id, System.Globalization.CultureInfo.InvariantCulture) is >= 10001 and <= 10012).OrderBy(t => t.Id).ToArray(), questions);
+        var tickets = corpus.Tickets
+            .Where(t => int.Parse(t.Id, System.Globalization.CultureInfo.InvariantCulture) is >= 10001 and <= 10012)
+            .OrderBy(t => t.Id)
+            .ToArray();
+        var library = new RelaisQualityChecks.Library(tickets, questions);
         var (store, installation) = await RelaisQualityChecks.OpenAsync(folder, library);
         var model = new RelaisLocalModel(root, modelId);
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
@@ -31,8 +35,24 @@ internal static class Parcours
             string path = Path.Combine(folder, rank ? "parcours-avec.json" : "parcours-sans.json");
             void Save(bool complete)
             {
-                File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { protocol = "mac-cpu-banc-application/1", scope = "cœur TicketLibraryRelaisAssistant, politique technique par défaut et bibliothèque de test", strictEvidence = RelaisChatPolicy.StrictEvidence, modelId, rank, indexMs, indexReady = index.Ready, indexTotal = index.Total, tickets = library.Tickets.Select(t => t.Id), ids, complete, rows }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true }));
-        File.Move(path + ".tmp", path, true);
+                var report = new
+                {
+                    protocol = "mac-cpu-banc-application/1",
+                    scope = "cœur TicketLibraryRelaisAssistant, politique technique par défaut et bibliothèque de test",
+                    strictEvidence = RelaisChatPolicy.StrictEvidence,
+                    modelId,
+                    rank,
+                    indexMs,
+                    indexReady = index.Ready,
+                    indexTotal = index.Total,
+                    tickets = library.Tickets.Select(t => t.Id),
+                    ids,
+                    complete,
+                    rows
+                };
+                var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+                File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(report, options));
+                File.Move(path + ".tmp", path, true);
             }
             foreach (var q in questions)
             {

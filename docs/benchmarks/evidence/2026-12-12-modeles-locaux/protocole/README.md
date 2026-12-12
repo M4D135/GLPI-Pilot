@@ -4,7 +4,7 @@ Ce protocole utilise des questions et tickets synthétiques de `GenerationSweep`
 
 ## Installation des fichiers du banc
 
-Depuis la racine du clone privé, avec le SDK de `global.json`, Python 3.9 ou ultérieur, `curl` et `tar`, choisir un dossier neuf sur le disque de la machine. Les quatre poids du Mac occupent 9,64 Go. Les deux parties du 35B occupent 37,30 Go sur le Spark. Aucun modèle n’entre dans les ZIP de l’application.
+Depuis la racine du clone privé, avec le SDK de `global.json`, Python 3.9 ou ultérieur, `curl` et `tar`, choisir un dossier neuf sur le disque de la machine. Les quatre poids du Mac occupent 9,64 Go. Les poids IQ3_XXS et la table n-gram Q8_0 du 35B occupent 37,30 Go sur le Spark. Aucun modèle n’entre dans les ZIP de l’application.
 
 ```sh
 protocol=docs/benchmarks/evidence/2026-12-12-modeles-locaux/protocole
@@ -21,6 +21,7 @@ Lancer les parcours successivement. Un processus mesure le délai de chargement 
 
 ```sh
 runner="$bench_root/hote/Mesures.dll"
+dotnet "$runner" questions "$bench_root/questions-generation.json"
 dotnet "$runner" recherche "$bench_root" "$bench_root/recherche.json"
 dotnet "$runner" sweep "$bench_root" qwen3.8-4b-distill "$bench_root/generation-4b.json" \
     --modes=off --cases=6 --pairs=1 --minutes=60 --turn-seconds=240
@@ -50,6 +51,11 @@ Le script suppose le client .NET installé dans `~/.dotnet`. Les journaux, le ra
 
 ## Comparer les résultats
 
-`python3 "$protocol/comparer.py" "$bench_root"` convertit les relevés des composants en rapports du banc et appelle `build-tools/relais_bench.py compare --strict`. Les fichiers de comparaison donnent le code de sortie de chaque paire.
+Le comparateur de la PR #14 a également servi pour les relevés publiés. Depuis un clone qui possède la révision, les commandes suivantes créent les rapports du banc, vérifient les questions et critères puis enregistrent le code de sortie de chaque paire. Sans `--banc`, le script prend `build-tools/relais_bench.py` du clone courant.
 
-Pour les deux questions de résolution du parcours, la citation doit appartenir à la solution du ticket qu’elle attribue et à l’un des tickets attendus dans le fichier de questions. Pour le sujet absent, une réponse explicite d’abstention du produit sans source ni passage est requise. La question de suite du corpus a une attente vide et reste observée. Le comparateur du 9B conserve les six questions des trois modes et écarte les réponses de récupération de ce décompte.
+```sh
+git show 071defca89c48f03988ee3bada195afc86c5d74a:build-tools/relais_bench.py > "$bench_root/compare-pr14.py"
+python3 "$protocol/comparer.py" "$bench_root" --banc "$bench_root/compare-pr14.py"
+```
+
+Pour les deux questions de résolution du parcours, chaque citation doit appartenir à la solution du ticket qu’elle attribue. Au moins une doit aussi provenir d’un des tickets attendus. Pour le sujet absent, une réponse explicite d’abstention du produit sans source ni passage est requise. La question de suite du corpus a une attente vide et reste observée. Le comparateur du 9B conserve les six questions des trois modes et écarte les réponses de récupération de ce décompte.

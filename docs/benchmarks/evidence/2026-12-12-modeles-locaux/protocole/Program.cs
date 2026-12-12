@@ -8,6 +8,12 @@ if (RelaisLlamaWorker.TryRunBundled(args, out var worker))
     Environment.ExitCode = worker;
     return;
 }
+if (args is ["questions", var questionsPath])
+{
+    var questions = GenerationSweep.Fixtures.ToDictionary(fixture => fixture.Id, fixture => fixture.Question);
+    File.WriteAllText(questionsPath, JsonSerializer.Serialize(questions));
+    return;
+}
 if (args.Length < 3)
     throw new ArgumentException("Indiquez le parcours, le dossier du moteur et ses paramètres. Voir le protocole du banc.");
 
@@ -59,7 +65,7 @@ void Save(bool complete)
         results,
         stops
     }, outputOptions));
-        File.Move(path + ".tmp", path, true);
+    File.Move(path + ".tmp", path, true);
 }
 foreach (var mode in modes)
 {

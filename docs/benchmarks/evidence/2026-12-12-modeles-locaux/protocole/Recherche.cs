@@ -9,8 +9,8 @@ internal static class Recherche
         var original = GenerationSweep.Fixtures;
         var extra = new[]
         {
-    ("vpn", "Comment rétablir l’accès VPN après un changement de mot de passe ?", "Après un changement de mot de passe, fermez le client VPN puis ouvrez-le à nouveau. Saisissez votre nouveau mot de passe et validez la double authentification pour rétablir l’accès.")
-};
+            ("vpn", "Comment rétablir l’accès VPN après un changement de mot de passe ?", "Après un changement de mot de passe, fermez le client VPN puis ouvrez-le à nouveau. Saisissez votre nouveau mot de passe et validez la double authentification pour rétablir l’accès.")
+        };
         var pool = original.SelectMany(f => f.Sources.Select(k => (Id: f.Id + "-" + k.Key, Text: k.Value))).Concat(extra.Select(x => (Id: x.Item1, Text: x.Item3))).ToArray();
         var cases = original.Where(f => f.ExpectedSource.Length > 0).Select(f => (Id: f.Id, Question: f.Question, Expected: f.Id + "-" + f.ExpectedSource)).Concat(extra.Select(x => (Id: x.Item1, Question: x.Item2, Expected: x.Item1))).ToArray();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(8));
