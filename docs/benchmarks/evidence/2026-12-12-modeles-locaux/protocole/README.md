@@ -47,3 +47,9 @@ systemd-run --user --scope -p MemoryMax=19G -p MemoryHigh=17G -p MemorySwapMax=0
 ```
 
 Le script suppose le client .NET installé dans `~/.dotnet`. Les journaux, le rapport éventuel de génération et les poids restent dans le dossier de qualification choisi.
+
+## Comparer les résultats
+
+`python3 "$protocol/comparer.py" "$bench_root"` convertit les relevés des composants en rapports du banc et appelle `build-tools/relais_bench.py compare --strict`. Les fichiers de comparaison donnent le code de sortie de chaque paire.
+
+Pour les deux questions de résolution du parcours, la citation doit appartenir à la solution du ticket qu’elle attribue et à l’un des tickets attendus dans le fichier de questions. Pour le sujet absent, une réponse explicite d’abstention du produit sans source ni passage est requise. La question de suite du corpus a une attente vide et reste observée. Le comparateur du 9B conserve les six questions des trois modes et écarte les réponses de récupération de ce décompte.

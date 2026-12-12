@@ -1,4 +1,5 @@
 """Récupérer et vérifier les fichiers officiels pour un banc dans un dossier isolé."""
+
 import argparse
 import hashlib
 import json
@@ -19,8 +20,21 @@ for entry in json.loads(manifest.read_text()):
     path.parent.mkdir(parents=True, exist_ok=True)
     file = path if path.exists() else path.with_suffix(path.suffix + ".part")
     if not path.exists():
-        subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
-                        "--output", str(file), entry["url"]], check=True)
+        subprocess.run(
+            [
+                "curl",
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--retry",
+                "2",
+                "--output",
+                str(file),
+                entry["url"],
+            ],
+            check=True,
+        )
     if file.stat().st_size != entry["bytes"]:
         raise ValueError(f"Taille inattendue de {file}")
     digest = hashlib.sha256()
@@ -39,7 +53,10 @@ if args.machine == "macos":
     archive, extension = "llama-b13077-bin-macos-arm64.tar.gz", "dylib"
 else:
     archive, extension = "llama-b13077-bin-ubuntu-arm64.tar.gz", "so"
-subprocess.run(["tar", "-xzf", str(root / archive), "-C", str(libs), "--strip-components", "1"], check=True)
+subprocess.run(
+    ["tar", "-xzf", str(root / archive), "-C", str(libs), "--strip-components", "1"],
+    check=True,
+)
 for old in ("llama", "ggml"):
     alias = libs / (old + ".dll")
     source = f"lib{old}.{extension}"
