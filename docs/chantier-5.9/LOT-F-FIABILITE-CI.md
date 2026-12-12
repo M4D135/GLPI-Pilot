@@ -147,4 +147,30 @@ Sur `a510b10` (run 48875406242), « la demande Utilisateur cite deux articles FA
 - **Cause :** le profil Utilisateur prend le modèle installé et ignore le `modelId` demandé (`PilotApplication.RelaisAgent.cs:231`). Le contrôle attendait une réponse sans modèle, mais ne le demandait pas.
 - **Effet :** l'étape avec le vrai modèle installe le mini, et la demande passait par lui. Elle prenait 113 s sur le run vert 48831076534, contre 2 s sur fixtures. Sur le run en échec, elle a rendu d'autres sources après 37 s. C'est le premier échec relevé de ce contrôle pendant le chantier 5.9.
 - **Correction (`f904e80`) :** la demande passe `useModel=false`, comme `UserHelpChecks` et `UserHelpHistoryChecks`, et le message d'échec donne les sources reçues. Sur le run 48882457942, la demande prend 1,2 s dans les deux étapes.
-- **Non couvert :** aucun contrôle n'éprouve la réponse Utilisateur avec un vrai modèle installé. C'est pourtant le cas d'un poste réel où le mini est installé.
+- **Non couvert à cette date :** aucun contrôle n'éprouvait la réponse Utilisateur avec un vrai modèle installé, alors que c'est le cas d'un poste réel où le mini est installé. C'est couvert le lendemain (section suivante).
+
+### Réponse Utilisateur avec le vrai modèle, 12 décembre 2026
+
+Le contrôle ajouté par `e47244d` tourne dans l'étape de `relais-v5-check.yml` qui installe le vrai mini (`RelaisLiveChecks --with-model`). Après les réponses scriptées, `PublicFaqChecks` pose « Mon imprimante USB ne fonctionne plus » comme l'écran Utilisateur par défaut, modèle et fiches activés, et laisse le mini répondre.
+
+Le modèle peut rédiger, voir sa rédaction écartée, se taire ou ne rien trouver d'utile : chacun de ces chemins est admis. Quel que soit le chemin, la réponse doit :
+
+- ne montrer que des cartes « FAQ GLPI » publiées et vérifiées, sans ticket ni lien, citées mot pour mot, avec au plus des fiches publiques de l'application à côté ;
+- contenir l'étape de la FAQ, ou sinon proposer un brouillon à transmettre ;
+- ne contenir aucun ticket proche, aucun texte privé ou réservé ;
+- n'avoir lu que la FAQ et l'accueil du portail, sans aucune écriture ;
+- arriver en moins de 5 minutes.
+
+La ligne du contrôle donne le chemin suivi, le nombre de sources et la durée. En cas d'échec, elle cite la réponse reçue, ce qui manquait au run 48875406242. La même règle s'applique aux quatre réponses Utilisateur scriptées du parcours : elle a ainsi été éprouvée sur le Mac (22 contrôles FAQ verts) avant la CI.
+
+**Résultat :** run 48910003058 sur `bfe1545`, 16 jobs verts dès la première tentative. La réponse du mini est passée par sa rédaction (mode `written`) : deux cartes FAQ citées, aucune fiche ni brouillon, en 73 s. Ce n'est qu'un essai : sur un runner plus lent ou plus rapide, le mini peut suivre un autre chemin, que le contrôle admet aussi.
+
+### Vérifications de textes accentués inopérantes, 12 décembre 2026
+
+Trois vérifications d'absence cherchaient un texte accentué dans du JSON sérialisé avec les options par défaut. Ces options écrivent « é » sous la forme `é`, ce qui a été vérifié sur le Mac avec les options de l'application. La recherche ne pouvait donc rien trouver, et la vérification passait toujours :
+
+- `PublicFaqChecks` : « réservés » dans la réponse Utilisateur sans modèle (`e47244d`). La recherche porte désormais sur les textes décodés.
+- `NativeImportChecks` : « synthétique » dans les observations de qualité d'un import (`bfe1545`).
+- `TicketLibraryChecks` : « Solution synthétique » dans une page du journal de capture (`bfe1545`).
+
+Les deux dernières sérialisent désormais sans échappement. Rendues opérantes, les trois restent vertes : aucun défaut ne se cachait derrière. Dans les tests, aucune autre vérification n'applique `.Contains("…")` à un texte accentué ou à un caractère échappé (`<`, `>`, `&`, `'`, `+`) juste après `Serialize(…)`, `GetRawText()`, `ToJsonString(…)` ou `ToString()`.

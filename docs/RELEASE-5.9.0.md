@@ -1,6 +1,6 @@
 # GLPI-AIPilot 5.9.0 — version candidate
 
-**État au 11 décembre 2026 : fusionnée dans `main` sans release.** Ces notes décrivent la 5.9.0, fusionnée dans `main` le 11 décembre 2026 sans publication. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié.
+**État au 12 décembre 2026 : fusionnée dans `main` sans release.** Ces notes décrivent la 5.9.0, fusionnée dans `main` le 11 décembre 2026 sans publication. Le 12, des contrôles y ont été ajoutés sans changer l'application. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié.
 
 Le détail de chaque lot, ses choix et ses limites sont dans les cahiers de [`docs/chantier-5.9/`](chantier-5.9/).
 
@@ -59,6 +59,7 @@ Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changement
 
 - **Qualification publique Windows :** run 48831076534 sur `ab14460`, 16 jobs verts. Le job des interfaces WebView est passé à la seconde tentative, après un runner lent (voir le cahier du lot F). Le job des packs est sauté, car la CI publique ne peut pas construire les packs : ils embarquent le noyau KBZA, dont la redistribution publique n'est pas accordée.
 - **Numéro 5.9.0 et fusion :** run 48882457942 sur `f904e80`, 16 jobs verts dès la première tentative. Ce commit ajoute au code qualifié le numéro 5.9.0, la porte de qualification réparée et une correction du contrôle FAQ Utilisateur (cahier du lot F). `main` a été avancé sur ce commit : la porte a reconnu ce run et n'a pas relancé la qualification (run 48889338128, 14 s). Ces notes sont mises à jour ensuite, sans changer de code.
+- **Réponse Utilisateur avec le vrai modèle :** run 48910003058 sur `bfe1545`, 16 jobs verts dès la première tentative. Ce commit ajoute un contrôle de la réponse Utilisateur avec le vrai mini installé, et rend opérantes trois vérifications qui ne pouvaient pas échouer (cahier du lot F). Le mini y a répondu en 73 s en citant deux articles FAQ. `main` a été avancé sur ce commit : la porte a reconnu ce run et a tout sauté en 9 s (run 48914834702).
 - **Vrais modèles (lot C) :** la qualification complète éprouve désormais le mini avec ses vrais poids, à la place du Qwen3.5-2B, qui sort de la gamme. Le moyen est éprouvé à part, comme diagnostic de ses poids. Les mesures sont dans la section suivante.
 - **Non vérifié :**
   - les packs 5.9 avec le vrai noyau KBZA (qualification privée) ;
@@ -95,10 +96,42 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 
 ## Dépôt privé depuis le 11 décembre 2026
 
-Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée. Le soir même, avec son accord, il a été rendu public une heure et demie, le temps de qualifier la fusion dans `main`, puis remis en privé.
+Le dépôt est repassé en privé le 11 décembre 2026, à la demande de David, une fois la 5.9 intégrée et qualifiée. Depuis, avec son accord, il a été rendu public deux fois, le temps d'une qualification, puis remis en privé :
+
+- le 11 décembre, de 21 h 04 à 22 h 38 UTC, pour qualifier la fusion dans `main` ;
+- le 12 décembre, de 00 h 50 à 01 h 55 UTC, pour qualifier le contrôle de la réponse Utilisateur avec le vrai modèle.
+
+En privé :
 
 - La mise à jour des postes n'est pas touchée : elle passe par un dossier partagé (`SharedUpdateFolder`), pas par GitHub.
 - Les releases et leurs fichiers ne sont plus téléchargeables sans compte autorisé.
 - Les liens vers le dépôt dans la documentation ne s'ouvrent plus sans compte.
 - L'agent utilisateur des tuiles OpenStreetMap donne l'adresse du dépôt comme contact. La politique d'OpenStreetMap demande un contact joignable : il faudra une autre adresse.
 - La CI ne démarre plus. En privé, GitHub refuse les jobs : « recent account payments have failed or your spending limit needs to be increased ». Avant un run, il faut relever la limite de dépense des Actions ou rendre le dépôt public le temps du run. Une qualification complète consomme environ 420 minutes de quota : à peu près 205 minutes Windows, qui comptent double, et 10 minutes Linux.
+
+## Branches du dépôt, 12 décembre 2026
+
+Huit branches déjà contenues dans `main` ont été supprimées. Leurs commits restent dans l'historique de `main`, et chacune se recrée avec `git push origin <SHA>:refs/heads/<branche>`.
+
+| Branche | SHA |
+| --- | --- |
+| `assistant/repondre` | `15749e2eea8c56df97b7b890110c440376f52630` |
+| `ci/packs-prives-5.8` | `51bd99dcfe686d6ff08ee191fc791b9c931deee5` |
+| `docs/qualification-539e05b` | `45d0db2f9503c69a4f10f55ced5165233f3b7738` |
+| `feat/assistant-central-5.7.0` | `306c6ca92df5f128a6278d194c87979328281eb1` |
+| `feat/chat-context-index-memory-5.8.0` | `539e05b9e80674e4bf9351914b2cd83c7504560c` |
+| `fix/model-downloads-20261207` | `e895ce5f89152ae52f5ae05d107e8c76c8823c7b` |
+| `fix/startup-filter-5.6.2` | `23a44a56650e61527ee6ada86fb8e448a2e51211` |
+| `integration/5.6.0` | `391d5bd85eefe6ed7c2c7065f9b075512128f190` |
+
+Les workflows `chatbot-58-check.yml` et `chatbot-58-models.yml` partaient d'eux-mêmes sur un push vers `feat/chat-context-index-memory-5.8.0`. Ils ne partent plus que sur demande.
+
+Restent :
+
+- `main`, `integration/5.9.0` et `master`, l'ancienne branche par défaut, qui déclenche encore `windows.yml` ;
+- `release/v5.4.1` et `release/v5.5.0` : aucun tag ne marque ces versions ;
+- quatre branches dont des commits manquent à `main`, laissées à trier par David :
+  - `ops/glpi-shared-sync-timing-20261117` : 11 commits, archive 4.0.0 ;
+  - `qualification-4.0.13` : 1 commit de documentation ;
+  - `test/user-opencode-22ede42` : 3 commits de test ;
+  - `test/user-opencode-539e05b` : 1 commit de test.
