@@ -106,6 +106,19 @@ internal static class RelaisBenchChecks
             && RelaisBench.Verdict(others[0], skipped, RelaisBench.Evaluate(others[0], skipped)) == "ignoree" && RelaisBench.Evaluate(others[0], skipped).Count == 0,
             "Abstention, observation, erreur et question ignorée doivent avoir chacune leur verdict.");
 
+        var answerRequired = others[0] with { Expected = others[0].Expected! with { Abstention = false } };
+        foreach (var blank in new[] { "", " \t\r\n" })
+        foreach (var expected in new[] { others[0], answerRequired })
+        foreach (var observation in new[] { none, seen })
+        {
+            var blankAnswer = observation with { Answer = blank };
+            var blankCriteria = RelaisBench.Evaluate(expected, blankAnswer);
+            var abstentionCriterion = blankCriteria.Single();
+            Require(!abstentionCriterion.Ok && abstentionCriterion.Obtained == "aucune réponse"
+                && RelaisBench.Verdict(expected, blankAnswer, blankCriteria) == "echouee",
+                "Le silence ne démontre ni une abstention formulée ni une réponse à la question.");
+        }
+
         // Only messages written by the application leave in the report. Anything else stays in the private journal.
         var locked = none with { ErrorType = "IOException", ErrorMessage = "Le ticket « Poste de Camille Martin » est verrouillé dans C:\\Users\\cmartin\\cache." };
         var known = JsonSerializer.Serialize(RelaisBench.ShareableRow(others[0], broken, [], false), RelaisBench.Compact);
