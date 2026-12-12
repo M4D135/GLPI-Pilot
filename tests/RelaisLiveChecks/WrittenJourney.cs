@@ -129,6 +129,21 @@ internal static class WrittenJourney
                 && card.GetProperty("passages").EnumerateArray().ToArray() is [var passage] && passage.GetProperty("section").GetString() == "Éléments lus dans le ticket"
                 && passage.GetProperty("texte").GetString()!.Contains(tickets[3].Problem, StringComparison.Ordinal);
             bool QueueKeptOut() => asked.All(a => a.Kind != "write" || !a.Text.Contains(tickets[1].Solution, StringComparison.Ordinal));
+            var misread = Read("conversation", "rien", "");
+            var scoped = await Ask("Dans le ticket #73, le technicien confirme-t-il avoir remplacé le ventilateur ?", misread, "Utiles : aucun");
+            Ensure(NoSolution(scoped) && scoped.GetProperty("answer").GetString()!.Contains("confirmer") && read.SequenceEqual(["73"]),
+                "a refused operation reads only the visible named ticket", Trace(scoped));
+            var pinned = scoped.GetProperty("conversationId").GetString()!;
+            scoped = await Ask("Et quelle manipulation les agents ont-ils consignée dans ce dossier ?", misread, "Utiles : aucun", pinned);
+            Ensure(Cites(scoped, "73", true) && scoped.GetProperty("answer").GetString()!.Contains(tickets[2].Solution)
+                && !asked.Any(a => a.Kind == "understand"), "a recorded step survives the refusal and the writer's abstention", Trace(scoped));
+            hidden = "73";
+            scoped = await Ask("Quelle action est consignée dans le ticket #73 ?", misread, "Utiles : aucun");
+            Ensure(scoped.GetProperty("sources").GetArrayLength() == 0 && !read.Contains("73")
+                && !scoped.GetProperty("answer").GetString()!.Contains(tickets[2].Solution),
+                "a ticket outside the current portal scope yields no citation", Trace(scoped));
+            hidden = "";
+            Pass("named ticket and scoped follow-up");
             // A writer that tries to cite the network fix must never be able to apply it to a paper jam.
             var queueAnswer = "Utiles : 1\n" + tickets[1].Solution + " [1].";
             var reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet d’entraînement du bac 2 (cas 1), puis attendez 15 minutes.");

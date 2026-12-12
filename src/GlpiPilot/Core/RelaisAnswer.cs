@@ -84,8 +84,12 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
         return reading;
     }
 
-    private static string? LastRequestedId(RelaisThread thread) =>
-        RelaisAttribution.ReferencedIds(thread.Question) is [var id] ? id : null;
+    private static string? LastRequestedId(RelaisThread thread)
+    {
+        var ids = RelaisAttribution.ReferencedIds(thread.Question);
+        if (ids.Count == 0 && RelaisAttribution.ContinuesTicket(thread.Question)) ids = RelaisAttribution.ReferencedIds(thread.Root);
+        return ids is [var id] ? id : null;
+    }
 
     // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
     internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
@@ -555,6 +559,15 @@ internal static class RelaisAnswer
         var chosen = pieces.Select((piece, i) => written.Cited.Contains(i + 1) ? piece : (piece.Source, (IReadOnlyList<string>)[]));
         return Quote(chosen, certain, false, asked) is { Text.Length: > 0 } quoted ? quoted : null;
     }
+    private static readonly Regex ReportedStep = new(@"\b(?:quel(?:le)?s?\s+(?:gestes?|actions?|etapes?|manipulations?|consignes?|procedures?|interventions?))\s+(?:les?\s+|la\s+|l['’]|(?:est|sont|a|ont|avait|avaient|etait|etaient)[ -]|(?:indiqu|demand|prescri|preconi|conseill|recommand|consign|document|mention|rapport|decri|not|effectu|realis)\w*)", RegexOptions.CultureInvariant);
+
+    // In a request for the instructions a named record actually contains, the single verified Solution is
+    // itself the answer. A claim about a particular unsupported action still carries Unconfirmed.
+    internal static bool CanQuoteReportedStep(RelaisAsked asked, RelaisAttributionChoice choice, bool publicOnly, string? verifiedSolution) =>
+        !publicOnly && RelaisChatPolicy.StrictEvidence && choice.Exclusive && choice.Unconfirmed.Length == 0
+        && !string.IsNullOrWhiteSpace(verifiedSolution) && !RelaisAdministrativeClosure.Only(verifiedSolution)
+        && ReportedStep.IsMatch(TicketLibraryResolutionService.RelaisNormalize(asked.Message));
+
     internal const string Refused = "Rédaction du modèle écartée : elle ne reprenait pas les sources mot pour mot. Étapes citées telles qu’elles sont écrites.";
 
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
@@ -780,7 +793,8 @@ internal static class RelaisAnswer
             return RelaisDocumentRecall.Changed();
         }
         var groundedQuote = false;
-        if (choice.Grounded && evidence.Count > 0 && written.Cited.Count == 0 && written.Text.Length == 0 && !asked.Failed)
+        if (written.Cited.Count == 0 && written.Text.Length == 0 && !asked.Failed && evidence.Count > 0
+            && (choice.Grounded || CanQuoteReportedStep(asked, choice, publicOnly, evidence.Count == 1 ? evidence[0].Ticket.Excerpt : null)))
         {
             written = Quote(pieces.Select(p => p.Case is null ? ("", (IReadOnlyList<string>)[]) : Told(p, publicOnly)), true, false, asked);
             groundedQuote = written.Cited.Count > 0;

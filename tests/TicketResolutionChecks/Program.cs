@@ -42,6 +42,7 @@ try
 {
     if (args is ["--attribution-seule"])
     {
+        await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
         await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
         await Check("Attribution · régressions du parcours de réponse, des citations et des cartes", () => RelaisAnswerChecks.RunAsync(root));
         await Check("Attribution · audience publique et assistant sans modèle", () => RelaisAnswerChecks.OtherwiseAsync(Path.Combine(root, "audiences")));
@@ -161,6 +162,7 @@ try
     await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));
     await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);
     await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);
+    await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
     await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
     await Check("Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés", () => RelaisAnswerChecks.RunAsync(root));
     await Check("Assistant · solutions publiées seules, et sans modèle de langage", () => RelaisAnswerChecks.OtherwiseAsync(root));
