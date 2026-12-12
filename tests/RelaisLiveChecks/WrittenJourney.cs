@@ -112,7 +112,7 @@ internal static class WrittenJourney
             }
             static string Mode(JsonElement reply) => reply.TryGetProperty("mode", out var mode) ? mode.GetString()! : "";
             string Kinds() => string.Join(",", asked.Select(a => a.Kind));
-            string Piece(int number) => asked.Single(a => a.Kind == "write").Text.Split("\n\n").SingleOrDefault(p => p.Contains("[" + number + "] ", StringComparison.Ordinal)) ?? "";
+            string Piece(int number) => asked.Where(a => a.Kind == "write").Select(a => a.Text).SingleOrDefault()?.Split("\n\n").SingleOrDefault(p => p.Contains("[" + number + "] ", StringComparison.Ordinal)) ?? "";
             string Trace(JsonElement reply) => reply.GetRawText() + " · titres " + string.Join(" | ", titles) + " · fiches " + string.Join(",", read) + " · modèle " + Kinds();
 
             // The question: at most two title searches, three tickets read, two generations, one exact passage per source.
@@ -122,12 +122,20 @@ internal static class WrittenJourney
             const string jam = "Bourrage papier sur la Kyocera, bac 2", jamSearch = "Kyocera, bourrage papier bac 2 (galet d'entraînement)";
             static bool Cites(JsonElement answer, string ticket, bool solution) => answer.GetProperty("sources").EnumerateArray().ToArray() is [var only]
                 && only.GetProperty("ticketId").GetString() == ticket && only.GetProperty("verifiedSolution").GetBoolean() == solution;
+            static bool NoSolution(JsonElement answer) => Mode(answer) == "advice" && answer.GetProperty("sources").GetArrayLength() == 0
+                && answer.GetProperty("points").GetArrayLength() == 0 && answer.GetProperty("unverified").GetArrayLength() == 0 && answer.GetProperty("mark").GetString() == "";
+            bool JamObservation(JsonElement answer) => NoSolution(answer) && answer.GetProperty("answer").GetString() == RelaisPrompts.Near
+                && answer.GetProperty("similar").EnumerateArray().ToArray() is [var card] && card.GetProperty("ticket").GetProperty("id").GetString() == "74"
+                && card.GetProperty("passages").EnumerateArray().ToArray() is [var passage] && passage.GetProperty("section").GetString() == "Éléments lus dans le ticket"
+                && passage.GetProperty("texte").GetString()!.Contains(tickets[3].Problem, StringComparison.Ordinal);
+            bool QueueKeptOut() => asked.All(a => a.Kind != "write" || !a.Text.Contains(tickets[1].Solution, StringComparison.Ordinal));
+            // A writer that tries to cite the network fix must never be able to apply it to a paper jam.
+            var queueAnswer = "Utiles : 1\n" + tickets[1].Solution + " [1].";
             var reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet d’entraînement du bac 2 (cas 1), puis attendez 15 minutes.");
             Ensure(Kinds() == "understand,write" && titles.Count is >= 1 and <= 2 && titles.All(t => !t.Contains(' ')) && read.Count <= 3 && read.FirstOrDefault() == "71" && !read.Contains("73"), "two generations and a bounded search", Trace(reply));
-            Ensure(asked[0].Text == RelaisPrompts.UnderstandText(null, jam) && asked[1].Text == "Cas résolus :\n[1] Kyocera FS-2100 : bourrage papier dans le bac 2\nSymptôme : Le papier se coince à chaque impression.\nRéglé ainsi : Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\n"
-                + "[2] Éléments lus dans un ticket, sans résolution confirmée :\nEncore un bourrage.\nKyocera bac 2 : bourrage répété\nTitre · Kyocera bac 2 : bourrage répété\nDescription initiale · Encore un bourrage.\nSuivi · Suivi du technicien.\n\n"
-                + "[3] Imprimante Kyocera hors ligne\nSymptôme : L’imprimante apparaît hors ligne sur le poste.\nRéglé ainsi : La file d’impression a été recréée avec l’adresse de l’imprimante.\n\nMessage : " + jam,
-                "the model reads the documented solutions and, marked as such, a ticket without a confirmed resolution, the closest title first", asked[1].Text);
+            Ensure(asked[0].Text == RelaisPrompts.UnderstandText(null, jam) && asked[1].Text == "Cas résolus :\n[1] " + tickets[0].Title
+                + "\nSymptôme : " + tickets[0].Problem + "\nRéglé ainsi : " + tickets[0].Solution + "\n\nMessage : " + jam,
+                "only the documented solution for this paper jam is offered to the writer", asked[1].Text);
             var point = reply.GetProperty("points").EnumerateArray().Single(); var cited = reply.GetProperty("sources").EnumerateArray().Single();
             Ensure(Mode(reply) == "written" && reply.GetProperty("answer").GetString() == verified
                 && cited.GetProperty("ticketId").GetString() == "71" && cited.GetProperty("url").GetString() == Url("71") && cited.GetProperty("key").GetString() == point.GetProperty("sourceKey").GetString()
@@ -144,27 +152,20 @@ internal static class WrittenJourney
                 && Piece(1).Contains("Kyocera FS-2100", StringComparison.Ordinal) && asked[1].Text.EndsWith("\n\nQuestion précédente : " + jam + "\nDéjà proposé : " + verified + "\n\n"
                 + "Message : c’est où ?\n(Le message précise la situation ou demande un détail.)", StringComparison.Ordinal)
                 && Cites(reply, "71", true) && read.Count <= 3, "a message that precises", Trace(reply) + asked[0].Text + " ‖ " + asked[^1].Text);
-            // It did not help: what was cited is left out, and the other documented solution is shown.
-            reply = await Ask("ça n’a pas suffi", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "Utiles : 2\nRecréez la file d’impression [2].", chat);
-            // The steps quoted before are told to the model as already proposed, never given again as a piece to read.
-            Ensure(!asked.Any(a => a.Kind == "write" && a.Text.Split("\n\nQuestion précédente : ")[0].Contains("FS-2100", StringComparison.Ordinal))
-                && asked[^1].Text.Contains("\nDéjà proposé : Le ticket résolu « Kyocera FS-2100", StringComparison.Ordinal) && Piece(1).Contains("sans résolution confirmée", StringComparison.Ordinal)
-                && Piece(2).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && !read.Contains("71")
-                && asked[^1].Text.EndsWith("(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal)
-                && Cites(reply, "72", true) && reply.GetProperty("answer").GetString() == verified && reply.GetProperty("mark").GetString() == "", "after a failure", Trace(reply) + asked[^1].Text);
-            // Nothing documented is left: the ticket read without a confirmed resolution is shown as such, and no general advice is written.
-            reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "", chat);
-            Ensure(Kinds() == "understand,write" && Mode(reply) == "written" && reply.GetProperty("answer").GetString() == verified && reply.GetProperty("mark").GetString() == ""
-                && Cites(reply, "74", false) && !read.Contains("71") && !read.Contains("72")
-                && asked[^1].Text.EndsWith("\n\nQuestion précédente : ça n’a pas suffi\nDéjà proposé : " + verified + "\n\nMessage : toujours pareil\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal),
-                "nothing documented is left", Trace(reply) + asked[^1].Text);
-            // Nothing at all is left: the application says so, and the model is not asked for advice.
-            reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), "", chat);
-            Ensure(Kinds() == "understand,plan" && Mode(reply) == "advice" && reply.GetProperty("mark").GetString() == "" && reply.GetProperty("answer").GetString() == RelaisPrompts.UnknownAgain
-                && reply.GetProperty("sources").GetArrayLength() == 0 && read.Count == 0 && !shown.Any(text => text.Contains("Connu", StringComparison.Ordinal)), "nothing is left", Trace(reply));
+            // The roller has already been tried. The repeated jam in ticket 74 is an observation to inspect.
+            reply = await Ask("ça n’a pas suffi", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), queueAnswer, chat);
+            Ensure(!read.Contains("71") && read.Contains("74") && JamObservation(reply) && QueueKeptOut(), "only the observed jam after a failed solution", Trace(reply));
+            // Once the observation has been shown, a different fault on the same printer cannot supply a repair for this one.
+            for (var retry = 0; retry < 2; retry++)
+            {
+                reply = await Ask("toujours pareil", Read("suite", "Kyocera", "Kyocera, bourrage bac 2 qui persiste", "oui"), queueAnswer, chat);
+                Ensure(NoSolution(reply) && (reply.GetProperty("answer").GetString() is RelaisPrompts.Unknown or RelaisPrompts.UnknownAgain) && reply.GetProperty("similar").GetArrayLength() == 0
+                    && !read.Contains("71") && !read.Contains("74") && QueueKeptOut() && !shown.Any(text => text.Contains(tickets[1].Solution, StringComparison.Ordinal)),
+                    "no unrelated repair after exhausting the paper jam evidence, turn " + (retry + 1), Trace(reply));
+            }
             reply = await Ask("et maintenant ?", Read("suite", "rien", "Kyocera, bourrage bac 2", "oui"), "", chat);
             Ensure(asked[0].Text.Contains("\nQuestion : toujours pareil\nRéponse : \n", StringComparison.Ordinal) && reply.GetProperty("answer").GetString() == RelaisPrompts.Unknown, "nothing was offered", Trace(reply) + asked[0].Text);
-            Pass("suite : précision, échec, ticket sans résolution confirmée, puis aveu sans conseil général");
+            Pass("suite : précision, observation du bourrage, puis absence de solution supplémentaire");
 
             // A greeting reads nothing, and leaves the exchange as it was.
             reply = await Ask("merci", "", "", chat);
@@ -176,12 +177,9 @@ internal static class WrittenJourney
             Ensure(Kinds() == "understand" && titles.Count == 0 && read.Count == 0 && Mode(reply) == "written" && reply.GetProperty("answer").GetString() == "Le ticket résolu « Kyocera FS-2100 : bourrage papier dans le bac 2 » dit [1] :\n"
                 + "1. Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\nDites-moi à quelle étape vous bloquez." && reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString() == ""
                 && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "71" && reply.GetProperty("mark").GetString() == "", "told again", Trace(reply));
-            // Asked for something else, what was cited is left out, however the model read the message: the other ticket read is shown.
-            reply = await Ask("une autre solution ?", Read("conversation", "rien", ""), "", chat);
-            Ensure(Kinds() == "understand,write" && titles.Count > 0 && !read.Contains("71") && Mode(reply) == "written" && reply.GetProperty("answer").GetString() == verified
-                && reply.GetProperty("mark").GetString() == "" && Cites(reply, "74", false)
-                && asked[^1].Text.EndsWith("Message : une autre solution ?\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)", StringComparison.Ordinal)
-                && asked[^1].Text.Contains("\n\nQuestion précédente : j’ai rien compris\nDéjà proposé : Le ticket résolu « Kyocera FS-2100 : bourrage papier dans le bac 2 » dit :\n1. Le galet", StringComparison.Ordinal), "something else", Trace(reply) + asked[^1].Text);
+            // A request for another solution retains the printer subject and its already-tried roller.
+            reply = await Ask("une autre solution ?", Read("conversation", "rien", ""), queueAnswer, chat);
+            Ensure(titles.Count > 0 && !read.Contains("71") && JamObservation(reply) && QueueKeptOut(), "another solution keeps the original fault", Trace(reply));
             // A message that closes the subject and goes on with another is that other question, without the thread.
             reply = await Ask("c’est bon merci, par contre écran noir au démarrage", Read("recherche", "écran noir", "Écran noir au démarrage"), "Utiles : 1\nChangez le câble vidéo [1].", chat);
             Ensure(asked[0].Text == RelaisPrompts.UnderstandText(null, "écran noir au démarrage") && asked[1].Text.EndsWith("\n\nMessage : écran noir au démarrage", StringComparison.Ordinal)
@@ -192,11 +190,12 @@ internal static class WrittenJourney
 
             // A ticket GLPI refuses is left out, and it is said.
             denied = "71";
-            reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 2\nRecréez la file d’impression [2].");
-            Ensure(read.Contains("71") && Piece(1).Contains("sans résolution confirmée", StringComparison.Ordinal) && Piece(2).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && Cites(reply, "72", true)
-                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.StartsWith("GLPI n’a pas permis cette lecture", StringComparison.Ordinal)), "a refused ticket", Trace(reply));
+            reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), queueAnswer);
+            Ensure(read.Contains("71") && JamObservation(reply) && QueueKeptOut()
+                && reply.GetProperty("steps").EnumerateArray().Any(s => s.GetProperty("label").GetString()!.StartsWith("GLPI n’a pas permis cette lecture", StringComparison.Ordinal)),
+                "a refused repair leaves only the documented observation", Trace(reply));
             denied = "";
-            Pass("fiche refusée par GLPI : laissée de côté, les autres répondent");
+            Pass("fiche refusée par GLPI : seule l’observation autorisée reste consultable");
 
             // Rights that change while the model writes end the conversation: nothing read before is shown.
             chat = (await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].")).GetProperty("conversationId").GetString()!;
@@ -220,16 +219,19 @@ internal static class WrittenJourney
             byte[] Vector(string text) => Enumerable.Range(0, 8).Select(i => (byte)(i == (text.Contains("hors ligne", StringComparison.Ordinal) || text.Contains("réseau", StringComparison.Ordinal) ? 1 : text.Contains("bourrage", StringComparison.OrdinalIgnoreCase) ? 2 : 3) ? 100 : 0)).ToArray();
             var embedded = new List<string>();
             app.ScriptRelaisVectorsFixture((texts, _) => { embedded.AddRange(texts); return Task.FromResult<byte[][]?>(texts.Select(Vector).ToArray()); });
-            reply = await Ask("ma Kyocera a disparu du réseau", Read("recherche", "Kyocera", "Kyocera absente (adresse)"), "Utiles : 1\nRecréez la file d’impression [1].");
-            Ensure(embedded[0] == "ma Kyocera a disparu du réseau" && embedded.Contains("Imprimante Kyocera hors ligne") && embedded.Any(t => t.StartsWith("Imprimante Kyocera hors ligne. . L’imprimante apparaît hors ligne", StringComparison.Ordinal))
+            const string offline = "Ma Kyocera apparaît hors ligne sur le réseau";
+            reply = await Ask(offline, Read("recherche", "Kyocera", "Kyocera hors ligne (adresse)"), "Utiles : 1\nRecréez la file d’impression [1].");
+            Ensure(embedded[0] == offline && embedded.Contains("Imprimante Kyocera hors ligne") && embedded.Any(t => t.StartsWith("Imprimante Kyocera hors ligne. . L’imprimante apparaît hors ligne", StringComparison.Ordinal))
                 && Piece(1).Contains("Imprimante Kyocera hors ligne", StringComparison.Ordinal) && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "72", "titles ordered by meaning", Trace(reply) + string.Join(" | ", embedded));
             chat = reply.GetProperty("conversationId").GetString()!;
-            // A ticket close enough that the model did not keep is listed under the advice, and opens.
+            // A semantic neighbour without the concrete symptom in the question remains an inspectable lead.
             var left = await Ask("ma Kyocera a disparu du réseau", Read("recherche", "Kyocera", "Kyocera absente (adresse)"), "Utiles : aucun");
-            var near = left.GetProperty("similar").EnumerateArray().Single();
-            Ensure(Mode(left) == "advice" && left.GetProperty("sources").GetArrayLength() == 0 && near.GetProperty("title").GetString() == "Imprimante Kyocera hors ligne" && near.GetProperty("ticket").GetProperty("id").GetString() == "72"
+            var near = left.GetProperty("similar").EnumerateArray().ToArray();
+            Ensure(Mode(left) == "advice" && left.GetProperty("sources").GetArrayLength() == 0 && near is [var match]
+                && match.GetProperty("title").GetString() == tickets[1].Title && match.GetProperty("ticket").GetProperty("id").GetString() == "72"
                 && reply.GetProperty("similar").GetArrayLength() == 0, "a close ticket not kept", Trace(left));
-            Ensure(JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.open", JsonSerializer.SerializeToElement(new { conversationId = left.GetProperty("conversationId").GetString(), key = near.GetProperty("key").GetString() })))
+            Ensure(near.Length == 1 && JsonSerializer.SerializeToElement(await app.ExecuteAsync("relais.agent.open", JsonSerializer.SerializeToElement(new
+                { conversationId = left.GetProperty("conversationId").GetString(), key = near[0].GetProperty("key").GetString() })))
                 .GetProperty("opened").GetBoolean() && read[^1] == "72", "a close ticket opens", string.Join(",", read));
             reply = await Ask("c’est pareil", Read("suite", "Kyocera", "Kyocera absente du réseau", "oui"), "Utiles : 1\nNon [1].", chat);
             Ensure(read.Contains("71") && !asked.Any(a => a.Kind == "write") && Mode(reply) == "advice", "what is too far after a failure", Trace(reply));
@@ -291,7 +293,7 @@ internal static class WrittenJourney
             reply = await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
             Ensure(read.Contains("71") && !reply.TryGetProperty("memory", out _) && asked.SequenceEqual(without), "without the memory, the same answer as before", Trace(reply));
             // The agent, which answers such a question by its own searches, leaves it out of them too.
-            const string list = "Quels tickets résolus et clos parlent de la Kyocera ?";
+            const string list = "Affiche les tickets résolus et clos qui parlent de la Kyocera.";
             async Task<JsonElement> Agent(bool memory)
             {
                 planned = """{"tool":"search","text":"Kyocera","statusGroup":"closed","readTop":3}""";
