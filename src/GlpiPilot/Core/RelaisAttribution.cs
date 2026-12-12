@@ -25,6 +25,9 @@ internal static class RelaisAttribution
     private static readonly Regex Confirms = new(@"\b(?:confirm\w*|prescrit\w*|recommand\w*|attest\w*|effectivement|a.t.il|a.t.elle|indiqu\w*\s+(?:avoir|que)|a ete|ont ete|a.remplace|a.redemarre)\b", RegexOptions.CultureInvariant);
     private static readonly Regex ReservedConsequence = new(@"\b(?:sans (?:pour autant )?(?:presumer|supposer|deduire|conclure|affirmer|garantir|prejuger)|independamment de (?:la question|savoir))\b", RegexOptions.CultureInvariant);
     private static readonly Regex OpenOperation = new(@"\b(?:quelle (?:operation|action|intervention|manipulation)|quel geste)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex DoneOperation = new(@"\b(?:ce qui a ete (?:fait|realise|effectue|entrepris)|qu.est.ce qui a ete (?:fait|realise|effectue))\b", RegexOptions.CultureInvariant);
+    // « Comment le dossier a-t-il été clos ? » asks for the closure written in the entry, not for a repair.
+    private static readonly Regex ClosureAsked = new(@"\b(?:comment|de quelle (?:maniere|facon)|dans quelles? (?:conditions?|circonstances?)|pourquoi)\b[^?]{0,60}\b(?:clos|close|clotur\w*|ferme\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Reported = new(@"\b(?:consign\w*|document\w*|not[ée]\w*|mentionn\w*|enregistr\w*|rapport\w*|effectue\w*|realis\w*|solution)\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequestsInstruction = new(@"\b(?:quelle manipulation|quel geste (?:prescrit|recommand|conseill)\w*|(?:consign|instruction|procedur|etap)e?s? (?:a suivre|a appliquer)|(?:prescri|preconi|conseill|recommand)\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequiresExecution = new(@"\b(?:(?:effectu|realis|appliqu|accompli|execut|entrepri)\w*|(?:a|ont|avait|avaient)[ -](?:t[ -])?(?:ils?|elles?) (?:bien )?fait|faite?s?)\b", RegexOptions.CultureInvariant);
@@ -220,8 +223,13 @@ internal static class RelaisAttribution
         if (exclusive)
         {
             var main = MainQuestion(question);
+            if (ClosureAsked.IsMatch(main) && !Action.IsMatch(main))
+            {
+                var closing = available.Where(i => RelaisAdministrativeClosure.States(items[i].Solution)).ToList();
+                return new(closing, inScope, true, closing.Count > 0 ? "" : "Le dossier indiqué ne précise pas comment il a été clos.", closing.Count > 0);
+            }
             var asksOutcome = AsksForRecordedOutcome(main);
-            var asksOperation = OpenOperation.IsMatch(main) && Reported.IsMatch(main) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);
+            var asksOperation = (OpenOperation.IsMatch(main) && Reported.IsMatch(main) || DoneOperation.IsMatch(main)) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);
             if (asksOutcome || asksOperation)
             {
                 // A written instruction can answer what the operator was told to do, never whether they carried it out.

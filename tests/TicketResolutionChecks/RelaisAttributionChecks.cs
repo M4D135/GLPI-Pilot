@@ -29,6 +29,21 @@ internal static class RelaisAttributionChecks
             var no = Choose("Le ticket #8811 confirme-t-il avoir remplacé le ventilateur ?", pump with { Solution = solution });
             Require(no.Evidence.Count == 0 && no.Unconfirmed.Length > 0, "Objet distinct, négation ou simple hypothèse : " + solution);
         }
+        var updated = pump with { Solution = "Bonjour, La mise à jour a été effectuée. Cordialement, Le service informatique" };
+        var closure = pump with { Solution = "Bonjour, Suite à votre accord, nous clôturons votre ticket. Cordialement, Le service informatique" };
+        var done = Choose("Le dossier #8811 précise-t-il ce qui a été fait pour rétablir l’accès de l’agent ?", updated);
+        Require(done.Exclusive && done.Grounded && done.Unconfirmed.Length == 0 && done.Evidence.Single() == 0,
+            "La question sur ce qui a été fait reçoit l’opération consignée dans la Solution.");
+        Require(!Choose("Le dossier #8811 précise-t-il ce qui a été fait pour rétablir l’accès de l’agent ?", closure).Grounded,
+            "Une clôture sur accord n’établit aucune opération.");
+        var closed = Choose("D’après sa rubrique Solution, comment le dossier #8811 a-t-il été clos ?", closure);
+        Require(closed.Exclusive && closed.Grounded && closed.Unconfirmed.Length == 0 && closed.Evidence.Single() == 0,
+            "La question sur la clôture reçoit la clôture consignée.");
+        var noClosure = Choose("D’après sa rubrique Solution, comment le dossier #8811 a-t-il été clos ?", pump with { Solution = "Le ventilateur a été remplacé." });
+        Require(!noClosure.Grounded && noClosure.Unconfirmed.Length > 0, "Une réparation n’est pas une clôture consignée.");
+        Require(!Choose("Pour le dossier #8811, de combien la capacité du serveur a-t-elle été augmentée ?", closure).Grounded
+            && !Choose("Comment le ventilateur a-t-il été remplacé dans le dossier #8811 ?", closure).Grounded,
+            "Une clôture administrative ne répond ni à une valeur ni à une réparation.");
         var fact = pump with { Solution = "Le témoin violet clignote deux fois." };
         var card = pump with { Solution = "La carte optique a été remplacée. La carte réseau a été nettoyée." };
         Require(Choose("Le dossier #8811 confirme-t-il avoir remplacé la carte optique ?", card).Grounded

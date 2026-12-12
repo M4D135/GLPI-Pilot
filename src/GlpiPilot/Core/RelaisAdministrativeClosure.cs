@@ -44,6 +44,10 @@ internal static class RelaisAdministrativeClosure
         return kept;
     }
 
+    /// <summary>The entry itself records that the ticket was closed or resolved.</summary>
+    internal static bool States(string text) => Closed.IsMatch(Regex.Replace(NamedTicket.Replace(TicketLibraryResolutionService.RelaisNormalize(text), "$1 $2"),
+        @"\b(?:ticket|dossier|demande)\s*#?\s*\d+\b", "ticket", RegexOptions.CultureInvariant));
+
     internal static bool Only(RelaisSolutionRow row) => Only(string.Concat(row.Parts.Select(p => p.Excerpt)));
 
     internal static bool Only(string text)
