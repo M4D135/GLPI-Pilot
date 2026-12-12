@@ -29,18 +29,23 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
     badge: text => el('span', { class: 'badge', text }), confirm: async () => true,
     formatNumber: (value, options = {}) => new Intl.NumberFormat('fr-FR', options).format(value) };
   // Use the real selection helper and component rendering, while keeping only the DOM adapter synthetic.
-  const componentModule = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/pages/relais-components.js'), 'utf8'), { context });
-  await componentModule.link(async name => {
-    assert.equal(name, '../ui.js', 'Unexpected component import: ' + name);
-    return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
-  });
-  await componentModule.evaluate();
+  async function readPanel(file) {
+    const panel = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/pages', file), 'utf8'), { context });
+    await panel.link(async name => {
+      assert.equal(name, '../ui.js', 'Unexpected component import: ' + name);
+      return new vm.SyntheticModule(Object.keys(ui), function () { for (const [key, value] of Object.entries(ui)) this.setExport(key, value); }, { context });
+    });
+    await panel.evaluate();
+    return panel.namespace;
+  }
+  const components = await readPanel('relais-components.js');
+  const cuda = await readPanel('relais-cuda-settings.js');
   const preferences = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/assistant-preferences.js'), 'utf8'), { context });
   await preferences.link(() => { throw new Error('Unexpected preference import.'); });
   await preferences.evaluate();
   const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
-    './relais-components.js': componentModule.namespace,
+    './relais-components.js': components, './relais-cuda-settings.js': cuda,
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
@@ -209,5 +214,32 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
       'The model recommendation must describe memory suitability without claiming measured response quality.');
     checkController.abort(); checkPanel.dispose();
   }
+  let cudaEvent, cudaStatus = { available: true, installed: false, enabled: false, last: 'Aucun moteur observé.' };
+  const cudaCalls = [];
+  const cudaPanel = cuda.relaisCudaCard({ signal: new AbortController().signal, api: {
+    on(name, callback) { assert.equal(name, 'relais.cuda.changed'); cudaEvent = callback; return () => {}; },
+    async call(op, options) {
+      cudaCalls.push(op);
+      if (op === 'relais.cuda.install') cudaStatus = { ...cudaStatus, downloading: true };
+      if (op === 'relais.cuda.enable') cudaStatus = { ...cudaStatus, enabled: options.on };
+      return { ...cudaStatus };
+    }
+  } });
+  // This panel has its own lifecycle, independent from the model download.
+  await cudaPanel.load();
+  const cudaButton = label => nodes(cudaPanel.node).find(n => n.tag === 'button' && n.textContent === label);
+  assert.deepEqual(cudaCalls, ['relais.cuda.status']);
+  await cudaButton('Télécharger (662 Mo)').action();
+  assert.ok(cudaButton('Interrompre'));
+  cudaEvent(cudaStatus = { available: true, installed: true, removable: true, enabled: false });
+  await cudaButton('Essayer CUDA0').action();
+  assert.ok(cudaButton('Revenir au processeur'));
+  cudaEvent({ ...cudaStatus, installed: false, last: 'Installation à réparer.' });
+  assert.ok(cudaButton('Revenir au processeur'), 'CPU remains selectable with a broken install');
+  await cudaButton('Revenir au processeur').action();
+  cudaEvent({ available: false });
+  assert.equal(cudaPanel.node.hidden, true);
+  cudaPanel.dispose();
+  console.log('PASS CUDA settings: no automatic download, explicit activation, interruption, repair and CPU selection.');
   console.log('PASS Download state: slow library, events before status, damaged-file repair, installed-model verification, out-of-order reads and preserved legacy selections.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
