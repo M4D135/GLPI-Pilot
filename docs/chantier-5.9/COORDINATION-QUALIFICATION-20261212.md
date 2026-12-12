@@ -26,3 +26,13 @@ Le commit `eb476750d385bd7911fe1b364b14ba60db80aec8` existe dans le dépôt de m
 Sur macOS, les gardes de chemins refusent l’alias système /var des dossiers temporaires. Pour le harnais, utiliser un répertoire temporaire privé et physique sous /private/tmp. Un chemin trop long dépasse la limite des sockets Unix et empêche le démarrage du composant de test.
 
 Les résultats Windows, les SHA des deux ZIP et les mesures de modèles doivent être rattachés au commit de l’exécutable effectivement testé. Le PC de banc Intel et le Spark GB10 ont du matériel différent du PC Windows NVIDIA demandé.
+
+## Composant KBZA sous Windows
+
+Sur le HP EliteBook Intel UHD sous Windows 11 Pro x64, la qualification finale en session interactive et priorité normale a exécuté neuf étapes sur `1ae0c7c`. Le rapport original indique `passed` et `windowsQualified: true`. La relecture sur le poste a recalculé les 18 SHA-256 des sorties standard et d’erreur. Le SHA-256 du rapport original est `f7c1172e8662111afef461a5dce6cb89e8e9ceb5502eacad469fef52f5bda354`. Celui du manifeste approuvé est `438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33`. [Résultats et empreintes des journaux](preuves-20261212/kbza-windows.json).
+
+Les essais ont couvert la préparation du runtime Cygwin, ses primitives, la fermeture des dépendances, le pont de conversation, l’intégration .NET, la projection BGE, l’annulation, les droits du second compte et la vérification finale du composant. Le rapport laisse ouverts le budget de la recherche amont et la redistribution publique. Deux passages précédents ont échoué, le premier pour le lancement du second compte depuis la session de service, le suivant au délai de préparation sur le banc. Leurs rapports ont été conservés à part.
+
+Le candidat combiné `5fcf6b4` garde les octets du pont, de l’hôte KBZA et du script de qualification. Son staging ajoute les contrôles du lanceur répertoriés dans la PR #12. La qualification de l’application emballée exige encore que chaque ZIP déclare ce candidat, passe le staging et démarre son EXE.
+
+Les suites applicatives supplémentaires ont réussi sur le Mac avec le même SDK. ChatbotMasterChecks a passé 82/82 contrôles. Les filtres RuntimeSessionChecks ont passé 15/15 pour la mémoire, 18/18 pour les actions, 3/3 pour la pause et la reprise de l’index, et 6/6 pour les téléchargements. Les deux parcours Chromium RelaisLiveChecks (harnais et rôle Utilisateur) et les cinq scripts d’interface conversation, effacement KBZA, assistant, documents et harnais sont sortis avec le code 0. La suite ReleasePackChecks de la PR #12 a passé 98/98 sur macOS avec Bash 5.3 et un répertoire temporaire physique.
