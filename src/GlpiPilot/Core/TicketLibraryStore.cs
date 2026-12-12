@@ -246,8 +246,14 @@ public sealed partial class TicketLibraryStore
         var q = TicketLibraryRules.Copy(query); q.Limit = Math.Clamp(q.Limit, 1, TicketLibrarySearch.MaximumPageSize); q.Offset = Math.Clamp(q.Offset, 0, 1000000);
         var exactId = TicketLibrarySearch.NumericIdentifier(q.Text ?? "");
         var tokens = TicketLibrarySearch.MatchTokens(exactId.Length > 0 ? exactId : q.Text ?? "");
-        var match = string.Join(" OR ", tokens);
-        var allTerms = tokens.Length > 1 ? string.Join(" AND ", tokens) : "";
+        var literals = tokens.Select(TicketLibrarySearch.QuoteTerm).ToArray();
+        var match = string.Join(" OR ", literals);
+        var allTerms = literals.Length > 1 ? string.Join(" AND ", literals) : "";
+        var related = TicketLibraryResolutionService.RelatedPassageQuery(tokens);
+        // Fixed SQL names only. Exact coverage takes precedence over equivalent wording.
+        var coverageQueries = new List<string>(2);
+        if (allTerms.Length > 0) coverageQueries.Add("allTerms");
+        if (related.Length > 0) coverageQueries.Add("related");
         return Run(c =>
         {
             var result = new TicketLibrarySearchResult { Offset = q.Offset, Limit = q.Limit };
@@ -257,7 +263,7 @@ public sealed partial class TicketLibraryStore
             // Keep the source/resolution filters outside this alternative and rank before LIMIT.
             const string exact = "($exactId<>'' AND t.ticket_key LIKE '%:ticket:' || $exactId)";
             if (match.Length > 0) where += " AND (t.ticket_key IN (SELECT c.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match) OR " + exact + ")";
-            (string, object?)[] parameters = [("$installation", q.Installation ?? ""), ("$resolved", q.ResolvedOnly ? 1 : 0), ("$match", match), ("$allTerms", allTerms), ("$exactId", exactId), ("$offset", q.Offset), ("$limit", q.Limit)];
+            (string, object?)[] parameters = [("$installation", q.Installation ?? ""), ("$resolved", q.ResolvedOnly ? 1 : 0), ("$match", match), ("$allTerms", allTerms), ("$related", related), ("$exactId", exactId), ("$offset", q.Offset), ("$limit", q.Limit)];
             result.Total = ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_tickets t" + where, parameters);
             var keys = new List<string>();
             const string joinedIndex = " FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH ";
@@ -266,11 +272,10 @@ public sealed partial class TicketLibraryStore
             if (match.Length > 0)
             {
                 var coverage = "";
-                if (allTerms.Length > 0)
+                foreach (var name in coverageQueries)
                 {
-                    // A passage containing every requested term ranks ahead of one unusually strong partial match.
-                    ranked += ", complete_hits AS MATERIALIZED (SELECT DISTINCT c.ticket_key" + joinedIndex + "$allTerms) ";
-                    coverage = "t.ticket_key IN (SELECT ticket_key FROM complete_hits) DESC,";
+                    ranked += $", {name}_hits AS MATERIALIZED (SELECT DISTINCT c.ticket_key{joinedIndex}${name}) ";
+                    coverage += $"t.ticket_key IN (SELECT ticket_key FROM {name}_hits) DESC,";
                 }
                 order = "CASE WHEN " + exact + " THEN 0 ELSE 1 END," + coverage
                     + "(SELECT MIN(h.score) FROM hits h WHERE h.ticket_key=t.ticket_key)," + order;
@@ -284,12 +289,12 @@ public sealed partial class TicketLibraryStore
                 // Resolution cards show a bounded excerpt list: matching solution
                 // evidence must precede repeated index/detail titles in that list.
                 var citationOrder = q.ResolvedOnly ? "json_extract(c.citation_json,'$.isSolution') DESC," : "";
-                if (allTerms.Length > 0)
-                    citationOrder += "c.chunk_id IN (SELECT rowid FROM ticket_library_fts WHERE rowid=c.chunk_id AND ticket_library_fts MATCH $allTerms) DESC,";
+                foreach (var name in coverageQueries)
+                    citationOrder += $"c.chunk_id IN (SELECT rowid FROM ticket_library_fts WHERE rowid=c.chunk_id AND ticket_library_fts MATCH ${name}) DESC,";
                 var sql = match.Length == 0
                     ? "SELECT citation_json,0.0 FROM ticket_library_chunks WHERE ticket_key=$key ORDER BY json_extract(citation_json,'$.isSolution') DESC,chunk_id LIMIT 4"
                     : "SELECT c.citation_json,bm25(ticket_library_fts) FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match AND c.ticket_key=$key ORDER BY " + citationOrder + "bm25(ticket_library_fts),c.chunk_id LIMIT 4";
-                using var citations = Command(c, null, sql, ("$key", key), ("$match", match), ("$allTerms", allTerms)); using var reader = citations.ExecuteReader();
+                using var citations = Command(c, null, sql, ("$key", key), ("$match", match), ("$allTerms", allTerms), ("$related", related)); using var reader = citations.ExecuteReader();
                 while (reader.Read())
                 {
                     var citation = System.Text.Json.JsonSerializer.Deserialize<TicketLibraryCitation>(reader.GetString(0), TicketLibraryRules.Json)!;

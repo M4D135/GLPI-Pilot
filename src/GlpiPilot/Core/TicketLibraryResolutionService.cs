@@ -138,6 +138,24 @@ public static class TicketLibraryResolutionService
         return stem;
     }
 
+    /// <summary>A passage must cover every term. Only the existing closed families may substitute for a literal.</summary>
+    internal static string RelatedPassageQuery(IReadOnlyList<string> terms)
+    {
+        if (terms.Count < 2 || terms.Any(term => term.Any(char.IsDigit))) return "";
+        var hasFamily = false;
+        var expressions = new List<string>(terms.Count);
+        foreach (var term in terms)
+        {
+            if (RelaisVariants.TryGetValue(Normalize(term), out var family))
+            {
+                expressions.Add("(" + string.Join(" OR ", family.Select(TicketLibrarySearch.QuoteTerm)) + ")");
+                hasFamily = true;
+            }
+            else expressions.Add(TicketLibrarySearch.QuoteTerm(term));
+        }
+        return hasFamily ? string.Join(" AND ", expressions) : "";
+    }
+
     internal static string RelaisFts(string terms)
     {
         var words = RelaisWords(terms).ToArray();
