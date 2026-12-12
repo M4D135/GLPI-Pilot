@@ -1,5 +1,5 @@
-Avant : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · ? · réglage désactivé
-Après : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · ? · réglage activé
+Avant : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · sans objet · réglage désactivé
+Après : application Mesure des composants BGE sur corpus synthétique, macOS arm64 335bb72 · bge-m3 · sans objet · réglage activé
 DURÉE adresse : 0,1 s → 3,0 s
 Durée médiane sur les 5 questions communes : 0,1 s → 1,3 s
 Réussies sur les 5 questions communes : 5 → 5

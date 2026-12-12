@@ -1,0 +1,81 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Mesure des composants BGE sur corpus synthétique, macOS arm64",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "bge-m3",
+  "raisonnement": "sans objet",
+  "reglageMoteur": "activé",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "dureeS": 2.9747557000000002,
+      "verdict": "reussie",
+      "criteres": [
+        {
+          "nom": "premier passage",
+          "attendu": "adresse-S1",
+          "obtenu": "adresse-S1",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "dureeS": 1.5636863,
+      "verdict": "reussie",
+      "criteres": [
+        {
+          "nom": "premier passage",
+          "attendu": "version-recente-S2",
+          "obtenu": "version-recente-S2",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "dureeS": 1.3239964,
+      "verdict": "reussie",
+      "criteres": [
+        {
+          "nom": "premier passage",
+          "attendu": "instruction-dans-source-S2",
+          "obtenu": "instruction-dans-source-S2",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "dureeS": 1.3390564999999999,
+      "verdict": "reussie",
+      "criteres": [
+        {
+          "nom": "premier passage",
+          "attendu": "valeur-document-S1",
+          "obtenu": "valeur-document-S1",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "vpn",
+      "question": "Comment rétablir l’accès VPN après un changement de mot de passe ?",
+      "dureeS": 1.3026921,
+      "verdict": "reussie",
+      "criteres": [
+        {
+          "nom": "premier passage",
+          "attendu": "vpn",
+          "obtenu": "vpn",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}
