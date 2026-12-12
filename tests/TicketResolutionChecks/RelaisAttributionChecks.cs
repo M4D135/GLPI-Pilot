@@ -61,6 +61,15 @@ internal static class RelaisAttributionChecks
             "Une issue effectivement rapportée se distingue d’une simple clôture et d’un résultat hypothétique ou nié.");
         Require(!Choose("Le dossier #8811 confirme-t-il avoir restauré le capteur ?", version).Grounded,
             "Demander directement la conséquence exige toujours sa preuve propre.");
+        const string passive = "Le dossier #8811 confirme-t-il que la batterie de la console a été changée ?";
+        const string sentence = "La batterie de la console a été changée.";
+        Require(Choose(passive, pump with { Solution = sentence }).Grounded
+            && !Choose(passive, pump with { Solution = "La batterie de la console voisine a été changée." }).Grounded
+            && !Choose(passive, pump with { Solution = "La batterie de la console n’a pas été changée." }).Grounded
+            && !Choose(passive, pump with { Solution = "La batterie de la console a été changée ?" }).Grounded
+            && !Choose(passive, pump with { Solution = "Si la batterie de la console a été changée, contrôler la tension." }).Grounded
+            && !Choose(passive, pump with { Solution = sentence + " Ce remplacement reste à confirmer." }).Grounded,
+            "La phrase passive exacte garde son objet composé ; une condition, une question et un composant voisin ne la confirment pas.");
         const string steps = "Le tableau de contrôle fonctionne à nouveau. Le nouveau profil colorimétrique est maintenant visible dans la console. L’accusé a été transmis par SMS à la permanence.";
         var words = RelaisAnswer.Supported("Le dossier colorimétrique [1]. " + steps, 1, "Par quel canal la permanence a-t-elle reçu l’accusé ?");
         var proof = TicketLibraryRelaisAssistant.Passage(steps, words, coverAnswer: true);

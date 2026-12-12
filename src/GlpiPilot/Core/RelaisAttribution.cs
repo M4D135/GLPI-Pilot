@@ -139,6 +139,20 @@ internal static class RelaisAttribution
 
     private sealed record Fit(int Index, int Coverage, int Pairs, bool Mechanism, bool Action);
 
+    // A passive claim can name a whole compound subject. Only an unqualified complete source
+    // sentence can satisfy this route; matching “la batterie” inside another noun phrase cannot.
+    private static bool ExactPassiveStatement(string question, string solution)
+    {
+        var asked = Regex.Match(question, @"\b(?:que\s+|qu['’])(?<fact>[^;?!.]+\b(?:a|ont|avait|avaient) (?:bien )?ete \p{L}+[^;?!.]*)[?!.]*$");
+        if (!asked.Success) return false;
+        var text = Normalize(solution);
+        if (Unperformed.IsMatch(text) || Proposed.IsMatch(text) || PossibleOutcome.IsMatch(text)) return false;
+        static string Spacing(string value) => Regex.Replace(value.Trim().Replace('’', '\''), @"\s+", " ");
+        var claim = Spacing(asked.Groups["fact"].Value);
+        return Regex.Matches(text, @"[^.!?;\n]+[.!?;]?").Any(match => !match.Value.EndsWith('?')
+            && Spacing(match.Value.TrimEnd('.', '!', ';')) == claim);
+    }
+
     private static bool LiteralStatement(string question, string solution)
     {
         var asked = Regex.Match(question, @"\b(?:que\s+|qu['’])(?<fact>[^?;]+)");
@@ -226,7 +240,8 @@ internal static class RelaisAttribution
         if (asksAction)
         {
             var completed = Regex.IsMatch(normalized, @"\b(?:avoir|a.t.il|a.t.elle|a ete|ont ete|effectue)\b") && !Regex.IsMatch(normalized, @"\b(?:prescrit\w*|conseill\w*|recommand\w*)\b");
-            var related = available.Where(i => !RelaisAdministrativeClosure.Only(items[i].Solution) && SupportsAction(items[i].Solution, Family(action.Value), target, completed)).ToList();
+            var related = available.Where(i => !RelaisAdministrativeClosure.Only(items[i].Solution) && (SupportsAction(items[i].Solution, Family(action.Value), target, completed)
+                || ExactPassiveStatement(normalized, items[i].Solution))).ToList();
             return new(related, inScope, true, related.Count == 0 ? "Je ne peux pas confirmer cette action à partir du dossier indiqué." : "", related.Count > 0);
         }
         if (exclusive && !action.Success && Confirms.IsMatch(normalized))
