@@ -391,7 +391,9 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Recall is { Failed.Count: > 0 } lived)
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, lived.Failed.Where(RelaisAnswer.IsTicket).ToList(), ct).ConfigureAwait(false))
                 left.UnionWith(RelaisTicketView.Read(document, solutions, closures, publicOnly).Solutions.Where(s => s.Documented).Select(s => RelaisClosures.Key(s.Words)));
-        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words));
+        var procedure = RelaisAdministrativeClosure.RequestsProcedure(question);
+        bool Stays(RelaisSolutionRow solution) => solution.Documented && !left.Contains(RelaisClosures.Key(solution.Words))
+            && !(procedure && RelaisAdministrativeClosure.Only(solution));
         var shown = new Dictionary<RelaisTicketView, Way>();
         var unseen = 0;
         foreach (var (document, solutions) in read)

@@ -1,0 +1,37 @@
+using GlpiPilot.Core;
+
+internal static class RelaisAdministrativeClosureChecks
+{
+    internal static async Task RunAsync(string root)
+    {
+        const string closing = "Bonjour. Le dossier est clos avec votre accord. Merci.";
+        const string action = "Le condensateur du capteur a été remplacé.";
+        const string question = "Quelle solution pour le capteur Xenolithe ?";
+        void Expect(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+
+        Expect(RelaisAdministrativeClosure.RequestsProcedure(question) && RelaisAdministrativeClosure.Only(closing),
+            "La clôture seule ne fournit pas de procédure.");
+        Expect(!RelaisAdministrativeClosure.Only(closing + " " + action)
+            && !RelaisAdministrativeClosure.Only("Le dossier est clos. Le seuil est 45.")
+            && !RelaisAdministrativeClosure.Only(closing + " Ouvrir le client.")
+            && !RelaisAdministrativeClosure.Only(closing + " Le service est ouvert.")
+            && !RelaisAdministrativeClosure.Only("Le client est fermé suite à votre intervention."),
+            "Un geste, une valeur ou un état de l’équipement doit rester lisible.");
+        Expect(!RelaisAdministrativeClosure.RequestsProcedure("Quel est le statut du dossier de remplacement ?")
+            && !RelaisAdministrativeClosure.RequestsProcedure("Retrouve les dossiers de redémarrage.")
+            && RelaisAdministrativeClosure.RequestsProcedure("Retrouve la procédure pour corriger le capteur."),
+            "Une demande de statut ou de recherche conserve son objet.");
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root,
+            new("7821", "Capteur Xenolithe en panne", "Atelier", 3, "Le capteur Xenolithe clignote.", closing),
+            new("7822", "Capteur Xenolithe bloqué", "Atelier", 4, "Le capteur Xenolithe ne répond pas.", closing, SecondSolution: action));
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default);
+        Expect(answer.Sources.Any(s => s.Ticket.Id == "7822" && s.Excerpt.Contains("condensateur", StringComparison.Ordinal))
+            && answer.Sources.All(s => s.Ticket.Id != "7821")
+            && answer.Similar.Any(s => s.Ticket.Id == "7821"),
+            "La procédure reste citée et la simple clôture reste un dossier proche.");
+        var ranked = await RelaisSearch.RankAsync(store, installation, question, null, false, default);
+        var cases = await RelaisSearch.ReadAsync(store, installation, ranked, question, null, false, default);
+        Expect(cases.Any(c => c.Ticket.Document.Seed.Ticket.Id == "7822" && c.Ticket.Excerpt.Contains("condensateur", StringComparison.Ordinal)),
+            "La lecture avant rédaction doit privilégier la rubrique qui décrit l’action.");
+    }
+}

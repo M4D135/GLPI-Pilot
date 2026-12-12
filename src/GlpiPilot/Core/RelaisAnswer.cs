@@ -706,6 +706,9 @@ internal static class RelaisAnswer
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var evidence = !broad && (talk.Quotes || RelaisChatPolicy.StrictEvidence)
             ? CitationCases(cases, message, publicOnly, ranking.Precise) : cases;
+        // A closure remains searchable as an incident. It cannot supply a procedure absent from the ticket.
+        if (RelaisAdministrativeClosure.RequestsProcedure(message))
+            evidence = RelaisAdministrativeClosure.Evidence(evidence);
         var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
             await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
         var tickets = evidence.Select(c => new Piece(
@@ -821,6 +824,8 @@ internal static class RelaisAnswer
         var thread = asked.Thread!;
         var keys = thread.Cited.Take(RelaisThresholds.Continued).ToList();
         var cases = await RelaisSearch.CasesAsync(store, installation, keys.Where(IsTicket).ToList(), thread.Question + " " + thread.Subject, keys.Count, publicOnly, ct).ConfigureAwait(false);
+        if (RelaisAdministrativeClosure.RequestsProcedure(asked.Message))
+            cases = RelaisAdministrativeClosure.Evidence(cases);
         var pieces = new List<Piece>();
         foreach (var key in keys)
             if (cases.FirstOrDefault(c => c.Ticket.Document.Key == key) is { } found) pieces.Add(new(found.Ticket.Best!.Citation.Excerpt, found));

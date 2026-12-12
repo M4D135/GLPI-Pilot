@@ -133,6 +133,7 @@ internal static class RelaisSearch
     {
         var closures = await store.RelaisClosuresAsync(installation, ct).ConfigureAwait(false);
         var terms = TicketLibraryResolutionService.RelaisContentWords(question).ToHashSet(StringComparer.Ordinal);
+        var procedure = RelaisAdministrativeClosure.RequestsProcedure(question);
         var cases = new List<RelaisCase>();
         var known = new Dictionary<string, RelaisCase?>(StringComparer.Ordinal);
         foreach (var keys in ranking.Chunk(12))
@@ -141,7 +142,8 @@ internal static class RelaisSearch
             {
                 var view = RelaisTicketView.Read(document, solutions, closures, publicOnly);
                 // The solution that speaks most of the question, then the one that says most.
-                view.Best = view.Solutions.Where(s => s.Documented).OrderByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
+                view.Best = view.Solutions.Where(s => s.Documented).OrderBy(s => procedure && RelaisAdministrativeClosure.Only(s))
+                    .ThenByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
                 if (view.Best is null) continue;
                 var same = RelaisClosures.Key(view.Best.Words);
                 if (known.TryGetValue(same, out var found))

@@ -265,7 +265,9 @@ public sealed partial class PilotApplication
     private async Task<object?> WriteRelaisAsync(RelaisTurn turn, IReadOnlyList<RelaisPiece> found, bool advise, CancellationToken ct, bool searched = false)
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
-        var beside = RelaisAnswer.Beside(asked, reading.Search, found.Select(p => (p.Title, p.Closeness)).ToList(), found.Any(p => p.Precise),
+        var evidence = RelaisAdministrativeClosure.RequestsProcedure(turn.Question)
+            ? found.Where(p => !p.Source.VerifiedSolution || p.Source.TicketId.Length == 0 || !RelaisAdministrativeClosure.Only(p.Source.Text)).ToList() : found;
+        var beside = RelaisAnswer.Beside(asked, reading.Search, evidence.Select(p => (p.Title, p.Closeness)).ToList(), evidence.Any(p => p.Precise),
             await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets, reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning), talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
@@ -273,7 +275,7 @@ public sealed partial class PilotApplication
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
         var documentPieces = documents.Select(match => RelaisDocumentPiece(match.Source, match.Closeness, match.Certain));
-        var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(found) : found.Concat(sheets)).ToList();
+        var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(evidence) : evidence.Concat(sheets)).ToList();
         var certain = beside.Certain || documents.Any(match => match.Certain);
         talk.Figures.Documents = documents.Count;
         if (searched && found.Count == 0 && documents.Count == 0 && (turn.Listing || !beside.Certain)) return null;
@@ -285,7 +287,7 @@ public sealed partial class PilotApplication
         // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less, and
         // nothing else unsure. The solution of a ticket that the agent read is quoted in what follows it.
         static bool Published(RelaisPiece p) => p.Unranked && p.Source.VerifiedSolution;
-        var faq = turn.User && !beside.Certain && found.Any(Published);
+        var faq = turn.User && !beside.Certain && evidence.Any(Published);
         string Told(RelaisPiece p) => p.Told.Length > 0 ? p.Told : !turn.User && Published(p) && p.Source.TicketId.Length > 0 ? RelaisPrompts.TicketTold(TitleOf(p.Source)) : "";
         var quoted = pieces.Select(p => (Told(p), (IReadOnlyList<string>)(Told(p).Length > 0 && (!faq || Published(p)) ? RelaisAnswerText.Steps(p.Source.Text) : []))).ToList();
         // A model that writes would show nothing while it writes under strict evidence: the passages found are shown first.
@@ -320,7 +322,7 @@ public sealed partial class PilotApplication
             {
                 var mention = new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null);
                 if (written.Text.Length > 0) return mention;
-                return p.Source.VerifiedSolution ? mention.WithPassages(terms, p.Source.Text, p.Problem, "Description du ticket")
+                return p.Source.VerifiedSolution ? mention.WithPassages(terms, evidence.Contains(p) ? p.Source.Text : "", p.Problem, "Description du ticket")
                     : mention.WithPassages(terms, "", p.Source.Text, "Éléments lus dans le ticket");
             }).ToList();
         var answer = written.Text.Length > 0 ? written.Text : cited.Count > 0 ? "Voici les passages vérifiés des sources trouvées." : asked.WithoutProof(near.Count);
