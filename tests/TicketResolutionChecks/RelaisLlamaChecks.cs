@@ -28,6 +28,16 @@ internal static class RelaisLlamaChecks
             if (mode == "refuses" || mode == "words" && request.Texts is not null) return new("unsupported", []);
             if (mode == "declines") return new("declined", []);
             if (request.Texts is { } texts) return new("ok", texts.SelectMany(text => new byte[] { (byte)text.Length, (byte)request.Threads, 7 }).ToArray());
+            if (mode == "unmarked-thought")
+            {
+                const string draft = "Repère de préparation Aster.";
+                if (!request.Plain) return new("ok", Encoding.UTF8.GetBytes(draft));
+                if (!request.Prompt.Contains(draft, StringComparison.Ordinal)) return new("declined", []);
+                string[] chunks = ["Préfixe ambigu du test.", "</thi", "nk>Réponse", " publique."];
+                if (request.Streamed)
+                    foreach (var chunk in chunks) piece(Encoding.UTF8.GetBytes(chunk));
+                return new("ok", Encoding.UTF8.GetBytes(string.Concat(chunks)), GeneratedTokens: chunks.Length);
+            }
             if (request.Plain) return Plain(request, piece, cancel);
             if (request.Prompt.Contains("attends", StringComparison.Ordinal)) { cancel.WaitHandle.WaitOne(); return new("cancelled", []); }
             if (request.Prompt.Contains("lent", StringComparison.Ordinal) && cancel.WaitHandle.WaitOne(800)) return new("cancelled", []);
@@ -519,6 +529,17 @@ internal static class RelaisLlamaChecks
             Require(await RelaisLocalModel.VectorsAsync(pack, ["un"], default) is null && await RelaisLocalModel.VectorsAsync(pack, ["deux"], default) is null
                 && Seen(await local.WriteAsync(RelaisPrompts.Talk, "Message : ok", default)).Prompt == "Message : ok" && starts == 1,
                 "Refused vectors must not stop the engine of the answers.");
+
+            // A second pass may emit an unmarked thought before the closing tag becomes recognizable.
+            Use("unmarked-thought");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("low")))
+            {
+                var shown = new List<string>();
+                var thinking = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                var final = await thinking.WriteAsync(RelaisPrompts.Talk, "Message : question synthétique", default, shown.Add);
+                Require(starts == 1 && final == "Réponse publique." && shown.SequenceEqual([final]),
+                    "With a private preparation, only the complete cleaned answer may reach the callback.");
+            }
 
             // The short process: the same text without its mark, the grammar as it is, nothing that grows, no vector.
             Use("refuses");
