@@ -30,7 +30,7 @@ async Task RunJourney(string name, Func<Task> journey)
 if (!args.Contains("--only-agent"))
 {
     await RunJourney("SupportLoginChecks", () => SupportLoginChecks.RunAsync(browser));
-    await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true));
+    await RunJourney("PublicFaqChecks", () => PublicFaqChecks.RunAsync(browser, withHarness: true, withModel: args.Contains("--with-model")));
     await RunJourney("TicketCreateChecks", () => TicketCreateChecks.RunAsync(browser));
     await RunJourney("SupportFallbackChecks", () => SupportFallbackChecks.RunAsync(browser));
     await RunJourney("WrittenJourney", () => WrittenJourney.RunAsync(browser));
