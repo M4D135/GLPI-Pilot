@@ -487,6 +487,21 @@ internal sealed class RelaisLocalModel
         catch { scope.Dispose(); throw; }
     }
 
+    // Serialize the pointer change with short and resident inference. A harness already serving a model releases it first.
+    internal static async Task ChangeRuntimeAsync(Action change, CancellationToken ct)
+    {
+        await Inference.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            TakeBack();
+            StopResident();
+            change();
+            ResidentRefused.Clear();
+            residentStops = 0;
+        }
+        finally { Inference.Release(); }
+    }
+
     // The resident engine answers as llama-completion would, or returns null for the short process: a request or weights it
     // does not reproduce exactly, or an unexpected stop.
     private async Task<string?> RunResidentAsync(string prompt, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
