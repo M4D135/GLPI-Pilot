@@ -313,7 +313,7 @@ public sealed partial class PilotApplication
             var strategy = new { intent = hint.Intent, confidence = hint.Confidence, backend = hint.Backend };
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
-            var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence);
+            var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
             // Once enabled, OpenCode orchestrates supported model answers in every reasoning mode. Deterministic lists and explicit
@@ -679,14 +679,14 @@ public sealed partial class PilotApplication
 
     private static int NumberRelaisSource(RelaisAgentCitation source) => int.Parse(source.Key.AsSpan(1), CultureInfo.InvariantCulture);
     private static string ClipRelais(string text, int limit) => text.Length <= limit ? text : text[..limit];
-    private static RelaisAgentMove? DirectRelaisMove(string question, RelaisConversation chat,string intent,double confidence)
+    private static RelaisAgentMove? DirectRelaisMove(string question, RelaisConversation chat,string intent,double confidence,bool modelReady)
     {
         var normalized = DashboardService.Normalize(question).Trim(' ','.','?','!');
         if (normalized is "suite" or "page suivante" or "suivant" or "la suite" or "afficher la page suivante") return new("next");
         if (normalized is "modules" or "liste des modules" || intent == "modules" && confidence >= .85 && normalized is "quels modules sont disponibles") return new("modules");
         var explicitId = Regex.Match(question.Trim(),@"\A(?:#|(?:(?:lis|ouvre|affiche|consulte)\s+(?:le\s+)?)?ticket\s*#?)([1-9][0-9]{0,19})[ .?!]*\z",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (explicitId.Success) return new("read",TicketId:explicitId.Groups[1].Value);
-        if (RelaisIncidentIntent.Query(question) is { Text.Length: > 0 } incidents && RelaisIncidentSearches(incidents) is [var search]) return search;
+        if (!modelReady && RelaisIncidentIntent.Query(question) is { Text.Length: > 0 } incidents && RelaisIncidentSearches(incidents) is [var search]) return search;
         // The small decision model handles common requests without a language-model
         // process. Use a complete grammar for the fast path so an unrecognized
         // qualifier (such as a technician or an entity) is never silently dropped.

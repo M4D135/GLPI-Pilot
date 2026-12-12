@@ -71,10 +71,15 @@ internal static class RelaisHarnessAnswer
         if (RelaisChatPolicy.StrictEvidence && question.Length > 0 && tools.Tickets.Count > 0)
         {
             var tickets = tools.Tickets;
-            var attribution = RelaisAttribution.Choose(question, thread?.Cited ?? [],
+            var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(question, thread), thread?.Cited ?? [],
                 tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
                     t.IndexOnly ? "" : t.Solution)).ToList());
             nearby = attribution.Nearby.Select(index => tickets[index]).ToList();
+            if (nearby.Count == 0 && thread is { Cited.Count: > 0 } &&
+                Regex.IsMatch(question, @"\b(?:le détail|les détails|plus de détails|précisez|développez)\s*[?!.]*\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
+            {
+                nearby = tickets.Where(t => !t.IndexOnly && thread.Cited.Contains(TicketLibraryRules.Key(new(t.Id, t.Url)))).ToList();
+            }
             if (attribution.Unconfirmed.Length > 0) return (attribution.Unconfirmed, [], nearby.Take(OthersShown).ToList());
             var evidence = attribution.Evidence.Select(index => tickets[index].Id).ToHashSet(StringComparer.Ordinal);
             allowed = allowed.Where(id => evidence.Contains(id) || !attribution.Exclusive && !char.IsDigit(id[0])).ToList();

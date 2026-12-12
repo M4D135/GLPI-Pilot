@@ -33,6 +33,16 @@ internal static class RelaisAttribution
     private static readonly HashSet<string> EmptyObject = new(("quel quelle quels quelles quoi comment pourquoi technicien techniciens technicienne agent agents ticket tickets incident dossier " +
         "prescrit prescrite prescrire confirme confirment confirmation selon indique effectue fait faut fait-il ici avoir ensuite exactement exact etape suite meme cette ce cet").Split(' '), StringComparer.Ordinal);
 
+    private static readonly Regex Elliptical = new(@"(?:^|\b)(?:le detail|les details|plus de details|toujours pareil|toujours le meme probleme|une autre (?:solution|piste)|une alternative|autre chose|ca ne marche (?:toujours )?pas|et maintenant|et ensuite)\s*[?.!]*$", RegexOptions.CultureInvariant);
+
+    internal static string ForThread(string question, RelaisThread? thread)
+    {
+        if (thread is null || thread.IsOpen || !Elliptical.IsMatch(Normalize(question)) || ReferencedIds(question).Count > 0) return question;
+        // Only the operator's earlier issue supplies the missing subject. A previous model answer is never evidence.
+        var subject = thread.Root.Length > 0 ? thread.Root : thread.Question;
+        return question + " " + TicketIds.Replace(Normalize(subject), " ");
+    }
+
     internal static IReadOnlyList<string> ReferencedIds(string question) => TicketIds.Matches(Normalize(question))
         .SelectMany(m => m.Groups["id"].Captures.Select(c => c.Value.TrimStart('0'))).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
 

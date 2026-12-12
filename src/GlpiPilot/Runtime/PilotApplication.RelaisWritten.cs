@@ -165,7 +165,7 @@ public sealed partial class PilotApplication
             turn.Trace("solutions", "Vérification dans GLPI des solutions conservées sur ce poste");
             // Select before the live-read budget. A more distant candidate may be the only one documenting the requested action.
             var members = cases.SelectMany((found, group) => found.Also.Prepend(found.Ticket).Select(view => (View: view, Group: group))).ToList();
-            var choice = RelaisAttribution.Choose(turn.Question, turn.Asked.Thread?.Cited ?? [],
+            var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(turn.Question, turn.Asked.Thread), turn.Asked.Thread?.Cited ?? [],
                 members.Select(m => RelaisAttributionItem.Of(m.View, user)).ToList());
             var sources = choice.Evidence.Concat(choice.Nearby).Distinct().Select(index => members[index])
                 .Select(m => TicketLibraryRelaisAssistant.Source(m.View, m.Group, user));
@@ -271,7 +271,7 @@ public sealed partial class PilotApplication
     {
         var (chat, talk, reading, asked) = (turn.Chat, turn.Talk, turn.Reading, turn.Asked);
         var tickets = found.Where(p => p.Source.TicketId.Length > 0).ToList();
-        var attribution = RelaisAttribution.Choose(turn.Question, asked.Thread?.Cited ?? [],
+        var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(turn.Question, asked.Thread), asked.Thread?.Cited ?? [],
             tickets.Select(p => new RelaisAttributionItem(turn.User ? p.Source.Key : p.Key, turn.User ? "" : p.Source.TicketId,
                 turn.User ? "" : p.Title, turn.User ? "" : p.Problem, p.Source.VerifiedSolution ? p.Source.Text : "")).ToList());
         var admitted = attribution.Evidence.Select(index => tickets[index]).ToHashSet();
@@ -284,6 +284,8 @@ public sealed partial class PilotApplication
             evidence.Any(p => p.Precise), rankedSheets, talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
+        var hasObservedTicket = !turn.User && attribution.Nearby.Count > 0;
+        if (talk.Quotes && hasObservedTicket && evidence.Count == 0 && !beside.SheetSure) sheets.Clear();
         var documents = !attribution.Exclusive && !turn.User && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
@@ -295,7 +297,7 @@ public sealed partial class PilotApplication
         turn.Stage("J’écris");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (_relaisProbe is { } probe) probe.SynthesisTried = true;
-        turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans source assez proche", (found.Count, "solution", "solutions"), (sheets.Count, "fiche intégrée", "fiches intégrées"), (documents.Count, "passage de document", "passages de documents")));
+        turn.Trace("answer", RelaisAnswer.Counted(talk.Quotes ? "Citation de " : "Rédaction à partir de ", talk.Quotes ? "Rien d’assez proche à citer" : "Rédaction sans source assez proche", (evidence.Count, "source vérifiée", "sources vérifiées"), (sheets.Count, "fiche intégrée", "fiches intégrées"), (documents.Count, "passage de document", "passages de documents")));
         if (talk.Quotes) turn.Trace("answer", RelaisAnswer.Quoted);
         // Without a model, an end user is shown what the published FAQ of the portal answers: a model that only reads shows no less, and
         // nothing else unsure. The solution of a ticket that the agent read is quoted in what follows it.
@@ -321,7 +323,7 @@ public sealed partial class PilotApplication
         talk.Figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
         // A list that nothing answers is the affair of the agent. Elsewhere the application says that it does not know. What was shown
         // of the passages dropped must not stay while the agent looks further.
-        if (attribution.Unconfirmed.Length == 0 && !attribution.Exclusive && written.Cited.Count == 0 && written.Text.Length == 0 && (!advise || turn.Listing)) { talk.Early?.Invoke(""); return null; }
+        if (!hasObservedTicket && attribution.Unconfirmed.Length == 0 && !attribution.Exclusive && written.Cited.Count == 0 && written.Text.Length == 0 && (!advise || turn.Listing)) { talk.Early?.Invoke(""); return null; }
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         if (_relaisProbe is { } drawn) drawn.SynthesisVerified = written.Cited.Count > 0;
