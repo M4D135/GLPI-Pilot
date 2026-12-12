@@ -27,7 +27,7 @@ def report(questions, **header):
 
 
 class RelaisBenchReportChecks(unittest.TestCase):
-    def run_comparison(self, before, after, *, strict=True):
+    def run_comparison(self, before, after, *, strict=True, expected_error=None):
         with tempfile.TemporaryDirectory() as folder:
             first, second = (pathlib.Path(folder) / name for name in ('avant.json', 'apres.json'))
             first.write_text(json.dumps(before), encoding='utf-8')
@@ -36,7 +36,10 @@ class RelaisBenchReportChecks(unittest.TestCase):
             if strict:
                 command.append('--strict')
             result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', check=False)
-        self.assertEqual(result.stderr, '')
+        if expected_error is None:
+            self.assertEqual(result.stderr, '')
+        else:
+            self.assertIn(expected_error, result.stderr)
         return result
 
     def setUp(self):
@@ -280,6 +283,15 @@ class RelaisBenchReportChecks(unittest.TestCase):
         result = self.run_comparison(report([question('preuve', 'reussie', 1.0)]), after)
         self.assertEqual(result.returncode, 2)
         self.assertIn('RÉGRESSION preuve : reussie → echouee', result.stdout)
+
+    def test_cli_rejects_non_boolean_completion_on_either_report(self):
+        valid = report([question('preuve', 'reussie', 1.0)])
+        for value in ('false', 0, 1, None):
+            for before, after in ((valid | dict(complet=value), valid), (valid, valid | dict(complet=value))):
+                with self.subTest(value=value, before=before['complet']):
+                    result = self.run_comparison(before, after, expected_error='complet doit être un booléen JSON')
+                    self.assertEqual(result.returncode, 2)
+                    self.assertNotIn('Traceback', result.stderr)
 
     def test_strict_cli_keeps_older_reports_without_completion_field_compatible(self):
         before = report([question('preuve', 'reussie', 1.0)])

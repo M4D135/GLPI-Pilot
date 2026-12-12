@@ -19,6 +19,8 @@ def load(path):
     report = json.loads(pathlib.Path(path).read_text(encoding='utf-8-sig'))
     if not isinstance(report, dict) or report.get('format') != FORMAT or not isinstance(report.get('questions'), list):
         raise ValueError(f'{path}: rapport du banc inattendu (format attendu {FORMAT})')
+    if 'complet' in report and not isinstance(report['complet'], bool):
+        raise ValueError(f'{path}: complet doit être un booléen JSON (true ou false)')
     ids = [question['id'] for question in report['questions']]
     if len(ids) != len(set(ids)):
         raise ValueError(f'{path}: identifiants de questions en double')
@@ -285,10 +287,13 @@ def main(arguments=None):
     both.add_argument('after')
     both.add_argument('--strict', action='store_true', help='code 1 si une réussite est perdue ou un identifiant non comparable, code 2 si un passage est interrompu')
     args = parser.parse_args(arguments)
-    if args.command == 'resume':
-        print('\n'.join(summary(load(args.report))))
-        return 0
-    before, after = load(args.before), load(args.after)
+    try:
+        if args.command == 'resume':
+            print('\n'.join(summary(load(args.report))))
+            return 0
+        before, after = load(args.before), load(args.after)
+    except ValueError as error:
+        parser.error(str(error))
     lines, differences = compare(before, after)
     print('\n'.join(lines))
     if not args.strict:
