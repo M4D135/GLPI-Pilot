@@ -13,8 +13,11 @@ internal static class RelaisIncidentIntent
     private static readonly Regex OtherFilters = new(@"\b(?:technicien\w*|groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?|dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|20\d{2})\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex Listing = new(
-        @"^(?:(?:dans\s+)?quels?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
+        @"^(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
         @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    // « Un agent signale … : retrouvez ce dossier. » The search request closes the sentence; the subject precedes it.
+    private static readonly Regex TrailingFind = new(@"^(?<sujet>.{8,}?)\s*[:;,.]\s*(?:peux-tu\s+|pouvez-vous\s+|merci de\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?)(?:-le|-la|-moi)?\s+(?:ce|cet|cette|le|la)\s+(?:ticket|incident|dossier|demande|signalement)\s*[?!.]*$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex Lead = new(@"^(?:(?:qui|decrivent|mentionnent|concernent|parlent|portent|rapportent|ou|sur|relatifs?|lies?|concernant|portant|au sujet|le sujet|un probleme|le probleme|des problemes|d['’]un probleme|de la|de|du|des|une|un|les|le|la|au|aux|a)\b[\s'’:-]*)+",
         RegexOptions.CultureInvariant);
@@ -45,6 +48,8 @@ internal static class RelaisIncidentIntent
     {
         if (RelaisMessage.NamesTicket(question) || RelaisConversationEvidence.Requested(question)) return null;
         var text = TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(question).Query);
+        var trailingFind = TrailingFind.Match(TicketLibraryResolutionService.RelaisNormalize(question));
+        if (trailingFind.Success) text = "je cherche le dossier " + trailingFind.Groups["sujet"].Value.Trim();
         var match = Listing.Match(text);
         if (!match.Success || OtherFilters.IsMatch(text)) return null;
         var tail = match.Groups["sujet"].Value;

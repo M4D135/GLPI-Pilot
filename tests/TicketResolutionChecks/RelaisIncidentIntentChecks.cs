@@ -48,6 +48,14 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Quels tickets parlent de L'Isle ?")?.Text=="l'isle"
             && RelaisIncidentIntent.Query("Quels incidents du terminal après le 12 janvier ?") is null,
             "La recherche live doit enlever l’article élidé d’un nom commun, préserver le nom propre et laisser les dates au filtre dédié.");
+        Check(RelaisIncidentIntent.Query("Quelles demandes en attente concernent la carte d’un agent restée dans le lecteur ?")?.StatusCodes.SequenceEqual([4]) == true
+            && RelaisIncidentIntent.Query("Quelle demande concerne le badge du laboratoire ?") is not null,
+            "« Quelle » et « Quelles » ouvrent une recherche comme « Quel » et « Quels ».");
+        await Add(site,"9401",2,"Équipement audio","Mon casque téléphonique ne fonctionne plus, j'ai besoin d'un autre casque.");
+        await Add(site,"9402",2,"Poste de travail","Un agent demande un second écran pour son bureau.");
+        var trailing=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Un agent signale que son casque téléphonique ne fonctionne plus et en demande un autre : retrouvez ce dossier.","",default,talk:forbid);
+        Check(trailing.Mode=="incidents" && trailing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9401"]),
+            "Une recherche formulée en fin de phrase vise le sujet qui la précède, pas un dossier précédent.");
         await Add(site,"9321",6,"Module Atlas","Installer le module Atlas dans le logiciel de réservation.");
         foreach (var listing in new[] {"Je cherche la demande pour installer le module Atlas.", "Retrouve le signalement au sujet du module Atlas."})
         {
