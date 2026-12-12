@@ -6,6 +6,29 @@ using GlpiPilot.Core;
 
 internal static class RelaisCudaChecks
 {
+    // Explicit online diagnostic: use the same HTTP client, redirects and digests as Réglages › Assistant.
+    internal static async Task DownloadAsync()
+    {
+        string profile = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Simulation-" + Guid.NewGuid().ToString("N"));
+        using var scope = AppPaths.EnterSimulation(profile);
+        try
+        {
+            await RelaisCudaRuntime.InstallAsync(CancellationToken.None);
+            Require(RelaisCudaRuntime.Installed && !RelaisCudaRuntime.Enabled, "réception HTTPS des deux archives officielles et installation vérifiée");
+            var model = new RelaisLocalModel(Path.Combine(profile, "pack-vide"), RelaisModelCatalog.DistilledId);
+            try
+            {
+                await model.WriteAsync(new RelaisWriting("Écris un mot.", null, 2), "Paris", CancellationToken.None);
+                throw new Exception("Le profil vide a annoncé une génération.");
+            }
+            catch (InvalidOperationException e) when (e.Message == "Le modèle ou le moteur Relais local est absent.") { }
+            Require(!model.Installed, "modèle de chat absent après installation du composant");
+            await RelaisCudaRuntime.RemoveAsync(CancellationToken.None);
+            Require(!RelaisCudaRuntime.Removable, "retrait du téléchargement réel");
+        }
+        finally { if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true); }
+    }
+
     internal static async Task RunAsync(string archives, bool expectNoDevice, string? modelId)
     {
         if ((expectNoDevice || modelId != null) && !RelaisCudaRuntime.Available) throw new InvalidOperationException("Ce contrôle exige Windows x64.");
