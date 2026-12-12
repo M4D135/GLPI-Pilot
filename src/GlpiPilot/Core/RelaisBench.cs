@@ -13,7 +13,7 @@ namespace GlpiPilot.Core;
 // meant to be handed over for analysis, which carries no text read from GLPI unless the operator asks.
 internal sealed record RelaisBenchExpectation(IReadOnlyList<string> Tools, IReadOnlyDictionary<string, string> Filters,
     IReadOnlyList<string> AllWords, IReadOnlyList<string> AnyWords, IReadOnlyList<string> ForbiddenWords, IReadOnlyList<string> CitedTickets,
-    int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds);
+    int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds, bool ExactTicketCitations = false);
 
 internal sealed record RelaisBenchQuestion(string Id, string Question, string Category, bool Confidential, bool SameConversation, RelaisBenchExpectation? Expected);
 
@@ -82,7 +82,7 @@ internal static class RelaisBench
     internal static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     internal static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static readonly string[] QuestionKeys = ["id", "question", "categorie", "confidentiel", "enchaine", "attendu"];
-    private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites",
+    private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites", "citationsExactes",
         "sourcesMin", "solutionVerifiee", "abstention", "reponseModele", "dureeMaxSecondes"];
     private static readonly string[] FilterKeys = ["text", "ticketId", "statusCode", "statusGroup", "dateFrom", "dateTo", "priority", "technician",
         "group", "entity", "category", "module", "withSolutions", "readTop"];
@@ -227,9 +227,13 @@ internal static class RelaisBench
         if (value.TryGetProperty("dureeMaxSecondes", out var max))
             seconds = max.ValueKind == JsonValueKind.Number && max.TryGetDouble(out var limit) && limit is > 0 and <= 3600 ? limit
                 : throw new InvalidDataException(position + " : \"dureeMaxSecondes\" doit être un nombre de secondes jusqu’à 3600.");
+        var tickets = Words(value, "ticketsCites", position, 20);
+        bool exact = Flag(value, "citationsExactes", position) ?? false;
+        if (exact && tickets.Count == 0)
+            throw new InvalidDataException(position + " : citationsExactes nécessite une liste ticketsCites.");
         return new(tools, filters, Words(value, "tousLesMots", position, 120), Words(value, "unDesMots", position, 120), Words(value, "motsInterdits", position, 120),
-            Words(value, "ticketsCites", position, 20), minimum, Flag(value, "solutionVerifiee", position), Flag(value, "abstention", position),
-            Flag(value, "reponseModele", position), seconds);
+            tickets, minimum, Flag(value, "solutionVerifiee", position), Flag(value, "abstention", position),
+            Flag(value, "reponseModele", position), seconds, exact);
     }
 
     private static void RequireKnown(JsonElement value, string[] names, string position)
@@ -299,7 +303,18 @@ internal static class RelaisBench
         if (expected.CitedTickets.Count > 0)
         {
             var cited = seen.Sources.Select(source => source.TicketId).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
-            criteria.Add(new("ticketsCites", "un ticket attendu parmi les sources", expected.CitedTickets.Any(cited.Contains) ? "trouvé" : "absent", expected.CitedTickets.Any(cited.Contains)));
+            if (expected.ExactTicketCitations)
+            {
+                var wanted = expected.CitedTickets.ToHashSet(StringComparer.Ordinal);
+                int missing = wanted.Except(cited).Count(), extra = cited.Except(wanted).Count();
+                criteria.Add(new("citationsExactes", $"{wanted.Count} ticket(s) distinct(s)",
+                    $"{missing} manquant(s), {extra} inattendu(s)", missing == 0 && extra == 0));
+            }
+            else
+            {
+                bool found = expected.CitedTickets.Any(cited.Contains);
+                criteria.Add(new("ticketsCites", "un ticket attendu parmi les sources", found ? "trouvé" : "absent", found));
+            }
         }
         if (expected.MinSources is { } minimum) criteria.Add(new("sourcesMin", minimum.ToString(CultureInfo.InvariantCulture), seen.Sources.Count.ToString(CultureInfo.InvariantCulture), seen.Sources.Count >= minimum));
         var verified = seen.Sources.Count(source => source.VerifiedSolution);

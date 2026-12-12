@@ -140,6 +140,7 @@ La case **Inclure le texte des réponses et des sources dans le rapport à trans
 | `unDesMots` | la réponse contient au moins l’un d’eux. |
 | `motsInterdits` | la réponse n’en contient aucun. |
 | `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources. |
+| `citationsExactes` | avec `true`, les tickets distincts cités correspondent exactement à `ticketsCites`. Les passages du même ticket comptent une fois. Le rapport donne les nombres de tickets manquants et inattendus. |
 | `sourcesMin` | la réponse présente au moins ce nombre de sources. |
 | `solutionVerifiee` | `true` : au moins une source est une solution vérifiée. |
 | `abstention` | `true` : l’assistant ne présente aucune solution vérifiée, n’affirme aucune synthèse et ne répond pas par une liste de tickets. Il propose un brouillon, demande une précision, converse, donne un conseil annoncé comme général ou ne trouve rien. À utiliser pour un sujet absent. Si la réponse est vide ou ne contient que des espaces, le critère échoue aussi bien pour `true` que pour `false`. Le rapport indique « aucune réponse ». |

@@ -25,6 +25,7 @@ internal static class RelaisBenchChecks
             ("{" + Format + ",\"questions\":[{\"id\":\"a\",\"question\":\"q\",\"attendu\":{\"filtres\":{\"statut\":6}}}]}", "clé inconnue"),
             ("{" + Format + ",\"questions\":[{\"id\":\"a\",\"question\":\"q\",\"attendu\":{\"sourcesMin\":-1}}]}", "\"sourcesMin\""),
             ("{" + Format + ",\"questions\":[{\"id\":\"a\",\"question\":\"q\",\"enchaine\":true}]}", "première question"),
+            ("""{"format":"glpi-aipilot-banc-questions/1","questions":[{"id":"a","question":"q","attendu":{"citationsExactes":true}}]}""", "ticketsCites"),
             ("pas du json", "JSON valide")
         })
         {
@@ -62,6 +63,23 @@ internal static class RelaisBenchChecks
         var failures = RelaisBench.Evaluate(question, poor);
         Require(failures.Count == 13 && failures.All(c => !c.Ok) && RelaisBench.Verdict(question, poor, failures) == "echouee" && RelaisBench.Nature(poor) == "aucune",
             "Une réponse hors sujet doit échouer chaque critère : " + string.Join(", ", failures.Where(c => c.Ok).Select(c => c.Name)));
+
+        var exact = RelaisBench.ParseQuestions("""
+            {"format":"glpi-aipilot-banc-questions/1","questions":[{"id":"preuve","question":"Deux tickets ?",
+              "attendu":{"ticketsCites":["240","999"],"citationsExactes":true}}]}
+            """).Single();
+        var second = sources[0] with { TicketId = "999" };
+        var unrelated = sources[0] with { TicketId = "10012" };
+        RelaisBenchCriterion Cite(params RelaisAgentCitation[] citations) =>
+            RelaisBench.Evaluate(exact, seen with { Sources = citations }).Single();
+        Require(Cite(second, sources[0], sources[0], sources[1]).Ok
+            && !Cite(sources[0]).Ok && !Cite(sources[0], second, unrelated).Ok
+            && !Cite(sources[0], unrelated).Ok && !Cite().Ok,
+            "Les citations exactes doivent reconnaître deux tickets distincts et refuser tout ticket manquant ou en trop.");
+        var observed = seen with { Sources = [sources[0], unrelated] };
+        var share = JsonSerializer.Serialize(RelaisBench.ShareableRow(exact, observed, RelaisBench.Evaluate(exact, observed), false));
+        Require(!share.Contains("10012", StringComparison.Ordinal) && !share.Contains("999", StringComparison.Ordinal)
+            && share.Contains("1 manquant(s), 1 inattendu(s)", StringComparison.Ordinal), "Le rapport doit partager les écarts sans les identifiants.");
 
         // The report to hand over carries verdicts and counters. Nothing read from GLPI leaves without the explicit option.
         var shared = JsonSerializer.Serialize(RelaisBench.ShareableRow(question, seen, criteria, texts: false), RelaisBench.Compact);
