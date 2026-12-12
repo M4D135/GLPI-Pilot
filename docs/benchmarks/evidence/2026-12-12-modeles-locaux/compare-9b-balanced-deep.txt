@@ -1,0 +1,8 @@
+Avant : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage balanced
+COMPARAISON PARTIELLE Avant : passage interrompu ; seules les questions présentes sont comparées.
+Après : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage deep
+COMPARAISON PARTIELLE Après : passage interrompu ; seules les questions présentes sont comparées.
+Réussies sur les 0 questions communes : 0 → 0
+Questions retirées : adresse
+
+Code de sortie 2

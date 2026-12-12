@@ -1,0 +1,32 @@
+{
+  "catalogue_ref": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "runtime_ref": "9b2d8001a3c9a1451e5de7cc480833801b8f4b82",
+  "mac": {
+    "system": "27.2.1",
+    "architecture": "arm64",
+    "cpu": "Apple M5",
+    "cpu_cores": 10,
+    "gpu_cores": 10,
+    "ram_bytes": 25769803776,
+    "gpu_memory": "unifiée",
+    "archive": "llama-b13077-bin-macos-arm64.tar.gz",
+    "sha256": "c482ded2152632a99384d3e54e59fd961e4c70230b10ecad4bb4b2a5dc65d8a9",
+    "sdk": "10.0.401",
+    "contention": "Compilations Swift et .NET concurrentes. Charge moyenne à une minute observée à 404,10 lors des essais du 9B."
+  },
+  "spark": {
+    "os": "Linux 7.0.0-1025-nvidia aarch64",
+    "system": "Ubuntu 24.04.5 LTS",
+    "architecture": "aarch64",
+    "cpu_cores": 20,
+    "gpu": "NVIDIA GB10",
+    "driver": "580.178.04",
+    "ram_kib": 127598700,
+    "gpu_memory": "unifiée, nvidia-smi memory.total N/A",
+    "archive": "llama-b13077-bin-ubuntu-arm64.tar.gz",
+    "sha256": "004a211a19f9e842c9c261759a8925417aa65024578f1adc6d5d6196f6399e96",
+    "contention": "Utilisation totale du GPU observée entre 90 et 96 %. Essai exécuté dans un groupe CPU isolé."
+  },
+  "requestedGpuLayers": 0,
+  "gpuProcessMemoryMeasured": false
+}

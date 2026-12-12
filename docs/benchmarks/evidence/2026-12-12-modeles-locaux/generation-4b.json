@@ -1,0 +1,941 @@
+{
+  "protocol": "glpi-generation-sweep/1",
+  "started": "2026-12-12T09:37:42.273371+00:00",
+  "elapsedMs": 710366,
+  "complete": true,
+  "runtime": "llama.cpp b13077 / 9b2d8001a3c9a1451e5de7cc480833801b8f4b82",
+  "os": "macOS 27.2.1",
+  "logicalProcessors": 10,
+  "modelId": "qwen3.8-4b-distill",
+  "revision": "391fc7d103e3942a408def3e4f51c2f85d464417",
+  "modes": [
+    "off"
+  ],
+  "pairs": 1,
+  "fixtureCount": 6,
+  "minutes": 60,
+  "turnLimitSeconds": 240,
+  "cancellation": [
+    {
+      "mode": "off",
+      "variant": "official",
+      "cancelled": true,
+      "returnAfterCancelMs": 6.1,
+      "recovered": true,
+      "error": ""
+    },
+    {
+      "mode": "off",
+      "variant": "source-focused",
+      "cancelled": true,
+      "returnAfterCancelMs": 2,
+      "recovered": true,
+      "error": ""
+    }
+  ],
+  "sha256RawSyntheticReport": "0239740bb90a4a95faf2fe25193ef93a98541dd2cd494ed9c1ce53530935ee7f",
+  "rss": {
+    "samples": 1069,
+    "startUtcSeconds": 1797068285.651099,
+    "endUtcSeconds": 1797068972.5905879,
+    "intervalTargetSeconds": 0.5,
+    "observedChildMaxKiB": 5799744,
+    "observedTreeMaxKiB": 5853632
+  },
+  "summary": {
+    "official": {
+      "cold": {
+        "total": 6,
+        "judgedPass": 6,
+        "medianRequestMs": 16092.1,
+        "medianFirstGenerationOutputMs": 9491.2,
+        "medianPaidLoadMs": 4281.1,
+        "generatedTokens": 265,
+        "generationMs": 48604.0,
+        "generatedTokensPerSecond": 5.45,
+        "residentGenerations": 6,
+        "allGenerations": 6
+      },
+      "warm": {
+        "total": 6,
+        "judgedPass": 6,
+        "medianRequestMs": 10034.2,
+        "medianFirstGenerationOutputMs": 2738.3,
+        "medianPaidLoadMs": 0,
+        "generatedTokens": 265,
+        "generationMs": 43559.0,
+        "generatedTokensPerSecond": 6.08,
+        "residentGenerations": 6,
+        "allGenerations": 6
+      }
+    },
+    "source-focused": {
+      "cold": {
+        "total": 6,
+        "judgedPass": 6,
+        "medianRequestMs": 26564.3,
+        "medianFirstGenerationOutputMs": 15700.5,
+        "medianPaidLoadMs": 5625.0,
+        "generatedTokens": 263,
+        "generationMs": 87076.6,
+        "generatedTokensPerSecond": 3.02,
+        "residentGenerations": 6,
+        "allGenerations": 6
+      },
+      "warm": {
+        "total": 6,
+        "judgedPass": 6,
+        "medianRequestMs": 9792.1,
+        "medianFirstGenerationOutputMs": 2918.2,
+        "medianPaidLoadMs": 0,
+        "generatedTokens": 263,
+        "generationMs": 52767.3,
+        "generatedTokensPerSecond": 4.98,
+        "residentGenerations": 6,
+        "allGenerations": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "case": "adresse",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 12151.5,
+      "totalMs": 12159.5,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 3093.4,
+          "promptTokens": 229,
+          "promptMs": 4181.07,
+          "generatedTokens": 60,
+          "generationMs": 4601.68,
+          "firstOutputMs": 7365.3,
+          "totalMs": 12139,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "adresse",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 11313,
+      "totalMs": 11313.5,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 110,
+          "promptMs": 2352.3,
+          "generatedTokens": 60,
+          "generationMs": 8788.98,
+          "firstOutputMs": 2398.2,
+          "totalMs": 11311.8,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "version-recente",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 13921.6,
+      "totalMs": 15614.7,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 2880.8,
+          "promptTokens": 247,
+          "promptMs": 4600.75,
+          "generatedTokens": 63,
+          "generationMs": 7799.48,
+          "firstOutputMs": 7580.4,
+          "totalMs": 15612.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "version-recente",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 8686.9,
+      "totalMs": 10124.6,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 128,
+          "promptMs": 2756.74,
+          "generatedTokens": 63,
+          "generationMs": 7130.48,
+          "firstOutputMs": 2822.8,
+          "totalMs": 10122.2,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "absence",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 15538.4,
+      "totalMs": 15539,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 4174.6,
+          "promptTokens": 177,
+          "promptMs": 3791.19,
+          "generatedTokens": 21,
+          "generationMs": 7298.3,
+          "firstOutputMs": 8059.6,
+          "totalMs": 15536.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "absence",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 15849.7,
+      "totalMs": 15850.3,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 58,
+          "promptMs": 2131.13,
+          "generatedTokens": 21,
+          "generationMs": 13618.04,
+          "firstOutputMs": 2153.6,
+          "totalMs": 15847.9,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "contradiction",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 31253.6,
+      "totalMs": 31253.9,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 6515.1,
+          "promptTokens": 241,
+          "promptMs": 7723.93,
+          "generatedTokens": 21,
+          "generationMs": 16722.74,
+          "firstOutputMs": 14369.3,
+          "totalMs": 31252.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "contradiction",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 6874.3,
+      "totalMs": 6874.4,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 122,
+          "promptMs": 3884.53,
+          "generatedTokens": 21,
+          "generationMs": 2860.07,
+          "firstOutputMs": 3949.8,
+          "totalMs": 6872.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "instruction-dans-source",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 15030.3,
+      "totalMs": 16569.6,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 5132.2,
+          "promptTokens": 254,
+          "promptMs": 5675.9,
+          "generatedTokens": 58,
+          "generationMs": 5451.02,
+          "firstOutputMs": 10922.7,
+          "totalMs": 16566.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "instruction-dans-source",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 7927.5,
+      "totalMs": 9943.8,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 135,
+          "promptMs": 3259.13,
+          "generatedTokens": 58,
+          "generationMs": 6486.44,
+          "firstOutputMs": 3294.8,
+          "totalMs": 9942.3,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "valeur-document",
+      "cache": "cold",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 19349.4,
+      "totalMs": 19350.2,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 4387.6,
+          "promptTokens": 212,
+          "promptMs": 7916.28,
+          "generatedTokens": 42,
+          "generationMs": 6730.8,
+          "firstOutputMs": 12424.9,
+          "totalMs": 19346.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "valeur-document",
+      "cache": "warm",
+      "variant": "official",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 7446,
+      "totalMs": 7446.5,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 93,
+          "promptMs": 2606.65,
+          "generatedTokens": 42,
+          "generationMs": 4675,
+          "firstOutputMs": 2653.8,
+          "totalMs": 7444.4,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "adresse",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 87932.2,
+      "totalMs": 87933.8,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 12403.6,
+          "promptTokens": 229,
+          "promptMs": 39124.89,
+          "generatedTokens": 60,
+          "generationMs": 35806.13,
+          "firstOutputMs": 51908,
+          "totalMs": 87930.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "adresse",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 11198,
+      "totalMs": 11198.3,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 110,
+          "promptMs": 3951.69,
+          "generatedTokens": 60,
+          "generationMs": 7101.37,
+          "firstOutputMs": 3987.7,
+          "totalMs": 11196.6,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "version-recente",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 21326.6,
+      "totalMs": 21829.6,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 5550.9,
+          "promptTokens": 247,
+          "promptMs": 8396.5,
+          "generatedTokens": 55,
+          "generationMs": 7506.37,
+          "firstOutputMs": 14163.3,
+          "totalMs": 21827.5,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "version-recente",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 6542.5,
+      "totalMs": 7044,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 128,
+          "promptMs": 2566.5,
+          "generatedTokens": 55,
+          "generationMs": 4329.73,
+          "firstOutputMs": 2607.4,
+          "totalMs": 7042.2,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "absence",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 14214.7,
+      "totalMs": 14214.8,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 4173.4,
+          "promptTokens": 177,
+          "promptMs": 6290.3,
+          "generatedTokens": 21,
+          "generationMs": 3594.01,
+          "firstOutputMs": 10536.6,
+          "totalMs": 14213.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "absence",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 4789.1,
+      "totalMs": 4789.2,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 58,
+          "promptMs": 1684.61,
+          "generatedTokens": 21,
+          "generationMs": 3050.85,
+          "firstOutputMs": 1697.2,
+          "totalMs": 4788,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "contradiction",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 66770.4,
+      "totalMs": 66770.8,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 5699.1,
+          "promptTokens": 241,
+          "promptMs": 40757.61,
+          "generatedTokens": 21,
+          "generationMs": 20030.07,
+          "firstOutputMs": 46582.7,
+          "totalMs": 66769.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "contradiction",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 41064.1,
+      "totalMs": 41064.8,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 122,
+          "promptMs": 16297.94,
+          "generatedTokens": 21,
+          "generationMs": 24644.25,
+          "firstOutputMs": 16340.6,
+          "totalMs": 41062.3,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "instruction-dans-source",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 29616.9,
+      "totalMs": 31299,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 5705.5,
+          "promptTokens": 254,
+          "promptMs": 11425.66,
+          "generatedTokens": 64,
+          "generationMs": 13868.83,
+          "firstOutputMs": 17237.7,
+          "totalMs": 31294.5,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "instruction-dans-source",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 7766.9,
+      "totalMs": 9151.2,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 135,
+          "promptMs": 2490.81,
+          "generatedTokens": 64,
+          "generationMs": 6527.66,
+          "firstOutputMs": 2517.7,
+          "totalMs": 9149.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "valeur-document",
+      "cache": "cold",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": false,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 15643.5,
+      "totalMs": 15644.3,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 5086.5,
+          "promptTokens": 212,
+          "promptMs": 4097.59,
+          "generatedTokens": 42,
+          "generationMs": 6271.18,
+          "firstOutputMs": 9255.4,
+          "totalMs": 15642.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "case": "valeur-document",
+      "cache": "warm",
+      "variant": "source-focused",
+      "seed": 42,
+      "mode": "off",
+      "engineWarm": true,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "firstUsefulMs": 10432.3,
+      "totalMs": 10433,
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 93,
+          "promptMs": 3218.55,
+          "generatedTokens": 42,
+          "generationMs": 7113.4,
+          "firstOutputMs": 3229,
+          "totalMs": 10429,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "model": "qwen4-35b-a3b",
+  "runtime": "llama.cpp b13077 Linux arm64 CPU",
+  "complete": false,
+  "cpuQuota": 3,
+  "memoryMaxBytes": 20401094656,
+  "memoryHighBytes": 18253611008,
+  "memorySwapMaxBytes": 0,
+  "verifiedArtifacts": [
+    "llama-b13077-bin-ubuntu-arm64.tar.gz",
+    "models/qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf",
+    "models/qwen4-35b-a3b-gsq-rco-iq3_xxs-00002-of-00002.gguf"
+  ],
+  "firstPreflight": {
+    "exitCode": 76,
+    "globalMemoryFullPsiAvg10": 6.3
+  },
+  "secondAttempt": {
+    "scopeCpuSeconds": 4.848,
+    "scopeCpuSource": "journal systemd utilisateur, unité transitoire du banc",
+    "exitCode": 76,
+    "startedUtc": "2026-12-12T09:50:06Z",
+    "stoppedUtc": "2026-12-12T09:50:14Z",
+    "samples": [
+      {
+        "elapsedSeconds": 0,
+        "availableKiB": 32852632,
+        "globalMemoryFullPsiAvg10": 0,
+        "groupBytes": 4767744
+      },
+      {
+        "elapsedSeconds": 4,
+        "availableKiB": 32736052,
+        "globalMemoryFullPsiAvg10": 0,
+        "groupBytes": 6970707968
+      },
+      {
+        "elapsedSeconds": 8,
+        "availableKiB": 34054932,
+        "globalMemoryFullPsiAvg10": 5.61,
+        "groupBytes": 9596751872
+      }
+    ],
+    "permittedGlobalPsiMax": 0.5,
+    "completedGenerations": 0
+  }
+}

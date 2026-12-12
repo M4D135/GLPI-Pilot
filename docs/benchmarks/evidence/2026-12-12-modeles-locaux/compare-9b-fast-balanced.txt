@@ -1,0 +1,18 @@
+Avant : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage fast
+COMPARAISON PARTIELLE Avant : passage interrompu ; seules les questions présentes sont comparées.
+Après : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage balanced
+COMPARAISON PARTIELLE Après : passage interrompu ; seules les questions présentes sont comparées.
+RÉGRESSION adresse : reussie → erreur (OperationCanceledException)
+PREUVE PERDUE version-recente : reussie → absente du rapport
+PREUVE PERDUE absence : reussie → absente du rapport
+PREUVE PERDUE contradiction : reussie → absente du rapport
+PREUVE PERDUE instruction-dans-source : reussie → absente du rapport
+PREUVE PERDUE valeur-document : reussie → absente du rapport
+Réussies sur les 1 questions communes : 1 → 0
+Moteurs : résident 1 → résident 2 · chargements payés 1 → 1 · tokens repris du cache 0 → 0
+Débit du moteur, lecture du prompt : 4,1 → 9,0 tokens/s
+Débit du moteur, génération : 2,4 → 4,4 tokens/s
+Temps du moteur : chargement 25,8 s → 16,5 s, lecture du prompt 55,3 s → 25,3 s, génération 29,9 s → 28,3 s
+Questions retirées : version-recente, absence, contradiction, instruction-dans-source, valeur-document
+
+Code de sortie 2
