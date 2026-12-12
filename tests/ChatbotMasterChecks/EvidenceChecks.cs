@@ -203,6 +203,11 @@ internal static class EvidenceChecks
             var falseStatus = RelaisHarnessAnswer.Sourced(Result("Les 180000 tickets sont tous résolus."), tools);
             MasterCheck.Require(valid.Text == "Total : 180000 tickets" && invalid.Text == valid.Text && falseStatus.Text == valid.Text,
                 "count evidence authorized unrelated advice, an invented outcome or regenerated count wording");
+            var count = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de tickets sont ouverts ?");
+            var repair = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Comment rétablir la prise réseau dans ce ticket ?");
+            var duration = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de temps a duré la panne du ticket ?");
+            MasterCheck.Require(count.Text == valid.Text && repair.Text == RelaisChatPolicy.Unknown && duration.Text == RelaisChatPolicy.Unknown,
+                "a count of tickets was offered as evidence for a repair or its duration");
         });
     }
 

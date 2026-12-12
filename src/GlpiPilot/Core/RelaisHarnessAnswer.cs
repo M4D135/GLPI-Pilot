@@ -102,7 +102,7 @@ internal static class RelaisHarnessAnswer
             for (var index = 0; index < excerpts.Count; index++)
                 if (excerpts[index].Length == 0) excerpts[index] = sources[index].Ticket?.Problem ?? "";
             if (sources.Count == 0)
-                text = tools.Counted ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
+                text = tools.Counted && CountAnswers(question, thread) ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
             else if (!RelaisEvidenceGate.Accept(text, excerpts))
             {
                 var matched = RelaisEvidenceGate.MatchingReferences(text, excerpts);
@@ -115,6 +115,21 @@ internal static class RelaisHarnessAnswer
             }
         }
         return (text, sources, RelaisChatPolicy.StrictEvidence && sources.Count > 0 ? [] : nearby.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
+    }
+
+    // A real count of tickets can still be irrelevant evidence for a request about a fix or an elapsed time.
+    private static bool CountAnswers(string question, RelaisThread? thread)
+    {
+        if (question.Length == 0) return true;
+        var text = TicketLibraryResolutionService.RelaisNormalize(question);
+        const string quantity = @"\b(?:combien|nombr\w*|compt(?:e|er|ez|age)|decompt\w*|denombr\w*|tot(?:al|aux)|repartition|volume|proportion|statistiques?)\b";
+        const string ticket = @"\b(?:tickets?|incidents?|dossiers?|demandes?|signalements?)\b";
+        if (Regex.IsMatch(text, @"\bcombien (?:de |d['’])(?:temps|jours?|heures?|minutes?|secondes?)\b", RegexOptions.CultureInvariant)) return false;
+        if (Regex.IsMatch(text, quantity, RegexOptions.CultureInvariant) &&
+            (Regex.IsMatch(text, ticket, RegexOptions.CultureInvariant) ||
+             Regex.IsMatch(text, @"\bcombien\s*(?:[?!.]|$|(?:sont|y en a|en avons|en avez)\b)", RegexOptions.CultureInvariant))) return true;
+        return thread is not null && text.StartsWith("et ", StringComparison.Ordinal) && text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 7 &&
+            !RelaisAdministrativeClosure.RequestsProcedure(question) && CountAnswers(thread.Question, null);
     }
 
     internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
