@@ -2,7 +2,7 @@
 
 ## Catalogue de chat de la 5.9
 
-Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Ce lot prépare la 5.9 sans modifier le numéro de version de l’application ni le modèle Qwen3.5-2B livré dans les packs et utilisé par défaut en CI ; ce changement appartient au lot C.
+Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Les packs privés PROD et PROD-LIGHT 5.9.0 embarquent OpenCode, KBZA et les poids BGE. Sur un profil neuf, l’opérateur choisit et installe séparément son modèle de chat. [Qualification Windows des deux éditions](chantier-5.9/COORDINATION-QUALIFICATION-20261212.md).
 
 | Taille | Modèle et identifiant | Fichiers | Téléchargement | Mémoire estimée |
 | --- | --- | --- | ---: | ---: |
