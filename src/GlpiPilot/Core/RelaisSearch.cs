@@ -144,12 +144,19 @@ internal static class RelaisSearch
                 view.Best = view.Solutions.Where(s => s.Documented).OrderByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
                 if (view.Best is null) continue;
                 var same = RelaisClosures.Key(view.Best.Words);
-                if (known.TryGetValue(same, out var found)) { found?.Also.Add(view); continue; }
-                if (leave is not null && leave.Contains(document.Key)) { known[same] = null; continue; }
-                if (cases.Count == keep) continue;
+                if (known.TryGetValue(same, out var found))
+                {
+                    if (found is null) continue;
+                    found.Also.Add(view);
+                }
+                else
+                {
+                    if (leave is not null && leave.Contains(document.Key)) { known[same] = null; continue; }
+                    if (cases.Count == keep) continue;
+                    known[same] = new(view, []);
+                    cases.Add(known[same]!);
+                }
                 (view.Cited, view.Excerpt) = TicketLibraryRelaisAssistant.Window(view.Best, terms);
-                known[same] = new(view, []);
-                cases.Add(known[same]!);
             }
             if (cases.Count == keep) break;
         }

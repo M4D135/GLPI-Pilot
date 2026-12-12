@@ -607,28 +607,46 @@ internal static class RelaisAnswer
         @"\b(?:compar(?:e[rz]?|ons|aisons?|ati(?:fs?|ves?))|versus|alternatives?|(?:plusieurs|différents?|différentes?|tous les|toutes les|autres)\s+(?:cas|sources|tickets|solutions|pistes|méthodes|procédures))\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static List<RelaisCase> CitationCases(List<RelaisCase> cases, string question, bool publicOnly)
+    internal static List<RelaisCase> CitationCases(List<RelaisCase> cases, string question, bool publicOnly, IReadOnlyList<string> precise)
     {
-        if (cases.Count < 2 || RequestsAlternatives.IsMatch(question)) return cases;
+        if (cases.Count == 0 || RequestsAlternatives.IsMatch(question)) return cases;
         var requested = TicketLibraryResolutionService.RelaisForms(question);
-        var matches = cases.Select(found =>
+        var subjects = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        CitationMember Match(RelaisTicketView ticket, bool preciseHead)
         {
-            var ticket = found.Ticket;
             var visible = publicOnly ? ticket.Excerpt : ticket.Document.Seed.Title + "\n" + ticket.Excerpt;
             var forms = TicketLibraryResolutionService.RelaisForms(visible);
             var shared = forms.Keys.Where(requested.ContainsKey).ToHashSet(StringComparer.Ordinal);
             var named = shared.Any(key => Acronym(requested[key], question) || Acronym(forms[key], visible));
-            var referenced = found.Precise || requested.ContainsKey(ticket.Document.Seed.Ticket.Id)
-                || found.Also.Any(other => requested.ContainsKey(other.Document.Seed.Ticket.Id));
-            return (Case: found, Words: shared, Named: named, Referenced: referenced);
+            // Members of a group share the solution. Only the individual problem can distinguish their subjects.
+            var problem = new HashSet<string>(StringComparer.Ordinal);
+            if (!publicOnly) problem.UnionWith(ticket.Problem.Where(requested.ContainsKey));
+            var subject = problem.Overlaps(subjects) || problem.Any(key => Acronym(requested[key], question)
+                || ticket.TitleForms.TryGetValue(key, out var form) && Acronym(form, ticket.Document.Seed.Title));
+            var referenced = preciseHead || precise.Contains(ticket.Document.Key) || requested.ContainsKey(ticket.Document.Seed.Ticket.Id);
+            return new(ticket, shared, problem, subject, named, referenced);
+        }
+
+        var matches = cases.Select(found =>
+        {
+            var group = found.Also.Prepend(found.Ticket).Select(ticket => Match(ticket, found.Precise && ticket == found.Ticket)).ToList();
+            var references = group.Where(member => member.Referenced).ToList();
+            var subjectsHere = group.Where(member => member.Subject).ToList();
+            var kept = group.Where(member => member.Referenced || !references.Any(other => member.Problem.IsSubsetOf(other.Problem))
+                && (member.Subject || !subjectsHere.Any(other => member.Problem.IsSubsetOf(other.Problem))))
+                .OrderByDescending(member => member.Referenced).ThenByDescending(member => member.Subject).ToList();
+            var selected = new RelaisCase(kept[0].Ticket, kept.Skip(1).Select(member => member.Ticket).ToList(), references.Count > 0);
+            return (Case: selected, Words: kept.SelectMany(member => member.Words).ToHashSet(StringComparer.Ordinal),
+                Named: kept.Any(member => member.Named), Referenced: selected.Precise);
         }).ToList();
-        var namedCases = matches.Where(match => match.Named).ToList();
-        if (namedCases.Count == 0) return cases;
+        var namedCases = matches.Where(match => match.Named || match.Referenced).ToList();
         // A second source may substantiate the same component, or an additional detail the first did not cover.
         // Discard only the neighbouring symptom whose entire overlap is already in one named source.
         return matches.Where(match => match.Named || match.Referenced || !namedCases.Any(other => match.Words.IsSubsetOf(other.Words)))
             .Select(match => match.Case).ToList();
     }
+
+    private sealed record CitationMember(RelaisTicketView Ticket, HashSet<string> Words, HashSet<string> Problem, bool Subject, bool Named, bool Referenced);
 
     /// <summary>What was read, as a step of the answer counts it: « Lecture de 3 tickets résolus et de 1 fiche intégrée ».</summary>
     internal static string Counted(string start, string nothing, params (int Count, string One, string Many)[] parts) => parts.All(p => p.Count == 0) ? nothing
@@ -686,7 +704,7 @@ internal static class RelaisAnswer
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var evidence = !broad && (talk.Quotes || RelaisChatPolicy.StrictEvidence)
-            ? CitationCases(cases, message, publicOnly) : cases;
+            ? CitationCases(cases, message, publicOnly, ranking.Precise) : cases;
         var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
             await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
         var tickets = evidence.Select(c => new Piece(
@@ -736,7 +754,8 @@ internal static class RelaisAnswer
         var (sources, points) = Cards(written.Cited.Select(number => pieces[number - 1]),
             (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt, Supported(written.Text, number, message + " " + reading.Search)), publicOnly);
         // Whatever the model read must still be what the library holds, cited or not.
-        var read = cases.Select((c, index) => TicketLibraryRelaisAssistant.Source(c.Ticket, index, publicOnly)).Concat(sources).ToList();
+        var read = cases.Concat(evidence).DistinctBy(c => c.Ticket.Document.Key)
+            .Select((c, index) => TicketLibraryRelaisAssistant.Source(c.Ticket, index, publicOnly)).Concat(sources).ToList();
         if (!await store.RelaisSourcesCurrentAsync(installation, read, ct, publicOnly).ConfigureAwait(false)) return TicketLibraryRelaisAssistant.Changed();
         steps.Add(new("Sources revérifiées dans la bibliothèque juste avant la réponse."));
         // Without a text, the solutions chosen speak for themselves.
