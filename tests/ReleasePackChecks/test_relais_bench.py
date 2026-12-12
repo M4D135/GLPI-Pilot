@@ -42,13 +42,13 @@ class RelaisBenchReportChecks(unittest.TestCase):
     def setUp(self):
         self.before = report([
             question('actifs', 'reussie', 2.0, steps=(('search', 1500), ('answer', 500))),
-            question('titre', 'reussie', 12.0),
+            question('titre', 'reussie', 12.0, [('outil', 'search', 'search', True)]),
             question('lente', 'echouee', 30.0, [('filtre statusCode', '6', 'absent', False)]),
             question('retiree', 'observee', 5.0)])
         self.after = report([
             question('actifs', 'reussie', 2.1, steps=(('search', 1600), ('answer', 500))),
             question('titre', 'echouee', 20.0, [('outil', 'search', 'modules', False)]),
-            question('lente', 'reussie', 9.0),
+            question('lente', 'reussie', 9.0, [('filtre statusCode', '6', '6', True)]),
             question('nouvelle', 'erreur', 0.4, erreur=dict(type='TimeoutException', message='Le temps de réponse du moteur a été dépassé.'))],
             modele='Autre modèle')
 
@@ -223,6 +223,48 @@ class RelaisBenchReportChecks(unittest.TestCase):
         self.assertNotIn('RÉGRESSION', result.stdout)
         self.assertIn('Questions retirées : echouee, erreur, ignoree, observee', result.stdout)
         self.assertIn('Questions ajoutées : nouvelle', result.stdout)
+
+    def test_reused_id_with_a_different_definition_is_excluded_from_comparison(self):
+        prior = question('preuve', 'reussie', 10, [('sourcesMin', '2', '3', True)],
+                         question='Question initiale', enchaine=False)
+        stable = question('stable', 'reussie', 3)
+        before = report([prior, stable])
+        for change in (
+                dict(question='Nouvelle question'),
+                dict(enchaine=True),
+                dict(criteres=[dict(nom='sourcesMin', attendu='1', obtenu='3', ok=True)]),
+                dict(criteres=[dict(nom='abstention', attendu='oui', obtenu='oui', ok=True)]),
+                dict(criteres=[])):
+            with self.subTest(change=change):
+                after = report([prior | change | dict(dureeS=60), stable])
+                result = self.run_comparison(before, after)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('NON COMPARABLE preuve', result.stdout)
+                self.assertIn('Réussies sur les 1 questions communes : 1 → 1', result.stdout)
+                self.assertNotIn('DURÉE preuve', result.stdout)
+                self.assertNotIn('Nouvelle question', result.stdout)
+                self.assertEqual(self.run_comparison(before, after, strict=False).returncode, 0)
+        after = report([prior | dict(question='Nouvelle question'), stable], complet=False)
+        self.assertEqual(self.run_comparison(before, after).returncode, 2)
+
+    def test_criteria_order_outcomes_and_unavailable_text_are_not_definition_changes(self):
+        a = dict(nom='sourcesMin', attendu='2', obtenu='2', ok=True)
+        b = dict(nom='solutionVerifiee', attendu='oui', obtenu='oui', ok=True)
+        row = question('preuve', 'reussie', 1, question='Question initiale', enchaine=False)
+        before = report([row | dict(criteres=[a, b])])
+        after = report([row | dict(criteres=[b, a | dict(obtenu='3')])])
+        self.assertEqual(self.run_comparison(before, after).returncode, 0)
+        hidden = row | dict(question=None, confidentielle=True,
+                            criteres=[a | dict(attendu='masqué'), b | dict(attendu='masqué')])
+        self.assertEqual(self.run_comparison(before, report([hidden])).returncode, 0)
+        old = row.copy()
+        del old['question'], old['enchaine'], old['criteres']
+        self.assertEqual(self.run_comparison(report([old]), after).returncode, 0)
+        for verdict in ('ignoree', 'observee', 'erreur'):
+            with self.subTest(verdict=verdict):
+                result = self.run_comparison(before, report([row | dict(verdict=verdict, criteres=[])]))
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn('NON COMPARABLE', result.stdout)
 
     def test_strict_cli_distinguishes_interrupted_reports_from_regressions(self):
         for side in ('Avant', 'Après'):
