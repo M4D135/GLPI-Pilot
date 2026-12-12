@@ -33,7 +33,7 @@ Sur le HP EliteBook Intel UHD sous Windows 11 Pro x64, la qualification finale e
 
 Les essais ont couvert la préparation du runtime Cygwin, ses primitives, la fermeture des dépendances, le pont de conversation, l’intégration .NET, la projection BGE, l’annulation, les droits du second compte et la vérification finale du composant. Le rapport laisse ouverts le budget de la recherche amont et la redistribution publique. Deux passages précédents ont échoué, le premier pour le lancement du second compte depuis la session de service, le suivant au délai de préparation sur le banc. Leurs rapports ont été conservés à part.
 
-Le candidat combiné `5fcf6b4` garde les octets du pont, de l’hôte KBZA et du script de qualification. Son staging ajoute les contrôles du lanceur répertoriés dans la PR #12. La qualification de l’application emballée exige encore que chaque ZIP déclare ce candidat, passe le staging et démarre son EXE.
+Le candidat combiné `5fcf6b4` garde les octets du pont, de l’hôte KBZA et du script de qualification. Son staging ajoute les contrôles du lanceur répertoriés dans la PR #12. Le staging et le contenu de chaque ZIP ont ensuite été vérifiés au commit du candidat. Le lancement sur un bureau Windows interactif fait l’objet d’un parcours distinct.
 
 Les suites applicatives supplémentaires ont réussi sur le Mac avec le même SDK. ChatbotMasterChecks a passé 82/82 contrôles. Les filtres RuntimeSessionChecks ont passé 15/15 pour la mémoire, 18/18 pour les actions, 3/3 pour la pause et la reprise de l’index, et 6/6 pour les téléchargements. Les deux parcours Chromium RelaisLiveChecks (harnais et rôle Utilisateur) et les cinq scripts d’interface conversation, effacement KBZA, assistant, documents et harnais sont sortis avec le code 0. La suite ReleasePackChecks de la PR #12 a passé 98/98 sur macOS avec Bash 5.3 et un répertoire temporaire physique.
 
@@ -42,3 +42,18 @@ Les suites applicatives supplémentaires ont réussi sur le Mac avec le même SD
 Une copie temporaire de la PR #13 à `abdb5e7` a reçu les différences des PR #14 (identité des questions et abstention), #15 (moteur CUDA facultatif) et #16 (durée de vie du relais Linux). Sur le Spark arm64, le SDK 10.0.401 a compilé cet arbre sans avertissement ni erreur. Les 78 contrôles TicketResolutionChecks et les 101 tests ReleasePackChecks ont réussi ensemble. L’empreinte de l’arbre testé est `70af343e43fe0ef785bd4988cf10c50c34b69937`. Les ZIP Windows utilisent le candidat `5fcf6b4`. [Révisions et commandes du test conjoint](preuves-20261212/compatibilite-spark.json).
 
 Sur le Mac, dans un profil temporaire vide, la commande de production du catalogue appelée par `--relais-install-check <pack> bge-m3` a repris un transfert HTTPS de BGE à 402 653 184 octets. L’installation a contrôlé les 437 778 496 octets du modèle. Après altération d’un octet de la copie de test, une seconde installation a restauré le poids exact depuis le transfert temporaire complet, conservé la copie endommagée et retrouvé les mêmes octets au lancement suivant. [Empreintes et étapes du contrôle de BGE](preuves-20261212/bge-reparation.json).
+
+## Archives Windows du candidat
+
+Le contrôle canonique a vérifié la provenance Git `5fcf6b415ca5024a1c72b097b35cbb3f35174186`, les octets du composant qualifié et les manifestes des deux éditions. Une seconde lecture sur le poste a décompressé chaque membre en flux, recalculé les SHA-256 et les CRC, vérifié l’exhaustivité des manifestes et recherché les signatures GGUF. Le seul poids trouvé est BGE-M3. Les sources KBZA, Cygwin et OpenCode correspondent aux pins. L’EXE commun a pour SHA-256 `926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b`.
+
+| Archive privée | Octets | Fichiers, manifeste inclus | SHA-256 du ZIP |
+| --- | ---: | ---: | --- |
+| GLPI-Pilot_5.9.0_PROD_Windows-x64.zip | 2 006 861 162 | 8 292 | `5e4f75b9698dcc09bc7a54d827ae0d73e3a9f295e1867b598a1fcdfdbdb7a040` |
+| GLPI-Pilot_5.9.0_PROD-LIGHT_Windows-x64.zip | 1 552 100 196 | 7 966 | `ff69abd0016081e56a6dc9ce276acc63f5d70dcc7d6f0d7f3fed55dea12f46dc` |
+
+Les ZIP restent sur le banc Windows sous `%USERPROFILE%\glpi-q59\glpi-5fcf6b4\artifacts\windows-ci\release`. PROD embarque WebView2 fixe. PROD-LIGHT utilise WebView2 Evergreen du poste. [Vérification canonique](preuves-20261212/packs-verification.json) · [Lecture indépendante du contenu](preuves-20261212/packs-controle-independant.json).
+
+La préparation du harnais natif de `3db24a1` est terminée sur le poste. Le SHA-256 de `WindowsStartupChecks.dll` est `67defd0e19f2c9dc48620c83f36e862b0454f9162083769164ae97e80cbded0f`. Le 12 décembre à 12 h 06, le bureau Windows était verrouillé. Les manipulations WebView2 et la boîte d’enregistrement nécessitent une session ouverte.
+
+Sur une copie temporaire réunissant aussi la PR #18 (`f6c3ee2`), la compilation du runtime sans avertissement a été suivie de 16/16 contrôles mémoire et de 5/5 contrôles sur le vrai noyau KBZA sur le Spark. Le premier répertoire temporaire, accessible en écriture au groupe, avait été refusé. Les cinq contrôles passent dans un répertoire privé avec `umask 077`. L’arbre Git de cet essai est `b0569212bd4a48d5ecd10a88f2d1b02ed489f501`.
