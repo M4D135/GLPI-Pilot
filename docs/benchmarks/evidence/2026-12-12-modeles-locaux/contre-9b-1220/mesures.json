@@ -1,0 +1,666 @@
+{
+  "protocol": "catalogue-mesures-20261212/1",
+  "id": "qwen3.8-9b-distill",
+  "revision": "760121cd70bb4c36b2b5ec58eb765e0df5987efe",
+  "modes": [
+    "balanced",
+    "deep"
+  ],
+  "caseIds": [
+    "adresse",
+    "version-recente",
+    "absence"
+  ],
+  "complete": true,
+  "stops": [
+    {
+      "mode": "balanced",
+      "cancelled": true,
+      "returnAfterMs": 12.524700000000053,
+      "recovered": true,
+      "exception": ""
+    },
+    {
+      "mode": "deep",
+      "cancelled": true,
+      "returnAfterMs": 2.9582000000000335,
+      "recovered": true,
+      "exception": ""
+    }
+  ],
+  "archiveSha256": "c482ded2152632a99384d3e54e59fd961e4c70230b10ecad4bb4b2a5dc65d8a9",
+  "weightsSha256": "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+  "hostAssemblySha256": "d4a30c985d17d09de082be27b5406d590459418855f4e093b90195642f9f0be4",
+  "rawSyntheticSha256": "7e51f69b969bd0aa238209dfff541995b1cba0ba24f20942100702b133da8bae",
+  "os": "macOS 27.2.1",
+  "cpu": "Apple M5, 10 cœurs, 24 Gio",
+  "gpuLayersRequested": 0,
+  "timeoutSeconds": 240,
+  "sampledChildPeakRssKiB": 8962592,
+  "loadObservations": [
+    {
+      "utc": "2026-12-12T11:20:15+00:00",
+      "one": 6.7,
+      "five": 16.0,
+      "fifteen": 60.12
+    },
+    {
+      "utc": "2026-12-12T11:20:30+00:00",
+      "one": 8.11,
+      "five": 15.84,
+      "fifteen": 59.29
+    },
+    {
+      "utc": "2026-12-12T11:20:45+00:00",
+      "one": 9.0,
+      "five": 15.66,
+      "fifteen": 58.47
+    },
+    {
+      "utc": "2026-12-12T11:21:00+00:00",
+      "one": 9.5,
+      "five": 15.44,
+      "fifteen": 57.64
+    },
+    {
+      "utc": "2026-12-12T11:21:15+00:00",
+      "one": 9.64,
+      "five": 15.19,
+      "fifteen": 56.81
+    },
+    {
+      "utc": "2026-12-12T11:21:30+00:00",
+      "one": 11.57,
+      "five": 15.36,
+      "fifteen": 56.15
+    },
+    {
+      "utc": "2026-12-12T11:21:45+00:00",
+      "one": 12.66,
+      "five": 15.4,
+      "fifteen": 55.45
+    },
+    {
+      "utc": "2026-12-12T11:22:00+00:00",
+      "one": 12.27,
+      "five": 15.17,
+      "fifteen": 54.67
+    },
+    {
+      "utc": "2026-12-12T11:22:15+00:00",
+      "one": 14.52,
+      "five": 15.51,
+      "fifteen": 54.1
+    },
+    {
+      "utc": "2026-12-12T11:22:30+00:00",
+      "one": 16.89,
+      "five": 15.99,
+      "fifteen": 53.59
+    },
+    {
+      "utc": "2026-12-12T11:22:45+00:00",
+      "one": 17.54,
+      "five": 16.2,
+      "fifteen": 53.01
+    },
+    {
+      "utc": "2026-12-12T11:23:00+00:00",
+      "one": 16.47,
+      "five": 16.01,
+      "fifteen": 52.3
+    },
+    {
+      "utc": "2026-12-12T11:23:15+00:00",
+      "one": 17.54,
+      "five": 16.27,
+      "fifteen": 51.76
+    },
+    {
+      "utc": "2026-12-12T11:23:30+00:00",
+      "one": 22.31,
+      "five": 17.4,
+      "fifteen": 51.54
+    },
+    {
+      "utc": "2026-12-12T11:23:45+00:00",
+      "one": 24.99,
+      "five": 18.25,
+      "fifteen": 51.25
+    },
+    {
+      "utc": "2026-12-12T11:24:00+00:00",
+      "one": 24.66,
+      "five": 18.52,
+      "fifteen": 50.76
+    },
+    {
+      "utc": "2026-12-12T11:24:15+00:00",
+      "one": 23.62,
+      "five": 18.6,
+      "fifteen": 50.23
+    },
+    {
+      "utc": "2026-12-12T11:24:30+00:00",
+      "one": 28.14,
+      "five": 19.86,
+      "fifteen": 50.13
+    },
+    {
+      "utc": "2026-12-12T11:24:45+00:00",
+      "one": 25.77,
+      "five": 19.75,
+      "fifteen": 49.56
+    },
+    {
+      "utc": "2026-12-12T11:25:00+00:00",
+      "one": 24.16,
+      "five": 19.67,
+      "fifteen": 49.01
+    },
+    {
+      "utc": "2026-12-12T11:25:15+00:00",
+      "one": 23.11,
+      "five": 19.65,
+      "fifteen": 48.49
+    },
+    {
+      "utc": "2026-12-12T11:25:30+00:00",
+      "one": 20.63,
+      "five": 19.26,
+      "fifteen": 47.84
+    },
+    {
+      "utc": "2026-12-12T11:25:45+00:00",
+      "one": 17.45,
+      "five": 18.63,
+      "fifteen": 47.12
+    },
+    {
+      "utc": "2026-12-12T11:26:00+00:00",
+      "one": 15.32,
+      "five": 18.09,
+      "fifteen": 46.43
+    },
+    {
+      "utc": "2026-12-12T11:26:09+00:00",
+      "one": 14.11,
+      "five": 17.74,
+      "fifteen": 45.97
+    }
+  ],
+  "results": [
+    {
+      "mode": "balanced",
+      "id": "adresse",
+      "pass": "mesure",
+      "started": "2026-12-12T11:20:15.613535+00:00",
+      "ended": "2026-12-12T11:20:57.113121+00:00",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 41499.4955,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 6141.1,
+          "promptTokens": 227,
+          "promptMs": 5943.36,
+          "generatedTokens": 124,
+          "generationMs": 11732.22,
+          "firstOutputMs": 12109.3,
+          "totalMs": 24104.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 381,
+          "promptMs": 10102.5,
+          "generatedTokens": 75,
+          "generationMs": 7071.15,
+          "firstOutputMs": 10151.2,
+          "totalMs": 17363.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "mode": "balanced",
+      "id": "version-recente",
+      "pass": "mesure",
+      "started": "2026-12-12T11:20:57.134725+00:00",
+      "ended": "2026-12-12T11:21:26.938905+00:00",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 29804.115,
+      "quality": {
+        "passed": false,
+        "json": true,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "source"
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 245,
+          "promptMs": 6854.58,
+          "generatedTokens": 127,
+          "generationMs": 12366.16,
+          "firstOutputMs": 6865.9,
+          "totalMs": 19498.5,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 280,
+          "promptMs": 8911.57,
+          "generatedTokens": 13,
+          "generationMs": 1326,
+          "firstOutputMs": 8946.8,
+          "totalMs": 10302.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "mode": "balanced",
+      "id": "absence",
+      "pass": "mesure",
+      "started": "2026-12-12T11:21:26.940159+00:00",
+      "ended": "2026-12-12T11:21:46.841013+00:00",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 19900.8088,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 175,
+          "promptMs": 4818.03,
+          "generatedTokens": 67,
+          "generationMs": 8533.83,
+          "firstOutputMs": 4824.5,
+          "totalMs": 13521.4,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 153,
+          "promptMs": 5380.62,
+          "generatedTokens": 8,
+          "generationMs": 942.22,
+          "firstOutputMs": 5411.3,
+          "totalMs": 6377,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "mode": "balanced",
+      "id": "adresse",
+      "pass": "reprise",
+      "started": "2026-12-12T11:21:47.605337+00:00",
+      "ended": "2026-12-12T11:22:42.749161+00:00",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 55143.7032,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 227,
+          "promptMs": 6606.98,
+          "generatedTokens": 124,
+          "generationMs": 25177.68,
+          "firstOutputMs": 6612.9,
+          "totalMs": 32161.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 262,
+          "promptMs": 11466.29,
+          "generatedTokens": 75,
+          "generationMs": 11157.14,
+          "firstOutputMs": 11561,
+          "totalMs": 22953.4,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "mode": "deep",
+      "id": "adresse",
+      "pass": "mesure",
+      "started": "2026-12-12T11:22:42.948774+00:00",
+      "ended": "2026-12-12T11:24:21.263016+00:00",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 98314.0222,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 11202.7,
+          "promptTokens": 227,
+          "promptMs": 10374.36,
+          "generatedTokens": 124,
+          "generationMs": 32079.9,
+          "firstOutputMs": 21603.3,
+          "totalMs": 54134.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 381,
+          "promptMs": 32852.12,
+          "generatedTokens": 75,
+          "generationMs": 10999.29,
+          "firstOutputMs": 32969.1,
+          "totalMs": 44176.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "mode": "deep",
+      "id": "version-recente",
+      "pass": "mesure",
+      "started": "2026-12-12T11:24:21.264684+00:00",
+      "ended": "2026-12-12T11:25:16.333333+00:00",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 55068.526,
+      "quality": {
+        "passed": false,
+        "json": true,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "source"
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 245,
+          "promptMs": 8359.15,
+          "generatedTokens": 230,
+          "generationMs": 32082.42,
+          "firstOutputMs": 8366.3,
+          "totalMs": 41053.5,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 386,
+          "promptMs": 12870.87,
+          "generatedTokens": 8,
+          "generationMs": 1025.49,
+          "firstOutputMs": 12956.8,
+          "totalMs": 14012.4,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "mode": "deep",
+      "id": "absence",
+      "pass": "mesure",
+      "started": "2026-12-12T11:25:16.335448+00:00",
+      "ended": "2026-12-12T11:25:35.378286+00:00",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 19042.7962,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 175,
+          "promptMs": 5226.34,
+          "generatedTokens": 67,
+          "generationMs": 8027.3,
+          "firstOutputMs": 5232.8,
+          "totalMs": 13428.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 153,
+          "promptMs": 4717.89,
+          "generatedTokens": 8,
+          "generationMs": 851.25,
+          "firstOutputMs": 4738,
+          "totalMs": 5612,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "mode": "deep",
+      "id": "adresse",
+      "pass": "reprise",
+      "started": "2026-12-12T11:25:36.132512+00:00",
+      "ended": "2026-12-12T11:26:09.364205+00:00",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "totalMs": 33231.6188,
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 227,
+          "promptMs": 6932.44,
+          "generatedTokens": 124,
+          "generationMs": 12037.5,
+          "firstOutputMs": 6937.8,
+          "totalMs": 19204.6,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 262,
+          "promptMs": 7157.01,
+          "generatedTokens": 75,
+          "generationMs": 6722.43,
+          "firstOutputMs": 7165,
+          "totalMs": 14017.3,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    }
+  ]
+}

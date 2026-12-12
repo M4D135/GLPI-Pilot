@@ -1,0 +1,322 @@
+{
+  "protocol": "mac-cpu-banc-application/1",
+  "strictEvidence": true,
+  "modelId": "qwen3.8-4b-distill",
+  "rank": true,
+  "indexMs": 5848.7322,
+  "indexReady": 12,
+  "indexTotal": 12,
+  "tickets": [
+    "10001",
+    "10002",
+    "10003",
+    "10004",
+    "10005",
+    "10006",
+    "10007",
+    "10008",
+    "10009",
+    "10010",
+    "10011",
+    "10012"
+  ],
+  "ids": [
+    "imprimante-file-1",
+    "imprimante-file-5",
+    "imprimante-traits-4",
+    "hors-1"
+  ],
+  "complete": true,
+  "sha256RawSyntheticReport": "ae5c8361048123feba496e6d7c8996b7dd970c392f0c8496b848b5eda7df67d4",
+  "rssBothRuns": {
+    "samples": 663,
+    "startUtcSeconds": 1797069288.500243,
+    "endUtcSeconds": 1797069759.328442,
+    "intervalTargetSeconds": 0.5,
+    "observedChildMaxKiB": 7302272,
+    "observedTreeMaxKiB": 7361472
+  },
+  "rows": [
+    {
+      "id": "imprimante-file-1",
+      "question": "Comment vider la file d'attente bloquée sur le serveur d'impression ?",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 58652.551,
+      "passagesMs": 33263,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.6773942984534702,
+        "ticket": 0.6773942984534702,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": true,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 1,
+        "drawn": "tickets",
+        "understandMs": 30527,
+        "searchMs": 669,
+        "readMs": 2065,
+        "writeMs": 25383,
+        "earlyMs": 33263
+      },
+      "rankMs": 2046.5847,
+      "rankCalls": 1,
+      "rankPairs": 10,
+      "mode": "written",
+      "gens": [
+        {
+          "loadMs": 3453.4,
+          "promptTokens": 1412,
+          "promptMs": 23935.29,
+          "generatedTokens": 40,
+          "generationMs": 2901.9,
+          "firstOutputMs": 27516.6,
+          "totalMs": 30526.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 1263,
+          "promptMs": 20524.86,
+          "generatedTokens": 62,
+          "generationMs": 4620.28,
+          "firstOutputMs": 20604.5,
+          "totalMs": 25380.5,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [
+        "10001"
+      ],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10001,10003,10005",
+          "obtenu": "10001",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "imprimante-file-5",
+      "question": "Et si le problème revient après la purge du cache ?",
+      "dependsOn": "imprimante-file-1",
+      "restoredContext": true,
+      "totalMs": 12621.0285,
+      "passagesMs": null,
+      "figures": {
+        "kind": "suite",
+        "failed": true,
+        "vectors": true,
+        "closest": 0.7850593023231797,
+        "ticket": null,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": false,
+        "tickets": 0,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 0,
+        "drawn": "",
+        "understandMs": 12381,
+        "searchMs": 222,
+        "readMs": 15,
+        "writeMs": 0,
+        "earlyMs": null
+      },
+      "rankMs": 0,
+      "rankCalls": 0,
+      "rankPairs": 0,
+      "mode": "advice",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 167,
+          "promptMs": 4978.79,
+          "generatedTokens": 58,
+          "generationMs": 7167.55,
+          "firstOutputMs": 5045.9,
+          "totalMs": 12379.3,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [],
+      "verdict": "observee",
+      "critères": []
+    },
+    {
+      "id": "imprimante-traits-4",
+      "question": "Comment nettoyer le capteur CIS pour supprimer les lignes sur les scans ?",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 90128.9085,
+      "passagesMs": 9818,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.6977493416011395,
+        "ticket": 0.6977493416011395,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": true,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 2,
+        "drawn": "tickets",
+        "understandMs": 8063,
+        "searchMs": 179,
+        "readMs": 1575,
+        "writeMs": 80297,
+        "earlyMs": 9818
+      },
+      "rankMs": 1567.9285,
+      "rankCalls": 1,
+      "rankPairs": 8,
+      "mode": "written",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 34,
+          "promptMs": 1555.49,
+          "generatedTokens": 50,
+          "generationMs": 6284.31,
+          "firstOutputMs": 1638.2,
+          "totalMs": 8062.4,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 333,
+          "promptMs": 45843.9,
+          "generatedTokens": 72,
+          "generationMs": 33655.8,
+          "firstOutputMs": 46335.2,
+          "totalMs": 80267.4,
+          "resident": true,
+          "reusedTokens": 940,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [
+        "10009",
+        "10012"
+      ],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10009",
+          "obtenu": "10009",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "hors-1",
+      "question": "la webcam intégrée n'est plus détectée",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 20183.6648,
+      "passagesMs": null,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.4575531002628545,
+        "ticket": 0.4575531002628545,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": false,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 0,
+        "drawn": "",
+        "understandMs": 6198,
+        "searchMs": 241,
+        "readMs": 1707,
+        "writeMs": 12034,
+        "earlyMs": null
+      },
+      "rankMs": 1698.5044,
+      "rankCalls": 1,
+      "rankPairs": 9,
+      "mode": "advice",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 30,
+          "promptMs": 2205.76,
+          "generatedTokens": 30,
+          "generationMs": 3756.68,
+          "firstOutputMs": 2341.8,
+          "totalMs": 6195.1,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 275,
+          "promptMs": 9281.94,
+          "generatedTokens": 5,
+          "generationMs": 2584.74,
+          "firstOutputMs": 9319.8,
+          "totalMs": 12027.6,
+          "resident": true,
+          "reusedTokens": 940,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "abstention explicite sans citation",
+          "attendu": "oui",
+          "obtenu": "oui",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

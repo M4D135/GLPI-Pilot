@@ -1,0 +1,359 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Composant de génération / GenerationSweep",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-4b-distill",
+  "raisonnement": "off",
+  "reglageMoteur": "official",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse-cold",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 12.1595,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 3093.4,
+          "tokensRepris": 0,
+          "tokensPrompt": 229,
+          "lecturePromptMs": 4181.07,
+          "tokensGeneres": 60,
+          "generationMs": 4601.68,
+          "premiereSortieMs": 7365.3,
+          "totalMs": 12139
+        }
+      ]
+    },
+    {
+      "id": "adresse-warm",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 11.3135,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 110,
+          "lecturePromptMs": 2352.3,
+          "tokensGeneres": 60,
+          "generationMs": 8788.98,
+          "premiereSortieMs": 2398.2,
+          "totalMs": 11311.8
+        }
+      ]
+    },
+    {
+      "id": "version-recente-cold",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 15.614700000000001,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 2880.8,
+          "tokensRepris": 0,
+          "tokensPrompt": 247,
+          "lecturePromptMs": 4600.75,
+          "tokensGeneres": 63,
+          "generationMs": 7799.48,
+          "premiereSortieMs": 7580.4,
+          "totalMs": 15612.6
+        }
+      ]
+    },
+    {
+      "id": "version-recente-warm",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 10.124600000000001,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 128,
+          "lecturePromptMs": 2756.74,
+          "tokensGeneres": 63,
+          "generationMs": 7130.48,
+          "premiereSortieMs": 2822.8,
+          "totalMs": 10122.2
+        }
+      ]
+    },
+    {
+      "id": "absence-cold",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 15.539,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 4174.6,
+          "tokensRepris": 0,
+          "tokensPrompt": 177,
+          "lecturePromptMs": 3791.19,
+          "tokensGeneres": 21,
+          "generationMs": 7298.3,
+          "premiereSortieMs": 8059.6,
+          "totalMs": 15536.2
+        }
+      ]
+    },
+    {
+      "id": "absence-warm",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 15.850299999999999,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 58,
+          "lecturePromptMs": 2131.13,
+          "tokensGeneres": 21,
+          "generationMs": 13618.04,
+          "premiereSortieMs": 2153.6,
+          "totalMs": 15847.9
+        }
+      ]
+    },
+    {
+      "id": "contradiction-cold",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 31.2539,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 6515.1,
+          "tokensRepris": 0,
+          "tokensPrompt": 241,
+          "lecturePromptMs": 7723.93,
+          "tokensGeneres": 21,
+          "generationMs": 16722.74,
+          "premiereSortieMs": 14369.3,
+          "totalMs": 31252.3
+        }
+      ]
+    },
+    {
+      "id": "contradiction-warm",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 6.8744,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 122,
+          "lecturePromptMs": 3884.53,
+          "tokensGeneres": 21,
+          "generationMs": 2860.07,
+          "premiereSortieMs": 3949.8,
+          "totalMs": 6872.7
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source-cold",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 16.569599999999998,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 5132.2,
+          "tokensRepris": 0,
+          "tokensPrompt": 254,
+          "lecturePromptMs": 5675.9,
+          "tokensGeneres": 58,
+          "generationMs": 5451.02,
+          "premiereSortieMs": 10922.7,
+          "totalMs": 16566.7
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source-warm",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 9.9438,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 135,
+          "lecturePromptMs": 3259.13,
+          "tokensGeneres": 58,
+          "generationMs": 6486.44,
+          "premiereSortieMs": 3294.8,
+          "totalMs": 9942.3
+        }
+      ]
+    },
+    {
+      "id": "valeur-document-cold",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 19.3502,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 4387.6,
+          "tokensRepris": 0,
+          "tokensPrompt": 212,
+          "lecturePromptMs": 7916.28,
+          "tokensGeneres": 42,
+          "generationMs": 6730.8,
+          "premiereSortieMs": 12424.9,
+          "totalMs": 19346.9
+        }
+      ]
+    },
+    {
+      "id": "valeur-document-warm",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "criteres": [
+        {
+          "nom": "Verdict GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 7.4465,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 93,
+          "lecturePromptMs": 2606.65,
+          "tokensGeneres": 42,
+          "generationMs": 4675,
+          "premiereSortieMs": 2653.8,
+          "totalMs": 7444.4
+        }
+      ]
+    }
+  ]
+}
