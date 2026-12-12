@@ -27,9 +27,10 @@ internal static class RelaisAttribution
     private static readonly Regex DoneAfter = new(@"^\s*(?:(?:de|du|des|d['’]|sur)\s*(?:[\p{L}\p{N}-]+\s*){1,5})?(?:(?:a|ont|avait|avaient)\s+(?:bien\s+|deja\s+)?ete\s+|(?:est|sont)\s+)?(?:bien\s+|deja\s+)?(?:effectue\w*|realise\w*|termine\w*|acheve\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex DoneBefore = new(@"\b(?:a|ont|avait|avaient)(?:\s+bien|\s+deja)?\s+(?:ete\s+|(?:effectue|realise|termine|acheve)\s+(?:la|le|une?|sa|son|les)\s+)?$", RegexOptions.CultureInvariant);
     private static readonly Regex Proposed = new(@"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*|planifi\w*|a faire|a verifier|a confirmer)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|aucune?s?|absence de|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|aucune?s?|absence (?:de|d['’])|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequestedObjectEnd = new(@"[,;:.!?]|\b(?:est|sont|a ete|pour|selon|et|car|apres|avant|dans le (?:ticket|dossier)|en vue de|afin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Clauses = new(@"[.;!?\n]|\b(?:mais|puis|tandis que|alors que)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex SeparateOperation = new(@",|\b(?:et|avec|sans)\s+(?=(?:la|le|les|une?|aucune?s?|mon|ma|son|sa|notre|leur|cette|ce)\b)", RegexOptions.CultureInvariant);
     private static readonly Regex Words = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
     internal static readonly Regex Alternatives = new(
         @"\b(?:compar(?:e[rz]?|ons|aisons?|ati(?:fs?|ves?))|versus|alternatives?|(?:plusieurs|différents?|différentes?|tous les|toutes les|autres)\s+(?:cas|sources|tickets|solutions|pistes|méthodes|procédures))\b",
@@ -82,7 +83,10 @@ internal static class RelaisAttribution
     }
     // A short entry may reuse only terms from its title. For an explicitly requested ticket,
     // a completed operation written in its Solution can still be read and checked against the question.
-    internal static bool RecordedOperation(string solution) => Clauses.Split(Normalize(solution)).Any(clause =>
+    private static IEnumerable<string> OperationClauses(string solution) =>
+        Clauses.Split(Normalize(solution)).SelectMany(clause => SeparateOperation.Split(clause));
+
+    internal static bool RecordedOperation(string solution) => OperationClauses(solution).Any(clause =>
         !Unperformed.IsMatch(clause) && !Proposed.IsMatch(clause) && Action.Matches(clause).Any(action => CompletedAt(clause, action)));
 
     private static bool CompletedAt(string clause, Match action) =>
@@ -90,7 +94,7 @@ internal static class RelaisAttribution
 
     private static bool SupportsAction(string solution, string family, string[] target, bool completed)
     {
-        foreach (var clause in Clauses.Split(Normalize(solution)))
+        foreach (var clause in OperationClauses(solution))
         {
             if (Unperformed.IsMatch(clause) || completed && Proposed.IsMatch(clause)) continue;
             var actions = Action.Matches(clause);
