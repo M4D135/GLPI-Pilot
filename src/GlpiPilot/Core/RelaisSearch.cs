@@ -12,6 +12,7 @@ internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictio
 {
     /// <summary>The tickets that the memory leaves out of this question.</summary>
     internal IReadOnlyCollection<string> Left { get; init; } = [];
+    internal string OperatorQuestion { get; init; } = "";
     internal double? Closeness(string key) => Meaning.TryGetValue(key, out var closeness) ? closeness : null;
     /// <summary>How close the closest ticket of all is.</summary>
     internal double Closest { get; } = Meaning.Values.DefaultIfEmpty().Max();
@@ -68,12 +69,19 @@ internal static class RelaisSearch
         if (vector is not null) meaningRun?.Tickets(meaning.Select(item => item.Key));
         var keys = Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited, recall?.Worked.Where(RelaisAnswer.IsTicket).ToList());
         var precise = new HashSet<string>(StringComparer.Ordinal);
+        if (!publicOnly)
+        {
+            var named = RelaisAttribution.ReferencedIds(message).Select(id => ObjectIdentity.Key(installation, "Ticket", id)).ToList();
+            if (named.Count > 0)
+                precise.UnionWith((await store.RelaisTicketsAsync(installation, named, ct).ConfigureAwait(false)).Select(t => t.Document.Key));
+        }
         foreach (var query in PreciseQueries(message))
         {
             var holders = await store.RelaisCandidateKeysAsync(installation, query, ct, publicOnly, RelaisThresholds.PreciseTickets + 1).ConfigureAwait(false);
             if (holders.Count <= RelaisThresholds.PreciseTickets) precise.UnionWith(holders);
         }
-        var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList());
+        var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
+            { OperatorQuestion = message };
         return recall is not { Failed.Count: > 0 } ? ranking : ranking with
         {
             Keys = keys.Where(key => !recall.Failed.Contains(key)).ToList(), Precise = ranking.Precise.Where(key => !recall.Failed.Contains(key)).ToList(), Left = recall.Failed.Where(RelaisAnswer.IsTicket).ToList()
@@ -95,7 +103,22 @@ internal static class RelaisSearch
                 .Select(c => c.Ticket.Document.Key).ToList();
         var candidates = left.Union(precise).Union(ranking.Keys.Where(Close)).ToList();
         var heads = precise.ToHashSet(StringComparer.Ordinal);
-        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, heads, rank).ConfigureAwait(false);
+        var protectedHeads = new HashSet<string>(heads, StringComparer.Ordinal);
+        if (failed is null && RelaisAttribution.NeedsWiderRead(ranking.OperatorQuestion))
+        {
+            // Before truncating to three answers, check actual passages for the object and its qualifying detail.
+            var pool = await CasesAsync(store, installation, left.Union(ranking.Precise).Union(ranking.Keys.Take(RelaisThresholds.Depth)).ToList(),
+                question, RelaisThresholds.RerankTickets * 2, publicOnly, ct, left).ConfigureAwait(false);
+            var members = pool.SelectMany(c => c.Also.Prepend(c.Ticket)).Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
+            var choice = RelaisAttribution.Choose(ranking.OperatorQuestion, [], members);
+            if (choice.Grounded)
+            {
+                var matching = choice.Evidence.Select(i => members[i].Key).Take(RelaisThresholds.Tickets).ToList();
+                candidates = left.Union(precise).Union(matching).Union(candidates).ToList();
+                protectedHeads.UnionWith(matching);
+            }
+        }
+        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, rank).ConfigureAwait(false);
         var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left).ConfigureAwait(false);
         return cases.Select(c => c with { Precise = heads.Contains(c.Ticket.Document.Key) }).ToList();
     }

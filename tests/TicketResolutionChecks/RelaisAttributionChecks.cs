@@ -1,0 +1,87 @@
+using GlpiPilot.Core;
+
+internal static class RelaisAttributionChecks
+{
+    private static void Require(bool good, string fact) { if (!good) throw new InvalidOperationException(fact); }
+
+    internal static async Task RunAsync(string root)
+    {
+        static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
+        var pump = Item("8811", "Atelier de mesures", "Le ventilateur est bruyant.",
+            "La pompe a été remplacée. Le ventilateur a été nettoyé.");
+        var fan = Item("8812", "Atelier voisin", "La pompe est bruyante.", "Le ventilateur a été remplacé.");
+        RelaisAttributionChoice Choose(string question, params RelaisAttributionItem[] candidates) => RelaisAttribution.Choose(question, [], candidates);
+        foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
+        {
+            var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);
+            Require(denied.Exclusive && !denied.Grounded && denied.Unconfirmed.Length > 0 && denied.Evidence.Count == 0
+                && order[denied.Nearby.Single()] == pump, "Le geste du dossier voisin et l’objet d’une autre phrase ne confirment pas le remplacement.");
+            var confirmed = Choose("Le ventilateur a-t-il été remplacé dans le ticket #8812 ?", order);
+            Require(confirmed.Grounded && confirmed.Unconfirmed.Length == 0 && order[confirmed.Evidence.Single()] == fan, "Confirmation établie au passif dans le dossier nommé.");
+            var same = RelaisAttribution.Choose("Et quel équipement faut-il nettoyer selon ce même ticket ?", [pump.Key], order);
+            Require(same.Exclusive && same.Grounded && same.Nearby.SequenceEqual(same.Evidence) && order[same.Evidence.Single()] == pump, "Le suivi reste dans le dossier précédemment cité.");
+            var both = Choose("Comparer les tickets #8811 et #8812", order);
+            Require(both.Exclusive && both.Evidence.Count == 2, "Les deux références d’une comparaison restent disponibles.");
+        }
+        foreach (var solution in new[] { "Le remplacement du ventilateur est seulement envisagé.", "Le ventilateur n’a pas été remplacé.",
+            "Le moteur du ventilateur a été remplacé.", "Il faut remplacer le ventilateur." })
+        {
+            var no = Choose("Le ticket #8811 confirme-t-il avoir remplacé le ventilateur ?", pump with { Solution = solution });
+            Require(no.Evidence.Count == 0 && no.Unconfirmed.Length > 0, "Objet distinct, négation ou simple hypothèse : " + solution);
+        }
+        var fact = pump with { Solution = "Le témoin violet clignote deux fois." };
+        var card = pump with { Solution = "La carte optique a été remplacée. La carte réseau a été nettoyée." };
+        Require(Choose("Le dossier #8811 confirme-t-il avoir remplacé la carte optique ?", card).Grounded
+            && !Choose("Le dossier #8811 confirme-t-il avoir remplacé la carte réseau ?", card).Grounded,
+            "Les deux cartes du même dossier restent attribuées à leur opération propre.");
+        Require(Choose("Le dossier #8811 confirme-t-il que le témoin violet clignote deux fois ?", fact).Grounded
+            && !Choose("Le dossier #8811 confirme-t-il que le témoin violet clignote trois fois ?", fact).Grounded,
+            "Une affirmation hors vocabulaire des gestes peut être confirmée mot pour mot.");
+        var unrelated = Item("8813", "Travaux sur le réseau", "Le routeur a perdu son alimentation.", "La batterie a été changée.");
+        var matching = Choose("Le routeur a perdu son alimentation, quelle batterie ?", pump, unrelated);
+        Require(matching.Evidence.SequenceEqual([1]) && matching.Nearby.SequenceEqual([1]), "Un dossier sans rapport ne donne ni étape ni carte.");
+        var none = Choose("La balise polaire se détache", pump, fan);
+        Require(none.Evidence.Count == 0 && none.Nearby.Count == 0, "Une question absente laisse les sources et les cartes vides.");
+        var component = Choose("Comment nettoyer le module TSC ?", Item("1", "Module TSC bloqué", "Le module chauffe.", "Nettoyer le boîtier du module TSC."),
+            Item("2", "Module bloqué", "Le module chauffe.", "Nettoyer le module avec une lingette."));
+        Require(component.Evidence.SequenceEqual([0]) && component.Nearby.SequenceEqual([0]), "Le composant nommé écarte le seul recoupement générique.");
+        var wait = Item("8814", "Annuaire central", "L'annuaire se réplique.", "La synchronisation de l’annuaire peut prendre du temps.");
+        var delay = Item("8815", "Imprimante atelier", "La file se bloque.", "Attendre dix minutes avant de fermer la file.");
+        Require(Choose("Quel délai ou mécanisme faut-il laisser se terminer sur l’annuaire ?", wait, delay).Evidence.SequenceEqual([0])
+            && Choose("Combien de minutes pour l’annuaire ?", wait, delay).Evidence.Count == 0,
+            "Une durée absente et un délai d’un autre objet ne deviennent pas celui de l’annuaire.");
+        await LibraryAsync(root);
+    }
+
+    private static async Task LibraryAsync(string root)
+    {
+        const string question = "Une station doit consulter un espace partagé après activation de son profil personnel. Quelle suite était indiquée ?";
+        var distractors = Enumerable.Range(1, 8).Select(i => new RelaisQualityChecks.Ticket((8920+i).ToString(), "réseau", "Interruption de la station", "Atelier",
+            "Le voyant de la station clignote.", [], $"Le connecteur de la station a été nettoyé sur le port {i}.", i));
+        var target = new RelaisQualityChecks.Ticket("8940", "espace", "Activation du profil personnel", "Atelier", "La station attend l’espace partagé.", [],
+            "Une fois activé, rattacher l’espace partagé au profil personnel pour le rendre visible.", 12);
+        var library = distractors.Append(target).ToArray();
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(root, new(library, []));
+        var keys = library.Select(t => ObjectIdentity.Key(installation,"Ticket",t.Id)).ToList();
+        var ranking = new RelaisRanking(keys, keys.ToDictionary(key => key, _ => .55), []) { OperatorQuestion = question };
+        var first = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default);
+        Require(first[0].Ticket.Document.Seed.Ticket.Id == target.Id, "Le passage qui réunit l’objet et la condition remonte du neuvième rang.");
+        var reversed = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default,
+            (_, passages, _) => Task.FromResult<float[]?>(passages.Select((_, i) => (float)i).ToArray()));
+        Require(reversed[0].Ticket.Document.Seed.Ticket.Id == target.Id, "Le passage documenté reste dans le dossier après reclassement.");
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        async Task<RelaisLocalAnswer> Ask(string message) => await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, talk: new()
+        {
+            Write = (writing, _, _, _) => Task.FromResult(writing.Instructions == RelaisPrompts.Understand.Instructions
+                ? """{"objet":"station","genre":"recherche","recherche":"station"}""" : "Utiles : aucun"),
+            Quotes = true
+        });
+        var technical = await Ask(question);
+        Require(technical.Sources.Select(s => s.Ticket.Id).SequenceEqual([target.Id]) && technical.Points.Single().Quote.Contains("espace partagé"),
+            "La réponse et sa carte ne créditent que le dossier qui documente la suite.");
+        var mismatch = await Ask("Dans le ticket #8940, le technicien confirme-t-il avoir remplacé le ventilateur ?");
+        Require(mismatch.Message.Contains("confirmer") && mismatch.Sources.Count == 0 && mismatch.Points.Count == 0
+            && mismatch.Similar.Single().Ticket.Id == target.Id && mismatch.Similar[0].Passages.Any(p => p.Section == "Rubrique Solution" && target.Solution.Contains(p.Texte)),
+            "Une affirmation non établie présente uniquement l’entrée vérifiée du dossier nommé, comme piste.");
+    }
+}

@@ -1,0 +1,216 @@
+using System.Text.RegularExpressions;
+
+namespace GlpiPilot.Core;
+
+/// <summary>One ticket as this audience is allowed to see it. An observation without a solution has an empty Solution.</summary>
+internal sealed record RelaisAttributionItem(string Key, string TicketId, string Title, string Problem, string Solution)
+{
+    internal static RelaisAttributionItem Of(RelaisTicketView ticket, bool publicOnly) => new(ticket.Document.Key,
+        publicOnly ? "" : ticket.Document.Seed.Ticket.Id, publicOnly ? "" : ticket.Document.Seed.Title,
+        publicOnly ? "" : RelaisTicketView.Description(ticket.Document), ticket.Excerpt);
+}
+internal sealed record RelaisAttributionChoice(IReadOnlyList<int> Evidence, IReadOnlyList<int> Nearby, bool Exclusive, string Unconfirmed, bool Grounded);
+
+internal static class RelaisAttribution
+{
+    private static readonly Regex TicketIds = new(@"(?:\b(?:tickets?|dossiers?|incidents?)\s*(?:n[o°º]\s*)?\s*#?\s*|#)(?<id>[0-9]{1,20})\b(?:\s*(?:,|et|ou)\s*#?\s*(?<id>[0-9]{1,20})\b)*", RegexOptions.CultureInvariant);
+    private static readonly Regex SameTicket = new(@"\b(?:(?:ce|cet)\s+(?:meme\s+)?(?:ticket|dossier|incident)\b|(?:du|le|au) meme (?:ticket|dossier|incident)|(?:ticket|dossier|incident)\s+(?:precedent|cite|mentionne|ci-dessus))", RegexOptions.CultureInvariant);
+    private static readonly Regex Qualified = new(@"\b(?:apres|une fois|suite a|a la suite de|a l.issue de|lorsque|quand)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex NextStep = new(@"\b(?:suite|etape|geste|conseill\w*|ensuite|prochaine?\s+action|que\s+faire|que\s+faut.il)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Duration = new(@"\b(?:quel(?:le)?\s+(?:delai|duree|mecanisme)|combien de temps|pendant combien|sous quel delai)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex TimeEvidence = new(@"\b(?:synchronis\w*|propag\w*|replic\w*|traitement differe|en arriere.plan|instantan\w*|immediat\w*|attendre|attente|prend\w*\s+(?:du|un peu de)\s+temps|peut\s+prendre|\d+\s*(?:s|min|h|secondes?|minutes?|heures?|jours?))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex QuantityAsked = new(@"\b(?:combien de (?:secondes|minutes|heures|jours)|(?:delai|duree) (?:exact\w*|precis\w*|chiffr\w*))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Quantity = new(@"\b(?:\d+(?:[,.]\d+)?|une?|deux|trois|quatre|cinq|dix|quinze|trente)\s*(?:s|min|h|secondes?|minutes?|heures?|jours?)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Action = new(@"\b(?<action>remplac\w*|chang\w*|redemarr\w*|relanc\w*|reinitialis\w*|reinstall\w*|desinstall\w*|install\w*|supprim\w*|ajout\w*|branch\w*|debranch\w*|desactiv\w*|activ\w*|associ\w*|rattach\w*|nettoy\w*|restaur\w*)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Confirms = new(@"\b(?:confirm\w*|prescrit\w*|recommand\w*|attest\w*|effectivement|a.t.il|a.t.elle|indiqu\w*\s+(?:avoir|que)|a ete|ont ete|a.remplace|a.redemarre)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex RequestedObjectEnd = new(@"[,;:.!?]|\b(?:est|sont|a ete|pour|selon|et|car|apres|avant|dans le (?:ticket|dossier)|en vue de|afin)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Clauses = new(@"[.;!?\n]|\b(?:mais|puis|tandis que|alors que)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Words = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
+    internal static readonly Regex Alternatives = new(
+        @"\b(?:compar(?:e[rz]?|ons|aisons?|ati(?:fs?|ves?))|versus|alternatives?|(?:plusieurs|différents?|différentes?|tous les|toutes les|autres)\s+(?:cas|sources|tickets|solutions|pistes|méthodes|procédures))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> EmptyObject = new(("quel quelle quels quelles quoi comment pourquoi technicien techniciens technicienne agent agents ticket tickets incident dossier " +
+        "prescrit prescrite prescrire confirme confirment confirmation selon indique effectue fait faut fait-il ici avoir ensuite exactement exact etape suite meme cette ce cet").Split(' '), StringComparer.Ordinal);
+
+    internal static IReadOnlyList<string> ReferencedIds(string question) => TicketIds.Matches(Normalize(question))
+        .SelectMany(m => m.Groups["id"].Captures.Select(c => c.Value.TrimStart('0'))).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+
+    internal static bool ContinuesTicket(string question) => SameTicket.IsMatch(Normalize(question));
+
+    // These are normalised *terms*, not snippets or ticket titles that a particular installation happens to use.
+    private static string Normalize(string text) => TicketLibraryResolutionService.RelaisNormalize(text);
+    private static string Term(string key)
+    {
+        if (key.StartsWith("activat", StringComparison.Ordinal) || key == "activ") return "activ";
+        if (key.StartsWith("synchronis", StringComparison.Ordinal)) return "synchronis";
+        return key;
+    }
+    private static string[] Terms(string text) => TicketLibraryResolutionService.RelaisQueryTerms(text).Select(t => Term(t.Key)).ToArray();
+    private static string[] BodyTerms(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Select(Term).ToArray();
+    private static string Family(string form) => form switch
+    {
+        _ when form.StartsWith("remplac") || form.StartsWith("chang") => "remplacer",
+        _ when form.StartsWith("redemarr") || form.StartsWith("relanc") => "redémarrer",
+        _ when form.StartsWith("associ") || form.StartsWith("rattach") => "associer",
+        _ => ActionStem(form)
+    };
+    private static readonly string[] ActionStems = ["reinitialis", "reinstall", "desinstall", "install", "supprim", "ajout", "branch", "debranch", "desactiv", "activ", "nettoy", "restaur"];
+    private static string ActionStem(string form) => ActionStems.First(stem => form.StartsWith(stem, StringComparison.Ordinal));
+
+    // For a presupposed action, co-occurrence in the whole ticket is not a relation. Check its own clause and object.
+    private static string[] ObjectWords(string text) => Terms(text).Where(k => !EmptyObject.Contains(k) && k.Any(char.IsLetter)).ToArray();
+    private static string[] ObjectAfter(string text, int start)
+    {
+        var tail = RequestedObjectEnd.Split(text[start..], 2)[0];
+        return ObjectWords(tail);
+    }
+    private static bool SupportsAction(string solution, string family, string[] target, bool completed)
+    {
+        foreach (var clause in Clauses.Split(Normalize(solution)))
+        {
+            if (Unperformed.IsMatch(clause) || completed && Regex.IsMatch(clause, @"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*)\b")) continue;
+            var actions = Action.Matches(clause);
+            for (int i = 0; i < actions.Count; i++)
+            {
+                var action = actions[i];
+                if (Family(action.Value) != family) continue;
+                if (target.Length == 0) return true;
+                var end = i + 1 == actions.Count ? clause.Length : actions[i + 1].Index;
+                var direct = ObjectAfter(clause[..end], action.Index + action.Length);
+                if (direct.FirstOrDefault() == target[0] && target.All(direct.Contains)) return true;
+                // Passive or telegraphic form, e.g. « le ventilateur a été remplacé » or « ventilateur remplacé ».
+                var previous = clause[(i == 0 ? 0 : actions[i - 1].Index + actions[i - 1].Length)..action.Index];
+                var passive = Regex.Replace(previous, @"\b(?:a|ont|avait|avaient|est|sont|ete|bien|deja|finalement)\b", " ");
+                var subject = Regex.Split(passive.Split(',')[^1], @"\b(?:du|de|des|pour|sur)\b")[0];
+                if ((direct.Length == 0 || Regex.IsMatch(clause[(action.Index + action.Length)..end], @"^\s+par\b"))
+                    && target.All(ObjectWords(subject).Contains)) return true;
+            }
+        }
+        return false;
+    }
+
+    private sealed record Fit(int Index, int Coverage, int Pairs, bool Mechanism, bool Action);
+
+    private static bool LiteralStatement(string question, string solution)
+    {
+        var asked = Regex.Match(question, @"\b(?:que\s+|qu['’])(?<fact>[^?;]+)");
+        if (!asked.Success) return false;
+        static string Phrase(string text) => " " + string.Join(' ', Words.Matches(Normalize(text)).Select(m => m.Value)) + " ";
+        var fact = asked.Groups["fact"].Value;
+        return Terms(fact).Length >= 2 && Phrase(solution).Contains(Phrase(fact), StringComparison.Ordinal);
+    }
+
+    private static readonly HashSet<string> General = BodyTerms("dossier ticket incident support agent technicien intervention étape suite action procédure problème réglage exact conseil précis appareil logiciel faire").ToHashSet(StringComparer.Ordinal);
+    private static readonly HashSet<string> TimingWords = BodyTerms("délai durée mécanisme combien temps seconde minute heure jour laisser terminer attendre chiffré précis après").ToHashSet(StringComparer.Ordinal);
+    private static bool Acronym(string form, string text) => form.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(form[0])
+        && form.All(c => char.IsUpper(c) || char.IsDigit(c)) && text.Any(char.IsLower);
+
+    // Drop a neighbour sharing only weak terms when another ticket covers the same terms and a more specific one.
+    // Separate requested details and sources substantiating the same named component retain their attribution.
+    private static RelaisAttributionChoice Ordinary(string question, IReadOnlyList<RelaisAttributionItem> items, IReadOnlyList<int> inScope,
+        IReadOnlyList<int> available, IReadOnlyList<string> ids, bool continuation)
+    {
+        var forms = TicketLibraryResolutionService.RelaisForms(question);
+        var keys = Terms(question).Where(k => !General.Contains(k)).ToHashSet(StringComparer.Ordinal);
+        if (keys.Count == 0 || continuation && keys.Count < 2) return new(available, [], false, "", false);
+        var asksForTitle = Regex.IsMatch(Normalize(question), @"\b(?:titre|intitule)\b");
+        var matches = inScope.Select(i =>
+        {
+            var item = items[i];
+            var visible = item.Title + "\n" + item.Problem + "\n" + item.Solution;
+            var wording = TicketLibraryResolutionService.RelaisForms(visible);
+            var shared = wording.Keys.Where(k => keys.Contains(Term(k))).ToHashSet(StringComparer.Ordinal);
+            var body = BodyTerms(item.Problem + "\n" + item.Solution).Any(keys.Contains);
+            var technical = shared.Any(k => forms.TryGetValue(k, out var surface) && (Acronym(surface, question) || Acronym(wording[k], visible)));
+            var title = asksForTitle && keys.All(BodyTerms(item.Title).Contains);
+            return (Index: i, Shared: shared, Body: body || title, Exact: ids.Contains(item.TicketId), Named: technical);
+        }).ToList();
+        var named = matches.Where(m => m.Named).ToList();
+        var strong = matches.Where(m => m.Shared.Count >= 2).ToList();
+        var keep = matches.Where(m => m.Exact || m.Shared.Count > 0 && (m.Named
+            || !named.Any(a => m.Shared.IsSubsetOf(a.Shared)) && (m.Shared.Count > 1 || !strong.Any(a => m.Shared.IsProperSubsetOf(a.Shared))))).ToList();
+        return new(keep.Where(m => available.Contains(m.Index)).Select(m => m.Index).ToList(),
+            keep.Where(m => m.Body || m.Exact).Select(m => m.Index).ToList(), false, "", false);
+    }
+
+    internal static bool NeedsWiderRead(string question)
+    {
+        var q = Normalize(question);
+        return Duration.IsMatch(q) || QuantityAsked.IsMatch(q) || NextStep.IsMatch(q) && (Qualified.IsMatch(q) || Action.IsMatch(q));
+    }
+
+    internal static RelaisAttributionChoice Choose(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, bool broad = false)
+    {
+        var normalized = Normalize(question);
+        var ids = ReferencedIds(question);
+        // A parenthetical reference can be requested alongside a separately named subject.
+        var exclusive = ids.Count > 0 && !Regex.IsMatch(normalized, @"\(\s*(?:ticket|dossier|incident)\s") || ids.Count == 0 && ContinuesTicket(question);
+        var inScope = Enumerable.Range(0, items.Count).Where(i => !exclusive || (ids.Count > 0
+            ? ids.Contains(items[i].TicketId) : previousTicketKeys.Contains(items[i].Key))).ToList();
+        var available = inScope.Where(i => !string.IsNullOrWhiteSpace(items[i].Solution)).ToList();
+        if ((broad || Alternatives.IsMatch(question)) && !exclusive) return new(available, inScope, false, "", false);
+
+        var action = Action.Match(normalized);
+        var claim = exclusive && action.Success;
+        var target = claim ? ObjectAfter(normalized, action.Index + action.Length) : [];
+        if (claim && target.Length == 0 && Confirms.IsMatch(normalized))
+        {
+            var before = Regex.Split(normalized[..action.Index], @"[,;:!?]").Last();
+            var subject = Regex.Replace(before, @"\b(?:a-t-il|a-t-elle|ont-ils|ont-elles|a|ont|bien|deja|ete|est|sont)\b", " ");
+            target = ObjectWords(subject);
+        }
+        // A request for the action itself (« que conseille ce ticket après l’ajout ? ») does not assert that the context action was the fix.
+        var asksAction = claim && (Confirms.IsMatch(normalized) || Regex.IsMatch(normalized, @"\b(?:faut.il|faut|doit.on|doit|comment|quel(?:le)?\s+(?:logiciel|appareil|composant))\b"));
+        if (asksAction)
+        {
+            var completed = Regex.IsMatch(normalized, @"\b(?:avoir|a.t.il|a.t.elle|a ete|ont ete|effectue)\b") && !Regex.IsMatch(normalized, @"\b(?:prescrit\w*|conseill\w*|recommand\w*)\b");
+            var related = available.Where(i => !RelaisAdministrativeClosure.Only(items[i].Solution) && SupportsAction(items[i].Solution, Family(action.Value), target, completed)).ToList();
+            return new(related, inScope, true, related.Count == 0 ? "Je ne peux pas confirmer cette action à partir du dossier indiqué." : "", related.Count > 0);
+        }
+        if (exclusive && !action.Success && Confirms.IsMatch(normalized))
+        {
+            var literal = available.Where(i => LiteralStatement(normalized, items[i].Solution)).ToList();
+            return new(literal, inScope, true, literal.Count == 0 ? "Je ne peux pas confirmer cette affirmation à partir du dossier indiqué." : "", literal.Count > 0);
+        }
+        if (exclusive) return new(available, inScope, true, available.Count == 0 ? "Je ne dispose pas de passage vérifié pour le dossier indiqué." : "", false);
+
+        var quantified = QuantityAsked.IsMatch(normalized);
+        var duration = Duration.IsMatch(normalized) || quantified;
+        var conditional = NeedsWiderRead(question);
+        if (!duration && !conditional) return Ordinary(question, items, inScope, available, ids, previousTicketKeys.Count > 0);
+        var requested = Terms(question);
+        var requestedSubjects = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(t => t.Subject).Select(t => Term(t.Key)).ToHashSet(StringComparer.Ordinal);
+        var domain = requested.Where(k => !General.Contains(k) && !TimingWords.Contains(k) && !Action.IsMatch(k)).ToHashSet(StringComparer.Ordinal);
+        var pairs = requested.Zip(requested.Skip(1), (a,b) => (a,b)).ToHashSet();
+        var fits = available.Where(i => !RelaisAdministrativeClosure.Only(items[i].Solution)).Select(i =>
+        {
+            var item = items[i];
+            var solution = BodyTerms(item.Solution);
+            var shared = requested.Intersect(solution).Count();
+            // Count co-occurrences in one short phrase of the actual solution. A title alone cannot establish the action.
+            var linked = new HashSet<(string, string)>();
+            foreach (var sentence in Clauses.Split(Normalize(item.Solution)))
+            {
+                var terms = Words.Matches(sentence).SelectMany(m => BodyTerms(m.Value)).ToList();
+                linked.UnionWith(terms.Zip(terms.Skip(1), (a,b) => (a,b)).Where(pairs.Contains));
+            }
+            var about = BodyTerms(item.Title + " " + item.Problem + " " + item.Solution);
+            var inTopic = requestedSubjects.Count > 0 ? about.Any(requestedSubjects.Contains) : domain.Count > 0 && about.Any(domain.Contains);
+            var solutionText = Normalize(item.Solution);
+            return new Fit(i, shared, linked.Count, inTopic && (quantified ? Quantity.IsMatch(solutionText) : TimeEvidence.IsMatch(solutionText) || Quantity.IsMatch(solutionText)),
+                Action.IsMatch(Normalize(item.Solution)) || Regex.IsMatch(Normalize(item.Solution), @"\b(?:il faut|necessaire|doit|permet|requis)\b"));
+        }).ToList();
+        var supported = duration ? fits.Where(f => f.Mechanism && (f.Coverage > 0 || Terms(items[f.Index].Title + " " + items[f.Index].Problem).Intersect(requested).Count() >= 2)).ToList()
+            : fits.Where(f => f.Action && f.Pairs > 0 && f.Coverage >= 3).ToList();
+        if (supported.Count == 0)
+        {
+            // A vague temporal expression is not itself a requirement for a particular action.
+            var ordinary = Ordinary(question, items, inScope, available, ids, previousTicketKeys.Count > 0);
+            return duration ? ordinary with { Evidence = [], Unconfirmed = quantified ? "Les passages disponibles ne donnent pas de durée chiffrée pour cette demande." : "" } : ordinary;
+        }
+        var best = supported.Max(f => f.Pairs);
+        var idsKept = supported.Where(f => f.Pairs == best).OrderByDescending(f => f.Coverage).Select(f => f.Index).ToList();
+        return new(idsKept, idsKept, false, "", true);
+    }
+}

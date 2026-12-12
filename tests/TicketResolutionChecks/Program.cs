@@ -40,6 +40,13 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--attribution-seule"])
+    {
+        await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
+        await Check("Attribution · régressions du parcours de réponse, des citations et des cartes", () => RelaisAnswerChecks.RunAsync(root));
+        await Check("Attribution · audience publique et assistant sans modèle", () => RelaisAnswerChecks.OtherwiseAsync(Path.Combine(root, "audiences")));
+        return;
+    }
     if (args is ["--documents-real", var documentsPack, var documentsModel])
     {
         using var generation = RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced");
@@ -154,6 +161,7 @@ try
     await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));
     await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);
     await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);
+    await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
     await Check("Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés", () => RelaisAnswerChecks.RunAsync(root));
     await Check("Assistant · solutions publiées seules, et sans modèle de langage", () => RelaisAnswerChecks.OtherwiseAsync(root));
     await Check("Mémoire · secrets refusés, phrases qui en parlent acceptées", RelaisMemoryChecks.Secrets);

@@ -572,7 +572,7 @@ internal static class RelaisAnswerChecks
                     new("Description du ticket", "Le papier se coince.")]) && answer.Thread is { Cited.Count: 0, Said.Count: 0 },
                 "Les deux rubriques du même ticket restent lisibles sous leur provenance en cas d’abstention stricte : " + Show(answer));
             answer = await Ask(new() { Reading = model.Reading, Answer = model.Answer }, "Altitude du ballon", embed: _ => Near(jam, .55), withSheets: false);
-            Require(answer.Similar.Single().Passages.Count == 0 && answer.Sources.Count == 0, "La seule proximité vectorielle ne justifie aucun extrait.");
+            Require(answer.Similar.Count == 0 && answer.Sources.Count == 0, "La seule proximité vectorielle ne justifie aucun dossier ni extrait.");
             answer = await Ask(new() { Reading = model.Reading, Answer = model.Answer }, "Mon galet coince", embed: _ => Near(jam, .55), withSheets: false, publicOnly: true);
             Require(answer.Similar.Count == 0 && answer.Points.Count == 0 && !answer.Message.Contains("galet", StringComparison.OrdinalIgnoreCase),
                 "Aucun titre ni extrait de ticket interne dans le repli public.");
