@@ -48,7 +48,7 @@ Le test existant de l'installation OpenCode couvre désormais huit reçus incomp
 
 ## Validation réalisée
 
-Environnement : Linux x86_64, Python 3.12. Aucune CI distante n'a été lancée.
+Environnement des contrôles exécutés : Linux x86_64, Python 3.12. Aucune qualification distante n'a été lancée manuellement.
 
 | Suite | Résultat |
 | --- | --- |
@@ -59,6 +59,8 @@ Environnement : Linux x86_64, Python 3.12. Aucune CI distante n'a été lancée.
 | **Total des suites ci-dessus** | **131 tests Python réussis** |
 
 Les tests du dossier `windows` ont tourné sous Linux : ils vérifient notamment qu'un autre système ne se déclare jamais qualifié Windows. Ils ne constituent pas une qualification du runtime Windows.
+
+Le push de la branche a ensuite déclenché automatiquement le [contrôle court d'interface 48956950740](https://github.com/M4D135/GLPI-Pilot/actions/runs/48956950740), sur `61ee53335648d0dc6fd2d57041c0ada9fda7f927`. Ses cinq jobs n'ont exécuté aucune étape : GitHub Actions signale un paiement échoué ou un plafond de dépenses insuffisant, sans préciser laquelle de ces causes s'applique. Ce run ne constitue donc ni une validation ni un échec fonctionnel du candidat. Aucune relance, modification de facturation ou de visibilité n'a été effectuée.
 
 À exécuter avec le SDK .NET du dépôt :
 
