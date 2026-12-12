@@ -11,8 +11,12 @@ internal static class RelaisEvidenceGate
     internal static bool Accept(string answer, IReadOnlyList<string> numberedSources)
     {
         if (string.IsNullOrWhiteSpace(answer) || numberedSources.Count == 0) return false;
-        bool supported = false;
-        foreach (var paragraph in answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var paragraphs = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // A single original can span several lines with its reference on the last line.
+        // Check the whole copy before trying independent, separately cited passages.
+        return paragraphs.Length > 0 && (paragraphs.Length > 1 && WholePassage(answer) || paragraphs.All(WholePassage));
+
+        bool WholePassage(string paragraph)
         {
             var cited = Citation.Matches(paragraph).Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray();
             if (cited.Length == 0 || cited.Any(number => number < 1 || number > numberedSources.Count)) return false;
@@ -20,10 +24,8 @@ internal static class RelaisEvidenceGate
             if (original.Length == 0) return false;
             // Matching a substring or even a whole sentence can drop its condition, its negation or its attribution.
             // Preserve a whole evidence passage. Otherwise the caller displays the original sources directly.
-            if (!cited.All(number => string.Equals(original, Normalize(numberedSources[number - 1]), StringComparison.Ordinal))) return false;
-            supported = true;
+            return cited.All(number => string.Equals(original, Normalize(numberedSources[number - 1]), StringComparison.Ordinal));
         }
-        return supported;
     }
 
     // On rejection, keep only the original passages that a complete paragraph actually reproduced.

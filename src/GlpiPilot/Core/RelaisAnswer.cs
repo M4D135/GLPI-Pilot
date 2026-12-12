@@ -580,10 +580,18 @@ internal static class RelaisAnswer
 
     /// <summary>A part of a ticket, short and without the blank lines that separate the pieces.</summary>
     internal static string Part(string text, int characters) => Regex.Replace(RelaisVectors.Cut(text, characters), @"\s*\n\s*", "\n", RegexOptions.CultureInvariant).Trim();
+    private static string EvidenceForWriter(string original)
+    {
+        var preview = Part(original, SolutionCharacters);
+        if (!RelaisChatPolicy.StrictEvidence || original.Length <= SolutionCharacters) return preview;
+        // A clipped preview may omit a condition or the final outcome. The host can quote the original.
+        return "Aperçu incomplet. Si cette pièce répond à la question, indiquez son numéro et écrivez seulement [n] sur la ligne suivante pour demander le passage original.\n" + preview;
+    }
+
     internal static string TicketPiece(string title, string category, string problem, string solution, bool publicOnly) => publicOnly
-        ? RelaisPrompts.PublishedPiece(Part(solution, SolutionCharacters))
-        : RelaisPrompts.TicketPiece(RelaisVectors.Flat(title), RelaisVectors.Flat(category), Part(problem, ProblemCharacters), Part(solution, SolutionCharacters));
-    internal static string SheetPiece(string title, string answer) => RelaisPrompts.SheetPiece(title, Part(answer, SolutionCharacters));
+        ? RelaisPrompts.PublishedPiece(EvidenceForWriter(solution))
+        : RelaisPrompts.TicketPiece(RelaisVectors.Flat(title), RelaisVectors.Flat(category), Part(problem, ProblemCharacters), EvidenceForWriter(solution));
+    internal static string SheetPiece(string title, string answer) => RelaisPrompts.SheetPiece(title, EvidenceForWriter(answer));
 
     /// <summary>What is read beside the tickets found, from how close each one is: the closest sheet when it is close enough or when that
     /// is not known, and a second where no ticket is close. It comes first when it is clearly closer than they are, unless one holds what

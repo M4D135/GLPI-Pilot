@@ -10,6 +10,8 @@ internal static class EvidenceChecks
         foreach (var (label, answer, sources, accepted) in new (string, string, string[], bool)[]
         {
             ("exact original passage with its citation", Verified + " [1]", [Verified], true),
+            ("whole original across two lines", "Ne redémarrez pas le module.\nLe contrôle est en cours. [1]", ["Ne redémarrez pas le module.\nLe contrôle est en cours."], true),
+            ("a line losing the condition of a multiline original", "Redémarrez le module. [1]", ["Seulement après autorisation.\nRedémarrez le module."], false),
             ("empty wording", "", [Verified], false),
             ("no evidence", Verified + " [1]", [], false),
             ("missing citation", Verified, [Verified], false),
@@ -33,6 +35,16 @@ internal static class EvidenceChecks
         });
 
         using var strict = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(PolicyChecks.Configuration, "technical"));
+        await MasterCheck.Run("a clipped preview selects the original and never validates a missing final qualification", async () =>
+        {
+            var original = string.Concat(Enumerable.Repeat("Le module est actuellement en observation. ", 15)) + "La réparation reste à confirmer.";
+            var preview = RelaisAnswer.TicketPiece("Module", "Support", "Module arrêté", original, false);
+            MasterCheck.Require(preview.Contains("Aperçu incomplet") && !preview.Contains("reste à confirmer"), "a clipped source was presented as a complete passage");
+            Task<string> Select(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) => Task.FromResult("Utiles : 1\n[1]");
+            var reply = await RelaisAnswer.ComposeAsync(Select, [preview], false, true, false, new("Quel est le résultat ?"), null, CancellationToken.None, excerpts: [original]);
+            MasterCheck.Require(reply.Text.Length == 0 && reply.Cited.SequenceEqual([1]) &&
+                !RelaisEvidenceGate.Accept(RelaisAnswer.Part(original, 520) + " [1]", [original]), "a cut prefix could stand in for the whole evidence");
+        });
         await MasterCheck.Run("strict Compose with no sources abstains without a writer call or a visible draft", async () =>
         {
             int calls = 0, shown = 0;
