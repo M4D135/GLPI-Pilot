@@ -67,6 +67,11 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
     internal static async Task<RelaisReading> ReadAsync(RelaisWriter write, string message, RelaisThread? thread, CancellationToken ct,
         RelaisDocumentRecall? documents = null)
     {
+        // A source the operator explicitly names cannot turn into small talk or be replaced by a model rewrite.
+        if (RelaisAttribution.ReferencedIds(message).Count > 0) return new(Question, "", message);
+        if (thread is { IsOpen: false } && RelaisAttribution.ContinuesTicket(message)
+            && (thread.Cited.Any(RelaisAnswer.IsTicket) || LastRequestedId(thread) is not null))
+            return new(FollowUp, "", ScopedTicketQuestion(message, thread));
         var available = documents is not null && await documents.AnyAsync(ct).ConfigureAwait(false);
         var prompt = available ? thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread
             : thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread;
@@ -78,6 +83,15 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             return new(Question, "", message);
         return reading;
     }
+
+    private static string? LastRequestedId(RelaisThread thread) =>
+        RelaisAttribution.ReferencedIds(thread.Question) is [var id] ? id : null;
+
+    // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
+    internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
+        thread is { IsOpen: false, Cited.Count: 0 } && RelaisAttribution.ContinuesTicket(message)
+        && RelaisAttribution.ReferencedIds(message).Count == 0 && LastRequestedId(thread) is { } id
+            ? "Ticket #" + id + ". " + message : message;
 
     /// <summary>At the start of a conversation, a message that names something is searched and nothing is continued. Later, nothing is
     /// vague, and words tell whether the subject changes. What cannot be read is searched as it was typed.</summary>
@@ -716,7 +730,8 @@ internal static class RelaisAnswer
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        var scopedQuestion = RelaisReading.ScopedTicketQuestion(message, asked.Thread);
+        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
         var previousTickets = thread?.Cited.Where(IsTicket).ToList() ?? [];
         if (sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
         steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
@@ -725,7 +740,7 @@ internal static class RelaisAnswer
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
-        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(message, asked.Thread), previousTickets, members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList(), broad);
+        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList(), broad);
         var retainedMembers = !talk.Quotes && !RelaisChatPolicy.StrictEvidence && !choice.Exclusive && !choice.Grounded
             ? members.ToHashSet() : choice.Evidence.Select(i => members[i]).ToHashSet();
         var allowedNear = choice.Nearby.Select(i => members[i]).ToHashSet();
