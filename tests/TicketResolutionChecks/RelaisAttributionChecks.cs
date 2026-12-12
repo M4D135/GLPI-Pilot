@@ -42,7 +42,8 @@ internal static class RelaisAttributionChecks
         Require(Choose(operation, version).Grounded
             && !Choose(operation, version with { Solution = "La mise à jour a été planifiée. Le remplacement a été effectué." }).Grounded
             && !Choose(operation, version with { Solution = "La mise à jour nécessite une autorisation, le contrôle a été effectué." }).Grounded
-            && !Choose(operation, version with { Solution = "La mise à jour n’a pas été effectuée." }).Grounded,
+            && !Choose(operation, version with { Solution = "La mise à jour n’a pas été effectuée." }).Grounded
+            && !Choose(operation, version with { Solution = "Aucune mise à jour effectuée." }).Grounded,
             "Une intervention réalisée se distingue de sa planification, de sa négation et de l’achèvement d’une autre action.");
         const string steps = "Le tableau de contrôle fonctionne à nouveau. Le nouveau profil colorimétrique est maintenant visible dans la console. L’accusé a été transmis par SMS à la permanence.";
         var words = RelaisAnswer.Supported("Le dossier colorimétrique [1]. " + steps, 1, "Par quel canal la permanence a-t-elle reçu l’accusé ?");

@@ -26,8 +26,8 @@ internal static class RelaisAttribution
     private static readonly Regex NominalUpdate = new(@"\b(?:la|une|cette|sa|de|les|des)\s+$", RegexOptions.CultureInvariant);
     private static readonly Regex DoneAfter = new(@"^\s*(?:(?:de|du|des|d['’]|sur)\s*(?:[\p{L}\p{N}-]+\s*){1,5})?(?:(?:a|ont|avait|avaient)\s+(?:bien\s+|deja\s+)?ete\s+|(?:est|sont)\s+)?(?:bien\s+|deja\s+)?(?:effectue\w*|realise\w*|termine\w*|acheve\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex DoneBefore = new(@"\b(?:a|ont|avait|avaient)(?:\s+bien|\s+deja)?\s+(?:ete\s+|(?:effectue|realise|termine|acheve)\s+(?:la|le|une?|sa|son|les)\s+)?$", RegexOptions.CultureInvariant);
-    private static readonly Regex Proposed = new(@"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*|planifi\w*|demande de|a faire|a verifier|a confirmer)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Proposed = new(@"\b(?:il faut|necessaire|a prevoir|a effectuer|recommand\w*|devr\w*|propos\w*|prevu\w*|preconis\w*|planifi\w*|a faire|a verifier|a confirmer)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Unperformed = new(@"\b(?:pas|jamais|aucune?s?|absence de|sans succes|surtout pas|inutile|inutil\w*|interdit\w*|non effectue\w*|annul\w*|envisag\w*|hypothe\w*|pourrait|aurait pu|si besoin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequestedObjectEnd = new(@"[,;:.!?]|\b(?:est|sont|a ete|pour|selon|et|car|apres|avant|dans le (?:ticket|dossier)|en vue de|afin)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Clauses = new(@"[.;!?\n]|\b(?:mais|puis|tandis que|alors que)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Words = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant);
