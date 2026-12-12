@@ -289,7 +289,16 @@ public sealed partial class PilotApplication
             evidence.Any(p => p.Precise), rankedSheets, talk.Sheets);
         talk.Figures.Found(turn.Vector is not null, turn.Ranking, found.Count, beside);
         var sheets = beside.Sheets.Select(s => RelaisSheetPiece(chat, s)).ToList();
-        var hasObservedTicket = !turn.User && attribution.Nearby.Count > 0;
+        var observations = attribution.Nearby.Select(index => tickets[index]).ToList();
+        if (observations.Count == 0 && !attribution.Exclusive && !turn.User && !asked.Failed && turn.Vector is not null)
+        {
+            // A strong semantic match with a named object may be offered for inspection even if its symptom was paraphrased.
+            var closest = tickets.Where(p => p.Closeness >= RelaisThresholds.TicketTells &&
+                    TicketLibraryResolutionService.RelaisContentWords(p.Title).Any(questionWords.Contains))
+                .OrderByDescending(p => p.Closeness).FirstOrDefault();
+            if (closest is not null) observations.Add(closest);
+        }
+        var hasObservedTicket = !turn.User && observations.Count > 0;
         if (talk.Quotes && hasObservedTicket && evidence.Count == 0 && !beside.SheetSure) sheets.Clear();
         var documents = !attribution.Exclusive && !turn.User && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, reading.Words(turn.Question)), turn.Vector, ct, talk.Meaning))
@@ -316,6 +325,13 @@ public sealed partial class PilotApplication
             : await RelaisAnswer.ComposeAsync(talk.Write!, pieces.Select(p => p.Text).ToList(), sheets.Count > 0, certain, advise, asked, talk.Written, ct, documents.Count > 0,
                 pieces.Select(p => p.Source.Text).ToList());
         var refused = RelaisAnswer.QuoteRefused(talk, written, quoted, certain || faq, asked);
+        if (!talk.Quotes && attribution.Grounded && !asked.Failed && written is { Text.Length: 0, Cited.Count: 0 })
+        {
+            var established = quoted.Select((q, i) => admitted.Contains(pieces[i]) && evidence.Contains(pieces[i])
+                ? q : (q.Item1, (IReadOnlyList<string>)[]));
+            var original = RelaisAnswer.Quote(established, true, false, asked);
+            if (original.Cited.Count > 0) refused = original;
+        }
         if (refused is not null) { written = refused; turn.Trace("answer", RelaisAnswer.Refused); }
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct))
         {
@@ -338,7 +354,7 @@ public sealed partial class PilotApplication
             return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
         // The model may be wrong about what it left out: the person decides.
         var terms = TicketLibraryResolutionService.RelaisQueryTerms(RelaisAttribution.ForThread(turn.Question, asked.Thread)).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
-        var near = cited.Count > 0 || turn.User ? [] : attribution.Nearby.Select(index => tickets[index])
+        var near = cited.Count > 0 || turn.User ? [] : observations
             .Where(p => attribution.Exclusive || p.Closeness is null || p.Closeness >= RelaisThresholds.TicketNear)
             .Select(p =>
             {

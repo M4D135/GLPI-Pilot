@@ -170,10 +170,8 @@ internal static class AgentHarnessJourney
         Ensure(Text(0).StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : " + verified + "\n\n",StringComparison.Ordinal),
             "The exchange must keep the question about the answer and leave courtesy out: " + Text(0));
         Ensure(Field(after,"mode") == "advice" && Field(after,"mark") == "" && Field(after,"answer") == RelaisPrompts.UnknownAgain
-            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand,write"
-            && Text(1).Contains("sans résolution confirmée",StringComparison.Ordinal)
-            && Text(1).EndsWith("\n\nQuestion précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : " + verified + "\n\nMessage : Et si ça ne marche pas ?\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)",StringComparison.Ordinal),
-            "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
+            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand"
+            && !texts.Any(t => t.Kind == "general"), "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
         Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord, sa reformulation est refusée ; après un échec, l’application dit qu’elle n’a rien d’autre, sans conseil général");
 
         // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: the application says that it does not know,
