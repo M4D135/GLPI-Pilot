@@ -51,7 +51,8 @@ internal static class RelaisIncidentIntentChecks
         Check(RelaisIncidentIntent.Query("Quelles demandes en attente concernent la carte d’un agent restée dans le lecteur ?")?.StatusCodes.SequenceEqual([4]) == true
             && RelaisIncidentIntent.Query("Quelle demande concerne le badge du laboratoire ?") is not null,
             "« Quelle » et « Quelles » ouvrent une recherche comme « Quel » et « Quels ».");
-        await Add(site,"9401",2,"Équipement audio","Mon casque téléphonique ne fonctionne plus, j'ai besoin d'un autre casque.");
+        await Add(site,"9401",2,"Équipement audio","Mon casque téléphonique est cassé, j'ai besoin d'un autre casque.");
+        await Add(site,"9403",2,"Restitution","L'agent signale la restitution de son matériel : casque et souris.");
         await Add(site,"9402",2,"Poste de travail","Un agent demande un second écran pour son bureau.");
         var trailing=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Un agent signale que son casque téléphonique ne fonctionne plus et en demande un autre : retrouvez ce dossier.","",default,talk:forbid);
         Check(trailing.Mode=="incidents" && trailing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9401"]),

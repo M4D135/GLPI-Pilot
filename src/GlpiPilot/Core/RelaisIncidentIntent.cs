@@ -19,6 +19,9 @@ internal static class RelaisIncidentIntent
     // « Un agent signale … : retrouvez ce dossier. » The search request closes the sentence; the subject precedes it.
     private static readonly Regex TrailingFind = new(@"^(?<sujet>.{8,}?)\s*[:;,.]\s*(?:peux-tu\s+|pouvez-vous\s+|merci de\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?)(?:-le|-la|-moi)?\s+(?:ce|cet|cette|le|la)\s+(?:ticket|incident|dossier|demande|signalement)\s*[?!.]*$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    // « Un agent signale que … » names who reports the incident, not what to search for.
+    private static readonly Regex Reporter = new(@"^(?:(?:un|une|l['’]|le|la|mon|ma|notre|nos|les|des)\s*)?(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?)\b(?:\s+[\p{L}'’-]+){0,3}?\s+(?:signal\w*|indiqu\w*|dit|disent|expliqu\w*|rapport\w*|ecri\w*|precis\w*)\s+(?:que\s+|qu['’]\s*)",
+        RegexOptions.CultureInvariant);
     private static readonly Regex Lead = new(@"^(?:(?:qui|decrivent|mentionnent|concernent|parlent|portent|rapportent|ou|sur|relatifs?|lies?|concernant|portant|au sujet|le sujet|un probleme|le probleme|des problemes|d['’]un probleme|de la|de|du|des|une|un|les|le|la|au|aux|a)\b[\s'’:-]*)+",
         RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Vague = new(("""
@@ -66,7 +69,7 @@ internal static class RelaisIncidentIntent
                 tail = tail[..trailing.Index];
             }
         }
-        var subject = Lead.Replace(tail.Trim(), "").Trim(' ', '?', '!', '.', ',');
+        var subject = Lead.Replace(Reporter.Replace(Lead.Replace(tail.Trim(), ""), ""), "").Trim(' ', '?', '!', '.', ',');
         if (subject.Length > 2 && subject[0] == 'l' && subject[1] is '\'' or '’')
         {
             var at = CultureInfo.InvariantCulture.CompareInfo.IndexOf(question, subject, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
