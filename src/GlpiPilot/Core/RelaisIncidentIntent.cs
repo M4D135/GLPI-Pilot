@@ -93,8 +93,12 @@ internal static class RelaisIncidentIntent
         var events = terms.Where(t => RelaisIncidentDescriptions.IsEvent(t.Key)).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var patterns = terms.Select(RelaisIncidentDescriptions.Match).Where(p => p.Length > 0).Distinct().ToList();
         var candidates = await store.IncidentCandidateKeysAsync(installation, patterns, request.StatusCodes, ct).ConfigureAwait(false);
+        // Family matches broaden recall. Among equally well supported descriptions, keep the full-text
+        // rank of the user's own words instead of letting the ticket identifier decide.
+        var literal = await store.SearchAsync(new() { Installation = installation, Text = string.Join(" ", terms.Select(t => t.Text)), Limit = 10 }, ct).ConfigureAwait(false);
+        var literalRanks = literal.Rows.Select((row, index) => (row.Key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
         var matches = new List<(int Coverage, int Subjects, int InPassage, RelaisTicketMention Mention)>();
-        foreach (var key in candidates)
+        foreach (var key in candidates.Union(literalRanks.Keys, StringComparer.Ordinal))
         {
             var doc = await store.GetAsync(key, ct).ConfigureAwait(false);
             if (doc is null || doc.Installation != installation || !TicketLibraryRules.IsContentConfirmed(doc) || !doc.DetailComplete) continue;
@@ -109,7 +113,8 @@ internal static class RelaisIncidentIntent
             var mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt) { Passages = [passage] };
             matches.Add((observed.Count, named, body.Keys.Count, mention));
         }
-        var ranked = matches.OrderByDescending(m => m.Coverage).ThenByDescending(m => m.Subjects).ThenByDescending(m => m.InPassage).ToList();
+        var ranked = matches.OrderByDescending(m => m.Coverage).ThenByDescending(m => m.Subjects).ThenByDescending(m => m.InPassage)
+            .ThenBy(m => literalRanks.GetValueOrDefault(m.Mention.Key, int.MaxValue)).ToList();
         var best = ranked.FirstOrDefault();
         var kept = ranked.TakeWhile(m => m.Coverage == best.Coverage && m.Subjects == best.Subjects && m.InPassage == best.InPassage)
             .Select(m => m.Mention).ToList();

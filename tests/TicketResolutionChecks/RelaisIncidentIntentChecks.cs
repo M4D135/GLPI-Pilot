@@ -62,6 +62,13 @@ internal static class RelaisIncidentIntentChecks
         var versions=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Retrouve la demande pour installer une version récente du logiciel à côté de l’ancienne version.","",default,talk:forbid);
         Check(versions.Similar.Count==1 && versions.Similar[0].Ticket.Id=="9322"
             && versions.Similar[0].Passages[0].Texte.Contains("ancienne version"),"Le changement de version doit être visible, une installation sur une machine neuve ne suffit pas.");
+        for (int i = 1; i <= 6; i++)
+            await Add(site, "94" + i + "0", 4, "Signalement annexe", "Le voyant sur la borne fonctionne. Un câble cuivre est disponible dans la réserve.");
+        await Add(site, "9499", 4, "Borne cuivre voyant", "Borne cuivre voyant. Le voyant de la borne cuivre reste éteint.");
+        var literal = await store.SearchAsync(new() { Installation = installation, Text = "borne cuivre voyant", Limit = 1 });
+        var cards = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quels tickets concernent borne cuivre voyant ?", "", default, talk: forbid);
+        Check(literal.Rows[0].Ticket.Id == "9499" && cards.Similar[0].Ticket.Id == "9499" && cards.Similar[0].Passages.Count > 0,
+            "À preuves descriptives comparables, l’ordre des identifiants ne doit pas masquer le meilleur résultat textuel.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
