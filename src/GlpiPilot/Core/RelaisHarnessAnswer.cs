@@ -74,6 +74,13 @@ internal static class RelaisHarnessAnswer
             var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(question, thread), thread?.Cited ?? [],
                 tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
                     t.IndexOnly ? "" : t.Solution)).ToList());
+            if (thread is { Cited.Count: > 0 } && RelaisAttribution.ReferencedIds(question).Count == 0 &&
+                Regex.IsMatch(question, @"\b(?:lis|relis|ouvre|affiche|consulte)-le\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
+            {
+                var mentioned = Enumerable.Range(0, tickets.Count).Where(i =>
+                    !tickets[i].IndexOnly && thread.Cited.Contains(TicketLibraryRules.Key(new(tickets[i].Id, tickets[i].Url)))).ToList();
+                attribution = new(mentioned, mentioned, true, "", false);
+            }
             nearby = attribution.Nearby.Select(index => tickets[index]).ToList();
             if (nearby.Count == 0 && thread is { Cited.Count: > 0 } &&
                 Regex.IsMatch(question, @"\b(?:le détail|les détails|plus de détails|précisez|développez)\s*[?!.]*\s*$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))

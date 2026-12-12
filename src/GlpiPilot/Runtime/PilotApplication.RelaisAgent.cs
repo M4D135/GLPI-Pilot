@@ -315,7 +315,9 @@ public sealed partial class PilotApplication
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
             var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
-            var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
+            var inventory = audience != "user" && Regex.IsMatch(DashboardService.Normalize(question),
+                @"^(?:(?:donne|montre|affiche)(?:[- ]moi)? (?:la )?liste des?|liste (?:les|des)) (?:imprimantes|ordinateurs|moniteurs|peripheriques|telephones|logiciels|equipements)(?: de (?:mon|notre) (?:entite|parc))?[ ?.! ]*$", RegexOptions.CultureInvariant);
+            var listed = inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
             // Once enabled, OpenCode orchestrates supported model answers in every reasoning mode. Deterministic lists and explicit
             // actions keep their own verified path. What the component leaves goes the usual way.
             if (audience != "user" && modelReady && requestedAction.Length == 0

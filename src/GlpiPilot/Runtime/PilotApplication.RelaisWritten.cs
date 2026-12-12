@@ -276,8 +276,13 @@ public sealed partial class PilotApplication
                 turn.User ? "" : p.Title, turn.User ? "" : p.Problem, p.Source.VerifiedSolution ? p.Source.Text : "")).ToList());
         var admitted = attribution.Evidence.Select(index => tickets[index]).ToHashSet();
         var procedure = RelaisAdministrativeClosure.RequestsProcedure(turn.Question);
+        var questionWords = TicketLibraryResolutionService.RelaisContentWords(turn.Question).ToHashSet(StringComparer.Ordinal);
+        // An operator may ask about an observation in a ticket just read. Only that ticket and the words in its actual passage qualify.
+        bool Observed(RelaisPiece p) => !turn.User && !procedure && !p.Source.VerifiedSolution && p.Unranked
+            && asked.Thread?.Cited.Contains(p.Key) == true && !asked.Failed
+            && TicketLibraryResolutionService.RelaisContentWords(p.Source.Text).Distinct().Count(questionWords.Contains) >= 2;
         var evidence = found.Where(p => p.Source.TicketId.Length == 0 ? !attribution.Exclusive
-            : admitted.Contains(p) && p.Source.VerifiedSolution && !(procedure && RelaisAdministrativeClosure.Only(p.Source.Text))).ToList();
+            : Observed(p) || admitted.Contains(p) && p.Source.VerifiedSolution && !(procedure && RelaisAdministrativeClosure.Only(p.Source.Text))).ToList();
         var rankedSheets = attribution.Exclusive ? [] : await RelaisSheets.RankAsync(TicketLibrary, talk.Sheets,
             reading.Words(turn.Question), turn.Vector, ct, talk.Recall, talk.Meaning);
         var beside = RelaisAnswer.Beside(asked, reading.Search, evidence.Select(p => (p.Title, p.Closeness)).ToList(),
