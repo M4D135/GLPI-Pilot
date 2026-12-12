@@ -9,6 +9,11 @@ import sys
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("dossier", type=Path)
 parser.add_argument("--banc", type=Path, help="version du comparateur strict à utiliser")
+parser.add_argument(
+    "--reference-9b",
+    type=Path,
+    help="rapports comparables de la première campagne pour rejouer les mêmes cas du 9B",
+)
 args = parser.parse_args()
 w = args.dossier.resolve()
 repo = Path(__file__).resolve().parents[5]
@@ -206,7 +211,19 @@ def model():
             j["id"],
             mode,
         )
-    for a, b in [("fast", "balanced"), ("balanced", "deep")]:
+        if args.reference_9b:
+            names = {"fast": "rapide", "balanced": "equilibre", "deep": "approfondi"}
+            original = get(args.reference_9b / ("neuf-" + names[mode] + ".json"))
+            previous = {row["id"]: row for row in original["questions"]}
+            original["questions"] = [previous[key] for key in j["caseIds"]]
+            source = w / ("reference-" + mode + ".json")
+            save(source, original)
+            compare(
+                source,
+                w / ("generation-9b-" + mode + "-strict.json"),
+                w / ("compare-reference-" + mode + ".txt"),
+            )
+    for a, b in zip(j["modes"], j["modes"][1:]):
         compare(
             w / ("generation-9b-" + a + "-strict.json"),
             w / ("generation-9b-" + b + "-strict.json"),
