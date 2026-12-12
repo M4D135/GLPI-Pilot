@@ -88,7 +88,7 @@ internal static class RelaisCudaChecks
             using var observe = RelaisLocalModel.Observe(measures.Add);
             using var mode = RelaisLocalModel.UseShortProcess(shortProcess);
             var answer = await model.WriteAsync(writing, "Écris Paris.", ct);
-            Require(answer.Trim() == "Paris" && measures.Count > 0 && measures.All(m => m.Resident != shortProcess && m.Backend == expected),
+            Require(answer.Trim() == "Paris" && measures.Count > 0 && measures.All(m => m.Resident != shortProcess && m.BackendLabel() == expected),
                 $"réponse du {(shortProcess ? "processus court" : "résident")} sur {expected}");
             foreach (var measure in measures) Console.WriteLine("CUDA_MEASURE " + JsonSerializer.Serialize(measure));
         }

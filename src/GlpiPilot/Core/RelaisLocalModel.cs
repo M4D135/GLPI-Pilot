@@ -18,8 +18,9 @@ namespace GlpiPilot.Core;
 /// snapshot of the constant head; Loaded tells whether this generation paid for loading the model, and LoadMs what that cost:
 /// the start, load and context of the resident engine, or the run of the short process besides its prompt read and generation.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
-    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0, string Backend = "non confirmé")
+    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0, bool Cuda = false, bool BackendUnconfirmed = false)
 {
+    internal string BackendLabel() => BackendUnconfirmed ? "non confirmé" : Cuda ? RelaisCudaRuntime.Device : "CPU";
     /// <summary>The fixed label of the engine that answered, for the bench report.</summary>
     internal static string EngineLabel(bool resident) => resident ? "résident" : "processus court";
 }
@@ -572,7 +573,7 @@ internal sealed class RelaisLocalModel
         {
             // Never a fallback generation. The engine stops its generation and keeps its model, or is killed if it does not
             // answer in time; the release of Inference waits for either.
-            observer?.Invoke(new(0, 0, 0, 0, 0, 0, Math.Round(clock.Elapsed.TotalMilliseconds, 1), true, 0, started > 0));
+            observer?.Invoke(new(0, 0, 0, 0, 0, 0, Math.Round(clock.Elapsed.TotalMilliseconds, 1), true, 0, started > 0, BackendUnconfirmed: true));
             ct.ThrowIfCancellationRequested();
             throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
         }
@@ -599,7 +600,7 @@ internal sealed class RelaisLocalModel
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
             Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
-            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory, reply.Cuda ? RelaisCudaRuntime.Device : "CPU"));
+            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory, Cuda: reply.Cuda));
         return reply;
     }
 
@@ -656,6 +657,7 @@ internal sealed class RelaisLocalModel
         var observer = Observer.Value;
         var clock = observer is null ? null : Stopwatch.StartNew();
         double firstOutput = 0;
+        bool answered = false;
         if (!process.Start()) throw EngineFailure(cuda, "Le moteur Relais n’a pas démarré.");
         var memory = observer is null ? Task.FromResult(0L) : MeasureMemoryAsync(process);
         // Kill before waiting for a blocked pipe on cancellation. Model diagnostics
@@ -700,7 +702,9 @@ internal sealed class RelaisLocalModel
             if (_device is null && _packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(cuda, "processus court");
             var result = await output.ConfigureAwait(false)
                 ?? throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
-            return writing is not null ? result : schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+            var answer = writing is not null ? result : schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+            answered = true;
+            return answer;
         }
         catch (Exception) when (limit.IsCancellationRequested)
         {
@@ -720,7 +724,7 @@ internal sealed class RelaisLocalModel
             {
                 var measured = await timings.ConfigureAwait(false);
                 double total = clock.Elapsed.TotalMilliseconds;
-                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true, PeakMemoryBytes = await memory.ConfigureAwait(false), Backend = evidence?.Confirmed == true ? RelaisCudaRuntime.Device : !cuda && device is null ? "CPU" : "non confirmé" });
+                observer(measured with { LoadMs = ShortProcessLoad(measured, total), FirstOutputMs = Math.Round(firstOutput, 1), TotalMs = Math.Round(total, 1), Loaded = true, PeakMemoryBytes = await memory.ConfigureAwait(false), Cuda = evidence?.Confirmed == true, BackendUnconfirmed = !answered || (cuda ? evidence?.Confirmed != true : device is not null) });
             }
         }
     }
