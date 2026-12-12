@@ -60,9 +60,10 @@ Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changement
 - **Qualification publique Windows :** run 48831076534 sur `ab14460`, 16 jobs verts. Le job des interfaces WebView est passé à la seconde tentative, après un runner lent (voir le cahier du lot F). Le job des packs est sauté, car la CI publique ne peut pas construire les packs : ils embarquent le noyau KBZA, dont la redistribution publique n'est pas accordée.
 - **Numéro 5.9.0 et fusion :** run 48882457942 sur `f904e80`, 16 jobs verts dès la première tentative. Ce commit ajoute au code qualifié le numéro 5.9.0, la porte de qualification réparée et une correction du contrôle FAQ Utilisateur (cahier du lot F). `main` a été avancé sur ce commit : la porte a reconnu ce run et n'a pas relancé la qualification (run 48889338128, 14 s). Ces notes sont mises à jour ensuite, sans changer de code.
 - **Réponse Utilisateur avec le vrai modèle :** run 48910003058 sur `bfe1545`, 16 jobs verts dès la première tentative. Ce commit ajoute un contrôle de la réponse Utilisateur avec le vrai mini installé, et rend opérantes trois vérifications qui ne pouvaient pas échouer (cahier du lot F). Le mini y a répondu en 73 s en citant deux articles FAQ. `main` a été avancé sur ce commit : la porte a reconnu ce run et a tout sauté en 9 s (run 48914834702).
+- **Vrai noyau KBZA, hors Windows :** le 12 décembre, les 42 contrôles du pont et les cinq contrôles KBZA de l'hôte ont été joués sur le Mac avec le noyau épinglé, pris sur le Forgejo de David. Ils ont révélé deux défauts de contrôle, corrigés sur `integration/5.9.0` : l'essai du reclasseur enregistrait son historique sans vecteurs, et le script de qualification Windows attendait quatre contrôles au lieu de cinq (cahier du lot R). Ces corrections ne touchent pas l'application. Elles attendent une CI pour entrer dans `main`.
 - **Vrais modèles (lot C) :** la qualification complète éprouve désormais le mini avec ses vrais poids, à la place du Qwen3.5-2B, qui sort de la gamme. Le moyen est éprouvé à part, comme diagnostic de ses poids. Les mesures sont dans la section suivante.
 - **Non vérifié :**
-  - les packs 5.9 avec le vrai noyau KBZA (qualification privée) ;
+  - les packs 5.9 avec le vrai noyau KBZA sous Windows (qualification privée) ;
   - le grand modèle, trop lourd pour un runner ;
   - un vrai poste de 32 Go ;
   - une carte NVIDIA.
@@ -87,7 +88,7 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 
 ## Reste avant publication
 
-1. Construire et qualifier les packs 5.9 dans la qualification privée, avec le vrai noyau KBZA.
+1. Construire et qualifier les packs 5.9 dans la qualification privée, avec le vrai noyau KBZA. Il faut une machine Windows. La qualification de la 5.8 tournait dans la copie GitHub `M4D135/kbza`, qui n'a pas le commit épinglé : celui-ci est sur le Forgejo de David.
 2. Mesurer sur un PC de 32 Go : le grand modèle (mémoire et délais), le gain du reclasseur, `passagesMs` et BGE.
 3. Régler les modes de réflexion d'après ces mesures.
 4. Prévoir les cartes NVIDIA, avec un composant CUDA téléchargé à la demande. La [release officielle llama.cpp b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077), déjà épinglée pour le moteur CPU, fournit des archives publiques Windows CUDA et leur runtime. Leurs tailles et empreintes sont publiées ; leur contenu, le choix du moteur, le repli CPU et le fonctionnement sur une carte NVIDIA restent à qualifier. Un hébergement GLPI-Pilot supplémentaire n'est donc pas nécessairement requis.
