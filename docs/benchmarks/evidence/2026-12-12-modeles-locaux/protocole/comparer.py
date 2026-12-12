@@ -32,7 +32,7 @@ def norm(t):
     return " ".join(t.replace("’", "'").split())
 
 
-def export(file, title, setting, complete, rows, model):
+def export(file, title, setting, complete, rows, model, reasoning):
     save(
         file,
         dict(
@@ -40,6 +40,7 @@ def export(file, title, setting, complete, rows, model):
             application=title,
             commit="335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
             modele=model,
+            raisonnement=reasoning,
             reglageMoteur=setting,
             complet=complete,
             questions=rows,
@@ -170,6 +171,7 @@ def parcours():
             j["complete"],
             rows,
             j["modelId"],
+            "fast",
         )
     if len(out) == 2:
         compare(out["sans"], out["avec"], folder / "comparaison-stricte.txt")
@@ -202,6 +204,7 @@ def model():
             j["complete"] and len(rows) == len(j["caseIds"]),
             rows,
             j["id"],
+            mode,
         )
     for a, b in [("fast", "balanced"), ("balanced", "deep")]:
         compare(
@@ -244,6 +247,7 @@ def dense(stem="recherche", inverse=False):
             True,
             rows,
             "bge-m3",
+            "sans objet",
         )
         reports.append(report)
     if inverse:
@@ -290,6 +294,7 @@ def mini():
             trial["complete"],
             rows,
             trial["modelId"],
+            "off",
         )
         reports.append(report)
     compare(*reports, w / "generation-4b-compare.txt")

@@ -15,6 +15,10 @@ internal static class Recherche
         var cases = original.Where(f => f.ExpectedSource.Length > 0).Select(f => (Id: f.Id, Question: f.Question, Expected: f.Id + "-" + f.ExpectedSource)).Concat(extra.Select(x => (Id: x.Item1, Question: x.Item2, Expected: x.Item1))).ToArray();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         var token = cancellation.Token;
+        var supplied = Path.GetFullPath(Path.Combine(root, "models", RelaisModelCatalog.Meaning.FileName));
+        var selected = RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Meaning);
+        if (!string.Equals(selected, supplied, StringComparison.Ordinal))
+            throw new InvalidOperationException("L’encodeur choisi par le catalogue diffère de celui du dossier de mesure.");
         var ranking = RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Ranking) ?? throw new Exception("Fichier du reclasseur absent");
         List<object> results = new();
         var timer = Stopwatch.StartNew();
@@ -61,6 +65,6 @@ internal static class Recherche
         }
         var failure = RelaisLocalModel.ResidentFailure;
         await RelaisLocalModel.UnloadAsync();
-        File.WriteAllText(output, JsonSerializer.Serialize(new { protocol = "macos-b13077-bge-rank/1", scope = "research: dense cosine top 10 then production cross-encoder; no UI passagesMs or ticket fusion", denseRecomputedAfterReranker = recheckDense, indexMs, pool, results, failure }, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
+        File.WriteAllText(output, JsonSerializer.Serialize(new { protocol = "macos-b13077-bge-rank/1", scope = "research: dense cosine top 10 then production cross-encoder; no UI passagesMs or ticket fusion", denseRecomputedAfterReranker = recheckDense, selectedEmbedding = Path.GetFileName(selected), indexMs, pool, results, failure }, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
     }
 }
