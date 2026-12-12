@@ -42,6 +42,53 @@ def file(root, name):
     return target
 
 
+def runtime_files(root, runtime_manifest_sha256):
+    """Check the Windows launcher contract without approving sources or qualification."""
+    if not _SHA.fullmatch(runtime_manifest_sha256 or ""):
+        raise ValueError("An independently approved runtime manifest SHA256 is required")
+    files = []
+    runtime = json.loads(file(root, "runtime.json").read_text(encoding="utf-8"))
+    if runtime.get("schema") != "glpi-kbza-runtime/1" or runtime.get("pathStyle") != "cygwin":
+        raise ValueError("This staging contract requires the private Windows Cygwin runtime")
+    # The Windows host reads this field before it can prepare any private memory.
+    # A verified manifest alone must not admit a launcher that names another one.
+    if runtime.get("inventorySha256") != runtime_manifest_sha256:
+        raise ValueError("The runtime launcher inventory does not match the independently approved manifest")
+    for key in ("python", "cygpath"):
+        path = str(relative(runtime.get(key)))
+        if not path.startswith("cygwin/"):
+            raise ValueError("Runtime executables must belong to the private Cygwin tree")
+        file(root, path)
+    manifest_path = file(root, "qualification-manifest.json")
+    if sha(manifest_path) != runtime_manifest_sha256:
+        raise ValueError("The runtime manifest is not the independently approved one")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema") != 1 or not 5 <= len(manifest.get("files", [])) <= 50000:
+        raise ValueError("The explicit runtime inventory is invalid")
+    roles, seen = {}, set()
+    for row in manifest["files"]:
+        name = str(relative(row["path"]))
+        if name.casefold() in seen or not _SHA.fullmatch(row.get("sha256", "")):
+            raise ValueError("The runtime inventory contains duplicate or unverified files")
+        seen.add(name.casefold())
+        if (any(part in {".kbza", "learnings", "exchanges", "memories", "vault"} for part in PurePosixPath(name).parts)
+                or name.endswith((".sqlite", ".sqlite3", ".db", ".gguf"))):
+            raise ValueError("Runtime inventory contains a data/model path")
+        path = "cygwin/" + name
+        if sha(file(root, path)) != row["sha256"]:
+            raise ValueError("Runtime file differs: " + name)
+        files.append(path)
+        if row.get("role"):
+            roles.setdefault(row["role"], []).append(path)
+    if any(len(roles.get(role, [])) != 1 for role in ("python", "cygwin", "git", "cygpath", "id")):
+        raise ValueError("Python, Cygwin DLL, Git, cygpath and id must each be pinned exactly once")
+    if runtime["python"] != roles["python"][0] or runtime["cygpath"] != roles["cygpath"][0]:
+        raise ValueError("The launcher does not use the pinned runtime executables")
+    if not roles.get("license") or not roles.get("source-offer"):
+        raise ValueError("Runtime licence texts and corresponding source provision must be inventoried")
+    return files
+
+
 def verify(component_root, runtime_manifest_sha256, qualification_path=None, require_windows_qualified=False):
     """Return the complete, hash-checked relative copy list; no side effects.
 
@@ -75,41 +122,7 @@ def verify(component_root, runtime_manifest_sha256, qualification_path=None, req
             or metadata.get("sourceFiles") != 135 or metadata.get("bridgeSha256") != bridge_hash
             or metadata.get("containsUserData") is not False or metadata.get("containsChatWeights") is not False):
         raise ValueError("The component receipt is invalid")
-    runtime = json.loads(file(root, "runtime.json").read_text(encoding="utf-8"))
-    if runtime.get("schema") != "glpi-kbza-runtime/1" or runtime.get("pathStyle") != "cygwin":
-        raise ValueError("This staging contract requires the private Windows Cygwin runtime")
-    for key in ("python", "cygpath"):
-        path = str(relative(runtime.get(key)))
-        if not path.startswith("cygwin/"):
-            raise ValueError("Runtime executables must belong to the private Cygwin tree")
-        file(root, path)
-    manifest_path = file(root, "qualification-manifest.json")
-    if sha(manifest_path) != runtime_manifest_sha256:
-        raise ValueError("The runtime manifest is not the independently approved one")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("schema") != 1 or not 5 <= len(manifest.get("files", [])) <= 50000:
-        raise ValueError("The explicit runtime inventory is invalid")
-    roles, seen = {}, set()
-    for row in manifest["files"]:
-        name = str(relative(row["path"]))
-        if name.casefold() in seen or not _SHA.fullmatch(row.get("sha256", "")):
-            raise ValueError("The runtime inventory contains duplicate or unverified files")
-        seen.add(name.casefold())
-        if (any(part in {".kbza", "learnings", "exchanges", "memories", "vault"} for part in PurePosixPath(name).parts)
-                or name.endswith((".sqlite", ".sqlite3", ".db", ".gguf"))):
-            raise ValueError("Runtime inventory contains a data/model path")
-        path = "cygwin/" + name
-        if sha(file(root, path)) != row["sha256"]:
-            raise ValueError("Runtime file differs: " + name)
-        files.append(path)
-        if row.get("role"):
-            roles.setdefault(row["role"], []).append(path)
-    if any(len(roles.get(role, [])) != 1 for role in ("python", "cygwin", "git", "cygpath")):
-        raise ValueError("Python, Cygwin DLL, Git and cygpath must each be pinned exactly once")
-    if runtime["python"] != roles["python"][0] or runtime["cygpath"] != roles["cygpath"][0]:
-        raise ValueError("The launcher does not use the pinned runtime executables")
-    if not roles.get("license") or not roles.get("source-offer"):
-        raise ValueError("Runtime licence texts and corresponding source provision must be inventoried")
+    files.extend(runtime_files(root, runtime_manifest_sha256))
     # Refuse unexpected code/data instead of copying an arbitrary tree. Reports
     # may remain outside the component and are never copied as memory content.
     actual = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file() or path.is_symlink()}
