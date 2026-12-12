@@ -597,9 +597,38 @@ internal static class RelaisAnswer
             ticketSure || sheetSure, precise, tickets.Max(), left.Count > 0 ? left[0].Closeness : null) { SheetSure = sheetSure && !ticketSure };
     }
 
-    // An acronym has its capitals in a title that is not written in capitals throughout.
-    private static bool Acronym(string word, string title) => word.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(word[0])
-        && word.All(c => char.IsUpper(c) || char.IsDigit(c)) && title.Any(char.IsLower);
+    // An acronym has its capitals in text that is not written in capitals throughout.
+    private static bool Acronym(string word, string text) => word.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(word[0])
+        && word.All(c => char.IsUpper(c) || char.IsDigit(c)) && text.Any(char.IsLower);
+
+    // A request for several subjects or alternatives must retain the separate procedures, even when
+    // their descriptions share the same words. Use the operator's message, never its model rewrite.
+    private static readonly Regex RequestsAlternatives = new(
+        @"\b(?:compar(?:e[rz]?|ons|aisons?|ati(?:fs?|ves?))|versus|alternatives?|(?:plusieurs|différents?|différentes?|tous les|toutes les|autres)\s+(?:cas|sources|tickets|solutions|pistes|méthodes|procédures))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static List<RelaisCase> CitationCases(List<RelaisCase> cases, string question, bool publicOnly)
+    {
+        if (cases.Count < 2 || RequestsAlternatives.IsMatch(question)) return cases;
+        var requested = TicketLibraryResolutionService.RelaisForms(question);
+        var matches = cases.Select(found =>
+        {
+            var ticket = found.Ticket;
+            var visible = publicOnly ? ticket.Excerpt : ticket.Document.Seed.Title + "\n" + ticket.Excerpt;
+            var forms = TicketLibraryResolutionService.RelaisForms(visible);
+            var shared = forms.Keys.Where(requested.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            var named = shared.Any(key => Acronym(requested[key], question) || Acronym(forms[key], visible));
+            var referenced = found.Precise || requested.ContainsKey(ticket.Document.Seed.Ticket.Id)
+                || found.Also.Any(other => requested.ContainsKey(other.Document.Seed.Ticket.Id));
+            return (Case: found, Words: shared, Named: named, Referenced: referenced);
+        }).ToList();
+        var namedCases = matches.Where(match => match.Named).ToList();
+        if (namedCases.Count == 0) return cases;
+        // A second source may substantiate the same component, or an additional detail the first did not cover.
+        // Discard only the neighbouring symptom whose entire overlap is already in one named source.
+        return matches.Where(match => match.Named || match.Referenced || !namedCases.Any(other => match.Words.IsSubsetOf(other.Words)))
+            .Select(match => match.Case).ToList();
+    }
 
     /// <summary>What was read, as a step of the answer counts it: « Lecture de 3 tickets résolus et de 1 fiche intégrée ».</summary>
     internal static string Counted(string start, string nothing, params (int Count, string One, string Many)[] parts) => parts.All(p => p.Count == 0) ? nothing
@@ -614,7 +643,7 @@ internal static class RelaisAnswer
     }
 
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
-        CancellationToken ct, Action<string>? progress)
+        CancellationToken ct, Action<string>? progress, bool broad = false)
     {
         var thread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (thread is not null && RelaisReading.Next(message) is { } next) (message, thread) = (next, null);
@@ -656,9 +685,11 @@ internal static class RelaisAnswer
         part.Restart();
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
-        var beside = Beside(asked, reading.Search, cases.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), cases.Any(c => c.Precise),
+        var evidence = !broad && (talk.Quotes || RelaisChatPolicy.StrictEvidence)
+            ? CitationCases(cases, message, publicOnly) : cases;
+        var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
             await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
-        var tickets = cases.Select(c => new Piece(
+        var tickets = evidence.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
         var documents = !publicOnly && talk.Documents is { } library

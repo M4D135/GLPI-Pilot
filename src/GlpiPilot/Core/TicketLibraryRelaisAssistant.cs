@@ -291,7 +291,7 @@ public static class TicketLibraryRelaisAssistant
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
-            try { return await RelaisAnswer.AskAsync(store, installation, question, talk, publicOnly, ct, progress).ConfigureAwait(false); }
+            try { return await RelaisAnswer.AskAsync(store, installation, question, talk, publicOnly, ct, progress, broad).ConfigureAwait(false); }
             catch (Exception error) when (RelaisAnswer.Failed(error))
             {
                 ct.ThrowIfCancellationRequested();
