@@ -609,7 +609,7 @@ internal static class RelaisAnswerChecks
         Require(answer.Mode == "chat" && RelaisMessage.Replies("capabilities", "cache").Contains(answer.Message) && model.Asked.Count == 1, "Conversation d’un modèle qui cite : " + Show(answer));
         model = new Model { Reading = Read("vague", "rien", "") };
         answer = await Ask(model, "ça marche pas");
-        Require(answer.Mode == "describe" && answer.Message == RelaisPrompts.Vague && model.Asked.Count == 1 && asked.Count == 0
+        Require(answer.Mode == "describe" && answer.Message == RelaisPrompts.Vague && model.Asked.Count == 0 && asked.Count == 0
             && answer.Thread is { Subject: RelaisPrompts.VagueSubject, Question: "ça marche pas", Cited.Count: 0 } && answer.Thread.Answer == RelaisPrompts.Vague, "Message vague : " + Show(answer));
         // What is said next continues it, and something answers it.
         model = new Model { Reading = Read("suite", "vpn", "VPN refusé", "non"), Answer = "Utiles : 1\nRéinstallez le client [1]." };

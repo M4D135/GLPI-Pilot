@@ -308,7 +308,7 @@ public static class TicketLibraryRelaisAssistant
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
-        if (RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
+        if (talk.Write is not null && RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
             return clarification;
         if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents)
             return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct).ConfigureAwait(false);
@@ -358,7 +358,8 @@ public static class TicketLibraryRelaisAssistant
             && (await documentLibrary.SearchAsync(question, null, ct).ConfigureAwait(false)).Any(match => match.Certain))
             reading = new(RelaisMessage.Search, question);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
-        if (reading.Kind == RelaisMessage.Describe) return Describe(vocabulary, publicOnly);
+        if (reading.Kind == RelaisMessage.Describe || RelaisIncidentIntent.Clarification(question, talk.Thread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is not null)
+            return Describe(vocabulary, publicOnly);
         if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
         var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();
