@@ -1,0 +1,121 @@
+{
+  "candidate": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+  "host": "13th Gen Intel(R) Core(TM) i5-1335U",
+  "gpus": [
+    "Intel(R) UHD Graphics"
+  ],
+  "windowsBuild": 26300,
+  "model": "qwen3.8-4b-distill-q4_k_m.gguf",
+  "modelSha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+  "driverSha256": "fd7a5fe75043e0253229e6d6f282525805c15c9b032c17c8e7400644bcf0c173",
+  "driverSourceSha256": "94066dc6df3d215d0c404487fc8a8e7f18a5604933601631aff6ef3356d1a70e",
+  "mode": "RelaisLlamaWorker.ForPackAsync, deux tubes anonymes, --relais-llama-worker",
+  "scenario": "Generation contrainte Paris, un premier chargement, profil et extraction .NET distincts par edition, sous SSH, sans session graphique",
+  "passed": 0,
+  "editions": [
+    {
+      "edition": "PROD",
+      "archive": "GLPI-Pilot_5.9.0_PROD_Windows-x64.zip",
+      "archiveSha256": "5e4f75b9698dcc09bc7a54d827ae0d73e3a9f295e1867b598a1fcdfdbdb7a040",
+      "exe": "GLPI-Pilot.exe",
+      "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+      "cpuFilesVerified": 26,
+      "startUtc": "2026-12-12T11:24:12.3513528Z",
+      "endUtc": "2026-12-12T11:24:28.8596405Z",
+      "driverPid": 12552,
+      "driverExitCode": 1,
+      "observedDirectChildWorkerPid": 9944,
+      "dotnetBundleIsolated": true,
+      "remainingPids": [],
+      "result": {
+        "measured": {
+          "hostPid": 9944,
+          "hostName": "GLPI-Pilot.exe",
+          "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+          "msStartup": 5009.1314,
+          "backend": "CPU",
+          "modules": [
+            "ggml-base.dll",
+            "ggml-cpu-alderlake.dll",
+            "ggml-rpc.dll",
+            "ggml.dll",
+            "libomp.dll",
+            "llama.dll"
+          ],
+          "answer": "Paris",
+          "Status": "ok",
+          "Loaded": true,
+          "LoadMs": 8584.1,
+          "PromptTokens": 30,
+          "PromptMs": 969.12,
+          "GeneratedTokens": 1,
+          "GenerationMs": 139.47,
+          "FirstOutputMs": 9695,
+          "totalMs": 15362.1293,
+          "peakMemoryBytes": 4832358400,
+          "grammar": "root ::= \"Paris\"",
+          "temperature": 0
+        },
+        "stopped": true,
+        "waitStatus": 0,
+        "queried": true,
+        "workerExitCode": 4294967295
+      },
+      "passed": false,
+      "stdoutSha256": "f2765dbd33c9d769610dc0ea5c9b9177f214133f8227eb45d2932e633ccbc64e",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "edition": "PROD-LIGHT",
+      "archive": "GLPI-Pilot_5.9.0_PROD-LIGHT_Windows-x64.zip",
+      "archiveSha256": "ff69abd0016081e56a6dc9ce276acc63f5d70dcc7d6f0d7f3fed55dea12f46dc",
+      "exe": "GLPI-Pilot.exe",
+      "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+      "cpuFilesVerified": 26,
+      "startUtc": "2026-12-12T11:24:41.6656805Z",
+      "endUtc": "2026-12-12T11:24:57.8196401Z",
+      "driverPid": 18708,
+      "driverExitCode": 1,
+      "observedDirectChildWorkerPid": 5104,
+      "dotnetBundleIsolated": true,
+      "remainingPids": [],
+      "result": {
+        "measured": {
+          "hostPid": 5104,
+          "hostName": "GLPI-Pilot.exe",
+          "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+          "msStartup": 5152.516,
+          "backend": "CPU",
+          "modules": [
+            "ggml-base.dll",
+            "ggml-cpu-alderlake.dll",
+            "ggml-rpc.dll",
+            "ggml.dll",
+            "libomp.dll",
+            "llama.dll"
+          ],
+          "answer": "Paris",
+          "Status": "ok",
+          "Loaded": true,
+          "LoadMs": 8582.1,
+          "PromptTokens": 30,
+          "PromptMs": 986.42,
+          "GeneratedTokens": 1,
+          "GenerationMs": 149.86,
+          "FirstOutputMs": 9704.6,
+          "totalMs": 15460.4454,
+          "peakMemoryBytes": 4831682560,
+          "grammar": "root ::= \"Paris\"",
+          "temperature": 0
+        },
+        "stopped": true,
+        "waitStatus": 0,
+        "queried": true,
+        "workerExitCode": 4294967295
+      },
+      "passed": false,
+      "stdoutSha256": "763d4bd2cec51ed17357f381591ea0135c9e82a16e27eb04f1567d4727602df1",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
