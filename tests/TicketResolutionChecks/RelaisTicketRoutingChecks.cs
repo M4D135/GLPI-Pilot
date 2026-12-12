@@ -36,6 +36,9 @@ internal static class RelaisTicketRoutingChecks
         Check(named.Sources.Select(s => s.Ticket.Id).SequenceEqual([kiosk.Id]) && named.Points.Single().Quote.Contains("câble vidéo")
             && named.Steps.Any(s => s.Label == RelaisAnswer.Refused),
             "Le refus du rédacteur ne masque pas l’unique solution du dossier explicitement demandé.");
+        var performed = await Ask("Dans le ticket #7741, quelle manipulation les agents ont-ils effectivement réalisée pour retrouver l’affichage ?");
+        Check(performed.Sources.Count == 0 && performed.Points.Count == 0 && performed.Similar.Single().Ticket.Id == kiosk.Id,
+            "Une consigne à l’impératif ne devient pas la preuve que quelqu’un a exécuté cette manipulation.");
         const string follow = "Et quelle manipulation les agents ont-ils consignée dans ce dossier ?";
         foreach (var before in new[] { unsupported.Thread, named.Thread })
         {

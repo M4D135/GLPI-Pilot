@@ -26,6 +26,9 @@ internal static class RelaisAttribution
     private static readonly Regex ReservedConsequence = new(@"\b(?:sans (?:pour autant )?(?:presumer|supposer|deduire|conclure|affirmer|garantir|prejuger)|independamment de (?:la question|savoir))\b", RegexOptions.CultureInvariant);
     private static readonly Regex OpenOperation = new(@"\b(?:quelle (?:operation|action|intervention|manipulation)|quel geste)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Reported = new(@"\b(?:consign\w*|document\w*|not[ée]\w*|mentionn\w*|enregistr\w*|rapport\w*|effectue\w*|realis\w*|solution)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex RequestsInstruction = new(@"\b(?:quelle manipulation|quel geste (?:prescrit|recommand|conseill)\w*|(?:consign|instruction|procedur|etap)e?s? (?:a suivre|a appliquer)|(?:prescri|preconi|conseill|recommand)\w*)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex RequiresExecution = new(@"\b(?:(?:effectu|realis|appliqu|accompli|execut|entrepri)\w*|(?:a|ont|avait|avaient)[ -](?:t[ -])?(?:ils?|elles?) (?:bien )?fait|faite?s?)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex WrittenInstruction = new(@"^(?:(?:ne |n['’])?(?:(?!assez\b)[\p{L}]{3,}ez|faites)\b|(?:il faut|vous devez|il convient de)\s+\p{L}+(?:er|ir|re)\b)", RegexOptions.CultureInvariant);
     private static readonly Regex OpenOutcome = new(@"\b(?:quel (?:resultat|bilan)|quelle (?:issue|conclusion))\b", RegexOptions.CultureInvariant);
     private static readonly Regex AsksForCause = new(@"\b(?:caus\w*|permis|provoqu\w*|origine|grace a|pourquoi|comment|a pu|aurait)\b", RegexOptions.CultureInvariant);
     private static readonly Regex PossibleOutcome = new(@"\b(?:si|sous reserve|a condition|suppos\w*|sembl\w*|peut.etre|pourrait|aurait)\b", RegexOptions.CultureInvariant);
@@ -221,7 +224,11 @@ internal static class RelaisAttribution
             var asksOperation = OpenOperation.IsMatch(main) && Reported.IsMatch(main) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);
             if (asksOutcome || asksOperation)
             {
-                var recorded = available.Where(i => asksOutcome ? RecordedOutcome(items[i].Solution) : RecordedOperation(items[i].Solution)).ToList();
+                // A written instruction can answer what the operator was told to do, never whether they carried it out.
+                var instruction = asksOperation && RequestsInstruction.IsMatch(main) && !RequiresExecution.IsMatch(main);
+                var recorded = available.Where(i => asksOutcome ? RecordedOutcome(items[i].Solution) : RecordedOperation(items[i].Solution)
+                    || instruction && !RelaisAdministrativeClosure.Only(items[i].Solution)
+                        && OperationClauses(items[i].Solution).Any(clause => WrittenInstruction.IsMatch(clause.Trim()))).ToList();
                 return new(recorded, inScope, true, recorded.Count > 0 ? "" : "Le dossier indiqué ne donne pas de passage qui établisse ce fait.", recorded.Count > 0);
             }
         }
