@@ -38,6 +38,21 @@ Pour relever la mémoire des générations ou du parcours sur macOS, démarrer l
 - `recherche` classe par cosinus les vecteurs BGE des passages, puis utilise le reclasseur sur les dix premiers candidats. Une question VPN complète les cas à réponse documentée du banc de génération. `recherche-inverse` enchaîne pour chacune des cinq questions le parcours avec reclassement puis une recherche dense indépendante sans reclasseur.
 - `parcours` utilise douze tickets numérotés de 10001 à 10012 et le cœur `TicketLibraryRelaisAssistant.AskAsync` avec la politique de preuve stricte du Technicien. Le thème change, une question poursuit le fil précédent. Les fiches générales sont désactivées dans les deux passages. Chaque question conserve l’appel réel au reclasseur, le délai de recherche, les passages anticipés quand le modèle en montre et les sources citées. Les rapports de travail restent dans le dossier du banc.
 
+### Vérifier un fichier BGE après réparation
+
+Pour le contre-essai de remise en service sur le Mac, `bge_repare` désigne le fichier rendu par l’installateur. Dans un répertoire neuf du même volume, lier ce fichier et le reclasseur au runtime déjà vérifié. Le dossier initial du banc conserve son propre fichier BGE.
+
+```sh
+controle="$(mktemp -d)"
+mkdir "$controle/models"
+ln -s "$bench_root/bin" "$controle/bin"
+ln "$bge_repare" "$controle/models/bge-m3-q4_k_m.gguf"
+ln "$bench_root/models/bge-reranker-v2-m3-q8_0.gguf" "$controle/models/"
+test "$bge_repare" -ef "$controle/models/bge-m3-q4_k_m.gguf"
+printf '%s  %s\n' 6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06 "$controle/models/bge-m3-q4_k_m.gguf" | shasum -a 256 --check -
+dotnet "$runner" recherche-inverse "$controle" "$bench_root/recherche-inverse.json"
+```
+
 ## Génération sur le Spark partagé
 
 Le 12 décembre, une limite de trois cœurs, 19 Gio de mémoire, une limite souple à 17 Gio et aucun swap pour le groupe préservaient la machine partagée. Une pression mémoire globale `full avg10` supérieure à 0,5 % ou moins de 8 Gio disponibles arrêtait le seul essai. Les compteurs de la carte décrivent tous les travaux de l’hôte. Vérifier la marge et la charge avant de recommencer.
