@@ -90,8 +90,8 @@ Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 4881144
 1. Construire et qualifier les packs 5.9 dans la qualification privée, avec le vrai noyau KBZA.
 2. Mesurer sur un PC de 32 Go : le grand modèle (mémoire et délais), le gain du reclasseur, `passagesMs` et BGE.
 3. Régler les modes de réflexion d'après ces mesures.
-4. Prévoir les cartes NVIDIA, avec un composant CUDA téléchargé à la demande. Il faut un emplacement de téléchargement : les releases d'un dépôt privé ne sont pas téléchargeables sans compte.
-5. Choisir le modèle du pack livré. Il reste le Qwen3.5-2B (`build-tools/relais_pack.py`) : le lot C n'a changé que la CI.
+4. Prévoir les cartes NVIDIA, avec un composant CUDA téléchargé à la demande. La [release officielle llama.cpp b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077), déjà épinglée pour le moteur CPU, fournit des archives publiques Windows CUDA et leur runtime. Leurs tailles et empreintes sont publiées ; leur contenu, le choix du moteur, le repli CPU et le fonctionnement sur une carte NVIDIA restent à qualifier. Un hébergement GLPI-Pilot supplémentaire n'est donc pas nécessairement requis.
+5. Vérifier sur les packs construits l'absence de poids de chat, conformément à la politique depuis la 5.8. Les packs complets incluent BGE, OpenCode et KBZA ; les modèles de chat s'installent séparément. Le Qwen3.5-2B conservé par `build-tools/relais_pack.py` sert à une ancienne archive séparée : `release58_policy.model_archive()` l'exclut de l'inventaire des versions 5.8 et suivantes. Il ne faut pas le remplacer par un LLM embarqué dans les packs 5.9.
 6. Décider de la publication.
 
 ## Dépôt privé depuis le 11 décembre 2026
