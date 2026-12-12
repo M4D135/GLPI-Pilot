@@ -308,6 +308,10 @@ public static class TicketLibraryRelaisAssistant
             throw new InvalidDataException("Saisissez une question de 1 à 600 caractères.");
         var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
+        if (RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
+            return clarification;
+        if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents)
+            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct).ConfigureAwait(false);
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {

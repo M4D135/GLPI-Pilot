@@ -1,0 +1,48 @@
+using GlpiPilot.Core;
+
+internal static class RelaisIncidentIntentChecks
+{
+    internal static async Task RunAsync(string root)
+    {
+        static void Check(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
+        var store=new TicketLibraryStore(Path.Combine(root,"recherche-incidents.db"));
+        var site="https://atelier.example.test/glpi";
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        async Task Add(string host,string id,int code,string title,string description)
+        {
+            var date=new DateTimeOffset(2026,1,1,9,0,0,TimeSpan.Zero);
+            var seed=new TicketLibrarySeed{Ticket=new(id,host+"/front/ticket.form.php?id="+id),Title=title,StatusCode=code,Status=code==6?"Clos":"En attente",Category="Atelier",LastModifiedRaw="2026-01-01 09:00:00",LastModifiedAt=date,LastModifiedReliable=true,LastModifiedPrecision="seconds",ObservedAt=date.AddHours(1)};
+            await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""]],Complete=true}}]},new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
+        }
+        await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
+        await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
+        await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
+        var forbid=new RelaisTalk { Write=(_,_,_,_)=>throw new Exception("Le routage déterministe a lancé un modèle.") };
+        const string q="Liste les dossiers encore ouverts sur la cartouche du traceur.";
+        var open=await TicketLibraryRelaisAssistant.AskAsync(store,installation,q,"",default,talk:forbid);
+        Check(open.Mode=="incidents" && open.Similar.Count==1 && open.Similar[0].Ticket.Id=="9201"
+            && open.Similar[0].Passages.Any(p=>p.Section=="Description du ticket" && p.Texte.Contains("cartouche vide",StringComparison.Ordinal))
+            && open.Sources.Count==0 && open.Points.Count==0,"Les dossiers ouverts et les passages de symptômes doivent rester dans leur installation.");
+        var any=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Quels incidents concernent la cartouche du traceur ?","",default,talk:forbid);
+        Check(any.Similar.Select(m=>m.Ticket.Id).ToHashSet().SetEquals(["9201","9202"]),"La recherche doit couvrir les statuts ouverts et clos.");
+        var closed=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Liste les dossiers clos sur la cartouche du traceur.","",default,talk:forbid);
+        Check(closed.Similar.Count==1 && closed.Similar[0].Ticket.Id=="9202","Une recherche explicitement limitée aux tickets clos doit le rester.");
+        Check(RelaisIncidentIntent.Query("Quels dossiers résolus concernent le traceur ?")?.StatusCodes.SequenceEqual([5]) == true
+            && RelaisIncidentIntent.Query("Liste les incidents du traceur, en cours.")?.StatusCodes.SequenceEqual([2,3]) == true
+            && RelaisIncidentIntent.Query("Liste les incidents du traceur, en attente.")?.StatusCodes.SequenceEqual([4]) == true
+            && RelaisIncidentIntent.Query("Liste les incidents du traceur, encore ouverts.")?.StatusCodes.SequenceEqual([1,2,3,4]) == true
+            && RelaisIncidentIntent.Query("Liste les dossiers du groupe de réparation hier.") is null,
+            "Les états en début ou fin de demande et les filtres de la session doivent garder leur sens.");
+        var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
+        Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
+        var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
+        Check(vague.Mode=="describe" && vague.Similar.Count==0 && vague.Points.Count==0,"Une demande vague attend une précision.");
+        Check(RelaisIncidentIntent.Clarification("Ça bloque encore, comment faire ?",true) is null
+            && RelaisIncidentIntent.Clarification("Le terminal signale E401, comment faire ?",false) is null
+            && RelaisIncidentIntent.Query("Dans le ticket #9201, quelle réparation a été documentée ?") is null
+            && RelaisIncidentIntent.Query("Comment réparer le traceur ?") is null,"Un dossier précis, une suite et une demande de procédure gardent leur chemin.");
+        using var policy=RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default,"user"));
+        var limited=await TicketLibraryRelaisAssistant.AskAsync(store,installation,q,"",default,publicOnly:true);
+        Check(limited.Sources.Count==0 && limited.Similar.Count==0,"La recherche de tickets internes reste inaccessible au profil utilisateur.");
+    }
+}

@@ -241,9 +241,14 @@ public sealed partial class TicketLibraryStore
     }, ct);
 
     public Task<TicketLibrarySearchResult> SearchAsync(TicketLibrarySearchQuery query, CancellationToken ct = default)
+        => SearchAsync(query, [], ct);
+
+    internal Task<TicketLibrarySearchResult> SearchAsync(TicketLibrarySearchQuery query, IReadOnlyList<int> statusCodes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
         var q = TicketLibraryRules.Copy(query); q.Limit = Math.Clamp(q.Limit, 1, TicketLibrarySearch.MaximumPageSize); q.Offset = Math.Clamp(q.Offset, 0, 1000000);
+        if (statusCodes.Any(code => code is < 1 or > 6)) throw new ArgumentOutOfRangeException(nameof(statusCodes));
+        int statusMask = statusCodes.Aggregate(0, (mask, code) => mask | (1 << code));
         var exactId = TicketLibrarySearch.NumericIdentifier(q.Text ?? "");
         var tokens = TicketLibrarySearch.MatchTokens(exactId.Length > 0 ? exactId : q.Text ?? "");
         var literals = tokens.Select(TicketLibrarySearch.QuoteTerm).ToArray();
@@ -259,11 +264,12 @@ public sealed partial class TicketLibraryStore
             var result = new TicketLibrarySearchResult { Offset = q.Offset, Limit = q.Limit };
             if (!string.IsNullOrWhiteSpace(q.Text) && match.Length == 0) return result;
             var where = " WHERE ($installation='' OR t.installation=$installation) AND ($resolved=0 OR (t.status_code IN (5,6) AND t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32))";
+            if (statusMask != 0) where += " AND t.status_code BETWEEN 1 AND 6 AND ($statusMask & (1 << t.status_code)) != 0";
             // Keys contain the validated canonical installation and decimal ticket ID.
             // Keep the source/resolution filters outside this alternative and rank before LIMIT.
             const string exact = "($exactId<>'' AND t.ticket_key LIKE '%:ticket:' || $exactId)";
             if (match.Length > 0) where += " AND (t.ticket_key IN (SELECT c.ticket_key FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH $match) OR " + exact + ")";
-            (string, object?)[] parameters = [("$installation", q.Installation ?? ""), ("$resolved", q.ResolvedOnly ? 1 : 0), ("$match", match), ("$allTerms", allTerms), ("$related", related), ("$exactId", exactId), ("$offset", q.Offset), ("$limit", q.Limit)];
+            (string, object?)[] parameters = [("$installation", q.Installation ?? ""), ("$resolved", q.ResolvedOnly ? 1 : 0), ("$match", match), ("$allTerms", allTerms), ("$related", related), ("$statusMask", statusMask), ("$exactId", exactId), ("$offset", q.Offset), ("$limit", q.Limit)];
             result.Total = ScalarLong(c, null, "SELECT COUNT(*) FROM ticket_library_tickets t" + where, parameters);
             var keys = new List<string>();
             const string joinedIndex = " FROM ticket_library_fts JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid WHERE ticket_library_fts MATCH ";
