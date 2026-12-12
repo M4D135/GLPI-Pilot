@@ -18,7 +18,7 @@ internal static class RelaisLlamaChecks
     /// <summary>Served by this host as a resident engine. "works" answers, after its cancellation for a prompt that contains
     /// "attends" and after 800 ms for one that contains "lent"; "exits", "blocks" (deaf to cancellation), "refuses" and "declines"
     /// do as named, "words" refuses vectors only. A plain request is quoted back, in pieces that cut its accents when streamed.</summary>
-    internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine
+    internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine, IDisposable
     {
         private string? weights, last;
         public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
@@ -56,6 +56,13 @@ internal static class RelaisLlamaChecks
             return new("ok", output, GeneratedTokens: output.Length);
         }
         public void Clear() => last = null;
+
+        public void Dispose()
+        {
+            if (mode != "slow-unload" || weights is null) return;
+            Thread.Sleep(600);
+            File.WriteAllText(weights + ".unloaded", "");
+        }
     }
 
     /// <summary>What a plain request was when it reached the engine.</summary>
@@ -174,6 +181,15 @@ internal static class RelaisLlamaChecks
                 "The grammars were converted by another llama.cpp release than the runtime: run build-tools/relais_grammar.py.");
             break;
         }
+    }
+
+    internal static async Task UnloadAsync(string root)
+    {
+        string weights = Path.Combine(root, "slow-resident.gguf");
+        using (var worker = await RelaisLlamaWorker.StartAsync([FakeSwitch, "slow-unload"], AppContext.BaseDirectory, default))
+            await worker.GenerateAsync(Request(weights, "Aster"), default);
+        Require(File.Exists(weights + ".unloaded"),
+            "A resident engine which frees the model after 600 ms must finish its cleanup.");
     }
 
     // The private child: ready handshake, the model kept between requests, nothing of a request left for the next one,

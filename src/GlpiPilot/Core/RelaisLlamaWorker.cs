@@ -139,7 +139,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             { ct.ThrowIfCancellationRequested(); throw worker.Failure(e); }
             return worker;
         }
-        catch { worker.Dispose(); throw; }
+        catch { worker.Close(AbortGraceMs); throw; }
     }
 
     /// <summary>Cancellation returns at once. The engine is asked to stop its generation and keeps its model if it answers within
@@ -332,14 +332,20 @@ internal sealed class RelaisLlamaWorker : IDisposable
         output.Write(length); output.Write(payload); output.Flush();
     }
 
-    public void Dispose()
+    private const int AbortGraceMs = 300;
+    // The mini took 548 ms to unload and exit on the Intel Windows pack. Leave scheduling margin on a normal stop.
+    private const int UnloadGraceMs = 1500;
+
+    public void Dispose() => Close(killed ? AbortGraceMs : UnloadGraceMs);
+
+    private void Close(int graceMs)
     {
         if (disposed) return;
         disposed = true;
         try
         {
             try { process.StandardInput.Close(); } catch (IOException) { }
-            if (!process.WaitForExit(300)) { Kill(); process.WaitForExit(1000); }
+            if (!process.WaitForExit(graceMs)) { Kill(); process.WaitForExit(1000); }
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or Win32Exception) { }
         finally { process.Dispose(); }
