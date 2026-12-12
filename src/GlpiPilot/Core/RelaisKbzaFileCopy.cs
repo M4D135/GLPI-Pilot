@@ -17,29 +17,31 @@ internal static class RelaisKbzaFileCopy
         long copiedBytes = 0;
         try
         {
-            using var sourceHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            // Both reads use the rented block directly. FileStream doesn't need another per-file buffer.
             await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read,
-                bufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                bufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
             int count;
             while ((count = await input.ReadAsync(buffer.AsMemory(0, bufferSize), ct).ConfigureAwait(false)) > 0)
             {
-                sourceHash.AppendData(buffer, 0, count);
+                hash.AppendData(buffer, 0, count);
                 await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
                 copiedBytes += count;
             }
-            if (Convert.ToHexString(sourceHash.GetHashAndReset()).ToLowerInvariant() != expectedSha256)
+            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != expectedSha256)
                 throw new InvalidDataException("Un fichier du runtime KBZA a été modifié dans le pack.");
             await output.FlushAsync(ct).ConfigureAwait(false);
+            // Read back the actual destination bytes while the new file is still exclusively held.
+            output.Position = 0;
+            while ((count = await output.ReadAsync(buffer.AsMemory(0, bufferSize), ct).ConfigureAwait(false)) > 0)
+                hash.AppendData(buffer, 0, count);
+            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != expectedSha256)
+                throw new InvalidDataException("La copie privée du runtime KBZA n’est pas conforme.");
+            ct.ThrowIfCancellationRequested();
+            return copiedBytes;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
-
-        await using var copied = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read,
-            bufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (Convert.ToHexString(await SHA256.HashDataAsync(copied, ct).ConfigureAwait(false)).ToLowerInvariant() != expectedSha256)
-            throw new InvalidDataException("La copie privée du runtime KBZA n’est pas conforme.");
-        ct.ThrowIfCancellationRequested();
-        return copiedBytes;
     }
 }

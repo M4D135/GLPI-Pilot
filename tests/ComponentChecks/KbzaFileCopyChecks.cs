@@ -5,9 +5,9 @@ internal static class KbzaFileCopyChecks
 {
     internal static IReadOnlyList<(string Name, Func<Task> Run)> Create(string root) =>
     [
-        ("KBZA copy: exact bytes and length survive multiple chunks, an incomplete final chunk and an empty file", () => FixtureAsync(root, "exact", async (directory, ct) =>
+        ("KBZA copy: exact bytes and length survive an empty file, block boundaries and multiple blocks", () => FixtureAsync(root, "exact", async (directory, ct) =>
         {
-            foreach (var size in new[] { 1_048_699, 0 })
+            foreach (var size in new[] { 0, 1, 131_071, 131_072, 131_073, 1_048_699 })
             {
                 var bytes = Payload(size);
                 var source = Path.Combine(directory, "source-" + size);
@@ -20,6 +20,13 @@ internal static class KbzaFileCopyChecks
                     && File.ReadAllBytes(source).AsSpan().SequenceEqual(bytes),
                     "The copy changed, omitted or appended source bytes.");
             }
+        })),
+        ("KBZA copy: a missing source leaves no private destination", () => FixtureAsync(root, "missing", async (directory, ct) =>
+        {
+            var source = Path.Combine(directory, "absent");
+            var destination = Path.Combine(directory, "destination");
+            await RejectAsync<FileNotFoundException>(() => RelaisKbzaFileCopy.CopyVerifiedAsync(source, destination, Hash([]), ct));
+            Require(!File.Exists(destination), "A missing source left a file in the stage.");
         })),
         ("KBZA copy: source changed beyond the first chunk is rejected against the approved digest", () => FixtureAsync(root, "digest", async (directory, ct) =>
         {
