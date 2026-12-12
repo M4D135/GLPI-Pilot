@@ -508,7 +508,10 @@ function similarBlock(label, tickets, open, total = 0) {
 // GLPI in real time: the answer, the sources read and, for a technician, the write previews.
 function liveReply(answer, action, request, reply) {
   const parts = [];
-  if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
+  if (answer?.mode === 'incidents') {
+    parts.push(el('p', { class: 'assistant-lead', text: answer.answer }), similarBlock('Tickets retrouvés', answer.similar || [],
+      item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
+  } else if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
     liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote),
     item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
   else if (answer) {

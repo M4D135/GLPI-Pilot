@@ -296,6 +296,8 @@ public sealed partial class PilotApplication
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
                 if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);
+                if (audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents &&
+                    await FindRelaisIncidentsAsync(chat, incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
@@ -486,6 +488,8 @@ public sealed partial class PilotApplication
                 if (_relaisProbe is { } written) written.SynthesisTried = true;
                 try { answer = await harness.AnswerAsync(ct); }
                 finally { if (_relaisProbe is { } checkedAnswer) { checkedAnswer.SynthesisVerified = answer is not null; checkedAnswer.AnswerRetries = harness.AnswerRetries; } }
+                if (RelaisChatPolicy.StrictEvidence && answer is not null && evidence.FirstOrDefault(s =>
+                    answer.EndsWith(" [" + s.Key + "]", StringComparison.Ordinal)) is { } supporting) sources = [supporting];
                 if (turn is null && searchedSolutions && answer is null)
                 {
                     answer = "J’ai trouvé des précédents, mais la réponse proposée ne permet pas de confirmer une solution adaptée et sourcée. Vous pouvez transmettre ce brouillon au service informatique.";
@@ -682,14 +686,7 @@ public sealed partial class PilotApplication
         if (normalized is "modules" or "liste des modules" || intent == "modules" && confidence >= .85 && normalized is "quels modules sont disponibles") return new("modules");
         var explicitId = Regex.Match(question.Trim(),@"\A(?:#|(?:(?:lis|ouvre|affiche|consulte)\s+(?:le\s+)?)?ticket\s*#?)([1-9][0-9]{0,19})[ .?!]*\z",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (explicitId.Success) return new("read",TicketId:explicitId.Groups[1].Value);
-        if (RelaisIncidentIntent.Query(question) is { } incidents && incidents.Text.Length > 0)
-        {
-            // The native GLPI search can express a single status or all active tickets in one query.
-            // More complex criteria stay with the native planner.
-            if (incidents.StatusCodes.Count == 0) return new("search", Text: incidents.Text);
-            if (incidents.StatusCodes.Count == 1) return new("search", Text: incidents.Text, StatusCode: incidents.StatusCodes.Single());
-            if (incidents.StatusCodes.SequenceEqual(new[] { 1, 2, 3, 4 })) return new("search", Text: incidents.Text, StatusGroup: "active");
-        }
+        if (RelaisIncidentIntent.Query(question) is { Text.Length: > 0 } incidents && RelaisIncidentSearches(incidents) is [var search]) return search;
         // The small decision model handles common requests without a language-model
         // process. Use a complete grammar for the fast path so an unrecognized
         // qualifier (such as a technician or an entity) is never silently dropped.
