@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using GlpiPilot.Core;
 using GlpiPilot.Runtime;
@@ -21,7 +20,7 @@ internal static partial class Program
             + "\n8001;ATX et ANNEXE - Demande hors filtre;Nouveau;Demande;Technicien fictif;Support\n8002;ATX et ANNEXE - Ticket clos;Clos;Incident;Technicien fictif;Support\n");
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("GLPI_TEST_CHROMIUM"), Args = ["--no-sandbox", "--disable-dev-shm-usage"] });
-        await using (var ui = await LocationCorrectionUi.CreateAsync(browser, settings, source))
+        await using (var ui = await LocalProfileWebView.CreateAsync(browser, settings, source, MapStartupPreferences))
         {
             await ui.Navigate();
 
@@ -76,7 +75,7 @@ internal static partial class Program
             Require(ui.Errors.IsEmpty && ui.ExternalRequests == 0, "Single, batch, cancellation and stale correction flows produce no JavaScript error and no external request.");
         }
         File.Delete(source);
-        await using (var ui = await LocationCorrectionUi.CreateAsync(browser))
+        await using (var ui = await LocalProfileWebView.CreateAsync(browser, initialScript: MapStartupPreferences))
         {
             await ui.Navigate();
             Require(ui.App.IsCachedSource && !File.Exists(source)
@@ -106,58 +105,11 @@ internal static partial class Program
         }
     }
 
-    private sealed class LocationCorrectionUi : IAsyncDisposable
+    private const string MapStartupPreferences = "for(const mode of ['normal','simulation']) localStorage.setItem(`glpi-pilot:view:3:${mode}:unselected:map`, JSON.stringify({viewport:{streets:false}}));";
+
+    private sealed partial class LocalProfileWebView
     {
-        private readonly object _gate = new();
-        private Task _delivery = Task.CompletedTask;
-        private WebBridge _bridge = null!;
-        private IBrowserContext _context = null!;
-        public IPage Page { get; private set; } = null!;
-        public PilotApplication App { get; private set; } = null!;
-        public ConcurrentQueue<string> Errors { get; } = new();
-        public ConcurrentQueue<string> Operations { get; } = new();
-        public int ExternalRequests;
         public ILocator Editor => Page.Locator("dialog.maps-correction-dialog");
-        public static async Task<LocationCorrectionUi> CreateAsync(IBrowser browser, AppSettings? settings = null, string? source = null)
-        {
-            var ui = new LocationCorrectionUi();
-            // This fixture is an existing configured profile, as in the reported case.
-            settings?.Save();
-            ui._context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1440, Height = 1000 }, Locale = "fr-FR", ReducedMotion = ReducedMotion.Reduce });
-            ui.Page = await ui._context.NewPageAsync(); ui.Page.SetDefaultTimeout(15000); ui.Page.PageError += (_, error) => ui.Errors.Enqueue(error);
-            var web = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../web"));
-            await ui._context.RouteAsync("**/*", async route =>
-            {
-                var uri = new Uri(route.Request.Url);
-                if (uri.Host != "glpi-pilot.local") { Interlocked.Increment(ref ui.ExternalRequests); await route.AbortAsync(); return; }
-                var relative = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/'); if (relative.Length == 0) relative = "index.html";
-                var path = Path.GetFullPath(Path.Combine(web, relative));
-                if (!path.StartsWith(web + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path)) { await route.FulfillAsync(new() { Status = 404 }); return; }
-                var mime = Path.GetExtension(path) switch { ".html" => "text/html", ".js" => "text/javascript", ".css" => "text/css", ".svg" => "image/svg+xml", _ => "application/octet-stream" };
-                await route.FulfillAsync(new() { ContentType = mime, BodyBytes = await File.ReadAllBytesAsync(path) });
-            });
-            var host = new TestHost(_root) { Page = ui.Page, NextOpen = source };
-            ui.App = new PilotApplication(host, (name, data) => ui._bridge?.Publish(name, data), settings);
-            if (source is not null) await Call(ui.App, "records.import");
-            ui._bridge = new WebBridge(ui.App.Operations.Concat(["app.ready", "host.editor"]), async (op, data, ct) =>
-            {
-                ui.Operations.Enqueue(op);
-                if (op == "app.ready") return new { ready = true };
-                if (op == "host.editor") { ui.App.EditorOpen = data.GetProperty("open").GetBoolean(); return new { updated = true }; }
-                return await ui.App.ExecuteAsync(op, data, ct);
-            }, ui.Post);
-            await ui.Page.ExposeBindingAsync("__pilotSend", (BindingSource _, string json) => ui._bridge.Receive(json));
-            await ui.Page.AddInitScriptAsync("""
-                (() => { for(const mode of ['normal','simulation']) localStorage.setItem(`glpi-pilot:view:3:${mode}:unselected:map`, JSON.stringify({viewport:{streets:false}}));
-                  const listeners=new Set(); window.chrome||={}; window.chrome.webview={postMessage:message=>window.__pilotSend(JSON.stringify(message)),
-                  addEventListener:(name,handler)=>{if(name==='message')listeners.add(handler);},removeEventListener:(name,handler)=>listeners.delete(handler)};
-                  window.__pilotDeliver=message=>{for(const handler of listeners)handler({data:message});};})();
-                """);
-            await ui.Page.GotoAsync("https://glpi-pilot.local/index.html"); await ReadyAsync(ui.Page);
-            return ui;
-        }
-        private void Post(string json) { lock (_gate) _delivery = _delivery.ContinueWith(async _ => { if (!Page.IsClosed) await Page.EvaluateAsync("json=>window.__pilotDeliver(JSON.parse(json))", json); }, TaskScheduler.Default).Unwrap(); }
-        public Task Flush() { lock (_gate) return _delivery; }
         public Task Idle() => WaitForPageAsync(Page, "async()=>!(await import('/js/bridge.js')).api.pending&&!document.querySelector('.terrain-map-page[aria-busy=true]')");
         public async Task UseLocalMap()
         {
@@ -174,6 +126,5 @@ internal static partial class Program
         public async Task Save(string label) { await Editor.GetByRole(AriaRole.Button, new() { Name = label, Exact = true }).ClickAsync(); await Editor.WaitForAsync(new() { State = WaitForSelectorState.Detached }); await Idle(); }
         public async Task Capture(string[] args, string name)
         { var index = Array.IndexOf(args, "--screenshots"); if (index < 0 || index + 1 >= args.Length) return; Directory.CreateDirectory(args[index + 1]); await Page.ScreenshotAsync(new() { Path = Path.Combine(args[index + 1], name + ".png"), FullPage = true }); }
-        public async ValueTask DisposeAsync() { await Flush(); await _bridge.DisposeAsync(); await App.DisposeAsync(); await _context.CloseAsync(); }
     }
 }
