@@ -257,6 +257,22 @@ try
         Require(filtered.Total == 31 && filtered.Rows.Single().Ticket.Url == exact.Ticket.Url);
         Require((await store.SearchAsync(new() { Text = "42", ResolvedOnly = true })).Total == 0);
     });
+    await Check("A complete passage ranks before strong partial hits and remains visible on the first card", async () =>
+    {
+        var store = Store("all-terms");
+        var partial = Seed("71");
+        partial.Title = "Quartz quartz quartz";
+        await store.ObserveSeedAsync(partial);
+        var complete = Seed("72");
+        complete.Title = "Quartz";
+        var longPassage = string.Join(' ', Enumerable.Repeat("description détaillée", 85)) + " quartz ambre cobalt";
+        await store.SaveDetailAsync(complete, Detail(complete, longPassage), Coverage(), "reader-1");
+        var first = await store.SearchAsync(new() { Text = "quartz ambre cobalt", Limit = 1 });
+        Require(first.Total == 2 && first.Rows.Single().Ticket.Id == "72");
+        Require(first.Rows.Single().Citations.First().Excerpt.Contains("quartz ambre cobalt", StringComparison.Ordinal));
+        var next = await store.SearchAsync(new() { Text = "quartz ambre cobalt", Limit = 1, Offset = 1 });
+        Require(next.Total == 2 && next.Rows.Single().Ticket.Id == "71");
+    });
     await Check("Global BM25 ranking selects the strongest match before limiting the first page", async () =>
     {
         var store = Store("ranking");
