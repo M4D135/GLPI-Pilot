@@ -336,7 +336,9 @@ void CheckQualityObservations()
     var serialized = System.Text.Json.JsonSerializer.Serialize(r);
     var restored = System.Text.Json.JsonSerializer.Deserialize<ExtractionResult>(serialized)!;
     True(!restored.Complete && restored.Quality is { ReceptionComplete: true, SampleIdentityVerified: true, RepresentationVerified: false }, "Une concordance finale ne doit pas effacer l’écart initial ni promouvoir Complete à true après stockage.");
-    True(!System.Text.Json.JsonSerializer.Serialize(restored.Quality).Contains("synthétique", StringComparison.Ordinal), "Les observations ne stockent que des compteurs et états, jamais des cellules.");
+    // Unescaped: by default the JSON writes é as é, where this search could never match.
+    True(!System.Text.Json.JsonSerializer.Serialize(restored.Quality, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+        .Contains("synthétique", StringComparison.Ordinal), "Les observations ne stockent que des compteurs et états, jamais des cellules.");
     restored.Quality!.FinalTotalVerified = false;
     True(!restored.Quality.ReceptionComplete, "Un total final différent invalide la réception complète par rapport au total courant.");
     var legacy = System.Text.Json.JsonSerializer.Deserialize<ExtractionResult>("{\"Complete\":false}")!;

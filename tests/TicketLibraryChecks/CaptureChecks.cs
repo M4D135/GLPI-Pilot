@@ -177,7 +177,9 @@ internal static class TicketLibraryCaptureChecks
             Require(latest.Status == "interrupted" && latest.Failed == 1 && latest.RetryCount == 130 && latest.Processed == 1);
             var page = await reopened.CaptureEntriesAsync(run, 0, 2000, true); Require(page.Limit == 100 && page.Items.Count == 100 && page.Total == 130);
             var next = await reopened.CaptureEntriesAsync(run, 100, 100, true); Require(next.Items.Count == 30 && !page.Items.Select(e => e.TicketKey).Intersect(next.Items.Select(e => e.TicketKey)).Any());
-            Require(!JsonSerializer.Serialize(page).Contains("Solution synthétique", StringComparison.Ordinal));
+            // Unescaped: by default the JSON writes é as é, where this search could never match.
+            Require(!JsonSerializer.Serialize(page, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+                .Contains("Solution synthétique", StringComparison.Ordinal));
         });
         await check("Capture: legacy v1 content and citations remain available without claiming a new freshness proof", async () =>
         {
