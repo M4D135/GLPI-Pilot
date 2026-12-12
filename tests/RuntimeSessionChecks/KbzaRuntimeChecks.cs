@@ -185,8 +185,10 @@ internal static class KbzaRuntimeChecks
             ("rank-driver", "L’imprimante réseau ne répond plus depuis la mise à jour du pilote."),
             ("rank-white", "Le copieur de l’accueil imprime des pages blanches.")
         })
+            // Captured as the app does once BGE is installed: the capture sets the vector engine that engine-run fills.
+            // A capture without it leaves the engine lexical, and engine-run then projects nothing.
             await host.CallAsync(scope, "glpi-capture", new { conversation, turn = "one", question, answer = "Observation conservée.",
-                model = "sans-modele", sources = Array.Empty<object>(), learn = false }, false,
+                model = "sans-modele", sources = Array.Empty<object>(), learn = false }, true,
                 (_, _, _) => throw new InvalidOperationException("Seeding history must not request a model."), default);
         f.App.ScriptRelaisVectorsFixture((texts, _) => Task.FromResult<byte[][]?>(texts.Select(text =>
         {
@@ -195,8 +197,10 @@ internal static class KbzaRuntimeChecks
                 || text.Contains("copieur", StringComparison.OrdinalIgnoreCase) ? 0 : 1] = 127;
             return vector;
         }).ToArray()));
-        await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "engine-run", confirmed = true,
+        var projected = await f.Call("relais.kbza.operation", new { source = "cache", installation = "poste-local", action = "engine-run", confirmed = true,
             arguments = new { operation_id = "ranking-projection" } });
+        Check(projected.GetProperty("backend").GetString() == "local_native" && projected.GetProperty("processed").GetInt32() > 0
+            && projected.GetProperty("remaining").GetInt32() == 0, "The seeded history was not projected into vectors: " + projected.GetRawText());
         var rankingCalls = 0;
         f.App.ScriptRelaisRankingFixture((query, texts, _, background) =>
         {
@@ -214,7 +218,7 @@ internal static class KbzaRuntimeChecks
         var fusion = await Recall(false);
         var order = fusion.GetProperty("sources").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
         Check(order.Length > 0 && rankingCalls == 0 && fusion.GetProperty("rerank").GetString() == "disabled",
-            "An unannounced reranker was called or the baseline search was empty.");
+            $"An unannounced reranker was called ({rankingCalls}) or the baseline search was empty: " + fusion.GetRawText());
         var ranked = await Recall(true);
         Check(rankingCalls > 0 && ranked.GetProperty("rerank").GetString() == "applied"
             && ranked.GetProperty("sources")[0].GetProperty("text").GetString()!.Contains("pilote", StringComparison.Ordinal),

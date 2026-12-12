@@ -148,7 +148,7 @@ function Assert-FixturesReleased([string] $Root) {
             }); listingTruncated = $remaining.Count -gt 100 }
         Write-Json (Join-Path $OutputDirectory 'fixture-residue.json') $diagnostic
         $Report.fixtureCleanup = [ordered]@{ state = 'residue'; entries = $remaining.Count; diagnostic = 'fixture-residue.json' }
-        Require $false 'The four KBZA checks left temporary fixture data or runtime copies behind. Inspect fixture-residue.json before building; no remaining directory was silently deleted.'
+        Require $false 'The five KBZA checks left temporary fixture data or runtime copies behind. Inspect fixture-residue.json before building; no remaining directory was silently deleted.'
     }
     $Report.fixtureCleanup = [ordered]@{ state = 'owned_fixtures_removed'; entries = 0; checked = $true; ownedPrefix = $prefix }
 }
@@ -350,7 +350,8 @@ try {
     $runtimeRun = Invoke-Recorded -Name 'runtime-integration' -File $dotnet -Arguments @('run','--project',$runtimeProject,'-c','Release','-p:PlaywrightPlatform=win','--','--kbza-only') -Seconds 1500 -Environment @{ GLPI_KBZA_PACK = $ComponentRoot; GLPI_TEST_CHROMIUM = ''; TEMP = $nativeTemp; TMP = $nativeTemp }
     $runtimeLog = $runtimeRun.Stdout + "`n" + $runtimeRun.Stderr
     $runtimePassed = @([regex]::Matches($runtimeLog, '(?m)^PASS (KBZA:[^\r\n]+)\r?$') | ForEach-Object { $_.Groups[1].Value })
-    Require ($runtimePassed.Count -eq 4 -and $runtimeLog -match '(?m)^4/4 Runtime session isolation and shutdown checks passed\.\r?$') 'The actual Windows runtime suite did not execute all four KBZA checks.'
+    # Five since 10 December 2026: the reranker check of KbzaRuntimeChecks joined the four of 5.8.
+    Require ($runtimePassed.Count -eq 5 -and $runtimeLog -match '(?m)^5/5 Runtime session isolation and shutdown checks passed\.\r?$') 'The actual Windows runtime suite did not execute all five KBZA checks.'
     $Report.runtimeTests = $runtimePassed
     Assert-FixturesReleased $nativeTemp
     $expected = @{
