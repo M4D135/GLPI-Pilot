@@ -11,6 +11,18 @@ internal static class RelaisMemoryRuntimeChecks
     private const string Jam = "L’imprimante Orion est bloquée";
 
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Relais memory: KBZA distinguishes an incomplete privacy check from a detected secret before capture", () =>
+        {
+            Require(PilotApplication.KbzaCaptureRefusal(null) is null, "A completed negative check permits capture.");
+            var secret = RelaisMemorySecrets.Found("Le mot de passe de la borne est Zephyr-2041!");
+            Require(PilotApplication.KbzaCaptureRefusal(secret) == "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA.",
+                "An identified secret must refuse capture and explain the finding.");
+            // Feed the classifier outcome, without making runtime load part of the test.
+            Require(PilotApplication.KbzaCaptureRefusal(RelaisMemorySecrets.IncompleteCheck)
+                == "Le contrôle de confidentialité n’a pas pu se terminer. KBZA n’a pas conservé cet échange.",
+                "An incomplete check must refuse capture and explain the incomplete inspection.");
+            return Task.CompletedTask;
+        }),
         ("Relais memory: a sentence makes a card, and nothing is kept nor written without its click", async () =>
         {
             await using var f = await FixtureAsync();
