@@ -13,8 +13,8 @@ internal static class RelaisIncidentIntent
     private static readonly Regex OtherFilters = new(@"\b(?:technicien\w*|groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?|dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|20\d{2})\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex Listing = new(
-        @"^(?:(?:dans\s+)?quels?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|des|un|d['’]anciens)\s+)))" +
-        @"(?:tickets?|incidents?|dossiers?|depannages?)\b(?:\s+(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
+        @"^(?:(?:dans\s+)?quels?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
+        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex Lead = new(@"^(?:(?:qui|decrivent|mentionnent|concernent|parlent|portent|rapportent|ou|sur|relatifs?|lies?|concernant|portant|au sujet|le sujet|un probleme|le probleme|des problemes|d['’]un probleme|de la|de|du|des|une|un|les|le|la|au|aux|a)\b[\s'’:-]*)+",
         RegexOptions.CultureInvariant);
@@ -25,7 +25,7 @@ internal static class RelaisIncidentIntent
         tu un une va veut vous y
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
     private static readonly HashSet<string> Symptom = new("bloque bloquee bloques bloquent blocage bug erreur fonctionne impossible marche panne probleme souci soucis".Split(' '));
-    private static readonly HashSet<string> Filler = new("incident incidents dossier dossiers ticket tickets depannage depannages probleme gens obliger oblige obligeait restait restaient meme apres avoir survenu survenus utilisaient leur leurs son ses notre nos vos votre mes mon ma sa elles ils nous rien".Split(' '));
+    private static readonly HashSet<string> Filler = new("incident incidents dossier dossiers ticket tickets depannage depannages probleme gens obliger oblige obligeait restait restaient meme apres avoir survenu survenus utilisaient leur leurs son ses notre nos vos votre mes mon ma sa elles ils nous rien deja".Split(' '));
 
     internal static RelaisLocalAnswer? Clarification(string question, bool hasContext)
     {

@@ -6,7 +6,7 @@ internal static class RelaisIncidentDescriptions
     // Verbs and their nominal forms often differ between the operator's question and a reported symptom.
     // Prefixes are literals used only for the listed families. Other terms keep the shared GLPI vocabulary.
     private static readonly string[][] Families = [
-        ["redemarr", "relanc", "reboot"], ["reinitialis", "reset"], ["reconnect", "reconnexion"],
+        ["redemarr", "relanc", "reboot"], ["reinitialis", "reset"], ["reconnect", "reconnexion"], ["install"],
         ["deconnect", "deconnexion", "coupur", "coup"], ["recev", "recep", "recoi", "recu"]
     ];
 
@@ -14,8 +14,11 @@ internal static class RelaisIncidentDescriptions
         prefix == "coup" ? key is "coup" or "coupe" or "coupent" : key.StartsWith(prefix, StringComparison.Ordinal)));
 
     internal static bool IsEvent(string term) => Family(term) is not null;
-    internal static string Key(string term) => Family(term)?[0] ?? term;
-    internal static string Match(TicketLibraryResolutionService.RelaisTerm term) => Family(term.Key) is { } family
+    private static readonly string[] Recent = ["recent", "nouvel", "nouveau", "modern"];
+    private static readonly string[] Previous = ["ancien", "precedent", "anterieur"];
+    private static string[]? Forms(string key) => Family(key) ?? (Recent.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) ? Recent : Previous.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) ? Previous : null);
+    internal static string Key(string term) => Forms(term)?[0] ?? term;
+    internal static string Match(TicketLibraryResolutionService.RelaisTerm term) => Forms(term.Key) is { } family
         ? string.Join(" OR ", family.Select(p => TicketLibrarySearch.QuoteTerm(p) + "*"))
         : TicketLibraryResolutionService.RelaisFts(term.Text);
 

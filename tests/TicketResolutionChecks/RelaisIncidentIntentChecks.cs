@@ -48,6 +48,20 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Quels tickets parlent de L'Isle ?")?.Text=="l'isle"
             && RelaisIncidentIntent.Query("Quels incidents du terminal après le 12 janvier ?") is null,
             "La recherche live doit enlever l’article élidé d’un nom commun, préserver le nom propre et laisser les dates au filtre dédié.");
+        await Add(site,"9321",6,"Module Atlas","Installer le module Atlas dans le logiciel de réservation.");
+        foreach (var listing in new[] {"Je cherche la demande pour installer le module Atlas.", "Retrouve le signalement au sujet du module Atlas."})
+        {
+            var requested=await TicketLibraryRelaisAssistant.AskAsync(store,installation,listing,"",default,talk:forbid);
+            Check(requested.Mode=="incidents" && requested.Similar.Single().Ticket.Id=="9321" && requested.Sources.Count==0
+                && requested.Similar[0].Passages[0].Section=="Description du ticket","Chercher une demande ou un signalement doit présenter sa description.");
+        }
+        Check(RelaisIncidentIntent.Query("Comment faire une demande pour installer Atlas ?") is null,
+            "Une demande d’assistance sans recherche explicite garde son parcours de résolution.");
+        await Add(site,"9322",4,"Évolution","Installer la nouvelle version du module. L’ancienne version est toujours présente.");
+        await Add(site,"9323",4,"Affectation","Installer le logiciel sur la nouvelle machine déjà disponible.");
+        var versions=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Retrouve la demande pour installer une version récente du logiciel à côté de l’ancienne version.","",default,talk:forbid);
+        Check(versions.Similar.Count==1 && versions.Similar[0].Ticket.Id=="9322"
+            && versions.Similar[0].Passages[0].Texte.Contains("ancienne version"),"Le changement de version doit être visible, une installation sur une machine neuve ne suffit pas.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
