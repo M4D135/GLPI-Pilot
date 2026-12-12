@@ -22,6 +22,7 @@ public sealed partial class PilotApplication
         public bool IsConversation => Source.Conversation is not null;
         /// <summary>The title of a ticket, for who may see it.</summary>
         public string Title { get; init; } = "";
+        public bool TitleFromDetail { get; init; }
         public string Problem { get; init; } = "";
         /// <summary>The source as the steps taken from it name it. None are taken from what the agent read.</summary>
         public string Told { get; init; } = "";
@@ -233,9 +234,11 @@ public sealed partial class PilotApplication
                         if (observed.Length > 0)
                         {
                             var passage = RelaisVectors.Cut(observed, 1200);
-                            var source = CiteRelais(chat, RelaisTitle(hit.Id, hit.Title), passage, detail.Id, detail.Url, verifiedSolution: false);
+                            var readTitle = detail.Evidence.FirstOrDefault(item => item.Label == "Titre")?.Text;
+                            var displayedTitle = RelaisVectors.Flat(readTitle ?? hit.Title);
+                            var source = CiteRelais(chat, RelaisTitle(hit.Id, displayedTitle), passage, detail.Id, detail.Url, verifiedSolution: false);
                             read.Add((new RelaisPiece("Éléments lus dans un ticket, sans résolution confirmée :\n" + passage, source)
-                                { Title = RelaisVectors.Flat(hit.Title), Problem = detail.Problem, Told = "Passage du ticket « " + RelaisVectors.Flat(hit.Title) + " », résultat non confirmé" }, observed));
+                                { Title = displayedTitle, TitleFromDetail = readTitle is not null, Problem = detail.Problem, Told = "Passage du ticket « " + displayedTitle + " », résultat non confirmé" }, observed));
                         }
                     }
                 });
@@ -298,6 +301,21 @@ public sealed partial class PilotApplication
                 .OrderByDescending(p => p.Closeness).FirstOrDefault();
             if (closest is not null) observations.Add(closest);
         }
+        RelaisPiece? titleObservation = null;
+        if (talk.Quotes && turn.Vector is null && !turn.User && !asked.Failed && !attribution.Exclusive && evidence.Count == 0 && observations.Count == 0)
+        {
+            // With no embedding or documented fix, a reread GLPI title can still identify the incident to inspect.
+            // A device class such as « imprimante » cannot turn a shared brand into a matching symptom.
+            var specific = TicketLibraryResolutionService.RelaisQueryTerms(turn.Question).Where(term => !SupportBroad.Contains(DashboardService.Normalize(term.Text)))
+                .Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+            var titles = tickets.Where(p => p.TitleFromDetail && !p.Source.VerifiedSolution).Select(p => (Ticket: p, Matches: TicketLibraryResolutionService.RelaisContentWords(p.Title).Count(specific.Contains)))
+                .Where(hit => hit.Matches >= 2).OrderByDescending(hit => hit.Matches).Take(2).ToList();
+            if (titles.Count > 0 && (titles.Count == 1 || titles[0].Matches > titles[1].Matches))
+            {
+                titleObservation = titles[0].Ticket;
+                observations.Add(titleObservation);
+            }
+        }
         var hasObservedTicket = !turn.User && observations.Count > 0;
         if (talk.Quotes && hasObservedTicket && evidence.Count == 0 && !beside.SheetSure) sheets.Clear();
         var documents = !attribution.Exclusive && !turn.User && talk.Documents is { } library
@@ -354,11 +372,13 @@ public sealed partial class PilotApplication
             return AnsweredRelais(turn, [], RelaisNoAccess, "", (_, _) => "", mode: "changed");
         // The model may be wrong about what it left out: the person decides.
         var terms = TicketLibraryResolutionService.RelaisQueryTerms(RelaisAttribution.ForThread(turn.Question, asked.Thread)).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
-        var near = cited.Count > 0 || turn.User ? [] : observations
+        var showAlongsideSheet = titleObservation is not null && cited.All(piece => piece.IsSheet);
+        var near = turn.User || cited.Count > 0 && !showAlongsideSheet ? [] : observations
             .Where(p => attribution.Exclusive || p.Closeness is null || p.Closeness >= RelaisThresholds.TicketNear)
             .Select(p =>
             {
                 var mention = new RelaisTicketMention(p.Source.Key, new(p.Source.TicketId, p.Source.Url), p.Title, null);
+                if (p == titleObservation) return mention.WithPassages(terms, "", p.Title, "Titre du ticket");
                 if (written.Text.Length > 0) return mention;
                 return p.Source.VerifiedSolution ? mention.WithPassages(terms, evidence.Contains(p) ? p.Source.Text : "", p.Problem, "Description du ticket")
                     : mention.WithPassages(terms, "", p.Source.Text, "Éléments lus dans le ticket");

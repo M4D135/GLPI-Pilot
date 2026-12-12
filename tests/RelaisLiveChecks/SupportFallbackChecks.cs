@@ -15,7 +15,7 @@ internal static class SupportFallbackChecks
         const string source = "https://glpi-fallback.invalid/glpi/front/ticket.php";
         var tickets = new (string Id, string Title)[] { ("71", "Kyocera FS-2100 : bourrage papier dans le bac 2"),
             ("72", "Imprimante Kyocera hors ligne"), ("73", "Écran noir au démarrage") };
-        var titleSearches = new List<string>(); var details = new List<string>();
+        var titleSearches = new List<string>(); var details = new List<string>(); bool renamed = false;
         static string H(string s) => WebUtility.HtmlEncode(s);
         static string N(string s) => new string(s.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray()).ToLowerInvariant();
         static string Select(string name, string selected, params (string Key, string Label)[] options) => "<select name='" + H(name) + "'>"
@@ -31,10 +31,11 @@ internal static class SupportFallbackChecks
             if (uri.AbsolutePath.EndsWith("ticket.form.php"))
             {
                 var id = query["id"]; details.Add(id);
+                var title = renamed && id == "71" ? "Autre incident au démarrage" : tickets.Single(t => t.Id == id).Title;
                 await r.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = $$"""
                     <!doctype html><meta charset=utf-8><title>Ticket fixture</title>{{header}}<a href='logout.php'>Déconnexion</a>
                     <div id=itil-form role=tabpanel><form name=form action='ticket.form.php?id={{id}}'>
-                    <input type=hidden name=id value='{{id}}'><label for=name>Titre</label><input id=name name=name value='{{H(tickets.Single(t => t.Id == id).Title)}}'>
+                    <input type=hidden name=id value='{{id}}'><label for=name>Titre</label><input id=name name=name value='{{H(title)}}'>
                     <label for=content>Description</label><textarea id=content name=content>Procédure appliquée au ticket {{id}}</textarea></form></div>
                     """ }); return;
             }
@@ -74,19 +75,25 @@ internal static class SupportFallbackChecks
             async Task<JsonElement> Call(string name, object input) => JsonSerializer.SerializeToElement(await app.ExecuteAsync(name, JsonSerializer.SerializeToElement(input)), PilotApplication.Json);
             if (!(await Call("relais.agent.status", new { })).GetProperty("available").GetBoolean()) throw new Exception("Live assistant unavailable.");
             var failures = new List<string>();
-            async Task Ask(string question, string expected, int searches, string label)
+            async Task Ask(string question, string expected, int searches, string label, bool sheets = true)
             {
                 titleSearches.Clear(); details.Clear();
-                var reply = await Call("relais.agent.ask", new { question, reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });
-                var cited = reply.GetProperty("sources").EnumerateArray().Where(s => s.GetProperty("text").GetString()!.Contains("Procédure appliquée"))
-                    .Select(s => s.GetProperty("ticketId").GetString()).Distinct().ToArray();
+                var reply = await Call("relais.agent.ask", new { question, reasoning = "fast", modelId = RelaisModelCatalog.ExpertId, sheets });
+                var cited = reply.GetProperty("sources").EnumerateArray().Select(s => s.GetProperty("ticketId").GetString()).ToArray();
                 var leads = reply.TryGetProperty("similar", out var similar) ? similar.EnumerateArray().ToArray() : [];
-                if (cited.Length != 0 || !leads.Any(m => m.GetProperty("ticket").GetProperty("id").GetString() == expected)
+                var titleOnly = leads is [var match] && match.GetProperty("ticket").GetProperty("id").GetString() == expected
+                    && match.GetProperty("passages").EnumerateArray().ToArray() is [var passage] && passage.GetProperty("section").GetString() == "Titre du ticket"
+                    && passage.GetProperty("texte").GetString() == tickets.Single(t => t.Id == expected).Title;
+                var points = reply.GetProperty("points").EnumerateArray().ToArray();
+                var guidance = sheets ? points is [var point] && point.GetProperty("sheet").GetProperty("title").GetString() == "Bourrage papier"
+                    && reply.GetProperty("answer").GetString()!.StartsWith("La fiche générale « Bourrage papier » dit", StringComparison.Ordinal)
+                    : points.Length == 0 && reply.GetProperty("answer").GetString() == RelaisPrompts.Near;
+                if (cited.Length != 0 || !titleOnly || !guidance
                     || titleSearches.Count != searches || details.Distinct().Count() > 2
                     || titleSearches.Any(value => value.Contains(' ')) || details.Contains("73"))
                 {
                     // Every question is asked before the check fails, so that one run reports each of them.
-                    failures.Add(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "]"
+                    failures.Add(label + " · recherches de titre [" + string.Join(" | ", titleSearches) + "], fiches lues [" + string.Join(",", details) + "], tickets cités [" + string.Join(",", cited) + "], pistes [" + string.Join(",", leads.Select(m => m.GetProperty("ticket").GetProperty("id").GetString())) + "]"
                         // The assistant's own steps tell whether a search came back empty or another phase searched again.
                         + " · étapes [" + (reply.TryGetProperty("steps", out var steps) ? string.Join(" | ", steps.EnumerateArray().Select(step => step.GetRawText())) : "") + "]");
                     return;
@@ -98,6 +105,13 @@ internal static class SupportFallbackChecks
             // then stops as soon as it holds a ticket.
             await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "the two most distinctive title terms find the closed ticket");
             await Ask("Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", "71", 2, "a second short title search after an empty first one, never a third");
+            await Ask("Mon imprimante Kyocera ne fonctionne plus, bourrage papier dans le bac", "71", 2, "without a sheet, only the matching ticket title is shown", sheets: false);
+            // A title visible in the list can change before the detail is read.
+            renamed = true;
+            var changed = await Call("relais.agent.ask", new { question = "Bourrage persistant sur la Kyocera, je n’arrive pas à imprimer", reasoning = "fast", modelId = RelaisModelCatalog.ExpertId });
+            if (changed.GetProperty("similar").EnumerateArray().Any(card => card.GetProperty("ticket").GetProperty("id").GetString() == "71"))
+                failures.Add("the obsolete title is shown despite the live detail change");
+            else Console.WriteLine("PASS Support fallback · a renamed ticket cannot contribute its obsolete title");
             if (failures.Count > 0) throw new Exception(string.Join(" ‖ ", failures));
         }
         finally
