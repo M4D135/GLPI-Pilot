@@ -294,6 +294,8 @@ public sealed partial class PilotApplication
                 // « C’est bon merci, par contre le wifi rame » closes the subject of the conversation and asks something else.
                 if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
+                if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                    return DescribeRelais(chat, question, clarification.Message, steps, Trace);
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
@@ -680,6 +682,14 @@ public sealed partial class PilotApplication
         if (normalized is "modules" or "liste des modules" || intent == "modules" && confidence >= .85 && normalized is "quels modules sont disponibles") return new("modules");
         var explicitId = Regex.Match(question.Trim(),@"\A(?:#|(?:(?:lis|ouvre|affiche|consulte)\s+(?:le\s+)?)?ticket\s*#?)([1-9][0-9]{0,19})[ .?!]*\z",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (explicitId.Success) return new("read",TicketId:explicitId.Groups[1].Value);
+        if (RelaisIncidentIntent.Query(question) is { } incidents && incidents.Text.Length > 0)
+        {
+            // The native GLPI search can express a single status or all active tickets in one query.
+            // More complex criteria stay with the native planner.
+            if (incidents.StatusCodes.Count == 0) return new("search", Text: incidents.Text);
+            if (incidents.StatusCodes.Count == 1) return new("search", Text: incidents.Text, StatusCode: incidents.StatusCodes.Single());
+            if (incidents.StatusCodes.SequenceEqual(new[] { 1, 2, 3, 4 })) return new("search", Text: incidents.Text, StatusGroup: "active");
+        }
         // The small decision model handles common requests without a language-model
         // process. Use a complete grammar for the fast path so an unrecognized
         // qualifier (such as a technician or an entity) is never silently dropped.
