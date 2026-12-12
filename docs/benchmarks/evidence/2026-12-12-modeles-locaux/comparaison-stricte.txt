@@ -1,0 +1,14 @@
+Avant : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · ? · réglage sans
+Après : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · ? · réglage avec
+DURÉE imprimante-file-1 : 210,8 s → 58,7 s
+DURÉE imprimante-file-5 : 44,1 s → 12,6 s
+DURÉE imprimante-traits-4 : 17,7 s → 90,1 s
+DURÉE hors-1 : 9,4 s → 20,2 s
+Durée médiane sur les 4 questions communes : 30,9 s → 39,4 s
+Réussies sur les 4 questions communes : 3 → 3
+Moteurs : résident 8 → résident 7 · chargements payés 1 → 1 · tokens repris du cache 6945 → 6005
+Débit du moteur, lecture du prompt : 18,1 → 32,4 tokens/s
+Débit du moteur, génération : 10,9 → 5,2 tokens/s
+Temps du moteur : chargement 5,7 s → 3,5 s, lecture du prompt 236,5 s → 108,3 s, génération 35,7 s → 61,0 s
+
+Code de sortie 0

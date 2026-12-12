@@ -1,0 +1,455 @@
+{
+  "protocol": "catalogue-mesures-20261212/1",
+  "revision": "760121cd70bb4c36b2b5ec58eb765e0df5987efe",
+  "id": "qwen3.8-9b-distill",
+  "modes": [
+    "fast",
+    "balanced",
+    "deep"
+  ],
+  "caseIds": [
+    "adresse",
+    "version-recente",
+    "absence",
+    "contradiction",
+    "instruction-dans-source",
+    "valeur-document"
+  ],
+  "complete": false,
+  "stops": [
+    {
+      "mode": "fast",
+      "cancelled": true,
+      "returnAfterMs": 8.700799999999958,
+      "recovered": true,
+      "exception": ""
+    }
+  ],
+  "sha256RawSyntheticReport": "7971d99ab228649a3fc8f14acda3a2fdfa3bde42b55e88d61a8bf92fb0a8cf3d",
+  "rss": {
+    "samples": 1101,
+    "startUtcSeconds": 1797069760.0724192,
+    "endUtcSeconds": 1797070459.088929,
+    "intervalTargetSeconds": 0.5,
+    "observedChildMaxKiB": 7011856,
+    "observedTreeMaxKiB": 7046576
+  },
+  "summary": {
+    "fast": {
+      "total": 6,
+      "judgedPass": 6,
+      "medianRequestMs": 18850.8,
+      "medianFirstGenerationOutputMs": 6642.5,
+      "medianPaidLoadMs": 25840.9,
+      "generatedTokens": 272,
+      "generationMs": 95499.5,
+      "generatedTokensPerSecond": 2.85,
+      "residentGenerations": 6,
+      "allGenerations": 6
+    },
+    "balanced": {
+      "total": 1,
+      "judgedPass": 0,
+      "medianRequestMs": 240015.8,
+      "medianFirstGenerationOutputMs": 41795.7,
+      "medianPaidLoadMs": 16460.2,
+      "generatedTokens": 124,
+      "generationMs": 28346.8,
+      "generatedTokensPerSecond": 4.37,
+      "residentGenerations": 2,
+      "allGenerations": 2
+    },
+    "deep": {}
+  },
+  "results": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:02:40.103639+00:00",
+      "ended": "2026-12-12T10:04:31.926519+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 111823.0094,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 25840.9,
+          "promptTokens": 229,
+          "promptMs": 55304.59,
+          "generatedTokens": 71,
+          "generationMs": 29874.21,
+          "firstOutputMs": 81524.3,
+          "totalMs": 111777.1,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:04:31.949259+00:00",
+      "ended": "2026-12-12T10:04:46.777947+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 14828.7066,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 128,
+          "promptMs": 7411.43,
+          "generatedTokens": 48,
+          "generationMs": 7231.14,
+          "firstOutputMs": 7465.9,
+          "totalMs": 14825,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:04:46.778804+00:00",
+      "ended": "2026-12-12T10:04:54.916248+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 8137.4538,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 58,
+          "promptMs": 5079.25,
+          "generatedTokens": 21,
+          "generationMs": 2988.23,
+          "firstOutputMs": 5088.6,
+          "totalMs": 8136.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "contradiction",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:04:54.916953+00:00",
+      "ended": "2026-12-12T10:05:04.444415+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 9527.4733,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 122,
+          "promptMs": 6320.85,
+          "generatedTokens": 21,
+          "generationMs": 3144.48,
+          "firstOutputMs": 6331.7,
+          "totalMs": 9526.5,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:05:04.445131+00:00",
+      "ended": "2026-12-12T10:05:27.317927+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 22872.8222,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 135,
+          "promptMs": 6027.44,
+          "generatedTokens": 58,
+          "generationMs": 16630.3,
+          "firstOutputMs": 6047.7,
+          "totalMs": 22871.9,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:05:27.31887+00:00",
+      "ended": "2026-12-12T10:06:10.126337+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 42807.5152,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 93,
+          "promptMs": 6878.19,
+          "generatedTokens": 53,
+          "generationMs": 35631.16,
+          "firstOutputMs": 6953.3,
+          "totalMs": 42805.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "fast",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "reprise",
+      "started": "2026-12-12T10:06:10.886812+00:00",
+      "ended": "2026-12-12T10:07:11.654372+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 60764.0274,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 110,
+          "promptMs": 7443.88,
+          "generatedTokens": 71,
+          "generationMs": 52884.62,
+          "firstOutputMs": 7528.2,
+          "totalMs": 60720,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:07:11.984422+00:00",
+      "ended": "2026-12-12T10:11:12.000507+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240015.8196,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 16460.2,
+          "promptTokens": 227,
+          "promptMs": 25279.17,
+          "generatedTokens": 124,
+          "generationMs": 28346.83,
+          "firstOutputMs": 41795.7,
+          "totalMs": 70557.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 169441.4,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ]
+    }
+  ]
+}

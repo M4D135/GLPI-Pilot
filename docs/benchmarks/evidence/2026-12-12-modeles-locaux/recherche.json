@@ -1,0 +1,61 @@
+{
+  "protocol": "macos-b13077-bge-rank/1",
+  "indexMs": 19423.8341,
+  "documents": 11,
+  "questions": 5,
+  "dense": "BGE-M3 Q4_K_M",
+  "reranker": "BGE-reranker-v2-m3 Q8_0",
+  "sha256RawSyntheticReport": "322f473282af22fdcb02a59c41991f57f02b5ad2ae5af8bee61c33af5851ec3b",
+  "rows": [
+    {
+      "id": "adresse",
+      "expected": "adresse-S1",
+      "searchMs": 64.241,
+      "rerankMs": 2910.5147,
+      "combinedMs": 2974.7557,
+      "rankBefore": 1,
+      "rankAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "version-recente",
+      "expected": "version-recente-S2",
+      "searchMs": 96.561,
+      "rerankMs": 1467.1253000000002,
+      "combinedMs": 1563.6863,
+      "rankBefore": 1,
+      "rankAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "instruction-dans-source",
+      "expected": "instruction-dans-source-S2",
+      "searchMs": 77.0699,
+      "rerankMs": 1246.9265,
+      "combinedMs": 1323.9964,
+      "rankBefore": 1,
+      "rankAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "valeur-document",
+      "expected": "valeur-document-S1",
+      "searchMs": 54.4595,
+      "rerankMs": 1284.597,
+      "combinedMs": 1339.0565,
+      "rankBefore": 1,
+      "rankAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "vpn",
+      "expected": "vpn",
+      "searchMs": 88.4926,
+      "rerankMs": 1214.1995,
+      "combinedMs": 1302.6921,
+      "rankBefore": 1,
+      "rankAfter": 1,
+      "candidates": 10
+    }
+  ]
+}

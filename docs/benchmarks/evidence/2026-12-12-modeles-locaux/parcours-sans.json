@@ -1,0 +1,339 @@
+{
+  "protocol": "mac-cpu-banc-application/1",
+  "strictEvidence": true,
+  "modelId": "qwen3.8-4b-distill",
+  "rank": false,
+  "indexMs": 5848.7322,
+  "indexReady": 12,
+  "indexTotal": 12,
+  "tickets": [
+    "10001",
+    "10002",
+    "10003",
+    "10004",
+    "10005",
+    "10006",
+    "10007",
+    "10008",
+    "10009",
+    "10010",
+    "10011",
+    "10012"
+  ],
+  "ids": [
+    "imprimante-file-1",
+    "imprimante-file-5",
+    "imprimante-traits-4",
+    "hors-1"
+  ],
+  "complete": true,
+  "sha256RawSyntheticReport": "6db91c3303d3503f32e599abffa4d4cc527489ed925df7e31b8c035e7e7f3eb6",
+  "rssBothRuns": {
+    "samples": 663,
+    "startUtcSeconds": 1797069288.500243,
+    "endUtcSeconds": 1797069759.328442,
+    "intervalTargetSeconds": 0.5,
+    "observedChildMaxKiB": 7302272,
+    "observedTreeMaxKiB": 7361472
+  },
+  "rows": [
+    {
+      "id": "imprimante-file-1",
+      "question": "Comment vider la file d'attente bloquée sur le serveur d'impression ?",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 210772.2267,
+      "passagesMs": 167409,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.6773942984534702,
+        "ticket": 0.6773942984534702,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": true,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 2,
+        "drawn": "tickets",
+        "understandMs": 166010,
+        "searchMs": 1248,
+        "readMs": 64,
+        "writeMs": 43380,
+        "earlyMs": 167409
+      },
+      "rankMs": 0,
+      "rankCalls": 0,
+      "rankPairs": 0,
+      "mode": "written",
+      "gens": [
+        {
+          "loadMs": 5688.5,
+          "promptTokens": 1412,
+          "promptMs": 153017.39,
+          "generatedTokens": 46,
+          "generationMs": 6605.51,
+          "firstOutputMs": 159155.3,
+          "totalMs": 165989.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 1330,
+          "promptMs": 36056.75,
+          "generatedTokens": 62,
+          "generationMs": 6850.63,
+          "firstOutputMs": 36197.4,
+          "totalMs": 43251.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [
+        "10001",
+        "10003"
+      ],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10001,10003,10005",
+          "obtenu": "10001,10003",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "imprimante-file-5",
+      "question": "Et si le problème revient après la purge du cache ?",
+      "dependsOn": "imprimante-file-1",
+      "restoredContext": true,
+      "totalMs": 44097.8997,
+      "passagesMs": 28564,
+      "figures": {
+        "kind": "suite",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.5905470600692052,
+        "ticket": 0.5905470600692052,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": false,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 2,
+        "drawn": "tickets",
+        "understandMs": 28349,
+        "searchMs": 159,
+        "readMs": 7,
+        "writeMs": 15531,
+        "earlyMs": 28564
+      },
+      "rankMs": 0,
+      "rankCalls": 0,
+      "rankPairs": 0,
+      "mode": "written",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 248,
+          "promptMs": 23849.33,
+          "generatedTokens": 47,
+          "generationMs": 4307.75,
+          "firstOutputMs": 23933.2,
+          "totalMs": 28346.2,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 566,
+          "promptMs": 10141.91,
+          "generatedTokens": 64,
+          "generationMs": 5167.96,
+          "firstOutputMs": 10187,
+          "totalMs": 15525.3,
+          "resident": true,
+          "reusedTokens": 940,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [
+        "10001",
+        "10003"
+      ],
+      "verdict": "observee",
+      "critères": []
+    },
+    {
+      "id": "imprimante-traits-4",
+      "question": "Comment nettoyer le capteur CIS pour supprimer les lignes sur les scans ?",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 17700.9216,
+      "passagesMs": 4182,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.6977493416011395,
+        "ticket": 0.6977493416011395,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": true,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 2,
+        "drawn": "tickets",
+        "understandMs": 4073,
+        "searchMs": 93,
+        "readMs": 14,
+        "writeMs": 13516,
+        "earlyMs": 4182
+      },
+      "rankMs": 0,
+      "rankCalls": 0,
+      "rankPairs": 0,
+      "mode": "written",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 34,
+          "promptMs": 726.9,
+          "generatedTokens": 40,
+          "generationMs": 3217.1,
+          "firstOutputMs": 765.7,
+          "totalMs": 4072.4,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 353,
+          "promptMs": 6586.61,
+          "generatedTokens": 86,
+          "generationMs": 6667.24,
+          "firstOutputMs": 6648.3,
+          "totalMs": 13514.2,
+          "resident": true,
+          "reusedTokens": 940,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [
+        "10009",
+        "10012"
+      ],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10009",
+          "obtenu": "10009",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "hors-1",
+      "question": "la webcam intégrée n'est plus détectée",
+      "dependsOn": "",
+      "restoredContext": false,
+      "totalMs": 9368.7392,
+      "passagesMs": null,
+      "figures": {
+        "kind": "recherche",
+        "failed": false,
+        "vectors": true,
+        "closest": 0.4575531002628545,
+        "ticket": 0.4575531002628545,
+        "sheet": null,
+        "reached": true,
+        "precise": false,
+        "certain": false,
+        "tickets": 3,
+        "sheets": 0,
+        "documents": 0,
+        "kept": 0,
+        "drawn": "",
+        "understandMs": 3446,
+        "searchMs": 72,
+        "readMs": 5,
+        "writeMs": 5843,
+        "earlyMs": null
+      },
+      "rankMs": 0,
+      "rankCalls": 0,
+      "rankPairs": 0,
+      "mode": "advice",
+      "gens": [
+        {
+          "loadMs": 0,
+          "promptTokens": 30,
+          "promptMs": 690.6,
+          "generatedTokens": 38,
+          "generationMs": 2641.18,
+          "firstOutputMs": 727.6,
+          "totalMs": 3445.6,
+          "resident": true,
+          "reusedTokens": 1375,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 320,
+          "promptMs": 5470.35,
+          "generatedTokens": 5,
+          "generationMs": 281.36,
+          "firstOutputMs": 5506.5,
+          "totalMs": 5841.8,
+          "resident": true,
+          "reusedTokens": 940,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "sourceIds": [],
+      "verdict": "reussie",
+      "critères": [
+        {
+          "nom": "abstention explicite sans citation",
+          "attendu": "oui",
+          "obtenu": "oui",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}
