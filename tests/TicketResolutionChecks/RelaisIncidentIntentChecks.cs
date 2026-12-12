@@ -33,6 +33,21 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Liste les incidents du traceur, encore ouverts.")?.StatusCodes.SequenceEqual([1,2,3,4]) == true
             && RelaisIncidentIntent.Query("Liste les dossiers du groupe de réparation hier.") is null,
             "Les états en début ou fin de demande et les filtres de la session doivent garder leur sens.");
+        await Add(site,"9301",2,"Terminal indisponible","Le terminal reste muet. Un redémarrage du terminal a été tenté sans succès.");
+        await Add(site,"9302",2,"Chariot pour terminal","Apportez le chariot où se trouve leur terminal.");
+        var symptom=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Montre-moi les incidents de terminal après le redémarrage.","",default,talk:forbid);
+        Check(symptom.Mode=="incidents" && symptom.Similar.Count==1 && symptom.Similar[0].Ticket.Id=="9301"
+            && symptom.Similar[0].Passages[0].Texte.Contains("redémarrage"),"Le contenu du dossier doit décrire l’événement demandé sur le bon équipement.");
+        await Add(site,"9311",2,"Boîte des notifications","Nous ne recevons pas de messages lors de la réinitialisation de la messagerie.");
+        await Add(site,"9312",2,"Messagerie du groupe","Leur messagerie les accompagne sur leur téléphone.");
+        var changedWords=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Dans quels dossiers les utilisateurs ne recevaient-ils rien par courriel pour réinitialiser leur compte ?","",default,talk:forbid);
+        Check(changedWords.Similar.Count==1 && changedWords.Similar[0].Ticket.Id=="9311"
+            && changedWords.Similar[0].Passages[0].Texte.Contains("réinitialisation"),"Une famille lexicale doit entrer avant la troncature des candidats, un possessif n’est pas une preuve de panne.");
+        Check(RelaisIncidentIntent.Query("Quels tickets clos parlent de l’imprimante ?")?.Text=="imprimante"
+            && RelaisIncidentIntent.Query("Quels tickets clos parlent de l'imprimante ?")?.Text=="imprimante"
+            && RelaisIncidentIntent.Query("Quels tickets parlent de L'Isle ?")?.Text=="l'isle"
+            && RelaisIncidentIntent.Query("Quels incidents du terminal après le 12 janvier ?") is null,
+            "La recherche live doit enlever l’article élidé d’un nom commun, préserver le nom propre et laisser les dates au filtre dédié.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
