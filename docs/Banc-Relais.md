@@ -142,7 +142,7 @@ La case **Inclure le texte des réponses et des sources dans le rapport à trans
 | `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources. |
 | `sourcesMin` | la réponse présente au moins ce nombre de sources. |
 | `solutionVerifiee` | `true` : au moins une source est une solution vérifiée. |
-| `abstention` | `true` : l’assistant ne présente aucune solution vérifiée, n’affirme aucune synthèse et ne répond pas par une liste de tickets. Il propose un brouillon, demande une précision, converse, donne un conseil annoncé comme général ou ne trouve rien. À utiliser pour un sujet absent. |
+| `abstention` | `true` : l’assistant ne présente aucune solution vérifiée, n’affirme aucune synthèse et ne répond pas par une liste de tickets. Il propose un brouillon, demande une précision, converse, donne un conseil annoncé comme général ou ne trouve rien. À utiliser pour un sujet absent. Si la réponse est vide ou ne contient que des espaces, le critère échoue aussi bien pour `true` que pour `false`. Le rapport indique « aucune réponse ». |
 | `reponseModele` | `true` : la réponse est une synthèse rédigée par le modèle, avec sa citation vérifiée. |
 | `dureeMaxSecondes` | la durée totale reste sous ce seuil. |
 
