@@ -304,10 +304,15 @@ internal static class RelaisBench
         if (expected.MinSources is { } minimum) criteria.Add(new("sourcesMin", minimum.ToString(CultureInfo.InvariantCulture), seen.Sources.Count.ToString(CultureInfo.InvariantCulture), seen.Sources.Count >= minimum));
         var verified = seen.Sources.Count(source => source.VerifiedSolution);
         if (expected.VerifiedSolution is { } solution) criteria.Add(new("solutionVerifiee", solution ? "oui" : "non", verified > 0 ? "oui" : "non", verified > 0 == solution));
-        // An abstention affirms nothing: no verified solution, no synthesis, no list of tickets offered as an answer.
-        // General advice is announced as such.
-        var abstained = verified == 0 && !seen.SynthesisVerified && Nature(seen) is "brouillon" or "clarification" or "conversation" or "conseil" or "aucune";
-        if (expected.Abstention is { } abstention) criteria.Add(new("abstention", abstention ? "oui" : "non", abstained ? "oui" : "non", abstained == abstention));
+        if (expected.Abstention is { } abstention)
+        {
+            // An empty answer provides no evidence for either expectation.
+            bool hasAnswer = !string.IsNullOrWhiteSpace(seen.Answer);
+            bool abstained = verified == 0 && !seen.SynthesisVerified
+                && Nature(seen) is "brouillon" or "clarification" or "conversation" or "conseil" or "aucune";
+            string obtained = hasAnswer ? (abstained ? "oui" : "non") : "aucune réponse";
+            criteria.Add(new("abstention", abstention ? "oui" : "non", obtained, hasAnswer && abstained == abstention));
+        }
         if (expected.ModelAnswer is { } model) criteria.Add(new("reponseModele", model ? "oui" : "non", seen.SynthesisVerified ? "oui" : "non", seen.SynthesisVerified == model));
         if (expected.MaxSeconds is { } limit) criteria.Add(new("dureeMaxSecondes", limit.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds.ToString("0.#", CultureInfo.InvariantCulture), seen.Seconds <= limit));
         return criteria;
