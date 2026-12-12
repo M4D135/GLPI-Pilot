@@ -98,7 +98,7 @@ internal sealed class RelaisMcpHub : IDisposable
     {
         var environment = new Dictionary<string, string> { [RelaisMcpRelay.PipeVariable] = PipeName, [RelaisMcpRelay.TokenVariable] = token };
         using (var owner = System.Diagnostics.Process.GetCurrentProcess())
-            environment[RelaisMcpRelay.OwnerVariable] = FormattableString.Invariant($"{owner.Id}/{owner.StartTime.ToUniversalTime().Ticks}");
+            environment[RelaisMcpRelay.OwnerVariable] = FormattableString.Invariant($"{owner.Id}/{RelaisWorkerLifetime.Stamp(owner)}");
         // The application in one file unpacks its libraries once: not again in the folder of the component.
         environment["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = System.Environment.GetEnvironmentVariable("DOTNET_BUNDLE_EXTRACT_BASE_DIR") is { Length: > 0 } folder ? folder : Path.Combine(Path.GetTempPath(), ".net");
         return environment;
