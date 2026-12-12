@@ -543,19 +543,20 @@ internal sealed class RelaisLocalModel
     // second stop the short process answers until the application restarts.
     private static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null)
     {
-        bool generation = request.Texts is null && request.Passages is null;
-        string? cuda = generation ? await RelaisCudaRuntime.SelectedAsync(packRoot, ct, resident is { Alive: true } ? residentPack : null).ConfigureAwait(false) : null;
-        string engineRoot = cuda ?? packRoot;
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(allowed);
-        // Vectors and rerankings are not generations: neither measured nor counted as one.
-        var observer = request.Texts is null && request.Passages is null ? Observer.Value : null;
+        // File integrity checks on a cold CUDA start count toward both its budget and its measured latency.
+        bool generation = request.Texts is null && request.Passages is null;
+        var observer = generation ? Observer.Value : null;
         var clock = Stopwatch.StartNew();
         double started = 0, sent = 0;
+        string? cuda = null;
         RelaisLlamaReply reply;
         try
         {
+            cuda = generation ? await RelaisCudaRuntime.SelectedAsync(packRoot, limit.Token, resident is { Alive: true } ? residentPack : null).ConfigureAwait(false) : null;
+            string engineRoot = cuda ?? packRoot;
             if (resident is null || residentPack != engineRoot)
             {
                 StopResident();
@@ -607,20 +608,24 @@ internal sealed class RelaisLocalModel
     // A text of the assistant ends with the answer itself: its grammar, if any, is passed as it is and nothing else stops it.
     private async Task<string> RunProcessAsync(string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing = null)
     {
+        var clock = Observed ? Stopwatch.StartNew() : null;
         var cuda = _device is null ? await RelaisCudaRuntime.SelectedAsync(_packRoot, ct).ConfigureAwait(false) : null;
         if (cuda is not null)
         {
-            try { return await RunCompletionAsync(RelaisModelCatalog.ExecutablePath(cuda), RelaisCudaRuntime.Device, true, prompt, instructions, schema, tokens, weights, ct, writing); }
+            try { return await RunCompletionAsync(RelaisModelCatalog.ExecutablePath(cuda), RelaisCudaRuntime.Device, true, prompt, instructions, schema, tokens, weights, ct, writing, clock); }
             catch (Exception e) when (!ct.IsCancellationRequested && e is CudaUnavailable or System.ComponentModel.Win32Exception)
-            { RelaisCudaRuntime.Fallback("Le processus court CUDA0 a échoué ou n’a confirmé aucune couche sur la carte."); }
+            {
+                RelaisCudaRuntime.Fallback("Le processus court CUDA0 a échoué ou n’a confirmé aucune couche sur la carte.");
+                clock?.Restart();
+            }
         }
-        return await RunCompletionAsync(_executable, _device, false, prompt, instructions, schema, tokens, weights, ct, writing);
+        return await RunCompletionAsync(_executable, _device, false, prompt, instructions, schema, tokens, weights, ct, writing, clock);
     }
 
     private sealed class CudaUnavailable(string message) : IOException(message);
     private static IOException EngineFailure(bool cuda, string message) => cuda ? new CudaUnavailable(message) : new IOException(message);
 
-    private async Task<string> RunCompletionAsync(string executable, string? device, bool cuda, string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing)
+    private async Task<string> RunCompletionAsync(string executable, string? device, bool cuda, string prompt, string instructions, string? schema, int tokens, string weights, CancellationToken ct, RelaisWriting? writing, Stopwatch? clock)
     {
         // The b12921 interactive stdin path subtracts the input tokens from -n.
         // File-prompt mode reads the same private pipe to EOF before token generation.
@@ -655,7 +660,6 @@ internal sealed class RelaisLocalModel
         using var process = new Process { StartInfo = start };
         ct.ThrowIfCancellationRequested();
         var observer = Observer.Value;
-        var clock = observer is null ? null : Stopwatch.StartNew();
         double firstOutput = 0;
         bool answered = false;
         if (!process.Start()) throw EngineFailure(cuda, "Le moteur Relais n’a pas démarré.");
