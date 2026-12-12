@@ -313,19 +313,24 @@ internal sealed class RelaisLocalModel
     }
     private const string EndOfText = "[end of text]";
 
-    // Put the original task and its evidence last. Quoting the entire draft as one value prevents
-    // generated delimiters from turning a note into a second request or a source.
-    internal static string ReviewedWritingPrompt(string sealedRequest, string draft)
+    internal static string PrivateDraft(string raw)
     {
-        var note = draft.Trim();
+        var note = raw.AsSpan().Trim();
         if (note.EndsWith(EndOfText, StringComparison.Ordinal))
             note = note[..^EndOfText.Length].TrimEnd();
+        if (note.StartsWith("<think>", StringComparison.OrdinalIgnoreCase)) note = note["<think>".Length..];
         int close = note.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-        if (close >= 0) note = note[..close].Trim();
-        if (note.Length == 0) return sealedRequest;
-        return "Note de travail non vérifiée (JSON) : " + Sealed(JsonSerializer.Serialize(note, CompactJson))
-            + "\n\nDemande originale et données à utiliser :\n" + sealedRequest;
+        if (close >= 0) note = note[..close];
+        note = note.Trim();
+        int length = Math.Min(4000, note.Length);
+        if (length < note.Length && char.IsHighSurrogate(note[length - 1])) length--;
+        return note[..length].ToString();
     }
+
+    // Put the original task and its evidence last. Quote the draft as one value so its text cannot create a new field.
+    internal static string ReviewedWritingPrompt(string sealedRequest, string note) =>
+        note.Length == 0 ? sealedRequest : "Note de travail non vérifiée (JSON) : " + Sealed(JsonSerializer.Serialize(note, CompactJson))
+            + "\n\nDemande originale et données à utiliser :\n" + sealedRequest;
 
     // A request whose only constant head is its instructions, read again from its exact length.
     private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed)
@@ -557,7 +562,7 @@ internal sealed class RelaisLocalModel
         using var reader = new StreamReader(new MemoryStream(reply.Output), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         var result = await DrainAsync(reader, keep: 65536).ConfigureAwait(false);
         if (result is null) throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
-        return schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+        return schema is null ? PrivateDraft(result) : JsonOutput(result);
     }
 
     // Under Inference. Null when the resident engine does not answer: not here, refused weights, a request it declines, or an
@@ -728,7 +733,7 @@ internal sealed class RelaisLocalModel
             if (_device is null && _packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(cuda, "processus court");
             var result = await output.ConfigureAwait(false)
                 ?? throw new IOException("La réponse du moteur local dépasse 65 536 caractères : elle a été écartée sans être analysée.");
-            var answer = writing is not null ? result : schema is null ? result[..Math.Min(result.Length, 4000)] : JsonOutput(result);
+            var answer = writing is not null ? result : schema is null ? PrivateDraft(result) : JsonOutput(result);
             answered = true;
             return answer;
         }
