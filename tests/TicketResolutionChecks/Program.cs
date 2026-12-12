@@ -9,6 +9,11 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
     return;
 }
+if (args is ["--cuda-reception"])
+{
+    await RelaisCudaChecks.DownloadAsync();
+    return;
+}
 if (args is ["--cuda-composant", var archives, .. var mode])
 {
     if (mode.Length > 0 && mode is not ["--sans-carte"] and not ["--modele", _]) throw new ArgumentException("Option de qualification CUDA inconnue.");
