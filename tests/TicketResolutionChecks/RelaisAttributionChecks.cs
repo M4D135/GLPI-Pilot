@@ -47,6 +47,20 @@ internal static class RelaisAttributionChecks
             && Choose(operation, version with { Solution = "La mise à jour a été effectuée, aucune réinstallation réalisée." }).Grounded
             && Choose(operation, version with { Solution = "Aucune réinstallation réalisée et la mise à jour a été effectuée." }).Grounded,
             "Une intervention réalisée se distingue de sa planification, de sa négation et de l’achèvement d’une autre action.");
+        const string reading = "Dans le dossier #8811, quelle opération est consignée, sans supposer que le capteur a été restauré ?";
+        Require(Choose(reading, version).Grounded && !Choose(reading, version with { Solution = "Mise à jour prévue demain." }).Grounded
+            && !Choose(reading, version with { Solution = "Le dossier a été clos avec votre accord." }).Grounded,
+            "Une réserve sur un effet ne supplante pas la demande d’opération attestée ; fermeture et projet demeurent insuffisants.");
+        const string outcome = "Dans le dossier #8811, quelle issue l’intervention a-t-elle eue d’après la solution ?";
+        Require(Choose(outcome, pump with { Solution = "Le service a été rétabli." }).Grounded
+            && !Choose(outcome, pump with { Solution = "Le ticket est clos avec l’accord du demandeur." }).Grounded
+            && !Choose(outcome, pump with { Solution = "Le service pourrait être rétabli après contrôle." }).Grounded
+            && !Choose(outcome, pump with { Solution = "Le service n’a pas été rétabli." }).Grounded
+            && !Choose(outcome, pump with { Solution = "Si le service est rétabli, le dossier pourra être clos." }).Grounded
+            && !Choose(outcome, pump with { Solution = "Le service est rétabli ?" }).Grounded,
+            "Une issue effectivement rapportée se distingue d’une simple clôture et d’un résultat hypothétique ou nié.");
+        Require(!Choose("Le dossier #8811 confirme-t-il avoir restauré le capteur ?", version).Grounded,
+            "Demander directement la conséquence exige toujours sa preuve propre.");
         const string steps = "Le tableau de contrôle fonctionne à nouveau. Le nouveau profil colorimétrique est maintenant visible dans la console. L’accusé a été transmis par SMS à la permanence.";
         var words = RelaisAnswer.Supported("Le dossier colorimétrique [1]. " + steps, 1, "Par quel canal la permanence a-t-elle reçu l’accusé ?");
         var proof = TicketLibraryRelaisAssistant.Passage(steps, words, coverAnswer: true);
@@ -77,7 +91,9 @@ internal static class RelaisAttributionChecks
             "Une fois activé, rattacher l’espace partagé au profil personnel pour le rendre visible.", 12);
         var shortEntry = new RelaisQualityChecks.Ticket("8941", "version", "La mise à jour a été effectuée", "Atelier",
             "Le traitement des images de la sonde est interrompu.", [], "La mise à jour a été effectuée.", 13);
-        var library = distractors.Append(target).Append(shortEntry).ToArray();
+        var resultEntry = new RelaisQualityChecks.Ticket("8942", "liaison", "Liaison indisponible", "Atelier",
+            "La liaison de la station est perdue.", [], "Après l’intervention, le service a été rétabli.", 4);
+        var library = distractors.Append(target).Append(shortEntry).Append(resultEntry).ToArray();
         var (store, installation) = await RelaisQualityChecks.OpenAsync(root, new(library, []));
         var keys = library.Select(t => ObjectIdentity.Key(installation,"Ticket",t.Id)).ToList();
         var ranking = new RelaisRanking(keys, keys.ToDictionary(key => key, _ => .55), []) { OperatorQuestion = question };
@@ -100,6 +116,9 @@ internal static class RelaisAttributionChecks
         Require(restored.Sources.Select(s => s.Ticket.Id).SequenceEqual([shortEntry.Id])
             && restored.Points.Single().Quote.Contains("mise à jour a été effectuée"),
             "Une intervention consignée en peu de mots dans la rubrique Solution du ticket nommé reste lisible.");
+        var recorded = await Ask("Dans le dossier #8942, quelle issue l’intervention a-t-elle eue d’après la solution ?");
+        Require(recorded.Sources.Select(s => s.Ticket.Id).SequenceEqual([resultEntry.Id]) && recorded.Points.Single().Quote.Contains("rétabli"),
+            "Le résultat consigné dans le dossier ciblé doit être accessible dans le point de réponse.");
         var mismatch = await Ask("Dans le ticket #8940, le technicien confirme-t-il avoir remplacé le ventilateur ?");
         Require(mismatch.Message.Contains("confirmer") && mismatch.Sources.Count == 0 && mismatch.Points.Count == 0
             && mismatch.Similar.Single().Ticket.Id == target.Id && mismatch.Similar[0].Passages.Any(p => p.Section == "Rubrique Solution" && target.Solution.Contains(p.Texte)),

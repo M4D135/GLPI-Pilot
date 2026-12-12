@@ -23,6 +23,13 @@ internal static class RelaisAttribution
     private static readonly Regex Quantity = new(@"\b(?:\d+(?:[,.]\d+)?|une?|deux|trois|quatre|cinq|dix|quinze|trente)\s*(?:s|min|h|secondes?|minutes?|heures?|jours?)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Action = new(@"\b(?<action>(?:mis(?:e?s?)?|mettre)\s+a\s+jour|actualis\w*|remplac\w*|chang\w*|redemarr\w*|relanc\w*|reinitialis\w*|reinstall\w*|desinstall\w*|install\w*|supprim\w*|ajout\w*|branch\w*|debranch\w*|desactiv\w*|activ\w*|associ\w*|rattach\w*|nettoy\w*|restaur\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Confirms = new(@"\b(?:confirm\w*|prescrit\w*|recommand\w*|attest\w*|effectivement|a.t.il|a.t.elle|indiqu\w*\s+(?:avoir|que)|a ete|ont ete|a.remplace|a.redemarre)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex ReservedConsequence = new(@"\b(?:sans (?:pour autant )?(?:presumer|supposer|deduire|conclure|affirmer|garantir|prejuger)|independamment de (?:la question|savoir))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex OpenOperation = new(@"\b(?:quelle (?:operation|action|intervention|manipulation)|quel geste)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Reported = new(@"\b(?:consign\w*|document\w*|not[ée]\w*|mentionn\w*|enregistr\w*|rapport\w*|effectue\w*|realis\w*|solution)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex OpenOutcome = new(@"\b(?:quel (?:resultat|bilan)|quelle (?:issue|conclusion))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex AsksForCause = new(@"\b(?:caus\w*|permis|provoqu\w*|origine|grace a|pourquoi|comment|a pu|aurait)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex PossibleOutcome = new(@"\b(?:si|sous reserve|a condition|suppos\w*|sembl\w*|peut.etre|pourrait|aurait)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Outcome = new(@"\b(?:(?:ticket|dossier|incident|probleme|panne|dysfonctionnement)\b[^.;!?\n]{0,80}?\b(?:est|a ete) (?:bien )?(?:resolu\w*|corrig\w*|repar\w*)|(?:service|fonctionnement|acces) (?:est|a ete) (?:bien )?retabli|fonctionne (?:de nouveau|a nouveau))\b", RegexOptions.CultureInvariant);
     private static readonly Regex NominalUpdate = new(@"\b(?:la|une|cette|sa|de|les|des)\s+$", RegexOptions.CultureInvariant);
     private static readonly Regex DoneAfter = new(@"^\s*(?:(?:de|du|des|d['’]|sur)\s*(?:[\p{L}\p{N}-]+\s*){1,5})?(?:(?:a|ont|avait|avaient)\s+(?:bien\s+|deja\s+)?ete\s+|(?:est|sont)\s+)?(?:bien\s+|deja\s+)?(?:effectue\w*|realise\w*|termine\w*|acheve\w*)\b", RegexOptions.CultureInvariant);
     private static readonly Regex DoneBefore = new(@"\b(?:a|ont|avait|avaient)(?:\s+bien|\s+deja)?\s+(?:ete\s+|(?:effectue|realise|termine|acheve)\s+(?:la|le|une?|sa|son|les)\s+)?$", RegexOptions.CultureInvariant);
@@ -88,6 +95,18 @@ internal static class RelaisAttribution
 
     internal static bool RecordedOperation(string solution) => OperationClauses(solution).Any(clause =>
         !Unperformed.IsMatch(clause) && !Proposed.IsMatch(clause) && Action.Matches(clause).Any(action => CompletedAt(clause, action)));
+
+    // A question about the entry itself does not assert a consequence explicitly left open.
+    private static string MainQuestion(string text) => ReservedConsequence.Split(Normalize(text), 2)[0];
+    internal static bool AsksForRecordedOutcome(string question)
+    {
+        var main = MainQuestion(question);
+        return OpenOutcome.IsMatch(main) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);
+    }
+
+    internal static bool RecordedOutcome(string solution) => Regex.Matches(Normalize(solution), @"[^.!?;\n]+[.!?;]?")
+        .Select(match => match.Value).Any(sentence => !sentence.EndsWith('?') && !PossibleOutcome.IsMatch(sentence)
+            && !Unperformed.IsMatch(sentence) && !Proposed.IsMatch(sentence) && Outcome.IsMatch(sentence));
 
     private static bool CompletedAt(string clause, Match action) =>
         DoneAfter.IsMatch(clause[(action.Index + action.Length)..]) || DoneBefore.IsMatch(clause[..action.Index]);
@@ -181,6 +200,17 @@ internal static class RelaisAttribution
         var available = inScope.Where(i => !string.IsNullOrWhiteSpace(items[i].Solution)).ToList();
         if ((broad || Alternatives.IsMatch(question)) && !exclusive) return new(available, inScope, false, "", false);
 
+        if (exclusive)
+        {
+            var main = MainQuestion(question);
+            var asksOutcome = AsksForRecordedOutcome(main);
+            var asksOperation = OpenOperation.IsMatch(main) && Reported.IsMatch(main) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);
+            if (asksOutcome || asksOperation)
+            {
+                var recorded = available.Where(i => asksOutcome ? RecordedOutcome(items[i].Solution) : RecordedOperation(items[i].Solution)).ToList();
+                return new(recorded, inScope, true, recorded.Count > 0 ? "" : "Le dossier indiqué ne donne pas de passage qui établisse ce fait.", recorded.Count > 0);
+            }
+        }
         var action = Action.Match(normalized);
         var claim = exclusive && action.Success;
         var target = claim ? ObjectAfter(normalized, action.Index + action.Length) : [];

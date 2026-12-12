@@ -29,7 +29,8 @@ internal static class RelaisAdministrativeClosure
     internal static bool RequestsProcedure(string question)
     {
         var normalized = TicketLibraryResolutionService.RelaisNormalize(question);
-        return Procedure.IsMatch(normalized) && !Record.IsMatch(normalized);
+        return Procedure.IsMatch(normalized) && !Record.IsMatch(normalized)
+            && !(RelaisMessage.NamesTicket(question) && RelaisAttribution.AsksForRecordedOutcome(question));
     }
 
     internal static List<RelaisCase> Evidence(IEnumerable<RelaisCase> cases)
