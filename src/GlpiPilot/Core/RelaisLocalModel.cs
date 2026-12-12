@@ -313,6 +313,20 @@ internal sealed class RelaisLocalModel
     }
     private const string EndOfText = "[end of text]";
 
+    // Put the original task and its evidence last. Quoting the entire draft as one value prevents
+    // generated delimiters from turning a note into a second request or a source.
+    internal static string ReviewedWritingPrompt(string sealedRequest, string draft)
+    {
+        var note = draft.Trim();
+        if (note.EndsWith(EndOfText, StringComparison.Ordinal))
+            note = note[..^EndOfText.Length].TrimEnd();
+        int close = note.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+        if (close >= 0) note = note[..close].Trim();
+        if (note.Length == 0) return sealedRequest;
+        return "Note de travail non vérifiée (JSON) : " + Sealed(JsonSerializer.Serialize(note, CompactJson))
+            + "\n\nDemande originale et données à utiliser :\n" + sealedRequest;
+    }
+
     // A request whose only constant head is its instructions, read again from its exact length.
     private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed)
     {
@@ -331,8 +345,12 @@ internal sealed class RelaisLocalModel
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
         if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
         var prompt = Sealed(text);
+        var sampling = RelaisGenerationSettings.Capture(_model);
+        bool reviewing = sampling is { Thinks: true };
         Action<byte[]>? piece = null;
-        if (written is not null)
+        // A reviewed answer may start with an unmarked private prefix that only a later closing
+        // tag identifies. Publish it once after cleaning. Direct answers can still stream.
+        if (written is not null && !reviewing)
         {
             // A piece may end inside a character.
             var decoder = Encoding.UTF8.GetDecoder();
@@ -348,19 +366,25 @@ internal sealed class RelaisLocalModel
         try
         {
             TakeBack();
-            if (RelaisGenerationSettings.Capture(_model) is { Thinks: true } sampling)
+            if (sampling is { Thinks: true })
             {
                 // A private bounded pass precedes the final answer. Its tokens never reach the streaming callback.
-                var notes = await RunResidentAsync(prompt, null, writing.Instructions, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                var review = writing.Instructions + " Pour cette préparation privée, relève les preuves pertinentes et leurs limites. Si plusieurs sources divergent, vérifie leur portée, leur date et si l’une remplace l’autre.";
+                var notes = await RunResidentAsync(prompt, null, review, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
                 if (notes is null)
                 {
                     StopResident();
-                    notes = await RunProcessAsync(prompt, writing.Instructions, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                    notes = await RunProcessAsync(prompt, review, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
                 }
-                prompt += "\n\nBrouillon privé non vérifié (à contrôler contre les sources, jamais à recopier) :\n" + Sealed(notes[..Math.Min(notes.Length, 4000)]);
+                prompt = ReviewedWritingPrompt(prompt, notes);
+                writing = new(writing.Instructions + " La note de travail est provisoire. Seules la demande originale et ses données établissent les faits. En cas de divergence, contrôle la portée et l’actualité des sources avant de conclure.", writing.Grammar, writing.Tokens);
             }
-            if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, written is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
-                return Written(Encoding.UTF8.GetString(reply.Output));
+            if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, piece is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
+            {
+                var final = Written(Encoding.UTF8.GetString(reply.Output));
+                if (reviewing && final.Length > 0) written?.Invoke(final);
+                return final;
+            }
             StopResident();
             return Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false));
         }
