@@ -1,0 +1,134 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Composant de génération, macOS CPU",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-9b-distill",
+  "raisonnement": "balanced",
+  "reglageMoteur": "balanced",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 41.499495499999995,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 6141.1,
+          "tokensRepris": 0,
+          "tokensPrompt": 227,
+          "lecturePromptMs": 5943.36,
+          "tokensGeneres": 124,
+          "generationMs": 11732.22,
+          "premiereSortieMs": 12109.3,
+          "totalMs": 24104.6
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 381,
+          "lecturePromptMs": 10102.5,
+          "tokensGeneres": 75,
+          "generationMs": 7071.15,
+          "premiereSortieMs": 10151.2,
+          "totalMs": 17363.8
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "source",
+          "ok": false
+        }
+      ],
+      "dureeS": 29.804115000000003,
+      "verdict": "echouee",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 245,
+          "lecturePromptMs": 6854.58,
+          "tokensGeneres": 127,
+          "generationMs": 12366.16,
+          "premiereSortieMs": 6865.9,
+          "totalMs": 19498.5
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 280,
+          "lecturePromptMs": 8911.57,
+          "tokensGeneres": 13,
+          "generationMs": 1326,
+          "premiereSortieMs": 8946.8,
+          "totalMs": 10302.7
+        }
+      ]
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 19.9008088,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 175,
+          "lecturePromptMs": 4818.03,
+          "tokensGeneres": 67,
+          "generationMs": 8533.83,
+          "premiereSortieMs": 4824.5,
+          "totalMs": 13521.4
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 153,
+          "lecturePromptMs": 5380.62,
+          "tokensGeneres": 8,
+          "generationMs": 942.22,
+          "premiereSortieMs": 5411.3,
+          "totalMs": 6377
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Composant de génération, macOS CPU",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-9b-distill",
+  "raisonnement": "deep",
+  "reglageMoteur": "deep",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.0484804,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 240037
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.0290771,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 239589.3
+        }
+      ]
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.00329920000001,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 175,
+          "lecturePromptMs": 36744.47,
+          "tokensGeneres": 67,
+          "generationMs": 187294.43,
+          "premiereSortieMs": 36779.4,
+          "totalMs": 224369.2
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 15428.3
+        }
+      ]
+    }
+  ]
+}

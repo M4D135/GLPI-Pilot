@@ -67,3 +67,7 @@ Le premier prévol a différé la génération sur pression mémoire. Après tro
 ## Reproduction et preuves
 
 Les premières exécutions ont utilisé deux hôtes C# de mesure locaux, `Hote` et `Catalogue`. Le protocole livré regroupe leurs appels aux classes de production et aux six situations existantes. Le contrôle final du BGE restauré utilise l’hôte regroupé `Mesures`. Les empreintes des assemblages effectivement exécutés figurent dans le relevé matériel. Les fichiers d’archives et modèles ont été vérifiés indépendamment avant exécution. Le dossier de preuves contient uniquement les métadonnées et relevés des tests synthétiques. [Rapports utilisés pour les comparaisons strictes](evidence/2026-12-12-modeles-locaux/comparables/README.md) · [Commandes et conditions](evidence/2026-12-12-modeles-locaux/protocole/README.md) · [Fichiers et SHA-256](evidence/2026-12-12-modeles-locaux/fichiers.json) · [Matériel et moteurs](evidence/2026-12-12-modeles-locaux/machines.json)
+
+## Contre-mesure du 9B sur trois questions
+
+La série commencée à 12 h 20 sur le même Mac a obtenu 2/3 en équilibré et 2/3 en approfondi sur `adresse`, `version-recente` et `absence`. Sur ces trois questions, les scores initiaux étaient de 1/3 et 0/3. Les nombres de la campagne à six questions ci-dessus conservent leurs propres dénominateurs. [Durées, charge et trois comparaisons strictes](evidence/2026-12-12-modeles-locaux/contre-9b-1220/README.md)
