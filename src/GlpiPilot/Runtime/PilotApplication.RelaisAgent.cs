@@ -182,6 +182,7 @@ public sealed partial class PilotApplication
         Register("relais.agent.ask", (args, ct) => AskWithChatPolicyAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
         RegisterRelaisHarnessOperations();
+        RegisterRelaisCudaOperations();
         Register("relais.agent.open", async (a,ct) =>
         {
             var chat = FindRelaisConversation(Text(a,"conversationId",64)) ?? throw new InvalidOperationException("La conversation a expiré. Relancez la recherche.");
