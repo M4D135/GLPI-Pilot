@@ -41,7 +41,7 @@ Vérifié dans les sources de llama.cpp `b13077`, la version épinglée par le p
 | R0 | Pont KBZA : `HostReranker`, appel `rerank`, drapeau `--rerank`, repli sur l'ordre de fusion. | Fait, `fa4fc60`, 42 contrôles locaux |
 | R1 | Moteur : emplacement de classement dans `RelaisLlamaNative`, protocole du processus de travail, `RelaisLocalModel.RankAsync` ; contrôles statiques des liaisons. Aucun appelant. | Fait, `22a1b62` ; liaisons vérifiées sur le vrai `llama.dll` (run 48598375567) |
 | R2 | Composant : catalogue Q8_0, installation explicite, vérification, reprise, retrait et réglage de conversation désactivé par défaut. | Fait, `61547b2` à `f418a91` ; qualifié par windows.yml (run 48640172163) et intégré. |
-| R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Fait, `f6dcf1d`, et intégré. Côté hôte, qualifié par windows.yml (`KbzaRankingChecks`, run 48640172163). Le parcours avec le vrai noyau KBZA (`KbzaRuntimeChecks`) demande le pack privé : il reste à rejouer dans la qualification privée. |
+| R3a | Conversations : l’hôte KBZA répond à `rerank` et passe `--rerank` avec le choix activé, les poids et le moteur résident disponibles. | Fait, `f6dcf1d`, et intégré. Côté hôte, qualifié par windows.yml (`KbzaRankingChecks`, run 48640172163). Le parcours avec le vrai noyau KBZA (`KbzaRuntimeChecks`) passe sur le Mac depuis le 12 décembre 2026 (dernière section) ; son volet Windows reste à rejouer dans la qualification privée. |
 | R3b | Tickets et documents : reclasser les premiers candidats avant de choisir les sources. | Fait, `20ce081` et `80d18ed` ; qualifié par windows.yml (run 48755931277) et intégré. Aucun gain mesuré : R4. |
 | R4a | Contrôle réel Windows `--relais-rank-real`, installation du reclasseur et exécution dans `relais-v5-check.yml`. | Fait, `b6df0b7` ; vert avec les poids exacts (run 48640163675), puis à chaque qualification par windows.yml. |
 | R4 (suite) | Banc avec/sans reclassement, mémoire et délai sur le poste cible, puis décision du réglage par défaut. | À faire ; aucun gain ni défaut nouveau annoncé. |
@@ -93,7 +93,7 @@ Pour ChatGPT, depuis GitHub. Les règles du dépôt sont celles du lot A (`LOT-A
 - Le statut `removable` conserve le bouton de retrait lorsqu’il ne reste qu’un téléchargement `.partial`. Les copies du reclasseur reconnues par le catalogue sont retirées ensemble ; un dossier de pack sans fichier concerné ne reçoit aucun verrou d’écriture. Le choix de la case est conservé après le retrait.
 - Le contrôle réel utilise une procédure VPN, un contexte général VPN et une recette hors sujet. Deux appels identiques exigent les mêmes scores ; l’indépendance, la permutation et la demande après refus acceptent un écart de `1e-4`. Une garde globale de huit minutes et une étape CI de dix minutes bornent les blocages, sans fixer de seuil de performance. Le nettoyage existant avec `if: always()` couvre déjà le nouveau GGUF.
 
-Ces changements ont depuis été compilés et qualifiés sous Windows : contrôles C# sans modèle, vrai moteur avec les poids exacts et côté hôte du rappel KBZA (runs 48640163675 et 48640172163). Le parcours avec le vrai noyau KBZA reste à rejouer dans la qualification privée. Rien de cela ne mesure la qualité. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
+Ces changements ont depuis été compilés et qualifiés sous Windows : contrôles C# sans modèle, vrai moteur avec les poids exacts et côté hôte du rappel KBZA (runs 48640163675 et 48640172163). Le parcours avec le vrai noyau KBZA a été joué ensuite sur le Mac (dernière section) ; son volet Windows reste à rejouer dans la qualification privée. Rien de cela ne mesure la qualité. La comparaison de justesse, la mémoire avec le gros modèle et le choix éventuel de Q4_K_M restent ouverts.
 
 ### Réalisation R3b, 11 décembre 2026
 
@@ -145,3 +145,14 @@ Premier jet écrit par le Spark, relu, corrigé et complété par Claude sur `fe
 - L'ordre actuel reste le repli : sans reclasseur installé, sans réglage, sur un refus ou un délai dépassé, la recherche rend exactement ce qu'elle rend aujourd'hui.
 - Le noyau KBZA épinglé : le pont lui passe un reclasseur, il n'est pas modifié.
 - Aucune nouvelle dépendance, aucun service, aucun appel réseau hors du téléchargement explicite du fichier épinglé.
+
+## Vrai noyau KBZA sur le Mac, 12 décembre 2026
+
+Le contrôle du reclasseur avec le vrai noyau n'avait jamais tourné, faute de composant privé. Il a été joué sur le Mac avec le noyau épinglé `eb47675`. Les 135 fichiers autorisés ont été extraits du dépôt KBZA de David sur son Forgejo, en lecture seule ; `prepare.py` a vérifié leurs empreintes. La copie GitHub `M4D135/kbza` n'a pas ce commit. Aucun des deux dépôts n'a été modifié.
+
+- **Premier essai, en échec.** La recherche de base ne rendait rien. Le contrôle enregistrait son historique sans vecteurs : le moteur restait lexical, et la projection demandée ensuite ne traitait aucun message. L'application, elle, enregistre avec les vecteurs dès que BGE est installé, puis lance la projection : son ordre est le bon.
+- **Contrôle corrigé.** L'historique est enregistré comme le fait l'application avec BGE. Le contrôle exige aussi que la projection traite les messages, et affiche la réponse reçue en cas d'échec. Les cinq contrôles KBZA de l'hôte passent (`--kbza-only`, avec le Python 3.14 de Homebrew).
+- **Script de qualification Windows.** `Invoke-Qualification.ps1` exigeait exactement quatre contrôles KBZA. Le reclasseur en a ajouté un cinquième le 10 décembre : la qualification privée aurait échoué, même avec tout au vert. Le script en exige maintenant cinq.
+- **Pont.** Les 42 contrôles Python passent contre les sources exactes. Avec un Python 3.12 autonome, dont SQLite est intégré à l'interpréteur, un contrôle de démarrage échoue, car il cherche le fichier du module SQLite. Ce n'est pas un défaut du noyau : ce contrôle visait le runtime Cygwin, où il passait en 5.8.
+
+Reste le volet Windows : runtime Cygwin, BGE réel, second compte, packs et vrai exécutable. Il demande une machine Windows. Ce jour-là, le PC Windows de David ne répondait pas, et la CI d'un dépôt privé est bloquée.
