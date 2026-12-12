@@ -264,7 +264,7 @@ public sealed partial class PilotApplication
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
-        var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
+        var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools, turn.Question, chat.Thread);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted; probe.Figures = null; }
         var pieces = used.Select(source => source.Conversation is { } conversation ? new RelaisPiece(conversation.EvidenceText,
                 new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }

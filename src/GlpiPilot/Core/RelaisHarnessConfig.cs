@@ -121,6 +121,7 @@ internal static class RelaisHarnessConfig
         + "Cherche les documents importés avec chercher_documents, même pour des procédures RH, règles ou tableaux. Réponds uniquement d’après les passages ; lire_document sert à un détail manquant. "
         + "Cherche aussi les anciens échanges avec chercher_conversations quand la personne reprend un sujet ou demande ce qui a été discuté. lire_conversation donne les échanges utiles du même sujet. Cite ces passages par [C1], avec leur date et leur auteur ; une réponse proposée dans le passé ne prouve pas une résolution ni un fait actuel. "
         + "Cite les tickets par leur numéro entre crochets, les documents par le repère fourni, comme [D1]. N’invente aucun numéro, repère ou fichier. Si rien n’est trouvé, dis-le. "
+        + "Réponds au problème posé. Ne propose une opération sur le ticket que si la personne la demande et que son état le permet. "
         + "Tu ne modifies rien dans GLPI et tu n’enregistres rien toi-même : tu prépares un aperçu, la personne le confirme dans l’application.";
 
     internal const string UserInstructions = "Tu es Relais, l’assistant du portail d’assistance GLPI-AIPilot. Réponds en français avec « vous ». "

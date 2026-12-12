@@ -63,9 +63,23 @@ internal static class RelaisHarnessAnswer
     /// <summary>The tickets shown that the answer cites, in the order of its text, then the others.</summary>
     internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null, RelaisConversationSource? Conversation = null, RelaisHelpSource? Help = null);
 
-    internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools)
+    internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools,
+        string question = "", RelaisThread? thread = null)
     {
-        var (text, ids) = RelaisHarnessText.Numbered(result.Text, tools.SourceIds);
+        IReadOnlyCollection<string> allowed = tools.SourceIds;
+        var nearby = tools.Tickets.ToList();
+        if (RelaisChatPolicy.StrictEvidence && question.Length > 0 && tools.Tickets.Count > 0)
+        {
+            var tickets = tools.Tickets;
+            var attribution = RelaisAttribution.Choose(question, thread?.Cited ?? [],
+                tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
+                    t.IndexOnly ? "" : t.Solution)).ToList());
+            nearby = attribution.Nearby.Select(index => tickets[index]).ToList();
+            if (attribution.Unconfirmed.Length > 0) return (attribution.Unconfirmed, [], nearby.Take(OthersShown).ToList());
+            var evidence = attribution.Evidence.Select(index => tickets[index].Id).ToHashSet(StringComparer.Ordinal);
+            allowed = allowed.Where(id => evidence.Contains(id) || !attribution.Exclusive && !char.IsDigit(id[0])).ToList();
+        }
+        var (text, ids) = RelaisHarnessText.Numbered(result.Text, allowed);
         var sources = ids.Select(id => id.StartsWith('A') ? new Source(Help: tools.Help.Single(help => help.Id == id).Source)
             : id.StartsWith('C') ? new Source(Conversation: tools.Conversations.Single(conversation => conversation.Id == id).Source)
             : id.StartsWith('D') ? new Source(Document: tools.Documents.Single(document => document.Id == id).Source)
@@ -78,15 +92,23 @@ internal static class RelaisHarnessAnswer
             if (sources.Count == 0)
                 text = tools.Counted ? string.Join('\n', tools.Counts) : RelaisChatPolicy.Unknown;
             else if (!RelaisEvidenceGate.Accept(text, excerpts))
+            {
+                var matched = RelaisEvidenceGate.MatchingReferences(text, excerpts);
+                if (matched.Count > 0)
+                {
+                    sources = matched.Select(number => sources[number - 1]).ToList();
+                    excerpts = matched.Select(number => excerpts[number - 1]).ToList();
+                }
                 text = "Voici les passages vérifiés des sources trouvées.\n\n" + string.Join("\n\n", excerpts.Select((excerpt, index) => "« " + Regex.Replace(excerpt, @"\[(\d{1,2})\]", "($1)", RegexOptions.CultureInvariant) + " » [" + (index + 1) + "]"));
+            }
         }
-        return (text, sources, tools.Tickets.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
+        return (text, sources, RelaisChatPolicy.StrictEvidence && sources.Count > 0 ? [] : nearby.Where(t => !ids.Contains(t.Id)).Take(OthersShown).ToList());
     }
 
     internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
     {
         static TicketReference Of(RelaisToolTicket ticket) => new(ticket.Id, ticket.Url);
-        var (text, cited, others) = Sourced(result, tools);
+        var (text, cited, others) = Sourced(result, tools, question, thread);
         // The passage of the library, whose content was checked again just before. A ticket without a solution shows its problem.
         var sources = new List<RelaisSolutionSource>();
         var points = new List<RelaisLocalPoint>();

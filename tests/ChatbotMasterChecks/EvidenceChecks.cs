@@ -172,6 +172,17 @@ internal static class EvidenceChecks
             var sourced = RelaisHarnessAnswer.Sourced(Result("Le redémarrage du serveur a résolu le problème. [42]"), tools);
             MasterCheck.Require(sourced.Text.Contains(failed, StringComparison.Ordinal) && !sourced.Text.Contains("a résolu", StringComparison.Ordinal), "contradictory OpenCode result was admitted");
         });
+        await MasterCheck.Run("a read ticket cited by OpenCode cannot replace the requested ticket", () =>
+        {
+            var tools = new FixtureTools();
+            tools.Tickets.Add(FixtureTools.Detail);
+            tools.Tickets.Add(new("73", "https://glpi-fixture.invalid/front/ticket.form.php?id=73", "Clavier", Solution: "Le clavier a été remplacé."));
+            var sourced = RelaisHarnessAnswer.Sourced(Result(Verified + " [42][73]"), tools, "Quel port est indiqué dans le ticket #42 ?");
+            MasterCheck.Require(sourced.Cited.Count == 1 && sourced.Cited[0].Ticket?.Id == "42" && sourced.Others.Count == 0 &&
+                !sourced.Text.Contains("clavier", StringComparison.OrdinalIgnoreCase), "an unrelated read ticket was cited or shown as a nearby card");
+            var absent = RelaisHarnessAnswer.Sourced(Result("Le clavier a été remplacé. [73]"), tools, "Le ticket #42 prescrit-il de remplacer le clavier ?");
+            MasterCheck.Require(absent.Cited.Count == 0 && !absent.Text.Contains("a été remplacé", StringComparison.Ordinal), "the component certified an action from a different ticket");
+        });
         await MasterCheck.Run("a verified native ticket count replaces all generated wording including an invented solved status", () =>
         {
             var tools = new FixtureTools(); tools.Counts.Add("Total : 180000 tickets");
