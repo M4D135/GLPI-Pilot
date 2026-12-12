@@ -48,6 +48,7 @@ internal static class RelaisHarnessFakes
         private readonly Lock writing = new();
         private readonly Dictionary<long, TaskCompletionSource<JsonElement>> asked = [];
         private readonly Dictionary<string, CancellationTokenSource> prompts = [];
+        private readonly Dictionary<string, string> searchPrompts = [];
         private Mcp? tools;
         private int sessions, requests = 100;
 
@@ -84,6 +85,9 @@ internal static class RelaisHarnessFakes
                     case "session/prompt":
                         var current = RelaisAcpClient.Text(parameters, "sessionId");
                         var text = RelaisAcpClient.Text(parameters.GetProperty("prompt")[0], "text");
+                        if (text.Contains("[[promesse-", StringComparison.Ordinal)) searchPrompts[current] = text;
+                        else if (text == RelaisHarnessConfig.ContinueSearch && searchPrompts.Remove(current, out var first))
+                            text = first.Replace("]]", "-suite]]", StringComparison.Ordinal);
                         _ = Task.Run(() => PromptAsync(id, current, text, prompts[current].Token));
                         break;
                     default: Write(new { jsonrpc = "2.0", id, error = new { code = -32601, message = "non" } }); break;
@@ -205,6 +209,25 @@ internal static class RelaisHarnessFakes
                         Say("Reçu : " + given);
                         End();
                         break;
+                    case "promesse-lue":
+                    case "promesse-repetee":
+                    case "promesse-sans-source":
+                    case "promesse-annulee":
+                        Say("Je cherche les passages sur la coupure du VPN dans nos échanges précédents."); End(); break;
+                    case "promesse-budget":
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        await Call(RelaisTools.Read, new { ticket = 42 });
+                        Say("Je vais consulter un autre ticket."); End(); break;
+                    case "promesse-lue-suite":
+                        await Call(RelaisTools.Search, new { question = "vpn" });
+                        Say("Le ticket [42] dit de relancer le client."); End(); break;
+                    case "promesse-repetee-suite":
+                        Say("Un instant. Je vais consulter les tickets."); End(); break;
+                    case "promesse-sans-source-suite":
+                        Say("Le ticket [42] recommande de changer de câble. Une solution a été trouvée."); End(); break;
+                    case "promesse-annulee-suite":
+                        await Task.Delay(Timeout.Infinite, cancelled).ContinueWith(_ => { }, TaskScheduler.Default);
+                        End("cancelled"); break;
                     case "annonce":
                         Say("Je vais chercher cela.");
                         await Call(RelaisTools.Search, new { question = "vpn" });
