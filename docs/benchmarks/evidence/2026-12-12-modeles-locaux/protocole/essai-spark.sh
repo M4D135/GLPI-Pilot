@@ -8,6 +8,7 @@ cg="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
 printf 'cgroup=%s\n' "$cg"
 for file in memory.max memory.high memory.swap.max cpu.max; do echo "$file $(cat "$cg/$file")"; done
 [ "$(cat "$cg/memory.max")" = 20401094656 ] && [ "$(cat "$cg/memory.swap.max")" = 0 ] || exit 78
+[ "$(cat "$cg/memory.high")" = 18253611008 ] && [ "$(cat "$cg/cpu.max")" = "300000 100000" ] || exit 78
 date -u; free -h
 nice -n 19 ionice -c3 "$DOTNET_ROOT/dotnet" "$bench_root/hote/Mesures.dll" catalogue "$bench_root" qwen4-35b-a3b "$bench_root/generation-35b.json" fast,balanced,deep adresse,version-recente,absence,contradiction,instruction-dans-source,valeur-document > generation-35b.log 2>&1 &
 job=$!
@@ -20,6 +21,7 @@ while kill -0 "$job" 2>/dev/null; do
     echo "Arrêt du seul essai : marge mémoire ou pression insuffisante."
     kill -TERM "$job" || true
     wait "$job" || true
+    cat "$cg/cpu.stat"
     exit 76
   fi
   sleep 4

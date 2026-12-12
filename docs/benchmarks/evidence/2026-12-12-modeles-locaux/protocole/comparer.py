@@ -1,13 +1,18 @@
 """Synthétise les relevés du banc de composants et du parcours de bibliothèque."""
 
+import argparse
 from pathlib import Path
 import json
 import subprocess
 import sys
 
-w = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("dossier", type=Path)
+parser.add_argument("--banc", type=Path, help="version du comparateur strict à utiliser")
+args = parser.parse_args()
+w = args.dossier.resolve()
 repo = Path(__file__).resolve().parents[5]
-bench = repo / "build-tools/relais_bench.py"
+bench = args.banc or repo / "build-tools/relais_bench.py"
 fixture = json.loads(
     (repo / "tests/TicketResolutionChecks/fixtures/bibliotheque.json").read_text()
 )
@@ -107,13 +112,14 @@ def parcours():
             if q["attendus"] and not row.get("error"):
                 # Controlled fixture with verbatim stored solutions. The displayed quote must also match its own ticket.
                 hits = []
-                ids = []
+                inaccurate = []
                 for point in row["points"]:
                     ident = point["sourceKey"].rsplit(":", 1)[-1]
-                    ids.append(ident)
                     source = tickets.get(ident, {}).get("solution", "")
                     quoted = norm(point["quote"])
                     valid = len(quoted) >= 8 and quoted in norm(source)
+                    if not valid:
+                        inaccurate.append(ident)
                     if ident in q["attendus"] and valid:
                         hits.append(ident)
                 cs = [
@@ -122,7 +128,13 @@ def parcours():
                         ",".join(q["attendus"]),
                         ",".join(hits) or "absente",
                         bool(hits),
-                    )
+                    ),
+                    criteria(
+                        "chaque citation appartient à sa source",
+                        "toutes",
+                        ",".join(inaccurate) if inaccurate else "toutes",
+                        not inaccurate and bool(row["points"]),
+                    ),
                 ]
             elif q["id"] == "hors-1" and not row.get("error"):
                 msg = row["message"].strip()
@@ -191,13 +203,12 @@ def model():
             rows,
             j["id"],
         )
-    if j["complete"]:
-        for a, b in [("fast", "balanced"), ("balanced", "deep")]:
-            compare(
-                w / ("generation-9b-" + a + "-strict.json"),
-                w / ("generation-9b-" + b + "-strict.json"),
-                w / ("compare-9b-" + a + "-" + b + ".txt"),
-            )
+    for a, b in [("fast", "balanced"), ("balanced", "deep")]:
+        compare(
+            w / ("generation-9b-" + a + "-strict.json"),
+            w / ("generation-9b-" + b + "-strict.json"),
+            w / ("compare-9b-" + a + "-" + b + ".txt"),
+        )
 
 
 def dense():
@@ -243,6 +254,7 @@ def mini():
     if not source.exists():
         return
     trial = get(source)
+    prompts = get(w / "questions-generation.json")
     reports = []
     for variant in ["official", "source-focused"]:
         rows = []
@@ -253,7 +265,7 @@ def mini():
             observed = dict(
                 row,
                 id=row["case"] + "-" + row["cache"],
-                question=row["case"] + " (" + row["cache"] + ")",
+                question=prompts[row["case"]],
             )
             rows.append(
                 make_row(
