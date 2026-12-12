@@ -1,5 +1,5 @@
-Avant : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · ? · réglage official
-Après : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · ? · réglage source-focused
+Avant : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · off · réglage official
+Après : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · off · réglage source-focused
 DURÉE adresse-cold : 12,2 s → 87,9 s
 DURÉE version-recente-cold : 15,6 s → 21,8 s
 DURÉE version-recente-warm : 10,1 s → 7,0 s

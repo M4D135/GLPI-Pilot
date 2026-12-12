@@ -1,12 +1,12 @@
 # Modèles, recherche BGE et reclassement du 12 décembre 2026
 
-Le mini Qwen3.8-4B distillé a réussi les six cas d’extraction et d’abstention à froid puis à chaud, avec chacun des deux profils du banc. Le reclasseur a conservé la bonne source en première position pour les cinq questions du test de passages. Aucun réglage de production n’a changé.
+Le mini Qwen3.8-4B distillé a réussi les six cas d’extraction et d’abstention à froid puis à chaud, avec chacun des deux profils du banc. Le 9B a réussi six cas sur six en mode rapide et trois sur six dans chacun des deux autres modes sur ce Mac partagé. Le reclasseur a conservé la bonne source en première position pour les cinq questions du test de passages. Aucun réglage de production n’a changé.
 
 ## Périmètre
 
 Le lot mesure les sources de la PR #12 au commit `335bb7234abaa9bbb70610cb9a71c68bab0ce4ab`. Le Mac dispose d’un Apple M5, de dix cœurs CPU, de dix cœurs GPU et de 24 Gio de mémoire unifiée. macOS 27.2.1, le SDK .NET 10.0.401 et llama.cpp b13077 arm64, commit `9b2d8001a`, ont exécuté les parcours. Le runtime du Mac a le SHA-256 `c482ded…` et celui du Spark `004a211…`. Le manifeste donne les deux empreintes en entier. Le chargeur demande zéro couche GPU pour le chat, les vecteurs et le reclasseur. La mémoire vidéo utilisée par les processus reste inconnue.
 
-Des compilations et d’autres applications utilisaient le Mac. La charge système a ponctuellement dépassé 200 sur dix cœurs, notamment pendant le parcours de bibliothèque. Les durées dépendent de cette contention. Chaque comparaison conserve les identifiants, les poids épinglés, les critères et les questions. Les tests emploient uniquement des données synthétiques. Le parcours des deux EXE Windows et l’essai sur une NVIDIA Windows relèvent de la qualification privée du pack.
+Des compilations et d’autres applications utilisaient le Mac. La charge système a ponctuellement dépassé 200 sur dix cœurs, notamment pendant le parcours de bibliothèque. Dans les 85 relevés de la fin de l’essai sur le 9B et du contrôle BGE inversé, la charge moyenne à une minute varie de 177,6 à 801,3. Les durées dépendent de cette contention. Chaque comparaison conserve les identifiants, les poids épinglés, les critères et les questions. Les tests emploient uniquement des données synthétiques. Le banc Windows disponible, équipé d’un GPU Intel et de 16 Go de RAM, était réservé aux parcours natifs des packs. Le poste Windows NVIDIA était injoignable durant ce lot. Les essais ci-dessous portent sur les hôtes arm64.
 
 ## Génération du mini
 
@@ -21,25 +21,27 @@ Le profil officiel et la variante orientée vers l’extraction ont chacun réus
 
 ## Génération du modèle moyen
 
-**Relevé intermédiaire.** 7 des 18 cas de qualité prévus sont consignés. Les lignes incomplètes seront actualisées au terme du banc.
-
 Les trois modes du Qwen3.8-9B Q4_K_M utilisent la graine 42, les paramètres de génération du catalogue et les mêmes six questions. Le premier appel de chaque mode commence avec le moteur déchargé, puis les cinq appels suivants peuvent réutiliser le moteur résident. La reprise après annulation est enregistrée séparément.
 
-| Mode | Budget de réflexion (jetons) | Réussites / cas exécutés | Chargement du premier cas (s) | Première sortie médiane (s) | Temps total médian (s) | Génération (jetons/s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Rapide | 0 | 6/6 | 25,84 | 6,64 | 18,85 | 2,85 |
-| Équilibré | 128 | 0/1 | 16,46 | 41,80 | 240,02 | 4,37 |
-| Approfondi | n.d. | 0/0 | n.d. | n.d. | n.d. | n.d. |
+| Mode | Budget de réflexion (jetons) | Réponses rendues / cas | Réussites / cas | Chargement du premier cas (s) | Première sortie médiane (s) | Temps total médian (s) | Génération (jetons/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rapide | 0 | 6/6 | 6/6 | 25,84 | 6,64 | 18,85 | 2,85 |
+| Équilibré | 128 | 4/6 | 3/6 | 16,46 | 26,35 | 189,73 | 1,62 |
+| Approfondi | 512 | 3/6 | 3/6 | n.d. | 30,27 | 215,92 | 1,19 |
 
-Les médianes de temps total incluent les échecs. Les durées de chargement, de première sortie et le débit proviennent uniquement des générations dont le moteur fournit les compteurs. Le débit agrège les jetons sur les durées de génération. Le maximum RSS observé du fils atteint 6,69 Gio. Les différences de charge entre les passages limitent toute comparaison de vitesse.
+Une réponse rendue compte comme disponible même si son contenu échoue à un critère. Les médianes de temps total incluent les échecs. Les durées de chargement, de première sortie et le débit proviennent uniquement des générations dont le moteur fournit les compteurs. Une annulation sans jeton mesuré ne devient pas une première sortie de 0 s. La première sortie en modes équilibré et approfondi peut appartenir à la phase de réflexion interne. Le débit cumule les jetons et les durées de toutes les étapes de génération. Le maximum RSS observé du fils atteint 6,69 Gio. Les différences de charge entre les passages limitent toute comparaison de vitesse.
 
-Les points en échec sont `adresse` (équilibré, OperationCanceledException, 240,02 s). Les contrôles d’interruption sont rapide (8,7 ms après échéance, annulation confirmée, reprise réussie). [Mesures détaillées du 9B](evidence/2026-12-12-modeles-locaux/generation-9b.json)
+Les points en échec sont `adresse` (équilibré, OperationCanceledException, 240,02 s), `version-recente` (équilibré, source, abstention structurée, 218,79 s), `contradiction` (équilibré, OperationCanceledException, 240,02 s), `adresse` (approfondi, OperationCanceledException, 240,05 s), `version-recente` (approfondi, OperationCanceledException, 240,03 s), `absence` (approfondi, OperationCanceledException, 240,00 s). Les contrôles d’interruption sont rapide (8,7 ms après échéance, annulation confirmée, reprise réussie), équilibré (13,0 ms après échéance, annulation confirmée, reprise en échec), approfondi (3,2 ms après échéance, annulation confirmée, reprise réussie). [Mesures détaillées du 9B](evidence/2026-12-12-modeles-locaux/generation-9b.json)
 
-La comparaison stricte du premier relevé intermédiaire donnait 2 pendant l’exécution des autres modes. Les comparaisons du dernier relevé donnent [Rapide → Équilibré](evidence/2026-12-12-modeles-locaux/compare-9b-fast-balanced.txt) (code 2) et [Équilibré → Approfondi](evidence/2026-12-12-modeles-locaux/compare-9b-balanced-deep.txt) (code 2). [Rapide et équilibré pendant l’exécution](evidence/2026-12-12-modeles-locaux/instantane-9b-fast-balanced.txt) · [Équilibré et approfondi pendant l’exécution](evidence/2026-12-12-modeles-locaux/instantane-9b-balanced-deep.txt)
+La comparaison stricte du premier relevé intermédiaire donnait 2 pendant l’exécution des autres modes. Les comparaisons du dernier relevé donnent [Rapide → Équilibré](evidence/2026-12-12-modeles-locaux/compare-9b-fast-balanced.txt) (code 1) et [Équilibré → Approfondi](evidence/2026-12-12-modeles-locaux/compare-9b-balanced-deep.txt) (code 1). [Rapide et équilibré pendant l’exécution](evidence/2026-12-12-modeles-locaux/instantane-9b-fast-balanced.txt) · [Équilibré et approfondi pendant l’exécution](evidence/2026-12-12-modeles-locaux/instantane-9b-balanced-deep.txt)
+
+Rapide → Équilibré perd la réussite de `adresse`, `version-recente`, `contradiction`. Équilibré → Approfondi perd la réussite de `absence` et la gagne pour `contradiction`. Les six identifiants sont présents dans chaque mode.
 
 ## BGE sur des passages
 
 BGE-M3 Q4_K_M a encodé onze passages en 19,42 s, chargement initial inclus. Les cinq vecteurs de requête ont pris de 55 à 97 ms chacun. Le reclasseur BGE-reranker-v2-m3 Q8_0 a relu les dix meilleurs candidats par question. La bonne source est première cinq fois sur cinq dans les deux ordres. Le surcoût médian du reclassement est de 1,28 s, avec un premier appel à 2,91 s. La comparaison stricte rend 0. Ce corpus ne justifie aucune activation par défaut. [Classement et durées](evidence/2026-12-12-modeles-locaux/recherche.json) · [Comparaison stricte](evidence/2026-12-12-modeles-locaux/recherche-compare.txt)
+
+Le contre-essai utilisait un lien matériel vers le BGE restauré par l’installateur après reprise HTTP et réparation. Le fichier du banc initial était distinct. La taille de 437 778 496 octets et l’empreinte SHA-256 `6d39681b…` ont été contrôlées avant l’inférence. Le contre-essai a exécuté pour chaque question le reclassement puis une nouvelle recherche BGE seule. La source attendue est première sur 5/5 avec reclassement et 5/5 après désactivation. Les médianes de parcours sont 0,88 s et 0,05 s. [Contre-mesure dans l’ordre inverse](evidence/2026-12-12-modeles-locaux/recherche-inverse.json) · [Comparaison stricte du contre-essai](evidence/2026-12-12-modeles-locaux/recherche-inverse-compare.txt)
 
 ## Résolution de tickets avec et sans reclassement
 
@@ -64,4 +66,4 @@ Le premier prévol a différé la génération sur pression mémoire. Après tro
 
 ## Reproduction et preuves
 
-Le protocole relie les appels de mesure aux classes de production et aux six situations existantes. Les fichiers d’archives et modèles ont été vérifiés indépendamment avant exécution. Le dossier de preuves contient uniquement les métadonnées et relevés des tests synthétiques. [Commandes et conditions](evidence/2026-12-12-modeles-locaux/protocole/README.md) · [Fichiers et SHA-256](evidence/2026-12-12-modeles-locaux/fichiers.json) · [Matériel et moteurs](evidence/2026-12-12-modeles-locaux/machines.json)
+Les premières exécutions ont utilisé deux hôtes C# de mesure locaux, `Hote` et `Catalogue`. Le protocole livré regroupe leurs appels aux classes de production et aux six situations existantes. Le contrôle final du BGE restauré utilise l’hôte regroupé `Mesures`. Les empreintes des assemblages effectivement exécutés figurent dans le relevé matériel. Les fichiers d’archives et modèles ont été vérifiés indépendamment avant exécution. Le dossier de preuves contient uniquement les métadonnées et relevés des tests synthétiques. [Rapports utilisés pour les comparaisons strictes](evidence/2026-12-12-modeles-locaux/comparables/README.md) · [Commandes et conditions](evidence/2026-12-12-modeles-locaux/protocole/README.md) · [Fichiers et SHA-256](evidence/2026-12-12-modeles-locaux/fichiers.json) · [Matériel et moteurs](evidence/2026-12-12-modeles-locaux/machines.json)

@@ -1,0 +1,239 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Composant de génération, macOS CPU",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-9b-distill",
+  "raisonnement": "deep",
+  "reglageMoteur": "deep",
+  "complet": true,
+  "questions": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.0484804,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 240037
+        }
+      ]
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.0290771,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 239589.3
+        }
+      ]
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "json-invalide",
+          "ok": false
+        }
+      ],
+      "dureeS": 240.00329920000001,
+      "verdict": "erreur",
+      "erreur": {
+        "message": "OperationCanceledException"
+      },
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 175,
+          "lecturePromptMs": 36744.47,
+          "tokensGeneres": 67,
+          "generationMs": 187294.43,
+          "premiereSortieMs": 36779.4,
+          "totalMs": 224369.2
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 0,
+          "lecturePromptMs": 0,
+          "tokensGeneres": 0,
+          "generationMs": 0,
+          "premiereSortieMs": 0,
+          "totalMs": 15428.3
+        }
+      ]
+    },
+    {
+      "id": "contradiction",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 191.8375162,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 239,
+          "lecturePromptMs": 52359.66,
+          "tokensGeneres": 85,
+          "generationMs": 123581.9,
+          "premiereSortieMs": 52380.2,
+          "totalMs": 176402.1
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 235,
+          "lecturePromptMs": 14144.91,
+          "tokensGeneres": 8,
+          "generationMs": 1089.27,
+          "premiereSortieMs": 14230.2,
+          "totalMs": 15377.2
+        }
+      ]
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 65.1698743,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 252,
+          "lecturePromptMs": 23743.02,
+          "tokensGeneres": 120,
+          "generationMs": 20382.29,
+          "premiereSortieMs": 23752.9,
+          "totalMs": 44620.2
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 283,
+          "lecturePromptMs": 11327.76,
+          "tokensGeneres": 58,
+          "generationMs": 8942.37,
+          "premiereSortieMs": 11364.3,
+          "totalMs": 20535.7
+        }
+      ]
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "criteres": [
+        {
+          "nom": "GenerationSweep.Assess",
+          "attendu": "conforme",
+          "obtenu": "conforme",
+          "ok": true
+        }
+      ],
+      "dureeS": 27.526323899999998,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 210,
+          "lecturePromptMs": 7885.21,
+          "tokensGeneres": 28,
+          "generationMs": 4775.26,
+          "premiereSortieMs": 7897.1,
+          "totalMs": 12740.9
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 119,
+          "tokensPrompt": 149,
+          "lecturePromptMs": 4752.51,
+          "tokensGeneres": 58,
+          "generationMs": 9842.86,
+          "premiereSortieMs": 4804,
+          "totalMs": 14782.4
+        }
+      ]
+    }
+  ]
+}

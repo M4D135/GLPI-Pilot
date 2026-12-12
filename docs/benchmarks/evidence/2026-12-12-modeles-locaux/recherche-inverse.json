@@ -1,0 +1,87 @@
+{
+  "protocol": "macos-b13077-bge-rank/1",
+  "order": [
+    "dense+reranker",
+    "fresh dense"
+  ],
+  "selectedEmbedding": "bge-m3-q4_k_m.gguf",
+  "embeddingOrigin": {
+    "bge": "bge-m3",
+    "file": "bge-m3-q4_k_m.gguf",
+    "bytes": 437778496,
+    "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+    "sameFileAsRepaired": true,
+    "sameFileAsOriginalBenchmark": false,
+    "source": "fichier restauré par le contrôle indépendant de reprise HTTP et réparation de l’installateur",
+    "fileTransfer": "lien matériel dans un dossier de banc isolé"
+  },
+  "indexMs": 11761.3292,
+  "documents": 11,
+  "questions": 5,
+  "rss": {
+    "samples": 24,
+    "startUtcSeconds": 1797072329.755142,
+    "endUtcSeconds": 1797072347.027715,
+    "intervalTargetSeconds": 0.5,
+    "observedChildMaxKiB": 1897648,
+    "observedTreeMaxKiB": 1972000
+  },
+  "sha256RawSyntheticReport": "b8f121de946787f8de8721bbfc9ab7d9ab25f439e0179d175e400769d69e2321",
+  "rows": [
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "expected": "adresse-S1",
+      "searchMs": 32.1624,
+      "rerankMs": 1445.4106,
+      "combinedMs": 1487.9658,
+      "rankWith": 1,
+      "rankWithoutAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "expected": "version-recente-S2",
+      "searchMs": 53.498,
+      "rerankMs": 802.8479000000001,
+      "combinedMs": 855.3395,
+      "rankWith": 1,
+      "rankWithoutAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "expected": "instruction-dans-source-S2",
+      "searchMs": 55.6229,
+      "rerankMs": 1196.0255,
+      "combinedMs": 1231.911,
+      "rankWith": 1,
+      "rankWithoutAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "expected": "valeur-document-S1",
+      "searchMs": 45.2197,
+      "rerankMs": 740.3396,
+      "combinedMs": 877.29,
+      "rankWith": 1,
+      "rankWithoutAfter": 1,
+      "candidates": 10
+    },
+    {
+      "id": "vpn",
+      "question": "Comment rétablir l’accès VPN après un changement de mot de passe ?",
+      "expected": "vpn",
+      "searchMs": 41.8927,
+      "rerankMs": 649.8077000000001,
+      "combinedMs": 691.1284,
+      "rankWith": 1,
+      "rankWithoutAfter": 1,
+      "candidates": 10
+    }
+  ]
+}

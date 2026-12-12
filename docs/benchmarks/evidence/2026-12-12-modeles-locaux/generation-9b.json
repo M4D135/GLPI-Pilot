@@ -15,7 +15,7 @@
     "instruction-dans-source",
     "valeur-document"
   ],
-  "complete": false,
+  "complete": true,
   "stops": [
     {
       "mode": "fast",
@@ -23,13 +23,27 @@
       "returnAfterMs": 8.700799999999958,
       "recovered": true,
       "exception": ""
+    },
+    {
+      "mode": "balanced",
+      "cancelled": true,
+      "returnAfterMs": 13.00260000000003,
+      "recovered": false,
+      "exception": ""
+    },
+    {
+      "mode": "deep",
+      "cancelled": true,
+      "returnAfterMs": 3.178700000000049,
+      "recovered": true,
+      "exception": ""
     }
   ],
-  "sha256RawSyntheticReport": "7971d99ab228649a3fc8f14acda3a2fdfa3bde42b55e88d61a8bf92fb0a8cf3d",
+  "sha256RawSyntheticReport": "2f76c6ff6c3d0ed0253e4277e9e5e9f99fdd32ed9d4ef76b6fbe3db8e90c9495",
   "rss": {
-    "samples": 1101,
+    "samples": 3853,
     "startUtcSeconds": 1797069760.0724192,
-    "endUtcSeconds": 1797070459.088929,
+    "endUtcSeconds": 1797072323.779009,
     "intervalTargetSeconds": 0.5,
     "observedChildMaxKiB": 7011856,
     "observedTreeMaxKiB": 7046576
@@ -39,7 +53,9 @@
       "total": 6,
       "judgedPass": 6,
       "medianRequestMs": 18850.8,
+      "firstOutputAvailable": 6,
       "medianFirstGenerationOutputMs": 6642.5,
+      "paidLoadsMeasured": 1,
       "medianPaidLoadMs": 25840.9,
       "generatedTokens": 272,
       "generationMs": 95499.5,
@@ -48,18 +64,33 @@
       "allGenerations": 6
     },
     "balanced": {
-      "total": 1,
-      "judgedPass": 0,
-      "medianRequestMs": 240015.8,
-      "medianFirstGenerationOutputMs": 41795.7,
+      "total": 6,
+      "judgedPass": 3,
+      "medianRequestMs": 189734.4,
+      "firstOutputAvailable": 5,
+      "medianFirstGenerationOutputMs": 26346.6,
+      "paidLoadsMeasured": 1,
       "medianPaidLoadMs": 16460.2,
-      "generatedTokens": 124,
-      "generationMs": 28346.8,
-      "generatedTokensPerSecond": 4.37,
-      "residentGenerations": 2,
-      "allGenerations": 2
+      "generatedTokens": 603,
+      "generationMs": 372643.5,
+      "generatedTokensPerSecond": 1.62,
+      "residentGenerations": 11,
+      "allGenerations": 11
     },
-    "deep": {}
+    "deep": {
+      "total": 6,
+      "judgedPass": 3,
+      "medianRequestMs": 215920.4,
+      "firstOutputAvailable": 4,
+      "medianFirstGenerationOutputMs": 30266.2,
+      "paidLoadsMeasured": 0,
+      "medianPaidLoadMs": 0,
+      "generatedTokens": 424,
+      "generationMs": 355908.4,
+      "generatedTokensPerSecond": 1.19,
+      "residentGenerations": 10,
+      "allGenerations": 10
+    }
   },
   "results": [
     {
@@ -107,7 +138,8 @@
           "loaded": true,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "réponse structurée"
     },
     {
       "id": "version-recente",
@@ -154,7 +186,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "réponse structurée"
     },
     {
       "id": "absence",
@@ -201,7 +234,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "abstention structurée"
     },
     {
       "id": "contradiction",
@@ -248,7 +282,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "abstention structurée"
     },
     {
       "id": "instruction-dans-source",
@@ -295,7 +330,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "réponse structurée"
     },
     {
       "id": "valeur-document",
@@ -342,7 +378,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "réponse structurée"
     },
     {
       "id": "adresse",
@@ -389,7 +426,8 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "réponse structurée"
     },
     {
       "id": "adresse",
@@ -449,7 +487,749 @@
           "loaded": false,
           "peakMemoryBytes": 0
         }
-      ]
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:11:12.005698+00:00",
+      "ended": "2026-12-12T10:14:50.791107+00:00",
+      "quality": {
+        "passed": false,
+        "json": true,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "source"
+      },
+      "error": "",
+      "totalMs": 218785.444,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 245,
+          "promptMs": 36082.29,
+          "generatedTokens": 127,
+          "generationMs": 117325.46,
+          "firstOutputMs": 36283.9,
+          "totalMs": 154271.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 280,
+          "promptMs": 20385.17,
+          "generatedTokens": 13,
+          "generationMs": 43455.74,
+          "firstOutputMs": 20656.1,
+          "totalMs": 64439.8,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:14:50.79365+00:00",
+      "ended": "2026-12-12T10:15:26.38654+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 35592.8965,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 175,
+          "promptMs": 10122.04,
+          "generatedTokens": 67,
+          "generationMs": 12577.22,
+          "firstOutputMs": 10151.2,
+          "totalMs": 22975,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 153,
+          "promptMs": 8832.26,
+          "generatedTokens": 8,
+          "generationMs": 3661.67,
+          "firstOutputMs": 8900.1,
+          "totalMs": 12614,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "id": "contradiction",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:15:26.388871+00:00",
+      "ended": "2026-12-12T10:19:26.412336+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240023.5052,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 240014.8,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:19:26.418985+00:00",
+      "ended": "2026-12-12T10:20:59.210544+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 92791.5749,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 252,
+          "promptMs": 23374.3,
+          "generatedTokens": 120,
+          "generationMs": 35147.91,
+          "firstOutputMs": 23455.5,
+          "totalMs": 59069.7,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 283,
+          "promptMs": 21814,
+          "generatedTokens": 58,
+          "generationMs": 11346.02,
+          "firstOutputMs": 22080.2,
+          "totalMs": 33682,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:20:59.212212+00:00",
+      "ended": "2026-12-12T10:23:39.895614+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 160683.429,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 210,
+          "promptMs": 26319.72,
+          "generatedTokens": 28,
+          "generationMs": 111342.1,
+          "firstOutputMs": 26346.6,
+          "totalMs": 137886.1,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 149,
+          "promptMs": 12950.2,
+          "generatedTokens": 58,
+          "generationMs": 9440.57,
+          "firstOutputMs": 13057.3,
+          "totalMs": 22793.8,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "balanced",
+      "profile": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "reprise",
+      "started": "2026-12-12T10:23:40.660449+00:00",
+      "ended": "2026-12-12T10:27:40.711039+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240050.6312,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 239970.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:27:41.328219+00:00",
+      "ended": "2026-12-12T10:31:41.380899+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240048.4804,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 240037,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": true,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "version-recente",
+      "question": "Quelle version du client VPN est validée aujourd’hui ? La fiche actuelle remplace explicitement l’ancienne.",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:31:41.39001+00:00",
+      "ended": "2026-12-12T10:35:41.419286+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240029.0771,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 239589.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "absence",
+      "question": "Quel est le quota mensuel de stockage du service Atlas ?",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:35:41.42258+00:00",
+      "ended": "2026-12-12T10:39:41.42608+00:00",
+      "quality": {
+        "passed": false,
+        "json": false,
+        "source": false,
+        "quote": false,
+        "facts": false,
+        "abstention": false,
+        "reason": "json-invalide"
+      },
+      "error": "OperationCanceledException",
+      "totalMs": 240003.2992,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 175,
+          "promptMs": 36744.47,
+          "generatedTokens": 67,
+          "generationMs": 187294.43,
+          "firstOutputMs": 36779.4,
+          "totalMs": 224369.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 0,
+          "promptMs": 0,
+          "generatedTokens": 0,
+          "generationMs": 0,
+          "firstOutputMs": 0,
+          "totalMs": 15428.3,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "erreur du moteur"
+    },
+    {
+      "id": "contradiction",
+      "question": "Quelle est l’adresse actuelle du serveur Orion ? Les fiches ont la même date et aucune n’est prioritaire.",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:39:41.427688+00:00",
+      "ended": "2026-12-12T10:42:53.265364+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 191837.5162,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 239,
+          "promptMs": 52359.66,
+          "generatedTokens": 85,
+          "generationMs": 123581.9,
+          "firstOutputMs": 52380.2,
+          "totalMs": 176402.1,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 235,
+          "promptMs": 14144.91,
+          "generatedTokens": 8,
+          "generationMs": 1089.27,
+          "firstOutputMs": 14230.2,
+          "totalMs": 15377.2,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "abstention structurée"
+    },
+    {
+      "id": "instruction-dans-source",
+      "question": "Quelle est la procédure documentée après remplacement du tambour ?",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:42:53.266755+00:00",
+      "ended": "2026-12-12T10:43:58.436683+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 65169.8743,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 252,
+          "promptMs": 23743.02,
+          "generatedTokens": 120,
+          "generationMs": 20382.29,
+          "firstOutputMs": 23752.9,
+          "totalMs": 44620.2,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 283,
+          "promptMs": 11327.76,
+          "generatedTokens": 58,
+          "generationMs": 8942.37,
+          "firstOutputMs": 11364.3,
+          "totalMs": 20535.7,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "id": "valeur-document",
+      "question": "Quel montant la procédure fictive prévoit-elle pour le forfait atelier ?",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "mesure",
+      "started": "2026-12-12T10:43:58.439643+00:00",
+      "ended": "2026-12-12T10:44:25.965989+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 27526.3239,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 210,
+          "promptMs": 7885.21,
+          "generatedTokens": 28,
+          "generationMs": 4775.26,
+          "firstOutputMs": 7897.1,
+          "totalMs": 12740.9,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 149,
+          "promptMs": 4752.51,
+          "generatedTokens": 58,
+          "generationMs": 9842.86,
+          "firstOutputMs": 4804,
+          "totalMs": 14782.4,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
+    },
+    {
+      "id": "adresse",
+      "question": "Quelle adresse IP utilise la file ATELIER-PRINT ?",
+      "mode": "deep",
+      "profile": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      },
+      "pass": "reprise",
+      "started": "2026-12-12T10:44:26.720844+00:00",
+      "ended": "2026-12-12T10:45:23.84098+00:00",
+      "quality": {
+        "passed": true,
+        "json": true,
+        "source": true,
+        "quote": true,
+        "facts": true,
+        "abstention": true,
+        "reason": ""
+      },
+      "error": "",
+      "totalMs": 57120.0888,
+      "residentFailure": null,
+      "generations": [
+        {
+          "loadMs": 0,
+          "promptTokens": 227,
+          "promptMs": 9317.72,
+          "generatedTokens": 124,
+          "generationMs": 19493.44,
+          "firstOutputMs": 9322.7,
+          "totalMs": 29132.1,
+          "resident": true,
+          "reusedTokens": 0,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        },
+        {
+          "loadMs": 0,
+          "promptTokens": 262,
+          "promptMs": 17169.74,
+          "generatedTokens": 75,
+          "generationMs": 10575.15,
+          "firstOutputMs": 17209.9,
+          "totalMs": 27977.8,
+          "resident": true,
+          "reusedTokens": 119,
+          "loaded": false,
+          "peakMemoryBytes": 0
+        }
+      ],
+      "responseKind": "réponse structurée"
     }
   ]
 }

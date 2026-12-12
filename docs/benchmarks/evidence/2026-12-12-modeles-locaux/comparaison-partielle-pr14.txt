@@ -1,5 +1,5 @@
-Avant : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · ? · réglage sans
-Après : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · ? · réglage avec
+Avant : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · fast · réglage sans
+Après : application Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques 335bb72 · qwen3.8-4b-distill · fast · réglage avec
 COMPARAISON PARTIELLE Après : passage interrompu ; seules les questions présentes sont comparées.
 PREUVE PERDUE hors-1 : reussie → absente du rapport
 DURÉE imprimante-file-1 : 210,8 s → 58,7 s
