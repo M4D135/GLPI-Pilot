@@ -140,7 +140,9 @@ internal static class RelaisAttribution
         var strong = matches.Where(m => m.Shared.Count >= 2).ToList();
         var keep = matches.Where(m => m.Exact || m.Shared.Count > 0 && (m.Named
             || !named.Any(a => m.Shared.IsSubsetOf(a.Shared)) && (m.Shared.Count > 1 || !strong.Any(a => m.Shared.IsProperSubsetOf(a.Shared))))).ToList();
-        return new(keep.Where(m => available.Contains(m.Index)).Select(m => m.Index).ToList(),
+        // One matching word in the title may identify a product, but cannot establish a multi-term incident or its remedy.
+        return new(keep.Where(m => available.Contains(m.Index) && (m.Exact || m.Body || m.Shared.Count >= 2 || keys.Count <= 2 || m.Named))
+            .Select(m => m.Index).ToList(),
             keep.Where(m => m.Body || m.Exact).Select(m => m.Index).ToList(), false, "", false);
     }
 

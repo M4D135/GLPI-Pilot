@@ -141,7 +141,7 @@ internal static class AgentHarnessJourney
         var joke = await Talk("t’es nul",null,courtesy,RelaisMessage.Greeting,"understand");
         Ensure(Field(joke,"answer") == RelaisChatPolicy.Unknown && Text(0) == RelaisPrompts.UnderstandText(null,"t’es nul"),
             "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + Text(0));
-        var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe","understand");
+        var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe");
         Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
         Pass("« salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
 
