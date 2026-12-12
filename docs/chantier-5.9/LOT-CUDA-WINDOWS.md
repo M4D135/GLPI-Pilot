@@ -4,7 +4,7 @@ Le processeur reste le choix initial. Dans Réglages › Assistant › Moteur de
 
 ## Archives et dépendances
 
-Les quatre archives x64 de la [release llama.cpp b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077) ont été téléchargées sur le Mac. Les tailles et SHA-256 recalculés correspondent aux métadonnées publiées.
+Les quatre archives x64 de llama.cpp b13077 ont été téléchargées sur le Mac. Les tailles et SHA-256 recalculés correspondent aux métadonnées publiées. [Release officielle b13077](https://github.com/ggml-org/llama.cpp/releases/tag/b13077)
 
 | Archive | Octets | SHA-256 |
 | --- | ---: | --- |
@@ -45,3 +45,27 @@ TicketResolutionChecks.exe --cuda-composant ARCHIVES --modele qwen3.8-4b-distill
 Ce parcours exige une réponse sous grammaire sur CUDA0 avec le résident et le processus court, une interruption en cours de rédaction suivie d’une nouvelle génération, une réponse du serveur utilisé par OpenCode et une réponse CPU après désactivation. Il imprime les mesures individuelles. Les essais avec un pilote incompatible, la carte réellement chargée en VRAM, les trois tailles de modèle et les deux packs entiers restent des essais matériels distincts.
 
 Le 12 décembre 2026 sur macOS arm64, les vérifications ont couvert les empreintes des archives réelles, les fichiers inattendus, l’altération d’une DLL à taille et date conservées, la panne du second téléchargement, l’annulation, la réparation et le retrait des fichiers partiels. Le contrôle des réglages JavaScript et les 21 contrôles du harnais ont réussi. Les performances GPU, une génération réelle sur NVIDIA et une qualification complète de PROD ou PROD-LIGHT demeurent à établir.
+
+## Essai Windows Intel du 12 décembre 2026
+
+Le poste accessible fonctionne sous Windows 11 Professionnel x64, build 26300. Il possède un Core i5-1335U, 16 794 292 224 octets de RAM et une carte Intel UHD Graphics, pilote 32.0.101.6651. Le premier essai a utilisé le banc au commit `28a8c8f`. Après installation, panne simulée du second transfert et réparation, le vrai `llama-completion --list-devices` a terminé avec une liste sans CUDA0. Le test a vérifié la sélection CPU et le retrait des fichiers téléchargés. Les deux ZIP utilisés sur Windows avaient les empreintes des archives publiques.
+
+Le second essai a utilisé le [banc au commit 84b2c64](https://github.com/M4D135/GLPI-Pilot/blob/84b2c649f21e1829563c47f7af2e26d0d6227791/tests/TicketResolutionChecks/RelaisCudaChecks.cs). Dans un nouveau profil, le client HTTP de l’application a téléchargé et vérifié les deux archives directement sur GitHub. Le composant s’est installé sans poids de chat. Après le refus de CUDA0, le mini Qwen3.8-4B distillé fourni séparément et vérifié par SHA-256 a répondu « Paris » sous grammaire sur le résident CPU. Le processus de test a terminé avec le code 0 et un stderr vide.
+
+```text
+TicketResolutionChecks.exe --cuda-reception --sans-carte qwen3.8-4b-distill
+```
+
+| Mesure du résident CPU sur cette réponse | Valeur |
+| --- | ---: |
+| Chargement du moteur et du modèle | 11 566,6 ms |
+| Lecture du prompt | 30 tokens en 1 455,82 ms |
+| Génération | 1 token en 177,28 ms |
+| Première sortie | 13 178,2 ms |
+| Durée totale | 14 176,4 ms |
+| Mémoire de pointe du processus | 4 748 210 176 octets |
+| Tokens de préfixe réutilisés | 0 |
+
+Il s’agit d’un chargement dans un nouveau processus. Le cache disque du système n’a pas été vidé. Cet essai court établit le parcours CPU après non-détection. La génération et les performances sur carte NVIDIA Windows restent à qualifier. Les champs originaux de mesure, les empreintes du banc et du mini et les contrôles effectivement réussis figurent dans le [rapport JSON](../benchmarks/2026-12-12-cuda-intel.json).
+
+À la même révision de code sur le Mac, la compilation Release de l’application Windows a réussi avec zéro avertissement et zéro erreur. Les 78 contrôles de TicketResolutionChecks ont réussi, y compris le contrôle de confidentialité qui limite les mesures à des nombres et des indicateurs booléens. Le test des réglages JavaScript a également réussi.
