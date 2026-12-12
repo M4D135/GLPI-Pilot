@@ -122,14 +122,13 @@ internal static class RelaisHarnessAnswer
     {
         if (question.Length == 0) return true;
         var text = TicketLibraryResolutionService.RelaisNormalize(question);
-        const string quantity = @"\b(?:combien|nombr\w*|compt(?:e|er|ez|age)|decompt\w*|denombr\w*|tot(?:al|aux)|repartition|volume|proportion|statistiques?)\b";
-        const string ticket = @"\b(?:tickets?|incidents?|dossiers?|demandes?|signalements?)\b";
-        if (Regex.IsMatch(text, @"\bcombien (?:de |d['’])(?:temps|jours?|heures?|minutes?|secondes?)\b", RegexOptions.CultureInvariant)) return false;
-        if (Regex.IsMatch(text, quantity, RegexOptions.CultureInvariant) &&
-            (Regex.IsMatch(text, ticket, RegexOptions.CultureInvariant) ||
-             Regex.IsMatch(text, @"\bcombien\s*(?:[?!.]|$|(?:sont|y en a|en avons|en avez)\b)", RegexOptions.CultureInvariant))) return true;
-        return thread is not null && text.StartsWith("et ", StringComparison.Ordinal) && text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 7 &&
-            !RelaisAdministrativeClosure.RequestsProcedure(question) && CountAnswers(thread.Question, null);
+        const string quantity = @"\b(?:combien|nombre|compt(?:e|er|ez|age)|decompte|denombre\w*|tot(?:al|aux)|repartition|volume|proportion|statistiques?)\b";
+        const string ticket = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?)\b";
+        const string qualifiers = @"(?:[\s'’\-]+(?:de|des|d|les|le|du|la|mes|nos|tous|toutes|nombre|total|nouveaux|nouvelles|anciens|anciennes))*[\s'’\-]+";
+        if (Regex.IsMatch(text, quantity + qualifiers + ticket, RegexOptions.CultureInvariant) ||
+            Regex.IsMatch(text, @"\bcombien\s*(?:[?!.]|$|(?:sont les (?:miens|notres)|y en a|en avons|en avez)\b)", RegexOptions.CultureInvariant)) return true;
+        const string filter = @"^et (?:pour |par |ce |cette |le |la |les |en )*(?:actifs?|ouverts?|fermes?|clos|resolus?|attente|priorit\w*|statuts?|categories?|mois|semaine|annee|miens)\b";
+        return thread is not null && Regex.IsMatch(text, filter, RegexOptions.CultureInvariant) && CountAnswers(thread.Question, null);
     }
 
     internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)

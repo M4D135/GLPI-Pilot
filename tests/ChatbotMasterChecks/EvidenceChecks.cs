@@ -206,7 +206,8 @@ internal static class EvidenceChecks
             var count = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de tickets sont ouverts ?");
             var repair = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Comment rétablir la prise réseau dans ce ticket ?");
             var duration = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de temps a duré la panne du ticket ?");
-            MasterCheck.Require(count.Text == valid.Text && repair.Text == RelaisChatPolicy.Unknown && duration.Text == RelaisChatPolicy.Unknown,
+            var hardware = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de claviers ce ticket mentionne-t-il ?");
+            MasterCheck.Require(count.Text == valid.Text && repair.Text == RelaisChatPolicy.Unknown && duration.Text == RelaisChatPolicy.Unknown && hardware.Text == RelaisChatPolicy.Unknown,
                 "a count of tickets was offered as evidence for a repair or its duration");
         });
     }
