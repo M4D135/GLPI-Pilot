@@ -134,6 +134,11 @@ internal static class GenerationChecks
         await SplitWeightsAsync(qwen4);
         Require(RelaisGenerationOutput.Visible("Réponse <thi") == "Réponse " && RelaisGenerationOutput.Visible("Réponse <think>privé") == "Réponse "
             && RelaisGenerationOutput.Visible("<think>privé</think>Réponse") == "Réponse" && RelaisLocalModel.Written("<think>privé") == "", "Neither complete nor split private thoughts may appear in a streamed or final response.");
+        const string interleaved = "Première étape. <think>note interne</think>Deuxième étape.";
+        Require(RelaisLocalModel.Written(interleaved) == "Première étape. Deuxième étape."
+            && RelaisGenerationOutput.Visible(interleaved) == RelaisLocalModel.Written(interleaved)
+            && RelaisLocalModel.Written("note sans ouverture</think>Résultat <think>autre note</think>confirmé") == "Résultat confirmé",
+            "The final answer and stream must preserve visible text around thought blocks and discard an unmarked thought prefix.");
         var fixture = GenerationSweep.Fixtures[0];
         Require(GenerationSweep.Assess(fixture, JsonSerializer.Serialize(new { source = "S1", quote = "La file ATELIER-PRINT utilise l’adresse 10.77.42.19.", answer = "L’adresse est 10.77.42.19." })).Passed, "Grounded exact value must pass.");
         Require(!GenerationSweep.Assess(fixture, JsonSerializer.Serialize(new { source = "S1", quote = "La file ATELIER-PRINT utilise l’adresse 10.77.42.19.", answer = "L’adresse est 10.77.42.91." })).Passed, "An engine success with a wrong factual value must fail.");

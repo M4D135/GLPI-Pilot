@@ -307,8 +307,6 @@ internal sealed class RelaisLocalModel
     internal static string Written(string raw)
     {
         var text = raw.ReplaceLineEndings("\n");
-        int closing = text.LastIndexOf("</think>", StringComparison.OrdinalIgnoreCase);
-        if (closing >= 0) text = text[(closing + "</think>".Length)..];
         text = text.TrimEnd();
         if (text.EndsWith(EndOfText, StringComparison.Ordinal)) text = text[..^EndOfText.Length];
         return Unsealed(RelaisGenerationOutput.Visible(text)).Trim();

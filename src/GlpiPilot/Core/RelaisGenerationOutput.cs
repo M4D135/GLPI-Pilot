@@ -13,6 +13,15 @@ internal static class RelaisGenerationOutput
         while (at < text.Length)
         {
             int begin = text.IndexOf(open, at, StringComparison.OrdinalIgnoreCase);
+            // Some engines omit the opening marker at the beginning of a thought. Everything before an
+            // unmatched close is ambiguous, but a matched block must preserve the answer on either side.
+            int closing = text.IndexOf(close, at, StringComparison.OrdinalIgnoreCase);
+            if (closing >= 0 && (begin < 0 || closing < begin))
+            {
+                visible.Clear();
+                at = closing + close.Length;
+                continue;
+            }
             if (begin < 0)
             {
                 var rest = text.AsSpan(at);
