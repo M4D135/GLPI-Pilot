@@ -1,4 +1,5 @@
 """Relever tous les descendants du PID du banc toutes les 0,5 s sur macOS."""
+
 import json
 from pathlib import Path
 import subprocess
@@ -10,7 +11,9 @@ output = Path(sys.argv[2])
 samples = []
 while True:
     processes = {}
-    listing = subprocess.check_output(["ps", "-axo", "pid=,ppid=,rss=,comm="], text=True)
+    listing = subprocess.check_output(
+        ["ps", "-axo", "pid=,ppid=,rss=,comm="], text=True
+    )
     for line in listing.splitlines():
         fields = line.strip().split(None, 3)
         if len(fields) == 4:
@@ -25,7 +28,9 @@ while True:
             break
         descendants.update(children)
     children = [(pid, *processes[pid][1:]) for pid in descendants if pid != parent]
-    samples.append({"utc": time.time(), "children": children, "parentRssKiB": processes[parent][1]})
+    samples.append(
+        {"utc": time.time(), "children": children, "parentRssKiB": processes[parent][1]}
+    )
     if len(samples) % 10 == 1:
         output.write_text(json.dumps(samples))
     time.sleep(0.5)
