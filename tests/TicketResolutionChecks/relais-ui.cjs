@@ -140,6 +140,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant', broad: false }, { label: 'Messagerie · 2 tickets', question: 'Messagerie', broad: false },
             { label: 'Toutes les solutions', question: 'problème de vpn', broad: true }], steps, stopReason: 'Question à préciser.' },
         'Accès distant': vpn, 'scanner': vpn,
+        'tickets de clavier': { mode: 'incidents', message: 'Voici les tickets retrouvés.', sources: [], points: [], steps,
+          similar: [{ key: 'k9', ticket: { id: '9', url: '' }, title: 'Clavier', passages: [{ section: 'Description du ticket', texte: 'Le clavier se déconnecte.' }] }] },
         'scanner réseau': { mode: 'undocumented', message: 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.', sources: [],
           similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
           suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
@@ -287,6 +289,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal((await last('library.relais.ask')).broad, true);
     assert.equal((await last('library.relais.ask')).question, 'problème de vpn');
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Toutes les solutions');
+    reply = await ask('tickets de clavier');
+    const incidents = reply.getByRole('region', { name: 'Tickets retrouvés' });
+    assert.equal(await incidents.getByText('Le clavier se déconnecte.').count(), 1);
+    assert.equal(await reply.locator('article.assistant-source').count(), 0);
     // No documented solution: the tickets that speak of it, a broader search and the next steps.
     reply = await ask('scanner réseau');
     assert.equal(await reply.locator('.assistant-lead').innerText(), 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.');

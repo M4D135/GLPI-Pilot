@@ -465,7 +465,10 @@ function localReply(result, request, reply) {
       el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
   })));
   if (cards.length) parts.push(sourcesBlock(cards));
-  if (result.similar?.length) parts.push(similarBlock('Semblables, sans solution documentée', result.similar, item => openFiche(item.key), result.similarCount));
+  if (result.similar?.length) {
+    const label = result.mode === 'incidents' ? 'Tickets retrouvés' : 'Semblables, sans solution documentée';
+    parts.push(similarBlock(label, result.similar, item => openFiche(item.key), result.similarCount));
+  }
   if (result.sheet) parts.push(el('section', { class: 'assistant-sources-block', 'aria-label': 'Fiche intégrée proche de la question' },
     el('h4', { class: 'assistant-label', text: 'Peut aider' }), sheetCard(result.sheet)));
   const next = nextSteps(result.suggestions);
