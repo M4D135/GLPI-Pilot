@@ -4,7 +4,7 @@ using System.Text.Json;
 
 internal static class Recherche
 {
-    internal static async Task Run(string root, string output)
+    internal static async Task Run(string root, string output, bool recheckDense = false)
     {
         var original = GenerationSweep.Fixtures;
         var extra = new[]
@@ -20,20 +20,47 @@ internal static class Recherche
         var timer = Stopwatch.StartNew();
         var corpus = await RelaisLocalModel.VectorsAsync(root, pool.Select(p => p.Text).ToArray(), token) ?? throw new Exception("BGE indisponible : " + RelaisLocalModel.ResidentFailure);
         double indexMs = timer.Elapsed.TotalMilliseconds;
+        async Task<(string Id, string Text, double Score)[]> Search(string question)
+        {
+            var query = await RelaisLocalModel.VectorsAsync(root, [question], token) ?? throw new Exception("Vecteur absent");
+            return pool.Select((p, i) => (p.Id, p.Text, Score: RelaisVectors.Cosine(corpus[i], query[0])))
+                .OrderByDescending(p => p.Score)
+                .Take(10)
+                .ToArray();
+        }
         foreach (var entry in cases)
         {
             timer.Restart();
-            var query = await RelaisLocalModel.VectorsAsync(root, [entry.Question], token) ?? throw new Exception("Vecteur absent");
-            var dense = pool.Select((p, i) => (p.Id, p.Text, Score: RelaisVectors.Cosine(corpus[i], query[0]))).OrderByDescending(p => p.Score).Take(10).ToArray();
+            var dense = await Search(entry.Question);
             double searchMs = timer.Elapsed.TotalMilliseconds;
-            var scores = await RelaisLocalModel.RankAsync(root, ranking, entry.Question, dense.Select(p => p.Text).ToArray(), token) ?? throw new Exception("Reclassement absent : " + RelaisLocalModel.ResidentFailure);
+            var scores = await RelaisLocalModel.RankAsync(root, ranking, entry.Question, dense.Select(p => p.Text).ToArray(), token)
+                ?? throw new Exception("Reclassement absent : " + RelaisLocalModel.ResidentFailure);
             double combinedMs = timer.Elapsed.TotalMilliseconds;
             if (scores.Any(s => !float.IsFinite(s))) throw new Exception("Score invalide");
             var ranked = dense.Select((p, i) => (p.Id, Score: scores[i])).OrderByDescending(p => p.Score).ToArray();
-            results.Add(new { id = entry.Id, question = entry.Question, expected = entry.Expected, searchMs, rerankMs = combinedMs - searchMs, combinedMs, before = dense.Select(p => new { p.Id, p.Score }), after = ranked.Select(p => new { p.Id, p.Score }), peakResidentBytes = RelaisLocalModel.ResidentPeakMemory });
+            var rerankMs = combinedMs - searchMs;
+            if (recheckDense)
+            {
+                // Rejouer la même recherche après le classement précédent, cette fois avec BGE seul.
+                timer.Restart();
+                dense = await Search(entry.Question);
+                searchMs = timer.Elapsed.TotalMilliseconds;
+            }
+            results.Add(new
+            {
+                id = entry.Id,
+                question = entry.Question,
+                expected = entry.Expected,
+                searchMs,
+                rerankMs,
+                combinedMs,
+                before = dense.Select(p => new { p.Id, p.Score }),
+                after = ranked.Select(p => new { p.Id, p.Score }),
+                peakResidentBytes = RelaisLocalModel.ResidentPeakMemory
+            });
         }
         var failure = RelaisLocalModel.ResidentFailure;
         await RelaisLocalModel.UnloadAsync();
-        File.WriteAllText(output, JsonSerializer.Serialize(new { protocol = "macos-b13077-bge-rank/1", scope = "research: dense cosine top 10 then production cross-encoder; no UI passagesMs or ticket fusion", indexMs, pool, results, failure }, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
+        File.WriteAllText(output, JsonSerializer.Serialize(new { protocol = "macos-b13077-bge-rank/1", scope = "research: dense cosine top 10 then production cross-encoder; no UI passagesMs or ticket fusion", denseRecomputedAfterReranker = recheckDense, indexMs, pool, results, failure }, new JsonSerializerOptions { WriteIndented = true, IncludeFields = true }));
     }
 }
