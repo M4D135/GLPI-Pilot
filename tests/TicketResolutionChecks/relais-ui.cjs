@@ -131,6 +131,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         }),
         'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
+        'webcam bloquée': { ...advice, mark: '', message: 'J’ai trouvé des tickets proches.', similar: [{ ...advice.similar[0],
+          passages: [{ section: 'Description du ticket', texte: 'La webcam reste <i>figée</i>.' }] }] },
         'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau ; attendez [1].', sources: [], points: [written.points[2]], unverified: [] },
         'borne en erreur': { ...advice, mark: '', message: 'Je préfère ne pas inventer. Notez l’heure ; donnez un autre mot.', similar: [], similarCount: 0 },
         'sans modèle': { ...printer, sheet },
@@ -405,6 +407,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.getByRole('dialog', { name: 'Ticket conservé' }).getByText('Fiche synthétique absente.').waitFor();
     assert.deepEqual(await last('library.ticket'), { key: 'k10' });
     await page.keyboard.press('Escape');
+    reply = await ask('webcam bloquée');
+    const nearby = reply.getByRole('region', { name: 'Tickets proches, non retenus' });
+    await nearby.getByText('Description du ticket', { exact: true }).waitFor();
+    assert.equal(await nearby.locator('.assistant-passage').innerText(), 'La webcam reste <i>figée</i>.');
+    assert.equal(await nearby.locator('i').count(), 0);
+    assert.equal(await reply.locator('article.assistant-source').count(), 0);
     reply = await ask('vider un cache');
     assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(SHEET_ALONE));

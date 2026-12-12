@@ -55,6 +55,7 @@ internal sealed record RelaisAsked(string Message, RelaisThread? Thread = null, 
     internal IReadOnlyList<string> Told => Thread is null || Asking.IsMatch(Message) ? [] : Thread.Said;
     /// <summary>What the application says where nothing answers: whether something was offered before changes it.</summary>
     internal string Unknown => Thread is { IsOpen: false, Answer.Length: > 0 } ? RelaisPrompts.UnknownAgain : RelaisPrompts.Unknown;
+    internal string WithoutProof(int nearCount) => nearCount > 0 ? RelaisPrompts.Near : Unknown;
 }
 
 /// <summary>What a message is, as the local model read it: its kind, what it names, the search it calls for, whether it says that the
@@ -743,8 +744,22 @@ internal static class RelaisAnswer
         if (written.Cited.Count == 0)
         {
             // The model may be wrong about what it left out: the person decides.
-            var near = publicOnly ? [] : cases.Where(c => Closeness(c) >= RelaisThresholds.TicketNear).Select(c => TicketLibraryRelaisAssistant.Mention(c.Ticket)).ToList();
-            var none = written.Text.Length > 0 ? written.Text : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
+            var retained = evidence.Select(c => c.Ticket).ToHashSet();
+            // A ticket left out as a solution may still document the symptom. Prefer the retained member of each group.
+            var close = publicOnly ? [] : cases.Select(c => c.Also.Prepend(c.Ticket).FirstOrDefault(retained.Contains) ?? c.Ticket)
+                .Where(ticket => ranking.Closeness(ticket.Document.Key) >= RelaisThresholds.TicketNear).ToList();
+            var terms = TicketLibraryResolutionService.RelaisQueryTerms(message).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            var near = close.Select(ticket =>
+            {
+                var mention = TicketLibraryRelaisAssistant.Mention(ticket);
+                return written.Text.Length > 0 ? mention : mention.WithPassages(terms, retained.Contains(ticket) ? ticket.Excerpt : "",
+                    RelaisTicketView.Description(ticket.Document), "Description du ticket");
+            }).ToList();
+            // The confirmed content hash covers both the solution and the description read from this ticket.
+            if (near.Any(m => m.Passages.Count > 0) && !await store.RelaisSourcesCurrentAsync(installation,
+                close.Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)).ToList(), ct, publicOnly).ConfigureAwait(false))
+                return TicketLibraryRelaisAssistant.Changed();
+            var none = written.Text.Length > 0 ? written.Text : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.WithoutProof(near.Count);
             return new("advice", none, [])
             {
                 Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Steps = steps, Examined = cases.Count, Thread = After(none, [])

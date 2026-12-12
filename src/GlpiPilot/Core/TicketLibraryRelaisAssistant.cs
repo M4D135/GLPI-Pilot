@@ -25,7 +25,27 @@ public sealed record RelaisLocalPoint(string SourceKey, string Quote, IReadOnlyL
 public sealed record RelaisSheetSource(string Title, string Text);
 /// <summary>A ticket that is listed, never cited: it speaks of the question without documenting how it was solved, or the model did not
 /// keep it.</summary>
-public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date);
+public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date)
+{
+    public IReadOnlyList<RelaisMentionPassage> Passages { get; init; } = [];
+
+    // Excerpts for inspecting this ticket. They are never sources or steps of the answer.
+    internal RelaisTicketMention WithPassages(IReadOnlySet<string> terms, string solution, string observation, string section)
+    {
+        var passages = new List<RelaisMentionPassage>();
+        void Add(string label, string text)
+        {
+            if (text.Length == 0 || terms.Count == 0) return;
+            var excerpt = TicketLibraryRelaisAssistant.Passage(text, terms);
+            if (TicketLibraryResolutionService.RelaisContentWords(excerpt).Any(terms.Contains) && !passages.Any(p => p.Texte == excerpt))
+                passages.Add(new(label, excerpt));
+        }
+        Add("Rubrique Solution", solution);
+        Add(section, observation);
+        return this with { Passages = passages };
+    }
+}
+public sealed record RelaisMentionPassage(string Section, string Texte);
 /// <summary>A follow-up offered under an answer. <paramref name="Broad"/> asks for every solution, without clarification.</summary>
 public sealed record RelaisSuggestion(string Label, string Question, bool Broad = false);
 public sealed record RelaisLocalStep(string Label);

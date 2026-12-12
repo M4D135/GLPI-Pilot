@@ -492,11 +492,13 @@ function localCard(point, number, sources) {
 }
 // Tickets that are listed, not cited.
 function similarBlock(label, tickets, open, total = 0) {
+  if (env.user) return null;
   const count = Math.max(total || 0, tickets.length);
   return el('section', { class: 'assistant-similar', 'aria-label': label },
     el('h4', { class: 'assistant-label', text: label + (count > tickets.length ? ` · ${tickets.length} sur ${count}` : ` · ${count}`) }),
     el('ul', {}, ...tickets.map(item => el('li', {},
-      control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
+      el('div', {}, control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
+        ...(item.passages || []).map(part => el('div', {}, el('span', { class: 'assistant-meta', text: part.section }), passage(part.texte)))),
       item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
 }
 

@@ -170,7 +170,7 @@ internal static class RelaisPrompts
     internal const string Unknown = "Je n’ai trouvé ni ticket résolu ni fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";
     internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
     /// <summary>Said above the closest tickets when none is close enough to be quoted.</summary>
-    internal const string Near = "Aucun ticket ne répond assez sûrement à ce message. Les plus proches sont ci-dessous, à vérifier ; le nom du produit ou le message affiché aide à chercher de nouveau.";
+    internal const string Near = "J’ai trouvé des tickets proches. Vous pouvez les consulter ci-dessous. Je n’ai pas pu confirmer de solution pour cette demande.";
     private const string Same = "Avec cette précision, la piste reste la même :";
     /// <summary>An answer made of the words of the one before, said to be so.</summary>
     internal static string SameAs(string answer) => Same + (!char.IsLetter(answer[0]) ? "\n" + answer
