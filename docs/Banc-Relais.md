@@ -254,7 +254,7 @@ Un identifiant réutilisé doit désigner la même question, dans le même mode 
 
 Les rapports partagés masquent certaines données. Pour les questions confidentielles, les textes et les valeurs attendues restent inconnus. Le rapport ne révèle pas les numéros de tickets attendus ni la liste des mots interdits. Pour ces éléments et les champs absents des anciens rapports, rejouer le même fichier de questions assure la continuité. Un changement de modèle, de source ou de nom du jeu conserve les identifiants dont les épreuves restent comparables. Sans `--strict`, le script affiche également les écarts et rend le code 0.
 
-Les anciens rapports sans champ `complet` restent lisibles et sont traités comme auparavant. En revanche, un passage explicitement interrompu ne peut plus donner un succès strict, même si les quelques questions présentes sont toutes réussies.
+Lorsque le champ `complet` existe, sa valeur doit être le booléen JSON `true` ou `false`. Une chaîne comme `"false"`, un nombre ou `null` rend le rapport invalide. Sa lecture se termine avec le code 2 et un diagnostic. Les anciens rapports sans ce champ restent lisibles. En revanche, un passage explicitement interrompu ne peut plus donner un succès strict, même si les quelques questions présentes sont toutes réussies.
 
 ## Comparer avec et sans reclassement
 
