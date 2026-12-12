@@ -13,6 +13,8 @@ internal static class EvidenceChecks
             ("empty wording", "", [Verified], false),
             ("no evidence", Verified + " [1]", [], false),
             ("missing citation", Verified, [Verified], false),
+            ("extra citation to an unrelated passage", Verified + " [1][2]", [Verified, "Le clavier a été remplacé."], false),
+            ("two independent copies document the same statement", Verified + " [1][2]", [Verified, Verified], true),
             ("zero citation", Verified + " [0]", [Verified], false),
             ("out-of-range citation", Verified + " [2]", [Verified], false),
             ("one unsupported factual paragraph", Verified + " [1]\nLe pare-feu autorise tous les accès.", [Verified], false),
@@ -55,6 +57,21 @@ internal static class EvidenceChecks
             var answer = await RelaisAnswer.ComposeAsync(Write, [Verified], false, true, true, new("Quel port utilise le service ?"), _ => shown++, CancellationToken.None);
             MasterCheck.Require(calls == 1 && !offeredStream && shown == 0 && answer.Text.Contains(Verified, StringComparison.Ordinal) && answer.Cited.SequenceEqual([1]), "admitted reply leaked before checking or lost its citation");
         });
+        await MasterCheck.Run("a ticket description cannot be emitted as its documented resolution", async () =>
+        {
+            const string symptom = "Le clavier a cessé de répondre.";
+            var input = RelaisAnswer.TicketPiece("Périphérique", "", symptom, Verified, false);
+            Task<string> Write(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1\n" + symptom + " [1]");
+            var answer = await RelaisAnswer.ComposeAsync(Write, [input], false, true, true, new("Quel geste a été fait ?"),
+                null, CancellationToken.None, excerpts: [Verified]);
+            MasterCheck.Require(answer.Text.Length == 0, "a symptom was rendered as an attested action");
+            Task<string> Exact(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1\n" + Verified + " [1]");
+            answer = await RelaisAnswer.ComposeAsync(Exact, [input], false, true, true, new("Quel geste a été fait ?"),
+                null, CancellationToken.None, excerpts: [Verified]);
+            MasterCheck.Require(answer.Text.Contains(Verified, StringComparison.Ordinal), "the actual solution was discarded with the metadata");
+        });
         await MasterCheck.Run("strict Compose replaces an invented value with source references and never shows the rejected draft", async () =>
         {
             var visible = new List<string>();
@@ -64,6 +81,14 @@ internal static class EvidenceChecks
             MasterCheck.Require(answer.Text.Length == 0 && answer.Cited.SequenceEqual([1]) && visible.Count == 0, "fabricated draft escaped or removed the exact-excerpt fallback sources");
             var quote = RelaisAnswer.Quote([("Ticket vérifié", RelaisAnswerText.Steps(Verified))], true, true, new("Quel port ?"));
             MasterCheck.Require(quote.Text.Contains(Verified, StringComparison.Ordinal) && !quote.Text.Contains("8443", StringComparison.Ordinal), "deterministic fallback changed the original evidence");
+        });
+        await MasterCheck.Run("a second citation that does not support the sentence is also removed from the fallback cards", async () =>
+        {
+            Task<string> Write(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1, 2\n" + Verified + " [1][2]");
+            var answer = await RelaisAnswer.ComposeAsync(Write, [Verified, "Le clavier a été remplacé."], false, true, true,
+                new("Quel port utilise le service ?"), null, CancellationToken.None);
+            MasterCheck.Require(answer.Cited.SequenceEqual([1]), "an unrelated fallback card survived citation validation");
         });
         await MasterCheck.Run("question and previous model answer do not authorize a new precise value", async () =>
         {

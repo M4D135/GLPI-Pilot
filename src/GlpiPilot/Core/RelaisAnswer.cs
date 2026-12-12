@@ -466,7 +466,7 @@ internal static class RelaisAnswer
     /// <summary>Writes from numbered pieces the answer to a message; <paramref name="certain"/> tells that one of them speaks of its
     /// problem. When none is useful, general advice, unless it is not wanted.</summary>
     internal static async Task<RelaisWritten> ComposeAsync(RelaisWriter write, IReadOnlyList<string> pieces, bool sheets, bool certain, bool advise,
-        RelaisAsked asked, Action<string>? shown, CancellationToken ct, bool documents = false)
+        RelaisAsked asked, Action<string>? shown, CancellationToken ct, bool documents = false, IReadOnlyList<string>? excerpts = null)
     {
         // Something is always useful to a message that precises what was asked, unless general advice was all that answered it.
         var mayBeNone = asked.Failed || !(certain || asked.Thread is { IsOpen: true } or { Cited.Count: > 0 });
@@ -484,8 +484,17 @@ internal static class RelaisAnswer
             if (useful.Count > 0)
             {
                 var (cited, numbers) = RelaisAnswerText.Cite(RelaisAnswerText.Uniform(text, pieces.Count), useful);
-                if (RelaisChatPolicy.StrictEvidence && !RelaisEvidenceGate.Accept(cited, numbers.Select(number => pieces[number - 1]).ToList()))
-                    return new("", useful.Take(2).ToList());
+                if (RelaisChatPolicy.StrictEvidence)
+                {
+                    var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
+                    if (!RelaisEvidenceGate.Accept(cited, originals))
+                    {
+                        var matched = RelaisEvidenceGate.MatchingReferences(cited, originals);
+                        if (matched.Count > 0) return new("", matched.Select(number => numbers[number - 1]).ToList());
+                        // A missing selection header must never silently select every piece.
+                        return new("", output.TrimStart().StartsWith("Utiles :", StringComparison.OrdinalIgnoreCase) ? useful.Take(2).ToList() : []);
+                    }
+                }
                 return new(Said(cited), numbers.Count > 0 ? numbers : useful.Take(2).ToList());
             }
         }
@@ -730,7 +739,8 @@ internal static class RelaisAnswer
         // A model that writes would show nothing while it writes under strict evidence: the passages found are shown first.
         ShowEarly(talk, pieces.Select(p => Told(p, publicOnly)), certain, asked);
         var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), certain, vector is null && !publicOnly, asked)
-            : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0).ConfigureAwait(false);
+            : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0,
+                pieces.Select(p => p.Document?.Excerpt ?? p.Sheet?.Answer ?? p.Case!.Ticket.Excerpt).ToList()).ConfigureAwait(false);
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct).ConfigureAwait(false))
         {
             talk.Written?.Invoke("");
