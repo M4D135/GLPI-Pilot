@@ -336,7 +336,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.mount(H.offline));
     await page.getByText('Réponse interrompue : la page Assistant a été quittée pendant la recherche.', { exact: true }).waitFor();
     assert.equal(await page.locator('.assistant-msg').count(), messages);
-    assert.equal(await page.locator('.assistant-msg.is-operator').count(), 7);
+    assert.equal(await page.locator('.assistant-msg.is-operator').count(), 8);
     assert.equal(await page.locator('.assistant-msg.is-operator').first().innerText(), 'Imprimante bloquée');
     assert.equal(await page.locator('.assistant-empty').isVisible(), false);
     assert.equal(await switcher.getByRole('button', { name: 'Hors connexion' }).getAttribute('aria-pressed'), 'true');
