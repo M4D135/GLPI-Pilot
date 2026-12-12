@@ -28,13 +28,14 @@ dotnet "$runner" sweep "$bench_root" qwen3.8-4b-distill "$bench_root/generation-
 dotnet "$runner" parcours "$bench_root" qwen3.8-4b-distill "$bench_root/parcours"
 cases=adresse,version-recente,absence,contradiction,instruction-dans-source,valeur-document
 dotnet "$runner" catalogue "$bench_root" qwen3.8-9b-distill "$bench_root/generation-9b.json" fast,balanced,deep "$cases"
+dotnet "$runner" recherche-inverse "$bench_root" "$bench_root/recherche-inverse.json"
 ```
 
 Pour relever la mémoire des générations ou du parcours sur macOS, démarrer la commande voulue en arrière-plan, puis exécuter `python3 "$protocol/mesure-rss.py" "$!" "$bench_root/rss.json"`. Le script échantillonne la RSS du processus et de ses descendants à 0,5 s. Le maximum échantillonné donne une borne basse de la pointe. Le système partage la mémoire entre CPU et GPU. Le runtime de cet essai demande zéro couche GPU.
 
 - `sweep` reprend les six situations, l’évaluation et la comparaison de profils existantes, deux passages par situation et une annulation avec reprise par profil. Le mini désactive la réflexion pour les trois choix de profondeur.
 - `catalogue` conserve les profils de production pour rapide, équilibré et approfondi. Chaque mode commence après déchargement du moteur. Le premier cas paie le chargement, les autres peuvent utiliser le moteur résident. La reprise répète la première question. Les critères de citation, valeur, source et abstention proviennent du même `GenerationSweep.Assess`.
-- `recherche` classe par cosinus les vecteurs BGE des passages, puis utilise le reclasseur sur les dix premiers candidats. Une question VPN complète les cas à réponse documentée du banc de génération.
+- `recherche` classe par cosinus les vecteurs BGE des passages, puis utilise le reclasseur sur les dix premiers candidats. Une question VPN complète les cas à réponse documentée du banc de génération. `recherche-inverse` enchaîne pour chacune des cinq questions le parcours avec reclassement puis une recherche dense indépendante sans reclasseur.
 - `parcours` utilise douze tickets numérotés de 10001 à 10012 et le cœur `TicketLibraryRelaisAssistant.AskAsync` avec la politique de preuve stricte du Technicien. Le thème change, une question poursuit le fil précédent. Les fiches générales sont désactivées dans les deux passages. Chaque question conserve l’appel réel au reclasseur, le délai de recherche, les passages anticipés quand le modèle en montre et les sources citées. Les rapports de travail restent dans le dossier du banc.
 
 ## Génération sur le Spark partagé

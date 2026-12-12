@@ -27,6 +27,9 @@ switch (args[0])
     case "recherche" when args.Length == 3:
         await Recherche.Run(root, args[2]);
         return;
+    case "recherche-inverse" when args.Length == 3:
+        await Recherche.Run(root, args[2], recheckDense: true);
+        return;
     case "sweep" when args.Length >= 4:
         Environment.ExitCode = await GenerationSweep.RunAsync(root, args[2], args[3], args[4..]);
         return;

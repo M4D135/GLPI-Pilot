@@ -211,8 +211,8 @@ def model():
         )
 
 
-def dense():
-    source = w / "recherche.json"
+def dense(stem="recherche", inverse=False):
+    source = w / (stem + ".json")
     if not source.exists():
         return
     trial = get(source)
@@ -236,7 +236,7 @@ def dense():
                     ],
                 )
             )
-        report = w / ("recherche-" + order + ".json")
+        report = w / (stem + "-" + order + ".json")
         export(
             report,
             "Mesure des composants BGE sur corpus synthétique, macOS arm64",
@@ -246,7 +246,9 @@ def dense():
             "bge-m3",
         )
         reports.append(report)
-    compare(*reports, w / "recherche-compare.txt")
+    if inverse:
+        reports.reverse()
+    compare(*reports, w / (stem + "-compare.txt"))
 
 
 def mini():
@@ -294,6 +296,7 @@ def mini():
 
 
 dense()
+dense("recherche-inverse", inverse=True)
 mini()
 parcours()
 model()
