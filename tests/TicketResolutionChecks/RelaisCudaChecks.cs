@@ -7,7 +7,7 @@ using GlpiPilot.Core;
 internal static class RelaisCudaChecks
 {
     // Explicit online diagnostic: use the same HTTP client, redirects and digests as Réglages › Assistant.
-    internal static async Task DownloadAsync()
+    internal static async Task DownloadAsync(string? cpuModel)
     {
         string profile = Path.Combine(Path.GetTempPath(), "GLPI-Pilot-Simulation-" + Guid.NewGuid().ToString("N"));
         using var scope = AppPaths.EnterSimulation(profile);
@@ -23,6 +23,20 @@ internal static class RelaisCudaChecks
             }
             catch (InvalidOperationException e) when (e.Message == "Le modèle ou le moteur Relais local est absent.") { }
             Require(!model.Installed, "modèle de chat absent après installation du composant");
+            if (cpuModel is not null)
+            {
+                if (!RelaisCudaRuntime.Available) throw new InvalidOperationException("Ce contrôle exige Windows x64.");
+                await RefuseMissingDeviceAsync(CancellationToken.None);
+                var cpu = new RelaisLocalModel(RelaisModelCatalog.PackDirectory, cpuModel);
+                Require(cpu.Installed, "poids sélectionnés et moteur CPU présents");
+                var measures = new List<RelaisGenerationMeasure>();
+                using var observing = RelaisLocalModel.Observe(measures.Add);
+                using var defaults = RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "fast");
+                var answer = await cpu.WriteAsync(new RelaisWriting("Écris le seul mot demandé.", "root ::= \"Paris\"", 24), "Écris Paris.", CancellationToken.None);
+                Require(answer.Trim() == "Paris" && measures.Count > 0 && measures.All(m => m.BackendLabel() == "CPU"),
+                    "réponse Paris produite sur CPU après refus de CUDA0");
+                foreach (var measure in measures) Console.WriteLine("CPU_MEASURE " + JsonSerializer.Serialize(measure));
+            }
             await RelaisCudaRuntime.RemoveAsync(CancellationToken.None);
             Require(!RelaisCudaRuntime.Removable, "retrait du téléchargement réel");
         }
@@ -78,13 +92,7 @@ internal static class RelaisCudaChecks
             await RelaisCudaRuntime.InstallAsync(ct, http);
             Require(Generation() != first && !Directory.Exists(first), "réparation par nouvelle génération vérifiée");
             await RelaisCudaRuntime.VerifyAsync(Generation(), ct);
-            if (expectNoDevice)
-            {
-                try { await RelaisCudaRuntime.SelectAsync(true, ct); throw new Exception("CUDA0 inattendu sur ce poste."); }
-                catch (InvalidOperationException e) when (e.Message.StartsWith("Aucun périphérique CUDA0", StringComparison.Ordinal)) { }
-                Require(!RelaisCudaRuntime.Enabled && await RelaisCudaRuntime.SelectedAsync(RelaisModelCatalog.PackDirectory, ct) == null,
-                    "détection par le vrai llama-completion Windows : CUDA0 indisponible, sélection CPU conservée");
-            }
+            if (expectNoDevice) await RefuseMissingDeviceAsync(ct);
             if (modelId is not null) await QualifyGenerationAsync(modelId, ct);
             await File.WriteAllBytesAsync(Path.Combine(RelaisCudaRuntime.Root, RelaisCudaRuntime.Libraries.FileName + ".partial"), [1], ct);
             await RelaisCudaRuntime.RemoveAsync(ct);
@@ -93,6 +101,14 @@ internal static class RelaisCudaChecks
             Require(!RelaisCudaRuntime.Removable && !RelaisCudaRuntime.Enabled && !RelaisCudaRuntime.Installed, "désinstallation limitée au moteur CUDA");
         }
         finally { if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true); }
+    }
+
+    private static async Task RefuseMissingDeviceAsync(CancellationToken ct)
+    {
+        try { await RelaisCudaRuntime.SelectAsync(true, ct); throw new Exception("CUDA0 inattendu sur ce poste."); }
+        catch (InvalidOperationException e) when (e.Message.StartsWith("Aucun périphérique CUDA0", StringComparison.Ordinal)) { }
+        Require(!RelaisCudaRuntime.Enabled && await RelaisCudaRuntime.SelectedAsync(RelaisModelCatalog.PackDirectory, ct) == null,
+            "détection par le vrai llama-completion Windows : CUDA0 indisponible, sélection CPU conservée");
     }
 
     // Place this test host beside the isolated wad/relais folder and the explicitly installed model in its models folder.

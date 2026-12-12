@@ -9,9 +9,10 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
     return;
 }
-if (args is ["--cuda-reception"])
+if (args is ["--cuda-reception", .. var options])
 {
-    await RelaisCudaChecks.DownloadAsync();
+    if (options is not [] and not ["--sans-carte", _]) throw new ArgumentException("Option de réception CUDA inconnue.");
+    await RelaisCudaChecks.DownloadAsync(options is ["--sans-carte", var cpuId] ? cpuId : null);
     return;
 }
 if (args is ["--cuda-composant", var archives, .. var mode])
