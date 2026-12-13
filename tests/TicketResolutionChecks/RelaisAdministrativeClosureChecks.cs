@@ -29,6 +29,22 @@ internal static class RelaisAdministrativeClosureChecks
             && answer.Sources.All(s => s.Ticket.Id != "7821")
             && answer.Similar.Any(s => s.Ticket.Id == "7821"),
             "La procédure reste citée et la simple clôture reste un dossier proche.");
+        // A written answer to another question never receives a mere closure; a question on that ticket's own closure does.
+        var read = new List<string>();
+        Task<string> Write(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written)
+        {
+            if (writing.Instructions == RelaisPrompts.Understand.Instructions)
+                return Task.FromResult("{\"objet\":\"capteur\",\"genre\":\"recherche\",\"recherche\":\"capteur Xenolithe\"}");
+            read.Add(text);
+            return Task.FromResult("Utiles : 1\nVoir [1].");
+        }
+        var told = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Le capteur Xenolithe clignote encore.", "", default, talk: new() { Write = Write });
+        Expect(read.Count > 0 && read.All(text => !text.Contains("clos avec votre accord", StringComparison.Ordinal))
+            && told.Sources.All(s => !RelaisAdministrativeClosure.Only(s.Excerpt)),
+            "Une simple clôture ne devient pas la preuve d’une réponse sur un autre sujet.");
+        read.Clear();
+        await TicketLibraryRelaisAssistant.AskAsync(store, installation, "D’après sa rubrique Solution, comment le dossier #7821 a-t-il été clos ?", "", default, talk: new() { Write = Write });
+        Expect(read.Any(text => text.Contains("clos avec votre accord", StringComparison.Ordinal)), "La question sur la clôture d’un dossier nommé lit sa clôture.");
         var ranked = await RelaisSearch.RankAsync(store, installation, question, null, false, default);
         var cases = await RelaisSearch.ReadAsync(store, installation, ranked, question, null, false, default);
         Expect(cases.Any(c => c.Ticket.Document.Seed.Ticket.Id == "7822" && c.Ticket.Excerpt.Contains("condensateur", StringComparison.Ordinal)),

@@ -765,8 +765,9 @@ internal static class RelaisAnswer
         var evidence = cases.Select(c => (Case: c, Members: c.Also.Prepend(c.Ticket).Where(retainedMembers.Contains).ToList()))
             .Where(x => x.Members.Count > 0).Select(x => new RelaisCase(x.Members[0], x.Members.Skip(1).ToList(), x.Case.Precise && x.Members[0] == x.Case.Ticket)).ToList();
         if (!broad && (talk.Quotes || RelaisChatPolicy.StrictEvidence)) evidence = CitationCases(evidence, message, publicOnly, ranking.Precise);
-        // A closure remains searchable as an incident. It cannot supply a procedure absent from the ticket.
-        if (RelaisAdministrativeClosure.RequestsProcedure(message))
+        // A closure remains searchable as an incident. It cannot supply a procedure absent from the ticket, and only a question
+        // on that ticket's own record reads it: « nous clôturons votre ticket » says nothing of another incident.
+        if (!choice.Exclusive || RelaisAdministrativeClosure.RequestsProcedure(message))
             evidence = RelaisAdministrativeClosure.Evidence(evidence);
         var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
             choice.Exclusive ? [] : await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
