@@ -260,7 +260,7 @@ internal static class RelaisIncidentIntent
         // rank of the user's own words instead of letting the ticket identifier decide.
         var literal = await store.SearchAsync(new() { Installation = installation, Text = string.Join(" ", terms.Select(t => t.Text)), Limit = 10 }, ct).ConfigureAwait(false);
         var literalRanks = literal.Rows.Select((row, index) => (row.Key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
-        var matches = new List<(int Coverage, int Subjects, int InPassage, bool Lexical, bool Touched, string Description, RelaisTicketMention Mention)>();
+        var matches = new List<(int Coverage, int Subjects, int InPassage, bool Lexical, bool Touched, bool Named, string Description, RelaisTicketMention Mention)>();
         foreach (var key in candidates.Union(literalRanks.Keys, StringComparer.Ordinal))
         {
             var doc = await store.GetAsync(key, ct).ConfigureAwait(false);
@@ -275,18 +275,25 @@ internal static class RelaisIncidentIntent
             // A ticket that shares only a place or a common word with the request is not about it.
             var lexical = inDescription ? topic.Covers(observed) : topic.Admits(observed);
             var touched = rank is not null && topic.Touches(observed);
-            if (rank is null ? !lexical : !lexical && !touched) continue;
             var passage = body.Keys.Count > 0 ? new RelaisMentionPassage("Description du ticket", body.Text)
                 : new RelaisMentionPassage("Titre du ticket", title.Text);
             var mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt) { Passages = [passage] };
-            matches.Add((observed.Count, named, body.Keys.Count, lexical, touched, description, mention));
+            matches.Add((observed.Count, named, body.Keys.Count, lexical, touched, topic.Names(observed), description, mention));
         }
         var ranked = matches.OrderByDescending(m => m.Coverage).ThenByDescending(m => m.Subjects).ThenByDescending(m => m.InPassage)
             .ThenBy(m => literalRanks.GetValueOrDefault(m.Mention.Key, int.MaxValue)).ToList();
         var supported = ranked.Where(m => m.Lexical).ToList();
+        // One word that no ticket contains does not hide a description that holds most of the others, well ahead of any other ticket.
+        if (supported.Count == 0 && topic.Unknown.Length > 0 && matches.OrderByDescending(m => m.InPassage).Take(2).ToList() is { Count: > 0 } led
+            && led[0].InPassage >= 4 && led[0].InPassage * 2 > keys.Count && (led.Count == 1 || led[0].InPassage - led[1].InPassage >= 2)) supported = [led[0]];
         var best = supported.FirstOrDefault();
-        var found = new Found(supported.TakeWhile(m => m.Coverage == best.Coverage && m.Subjects == best.Subjects && m.InPassage == best.InPassage)
-            .Select(m => m.Mention).ToList(), topic, candidates.Count);
+        var kept = supported.TakeWhile(m => m.Coverage == best.Coverage && m.Subjects == best.Subjects && m.InPassage == best.InPassage).ToList();
+        // The first full-text result for the operator's own words stays beside a ticket that shares just one more
+        // of them, when it holds most of them itself.
+        if (kept.Count > 0 && topic.Rare.Count > 0)
+            kept.AddRange(supported.Skip(kept.Count).Where(m => m.Named && m.Coverage >= best.Coverage - 1 && m.Coverage * 2 > keys.Count && m.Subjects == best.Subjects
+                && literalRanks.GetValueOrDefault(m.Mention.Key, int.MaxValue) == 0));
+        var found = new Found(kept.Select(m => m.Mention).ToList(), topic, candidates.Count);
         // The reranker only judges what the words alone cannot place: a ticket they support stands as it is.
         if (rank is null || found.Kept.Count > 0) return found;
         var pool = ranked.Where(m => m.Touched).Take(RelaisThresholds.DescribedPool).ToList();

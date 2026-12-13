@@ -235,6 +235,20 @@ internal static class RelaisIncidentIntentChecks
         var signin=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur la redirection vers le portail qui échoue après la saisie de l’adresse mail ?","",default,talk:forbid);
         Check(signin.Mode=="incidents" && signin.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9481"]),
             "Une adresse mail saisie n’oblige pas le ticket à parler de messagerie : "+string.Join(",",signin.Similar.Select(m=>m.Ticket.Id)));
+        // One word that the library does not hold leaves a description that says nearly everything else, not one that shares a little.
+        await Add(site,"9483",2,"Anomalie de badge","Le tourniquet du parking refuse les badges visiteurs après minuit.");
+        var led=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le tourniquet du parking xylotron qui refuse les badges visiteurs après minuit ?","",default,talk:forbid);
+        Check(led.Mode=="incidents" && led.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9483"]),
+            "Un mot inconnu ne cache pas la description qui porte presque tous les autres : "+string.Join(",",led.Similar.Select(m=>m.Ticket.Id)));
+        var little=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le xylotron du parking qui ne chauffe plus ?","",default,talk:forbid);
+        Check(little.Mode=="incidents" && little.Similar.Count==0 && little.Message.Contains("xylotron",StringComparison.Ordinal),
+            "Un appareil inconnu reste annoncé comme absent quand un ticket ne partage que le lieu : "+little.Message);
+        // The first full-text result stays beside a ticket that shares one more word in its description.
+        await Add(site,"9484",2,"Gyrophare orange muet","Le gyrophare orange reste éteint.");
+        await Add(site,"9485",2,"Alarme du quai","Le gyrophare orange du quai reste éteint pendant les livraisons de palettes, et le responsable du site demande un passage rapide avant la reprise.");
+        var beside=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le gyrophare orange muet éteint pendant les livraisons ?","",default,talk:forbid);
+        Check(beside.Mode=="incidents" && beside.Similar.Any(m=>m.Ticket.Id=="9484") && beside.Similar.All(m=>m.Ticket.Id is "9484" or "9485"),
+            "Le premier résultat plein texte reste montré à un mot près : "+string.Join(",",beside.Similar.Select(m=>m.Ticket.Id)));
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
