@@ -18,7 +18,9 @@ internal static class RelaisIncidentIntent
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?)";
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
-    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|vous avez|as-tu|tu as|on a|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)\s+(?:deja\s+)?(?:eu\s+)?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
+    private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
+    private const string Asides = @"(?:\s+|(?:(?:\s*,\s*|\s+)" + Aside + @")+(?:\s*,\s*|\s+))";
+    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|vous avez|as-tu|tu as|on a|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
     private const string Which = @"(?:(?:dans|sous|avec|pour|a)\s+)?(?:quel(?:le)?s?|lequel|laquelle|lesquel(?:le)?s)\s+(?:(?:de ces|des)\s+)?" + Noun;
     private const string Opened = @"(?:est-ce qu['’]\s*)?(?:un|une|des)\s+" + Noun + @"\s+(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles))?\s+(?:deja\s+)?ete\s+(?:ouvert|cree|fait|saisi|enregistre|declare|depose|signale)\w*";
     private const string Reported = @"(?:(?:est-ce qu['’]\s*)?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles|on))?\s+(?:deja\s+)?(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare)\w*(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"

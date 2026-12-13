@@ -130,6 +130,20 @@ internal static class RelaisIncidentIntentChecks
         var cards = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quels tickets concernent borne cuivre voyant ?", "", default, talk: forbid);
         Check(literal.Rows[0].Ticket.Id == "9499" && cards.Similar[0].Ticket.Id == "9499" && cards.Similar[0].Passages.Count > 0,
             "À preuves descriptives comparables, l’ordre des identifiants ne doit pas masquer le meilleur résultat textuel.");
+        foreach (var aside in new[] {
+            "par le passé","à votre connaissance","à ta connaissance","à ma connaissance","quelque part",
+            "récemment","dans la base","dans la bibliothèque","dans GLPI","dans l'historique","dans l’historique",
+            "dans les tickets","dans nos tickets","déjà","encore","aussi","également","jamais" })
+        {
+            Check(RelaisIncidentIntent.Query($"Est-ce qu’il y a déjà eu {aside} un ticket sur l’imprimante ?")?.Text=="imprimante"
+                && RelaisIncidentIntent.Query($"Y a-t-il, {aside}, un ticket sur l’imprimante ?")?.Text=="imprimante",
+                $"L’incise fermée « {aside} » doit être reconnue avec ou sans virgules.");
+        }
+        Check(RelaisIncidentIntent.Query("Est-ce qu’il y a, à votre connaissance, déjà eu, par le passé, un ticket sur l’imprimante ?")?.Text=="imprimante"
+            && RelaisIncidentIntent.Query("Est-ce qu’il y a quelqu’un pour traiter une demande de badge ?") is null
+            && RelaisIncidentIntent.Query("Il y a un ticket sur l’imprimante.") is null
+            && RelaisIncidentIntent.Query("Est-ce qu’il y a franchement un ticket sur l’imprimante ?") is null,
+            "Plusieurs incises fermées se combinent ; un mot libre ou une affirmation sans point d’interrogation restent exclus.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
