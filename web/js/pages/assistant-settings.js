@@ -68,7 +68,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     rankingSaved.textContent = 'Préférence enregistrée sur ce poste.';
   });
   const rankingCard = mark(card('Reclassement des résultats',
-    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets résolus et les documents locaux déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré ; le reclassement est désactivé par défaut.' }),
+    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets et les documents locaux trouvés pour les ordonner selon la question. Avec la recherche par le sens, il retrouve aussi un incident décrit avec d’autres mots et écarte les tickets sans rapport. Il ajoute quelques secondes à une réponse.' }),
     rankingList,
     field('Reclasser les souvenirs, tickets et documents', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
     rankingSaved, rankingNotice), 'assistant-ranking');

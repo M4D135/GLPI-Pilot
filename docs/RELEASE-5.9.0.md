@@ -14,11 +14,11 @@ Le catalogue propose trois modèles, choisis selon la mémoire du poste :
 
 Les anciens modèles, dont les Qwen3.5 2B et 9B, ne sont plus proposés. Ils restent lisibles, installables et utilisables sur les postes qui les ont déjà : aucun poids n'est supprimé. Les trois modes de réflexion gardent leur correspondance : rapide sans réflexion, équilibré en réflexion courte, approfondi en réflexion longue. Voir [Assistant-Modeles-Generation.md](Assistant-Modeles-Generation.md) et le [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md).
 
-## Reclasseur des sources, désactivé par défaut
+## Reclasseur des sources, activé par défaut
 
-Le reclasseur `bge-reranker-v2-m3`, sous licence Apache 2.0, s'installe à la demande dans Réglages › Assistant. Il demande BGE-M3 et le moteur résident. La case « Reclasser les souvenirs, tickets et documents » est décochée par défaut ; installer les poids ne la coche pas.
+Le reclasseur `bge-reranker-v2-m3`, sous licence Apache 2.0, s'installe à la demande dans Réglages › Assistant. Il demande BGE-M3 et le moteur résident. La case « Reclasser les souvenirs, tickets et documents » est cochée par défaut ; sans les poids, elle reste sans effet.
 
-Une fois activé, il reclasse les dix premiers candidats d'une recherche de tickets ou de documents, et les souvenirs KBZA :
+Il reclasse les dix premiers candidats d'une recherche de tickets ou de documents, et les souvenirs KBZA :
 
 - les tickets qui contiennent exactement ce que le message nomme restent en tête ;
 - au moindre problème (moteur indisponible, délai dépassé, scores inutilisables, poids retirés), la recherche reprend son ordre habituel, sans approximation ;

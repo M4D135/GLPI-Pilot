@@ -240,7 +240,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.match(asked.conversationId, /^[\w-]{36}$/);
     assert.equal(asked.historyConversationId, asked.conversationId);
     assert.deepEqual({ ...asked, conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -282,7 +282,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
@@ -391,13 +391,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // exchange as it was.
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -628,15 +628,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const rankingCard = pane.locator('[data-setting=assistant-ranking]');
     await rankingCard.getByRole('heading', { name: 'Reclassement des résultats', exact: true }).waitFor();
     const rerank = rankingCard.getByLabel('Reclasser les souvenirs, tickets et documents', { exact: true });
-    assert.equal(await rerank.isChecked(), false);
-    await rankingCard.getByText(/Le gain de qualité n’est pas encore mesuré/).waitFor();
+    assert.equal(await rerank.isChecked(), true);
+    await rankingCard.getByText(/il retrouve aussi un incident décrit avec d’autres mots/).waitFor();
     await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
     assert.deepEqual(await last('relais.agent.install'), { modelId: 'bge-reranker-v2-m3' });
     await page.evaluate(() => H.reportInstall('installed', 635676416, '', 'bge-reranker-v2-m3'));
     await rankingCard.getByText(/^Le reclasseur est installé\./).waitFor();
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
-    assert.equal(await rerank.isChecked(), false, 'Installing the ranker must not opt in to an unmeasured setting.');
+    assert.equal(await rerank.isChecked(), true, 'Installing the ranker keeps the choice made.');
     assert.equal(await rankingCard.getByRole('button', { name: 'Utiliser Reclasseur BGE' }).count(), 0);
     await rankingCard.getByRole('button', { name: 'Vérifier ou réparer Reclasseur BGE' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Vérifier / réparer', exact: true }).click();
@@ -651,10 +651,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await last('relais.agent.remove'), { modelId: 'bge-reranker-v2-m3', confirmed: true });
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
     await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).waitFor();
-    await rerank.check();
-    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'on');
     await rerank.uncheck();
     assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'off');
+    await rerank.check();
+    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'on');
     await page.getByRole('button', { name: 'Utiliser 4B' }).click();
     await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
     assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
@@ -692,7 +692,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await documentSearch.uncheck();
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false, thinking: 'auto', temperature: null });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false, rerank: true, thinking: 'auto', temperature: null });
     await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
     assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
     await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
@@ -705,7 +705,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('1,4 s · réponse rédigée par le modèle (tickets)', { exact: true }).waitFor();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée', { exact: false }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false, thinking: 'auto', temperature: null });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false, rerank: true, thinking: 'auto', temperature: null });
     await documentSearch.check();
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
@@ -873,7 +873,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -903,7 +903,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -982,7 +982,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));
