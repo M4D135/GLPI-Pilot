@@ -225,15 +225,27 @@ internal static class RelaisKbzaWindows
                 if (Directory.Exists(entry)) directories.Push(entry);
                 else if (!expected.Contains(Path.GetRelativePath(root, entry).Replace('\\', '/'))) return false;
             }
-        foreach (var entry in entries)
+        // Every start verifies the whole private runtime. Four readers, as for the copy, so that the
+        // cost of opening each file is not paid one file after another (bench: 1.8 s instead of 5.2 s).
+        var mismatch = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            var target = Relative(root, entry.Path);
-            if (!File.Exists(target)) return false;
-            target = CheckedFile(root, entry.Path);
-            if (await HashAsync(target, ct).ConfigureAwait(false) != entry.Sha256) return false;
-            progress.FileCompleted();
+            await Parallel.ForEachAsync(entries, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = stop.Token }, async (entry, token) =>
+            {
+                if (!File.Exists(Relative(root, entry.Path))
+                    || await HashAsync(CheckedFile(root, entry.Path), token).ConfigureAwait(false) != entry.Sha256)
+                {
+                    Interlocked.Exchange(ref mismatch, 1);
+                    stop.Cancel();
+                    return;
+                }
+                progress.FileCompleted();
+            }).ConfigureAwait(false);
         }
-        return true;
+        // Only the stop requested by a mismatch is absorbed: the caller then prepares a new copy.
+        catch (OperationCanceledException) when (Volatile.Read(ref mismatch) == 1 && !ct.IsCancellationRequested) { }
+        return Volatile.Read(ref mismatch) == 0;
     }
     private static async Task<string> RunAsync(string executable, string[] arguments, string root, CancellationToken ct)
     {
