@@ -313,7 +313,7 @@ public static class TicketLibraryRelaisAssistant
         // A follow-up on the ticket named just before stays on it, however it is worded.
         if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisReading.ContinuedTicket(question, currentThread) is null
             && RelaisIncidentIntent.Query(question) is { } incidents)
-            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank).ConfigureAwait(false);
+            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk)).ConfigureAwait(false);
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {

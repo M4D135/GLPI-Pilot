@@ -607,6 +607,8 @@ internal static class RelaisAnswer
         }
         catch (Exception error) when (Failed(error)) { ct.ThrowIfCancellationRequested(); talk.Meaning.Unavailable("BGE n’a pas pu terminer cette recherche.", pending: true); return null; }
     }
+    /// <summary>The meaning of a request for tickets, or null where nothing can make it.</summary>
+    internal static Func<string, CancellationToken, Task<byte[]?>>? Meaning(RelaisTalk talk) => talk.Vectors is null ? null : (text, ct) => VectorAsync(talk, text, ct);
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
 
     /// <summary>A part of a ticket, short and without the blank lines that separate the pieces.</summary>
@@ -851,7 +853,7 @@ internal static class RelaisAnswer
             // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
             if (!publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive && !asked.Failed && asked.Thread is null
                 && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
-                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank).ConfigureAwait(false) is { } reported)
+                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk)).ConfigureAwait(false) is { } reported)
             {
                 steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                 return reported with { Steps = steps };

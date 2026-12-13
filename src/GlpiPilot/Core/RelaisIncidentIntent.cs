@@ -158,11 +158,12 @@ internal static class RelaisIncidentIntent
     }
 
     internal static async Task<RelaisLocalAnswer> FindAsync(TicketLibraryStore store, string installation, Request request,
-        string question, CancellationToken ct, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
+        string question, CancellationToken ct, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user")
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
-        if (await MatchAsync(store, installation, request, ct, rank: rank).ConfigureAwait(false) is not { } found)
+        if (await MatchAsync(store, installation, request, ct, rank: rank, meaning: meaning).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
         var message = found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
@@ -177,11 +178,12 @@ internal static class RelaisIncidentIntent
 
     /// <summary>When no verified solution answers a question, the tickets that describe the same problem, whatever its wording.</summary>
     internal static async Task<RelaisLocalAnswer?> ReportedAsync(TicketLibraryStore store, string installation, string question, CancellationToken ct,
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
-        if (await MatchAsync(store, installation, new(described, []), ct, inDescription: true, rank).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
+        if (await MatchAsync(store, installation, new(described, []), ct, inDescription: true, rank, meaning).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
         const string message = "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
         return new("incidents", message, [])
         {
@@ -240,8 +242,58 @@ internal static class RelaisIncidentIntent
     private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined);
 
     // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
+    // Words place a ticket worded like the request; the meaning finds it however it is worded, and the reranker judges both.
     private static async Task<Found?> MatchAsync(TicketLibraryStore store, string installation, Request request, CancellationToken ct,
-        bool inDescription = false, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
+        bool inDescription = false, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null)
+    {
+        Task<Found?> WordsAsync() => MatchWordsAsync(store, installation, request, ct, inDescription, rank);
+        if (rank is null || meaning is null) return await WordsAsync().ConfigureAwait(false);
+        if (await MatchWordsAsync(store, installation, request, ct, inDescription, null).ConfigureAwait(false) is not { } found) return null;
+        float[]? scores;
+        var pool = new List<(RelaisTicketMention Mention, string Text)>();
+        try
+        {
+            if (await meaning(request.Text, ct).ConfigureAwait(false) is not { } vector) return await WordsAsync().ConfigureAwait(false);
+            var near = await store.RelaisClosestDescriptionsAsync(installation, RelaisVectors.Model, vector, request.StatusCodes, RelaisThresholds.MeantPool, ct).ConfigureAwait(false);
+            if (near.Count == 0) return await WordsAsync().ConfigureAwait(false);
+            var keys = Terms(request.Text).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+            var kept = found.Kept.Take(RelaisThresholds.MeantPool).ToDictionary(m => m.Key, StringComparer.Ordinal);
+            foreach (var key in near.Union(kept.Keys, StringComparer.Ordinal))
+            {
+                if (await store.GetAsync(key, ct).ConfigureAwait(false) is not { } doc) continue;
+                var description = RelaisTicketView.Description(doc);
+                if (description.Length == 0 && !kept.ContainsKey(key)) continue;
+                var mention = kept.GetValueOrDefault(key);
+                if (mention is null)
+                {
+                    var body = RelaisIncidentDescriptions.Best(description, keys);
+                    mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
+                        { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
+                }
+                pool.Add((mention, RelaisVectors.Cut(doc.Seed.Title + "\n" + description, RelaisSearch.RankedCharacters)));
+            }
+            if (pool.Count == 0) return found;
+            scores = await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), pool.Select(p => p.Text).ToList(), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return found; }
+        if (scores is null || scores.Length != pool.Count || scores.Any(score => !float.IsFinite(score))) return found;
+        var floor = Math.Max(inDescription ? RelaisThresholds.DescribedScore : RelaisThresholds.MeantScore, scores.Max() - RelaisThresholds.MeantBehind);
+        var judged = pool.Select((p, index) => (p.Mention, Score: scores[index], Order: index))
+            .Where(x => x.Score >= floor).OrderByDescending(x => x.Score).ThenBy(x => x.Order).Select(x => x.Mention).ToList();
+        if (judged.Count == 0 && inDescription)
+        {
+            var order = Enumerable.Range(0, pool.Count).OrderByDescending(i => scores[i]).ToList();
+            if (scores[order[0]] >= RelaisThresholds.AgreedScore && (order.Count == 1 || scores[order[0]] - scores[order[1]] >= RelaisThresholds.AgreedAhead)
+                && found.Kept.Any(m => m.Key == pool[order[0]].Mention.Key)) judged.Add(pool[order[0]].Mention);
+        }
+        // Offered unasked, only what the reranker confirms is shown; a request for tickets keeps what its own words place.
+        return judged.Count > 0 || inDescription ? found with { Kept = judged } : found;
+    }
+
+    private static async Task<Found?> MatchWordsAsync(TicketLibraryStore store, string installation, Request request, CancellationToken ct,
+        bool inDescription, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank)
     {
         var terms = Terms(request.Text);
         if (terms.Count == 0) return null;

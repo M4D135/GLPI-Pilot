@@ -24,6 +24,15 @@ internal static class RelaisIncidentDescriptions
 
     internal sealed record Extract(string Text, IReadOnlySet<string> Keys);
 
+    /// <summary>The start of a description that shares no word with the request, as it is written.</summary>
+    internal static string Start(string text)
+    {
+        text = text.Trim();
+        if (text.Length <= 320) return text;
+        var end = text.LastIndexOfAny([' ', '\n'], 320);
+        return text[..(end > 160 ? end : char.IsHighSurrogate(text[319]) ? 319 : 320)].TrimEnd();
+    }
+
     // Keep an exact, bounded span in which the incident words occur together. The same span is shown and scored.
     internal static Extract Best(string text, IReadOnlySet<string> requested)
     {

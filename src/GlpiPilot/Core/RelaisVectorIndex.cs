@@ -113,18 +113,32 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
             int asked = batch.Count(w => !w.Published), made = texts.Count(t => !t.Published);
             if (asked > 0) Report(Ready + made, Total - (asked - made));
         }
+        // Then what each ticket describes, open ones included: a search for an incident compares it.
+        foreach (var batch in (await library.RelaisDescriptionsWantedAsync(RelaisVectors.Model, ct).ConfigureAwait(false)).Chunk(Batch))
+        {
+            var rows = new List<(string Source, string Hash, string Text)>();
+            foreach (var key in batch)
+                if (await library.GetAsync(key, ct).ConfigureAwait(false) is { } document)
+                    rows.Add((document.Key, document.ContentHash, RelaisVectors.Text(document.Seed.Title, "", RelaisTicketView.Description(document), "")));
+            if (rows.Count == 0) continue;
+            if (await MakeAsync(rows.Select(r => r.Text).ToList(), ct).ConfigureAwait(false) is not { } made) return false;
+            await library.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Select((r, i) => new RelaisVectorRow(r.Source, false, r.Hash, made[i])).ToList(), CancellationToken.None).ConfigureAwait(false);
+        }
         return true;
+    }
+
+    private async Task<byte[][]?> MakeAsync(IReadOnlyList<string> texts, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (await vectors(texts, ct).ConfigureAwait(false) is { } made && made.Length == texts.Count
+            && made.All(vector => vector is { Length: > 0 } && vector.Length == made[0].Length)) return made;
+        lock (_gate) _problem = "unavailable";
+        return null;
     }
 
     private async Task<bool> KeepAsync(TicketLibraryStore library, List<(string Source, bool Published, string Hash, string Text)> texts, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        if (await vectors(texts.Select(t => t.Text).ToList(), ct).ConfigureAwait(false) is not { } made || made.Length != texts.Count
-            || made.Any(vector => vector is null || vector.Length == 0 || vector.Length != made[0].Length))
-        {
-            lock (_gate) _problem = "unavailable";
-            return false;
-        }
+        if (await MakeAsync(texts.Select(t => t.Text).ToList(), ct).ConfigureAwait(false) is not { } made) return false;
         // What is made is kept, even when a question arrives now.
         await library.RelaisSaveVectorsAsync(RelaisVectors.Model, texts.Select((t, i) => new RelaisVectorRow(t.Source, t.Published, t.Hash, made[i])).ToList(), CancellationToken.None).ConfigureAwait(false);
         return true;

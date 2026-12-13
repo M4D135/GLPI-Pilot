@@ -249,6 +249,29 @@ internal static class RelaisIncidentIntentChecks
         var beside=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le gyrophare orange muet éteint pendant les livraisons ?","",default,talk:forbid);
         Check(beside.Mode=="incidents" && beside.Similar.Any(m=>m.Ticket.Id=="9484") && beside.Similar.All(m=>m.Ticket.Id is "9484" or "9485"),
             "Le premier résultat plein texte reste montré à un mot près : "+string.Join(",",beside.Similar.Select(m=>m.Ticket.Id)));
+        // The meaning finds an open ticket worded otherwise, and the reranker alone decides: neither adds a card it does not confirm.
+        await Add(site,"9486",2,"Vidéoprojecteur muet","Aucune image au mur dans l’amphithéâtre depuis la coupure.");
+        Task<byte[][]?> Seen(IReadOnlyList<string> texts,CancellationToken _)=>Task.FromResult<byte[][]?>(texts.Select(t=>
+            t.Contains("amphithéâtre",StringComparison.Ordinal)||t.Contains("beamer",StringComparison.Ordinal) ? new byte[]{127,1} : new byte[]{1,127}).ToArray());
+        Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> Judge(float right)=>(_,passages,_)=>
+            Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? right : -8f).ToArray());
+        const string beamer="Y a-t-il un ticket sur le beamer noir en salle de conférence ?";
+        Task<RelaisLocalAnswer> Meant(Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>>? judge,bool vectors=true)=>
+            TicketLibraryRelaisAssistant.AskAsync(store,installation,beamer,"",default,talk:forbid with { Rank=judge, Vectors=vectors ? Seen : null });
+        var before=await Meant(Judge(4f));
+        Check(before.Similar.All(m=>m.Ticket.Id!="9486"),"Sans index des descriptions, la recherche reste celle des mots.");
+        var described=new RelaisVectorIndex(()=>store,Seen) { Sheets=()=>[] };
+        described.Wake();
+        for (var tries=0;described.Working && tries<1200;tries++) await Task.Delay(50);
+        Check(described.Problem.Length==0 && (await store.RelaisDescriptionsWantedAsync(RelaisVectors.Model,default)).Count==0,
+            "Chaque ticket confirmé a le vecteur de sa description, ouvert ou non.");
+        var meant=await Meant(Judge(4f));
+        Check(meant.Mode=="incidents" && meant.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9486"]) && meant.Similar[0].Passages.Count==1,
+            "Le sens trouve un ticket ouvert dit avec d’autres mots : "+string.Join(",",meant.Similar.Select(m=>m.Ticket.Id)));
+        Check((await Meant(Judge(-6f))).Similar.All(m=>m.Ticket.Id!="9486") && (await Meant(null)).Similar.All(m=>m.Ticket.Id!="9486")
+            && (await Meant(Judge(4f),vectors:false)).Similar.All(m=>m.Ticket.Id!="9486")
+            && (await Meant((_,_,_)=>throw new IOException("moteur arrêté"))).Similar.All(m=>m.Ticket.Id!="9486"),
+            "Un ticket proche que le reclasseur ne confirme pas n’est jamais montré ; sans lui, sans vecteurs ou en panne, les mots seuls décident.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);

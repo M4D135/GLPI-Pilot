@@ -29,6 +29,12 @@ internal static class RelaisThresholds
     // and how far behind the best. On the questions measured, out-of-corpus ones stayed below -3.6 and rescued tickets above 0.7.
     internal const int DescribedPool = 16;
     internal const float DescribedScore = 0f, DescribedBehind = 2f;
+    // Where the meaning finds descriptions too, the reranker judges them all: how many it reads, the lowest score a request for
+    // tickets keeps, and how far behind the best. On the questions measured, requests on a device no ticket holds stayed below -5.9.
+    internal const int MeantPool = 8;
+    internal const float MeantScore = -3f, MeantBehind = 1f;
+    // A ticket the words had placed stays when the reranker, confirming none, still puts it this far ahead of all others.
+    internal const float AgreedScore = -4f, AgreedAhead = 2f;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
