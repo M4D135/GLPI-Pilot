@@ -80,6 +80,8 @@ internal static class RelaisAttribution
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
 
+    private static readonly Regex Outcoming = new(@"\b(?:est|sont|ete|est-(?:il|elle)|sont-(?:ils|elles))\s+(?:(?:desormais|dorenavant|maintenant|a present|enfin|finalement|bien|deja)\s+)*(?<issue>\p{L}+)\s*\?$", RegexOptions.CultureInvariant);
+
     /// <summary>« Est-ce que c’est bon pour la personne concernée ? » right after a question on a named ticket: each of its words asks
     /// whether the matter is settled or comes from that question, so it stays on that ticket.</summary>
     internal static bool StaysOn(string question, string previous)
@@ -88,7 +90,11 @@ internal static class RelaisAttribution
         if (!q.EndsWith('?') || ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(q)) return false;
         var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
         var words = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
-        return words.Count <= 8 && words.All(word => Settling.Contains(word) || before.Any(b => Shared(b, word)));
+        if (words.Count > 8) return false;
+        var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
+        // « La situation est-elle désormais régularisée ? » : only the outcome, which closes the question, is a new word.
+        return foreign.Count == 0 || foreign.Count == 1 && words.Count > 1 && Outcoming.Match(q) is { Success: true } outcome
+            && TicketLibraryResolutionService.RelaisQueryTerms(outcome.Groups["issue"].Value).Any(t => t.Key == foreign[0]);
     }
 
     private static bool Shared(string a, string b)

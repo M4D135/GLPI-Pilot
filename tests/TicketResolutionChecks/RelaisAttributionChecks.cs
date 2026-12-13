@@ -34,6 +34,9 @@ internal static class RelaisAttributionChecks
             && !RelaisAttribution.StaysOn("Ça ne marche toujours pas ?", asked4512)
             && RelaisAttribution.StaysOn("La personne concernée confirme-t-elle que tout est rentré dans l’ordre de son côté ?", asked4512)
             && RelaisAttribution.StaysOn("Est-ce revenu à la normale pour l’agent ?", asked4512)
+            && RelaisAttribution.StaysOn("Est-ce que la situation de la personne concernée est désormais régularisée ?", asked4512)
+            && !RelaisAttribution.StaysOn("Est-ce que l’imprimante est désormais fonctionnelle ?", asked4512)
+            && !RelaisAttribution.StaysOn("Est-ce que le traceur est désormais régularisé ?", asked4512)
             && !RelaisAttribution.StaysOn("L’imprimante de son côté est-elle réparée ?", asked4512),
             "Les adverbes, interjections et états ordinaires d’une relance restent sur le dossier nommé, sans absorber un nouvel objet ni un constat d’échec.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
