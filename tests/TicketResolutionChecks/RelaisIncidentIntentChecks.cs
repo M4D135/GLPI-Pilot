@@ -57,6 +57,29 @@ internal static class RelaisIncidentIntentChecks
         var trailing=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Un agent signale que son casque téléphonique ne fonctionne plus et en demande un autre : retrouvez ce dossier.","",default,talk:forbid);
         Check(trailing.Mode=="incidents" && trailing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9401"]),
             "Une recherche formulée en fin de phrase vise le sujet qui la précède, pas un dossier précédent.");
+        await Add(site,"9404",2,"Téléphone ancien","Mon vieux téléphone portable ne tient presque plus la charge.");
+        await Add(site,"9405",4,"Bureau à distance","Les applications sont bien visibles sur le bureau mais impossible de s'y connecter.");
+        foreach (var (asked,id) in new[] {
+            ("Un collègue a un vieux téléphone portable qui ne tient presque plus la charge : y a-t-il un ticket ouvert à ce sujet ?","9404"),
+            ("Des applications apparaissent bien sur le bureau mais impossible de s’y connecter : quel ticket en parle ?","9405"),
+            ("Y a-t-il un ticket sur le vieux téléphone portable qui ne tient plus la charge ?","9404"),
+            ("Quelqu’un a-t-il déjà signalé que les applications du bureau refusent la connexion ?","9405"),
+            ("Est-ce qu’une demande a déjà été ouverte pour un téléphone portable qui ne tient plus la charge ?","9404"),
+            ("Le téléphone portable ne tient plus la charge depuis hier, existe-t-il un dossier là-dessus ?","9404") })
+        {
+            var found=await TicketLibraryRelaisAssistant.AskAsync(store,installation,asked,"",default,talk:forbid);
+            Check(found.Mode=="incidents" && found.Similar.Count>0 && found.Similar[0].Ticket.Id==id,
+                "« "+asked+" » cherche le dossier qu’elle décrit, où que soit la demande dans la phrase.");
+        }
+        Check(RelaisIncidentIntent.Query("Un collègue a un vieux téléphone portable qui ne tient plus la charge : y a-t-il un ticket ouvert à ce sujet ?") is { } owned
+            && owned.Text.StartsWith("vieux telephone",StringComparison.Ordinal) && owned.StatusCodes.SequenceEqual([1,2,3,4]),
+            "La personne qui possède l’appareil n’est pas le sujet ; « ouvert » limite aux dossiers non résolus.");
+        Check(RelaisIncidentIntent.Query("Comment réparer le téléphone qui ne charge plus ? Y a-t-il un ticket ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket résolu sur le téléphone qui ne charge plus ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket du technicien de garde sur le téléphone ?") is null
+            && RelaisIncidentIntent.Query("Le téléphone ne charge plus, il y a un ticket en attente.") is null
+            && RelaisIncidentIntent.Query("J’ai ouvert un ticket hier pour mon écran, que faire en attendant ?") is null,
+            "Une procédure, un ticket résolu cherché pour sa solution, un filtre de session ou une remarque gardent leur parcours.");
         await Add(site,"9321",6,"Module Atlas","Installer le module Atlas dans le logiciel de réservation.");
         foreach (var listing in new[] {"Je cherche la demande pour installer le module Atlas.", "Retrouve le signalement au sujet du module Atlas."})
         {
