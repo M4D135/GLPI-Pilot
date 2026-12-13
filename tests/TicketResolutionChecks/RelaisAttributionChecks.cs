@@ -27,6 +27,12 @@ internal static class RelaisAttributionChecks
             && RelaisReading.ContinuedTicket("Est-ce que l’imprimante du deuxième étage est réparée ?", installed) is null
             && RelaisReading.ContinuedTicket("Est-ce que c’est bon pour la personne concernée ?", RelaisThread.After(null, "", "La ligne a-t-elle été installée ?", "…", [])) is null,
             "Une relance qui ne parle que du dossier nommé ou de son règlement y reste ; un autre appareil ou un fil sans numéro n’y mènent pas.");
+        const string asked4512 = "Le dossier 4512 a-t-il été traité ?";
+        Require(RelaisAttribution.StaysOn("Super, c’est réglé désormais pour la personne ?", asked4512)
+            && RelaisAttribution.StaysOn("Alors, ça remarche pour l’utilisatrice ?", asked4512)
+            && !RelaisAttribution.StaysOn("Et l’imprimante du hall, c’est réglé ?", asked4512)
+            && !RelaisAttribution.StaysOn("Ça ne marche toujours pas ?", asked4512),
+            "Les adverbes, interjections et états ordinaires d’une relance restent sur le dossier nommé, sans absorber un nouvel objet ni un constat d’échec.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);

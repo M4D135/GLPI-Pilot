@@ -74,7 +74,8 @@ internal static class RelaisAttribution
     // What a follow-up may ask about the same ticket without naming it: whether it is settled, for whom, since when.
     private static readonly HashSet<string> Settling = ("bon bonne ok regle reglee fait faite termine terminee fini finie resolu resolue repare reparee arrange arrangee "
         + "tout toute tous personne utilisateur utilisatrice agent demandeur demandeuse collegue beneficiaire concerne concernee situation suite "
-        + "maintenant depuis encore toujours bien finalement ensuite statut etat avancement nouvelles reponse traite traitee pris prise charge cours effectue effectuee")
+        + "maintenant depuis encore toujours bien finalement ensuite statut etat avancement nouvelles reponse traite traitee pris prise charge cours effectue effectuee "
+        + "desormais dorenavant actuellement present enfin alors donc deja hier aujourd hui matin soir jour jours semaine super merci parfait genial top cool bravo voila tiens allez dites dis bah ben bref ah oh eh hein euh hum ouf zut mince okay oui non accord daccord marche fonctionne fonctionnent remarche refonctionne operationnel operationnelle retabli retablie debloque debloquee repond acces recu recue livre livree installe installee servi servie satisfait satisfaite content contente clos close ferme fermee cloture cloturee valide validee confirme confirmee probleme souci demande dossier ticket affaire intervention retour point employe employee salarie salariee stagiaire usager usagere client cliente requerant requerante interesse interessee monsieur madame ca cela")
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
 
