@@ -310,7 +310,9 @@ public static class TicketLibraryRelaisAssistant
         if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
         if (talk.Write is not null && RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
             return clarification;
-        if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents)
+        // A follow-up on the ticket named just before stays on it, however it is worded.
+        if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisReading.ContinuedTicket(question, currentThread) is null
+            && RelaisIncidentIntent.Query(question) is { } incidents)
             return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank).ConfigureAwait(false);
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)

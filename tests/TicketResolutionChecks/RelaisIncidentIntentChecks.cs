@@ -197,6 +197,38 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Il y a un ticket sur l’imprimante.") is null
             && RelaisIncidentIntent.Query("Est-ce qu’il y a franchement un ticket sur l’imprimante ?") is null,
             "Plusieurs incises fermées se combinent ; un mot libre ou une affirmation sans point d’interrogation restent exclus.");
+        // Other ways to ask whether a request exists. Who reported, asked for or met the incident frames it, its date included;
+        // a group is a filter only where a determiner names it; what follows the question mark frames the search.
+        foreach (var (asked,text) in new (string,string?)[] {
+            ("Est-ce qu’on a déjà eu un ticket pour l’imprimante qui bourre ?","imprimante qui bourre"),
+            ("Est-ce qu’on a déjà un ticket pour l’imprimante qui bourre ?","imprimante qui bourre"),
+            ("Quelqu’un a-t-il déjà demandé un accès au logiciel de paie ? Je cherche le ticket correspondant.","acces au logiciel de paie"),
+            ("Est-ce qu’on a déjà eu un retour d’utilisateur sur le lecteur de badge cassé ?","lecteur de badge casse"),
+            ("Quelqu’un a une demande de carte d’accès pour le parking ?",null),
+            ("Est-ce qu’on a déjà eu une demande pour une licence achetée en lot groupé ?",null),
+            ("Quelqu’un a déjà signalé une coupure du réseau au deuxième étage il y a plus d’un mois ?",null),
+            ("Quelqu’un a déjà demandé comment fusionner deux fichiers PDF ?",null),
+            ("Est-ce que quelqu’un a déjà rencontré un écran qui clignote après la mise à jour ?",null) })
+            Check(RelaisIncidentIntent.Query(asked) is { } wanted && (text is null || wanted.Text==text),
+                "« "+asked+" » cherche un ticket : "+RelaisIncidentIntent.Query(asked)?.Text);
+        Check(RelaisIncidentIntent.Query("Y a-t-il un ticket du groupe réseau sur l’imprimante ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket sur l’imprimante depuis lundi ?") is null
+            && RelaisIncidentIntent.Query("Quelqu’un a-t-il ouvert un ticket sur l’imprimante depuis lundi ?") is null
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà eu ce problème ?") is null
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà demandé comment réparer l’imprimante ?") is null
+            && RelaisIncidentIntent.Query("Est-ce qu’on a une procédure pour l’imprimante ?") is null
+            && RelaisIncidentIntent.Query("Avez-vous un retour sur ma demande ?") is null
+            && RelaisIncidentIntent.Query("Est-ce qu’on a eu un retour de l’utilisateur ?") is null,
+            "Un groupe nommé, la date d’un ticket, une reprise de la conversation, une réparation ou une procédure gardent leur parcours.");
+        // A follow-up on the ticket named just before stays on it, even worded as a search.
+        var named=RelaisThread.After(null,"","Le ticket #9404 signale-t-il qu’un agent a constaté une amélioration ?","…",[]);
+        const string again="Un agent a-t-il constaté une amélioration ?";
+        Check(RelaisIncidentIntent.Query(again) is not null && RelaisReading.ContinuedTicket(again,named)=="9404",
+            "Prémisse : la relance a la forme d’une recherche et suit le ticket nommé.");
+        string followed;
+        try { followed=(await TicketLibraryRelaisAssistant.AskAsync(store,installation,again,"",default,talk:forbid with { Thread=named })).Mode; }
+        catch (Exception e) when (e.Message.Contains("routage déterministe",StringComparison.Ordinal)) { followed="modèle"; }
+        Check(followed!="incidents","Une relance sur le ticket nommé garde le parcours du dossier, pas la recherche de tickets : "+followed);
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);

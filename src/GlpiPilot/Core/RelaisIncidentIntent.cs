@@ -10,20 +10,24 @@ internal static class RelaisIncidentIntent
 
     private const string State = @"resolus? (?:ou|et) (?:clos|clotures?)|(?:encore )?ouverts?|non resolus?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);
-    private static readonly Regex OtherFilters = new(@"\b(?:technicien\w*|groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?|dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|20\d{2})\b", RegexOptions.CultureInvariant);
+    // A group is a filter where a determiner names it (« du groupe réseau »), not in « un achat groupé ».
+    private const string Assignment = @"technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?";
+    private const string Period = @"dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|20\d{2}";
+    private static readonly Regex OtherFilters = new(@"\b(?:" + Assignment + "|" + Period + @")\b", RegexOptions.CultureInvariant);
+    private static readonly Regex AssignmentFilters = new(@"\b(?:" + Assignment + @")\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex Listing = new(
         @"^(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
         @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
-    private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?)";
+    private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?|retours?\s+(?:d['’]\s*|des\s+|de\s+l['’]\s*)?(?:utilisat(?:eur|rice)s?|agents?|collegues?|usagers?))";
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
     private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
     private const string Asides = @"(?:\s+|(?:(?:\s*,\s*|\s+)" + Aside + @")+(?:\s*,\s*|\s+))";
-    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|vous avez|as-tu|tu as|on a|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
+    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|(?:est-ce que\s+)?vous avez|as-tu|(?:est-ce que\s+)?tu as|(?:est-ce qu['’]\s*)?on a|(?:est-ce que\s+)?quelqu['’]un a(?:[- ]t[- ]il)?|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
     private const string Which = @"(?:(?:dans|sous|avec|pour|a)\s+)?(?:quel(?:le)?s?|lequel|laquelle|lesquel(?:le)?s)\s+(?:(?:de ces|des)\s+)?" + Noun;
     private const string Opened = @"(?:est-ce qu['’]\s*)?(?:un|une|des)\s+" + Noun + @"\s+(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles))?\s+(?:deja\s+)?ete\s+(?:ouvert|cree|fait|saisi|enregistre|declare|depose|signale)\w*";
-    private const string Reported = @"(?:(?:est-ce qu['’]\s*)?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles|on))?\s+(?:deja\s+)?(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare)\w*(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"
+    private const string Reported = @"(?:(?:est-ce (?:qu['’]\s*|que\s+))?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles|on))?\s+(?:deja\s+)?(?:(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare|demande|rencontre|constate)\w*|eu|vu)\b(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"
         + @"|(?:est-ce qu['’]\s*)?(?:(?:ca|cela|ce probleme|ce souci)\s+)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles))?\s+(?:deja\s+)?ete\s+(?:signale|remonte|declare)\w*)";
     private const string Find = @"(?:peux-tu\s+|pouvez-vous\s+|pourriez-vous\s+|merci de\s+)?(?:me\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?|donne[rz]?|indique[rz]?|montre[rz]?)(?:-le|-la|-les|-moi)?\s+(?:moi\s+)?(?:ce|cet|cette|ces|le|la|les|un|une|des)\s+(?:(?:numero|reference)\s+(?:du|de la|des)\s+)?" + Noun;
     // What may follow the request: the state asked for, and words pointing back to the description.
@@ -37,7 +41,7 @@ internal static class RelaisIncidentIntent
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex Statement = new(@"^(?:il y a|il existe|vous avez|tu as|on a)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex People = new(@"\b(?:technicien\w*|groupes?|assignes? (?:a|au)|attribues? (?:a|au)|priorites?|categories?)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex People = new(@"\b(?:technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|priorites?|categories?)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Settled = new(@"^(?:resolus?|clos|clotures?)(?:\s|$)", RegexOptions.CultureInvariant);
     // « Un agent signale que … », « Un collègue a un vieux téléphone … » name who reports or owns it, not what to search for.
     private static readonly Regex Reporter = new(@"^(?:(?:un|une|l['’]|le|la|mon|ma|notre|nos|les|des)\s*)?(?:nouv(?:eau|el|elle|eaux|elles)\s+)?(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?|arrivant\w*|stagiaires?)\b(?:\s+[\p{L}'’-]+){0,3}?\s+(?:(?:signal\w*|indiqu\w*|dit|disent|expliqu\w*|rapport\w*|ecri\w*|precis\w*)\s+(?:que\s+|qu['’]\s*)|(?:a|ont)\s+(?=(?:un|une|des|son|sa|ses|leur|leurs)\b))",
@@ -90,12 +94,27 @@ internal static class RelaisIncidentIntent
         var match = Listing.Match(text);
         if (match.Success) return OtherFilters.IsMatch(text) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
         var asked = Asked.Match(whole);
-        return asked.Success && Asks(whole, asked.Groups["ask"].Value) && !OtherFilters.IsMatch(whole)
-            ? Build(question, asked.Groups["sujet"].Value, asked.Groups["etat"].Value, true) : null;
+        if (!asked.Success || !Asks(whole, asked.Groups["ask"].Value)) return null;
+        // Someone who reported, asked for or met the incident itself frames it: when it happened belongs to its description.
+        var ask = asked.Groups["ask"].Value;
+        if ((Witnessed.IsMatch(ask) && !Recorded.IsMatch(ask) ? AssignmentFilters : OtherFilters).IsMatch(whole)) return null;
+        // « … ? Je cherche le ticket correspondant. » What follows the question frames the search, it does not describe the incident.
+        var subject = asked.Groups["sujet"].Value;
+        var end = subject.IndexOf('?');
+        return Build(question, end > 0 && subject[(end + 1)..].Trim().Length > 0 ? subject[..end] : subject, asked.Groups["etat"].Value, true);
     }
 
+    private static readonly Regex Witnessed = new(@"^(?:" + Reported + @")$", RegexOptions.CultureInvariant);
+    private static readonly Regex Recorded = new(Noun + "$", RegexOptions.CultureInvariant);
+    // « Quelqu’un a déjà demandé comment … » reports a request: it does not ask for the procedure.
+    private static readonly Regex AskedHow = new(@"\bdemande\w*\s+(?:comment|pourquoi)\b", RegexOptions.CultureInvariant);
+    // « Quelqu’un a déjà eu ce problème ? », « Est-ce qu’on a eu un retour de l’utilisateur ? » name no incident:
+    // the conversation tells which one, and the resolution path follows it.
+    private static readonly Regex Anaphora = new(@"^(?:ce|cet|cette|ces|ca|cela|celui-ci|celle-ci|le meme|la meme|les memes)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Person = new(@"^(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?|demandeu(?:r|se)s?|beneficiaires?|stagiaires?|employee?s?|salariee?s?)$", RegexOptions.CultureInvariant);
+
     // A question on how to fix keeps its resolution path; « il y a un ticket » without a question mark is a remark.
-    private static bool Asks(string whole, string ask) => !Procedure.IsMatch(whole) && (whole.EndsWith('?') || !Statement.IsMatch(ask));
+    private static bool Asks(string whole, string ask) => !Procedure.IsMatch(AskedHow.Replace(whole, "demande")) && (whole.EndsWith('?') || !Statement.IsMatch(ask));
 
     private static Request? Build(string question, string tail, string state, bool worded)
     {
@@ -120,6 +139,9 @@ internal static class RelaisIncidentIntent
             // Keep a proper name such as L'Isle; only strip an article preceding a common noun.
             if (at >= 0 && char.IsLower(question, at + 2)) subject = subject[2..];
         }
+        var named = Terms(subject);
+        if (Anaphora.IsMatch(subject) && named.Count == 0
+            || named.Count > 0 && named.All(t => Person.IsMatch(TicketLibraryResolutionService.RelaisNormalize(t.Text)))) return null;
         int[] codes = state switch
         {
             "" => [], "en cours" => [2,3], "en attente" => [4], "clos" or "cloture" or "clotures" => [6],
