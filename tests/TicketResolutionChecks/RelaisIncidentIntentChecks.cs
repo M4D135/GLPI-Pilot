@@ -229,6 +229,12 @@ internal static class RelaisIncidentIntentChecks
         try { followed=(await TicketLibraryRelaisAssistant.AskAsync(store,installation,again,"",default,talk:forbid with { Thread=named })).Mode; }
         catch (Exception e) when (e.Message.Contains("routage déterministe",StringComparison.Ordinal)) { followed="modèle"; }
         Check(followed!="incidents","Une relance sur le ticket nommé garde le parcours du dossier, pas la recherche de tickets : "+followed);
+        // An address typed at sign-in does not make the request about the mail service.
+        await Add(site,"9481",2,"Connexion au portail","La redirection vers le portail échoue après la saisie de l’identifiant sur le poste filaire.");
+        await Add(site,"9482",2,"Messagerie bloquée","La messagerie refuse les mails entrants depuis la mise à jour.");
+        var signin=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur la redirection vers le portail qui échoue après la saisie de l’adresse mail ?","",default,talk:forbid);
+        Check(signin.Mode=="incidents" && signin.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9481"]),
+            "Une adresse mail saisie n’oblige pas le ticket à parler de messagerie : "+string.Join(",",signin.Similar.Select(m=>m.Ticket.Id)));
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);

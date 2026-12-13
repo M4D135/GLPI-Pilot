@@ -104,6 +104,9 @@ internal static class RelaisIncidentIntent
         return Build(question, end > 0 && subject[(end + 1)..].Trim().Length > 0 ? subject[..end] : subject, asked.Groups["etat"].Value, true);
     }
 
+    private static readonly Regex Address = new(@"\badresses?\s+(?:e-?)?mails?\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Mail = new(@"\b(?:(?:e-?)?mails?|courriels?|messagerie)\b", RegexOptions.CultureInvariant);
+    private static readonly string MailKey = RelaisIncidentDescriptions.Key(TicketLibraryResolutionService.RelaisQueryTerms("mail").FirstOrDefault()?.Key ?? "mail");
     private static readonly Regex Witnessed = new(@"^(?:" + Reported + @")$", RegexOptions.CultureInvariant);
     private static readonly Regex Recorded = new(Noun + "$", RegexOptions.CultureInvariant);
     // « Quelqu’un a déjà demandé comment … » reports a request: it does not ask for the procedure.
@@ -246,7 +249,10 @@ internal static class RelaisIncidentIntent
         // An optional reranker may still confirm a phrasing whose device word is absent from the library.
         if (inDescription && (rank is null ? !topic.Describable : topic.Rare.Count == 0)) return new([], topic, 0);
         var keys = terms.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
-        var subjects = terms.Where(t => t.Subject).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+        // « Après saisie de son adresse mail » names an identifier, not the mail service the ticket would have to be about.
+        var text = TicketLibraryResolutionService.RelaisNormalize(request.Text);
+        var addressOnly = Mail.Matches(text).Count is > 0 and var mails && mails == Address.Matches(text).Count;
+        var subjects = terms.Where(t => t.Subject && !(addressOnly && RelaisIncidentDescriptions.Key(t.Key) == MailKey)).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var events = terms.Where(t => RelaisIncidentDescriptions.IsEvent(t.Key)).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var patterns = terms.Select(RelaisIncidentDescriptions.Match).Where(p => p.Length > 0).Distinct().ToList();
         var candidates = await store.IncidentCandidateKeysAsync(installation, patterns, request.StatusCodes, ct).ConfigureAwait(false);
