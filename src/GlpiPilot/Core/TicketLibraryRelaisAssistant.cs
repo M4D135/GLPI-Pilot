@@ -311,7 +311,7 @@ public static class TicketLibraryRelaisAssistant
         if (talk.Write is not null && RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
             return clarification;
         if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents)
-            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct).ConfigureAwait(false);
+            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank).ConfigureAwait(false);
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {

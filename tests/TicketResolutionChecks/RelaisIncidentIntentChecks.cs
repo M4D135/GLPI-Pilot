@@ -135,6 +135,54 @@ internal static class RelaisIncidentIntentChecks
         var shredder=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le broyeur de l’accueil qui se bloque ?","",default,talk:forbid);
         Check(shredder.Mode=="incidents" && shredder.Similar.Count==0 && shredder.Message.Contains("« broyeur »",StringComparison.Ordinal),
             "Un appareil absent de la bibliothèque n’emprunte pas un ticket qui ne partage qu’un mot distinctif : "+shredder.Message);
+        static Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> RankOn(string word,float hit=6f,float miss=-6f) =>
+            (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains(word,StringComparison.Ordinal)?hit:miss).ToArray());
+        await Add(site,"9510",2,"Encarteuse du sous-sol","Livraison des cartons au sous-sol.");
+        await Add(site,"9511",2,"Machine du courrier","La machine du service courrier déchire les enveloppes épaisses.");
+        await Add(site,"9512",2,"Plieuse de la reprographie","La plieuse froisse les enveloppes fines au départ.");
+        await Add(site,"9513",2,"Balance du guichet","La balance pèse mal les enveloppes larges.");
+        const string sharedOne="Quel réglage a corrigé l’encarteuse pour les enveloppes ?";
+        Check(await RelaisIncidentIntent.ReportedAsync(store,installation,sharedOne,default) is null,
+            "Sans reclasseur, le repli n’offre pas un ticket qui ne partage qu’un mot distinctif sans le premier.");
+        var recalled=await RelaisIncidentIntent.ReportedAsync(store,installation,sharedOne,default,RankOn("courrier"));
+        Check(recalled is { Mode:"incidents" } && recalled.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9511"]),
+            "Avec le reclasseur, un ticket qui partage un mot distinctif et reçoit un score haut est offert.");
+        Check(await RelaisIncidentIntent.ReportedAsync(store,installation,sharedOne,default,RankOn("introuvable")) is null,
+            "Un ticket noté bas par le reclasseur n’est pas offert ; s’il n’en reste aucun, le repli rend null.");
+        var rankCalls=0;
+        var countedRank=(Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>>)((_,passages,_)=>
+        {
+            rankCalls++;
+            return Task.FromResult<float[]?>(passages.Select(_=>-6f).ToArray());
+        });
+        var standing=await RelaisIncidentIntent.ReportedAsync(store,installation,"Quel réglage a corrigé la plieuse pour les enveloppes ?",default,countedRank);
+        Check(standing is not null && standing.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"]) && rankCalls==0,
+            "Le reclasseur ne juge que ce que les mots seuls ne placent pas : un ticket qui nomme l’appareil reste offert sans l’appeler.");
+        const string unknownDevice="Quel réglage a corrigé la timbreuse pour les enveloppes ?";
+        Check(await RelaisIncidentIntent.ReportedAsync(store,installation,unknownDevice,default) is null,
+            "Sans reclasseur, un mot inconnu dans la demande écarte toujours le repli.");
+        var rescued=await RelaisIncidentIntent.ReportedAsync(store,installation,unknownDevice,default,RankOn("courrier"));
+        Check(rescued is { Mode:"incidents" } && rescued.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9511"]),
+            "Avec le reclasseur, un mot inconnu n’empêche pas d’offrir le ticket noté haut.");
+        const string lexicalFolder="Quel réglage a corrigé la plieuse pour les enveloppes ?";
+        var baseline=await RelaisIncidentIntent.ReportedAsync(store,installation,lexicalFolder,default);
+        var nullRanked=await RelaisIncidentIntent.ReportedAsync(store,installation,lexicalFolder,default,(_,_,_)=>Task.FromResult<float[]?>(null));
+        var faultedRanked=await RelaisIncidentIntent.ReportedAsync(store,installation,lexicalFolder,default,(_,_,_)=>throw new InvalidOperationException("panne"));
+        Check(baseline is not null && baseline.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"])
+            && nullRanked is not null && nullRanked.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"])
+            && faultedRanked is not null && faultedRanked.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"])
+            && await RelaisIncidentIntent.ReportedAsync(store,installation,unknownDevice,default,(_,_,_)=>Task.FromResult<float[]?>(null)) is null
+            && await RelaisIncidentIntent.ReportedAsync(store,installation,unknownDevice,default,(_,_,_)=>throw new InvalidOperationException("panne")) is null,
+            "Un reclasseur qui rend null ou lève une exception redonne exactement le résultat sans reclasseur.");
+        var ordered=await RelaisIncidentIntent.ReportedAsync(store,installation,sharedOne,default,
+            (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains("guichet",StringComparison.Ordinal)?7f
+                :p.Contains("courrier",StringComparison.Ordinal)?7f-RelaisThresholds.DescribedBehind+.5f:7f-RelaisThresholds.DescribedBehind-.5f).ToArray()));
+        Check(ordered is not null && ordered.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9513","9511"]),
+            "Les tickets retenus sortent par score décroissant et celui à plus de DescribedBehind derrière le meilleur est écarté.");
+        var rankedSearch=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur la timbreuse qui abîme les enveloppes ?","",default,
+            talk:forbid with { Rank=RankOn("froisse") });
+        Check(rankedSearch.Mode=="incidents" && rankedSearch.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9512"]),
+            "La recherche directe d’incidents transmet aussi le reclasseur du tour.");
         foreach (var aside in new[] {
             "par le passé","à votre connaissance","à ta connaissance","à ma connaissance","quelque part",
             "récemment","dans la base","dans la bibliothèque","dans GLPI","dans l'historique","dans l’historique",

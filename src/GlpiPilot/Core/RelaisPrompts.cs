@@ -25,6 +25,10 @@ internal static class RelaisThresholds
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
     // What the reranker reads before it orders: a wider pool of tickets and of document passages, the number above kept afterwards.
     internal const int RerankTickets = 10, RerankPassages = 10;
+    // Where the words alone place no incident description, the reranker may: how many candidates it reads, the lowest score kept,
+    // and how far behind the best. On the questions measured, out-of-corpus ones stayed below -3.6 and rescued tickets above 0.7.
+    internal const int DescribedPool = 16;
+    internal const float DescribedScore = 0f, DescribedBehind = 2f;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets

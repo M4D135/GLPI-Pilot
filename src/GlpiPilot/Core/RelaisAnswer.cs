@@ -848,7 +848,7 @@ internal static class RelaisAnswer
             // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
             if (!publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive && !asked.Failed && asked.Thread is null
                 && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
-                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct).ConfigureAwait(false) is { } reported)
+                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank).ConfigureAwait(false) is { } reported)
             {
                 steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                 return reported with { Steps = steps };
