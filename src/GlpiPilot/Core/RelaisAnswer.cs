@@ -820,6 +820,13 @@ internal static class RelaisAnswer
             var close = publicOnly ? [] : cases.Select(c => c.Also.Prepend(c.Ticket).Where(allowedNear.Contains)
                     .OrderByDescending(retained.Contains).FirstOrDefault()).OfType<RelaisTicketView>()
                 .Where(ticket => choice.Exclusive || ranking.Closeness(ticket.Document.Key) >= RelaisThresholds.TicketNear).ToList();
+            // Near in meaning is not enough: a ticket shown as close shares at least one distinctive word with the question.
+            if (close.Count > 0 && !choice.Exclusive && choice.Unconfirmed.Length == 0)
+            {
+                var topic = await RelaisIncidentIntent.TopicAsync(store, installation, message, ct).ConfigureAwait(false);
+                close = close.Where(ticket => topic.Touches(TicketLibraryResolutionService.RelaisContentWords(ticket.Document.Seed.Title + " "
+                    + RelaisTicketView.Description(ticket.Document) + " " + ticket.Excerpt).Select(RelaisIncidentDescriptions.Key).ToHashSet(StringComparer.Ordinal))).ToList();
+            }
             var terms = TicketLibraryResolutionService.RelaisQueryTerms(message).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
             var near = close.Select(ticket =>
             {
@@ -838,6 +845,14 @@ internal static class RelaisAnswer
             if (near.Any(m => m.Passages.Count > 0) && !await store.RelaisSourcesCurrentAsync(installation,
                 close.Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)).ToList(), ct, publicOnly).ConfigureAwait(false))
                 return TicketLibraryRelaisAssistant.Changed();
+            // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
+            if (!publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive && !asked.Failed && asked.Thread is null
+                && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
+                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct).ConfigureAwait(false) is { } reported)
+            {
+                steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
+                return reported with { Steps = steps };
+            }
             var none = choice.Unconfirmed.Length > 0 ? choice.Unconfirmed : written.Text.Length > 0 ? written.Text
                 : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.WithoutProof(near.Count);
             return new("advice", none, [])

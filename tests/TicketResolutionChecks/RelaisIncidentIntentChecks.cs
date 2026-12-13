@@ -80,6 +80,35 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Le téléphone ne charge plus, il y a un ticket en attente.") is null
             && RelaisIncidentIntent.Query("J’ai ouvert un ticket hier pour mon écran, que faire en attendant ?") is null,
             "Une procédure, un ticket résolu cherché pour sa solution, un filtre de session ou une remarque gardent leur parcours.");
+        // A device that no ticket mentions does not bring back the tickets that only share its place,
+        // which a real library names in many requests.
+        for (var i = 1; i <= 16; i++) await Add(site,$"{9600+i}",2,$"Chaises de l’accueil {i}",$"Demande de chaises pour l’accueil, lot {i}.");
+        await Add(site,"9406",2,"Porte de l’accueil","La porte de l’accueil reste ouverte le soir.");
+        await Add(site,"9407",4,"Badge de l’accueil","Le lecteur de badge de l’accueil ne répond plus.");
+        var absent=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Est-ce qu’un ticket a déjà été ouvert pour la plastifieuse de l’accueil qui ne chauffe plus ?","",default,talk:forbid);
+        Check(absent.Mode=="incidents" && absent.Similar.Count==0 && absent.Message.Contains("« plastifieuse »",StringComparison.Ordinal),
+            "Un appareil qu’aucun ticket ne mentionne ne ramène pas les tickets qui partagent seulement le lieu : "+absent.Message);
+        await Add(site,"9408",2,"Imprimante de l’accueil","L’imprimante de l’accueil bourre à chaque impression.");
+        await Add(site,"9409",2,"Copieur du deuxième étage","Le copieur du deuxième étage affiche une erreur.");
+        var otherwise=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le copieur de l’accueil qui bourre ?","",default,talk:forbid);
+        Check(otherwise.Mode=="incidents" && otherwise.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9408"]),
+            "Une recherche garde la description la mieux appuyée, même quand elle nomme l’appareil autrement.");
+        var trainee=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le lecteur de badge du stagiaire à l’accueil ?","",default,talk:forbid);
+        Check(trainee.Mode=="incidents" && trainee.Similar.Count>0 && trainee.Similar[0].Ticket.Id=="9407",
+            "Un mot inconnu de la bibliothèque n’écarte pas le ticket qui partage un autre mot distinctif.");
+        // Whatever its wording, a question without verified solution finds the tickets that describe the problem.
+        var reported=await RelaisIncidentIntent.ReportedAsync(store,installation,"Est-ce qu’on a déjà eu des retours sur un vieux téléphone portable qui ne tient plus la charge ?",default);
+        Check(reported is { Mode:"incidents" } && reported.Similar.Count>0 && reported.Similar[0].Ticket.Id=="9404",
+            "Le repli retrouve le ticket ouvert qui décrit le problème, sans dépendre de la tournure.");
+        Check(await RelaisIncidentIntent.ReportedAsync(store,installation,"La plastifieuse de l’accueil ne chauffe plus, que faire ?",default) is null,
+            "Sans ticket qui parle de l’appareil, le repli ne montre rien.");
+        // The repair asked for is not the subject, and a device no ticket mentions does not borrow another one in the same place.
+        await Add(site,"9410",2,"Relieuse de la reprographie","La relieuse de la reprographie perce mal les feuilles.");
+        await Add(site,"9411",2,"Écran du standard","Ce réglage de luminosité a été appliqué à l’écran du standard.");
+        var setting=await RelaisIncidentIntent.ReportedAsync(store,installation,"Quel réglage a corrigé la relieuse ?",default);
+        Check(setting is not null && setting.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9410"]),"Le repli cherche l’appareil, pas le réglage demandé.");
+        Check(await RelaisIncidentIntent.ReportedAsync(store,installation,"Quel réglage a corrigé le massicot de la reprographie qui perce mal ?",default) is null,
+            "Un appareil qu’aucun ticket ne mentionne n’emprunte pas le ticket d’un autre appareil du même lieu.");
         await Add(site,"9321",6,"Module Atlas","Installer le module Atlas dans le logiciel de réservation.");
         foreach (var listing in new[] {"Je cherche la demande pour installer le module Atlas.", "Retrouve le signalement au sujet du module Atlas."})
         {

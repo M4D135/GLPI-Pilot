@@ -81,4 +81,23 @@ public sealed partial class TicketLibraryStore
         while (reader.Read()) { ct.ThrowIfCancellationRequested(); keys.Add(reader.GetString(0)); }
         return keys;
     }, ct);
+
+    /// <summary>How many confirmed tickets of the installation contain each pattern, and how many confirmed tickets it holds.</summary>
+    internal Task<(int Total, List<int> Counts)> IncidentTermCountsAsync(string installation, IReadOnlyList<string> patterns, CancellationToken ct) => Run(connection =>
+    {
+        const string confirmed = "t.installation=$site AND t.details_current=1 AND t.detail_complete=1 " +
+            "AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash AND length(json_extract(t.document_json,'$.confirmationId'))=32";
+        using var all = Command(connection, null, "SELECT COUNT(*) FROM ticket_library_tickets t WHERE " + confirmed, ("$site", installation));
+        var total = Convert.ToInt32(all.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+        var counts = new List<int>();
+        foreach (var pattern in patterns)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var cmd = Command(connection, null, "SELECT COUNT(DISTINCT c.ticket_key) FROM ticket_library_fts " +
+                "JOIN ticket_library_chunks c ON c.chunk_id=ticket_library_fts.rowid JOIN ticket_library_tickets t ON t.ticket_key=c.ticket_key " +
+                "WHERE ticket_library_fts MATCH $term AND " + confirmed, ("$site", installation), ("$term", pattern));
+            counts.Add(Convert.ToInt32(cmd.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return (total, counts);
+    }, ct);
 }

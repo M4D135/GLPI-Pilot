@@ -50,6 +50,16 @@ internal static class RelaisIncidentIntent
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
     private static readonly HashSet<string> Symptom = new("bloque bloquee bloques bloquent blocage bug erreur fonctionne impossible marche panne probleme souci soucis".Split(' '));
     private static readonly HashSet<string> Filler = new("incident incidents dossier dossiers ticket tickets depannage depannages probleme gens obliger oblige obligeait restait restaient meme apres avoir survenu survenus utilisaient leur leurs son ses notre nos vos votre mes mon ma sa elles ils nous rien deja".Split(' '));
+    // Words that frame a search for tickets rather than describe the incident, and the inverted forms of a question.
+    private static readonly HashSet<string> Framing = new("signale signalee signales signalees signaler remonte remontee remontees remontes ouvert ouverte ouverts ouvertes cree creee crees creees retour retours eu existe existent existait demandes demandee demandees quelqu on qu ca ete ont avez as tu".Split(' '));
+    private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
+    // Adjectives placed before the noun: « le vieux téléphone » is about the telephone.
+    private static readonly HashSet<string> Modifier = new("vieux vieil vieille vieilles ancien ancienne anciens anciennes nouveau nouvel nouvelle nouveaux nouvelles petit petite petits petites grand grande grands grandes gros grosse autre autres meme premier premiere dernier derniere seul seule bon bonne mauvais mauvaise plusieurs certains certaines".Split(' '));
+    // What the operator asks to have done, not what the incident is about: « quel réglage a corrigé le scanner » is about the scanner.
+    private static readonly HashSet<string> Remedy = new(("reglage reglages regler regle reglee regles reglees reparation reparations reparer repare "
+        + "reparee repares reparees correction corrections corriger corrige corrigee corriges corrigees correctif correctifs solution solutions resoudre "
+        + "resolu resolue resolus resolues resolution procedure procedures manipulation manipulations methode methodes demarche demarches astuce astuces "
+        + "contournement remede remedes retablir retabli retablie parametrage parametrages").Split(' '));
 
     internal static RelaisLocalAnswer? Clarification(string question, bool hasContext)
     {
@@ -125,9 +135,87 @@ internal static class RelaisIncidentIntent
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user")
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
-        var terms = TicketLibraryResolutionService.RelaisQueryTerms(request.Text)
-            .Where(t => !Filler.Contains(TicketLibraryResolutionService.RelaisNormalize(t.Text))).ToList();
-        if (terms.Count == 0) return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
+        if (await MatchAsync(store, installation, request, ct).ConfigureAwait(false) is not { } found)
+            return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
+        // A word that no ticket contains settles it: the library holds nothing on that device or product.
+        var message = found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
+            : found.Topic.Unknown.Length > 0 ? "Aucun ticket de la bibliothèque ne mentionne « " + found.Topic.Unknown + " »."
+            : "Je n’ai pas trouvé de description correspondante dans les résultats examinés.";
+        return new("incidents",message,[])
+        {
+            Similar=found.Kept.Take(5).ToList(),SimilarCount=found.Kept.Count,Examined=found.Examined,
+            Thread=RelaisThread.After(null,request.Text,question,message,[])
+        };
+    }
+
+    /// <summary>When no verified solution answers a question, the tickets that describe the same problem, whatever its wording.</summary>
+    internal static async Task<RelaisLocalAnswer?> ReportedAsync(TicketLibraryStore store, string installation, string question, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
+        var described = Described(question);
+        if (await MatchAsync(store, installation, new(described, []), ct, inDescription: true).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
+        const string message = "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
+        return new("incidents", message, [])
+        {
+            Similar = found.Kept.Take(5).ToList(), SimilarCount = found.Kept.Count, Examined = found.Examined,
+            Thread = RelaisThread.After(null, described, question, message, [])
+        };
+    }
+
+    // What the operator describes: without the request around it when a known form frames it, and without who reports it.
+    private static string Described(string question)
+    {
+        var whole = TicketLibraryResolutionService.RelaisNormalize(question).Trim();
+        var text = Narrated.Match(whole) is { Success: true } narrated ? narrated.Groups["sujet"].Value
+            : Asked.Match(whole) is { Success: true } asked ? asked.Groups["sujet"].Value : whole;
+        return Lead.Replace(Reporter.Replace(Lead.Replace(text.Trim(), ""), ""), "").Trim();
+    }
+
+    /// <summary>What makes a ticket about a request. A word found in a large share of the library says little about one incident;
+    /// a distinctive word that no ticket contains names something the library does not hold.</summary>
+    internal sealed record Topic(IReadOnlyList<string> Rare, string? Head, string Unknown)
+    {
+        // Offered unasked, tickets need a distinctive word, and none can describe what no ticket mentions.
+        internal bool Describable => Unknown.Length == 0 && Rare.Count > 0;
+        // A listing keeps its best supported descriptions, however the operator names the device, unless the request
+        // names something no ticket contains: a ticket must then share another distinctive word.
+        internal bool Admits(IReadOnlySet<string> observed) => Unknown.Length == 0 || Touches(observed);
+        // Offered unasked: the first distinctive word that names a thing, or two distinctive words.
+        internal bool Covers(IReadOnlySet<string> observed) => Describable
+            && (Head is { } head && observed.Contains(head) || Rare.Count(observed.Contains) >= Math.Min(2, Rare.Count));
+        internal bool Touches(IReadOnlySet<string> observed) => Rare.Count == 0 || Rare.Any(observed.Contains);
+    }
+
+    private static List<TicketLibraryResolutionService.RelaisTerm> Terms(string text) => TicketLibraryResolutionService.RelaisQueryTerms(text)
+        .Where(t => TicketLibraryResolutionService.RelaisNormalize(t.Text) is var word && !Filler.Contains(word) && !Framing.Contains(word) && !Remedy.Contains(word) && !Inverted.IsMatch(word))
+        .ToList();
+
+    internal static Task<Topic> TopicAsync(TicketLibraryStore store, string installation, string text, CancellationToken ct) =>
+        TopicAsync(store, installation, Terms(text), ct);
+
+    private static async Task<Topic> TopicAsync(TicketLibraryStore store, string installation, IReadOnlyList<TicketLibraryResolutionService.RelaisTerm> terms, CancellationToken ct)
+    {
+        var distinct = terms.GroupBy(t => RelaisIncidentDescriptions.Key(t.Key), StringComparer.Ordinal)
+            .Select(g => (Key: g.Key, g.First().Text, Pattern: RelaisIncidentDescriptions.Match(g.First()))).Where(x => x.Pattern.Length > 0).ToList();
+        if (distinct.Count == 0) return new([], null, "");
+        var (total, counts) = await store.IncidentTermCountsAsync(installation, distinct.Select(x => x.Pattern).ToList(), ct).ConfigureAwait(false);
+        var limit = Math.Max(15, total * 3 / 100);
+        var rare = distinct.Select((x, i) => (x.Key, x.Text, Count: counts[i])).Where(x => x.Count <= limit).ToList();
+        var named = rare.Where(x => TicketLibraryResolutionService.RelaisNormalize(x.Text) is var word
+            && !Symptom.Contains(word) && !Vague.Contains(word) && !Modifier.Contains(word)).ToList();
+        var unknown = named.FirstOrDefault(x => x.Count == 0);
+        return new(rare.Select(x => x.Key).ToList(), named.FirstOrDefault().Key, unknown.Key is null ? "" : unknown.Text);
+    }
+
+    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined);
+
+    // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
+    private static async Task<Found?> MatchAsync(TicketLibraryStore store, string installation, Request request, CancellationToken ct, bool inDescription = false)
+    {
+        var terms = Terms(request.Text);
+        if (terms.Count == 0) return null;
+        var topic = await TopicAsync(store, installation, terms, ct).ConfigureAwait(false);
+        if (inDescription && !topic.Describable) return new([], topic, 0);
         var keys = terms.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var subjects = terms.Where(t => t.Subject).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
         var events = terms.Where(t => RelaisIncidentDescriptions.IsEvent(t.Key)).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
@@ -145,9 +233,11 @@ internal static class RelaisIncidentIntent
             if (request.StatusCodes.Count > 0 && (doc.Seed.StatusCode is not int code || !request.StatusCodes.Contains(code))) continue;
             var title = RelaisIncidentDescriptions.Best(doc.Seed.Title, keys);
             var body = RelaisIncidentDescriptions.Best(RelaisTicketView.Description(doc), keys);
-            var observed = body.Keys.Union(title.Keys).ToHashSet(StringComparer.Ordinal);
+            var observed = (inDescription ? body.Keys : body.Keys.Union(title.Keys)).ToHashSet(StringComparer.Ordinal);
             var named = observed.Count(subjects.Contains);
             if (observed.Count == 0 || subjects.Count > 0 && named == 0 || events.Count > 0 && !body.Keys.Overlaps(events)) continue;
+            // A ticket that shares only a place or a common word with the request is not about it.
+            if (!(inDescription ? topic.Covers(observed) : topic.Admits(observed))) continue;
             var passage = body.Keys.Count > 0 ? new RelaisMentionPassage("Description du ticket", body.Text)
                 : new RelaisMentionPassage("Titre du ticket", title.Text);
             var mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt) { Passages = [passage] };
@@ -158,12 +248,6 @@ internal static class RelaisIncidentIntent
         var best = ranked.FirstOrDefault();
         var kept = ranked.TakeWhile(m => m.Coverage == best.Coverage && m.Subjects == best.Subjects && m.InPassage == best.InPassage)
             .Select(m => m.Mention).ToList();
-        var message = kept.Count == 0 ? "Je n’ai pas trouvé de description correspondante dans les résultats examinés."
-            : "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés.";
-        return new("incidents",message,[])
-        {
-            Similar=kept.Take(5).ToList(),SimilarCount=kept.Count,Examined=candidates.Count,
-            Thread=RelaisThread.After(null,request.Text,question,message,[])
-        };
+        return new(kept, topic, candidates.Count);
     }
 }
