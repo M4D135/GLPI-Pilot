@@ -71,6 +71,31 @@ internal static class RelaisAttribution
     private static readonly Regex Following = new(@"^(?:et|mais|puis|ensuite|apres (?:ca|cela)|du coup|donc|finalement|au final|entre-temps)\b|\b(?:finalement|au final|du coup|entre-temps|depuis (?:ca|cela)|ensuite)\b|^(?:c['’]est|tout est|ca y est)\s+(?:bien\s+)?(?:regle|fait|bon|resolu|repare|termine|ok|fini|arrange)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Elsewhere = new(@"^(?:et|mais)\s+(?:pour|concernant|cote|quant|au sujet|en ce qui concerne|s.agissant|sinon|autrement)\b|\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
 
+    // What a follow-up may ask about the same ticket without naming it: whether it is settled, for whom, since when.
+    private static readonly HashSet<string> Settling = ("bon bonne ok regle reglee fait faite termine terminee fini finie resolu resolue repare reparee arrange arrangee "
+        + "tout toute tous personne utilisateur utilisatrice agent demandeur demandeuse collegue beneficiaire concerne concernee situation suite "
+        + "maintenant depuis encore toujours bien finalement ensuite statut etat avancement nouvelles reponse traite traitee pris prise charge cours effectue effectuee")
+        .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
+    private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
+
+    /// <summary>« Est-ce que c’est bon pour la personne concernée ? » right after a question on a named ticket: each of its words asks
+    /// whether the matter is settled or comes from that question, so it stays on that ticket.</summary>
+    internal static bool StaysOn(string question, string previous)
+    {
+        var q = Normalize(question).Trim();
+        if (!q.EndsWith('?') || ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(q)) return false;
+        var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
+        var words = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
+        return words.Count <= 8 && words.All(word => Settling.Contains(word) || before.Any(b => Shared(b, word)));
+    }
+
+    private static bool Shared(string a, string b)
+    {
+        if (a == b) return true;
+        var length = Math.Min(6, Math.Min(a.Length, b.Length));
+        return length >= 5 && string.CompareOrdinal(a, 0, b, 0, length) == 0;
+    }
+
     internal static bool FollowsOn(string question)
     {
         var q = Normalize(question).Trim();

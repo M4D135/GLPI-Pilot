@@ -21,6 +21,12 @@ internal static class RelaisAttributionChecks
             && RelaisReading.ContinuedTicket("Ça plante quand j’ouvre la messagerie, une idée ?", named) is null
             && RelaisReading.ContinuedTicket("Et l’accès a-t-il été rétabli ensuite ?", RelaisThread.After(null, "", "La pompe est bruyante", "Nettoyez [1].", ["key-8811"])) is null,
             "Une relance sans numéro ne reprend que le dossier que l’opérateur venait de nommer.");
+        var installed = RelaisThread.After(null, "", "Ticket #8811 : la ligne téléphonique a-t-elle bien été installée et configurée ?", "Je ne peux pas confirmer cette affirmation à partir du dossier indiqué.", []);
+        Require(RelaisReading.ContinuedTicket("Est-ce que tout est bon pour l’installation suite à la configuration ?", installed) == "8811"
+            && RelaisReading.ContinuedTicket("Est-ce que c’est bon pour la personne concernée ?", installed) == "8811"
+            && RelaisReading.ContinuedTicket("Est-ce que l’imprimante du deuxième étage est réparée ?", installed) is null
+            && RelaisReading.ContinuedTicket("Est-ce que c’est bon pour la personne concernée ?", RelaisThread.After(null, "", "La ligne a-t-elle été installée ?", "…", [])) is null,
+            "Une relance qui ne parle que du dossier nommé ou de son règlement y reste ; un autre appareil ou un fil sans numéro n’y mènent pas.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);

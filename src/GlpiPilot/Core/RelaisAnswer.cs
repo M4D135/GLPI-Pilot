@@ -93,7 +93,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
 
     /// <summary>« Et l’accès a-t-il été rétabli ensuite ? » asks about the one ticket the operator named just before, whatever the model read.</summary>
     internal static string? ContinuedTicket(string message, RelaisThread? thread) =>
-        thread is { IsOpen: false } && RelaisAttribution.FollowsOn(message) ? LastRequestedId(thread) : null;
+        thread is { IsOpen: false } && (RelaisAttribution.FollowsOn(message) || RelaisAttribution.StaysOn(message, thread.Question)) ? LastRequestedId(thread) : null;
 
     // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
     internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
