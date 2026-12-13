@@ -80,7 +80,30 @@ internal static class RelaisAttribution
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
 
-    private static readonly Regex Outcoming = new(@"\b(?:est|sont|ete|est-(?:il|elle)|sont-(?:ils|elles))\s+(?:(?:desormais|dorenavant|maintenant|a present|enfin|finalement|bien|deja)\s+)*(?<issue>\p{L}+)\s*\?$", RegexOptions.CultureInvariant);
+    // A question right after one on a named ticket stays on it unless it brings in something of its own: a new word that an article or a
+    // preposition makes a thing (« l’imprimante », « sur Teams »), one that opens the question, or a request for a procedure. Elsewhere
+    // a new word says what became of the ticket (« est-elle désormais régularisée », « a-t-il pu se reconnecter »), and « son » is
+    // said of the person of that ticket.
+    private static readonly HashSet<string> Introduces = ("le la les l un une des du de d au aux en ce cet cette ces mon ma mes ton ta tes notre nos votre vos quel quelle quels quelles "
+        + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand dossier ticket probleme souci demande affaire intervention")
+        .Split(' ').ToHashSet(StringComparer.Ordinal);
+    private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Tokens = new(@"\p{L}[\p{L}\p{N}]*|\p{N}+|[,;:.!?]", RegexOptions.CultureInvariant);
+
+    private static bool BringsIn(string question, HashSet<string> foreign)
+    {
+        if (Asking.IsMatch(question)) return true;
+        var previous = "";
+        // « Et Outlook ? » opens with it; between two verbs, « et » introduces nothing.
+        question = Regex.Replace(question, @"^(?:(?:et|ou|mais|alors|donc|puis|du coup)\s+)+", "", RegexOptions.CultureInvariant);
+        foreach (Match token in Tokens.Matches(question))
+        {
+            if (foreign.Contains(TicketLibraryResolutionService.RelaisCanonical(token.Value))
+                && (previous.Length == 0 || !char.IsLetter(previous[0]) || Introduces.Contains(previous))) return true;
+            previous = token.Value;
+        }
+        return false;
+    }
 
     /// <summary>« Est-ce que c’est bon pour la personne concernée ? » right after a question on a named ticket: each of its words asks
     /// whether the matter is settled or comes from that question, so it stays on that ticket.</summary>
@@ -92,9 +115,9 @@ internal static class RelaisAttribution
         var words = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
         if (words.Count > 8) return false;
         var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
-        // « La situation est-elle désormais régularisée ? » : only the outcome, which closes the question, is a new word.
-        return foreign.Count == 0 || foreign.Count == 1 && words.Count > 1 && Outcoming.Match(q) is { Success: true } outcome
-            && TicketLibraryResolutionService.RelaisQueryTerms(outcome.Groups["issue"].Value).Any(t => t.Key == foreign[0]);
+        if (foreign.Count == 0) return true;
+        // Without its accent, « à Lyon » would read as « a régularisé ».
+        return !BringsIn(Normalize(question.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
     }
 
     private static bool Shared(string a, string b)

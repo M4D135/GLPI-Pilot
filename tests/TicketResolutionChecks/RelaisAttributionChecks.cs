@@ -39,6 +39,13 @@ internal static class RelaisAttributionChecks
             && !RelaisAttribution.StaysOn("Est-ce que le traceur est désormais régularisé ?", asked4512)
             && !RelaisAttribution.StaysOn("L’imprimante de son côté est-elle réparée ?", asked4512),
             "Les adverbes, interjections et états ordinaires d’une relance restent sur le dossier nommé, sans absorber un nouvel objet ni un constat d’échec.");
+        // By default the question stays on the ticket just named; only a thing it brings in, a procedure or a failure leaves it.
+        foreach (var stays in new[] { "La personne a-t-elle pu se reconnecter ?", "L’agent a régularisé ?", "Est-ce que tout est désormais synchronisé correctement ?", "C’est donc débouché et reparti ?",
+            "Et son casque, il est arrivé ?" })
+            Require(RelaisAttribution.StaysOn(stays, asked4512), "Relance à garder sur le dossier nommé : " + stays);
+        foreach (var leaves in new[] { "Le vidéoprojecteur est-il réparé ?", "Comment synchroniser Outlook ?", "Outlook est rétabli ?", "Et Outlook ?", "Est-ce que Teams remarche ?", "Tout est réglé à Lyon ?", "C’est bon sur Teams ?",
+            "Mon casque est arrivé ?", "Je peux brancher un deuxième écran ?", "Le problème imprimante est résolu ?", "Un autre agent est-il touché ?" })
+            Require(!RelaisAttribution.StaysOn(leaves, asked4512), "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);

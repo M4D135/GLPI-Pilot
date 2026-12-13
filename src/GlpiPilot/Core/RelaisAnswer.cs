@@ -722,7 +722,9 @@ internal static class RelaisAnswer
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
         var reading = await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
-        var continued = reading.Failed ? null : RelaisReading.ContinuedTicket(message, thread);
+        // The words of the message decide: the model cannot take a question off the ticket it follows by reading a failure in it.
+        var continued = RelaisReading.ContinuedTicket(message, thread);
+        if (continued is not null && reading.Failed) reading = reading with { Failed = false };
         if ((talk.Search || continued is not null) && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
