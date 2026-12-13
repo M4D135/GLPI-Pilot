@@ -11,6 +11,16 @@ internal static class RelaisAttributionChecks
             "La pompe a été remplacée. Le ventilateur a été nettoyé.");
         var fan = Item("8812", "Atelier voisin", "La pompe est bruyante.", "Le ventilateur a été remplacé.");
         RelaisAttributionChoice Choose(string question, params RelaisAttributionItem[] candidates) => RelaisAttribution.Choose(question, [], candidates);
+        var named = RelaisThread.After(null, "", "Dans le ticket #8811, qu’est-ce qui a été fait ?", "Le ticket résolu dit : La pompe a été remplacée.", ["key-8811"]);
+        Require(RelaisReading.ContinuedTicket("Et l’accès a-t-il été rétabli ensuite ?", named) == "8811"
+            && RelaisReading.ContinuedTicket("Il a reçu son matériel finalement ?", named) == "8811"
+            && RelaisReading.ContinuedTicket("Et pour l’imprimante, a-t-elle été réparée ?", named) is null
+            && RelaisReading.ContinuedTicket("Et ça ne marche toujours pas ?", named) is null
+            && RelaisReading.ContinuedTicket("Et y a-t-il une autre solution ?", named) is null
+            && RelaisReading.ContinuedTicket("Et le ticket #8812 ?", named) is null
+            && RelaisReading.ContinuedTicket("Ça plante quand j’ouvre la messagerie, une idée ?", named) is null
+            && RelaisReading.ContinuedTicket("Et l’accès a-t-il été rétabli ensuite ?", RelaisThread.After(null, "", "La pompe est bruyante", "Nettoyez [1].", ["key-8811"])) is null,
+            "Une relance sans numéro ne reprend que le dossier que l’opérateur venait de nommer.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);
@@ -20,6 +30,10 @@ internal static class RelaisAttributionChecks
             Require(confirmed.Grounded && confirmed.Unconfirmed.Length == 0 && order[confirmed.Evidence.Single()] == fan, "Confirmation établie au passif dans le dossier nommé.");
             var same = RelaisAttribution.Choose("Et quel équipement faut-il nettoyer selon ce même ticket ?", [pump.Key], order);
             Require(same.Exclusive && same.Grounded && same.Nearby.SequenceEqual(same.Evidence) && order[same.Evidence.Single()] == pump, "Le suivi reste dans le dossier précédemment cité.");
+            var restored = Item("8813", "Accès rétabli", "L’accès est coupé.", "L’accès a été rétabli.");
+            var follow = RelaisAttribution.Choose("Ticket #8811. Et l’accès a-t-il été rétabli ensuite ?", [pump.Key], [.. order, restored]);
+            Require(follow.Exclusive && !follow.Grounded && follow.Unconfirmed.Length > 0 && follow.Evidence.Count == 0
+                && follow.Nearby.All(i => (i < order.Length ? order[i] : restored) == pump), "La relance reprise sur le dossier nommé ne confirme rien et ne montre aucun autre dossier.");
             var both = Choose("Comparer les tickets #8811 et #8812", order);
             Require(both.Exclusive && both.Evidence.Count == 2, "Les deux références d’une comparaison restent disponibles.");
         }

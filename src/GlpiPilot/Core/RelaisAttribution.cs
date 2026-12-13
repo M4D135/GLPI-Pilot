@@ -66,6 +66,17 @@ internal static class RelaisAttribution
 
     internal static bool ContinuesTicket(string question) => SameTicket.IsMatch(Normalize(question));
 
+    // « Et l’accès a-t-il été rétabli ensuite ? », « Il a reçu son matériel finalement ? » : a question on what followed the exchange
+    // before, naming no ticket. Another subject, other tickets or a failure leave that exchange.
+    private static readonly Regex Following = new(@"^(?:et|mais|puis|ensuite|apres (?:ca|cela)|du coup|donc|finalement|au final|entre-temps)\b|\b(?:finalement|au final|du coup|entre-temps|depuis (?:ca|cela)|ensuite)\b|^(?:c['’]est|tout est|ca y est)\s+(?:bien\s+)?(?:regle|fait|bon|resolu|repare|termine|ok|fini|arrange)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Elsewhere = new(@"^(?:et|mais)\s+(?:pour|concernant|cote|quant|au sujet|en ce qui concerne|s.agissant|sinon|autrement)\b|\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
+
+    internal static bool FollowsOn(string question)
+    {
+        var q = Normalize(question).Trim();
+        return q.EndsWith('?') && ReferencedIds(question).Count == 0 && Following.IsMatch(q) && !Elsewhere.IsMatch(q);
+    }
+
     // These are normalised *terms*, not snippets or ticket titles that a particular installation happens to use.
     private static string Normalize(string text) => TicketLibraryResolutionService.RelaisNormalize(text);
     private static string Term(string key)

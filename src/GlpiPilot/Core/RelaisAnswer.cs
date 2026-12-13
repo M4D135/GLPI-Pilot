@@ -91,6 +91,10 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
         return ids is [var id] ? id : null;
     }
 
+    /// <summary>« Et l’accès a-t-il été rétabli ensuite ? » asks about the one ticket the operator named just before, whatever the model read.</summary>
+    internal static string? ContinuedTicket(string message, RelaisThread? thread) =>
+        thread is { IsOpen: false } && RelaisAttribution.FollowsOn(message) ? LastRequestedId(thread) : null;
+
     // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
     internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
         thread is { IsOpen: false, Cited.Count: 0 } && RelaisAttribution.ContinuesTicket(message)
@@ -718,7 +722,8 @@ internal static class RelaisAnswer
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
         var reading = await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
-        if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
+        var continued = reading.Failed ? null : RelaisReading.ContinuedTicket(message, thread);
+        if ((talk.Search || continued is not null) && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
@@ -736,14 +741,14 @@ internal static class RelaisAnswer
         progress?.Invoke("Je cherche");
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
-        var sameTicket = RelaisAttribution.ContinuesTicket(message);
+        var sameTicket = RelaisAttribution.ContinuesTicket(message) || continued is not null;
         if (reading.Retold && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
             && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
         var words = reading.Words(message);
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var scopedQuestion = RelaisReading.ScopedTicketQuestion(message, asked.Thread);
+        var scopedQuestion = continued is { } named ? "Ticket #" + named + ". " + message : RelaisReading.ScopedTicketQuestion(message, asked.Thread);
         var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
         var previousTickets = thread?.Cited.Where(IsTicket).ToList() ?? [];
         if (sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
@@ -806,7 +811,7 @@ internal static class RelaisAnswer
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
         figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
-        RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, message, answer, cited);
+        RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, continued is null ? message : scopedQuestion, answer, cited);
         if (written.Cited.Count == 0)
         {
             // The model may be wrong about what it left out: the person decides.
