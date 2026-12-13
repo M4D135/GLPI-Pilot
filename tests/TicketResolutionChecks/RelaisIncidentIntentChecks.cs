@@ -130,6 +130,11 @@ internal static class RelaisIncidentIntentChecks
         var cards = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quels tickets concernent borne cuivre voyant ?", "", default, talk: forbid);
         Check(literal.Rows[0].Ticket.Id == "9499" && cards.Similar[0].Ticket.Id == "9499" && cards.Similar[0].Passages.Count > 0,
             "À preuves descriptives comparables, l’ordre des identifiants ne doit pas masquer le meilleur résultat textuel.");
+        // An absent device does not list a ticket that shares only one other distinctive word.
+        await Add(site,"9501",2,"Portillon de l’accueil","Le portillon de l’accueil se bloque parfois.");
+        var shredder=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le broyeur de l’accueil qui se bloque ?","",default,talk:forbid);
+        Check(shredder.Mode=="incidents" && shredder.Similar.Count==0 && shredder.Message.Contains("« broyeur »",StringComparison.Ordinal),
+            "Un appareil absent de la bibliothèque n’emprunte pas un ticket qui ne partage qu’un mot distinctif : "+shredder.Message);
         foreach (var aside in new[] {
             "par le passé","à votre connaissance","à ta connaissance","à ma connaissance","quelque part",
             "récemment","dans la base","dans la bibliothèque","dans GLPI","dans l'historique","dans l’historique",

@@ -179,12 +179,13 @@ internal static class RelaisIncidentIntent
     {
         // Offered unasked, tickets need a distinctive word, and none can describe what no ticket mentions.
         internal bool Describable => Unknown.Length == 0 && Rare.Count > 0;
+        // A ticket names the request with the first distinctive word that names a thing, or with two distinctive words.
+        internal bool Names(IReadOnlySet<string> observed) => Head is { } head && observed.Contains(head) || Rare.Count(observed.Contains) >= Math.Min(2, Rare.Count);
         // A listing keeps its best supported descriptions, however the operator names the device, unless the request
-        // names something no ticket contains: a ticket must then share another distinctive word.
-        internal bool Admits(IReadOnlySet<string> observed) => Unknown.Length == 0 || Touches(observed);
-        // Offered unasked: the first distinctive word that names a thing, or two distinctive words.
-        internal bool Covers(IReadOnlySet<string> observed) => Describable
-            && (Head is { } head && observed.Contains(head) || Rare.Count(observed.Contains) >= Math.Min(2, Rare.Count));
+        // names something no ticket contains: a ticket must then name the request.
+        internal bool Admits(IReadOnlySet<string> observed) => Unknown.Length == 0 || Names(observed);
+        // Offered unasked, a ticket must name the request.
+        internal bool Covers(IReadOnlySet<string> observed) => Describable && Names(observed);
         internal bool Touches(IReadOnlySet<string> observed) => Rare.Count == 0 || Rare.Any(observed.Contains);
     }
 
