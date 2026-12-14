@@ -743,7 +743,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             var parameters = _modelDefaults();
             parameters.NGpuLayers = 0;
             _rankModel = _loadModel(request.Weights, parameters);
-            if (_rankModel == IntPtr.Zero) return new("unsupported", []);
+            if (_rankModel == IntPtr.Zero) return new("declined", []);
             _rankVocab = _vocabOf(_rankModel);
             // Weights that declare another pooling compute vectors: forced into this slot they would give numbers that are not scores.
             if (DeclaresAnotherPooling(_rankModel)) { UnloadRank(); return new("unsupported", []); }
@@ -761,7 +761,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             _rankWeights = request.Weights;
             loaded = true;
         }
-        if ((_rankContext == IntPtr.Zero || _rankThreads != request.Threads) && !CreateRankContext(request.Threads)) { UnloadRank(); return new("unsupported", []); }
+        if ((_rankContext == IntPtr.Zero || _rankThreads != request.Threads) && !CreateRankContext(request.Threads)) { UnloadRank(); return new("declined", []); }
         double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
         int read = 0;
         var scores = new float[passages.Length];

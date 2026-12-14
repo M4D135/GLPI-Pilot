@@ -157,6 +157,8 @@ internal sealed class RelaisLocalModel
     /// <summary>For the checks: stops of the resident engine after <see cref="IdleLimit"/> without a generation.</summary>
     internal static int IdleUnloads { get; private set; }
     private static readonly HashSet<string> ResidentRefused = new(StringComparer.OrdinalIgnoreCase);
+    // Temporary ranking failures are retried only after the resident engine releases its memory.
+    private static readonly HashSet<string> ResidentRankDeclined = new(StringComparer.OrdinalIgnoreCase);
     private static Func<string, CancellationToken, Task<RelaisLlamaWorker?>>? startResident = RelaisLlamaWorker.ForPackAsync;
     internal static int ResidentAnswers { get; private set; }
     /// <summary>Prompt tokens the resident engine took from snapshots of constant heads since the application started.</summary>
@@ -478,6 +480,7 @@ internal sealed class RelaisLocalModel
     {
         resident?.Dispose();
         resident = null; residentPack = null;
+        ResidentRankDeclined.Clear();
     }
 
     // The engine of the harness is another process with its own copy of the model. It takes the place of the resident engine, and is
@@ -594,6 +597,7 @@ internal sealed class RelaisLocalModel
                 started = clock.Elapsed.TotalMilliseconds;
                 Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan);
             }
+            if (request.Passages is not null && ResidentRankDeclined.Contains(request.Weights)) return null;
             sent = clock.Elapsed.TotalMilliseconds;
             reply = await resident.GenerateAsync(request, limit.Token, piece).ConfigureAwait(false);
         }
@@ -617,6 +621,7 @@ internal sealed class RelaisLocalModel
         if (reply.Status != "ok")
         {
             if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
+            else if (reply.Status == "declined" && request.Passages is not null) ResidentRankDeclined.Add(request.Weights);
             return null;
         }
         if (request.Texts is not null || request.Passages is not null) return reply;

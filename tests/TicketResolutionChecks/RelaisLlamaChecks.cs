@@ -2,6 +2,9 @@ using GlpiPilot.Core;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
@@ -28,6 +31,15 @@ internal static class RelaisLlamaChecks
             if (mode == "refuses" || mode == "words" && request.Texts is not null) return new("unsupported", []);
             if (mode == "declines") return new("declined", []);
             if (request.Texts is { } texts) return new("ok", texts.SelectMany(text => new byte[] { (byte)text.Length, (byte)request.Threads, 7 }).ToArray());
+            if (mode is "rank-declines" or "rank-refuses" && request.Passages is { } passages)
+            {
+                File.AppendAllText(request.Weights + ".attempts", ".");
+                if (mode == "rank-refuses") return new("unsupported", []);
+                if (!File.Exists(request.Weights + ".ready")) return new("declined", []);
+                var scores = new byte[passages.Length * RelaisLlamaNative.ScoreBytes];
+                for (int i = 0; i < passages.Length; i++) System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(scores.AsSpan(i * RelaisLlamaNative.ScoreBytes), .75f);
+                return new("ok", scores);
+            }
             if (mode == "unmarked-thought")
             {
                 const string draft = "Repère de préparation Aster.";
@@ -138,6 +150,7 @@ internal static class RelaisLlamaChecks
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, true, false).SequenceEqual([11, 12, 2, 21, 22, 23, 2])
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, false, true).SequenceEqual([11, 12, 100, 21, 22, 23]),
             "L'ordre d'une paire doit suivre format_prompt_rerank : BOS, question, EOS, SEP, passage, EOS.");
+        RankAllocations();
         Require(RelaisLlamaNative.Printed([0x41, 0x0A, 0x0D, 0x0A]).SequenceEqual(new byte[] { 0x41, 0x0D, 0x0A, 0x0D, 0x0D, 0x0A }),
             "Each line feed leaves llama-completion as CR LF on Windows.");
         // A snapshot holds the common head of the prompt and of the stable text alone, cut where llama-completion cuts its micro-batches:
@@ -191,6 +204,48 @@ internal static class RelaisLlamaChecks
                 "The grammars were converted by another llama.cpp release than the runtime: run build-tools/relais_grammar.py.");
             break;
         }
+    }
+
+    // Allocation callbacks are simulated: no native library or model is loaded.
+    private static void RankAllocations()
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(RelaisLlamaNative);
+        RelaisLlamaNative Engine(string failure)
+        {
+            var engine = (RelaisLlamaNative)RuntimeHelpers.GetUninitializedObject(type);
+            void Set(string name, object value) => type.GetField(name, fields)!.SetValue(engine, value);
+            void Returns(string name, object? value = null)
+            {
+                var field = type.GetField(name, fields)!;
+                var invoke = field.FieldType.GetMethod("Invoke")!;
+                var arguments = invoke.GetParameters().Select(parameter => Expression.Parameter(parameter.ParameterType)).ToArray();
+                Expression body = invoke.ReturnType == typeof(void) ? Expression.Empty() : Expression.Constant(value, invoke.ReturnType);
+                field.SetValue(engine, Expression.Lambda(field.FieldType, body, arguments).Compile());
+            }
+            Returns("_modelDefaults", default(RelaisLlamaNative.ModelParams));
+            Returns("_loadModel", failure == "pooling" ? (IntPtr)1 : IntPtr.Zero);
+            Returns("_vocabOf", (IntPtr)1);
+            Returns("_contextDefaults", default(RelaisLlamaNative.ContextParams));
+            Returns("_initContext", failure == "context" ? IntPtr.Zero : (IntPtr)2);
+            Returns("_batchInit", IntPtr.Zero);
+            Returns("_setAbort"); Returns("_freeModel"); Returns("_freeContext");
+            if (failure is "context" or "batch") { Set("_rankWeights", "rank.gguf"); Set("_rankModel", (IntPtr)1); }
+            Func<IntPtr, string, byte[], nuint, int> metadata = (_, key, buffer, _) =>
+            {
+                var bytes = Encoding.UTF8.GetBytes(key == "general.architecture" ? "bert" : "1");
+                bytes.CopyTo(buffer, 0);
+                return bytes.Length;
+            };
+            var meta = type.GetField("_meta", fields)!;
+            meta.SetValue(engine, metadata.Method.CreateDelegate(meta.FieldType, metadata.Target));
+            return engine;
+        }
+        var request = Request("rank.gguf", "") with { Question = "Comment rétablir l’impression ?", Passages = ["Le câble a été remplacé."] };
+        Require(Engine("pooling").Generate(request, _ => { }, default).Status == "unsupported", "Un pooling incompatible reste un refus définitif.");
+        var statuses = new[] { "weights", "context", "batch" }.Select(failure => (Failure: failure, Engine(failure).Generate(request, _ => { }, default).Status)).ToArray();
+        Require(statuses.All(result => result.Status == "declined"), "Une allocation du reclasseur refusée doit pouvoir être retentée : "
+            + string.Join(", ", statuses.Select(result => result.Failure + "=" + result.Status)));
     }
 
     internal static async Task UnloadAsync(string root)
@@ -530,6 +585,8 @@ internal static class RelaisLlamaChecks
                 && Seen(await local.WriteAsync(RelaisPrompts.Talk, "Message : ok", default)).Prompt == "Message : ok" && starts == 1,
                 "Refused vectors must not stop the engine of the answers.");
 
+            await RankRetriesAsync(pack, local);
+
             // A second pass may emit an unmarked thought before the closing tag becomes recognizable.
             Use("unmarked-thought");
             using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("low")))
@@ -566,6 +623,47 @@ internal static class RelaisLlamaChecks
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
         Require(RelaisLocalModel.Written("\r\n Réponse.\r\n [end of text]\r\n\r\n") == "Réponse." && RelaisLocalModel.Written("<think>\nx\n</think>\n\nOui ‹b>") == "Oui <b>",
             "What the model wrote comes back without the marks of the engine.");
+    }
+
+    private static async Task RankRetriesAsync(string pack, RelaisLocalModel local)
+    {
+        var weights = Path.Combine(pack, "models", "reclassement-essai.gguf");
+        await File.WriteAllBytesAsync(weights, []);
+        int starts = 0;
+        RelaisLocalModel.UseResident((_, ct) => { starts++; return Fake("rank-declines", ct); });
+        int Attempts() => File.Exists(weights + ".attempts") ? File.ReadAllText(weights + ".attempts").Length : 0;
+        Task<float[]?> Rank(string question = "Comment rétablir l’impression ?") => RelaisLocalModel.RankAsync(pack, weights, question, ["Le câble a été remplacé."], default);
+        Require(await Rank() is null && Attempts() == 1, "Le premier échec temporaire laisse la recherche continuer sans reclassement.");
+        await File.WriteAllTextAsync(weights + ".ready", "");
+        Require(await Rank("Comment rétablir la connexion ?") is null && await Rank() is null && Attempts() == 1 && starts == 1,
+            "Un refus temporaire ne doit pas provoquer un nouvel essai à chaque question, même si les ressources sont redevenues disponibles.");
+        Require((await local.WriteAsync(RelaisPrompts.Talk, "Message : contrôle voisin", default)).Contains("Message : contrôle voisin", StringComparison.Ordinal)
+            && await RelaisLocalModel.VectorsAsync(pack, ["deux"], default) is [[4, _, 7]] && starts == 1,
+            "Un reclasseur temporairement indisponible ne doit pas bloquer les réponses ni leurs vecteurs.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is [.75f] && await Rank() is [.75f] && Attempts() == 3 && starts == 2,
+            "Après le déchargement, le reclasseur peut récupérer ; ses succès suivants restent utilisables.");
+        File.Delete(weights + ".ready");
+        Require(await Rank() is null && await Rank() is null && Attempts() == 4, "Un nouvel échec est essayé une fois dans cette résidence.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is null && await Rank() is null && Attempts() == 5 && starts == 3,
+            "Un déchargement autorise exactement un nouvel essai si le problème persiste.");
+        RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            int idle = RelaisLocalModel.IdleUnloads;
+            await File.WriteAllTextAsync(weights + ".ready", "");
+            await local.WriteAsync(RelaisPrompts.Talk, "Message : fin de contrôle", default);
+            for (int wait = 0; wait < 100 && RelaisLocalModel.ResidentRunning; wait++) await Task.Delay(50);
+            Require(!RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle + 1, "L’inactivité décharge aussi un reclasseur en attente.");
+            Require(await Rank() is [.75f] && Attempts() == 6 && starts == 4, "Le déchargement d’inactivité permet de reprendre le reclassement.");
+        }
+        finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
+        RelaisLocalModel.UseResident((_, ct) => Fake("rank-refuses", ct));
+        File.Delete(weights + ".attempts");
+        Require(await Rank() is null && Attempts() == 1, "Un modèle incompatible est refusé.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is null && Attempts() == 1, "Le déchargement ne doit pas réessayer une incompatibilité avérée.");
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Raw(IntPtr result);
