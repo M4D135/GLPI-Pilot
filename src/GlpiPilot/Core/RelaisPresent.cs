@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace GlpiPilot.Core;
 
 /// <summary>Kept tickets tell what was recorded, never what is happening now. A question about the present state says so, with the date of
-/// the latest ticket shown: the rule of the KBZA memory for a dated observation.</summary>
+/// the latest known ticket when available.</summary>
 internal static class RelaisPresent
 {
     private const string Now = @"(?:en ce moment|actuellement|maintenant|aujourd['’]hui|a l['’]heure actuelle|a l['’]instant|a present)";
@@ -23,10 +23,15 @@ internal static class RelaisPresent
     internal static string Notice(string question, RelaisLocalAnswer answer)
     {
         if (!Asks(question)) return "";
-        var dates = answer.Similar.Select(ticket => ticket.Date)
-            .Concat(answer.Sources.Select(source => source.SolvedAt ?? source.ReadAt))
-            .OfType<DateTimeOffset>().ToList();
-        return dates.Count == 0 ? "" : "Les tickets disent ce qui a été noté, pas l’état actuel. Le plus récent montré ici remonte au "
-            + dates.Max().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + ".";
+        if (answer.Sources.Count == 0 && answer.Similar is [] or [{ Date: null }]) return "";
+        const string warning = "Les tickets disent ce qui a été noté, pas l’état actuel. ";
+        static string Date(DateTimeOffset date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var dates = answer.Similar.Select(ticket => ticket.Date).Concat(answer.Sources.Select(source => source.SolvedAt)).ToList();
+        if (dates.Max() is { } latest)
+            return warning + (dates.Contains(null) ? "La dernière date de ticket connue est le " : "Le plus récent montré ici remonte au ")
+                + Date(latest) + ".";
+        var read = answer.Sources.Max(source => source.ReadAt);
+        return warning + (dates.Count == 1 ? "Date du ticket inconnue" : "Dates des tickets inconnues")
+            + (read is { } observed ? " (relevé du " + Date(observed) + ")." : ".");
     }
 }

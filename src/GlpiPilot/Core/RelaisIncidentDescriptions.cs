@@ -20,7 +20,7 @@ internal static class RelaisIncidentDescriptions
     private static readonly string[] Previous = ["ancien", "precedent", "anterieur"];
     private static string[]? Forms(string key) => Family(key) ?? (Recent.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) ? Recent : Previous.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) ? Previous : null);
     internal static string Key(string term) => Forms(term)?[0] ?? term;
-    internal static string Match(TicketLibraryResolutionService.RelaisTerm term) => string.Join(" OR ", JoinedWords(term).Select(TicketLibraryResolutionService.RelaisFtsWord)
+    internal static string Match(TicketLibraryResolutionService.RelaisTerm term) => string.Join(" OR ", JoinedWords(term).Select(TicketLibrarySearch.QuoteTerm)
         .Prepend(Forms(term.Key) is { } family ? string.Join(" OR ", family.Select(p => TicketLibrarySearch.QuoteTerm(p) + "*"))
             : TicketLibraryResolutionService.RelaisFts(term.Text)).Where(part => part.Length > 0));
 
@@ -28,7 +28,7 @@ internal static class RelaisIncidentDescriptions
 
     /// <summary>What a ticket that writes two words of the request as one holds of it.</summary>
     internal static ILookup<string, string> Joined(IEnumerable<TicketLibraryResolutionService.RelaisTerm> terms) => terms
-        .SelectMany(term => JoinedWords(term).Select(word => (Word: Key(TicketLibraryResolutionService.RelaisCanonical(word)), Key: Key(term.Key))))
+        .SelectMany(term => JoinedWords(term).Select(word => (Word: word, Key: Key(term.Key))))
         .ToLookup(x => x.Word, x => x.Key, StringComparer.Ordinal);
 
     internal sealed record Extract(string Text, IReadOnlySet<string> Keys)
@@ -52,8 +52,8 @@ internal static class RelaisIncidentDescriptions
     internal static Extract Best(string text, IReadOnlySet<string> requested, ILookup<string, string>? joined = null)
     {
         const int limit = 320;
-        var hits = TicketLibraryResolutionService.RelaisPositions(text).Select(p => (p.Start, Key: Key(p.Key)))
-            .SelectMany(p => (joined?[p.Key] ?? []).Append(p.Key).Distinct().Select(key => (p.Start, Key: key)))
+        var hits = TicketLibraryResolutionService.RelaisWordPositions(text)
+            .SelectMany(p => (joined?[p.Word] ?? []).Append(Key(p.Key)).Distinct().Select(key => (p.Start, Key: key)))
             .Where(p => requested.Contains(p.Key))
             .Select(p => (p.Start, End: p.Start + Surface.Match(text, p.Start).Length, p.Key)).ToList();
         var best = new Extract("", new HashSet<string>());

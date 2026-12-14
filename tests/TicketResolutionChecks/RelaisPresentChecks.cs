@@ -35,6 +35,36 @@ internal static class RelaisPresentChecks
         Require(TicketLibraryResolutionService.RelaisJoined("imprimante, scanner").Count == 0 && TicketLibraryResolutionService.RelaisJoined("panne du VPN").Count == 0
             && TicketLibraryResolutionService.RelaisJoined("vidéo projecteur ERR42").Count == 0, "Ni une ponctuation, ni un mot outil, ni un code ne forment un mot.");
 
+        static IReadOnlySet<string> Hits(string question, string description)
+        {
+            var terms = TicketLibraryResolutionService.RelaisQueryTerms(question);
+            var keys = terms.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+            return RelaisIncidentDescriptions.Best(description, keys, RelaisIncidentDescriptions.Joined(terms)).Keys;
+        }
+        const string device = "installation scanner";
+        Require(Hits(device, "Installationscanner").SetEquals(["install", "scanner"])
+            && Hits(device, "Installer le scanner").SetEquals(["install", "scanner"]), "Le composé exact et les deux mots restent reconnus.");
+        const string board = "Cartemère défectueuse";
+        Require(Hits("carte mère", board).SetEquals(["carte", "mere"]), "Le composé accentué reste reconnu.");
+        var source = new RelaisSolutionSource("t1", new("1", ""), "Panne", "Solution", new DateTimeOffset(2026, 6, 12, 9, 0, 0, TimeSpan.Zero), "", "", "");
+        const string warning = "Les tickets disent ce qui a été noté, pas l’état actuel. ";
+        Require(RelaisPresent.Notice(asked, Shown() with { Sources = [source with { SolvedAt = old }] }) == warning + "Le plus récent montré ici remonte au 02/03/2026.",
+            "Une date de ticket connue prime sur celle du relevé.");
+
+        Require(Hits(device, "Installation du clavier").SetEquals(["install"]) && Hits("carte mère", "Cartemères").Count == 0,
+            "Une famille ou un radical ne suffit pas à reconnaître un mot joint.");
+        Require(Hits("cartes et carte mère", board).SetEquals(["carte", "mere"])
+            && TicketLibraryResolutionService.RelaisQueryTerms("cartes et carte mère")[0].Text == "cartes",
+            "La première graphie conserve les mots joints des suivantes.");
+        Require(RelaisPresent.Notice(asked, Shown() with { Sources = [source] }) == warning + "Date du ticket inconnue (relevé du 12/06/2026)."
+            && RelaisPresent.Notice(asked, Shown() with { Sources = [source with { ReadAt = null }] }) == warning + "Date du ticket inconnue.",
+            "La date de lecture est celle du relevé.");
+        const string partial = warning + "La dernière date de ticket connue est le 02/03/2026.";
+        Require(RelaisPresent.Notice(asked, Shown(old, null)) == partial
+            && RelaisPresent.Notice(asked, Shown(old) with { Sources = [source] }) == partial
+            && RelaisPresent.Notice(asked, Shown(null, null)) == warning + "Dates des tickets inconnues.",
+            "Des dates manquantes empêchent de désigner le dernier ticket sans supprimer la réserve.");
+
         var store = new TicketLibraryStore(Path.Combine(root, "mots-joints.db"));
         const string site = "https://atelier.example.test/glpi";
         var installation = ObjectIdentity.Installation(site + "/front/ticket.form.php?id=1");
