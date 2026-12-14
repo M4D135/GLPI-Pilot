@@ -138,7 +138,8 @@ internal static class RelaisIncidentIntentChecks
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
-        var forbid=new RelaisTalk { Write=(_,_,_,_)=>throw new Exception("Le routage déterministe a lancé un modèle.") };
+        // The routing asks the model nothing; it may only read the tickets found, and here it does not answer.
+        var forbid=new RelaisTalk { Write=(writing,_,_,_)=>throw (RelaisPrompts.IsSameProblem(writing) ? new IOException("modèle arrêté") : new Exception("Le routage déterministe a lancé un modèle.")) };
         const string q="Liste les dossiers encore ouverts sur la cartouche du traceur.";
         var open=await TicketLibraryRelaisAssistant.AskAsync(store,installation,q,"",default,talk:forbid);
         Check(open.Mode=="incidents" && open.Similar.Count==1 && open.Similar[0].Ticket.Id=="9201"
@@ -409,6 +410,66 @@ internal static class RelaisIncidentIntentChecks
             "Score -7 pour tous : mode incidents, aucune carte, et le message ne prétend pas avoir trouvé de ticket.");
         Check((await Worded((_,_,_)=>throw new IOException("moteur arrêté"))).Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9487"]),
             "Reclasseur en panne : le ticket retenu par les mots reste montré.");
+        // The model reads the tickets found: it keeps the problem asked about, refuses the others, and brings back what the reranker doubts.
+        var reads=new List<bool>();
+        RelaisWriter Reader(Func<string,bool,string> says)=>(writing,text,_,_)=>
+        {
+            if (!RelaisPrompts.IsSameProblem(writing)) throw new Exception("Le routage déterministe a lancé un modèle.");
+            reads.Add(writing==RelaisPrompts.SameProblemAgain);
+            return Task.FromResult(says(text,reads[^1]));
+        };
+        async Task<string> Read(string question,Func<string,bool,string> says,Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>>? rank,
+            Func<IReadOnlyList<string>,CancellationToken,Task<byte[][]?>>? vectors=null)
+        {
+            reads.Clear();
+            var answer=await TicketLibraryRelaisAssistant.AskAsync(store,installation,question,"",default,talk:new RelaisTalk { Write=Reader(says), Rank=rank, Vectors=rank is null ? null : vectors ?? Seen });
+            Check(answer.Mode=="incidents" && answer.Message.StartsWith("Voici",StringComparison.Ordinal)==(answer.Similar.Count>0),"Le message ne dit avoir trouvé des tickets que s’il en montre.");
+            return string.Join(",",answer.Similar.Select(m=>m.Ticket.Id))+" "+string.Concat(reads.Select(second=>second ? '2' : '1'));
+        }
+        Check(await Read(beamer,(t,_)=>t.Contains("amphithéâtre",StringComparison.Ordinal) ? "oui" : "non",Judge(4f))=="9486 1","Le reclasseur et le modèle sont d’accord : une seule lecture.");
+        Check(await Read(beamer,(_,_)=>"non",Judge(4f))==" 12","Un ticket que le modèle refuse deux fois n’est pas montré, même bien noté.");
+        Check(await Read(beamer,(_,second)=>second ? "oui" : "non",Judge(4f))=="9486 12","Bien noté et refusé à la première lecture, la seconde tranche.");
+        Check(await Read(beamer,(_,_)=>"oui",Judge(-5f))=="9486 12","Un ticket mal noté est montré quand le modèle le confirme deux fois.");
+        Check(await Read(beamer,(_,second)=>second ? "non" : "oui",Judge(-5f))==" 12" && await Read(beamer,(_,_)=>"non",Judge(-5f))==" 1",
+            "Mal noté, un seul oui ne suffit pas, et un refus évite la seconde lecture.");
+        Check(await Read(beamer,(_,_)=>"oui",Judge(-7.5f))=="9486 12" && await Read(beamer,(_,_)=>"non",Judge(-7.5f))==" 1",
+            "Le plus proche par le sens est lu même mal noté ; les autres, trop loin de la demande, ne le sont pas.");
+        var answered=0;
+        var partial=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
+            Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 3.5f).ToArray()));
+        Check(!partial.Contains("9486",StringComparison.Ordinal) && partial.EndsWith(" 121",StringComparison.Ordinal) && partial.Length>5,
+            "Le modèle s’arrête en route : un ticket déjà refusé ne revient pas, le reclasseur décide des autres : "+partial);
+        Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 1","Une réponse autre que oui ou non rend la décision au reclasseur.");
+        Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)=="9487 1",
+            "Sans reclasseur, le modèle écarte un ticket retenu par les mots ; sans réponse de sa part, le ticket reste montré.");
+        // None of the nearest is the problem asked about: the meaning then brings more.
+        for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
+        await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
+        Task<byte[][]?> Staged(IReadOnlyList<string> texts,CancellationToken _)=>Task.FromResult<byte[][]?>(texts.Select(t=>
+            t.Contains("gie",StringComparison.Ordinal) ? new byte[]{127,1} : t.Contains("pupitre",StringComparison.Ordinal) ? new byte[]{120,60} : new byte[]{1,127}).ToArray());
+        var staged=new RelaisVectorIndex(()=>store,Staged) { Sheets=()=>[] };
+        staged.Wake();
+        for (var tries=0;staged.Working && tries<1200;tries++) await Task.Delay(50);
+        Task<float[]?> Doubt(string _,IReadOnlyList<string> passages,CancellationToken __)=>Task.FromResult<float[]?>(passages.Select(p=>
+            p.Contains("régie",StringComparison.Ordinal) ? -1f : p.Contains("pupitre",StringComparison.Ordinal) ? -.5f : -9f).ToArray());
+        string Muted(string text,bool _)=>text.Contains("pupitre",StringComparison.Ordinal) ? "oui" : "non";
+        var stage="Y a-t-il un ticket sur la régie qui n’a plus de son ?";
+        var widened=await Read(stage,Muted,Doubt,Staged);
+        Check(widened=="9498 1111112111","Aucun des premiers n’est confirmé : la recherche s’élargit et lit aussi ceux qui restaient : "+widened);
+        Task<byte[]?> Stage(string text,CancellationToken _)=>Task.FromResult<byte[]?>([127,1]);
+        RelaisIncidentIntent.Confirmation Say(bool yes)=>(_,ticket,_,_)=>Task.FromResult(yes && ticket.Contains("pupitre",StringComparison.Ordinal));
+        var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(true));
+        Check(offered?.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9498"])==true
+            && await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(false)) is null
+            && await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage) is null,
+            "Sans solution vérifiée, un ticket mal noté n’est proposé que si le modèle le confirme.");
+        using (var stopped=new CancellationTokenSource())
+        {
+            var cancelled=false;
+            try { await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",stopped.Token,Doubt,Stage,(_,_,_,ct)=>{ stopped.Cancel(); ct.ThrowIfCancellationRequested(); return Task.FromResult(true); }); }
+            catch (OperationCanceledException) { cancelled=true; }
+            Check(cancelled,"Une question annulée pendant la lecture s’arrête au lieu de rendre la décision au reclasseur.");
+        }
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);

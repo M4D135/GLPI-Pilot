@@ -675,6 +675,10 @@ internal static class RelaisAnswer
     }
     /// <summary>The meaning of a request for tickets, or null where nothing can make it.</summary>
     internal static Func<string, CancellationToken, Task<byte[]?>>? Meaning(RelaisTalk talk) => talk.Vectors is null ? null : (text, ct) => VectorAsync(talk, text, ct);
+    /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » is no answer, and the search decides without it.</summary>
+    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write ? null : async (question, ticket, again, ct) =>
+        (await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem, RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false))
+            .Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
 
     /// <summary>A part of a ticket, short and without the blank lines that separate the pieces.</summary>
@@ -931,7 +935,7 @@ internal static class RelaisAnswer
             // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
             if (!publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive && !asked.Failed && asked.Thread is null
                 && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
-                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk)).ConfigureAwait(false) is { } reported)
+                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk), Confirmation(talk)).ConfigureAwait(false) is { } reported)
             {
                 steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                 return reported with { Steps = steps };
