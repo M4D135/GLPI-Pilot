@@ -38,6 +38,28 @@ internal static class RelaisIncidentIntentChecks
             "05.1 : la politesse médiane ne devient pas un terme recherché.");
         Check(Reads("Y a-t-il un ticket sur le VPN ?","vpn"),
             "05.1 voisin : la même recherche sans politesse garde son sujet.");
+        Check(Reads("Y a-t-il un ticket pour le message « Impossible de réparer le disque » ?","message « impossible de reparer le disque »")
+            && Reads("Y a-t-il un ticket pour le message \"Impossible de corriger le volume\" ?","message \"impossible de corriger le volume\""),
+            "02.5 : un message cité garde son contenu sans demander de procédure.");
+        Check(RelaisIncidentIntent.Query("Comment corriger le message « Impossible de lire le disque » ? Y a-t-il un ticket ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket pour réparer le disque ?") is null,
+            "02.5 voisin : la procédure demandée hors citation reste une procédure.");
+        Check(RelaisIncidentIntent.Query("Dans quel dossier dois-je copier le pilote pour réparer l’imprimante ?") is null,
+            "03.1 : une question de procédure n’est pas une liste d’incidents.");
+        Check(Reads("Dans quel dossier figure l’imprimante bloquée ?","figure l’imprimante bloquee")
+            && Reads("Liste les dossiers décrivant le scanner.","decrivant le scanner"),
+            "03.1 voisin : la consultation d’un dossier sans procédure reste reconnue.");
+        Check(RelaisIncidentIntent.Query("Un agent a signalé un clavier muet, quelles étapes suivre ?") is null
+            && RelaisIncidentIntent.Query("Un agent a signalé un clavier muet, quelle manipulation effectuer ?") is null,
+            "03.2 : les étapes et manipulations demandées gardent le parcours de résolution.");
+        Check(Reads("Un agent signale que le clavier reste muet : y a-t-il un ticket ?","clavier reste muet"),
+            "03.2 voisin : le signalement suivi d’une recherche reste un incident.");
+        Check(RelaisIncidentIntent.Query("Un ticket a été ouvert pour le clavier ; je me demande comment le redémarrer.") is null
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà demandé un clavier ; je me demande pourquoi il reste muet.") is null,
+            "03.3 : la demande personnelle de procédure n’est pas effacée par une demande rapportée.");
+        Check(Reads("Quelqu’un a déjà demandé comment fusionner deux fichiers PDF ?","comment fusionner deux fichiers pdf")
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà demandé comment réparer l’imprimante ?") is null,
+            "03.3 voisin : la demande rapportée garde son exception, sans masquer le verbe réparer.");
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 

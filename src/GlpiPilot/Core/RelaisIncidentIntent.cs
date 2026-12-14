@@ -42,7 +42,8 @@ internal static class RelaisIncidentIntent
         + @")\s*,?\s*(?:(?:pour|sur|concernant|au sujet d(?:e|u|es)|a propos d(?:e|u|es)|lie(?:e|s|es)? a(?:u|ux)?|relati(?:f|fs|ve|ves) a(?:u|ux)?|que|qu['’]|qui (?:parle|concerne|mentionne|decri)\w*(?:\s+d(?:e|u|es))?)\s*)?(?<sujet>\S.{2,})$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex Statement = new(@"^(?:il y a|il existe|vous avez|tu as|on a)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner|quelles?\s+(?:etapes?|manipulations?)\s+(?:suivre|effectuer|realiser|faire))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Quoted = new(@"«[^»]*»|“[^”]*”|""[^""]*""", RegexOptions.CultureInvariant);
     private static readonly Regex People = new(@"\b(?:technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|priorites?|categories?)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Settled = new(@"^(?:resolus?|clos|clotures?)(?:\s|$)", RegexOptions.CultureInvariant);
     // « Un agent signale que … », « Un collègue a un vieux téléphone … » name who reports or owns it, not what to search for.
@@ -94,7 +95,7 @@ internal static class RelaisIncidentIntent
             : TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(question).Query).Trim();
         // When and how the incident happened belong to the description that precedes the request, not to the filters of a listing.
         var narrated = Narrated.Match(whole);
-        if (narrated.Success && Asks(whole, narrated.Groups["ask"].Value))
+        if (narrated.Success && Asks(whole, narrated.Groups["ask"]))
         {
             var description = narrated.Groups["sujet"].Value;
             // A short description still needs an identifiable device or code.
@@ -103,9 +104,9 @@ internal static class RelaisIncidentIntent
                 : Build(question, description, narrated.Groups["etat"].Value, true);
         }
         var match = Listing.Match(whole);
-        if (match.Success) return OtherFilters.IsMatch(whole) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
+        if (match.Success) return OtherFilters.IsMatch(whole) || !Asks(whole, match.Groups[0]) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
         var asked = Asked.Match(whole);
-        if (!asked.Success || !Asks(whole, asked.Groups["ask"].Value)) return null;
+        if (!asked.Success || !Asks(whole, asked.Groups["ask"])) return null;
         // Someone who reported, asked for or met the incident itself frames it: when it happened belongs to its description.
         var ask = asked.Groups["ask"].Value;
         if ((Witnessed.IsMatch(ask) && !Recorded.IsMatch(ask) ? AssignmentFilters : OtherFilters).IsMatch(whole)) return null;
@@ -128,7 +129,15 @@ internal static class RelaisIncidentIntent
     private static readonly Regex Person = new(@"^(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?|demandeu(?:r|se)s?|beneficiaires?|stagiaires?|employee?s?|salariee?s?)$", RegexOptions.CultureInvariant);
 
     // A question on how to fix keeps its resolution path; « il y a un ticket » without a question mark is a remark.
-    private static bool Asks(string whole, string ask) => !Procedure.IsMatch(AskedHow.Replace(whole, "demande")) && (whole.EndsWith('?') || !Statement.IsMatch(ask));
+    private static bool Asks(string whole, Group ask)
+    {
+        // Quoted wording is evidence to search, not an instruction to follow.
+        var unquoted = Quoted.Replace(whole, match => new string(' ', match.Length));
+        var reported = AskedHow.Match(unquoted, ask.Index);
+        if (Witnessed.IsMatch(ask.Value) && reported.Success && reported.Index < ask.Index + ask.Length)
+            unquoted = unquoted.Remove(reported.Index, reported.Length).Insert(reported.Index, new string(' ', reported.Length));
+        return !Procedure.IsMatch(unquoted) && (whole.EndsWith('?') || !Statement.IsMatch(ask.Value));
+    }
 
     private static Request? Build(string question, string tail, string state, bool worded)
     {
