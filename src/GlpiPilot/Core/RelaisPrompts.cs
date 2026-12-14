@@ -131,6 +131,9 @@ internal static class RelaisPrompts
     internal static readonly RelaisWriting UnderstandDocumentsThread = new(UnderstandDocumentInstructions, UnderstandThreadGrammar + "\n", 120);
     internal static bool IsUnderstanding(RelaisWriting writing) => writing.Instructions == Understand.Instructions || writing.Instructions == UnderstandDocuments.Instructions;
 
+    /// <summary>What the application decides on and never shows: the reading of the message, and the answers of one word.</summary>
+    internal static bool Decides(RelaisWriting writing) => writing.Tokens <= 4 || IsUnderstanding(writing);
+
     /// <summary>One word, for a message whose words leave a doubt: whether it is still about the ticket the question before named.</summary>
     internal static readonly RelaisWriting SameTicket = new("""
         Un technicien vient de poser une question sur un ticket précis du support informatique, puis il envoie un nouveau message. Vous dites si ce message porte encore sur ce même ticket.

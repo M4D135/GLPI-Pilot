@@ -113,6 +113,16 @@ internal static class GenerationChecks
             Require(RelaisGenerationSettings.Capture(qwen4) is { Thinks: true, Temperature: .8 }, "A plan that thinks keeps its sampling.");
         using (RelaisGenerationSettings.Planning(qwen4))
             Require(RelaisGenerationSettings.Capture(qwen4) is null, "A plan outside a turn stays unscoped.");
+        // A decision never thinks, even where a plan would, and it is the same for the same question.
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("xhigh", .8), "deep"))
+        {
+            foreach (var id in RelaisModelCatalog.ChatIds)
+            using (RelaisGenerationSettings.Deciding(RelaisModelCatalog.Language(id)))
+                Require(RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(id)) is { Thinks: false, ThoughtTokens: 0, Temperature: 0.0, PresencePenalty: 0.0, RepeatPenalty: 1.0 }, "A decision must be greedy and immediate.");
+            Require(RelaisGenerationSettings.Capture(qwen4) is { Thinks: true, Temperature: .8 }, "After a decision the turn keeps its own profile.");
+        }
+        using (RelaisGenerationSettings.Deciding(qwen4))
+            Require(RelaisGenerationSettings.Capture(qwen4) is null, "A decision outside a turn stays unscoped.");
         Require(RelaisLocalModel.Qwen4Header("low") == "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n", "Qwen4 effort must be model-native instruction.");
         Require(RelaisLocalModel.Qwen4Template("high", true).EndsWith("{{ '<think>' }}{% endif %}", StringComparison.Ordinal), "Qwen4 must not use the Qwen3.5 newline suffix.");
         var selected = RelaisGenerationSettings.Resolve(qwen4, RelaisGenerationSettings.Create("xhigh", .85));

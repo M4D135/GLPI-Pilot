@@ -66,7 +66,7 @@ internal static class RelaisLlamaChecks
         {
             if (request.Tokens == 0) return new("ok", [], PromptTokens: request.System.Length);
             var output = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new PlainSeen(request.System, request.Prompt, request.Suffix?.Length ?? 0, request.Grammar, request.Stop,
-                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›')), AppJson) + "é‹fin>");
+                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›'), request.Sampling?.Temperature), AppJson) + "é‹fin>");
             // The first piece ends inside the first accent.
             int cut = Array.FindIndex(output, value => value >= 0xC0) + 1;
             foreach (var part in request.Streamed ? output[cut..].Chunk(200).Prepend(output[..cut]) : [])
@@ -88,7 +88,7 @@ internal static class RelaisLlamaChecks
     }
 
     /// <summary>What a plain request was when it reached the engine.</summary>
-    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed);
+    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed, double? Temperature = null);
 
     /// <summary>Served for "deaf": says it is ready, then never reads its pipe.</summary>
     internal static IRelaisLlamaEngine Deaf()
@@ -586,6 +586,24 @@ internal static class RelaisLlamaChecks
                 "Refused vectors must not stop the engine of the answers.");
 
             await RankRetriesAsync(pack, local);
+
+            // What the application decides on is read at once and greedily, whatever the turn asks of the text written.
+            Use("works");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high", .8), "deep"))
+            {
+                var thoughtful = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                foreach (var decision in new[] { RelaisPrompts.Understand, RelaisPrompts.SameTicket, RelaisPrompts.SameProblem, RelaisPrompts.SameProblemAgain })
+                {
+                    int before = RelaisLocalModel.ResidentAnswers;
+                    var read = Seen(await thoughtful.WriteAsync(decision, "Message : écran noir", default));
+                    Require(RelaisLocalModel.ResidentAnswers == before + 1 && read is { Temperature: 0.0, Prompt: "Message : écran noir" } && read.System == decision.Instructions,
+                        "A decision must take one greedy pass in a turn that thinks: " + read);
+                }
+                int written = RelaisLocalModel.ResidentAnswers;
+                await thoughtful.WriteAsync(RelaisPrompts.Talk, "Message : écran noir", default);
+                Require(RelaisLocalModel.ResidentAnswers == written + 2 && RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) is { Thinks: true, Temperature: .8 },
+                    "The text written keeps the private pass and the temperature of the turn.");
+            }
 
             // A second pass may emit an unmarked thought before the closing tag becomes recognizable.
             Use("unmarked-thought");

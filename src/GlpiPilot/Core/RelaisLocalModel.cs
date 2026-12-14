@@ -347,6 +347,7 @@ internal sealed class RelaisLocalModel
     /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
+        using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model) : null;
         writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
