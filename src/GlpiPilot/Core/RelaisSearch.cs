@@ -96,6 +96,8 @@ internal static class RelaisSearch
         }
         var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
             { OperatorQuestion = message, Recall = recall };
+        RelaisJournal.Note("recherche", () => new { ou = "solutions", mots = words, parMots = lexical.Take(RelaisJournal.Listed),
+            parSens = meaning.Take(RelaisJournal.Listed).Select(m => new { cle = m.Key, proximite = Math.Round(m.Closeness, 3) }), exacts = ranking.Precise });
         return recall is not { Failed.Count: > 0 } ? ranking : ranking with
         {
             Keys = keys.Where(key => !recall.Failed.Contains(key)).ToList(), Precise = ranking.Precise.Where(key => !recall.Failed.Contains(key)).ToList(), Left = recall.Failed.Where(RelaisAnswer.IsTicket).ToList()
@@ -161,6 +163,7 @@ internal static class RelaisSearch
         if (scores is null || scores.Length != rest.Count || scores.Any(score => !float.IsFinite(score))) return null;
         var ordered = rest.Select((found, index) => (Found: found, Score: scores[index], Rank: index))
             .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
+        RelaisJournal.Note("classement", () => new { ou = "solutions", tickets = ordered.Select(item => new { cle = item.Found.Ticket.Document.Key, titre = item.Found.Ticket.Document.Seed.Title, score = Math.Round(item.Score, 2) }) });
         return kept.Concat(ordered.Select(item => item.Found).Take(Math.Max(0, RelaisThresholds.Tickets - kept.Count))).ToList();
     }
 

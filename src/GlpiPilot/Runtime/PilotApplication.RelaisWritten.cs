@@ -57,13 +57,13 @@ public sealed partial class PilotApplication
     private sealed class RelaisWritingException(Exception cause) : Exception(cause.Message, cause);
 
     /// <summary>The local model, or what the runtime checks put in its place.</summary>
-    private RelaisWriter RelaisWriterOf(RelaisLocalModel model) => RelaisTestModel is not { } scripted ? model.WriteAsync : async (writing, text, ct, written) =>
+    private RelaisWriter RelaisWriterOf(RelaisLocalModel model) => RelaisJournal.Heard(RelaisTestModel is not { } scripted ? model.WriteAsync : async (writing, text, ct, written) =>
     {
         var result = await scripted(RelaisPrompts.IsUnderstanding(writing) ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general"
             : RelaisPrompts.IsSameProblem(writing) ? "same" : "write", text, ct);
         written?.Invoke(result);
         return result;
-    };
+    });
 
     /// <summary>The same for a live question, where a failure of the model is not one of GLPI.</summary>
     private RelaisWriter RelaisLiveWriterOf(RelaisLocalModel model)
@@ -95,6 +95,7 @@ public sealed partial class PilotApplication
         // An end user is never answered from a ticket by its number.
         if (!turn.User) turn.Reading = await turn.Reading.FollowAsync(turn.Talk.Write!, turn.Question, chat.Thread, publicOnly: false, ct);
         if (turn.Talk.Search && turn.Reading.Kind is RelaisReading.Talk or RelaisReading.Vague) turn.Reading = turn.Reading with { Kind = RelaisReading.Question };
+        RelaisJournal.Understood(turn.Reading, turn.Question);
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (turn.Reading.Kind, turn.Reading.Failed, clock.ElapsedMilliseconds);
         if (turn.Reading.Kind == RelaisReading.Vague) return DescribeRelais(chat, turn.Question, RelaisPrompts.Vague, turn.Steps, turn.Trace);
         if (turn.Reading.Kind == RelaisReading.Talk)
@@ -358,6 +359,10 @@ public sealed partial class PilotApplication
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(evidence) : evidence.Concat(sheets)).ToList();
         var certain = beside.Certain || attribution.Grounded && evidence.Count > 0 || documents.Any(match => match.Certain);
         talk.Figures.Documents = documents.Count;
+        RelaisJournal.Note("choix", () => new { exclusif = attribution.Exclusive, atteste = attribution.Grounded, nonConfirme = attribution.Unconfirmed,
+            lus = tickets.Select(p => p.Key), retenus = evidence.Where(p => p.Source.TicketId.Length > 0).Select(p => p.Key) });
+        RelaisJournal.Note("pieces", () => new { pieces = pieces.Select((p, i) => new { n = i + 1, genre = p.IsDocument ? "document" : p.IsSheet ? "fiche" : "ticket", cle = p.Key, titre = p.Title.Length > 0 ? p.Title : p.Source.Label,
+            texte = RelaisJournal.Cut(p.Text) }) });
         if (searched && found.Count == 0 && documents.Count == 0 && !attribution.Exclusive && (turn.Listing || !beside.Certain)) return null;
         turn.Stage("J’écris");
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -386,6 +391,7 @@ public sealed partial class PilotApplication
             if (original.Cited.Count > 0) refused = original;
         }
         if (refused is not null) { written = refused; turn.Trace("answer", RelaisAnswer.Refused); }
+        RelaisJournal.Note("ecriture", () => new { cites = written.Cited, caracteres = written.Text.Length, refusee = refused is not null, citation = talk.Quotes });
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct))
         {
             talk.Written?.Invoke("");

@@ -7,6 +7,7 @@ import { relaisMemory } from './relais-memory.js';
 import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
 import { openRelaisDocuments, openRelaisDocument } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard } from './relais-conversations.js';
+import { relaisJournal } from './relais-journal.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -193,7 +194,7 @@ async function run(request, reply) {
       if (result.thread) chat.exchange = result.thread;
       components.update(result.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(result.notice), ...failedNote(result.historyNotice), ...localReply(result, request, reply), ...generationNote(result),
-        ...[memory.learning?.(result.learning, place('cache'))].filter(Boolean));
+        ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
@@ -210,7 +211,7 @@ async function run(request, reply) {
       }
       components.update(answer?.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
-        ...[memory.learning?.(answer?.learning, place('live'))].filter(Boolean));
+        ...[memory.learning?.(answer?.learning, place('live')), judged(answer)].filter(Boolean));
     }
   } catch (error) {
     reply.node.classList.add('is-error');
@@ -235,6 +236,8 @@ function generationNote(answer) {
   return answer?.generation && readPreference('model') === 'on' && !['chat', 'describe', 'memory'].includes(answer.mode)
     ? [el('p', { class: 'assistant-note', text: 'Réglages du modèle : ' + generationLabel(answer.generation) })] : [];
 }
+// While a trial is recorded, the operator judges each answer where it is read.
+function judged(answer) { return answer?.journal > 0 ? env.page?.journal?.mark(answer.journal) : null; }
 function failedNote(text) { return text ? [el('p', { class: 'assistant-note', role: 'note', text })] : []; }
 function audience() {
   return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
@@ -715,8 +718,9 @@ export async function renderRelais(ctx) {
   const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint', 'aria-live': 'polite' });
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
+  const journal = user ? null : relaisJournal({ api, signal });
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, components?.node, preferences, documentScope, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, components?.node, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   const history = relaisConversations({ api, signal,
     getScope: () => ({ source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation }),
     onNew: newConversation,
@@ -920,7 +924,7 @@ export async function renderRelais(ctx) {
   }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, hint: hintWarning, focus: () => input.focus() };
+  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
 
   // The step in progress comes from the host; the elapsed time from this page.
   const offProgress = api.on('relais.agent.progress', event => {
@@ -978,7 +982,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     history.dispose();
@@ -992,7 +996,7 @@ export async function renderRelais(ctx) {
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
-  if (!user) void refreshComponents();
+  if (!user) { void refreshComponents(); void journal.load(); }
   void Promise.resolve(api.call('relais.warm', { useModel: readPreference('model') === 'on', ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
   return leave;
 }

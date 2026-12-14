@@ -320,6 +320,7 @@ Le remplacement manuel reste possible : fermer l’application et extraire le no
 - [Guide de la v5 : installation, profils et agent](docs/RELEASE-5.0.0.md)
 - [Guide de collecte](docs/Collecte-des-tickets.md)
 - [Notice du banc d’essai de l’assistant](docs/Banc-Relais.md)
+- [Journal d’essai de l’assistant et protocole d’analyse](docs/JOURNAL-ASSISTANT.md)
 - [Guide technicien 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-technicien.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-technicien.docx) : suivre ses tickets et préparer ses interventions au quotidien.
 - [Guide administrateur 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.docx) : installation, configuration d’équipe, collecte, partage, sécurité, mises à jour et diagnostic. Sources et méthode dans `guides/`.
 - [Guide utilisateur](docs/Guide-GLPI-Pilot.html)

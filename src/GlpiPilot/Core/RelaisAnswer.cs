@@ -696,7 +696,11 @@ internal static class RelaisAnswer
         try
         {
             for (var i = 0; i < near.Count; i++)
-                if (await confirm(message, RelaisIncidentIntent.ReadText(close[i].Document), false, ct).ConfigureAwait(false)) kept.Add(near[i]);
+            {
+                var said = await confirm(message, RelaisIncidentIntent.ReadText(close[i].Document), false, ct).ConfigureAwait(false);
+                RelaisJournal.Judged(near[i].Key, near[i].Title, false, said);
+                if (said) kept.Add(near[i]);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception) { return near; }
@@ -831,6 +835,7 @@ internal static class RelaisAnswer
             : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
         reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
         if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
+        RelaisJournal.Understood(reading, message);
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
@@ -891,6 +896,10 @@ internal static class RelaisAnswer
         figures.Found(vector is not null, ranking, cases.Count, beside);
         figures.Documents = documents.Count;
         figures.ReadMs = part.ElapsedMilliseconds;
+        RelaisJournal.Note("choix", () => new { exclusif = choice.Exclusive, atteste = choice.Grounded, nonConfirme = choice.Unconfirmed,
+            lus = members.Select(t => t.Document.Key), retenus = evidence.SelectMany(c => c.Also.Prepend(c.Ticket)).Select(t => t.Document.Key) });
+        RelaisJournal.Note("pieces", () => new { pieces = pieces.Select((p, i) => new { n = i + 1, genre = p.Document is not null ? "document" : p.Sheet is not null ? "fiche" : "ticket",
+            cle = p.Document?.Key ?? p.Sheet?.Key ?? p.Case!.Ticket.Document.Key, titre = p.Document?.Label ?? p.Sheet?.Title ?? p.Case!.Ticket.Document.Seed.Title, texte = RelaisJournal.Cut(p.Text) }) });
         part.Restart();
 
         progress?.Invoke("J’écris");
@@ -914,6 +923,7 @@ internal static class RelaisAnswer
         }
         var refused = QuoteRefused(talk, written, pieces.Select(p => Told(p, publicOnly)).ToList(), certain, asked);
         if (refused is not null) written = refused;
+        RelaisJournal.Note("ecriture", () => new { cites = written.Cited, caracteres = written.Text.Length, refusee = refused is not null, citation = talk.Quotes || groundedQuote });
         steps.Add(new(talk.Quotes ? Quoted : groundedQuote || refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);

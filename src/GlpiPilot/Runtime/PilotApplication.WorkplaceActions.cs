@@ -26,7 +26,7 @@ public sealed partial class PilotApplication
     }
     private void RegisterWorkplaceActions()
     {
-        Register("library.relais.action.prepare", RelaisPrepareActionAsync);
+        Register("library.relais.action.prepare", PrepareRecordedActionAsync);
         RegisterTicketCreateOperations();
         Register("workplace.document.download", WorkDownloadDocumentAsync);
         Register("workplace.relation.open", WorkOpenRelationAsync);

@@ -181,6 +181,7 @@ public sealed partial class PilotApplication
         });
         Register("relais.agent.ask", (args, ct) => AskWithChatPolicyAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
+        RegisterRelaisJournalOperations();
         RegisterRelaisHarnessOperations();
         RegisterRelaisCudaOperations();
         RegisterRelaisGraphicsOperations();
@@ -259,6 +260,7 @@ public sealed partial class PilotApplication
             if (audience == "user" && tool is "read" or "search") label = "Vérification dans le portail d’assistance";
             steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = stage.Length > 0 ? stage : label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
+            RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
         var modelReady = Flag(args, "useModel", true) && (RelaisTestModel is not null || model.Installed);
         using var quiet = QuietRelais();

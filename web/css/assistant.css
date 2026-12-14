@@ -77,6 +77,22 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-documents-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .assistant-documents-scope-state { margin-left: auto; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .assistant-documents-modal { width: min(900px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+/* Trial journal: what is recorded must be seen at a glance. */
+.assistant-journal { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
+.assistant-journal[hidden], .assistant-journal-outcome:empty, .assistant-journal-detail[hidden] { display: none; }
+.assistant-journal.is-recording { border-color: var(--danger); }
+.assistant-journal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.assistant-journal-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--border); }
+.is-recording .assistant-journal-dot { background: var(--danger); }
+.assistant-journal-state { flex: 1 1 260px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.is-recording .assistant-journal-state { color: var(--text); }
+.assistant-journal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-journal-outcome { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.assistant-journal-outcome p { margin: 0; }
+.assistant-journal-findings { margin: 0; padding-left: 18px; font-size: 13px; max-height: 260px; overflow: auto; }
+.assistant-journal-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.assistant-journal-mark .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.assistant-journal-detail { flex-basis: 100%; display: grid; gap: 8px; max-width: 520px; }
 .assistant-document-viewer { display: grid; gap: 12px; min-width: 0; }
 .assistant-document-passages { display: grid; gap: 10px; min-width: 0; }
 .assistant-document-viewer h3, .assistant-document-viewer h4, .assistant-document-viewer p { margin: 0; }

@@ -248,6 +248,7 @@ internal static class RelaisIncidentIntent
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
         if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
+        RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
         var message = found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
@@ -269,6 +270,7 @@ internal static class RelaisIncidentIntent
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
         if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
+        RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
         var message = solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
             : "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
@@ -363,8 +365,8 @@ internal static class RelaisIncidentIntent
         var joined = RelaisIncidentDescriptions.Joined(asked);
         // What the model refused does not come back if it fails later.
         var refused = new HashSet<string>(StringComparer.Ordinal);
-        if (rank is null || meaning is null) return await PlacedAsync(await MatchWordsAsync(store, installation, request, ct, inDescription, rank).ConfigureAwait(false)).ConfigureAwait(false);
-        if (await MatchWordsAsync(store, installation, request, ct, inDescription, null).ConfigureAwait(false) is not { } found) return null;
+        if (rank is null || meaning is null) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
+        if (await WordsAsync(null).ConfigureAwait(false) is not { } found) return null;
         IReadOnlyList<string> near;
         List<Candidate> pool;
         float[]? scores;
@@ -373,7 +375,8 @@ internal static class RelaisIncidentIntent
             near = await meaning(request.Text, ct).ConfigureAwait(false) is not { } vector ? []
                 : await store.RelaisClosestDescriptionsAsync(installation, RelaisVectors.Model, vector, request.StatusCodes,
                     confirm is null ? RelaisThresholds.MeantPool : RelaisThresholds.ConfirmedPool, ct).ConfigureAwait(false);
-            if (near.Count == 0) return await PlacedAsync(await MatchWordsAsync(store, installation, request, ct, inDescription, rank).ConfigureAwait(false)).ConfigureAwait(false);
+            if (near.Count == 0) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
+            RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = request.Text, parSens = near.Select(key => new { cle = key }) });
             var kept = found.Kept.Take(RelaisThresholds.MeantPool).ToDictionary(m => m.Key, StringComparer.Ordinal);
             pool = await CandidatesAsync(near.Take(RelaisThresholds.MeantPool).Union(kept.Keys, StringComparer.Ordinal), kept).ConfigureAwait(false);
             scores = await ScoresAsync(pool).ConfigureAwait(false);
@@ -441,9 +444,30 @@ internal static class RelaisIncidentIntent
             return list;
         }
 
-        async Task<float[]?> ScoresAsync(List<Candidate> tickets) => tickets.Count > 0
-            && await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => p.Text).ToList(), ct).ConfigureAwait(false) is { } marks
-            && marks.Length == tickets.Count && marks.All(float.IsFinite) ? marks : null;
+        async Task<float[]?> ScoresAsync(List<Candidate> tickets)
+        {
+            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => p.Text).ToList(), ct).ConfigureAwait(false) is not { } marks
+                || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
+            RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)
+                .Select(x => new { cle = x.Mention.Key, titre = x.Mention.Title, score = Math.Round(x.Score, 2) }) });
+            return marks;
+        }
+
+        // What the words alone find, with the words used.
+        async Task<Found?> WordsAsync(Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? order)
+        {
+            var words = await MatchWordsAsync(store, installation, request, ct, inDescription, order).ConfigureAwait(false);
+            RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = asked.Select(t => t.Text), parMots = words?.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) ?? [],
+                examines = words?.Examined ?? 0, motInconnu = words?.Topic.Unknown ?? "" });
+            return words;
+        }
+
+        async Task<bool> SaidAsync(Candidate ticket, bool again)
+        {
+            var said = await confirm(question, ticket.Text, again, ct).ConfigureAwait(false);
+            RelaisJournal.Judged(ticket.Mention.Key, ticket.Mention.Title, again, said);
+            return said;
+        }
 
         // Best first, and one « oui » is enough. A ticket that the reranker places well and that the model refuses is read a second time.
         async Task<List<RelaisTicketMention>> ConfirmedAsync(IEnumerable<(Candidate Ticket, float Score)> tickets)
@@ -453,8 +477,8 @@ internal static class RelaisIncidentIntent
             foreach (var (ticket, score) in tickets)
             {
                 if (score < RelaisThresholds.ConfirmedScore && ticket.Mention.Key != near[0] || kept.Count > 0 && score < best - RelaisThresholds.ConfirmedBehind) continue;
-                var said = await confirm(question, ticket.Text, false, ct).ConfigureAwait(false);
-                if (!said && score >= RelaisThresholds.ConfirmedTwice) said = await confirm(question, ticket.Text, true, ct).ConfigureAwait(false);
+                var said = await SaidAsync(ticket, false).ConfigureAwait(false);
+                if (!said && score >= RelaisThresholds.ConfirmedTwice) said = await SaidAsync(ticket, true).ConfigureAwait(false);
                 if (!said) { refused.Add(ticket.Mention.Key); continue; }
                 if (kept.Count == 0) best = score;
                 kept.Add(ticket.Mention);
@@ -473,7 +497,7 @@ internal static class RelaisIncidentIntent
                 foreach (var ticket in await CandidatesAsync(placed.Keys, placed).ConfigureAwait(false))
                 {
                     if (kept.Count == Shown) break;
-                    if (await confirm(question, ticket.Text, false, ct).ConfigureAwait(false)) kept.Add(ticket.Mention);
+                    if (await SaidAsync(ticket, false).ConfigureAwait(false)) kept.Add(ticket.Mention);
                     else refused.Add(ticket.Mention.Key);
                 }
                 return words with { Kept = refused.Count == 0 ? words.Kept : kept, Read = true };
@@ -548,6 +572,8 @@ internal static class RelaisIncidentIntent
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception) { return found; }
         if (scores is null || scores.Length != passages.Count || scores.Any(score => !float.IsFinite(score))) return found;
+        RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = pool.Select((m, index) => (m.Mention, Score: scores[index])).OrderByDescending(x => x.Score)
+            .Select(x => new { cle = x.Mention.Key, titre = x.Mention.Title, score = Math.Round(x.Score, 2) }) });
         var floor = Math.Max(RelaisThresholds.DescribedScore, scores.Max() - RelaisThresholds.DescribedBehind);
         var ordered = pool.Select((m, index) => (m.Mention, Score: scores[index], Order: index))
             .Where(x => x.Score >= floor).OrderByDescending(x => x.Score).ThenBy(x => x.Order).Select(x => x.Mention).ToList();
