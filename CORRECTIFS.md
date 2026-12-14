@@ -17,6 +17,11 @@ Règles pour chaque lot CN :
 
 Fichiers sous `src/GlpiPilot/Core` sauf mention ; contrôles sous `tests/TicketResolutionChecks`.
 
+## C0 — Relances rattachées au ticket précédent
+Fichiers : `RelaisAttribution.cs`, seulement `StaysOn`, `BringsIn`, `FollowsOn`, `Elsewhere`, `Following` et les expressions qu'ils sont seuls à utiliser ; les lignes de leur appel dans `RelaisAnswer.cs` ; contrôles dans `RelaisAttributionChecks.cs`.
+Défauts : 01.1 à 01.8, 24.6.
+Décisions : la règle générale ne change pas. Après une question sur un ticket nommé, la suivante reste sur ce ticket par défaut, et le quitte seulement si elle apporte un autre objet. « Pourquoi a-t-il été refusé ? » reste ; « Comment installer le pilote ? » quitte. Ajoute pour chaque règle deux phrases inventées, une qui reste et une qui quitte.
+
 ## C1 — Lecture de la question
 Fichiers : `RelaisIncidentIntent.cs`, seulement ce qui précède `FindAsync` (expressions, `Query`, `Read`, `Asks`, `Build`) ; contrôles dans `RelaisIncidentIntentChecks.cs`.
 Défauts : 02.1 à 02.5, 03.1 à 03.3, 05.1, 06.1 à 06.4, 26.1, 27.3.
