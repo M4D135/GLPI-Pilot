@@ -25,6 +25,7 @@ internal static class RelaisSearchChecks
     // every requested term. The best answer may therefore rank beyond the eighth hit.
     internal static async Task RankingAsync(string root)
     {
+        await SolutionEqualityAsync(root);
         var store = new TicketLibraryStore(Path.Combine(root, "relais-ranking.db"));
         for (var i = 0; i < 40; i++) await Save(store, Seed((600 + i).ToString(), "Poste bureautique " + i), "Mise à jour du poste " + i + " appliquée.");
         for (var i = 0; i < 10; i++)
@@ -39,6 +40,43 @@ internal static class RelaisSearchChecks
         Require(answer.Mode == "sources" && answer.Sources.FirstOrDefault()?.Ticket.Id == "800",
             "La solution couvrant tous les termes doit passer devant les répétitions d’un seul terme : "
             + string.Join(", ", answer.Sources.Select(s => s.Ticket.Id)));
+    }
+
+    internal static async Task SolutionEqualityAsync(string root)
+    {
+        var store = new TicketLibraryStore(Path.Combine(root, "relais-solution-equality.db"));
+        var installation = ObjectIdentity.Installation(Seed("18000", "").Ticket.Url);
+        var next = 18000;
+        async Task<List<RelaisCase>> Pair(string first, string second)
+        {
+            var seeds = new[] { Seed((next++).ToString(), "Imprimante bloquée"), Seed((next++).ToString(), "Imprimante bloquée") };
+            await Save(store, seeds[0], first); await Save(store, seeds[1], second);
+            return await RelaisSearch.CasesAsync(store, installation, seeds.Select(s => ObjectIdentity.Key(installation, "Ticket", s.Ticket.Id)).ToList(),
+                "Comment corriger l’imprimante ?", 8, false, default);
+        }
+        var opposed = await Pair("Il faut redémarrer l’imprimante réseau.", "Il ne faut pas redémarrer l’imprimante réseau.");
+        Require(opposed.Count == 2 && opposed.All(c => c.Also.Count == 0), "Deux solutions opposées restent deux sources distinctes.");
+        var left = await RelaisSearch.CasesAsync(store, installation, opposed.Select(c => c.Ticket.Document.Key).ToList(),
+            "Comment corriger l’imprimante ?", 8, false, default, [opposed[0].Ticket.Document.Key]);
+        Require(left.Count == 1 && left[0].Ticket.Document.Key == opposed[1].Ticket.Document.Key,
+            "Écarter une solution ne doit pas écarter celle qui dit le contraire.");
+        var same = await Pair("Il faut redémarrer l’imprimante réseau.", "\tIL  FAUT redémarrer\r\n l’imprimante réseau.  ");
+        Require(same.Count == 1 && same[0].Also.Count == 1, "La casse et les espaces seuls ne créent pas une deuxième solution.");
+        var duplicates = same[0].Also.Prepend(same[0].Ticket).Select(t => t.Document.Key).ToList();
+        Require((await RelaisSearch.CasesAsync(store, installation, duplicates, "Comment corriger l’imprimante ?", 8, false, default, [duplicates[0]])).Count == 0,
+            "Les vrais doublons d’une solution écartée restent écartés.");
+        foreach (var (first, second) in new[]
+        {
+            ("Régler l’attente sur 5 secondes.", "Régler l’attente sur 8 secondes."),
+            ("Redémarrer le service.", "Redémarrer, redémarrer le service."),
+            ("Contrôler le réseau.", "Controler le réseau."),
+            ("Ouvrir le menu; valider.", "Ouvrir le menu, valider.")
+        })
+            Require((await Pair(first, second)).Count == 2, "Seuls les espaces et la casse peuvent être ignorés dans une solution : " + second);
+        var prefix = "Débrancher puis rebrancher le câble. " + new string('x', 64 * TicketLibrarySearch.ChunkCharacters);
+        var longSolutions = await Pair(prefix + " Couper l’alimentation.", prefix + " Rétablir l’alimentation.");
+        Require(longSolutions.Count == 2 && longSolutions.All(c => c.Ticket.Best!.Parts.Count == 64),
+            "Une différence après les fragments lus empêche aussi la fusion des solutions complètes.");
     }
 
     // The live read keeps the first RelaisEvidenceCharacters of a solution. The cached
