@@ -102,6 +102,14 @@ internal static class PolicyChecks
                 && text.Contains("droits d’accès") && text.Contains("confirmations d’actions") && text.Contains("jamais une preuve")
                 && text.Contains("N’inventez") && RelaisChatPolicy.Instructions(text) == text, "configured context erased baseline boundaries or duplicated");
         });
+        await MasterCheck.Run("configured rules never reach the questions answered by one word, and still reach the written answers", () =>
+        {
+            using var scope = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(Configuration with { Technical = Configuration.Technical with { Rules = "REGLE_TOUJOURS_OUI" } }, "technical"));
+            foreach (var one in new[] { RelaisPrompts.SameTicket, RelaisPrompts.SameProblem, RelaisPrompts.SameProblemAgain })
+                MasterCheck.Require(one.Tokens <= 4 && RelaisChatPolicy.Instructions(one.Instructions) == one.Instructions, "a one-word question carries the rules of the chat: " + one.Instructions[..40]);
+            foreach (var written in new[] { RelaisPrompts.Understand, RelaisPrompts.Talk, RelaisPrompts.General, RelaisPrompts.Answer(2, true) })
+                MasterCheck.Require(RelaisChatPolicy.Instructions(written.Instructions).Contains("REGLE_TOUJOURS_OUI"), "a written answer lost the rules of the chat: " + written.Instructions[..40]);
+        });
         await MasterCheck.Run("turn snapshot remains frozen after an operator saves a later policy", () =>
         {
             var frozen = RelaisChatPolicy.Snapshot(Configuration, "technical");

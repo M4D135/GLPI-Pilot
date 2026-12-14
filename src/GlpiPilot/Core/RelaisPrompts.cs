@@ -168,6 +168,7 @@ internal static class RelaisPrompts
     internal static readonly RelaisWriting SameProblemAgain = new("Un technicien du support informatique pose une question. On lui montre un ticket. Vous dites si ce ticket décrit le même problème que la question.\n"
         + SameProblemRule + "« non » si l'un des deux diffère, ou si vous hésitez.\nRépondez par un seul mot.", SameProblem.Grammar, 4);
     internal static bool IsSameProblem(RelaisWriting writing) => writing == SameProblem || writing == SameProblemAgain;
+    internal static bool AsksOneWord(string instructions) => instructions == SameTicket.Instructions || instructions == SameProblem.Instructions || instructions == SameProblemAgain.Instructions;
     internal static string SameProblemText(string question, string ticket, bool again) =>
         again ? "Question : " + question + "\n\nTicket :\n" + ticket : "Ticket :\n" + ticket + "\n\nQuestion : " + question;
 

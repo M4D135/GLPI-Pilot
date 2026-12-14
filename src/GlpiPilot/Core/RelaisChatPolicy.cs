@@ -74,7 +74,8 @@ internal static class RelaisChatPolicy
 
     internal static string Instructions(string original)
     {
-        if (Current is not { } context || original.Contains(Marker, StringComparison.Ordinal)) return original;
+        // « oui » or « non » writes nothing that these rules could shape, and the engine would read them again before every one of those questions.
+        if (Current is not { } context || original.Contains(Marker, StringComparison.Ordinal) || RelaisPrompts.AsksOneWord(original)) return original;
         var configured = JsonSerializer.Serialize(new { chat = context.Name, audience = context.Audience,
             contextePrincipal = context.MainContext, contexteDuChat = context.Context, reglesDuChat = context.Rules }, Json);
         return original + Marker + configured + """
