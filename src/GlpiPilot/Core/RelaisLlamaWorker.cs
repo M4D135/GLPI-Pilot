@@ -29,7 +29,7 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
-    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false);
+    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false);
 
 internal interface IRelaisLlamaEngine
 {
@@ -55,6 +55,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
     /// <summary>How long a cancelled engine has to answer before it is killed.</summary>
     internal static readonly TimeSpan CancelLimit = TimeSpan.FromMilliseconds(500);
+    // A graphics chip stops between two groups of tokens only. Loading its model again would take far longer than this.
+    private static readonly TimeSpan ChipCancelLimit = TimeSpan.FromSeconds(4);
+    private TimeSpan cancelLimit = CancelLimit;
     private static bool hostReady;
     private readonly Process process;
     private bool disposed;
@@ -83,8 +86,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
     {
         hostReady = true;
         exitCode = 0;
-        if (args.Length is not (2 or 3) || args[0] != Switch || args.Length == 3 && args[2] != RelaisCudaRuntime.Device) return false;
-        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1], cuda: args.Length == 3));
+        bool chip = args.Length is 4 or 5 && args[2] == RelaisGraphicsRuntime.Device;
+        if (args.Length is not (2 or 3) && !chip || args[0] != Switch || args.Length == 3 && args[2] != RelaisCudaRuntime.Device) return false;
+        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1], cuda: args.Length == 3, graphics: chip ? args[3] : null, anyChip: args.Length == 5));
         return true;
     }
 
@@ -93,13 +97,20 @@ internal sealed class RelaisLlamaWorker : IDisposable
 
     /// <summary>The checks pass their error stream, for synthetic requests only, to show why an engine stopped, and may name another
     /// host executable: the application as the pack publishes it.</summary>
-    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null, bool cuda = false)
+    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null, bool cuda = false, bool graphics = false)
     {
         string bin = Path.GetFullPath(Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(packRoot))!);
         if (!(hostReady || host is not null) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || !File.Exists(Path.Combine(bin, "llama.dll")) || !File.Exists(Path.Combine(bin, "ggml.dll"))) return null;
-        return await StartAsync(cuda ? [Switch, bin, RelaisCudaRuntime.Device] : [Switch, bin], bin, ct, diagnostics, host).ConfigureAwait(false);
+        string[] device = cuda ? [RelaisCudaRuntime.Device] : graphics ? [RelaisGraphicsRuntime.Device, Path.GetFullPath(RelaisGraphicsRuntime.Folder(packRoot)),
+            .. RelaisGraphicsRuntime.Use == RelaisGraphicsRuntime.Always ? new[] { RelaisGraphicsRuntime.Always } : []] : [];
+        var worker = await StartAsync([Switch, bin, .. device], bin, ct, diagnostics, host).ConfigureAwait(false);
+        if (graphics) worker.cancelLimit = ChipCancelLimit;
+        return worker;
     }
+
+    /// <summary>The same engine on the graphics chip of this computer.</summary>
+    internal static Task<RelaisLlamaWorker?> ForGraphicsAsync(string packRoot, CancellationToken ct) => ForPackAsync(packRoot, Stream.Null, ct, graphics: true);
 
     internal static async Task<RelaisLlamaWorker> StartAsync(string[] arguments, string workingDirectory, CancellationToken ct, Stream? diagnostics = null, string? host = null)
     {
@@ -192,7 +203,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     // The engine stops at its next step and answers; without that answer in time it is killed as before.
     private async Task StopAsync(Task<byte[]> answer)
     {
-        using var limit = new CancellationTokenSource(CancelLimit);
+        using var limit = new CancellationTokenSource(cancelLimit);
         Task asked = Task.CompletedTask;
         try
         {

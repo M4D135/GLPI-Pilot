@@ -19,14 +19,15 @@ internal static class RelaisLlamaChecks
     internal const string FakeSwitch = "--llama-worker-fake";
 
     /// <summary>Served by this host as a resident engine. "works" answers, after its cancellation for a prompt that contains
-    /// "attends" and after 800 ms for one that contains "lent"; "exits", "blocks" (deaf to cancellation), "refuses" and "declines"
-    /// do as named, "words" refuses vectors only. A plain request is quoted back, in pieces that cut its accents when streamed.</summary>
+    /// "attends" and after 800 ms for one that contains "lent"; "exits", "breaks" (in the middle of a text), "blocks" (deaf to
+    /// cancellation), "refuses" and "declines" do as named, "words" refuses vectors only. A plain request is quoted back, in pieces that cut its accents when streamed.</summary>
     internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine, IDisposable
     {
         private string? weights, last;
         public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
         {
             if (mode == "exits") Environment.Exit(3);
+            if (mode == "breaks") { piece("Début perdu"u8.ToArray()); Environment.Exit(3); }
             if (mode == "blocks") Thread.Sleep(Timeout.Infinite);
             if (mode == "refuses" || mode == "words" && request.Texts is not null) return new("unsupported", []);
             if (mode == "declines") return new("declined", []);

@@ -258,6 +258,7 @@ try
     await Check("Moteur résident · le processus termine un déchargement normal de 600 ms", () => RelaisLlamaChecks.UnloadAsync(root));
     await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation", RelaisLlamaChecks.ProtocolAsync);
     await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
+    await Check("Puce graphique · le processeur reprend la même demande, un texte commencé n’est donné qu’une fois, trois essais au plus, réglages toujours et jamais", () => RelaisGraphicsChecks.RunAsync(root));
     await Check("Moteur résident · textes de l’assistant : texte qui s’écrit, annulation en cours, données sans jeton spécial, tête lue d’avance, vecteurs, repli sur le processus court", () => RelaisLlamaChecks.WritingAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la recherche", async () =>
     {

@@ -2,6 +2,7 @@ import { el, button, card, field, select, toolbar, badge, confirm, formatNumber 
 import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisCudaCard } from './relais-cuda-settings.js';
+import { relaisGraphicsCard } from './relais-graphics-settings.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
 import { assistantComponents, selectedAssistantModel } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
@@ -293,10 +294,12 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
 
   // Loaded once, when the section is first shown. A failure stays readable in the model card.
   const cuda = relaisCudaCard({ api, signal });
+  const graphics = relaisGraphicsCard({ api, signal });
   function load() {
     loading ??= (async () => {
       void harness.load();
       void cuda.load();
+      void graphics.load();
       void chatContexts.load();
       offs.push(harness.dispose, cuda.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
@@ -350,5 +353,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [chatContexts.node, modelCard, cuda.node, meaningCard, rankingCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [chatContexts.node, modelCard, graphics.node, cuda.node, meaningCard, rankingCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }
