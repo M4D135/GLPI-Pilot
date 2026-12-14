@@ -58,6 +58,11 @@ internal static class RelaisAnswerChecks
         Expect(Read("suite", "vpn", "VPN coupé", "oui"), false, "recherche", "vpn", "VPN coupé");
         Expect(Read("suite", "rien", "Imprimante", "non"), false, "vague", "", "Imprimante");
         Expect(Read("vague", "Rien", ""), false, "vague", "", "");
+        // A complaint that names nothing is no conversation, whatever a small model reads: the operator is asked what it is about.
+        foreach (var complaint in new[] { "Bonjour, c’est encore en panne, vous pouvez regarder ?", "Y a encore un souci, qu’est-ce que je dois faire ?", "Ça recommence comme mardi dernier, quelqu’un peut jeter un œil ?" })
+            Continue(Read("conversation", "rien", ""), complaint, null, "vague", "", "");
+        foreach (var chatter in new[] { "Pas de souci, merci !", "Raconte-moi une blague", "Tu es un robot ?" })
+            Continue(Read("conversation", "rien", ""), chatter, null, "conversation", "", "");
         // Later, nothing is vague, and thanks that name the device are thanks.
         Expect(Read("vague", "rien", ""), true, "suite", "", "");
         Expect(Read("conversation", "imprimante", ""), true, "conversation", "imprimante", "");

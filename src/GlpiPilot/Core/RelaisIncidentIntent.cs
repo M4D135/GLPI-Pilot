@@ -67,6 +67,7 @@ internal static class RelaisIncidentIntent
         tu un une va veut vous y
         """).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
     private static readonly HashSet<string> Symptom = new("bloque bloquee bloques bloquent blocage bug erreur fonctionne impossible marche panne probleme souci soucis".Split(' '));
+    private static readonly HashSet<string> Relapse = new("plante plantent plantage bug bugs bugue buggue bogue rame rament casse cassee deconne deconnent recommence recommencent refait refont".Split(' '));
     private static readonly HashSet<string> Filler = new("incident incidents dossier dossiers ticket tickets depannage depannages probleme gens obliger oblige obligeait restait restaient meme apres avoir survenu survenus utilisaient leur leurs son ses notre nos vos votre mes mon ma sa elles ils nous rien deja".Split(' '));
     // Words that frame a search for tickets rather than describe the incident, and the inverted forms of a question.
     private static readonly HashSet<string> Framing = new("signale signalee signales signalees signaler remonte remontee remontees remontes ouvert ouverte ouverts ouvertes cree creee crees creees retour retours eu existe existent existait demandes demandee demandees quelqu on qu ca ete ont avez as tu".Split(' '));
@@ -78,6 +79,10 @@ internal static class RelaisIncidentIntent
         + "reparee repares reparees correction corrections corriger corrige corrigee corriges corrigees correctif correctifs solution solutions resoudre "
         + "resolu resolue resolus resolues resolution procedure procedures manipulation manipulations methode methodes demarche demarches astuce astuces "
         + "contournement remede remedes retablir retabli retablie parametrage parametrages").Split(' '));
+
+    /// <summary>« C’est encore en panne, vous pouvez regarder ? » complains of something without naming it: a small model may read a conversation there.</summary>
+    internal static bool Complains(string message) => RelaisMessage.Read(message).Kind != RelaisMessage.Social
+        && Regex.Matches(TicketLibraryResolutionService.RelaisNormalize(message), @"[\p{L}\p{N}]+").Any(word => Symptom.Contains(word.Value) || Relapse.Contains(word.Value));
 
     internal static RelaisLocalAnswer? Clarification(string question, bool hasContext)
     {

@@ -142,7 +142,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
         var named = subject.Length > 0 && !subject.Equals("rien", StringComparison.OrdinalIgnoreCase);
         if (kind is not (Talk or Question or FollowUp or Vague)) return new(Question, "", message);
         if (thread is null && named && kind is Talk or FollowUp) kind = Question;
-        else if (thread is null && kind == FollowUp) kind = Vague;
+        else if (thread is null && (kind == FollowUp || kind == Talk && RelaisIncidentIntent.Complains(message))) kind = Vague;
         else if (thread is not null && kind == Vague) kind = FollowUp;
         if (thread is { IsOpen: false } && kind is Question or FollowUp)
         {
