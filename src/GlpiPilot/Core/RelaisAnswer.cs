@@ -372,14 +372,20 @@ internal static class RelaisAnswerText
 
     private const int ToldCharacters = 1600;
     private static readonly Regex StepBreak = new(@"(?<=[.!?])\s+(?=[A-ZÉÈÀ0-9«])|\n+|\s+(?=\d+[.)]\s)", Options);
-    private static readonly Regex StepNumber = new(@"^\d+[.)]\s*", Options);
+    private static readonly Regex StepNumber = new(@"^\d+[.)]\s+", Options);
     private static readonly Regex Bracketed = new(@"\[(\d{1,2})\]", Options);
+    private static readonly Regex LiteralOrReference = new("""(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?:(?<!`)\k<ticks>(?!`)|\z)|(?<fence>~{3,})[\s\S]*?(?:\k<fence>|\z)|"(?:\\.|""|[^"\\])*"|(?<![\p{L}\d])'(?:\\.|''|[^'\\])*'|(?<![\p{L}\d_$\]\)])\[(?<number>\d{1,2})\]""", Options);
+
+    internal static string SourceLabel(string text) => Bracketed.Replace(text, "($1)");
+    private static string SourceText(string text) => LiteralOrReference.Replace(text, match => match.Groups["number"].Success ? "(" + match.Groups["number"].Value + ")" : match.Value);
 
     /// <summary>The steps of a text, each as it is written. What looks like a citation in it is none.</summary>
-    internal static List<string> Steps(string text)
+    internal static List<string> Steps(string text, bool exact = false)
     {
+        // A quotation keeps the entire passage, including its layout and command literals.
+        if (exact) return text.Length == 0 ? [] : [SourceText(text)];
         var told = RelaisVectors.Cut(text, ToldCharacters);
-        var steps = StepBreak.Split(told).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(step => Bracketed.Replace(step, "($1)")).ToList();
+        var steps = StepBreak.Split(told).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(SourceText).ToList();
         if (told.Length < text.Length && steps.Count > 0) steps[^1] += "…";
         return steps;
     }
@@ -401,6 +407,21 @@ internal static class RelaisAnswerText
             return run.Index == 0 || text[run.Index - 1] == '\n' ? marks : " " + marks;
         });
         return (shown.Trim(), cited);
+    }
+
+    /// <summary>A copied passage keeps every source character, including spaces inside command literals.</summary>
+    internal static bool Exact(string text, IReadOnlyList<string> sources)
+    {
+        var paragraphs = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return paragraphs.Length > 0 && (paragraphs.Length > 1 && Copy(text) || paragraphs.All(Copy));
+
+        bool Copy(string paragraph)
+        {
+            var cited = References.Matches(paragraph).SelectMany(run => Numbers(run.Value)).Distinct().ToList();
+            var plain = Uncited(paragraph).Trim();
+            return cited.Count > 0 && cited.All(number => number >= 1 && number <= sources.Count
+                && (plain == sources[number - 1] || StepNumber.Replace(plain, "") == sources[number - 1]));
+        }
     }
 
     /// <summary>The words of what each citation supports: the text since the citation before it.</summary>
@@ -515,7 +536,7 @@ internal static class RelaisAnswer
                 if (RelaisChatPolicy.StrictEvidence)
                 {
                     var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
-                    if (!RelaisEvidenceGate.Accept(cited, originals))
+                    if (!RelaisEvidenceGate.Accept(cited, originals) || !RelaisAnswerText.Exact(cited, originals))
                     {
                         var matched = RelaisEvidenceGate.MatchingReferences(cited, originals);
                         if (matched.Count > 0) return new("", matched.Select(number => numbers[number - 1]).ToList());
@@ -915,9 +936,13 @@ internal static class RelaisAnswer
             (before?.PublicSources?.Sheets ?? []).Concat(sheets).DistinctBy(sheet => (sheet.Key, sheet.Title, sheet.Answer)).ToList()) };
     }
 
-    private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly) => piece.Document is { } document ? (RelaisDocumentRecall.Told(document), RelaisAnswerText.Steps(document.Excerpt))
-        : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), RelaisAnswerText.Steps(sheet.Answer))
-        : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), RelaisAnswerText.Steps(piece.Case!.Ticket.Excerpt));
+    private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly)
+    {
+        var (source, text) = piece.Document is { } document ? (RelaisDocumentRecall.Told(document), document.Excerpt)
+            : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), sheet.Answer)
+            : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), piece.Case!.Ticket.Excerpt);
+        return (RelaisAnswerText.SourceLabel(source), RelaisAnswerText.Steps(text, exact: true));
+    }
 
     /// <summary>One card per piece cited, in the order of the text: a ticket and those that record the same solution, or a sheet.</summary>
     private static (List<RelaisSolutionSource> Sources, List<RelaisLocalPoint> Points) Cards(IEnumerable<Piece> cited, Func<string, int, string> quote, bool publicOnly)
@@ -961,7 +986,7 @@ internal static class RelaisAnswer
         var (sources, points) = Cards(pieces, (_, _) => "", publicOnly);
         if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return TicketLibraryRelaisAssistant.Changed();
         if (pieces.Any(piece => piece.Document is not null) && !await talk.Documents!.CurrentAsync(pieces.Select(piece => piece.Document).OfType<RelaisDocumentSource>(), ct).ConfigureAwait(false)) return RelaisDocumentRecall.Changed();
-        var answer = RelaisPrompts.StepByStep(pieces.Select(p => Told(p, publicOnly) with { Steps = RelaisAnswerText.Steps(p.Text) }));
+        var answer = RelaisPrompts.StepByStep(pieces.Select(p => Told(p, publicOnly) with { Steps = RelaisAnswerText.Steps(p.Text, exact: true) }));
         var tickets = pieces.Count(p => p.Case is not null);
         talk.Figures.Retold(tickets, pieces.Count(piece => piece.Sheet is not null), pieces.Count(piece => piece.Document is not null));
         return new("written", answer, sources)
