@@ -185,11 +185,8 @@ internal static class RelaisAttribution
         return length >= 5 && string.CompareOrdinal(a, 0, b, 0, length) == 0;
     }
 
-    internal static bool FollowsOn(string question)
-    {
-        var q = Normalize(question).Trim();
-        return q.EndsWith('?') && ReferencedIds(question).Count == 0 && Following.IsMatch(q) && !Elsewhere.IsMatch(q);
-    }
+    internal static bool FollowsOn(string question) =>
+        Following.IsMatch(Normalize(question).Trim()) && StaysOn(question, "");
 
     // These are normalised *terms*, not snippets or ticket titles that a particular installation happens to use.
     private static string Normalize(string text) => TicketLibraryResolutionService.RelaisNormalize(text);

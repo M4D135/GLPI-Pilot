@@ -46,14 +46,19 @@ internal static class RelaisAttributionChecks
             && !RelaisAttribution.StaysOn("L’imprimante de son côté est-elle réparée ?", asked4512),
             "Les adverbes, interjections et états ordinaires d’une relance restent sur le dossier nommé, sans absorber un nouvel objet ni un constat d’échec.");
         // By default the question stays on the ticket just named; only a thing it brings in, a procedure or a failure leaves it.
+        var thread4512 = RelaisThread.After(null, "", "Le dossier 4512 sur le clavier a-t-il été traité ?", "Le ticket résolu dit : Le clavier a été remplacé.", ["key-4512"]);
         foreach (var stays in new[] { "La personne a-t-elle pu se reconnecter ?", "L’agent a régularisé ?", "Est-ce que tout est désormais synchronisé correctement ?", "C’est donc débouché et reparti ?",
             "Et son casque, il est arrivé ?", "Est-ce que tout est bon de ton côté ?", "C’est bon de votre côté maintenant ?",
-            "Tout est réglé de leur côté ?", "C’est bon du côté de l’agent ?" })
-            Require(RelaisAttribution.StaysOn(stays, asked4512), "Relance à garder sur le dossier nommé : " + stays);
+            "Tout est réglé de leur côté ?", "C’est bon du côté de l’agent ?",
+            "Et son écran, il est arrivé finalement ?" })
+            Require(RelaisAttribution.StaysOn(stays, asked4512) && RelaisReading.ContinuedTicket(stays, thread4512) == "4512",
+                "Relance à garder sur le dossier nommé : " + stays);
         foreach (var leaves in new[] { "Le vidéoprojecteur est-il réparé ?", "Comment synchroniser Outlook ?", "Outlook est rétabli ?", "Et Outlook ?", "Est-ce que Teams remarche ?", "Tout est réglé à Lyon ?", "C’est bon sur Teams ?",
             "Mon casque est arrivé ?", "Je peux brancher un deuxième écran ?", "Le problème imprimante est résolu ?", "Un autre agent est-il touché ?",
-            "Tout est bon du côté de l’imprimante ?", "Et côté imprimante ?", "L’imprimante de votre côté est-elle réparée ?" })
-            Require(!RelaisAttribution.StaysOn(leaves, asked4512), "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
+            "Tout est bon du côté de l’imprimante ?", "Et côté imprimante ?", "L’imprimante de votre côté est-elle réparée ?",
+            "Et l’imprimante du hall, c’est réglé ?", "Et le scanner de l’accueil, c’est résolu ?" })
+            Require(!RelaisAttribution.StaysOn(leaves, asked4512) && RelaisReading.ContinuedTicket(leaves, thread4512) is null,
+                "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);
