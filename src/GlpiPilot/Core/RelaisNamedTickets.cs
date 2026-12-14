@@ -3,35 +3,54 @@ using System.Text.RegularExpressions;
 
 namespace GlpiPilot.Core;
 
-/// <summary>Tickets that a question names by their number and whose solution says nothing to it. An open ticket has none to quote: its state at the
-/// last reading and its own words are what the library can tell of it. A number that the library does not hold is said to be missing.</summary>
-internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicketMention> Shown)
+/// <summary>The last reading of the tickets named by number, including any missing from the library.</summary>
+internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicketMention> Shown, bool OnlyMissing)
 {
-    private const int Listed = 5;
+    internal const int Listed = 10;
     private static readonly Regex State = new(@"\b(?:etat|statut|avancement)\b", RegexOptions.CultureInvariant);
 
     /// <summary>« Où en est le ticket 12 ? », « Quel est le statut du ticket 12 ? »: its state is the whole answer.</summary>
-    internal static bool AsksState(string question) => RelaisPresent.Asks(question) || State.IsMatch(TicketLibraryResolutionService.RelaisNormalize(question));
+    internal static bool AsksState(string question)
+    {
+        var text = TicketLibraryResolutionService.RelaisNormalize(question);
+        return (RelaisPresent.Asks(question) || State.IsMatch(text)) && !RelaisIncidentIntent.Procedure.IsMatch(text)
+            && !RelaisAdministrativeClosure.RequestsProcedure(question);
+    }
 
-    internal static async Task<RelaisNamedTickets> ReadAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> ids, IReadOnlySet<string> terms, CancellationToken ct)
+    internal static async Task<RelaisNamedTickets> ReadAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> ids,
+        IReadOnlyList<RelaisTicketView> solutions, bool stateOnly, string question, CancellationToken ct)
     {
         var held = new List<TicketLibraryDocument>();
         var missing = new List<string>();
+        var said = new List<string>();
+        var shown = new List<RelaisTicketMention>();
+        var terms = TicketLibraryResolutionService.RelaisQueryTerms(question).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var id in ids.Take(Listed))
-            if (await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", id), ct).ConfigureAwait(false) is { } document) held.Add(document);
-            else missing.Add(id);
-        RelaisJournal.Note("dossier", () => new { tickets = held.Select(ticket => new { cle = ticket.Key, titre = ticket.Seed.Title, etat = Name(ticket.Seed), releve = Day(ticket.Seed.ObservedAt) }), absents = missing });
-        return new(string.Join(' ', held.Select(ticket => Told(ticket.Seed)).Concat(missing.Select(id => "Le ticket #" + id + " n’est pas dans la bibliothèque de ce poste."))),
-            held.Select(ticket => Mention(ticket, terms)).ToList());
+        {
+            var solved = solutions.FirstOrDefault(view => view.Document.Seed.Ticket.Id == id && !string.IsNullOrWhiteSpace(view.Excerpt));
+            if (solved is not null && !stateOnly) continue;
+            var document = solved?.Document ?? await store.GetAsync(ObjectIdentity.Key(installation, "Ticket", id), ct).ConfigureAwait(false);
+            if (document is null) { missing.Add(id); continue; }
+            held.Add(document);
+            said.Add(Told(document.Seed, solved is not null));
+            if (solved is null) shown.Add(Mention(document, terms));
+        }
+        if (held.Count + missing.Count > 0)
+            RelaisJournal.Note("dossier", () => new { tickets = held.Select(ticket => new { cle = ticket.Key, titre = ticket.Seed.Title, etat = Name(ticket.Seed), releve = Day(ticket.Seed.ObservedAt) }), absents = missing });
+        said.AddRange(missing.Select(id => "Le ticket #" + id + " n’est pas dans la bibliothèque de ce poste."));
+        if (ids.Count > Listed) said.Add(ids.Count == Listed + 1 ? "1 numéro n’a pas été vérifié." : (ids.Count - Listed) + " numéros n’ont pas été vérifiés.");
+        return new(string.Join(' ', said), shown, missing.Count == Math.Min(ids.Count, Listed));
     }
 
     // What was read is dated: the ticket may have moved since.
-    private static string Told(TicketLibrarySeed seed)
+    private static string Told(TicketLibrarySeed seed, bool solved)
     {
         var ticket = "le ticket #" + seed.Ticket.Id;
         if (Name(seed) is not { Length: > 0 } state) return "L" + ticket[1..] + " est dans la bibliothèque, sans son état.";
-        return "Au relevé du " + Day(seed.ObservedAt) + ", " + ticket + (seed.StatusCode is 5 or 6 ? " est « " + state + " », mais la bibliothèque n’en garde pas de solution vérifiée."
-            : " n’est pas résolu : il est « " + state + " ».");
+        var dated = "Au relevé du " + Day(seed.ObservedAt) + ", " + ticket;
+        if (seed.StatusCode is >= 1 and <= 4 && TicketLibraryResolutionService.RelaisNormalize(state) is not ("resolu" or "clos"))
+            return dated + " n’est pas résolu : il est « " + state + " ».";
+        return dated + " est « " + state + " »" + (!solved && seed.StatusCode is 5 or 6 ? ", mais la bibliothèque n’en garde pas de solution vérifiée." : ".");
     }
     private static string Name(TicketLibrarySeed seed) => seed.Status.Trim() is { Length: > 0 } status ? status : seed.StatusCode switch
     {
@@ -42,6 +61,8 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
     // The problem, then the follow-ups: the one that speaks of the question, and the last one dated.
     private static RelaisTicketMention Mention(TicketLibraryDocument ticket, IReadOnlySet<string> terms)
     {
+        var mention = new RelaisTicketMention(ticket.Key, ticket.Seed.Ticket, ticket.Seed.Title, ticket.Seed.LastModifiedAt);
+        if (!TicketLibraryRules.IsContentConfirmed(ticket)) return mention;
         var passages = new List<RelaisMentionPassage>();
         void Add(string section, string text)
         {
@@ -57,6 +78,6 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
         static string Titled(string kind, DateTime? date) => kind + (date is { } day ? " du " + day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "");
         if (follows.OrderByDescending(follow => Said(follow.Text)).ThenByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } near && Said(near.Text) > 0) Add(Titled(near.Kind, near.Date), near.Text);
         if (follows.Where(follow => follow.Date is not null).OrderByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } last) Add(Titled(last.Kind, last.Date), last.Text);
-        return new(ticket.Key, ticket.Seed.Ticket, ticket.Seed.Title, ticket.Seed.LastModifiedAt) { Passages = passages };
+        return mention with { Passages = passages };
     }
 }

@@ -30,20 +30,26 @@ internal static class RelaisNamedTicketsChecks
         }
         static string[] Row(string kind, string date, string text) => [kind, date, "Technicien synthétique", text, "", ""];
         await Add("6101", "Ventilateur du tour bruyant", 2, "En cours (Attribué)", Row("Description initiale", "01/03/2026 09:00", "Le ventilateur du tour siffle, il faudrait le remplacer."),
+            Row("Suivi", "01/03/2026 10:00", "Inventaire des outils terminé."),
             Row("Suivi", "02/03/2026 08:00", "Le ventilateur de remplacement est commandé."), Row("Suivi", "02/03/2026 11:30", "Passage prévu jeudi matin à l’atelier."));
         await Add("6102", "Compresseur à l’arrêt", 4, "", Row("Description initiale", "", "Le compresseur de l’atelier ne démarre plus."));
         await Add("6103", "Scie grippée", 6, "Clos", Row("Description initiale", "", "La scie de l’atelier est grippée."));
         await Add("6104", "Perceuse bloquée", 6, "Clos", Row("Description initiale", "", "Le mandrin de la perceuse reste bloqué."), Row("Solution", "", "Le mandrin a été nettoyé puis graissé."));
 
-        async Task<(RelaisLocalAnswer Answer, RelaisJournal Journal)> Ask(string question, RelaisThread? thread = null, bool publicOnly = false)
+        var drafts = 0;
+        async Task<(RelaisLocalAnswer Answer, RelaisJournal Journal)> Ask(string question, RelaisThread? thread = null, bool publicOnly = false, bool quotes = true)
         {
             var journal = new RelaisJournal();
             using var noting = RelaisJournal.Use(journal);
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, talk: new()
             {
-                Quotes = true, Thread = thread,
-                Write = (writing, _, _, _) => Task.FromResult(writing.Instructions == RelaisPrompts.SameTicket.Instructions ? "oui"
-                    : RelaisPrompts.IsUnderstanding(writing) ? """{"objet":"atelier","genre":"recherche","recherche":"atelier"}""" : "non")
+                Quotes = quotes, Thread = thread,
+                Write = (writing, _, _, _) =>
+                {
+                    if (!RelaisPrompts.Decides(writing)) drafts++;
+                    return Task.FromResult(writing.Instructions == RelaisPrompts.SameTicket.Instructions ? "oui"
+                        : RelaisPrompts.IsUnderstanding(writing) ? """{"objet":"atelier","genre":"recherche","recherche":"atelier"}""" : "non");
+                }
             });
             return (answer, journal);
         }
@@ -65,11 +71,70 @@ internal static class RelaisNamedTicketsChecks
         Require((await Ask("Quel est le statut du ticket 6103 ?")).Answer.Message == "Au relevé du 03/03/2026, le ticket #6103 est « Clos », mais la bibliothèque n’en garde pas de solution vérifiée.", "Un ticket clos sans solution est dit clos.");
 
         var (missing, absent) = await Ask("Le remplacement du ventilateur demandé dans #6199 a-t-il bien été effectué ?");
-        Require(missing.Message.EndsWith("Le ticket #6199 n’est pas dans la bibliothèque de ce poste.", StringComparison.Ordinal) && missing.Similar.Count == 0 && !missing.Named, "Un ticket inconnu est dit absent, sans en montrer un autre.");
+        const string absence = "Le ticket #6199 n’est pas dans la bibliothèque de ce poste.";
+        Require(missing.Message == absence && missing.Similar.Count == 0 && !missing.Named, "Un ticket inconnu est dit absent, sans en montrer un autre : " + missing.Message);
         var (solved, quiet) = await Ask("Dans le ticket #6104, le mandrin a-t-il été nettoyé ?");
-        Require(solved.Sources.Single().Ticket.Id == "6104" && quiet.Steps().All(step => (string?)step!["etape"] != "dossier"), "Un ticket réglé répond par sa solution.");
+        const string solution = "Le mandrin a été nettoyé puis graissé.";
+        Require(solved.Sources.Single().Ticket.Id == "6104" && solved.Sources.Single().Excerpt.Contains(solution, StringComparison.Ordinal)
+            && quiet.Steps().All(step => (string?)step!["etape"] != "dossier"), "Un ticket réglé répond par sa solution.");
         var (hidden, _) = await Ask(done, publicOnly: true);
-        Require(!hidden.Message.Contains("6101", StringComparison.Ordinal) && hidden.Similar.Count == 0, "Un public limité aux solutions publiées n’apprend rien d’un ticket ouvert.");
+        static bool PrivateText(RelaisLocalAnswer answer)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(answer);
+            return new[] { "Ventilateur du tour bruyant", "Le ventilateur du tour siffle, il faudrait le remplacer.", "Inventaire des outils terminé.",
+                "Le ventilateur de remplacement est commandé.", "Passage prévu jeudi matin à l’atelier." }
+                .Any(text => json.Contains(System.Text.Json.JsonSerializer.Serialize(text)[1..^1], StringComparison.Ordinal));
+        }
+        Require(!hidden.Message.Contains("6101", StringComparison.Ordinal) && hidden.Similar.Count == 0 && !PrivateText(hidden) && PrivateText(open),
+            "Un public limité aux solutions publiées n’apprend rien d’un ticket ouvert.");
+
+        drafts = 0;
+        var (status, _) = await Ask("Quel est le statut du ticket #6104 ?", quotes: false);
+        const string closed = "Au relevé du 03/03/2026, le ticket #6104 est « Clos ».";
+        Require(drafts == 0 && status.Message == closed && status.Sources.Single().Excerpt.Contains(solution, StringComparison.Ordinal)
+            && status.Points.Single().SourceKey == status.Sources.Single().Key && status.Similar.Count == 0, "État seul, avec la carte de la solution : " + status.Message);
+        var (several, _) = await Ask("État des tickets #6104, #6102 et #6199 ?", quotes: false);
+        Require(drafts == 0 && several.Message == closed + " " + state.Message + " " + absence && several.Sources.Single().Ticket.Id == "6104"
+            && several.Similar.Single().Ticket.Id == "6102", "Chaque état demandé est donné sans rédaction : " + several.Message);
+        drafts = 0;
+        var (procedure, _) = await Ask("Quel est le statut du ticket #6104 et quelle procédure suivre ?", quotes: false);
+        Require(drafts == 1, "La demande de procédure conserve la rédaction : " + procedure.Message);
+        var (mixed, _) = await Ask("Quelle solution pour les tickets #6104 et #6199 ?");
+        Require(mixed.Sources.Single().Ticket.Id == "6104" && mixed.Message.Contains(solution, StringComparison.Ordinal)
+            && mixed.Message.EndsWith(absence, StringComparison.Ordinal), "L’absence accompagne la solution : " + mixed.Message);
+
+        var ids = Enumerable.Range(6201, 12).Select(n => "#" + n).ToList();
+        async Task<string> Missing(int count) => (await Ask("État des tickets " + string.Join(", ", ids.Take(count)) + " ?")).Answer.Message;
+        var ten = string.Join(' ', ids.Take(10).Select(id => "Le ticket " + id + " n’est pas dans la bibliothèque de ce poste."));
+        Require(await Missing(10) == ten && await Missing(12) == ten + " 2 numéros n’ont pas été vérifiés.", "La limite de dix numéros est annoncée seulement si elle est dépassée.");
+        var (extra, _) = await Ask("Quelle solution pour les tickets " + string.Join(", ", ids.Take(10)) + " et #6104 ?");
+        Require(extra.Message == ten + " 1 numéro n’a pas été vérifié." && extra.Sources.Count == 0 && extra.Points.Count == 0,
+            "La solution du onzième ticket reste hors de la réponse : " + extra.Message);
+        await Add("6105", "Courroie tendue", 0, "Clos");
+        await Add("6106", "Courroie changée", 2, "RÉSOLU");
+        Require((await Ask("Statut des tickets #6105 et #6106 ?")).Answer.Message ==
+            "Au relevé du 03/03/2026, le ticket #6105 est « Clos ». Au relevé du 03/03/2026, le ticket #6106 est « RÉSOLU ».", "Un code inconnu ou contradictoire ne dément pas le libellé.");
+        static string Closure(string id) => "Comment le ticket #" + id + " a-t-il été clos ?";
+        Require((await Ask(Closure("6199"))).Answer.Message == absence && (await Ask(Closure("6104"))).Answer.Message == "Le dossier indiqué ne précise pas comment il a été clos.",
+            "Seul un dossier trouvé peut manquer de précisions sur sa clôture.");
+        foreach (var id in new[] { "6101", "6104", "6199" })
+        {
+            var (limited, log) = await Ask(Closure(id), publicOnly: true);
+            Require(limited.Message == "Aucune solution publiée ne correspond à cette demande." && limited.Similar.Count == 0 && limited.Sources.Count == 0
+                && !PrivateText(limited) && log.Steps().All(step => (string?)step!["etape"] != "dossier"), "La clôture privée ne se déduit pas de la réponse publique : " + limited.Message);
+        }
+
+        var key = ObjectIdentity.Key(installation, "Ticket", "6101");
+        var changed = (await store.GetAsync(key, default))!.Seed;
+        changed.StatusCode = 4;
+        changed.Status = "En attente";
+        changed.LastModifiedRaw = "2026-03-04 12:00:00";
+        changed.LastModifiedAt = changed.ObservedAt.AddDays(1);
+        changed.ObservedAt = changed.ObservedAt.AddDays(2);
+        await store.ObserveSeedAsync(changed);
+        var (pending, _) = await Ask("Où en est le ticket #6101 ?");
+        Require(await store.GetAsync(key, default) is { DetailsCurrent: false, Detail: not null } && pending.Similar.Single().Passages.Count == 0
+            && pending.Message == "Au relevé du 05/03/2026, le ticket #6101 n’est pas résolu : il est « En attente ».", "Un détail périmé ne fournit aucun passage au nouveau relevé : " + pending.Message);
 
         // What was looked up by number is written down, and the review tells a named ticket that is not there.
         var note = heard.Steps().Select(step => step!.AsObject()).Single(step => (string?)step["etape"] == "dossier");

@@ -396,7 +396,8 @@ internal static class RelaisAttribution
             if (ClosureAsked.IsMatch(main) && !Action.IsMatch(main))
             {
                 var closing = available.Where(i => RelaisAdministrativeClosure.States(items[i].Solution)).ToList();
-                return new(closing, inScope, true, closing.Count > 0 ? "" : "Le dossier indiqué ne précise pas comment il a été clos.", closing.Count > 0);
+                return new(closing, inScope, true, closing.Count > 0 ? "" : inScope.Count == 0 ? "Je ne dispose pas de passage vérifié pour le dossier indiqué."
+                    : "Le dossier indiqué ne précise pas comment il a été clos.", closing.Count > 0);
             }
             var asksOutcome = AsksForRecordedOutcome(main);
             var asksOperation = (OpenOperation.IsMatch(main) && Reported.IsMatch(main) || DoneOperation.IsMatch(main)) && !AsksForCause.IsMatch(main) && !Action.IsMatch(main);

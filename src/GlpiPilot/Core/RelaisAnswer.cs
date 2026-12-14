@@ -892,19 +892,41 @@ internal static class RelaisAnswer
         if (reading.Retold && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
             && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
         var words = reading.Words(message);
-        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
         var scopedQuestion = reading.Scoped(message, asked.Thread);
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        var ids = publicOnly ? [] : RelaisAttribution.ReferencedIds(scopedQuestion);
+        var stateOnly = ids.Count > 0 && RelaisNamedTickets.AsksState(message);
+        // A state request reads the named tickets directly, outside the usual limit on ranked solutions.
+        var direct = stateOnly || ids.Count > RelaisNamedTickets.Listed
+            ? ids.Take(RelaisNamedTickets.Listed).Select(id => ObjectIdentity.Key(installation, "Ticket", id)).ToList() : [];
+        var vector = direct.Count > 0 ? null : await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
+        var ranking = direct.Count > 0 ? new RelaisRanking(direct, new Dictionary<string, double>(), direct) { OperatorQuestion = scopedQuestion }
+            : await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
         var previousTickets = thread?.Cited.Where(IsTicket).ToList() ?? [];
-        if (sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
-        steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
+        if (direct.Count == 0 && sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
+        if (direct.Count > 0) steps.Add(new("Lecture des tickets demandés par leur numéro."));
+        else steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
         figures.SearchMs = part.ElapsedMilliseconds;
         part.Restart();
-        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
+        var cases = stateOnly ? await RelaisSearch.CasesAsync(store, installation, direct, message, direct.Count, false, ct, named: ids).ConfigureAwait(false)
+            : await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
+        var named = ids.Count == 0 ? null : await RelaisNamedTickets.ReadAsync(store, installation, ids, members, stateOnly, message, ct).ConfigureAwait(false);
+        if (named is not null && (stateOnly || named.OnlyMissing))
+        {
+            var (cards, links) = Cards(stateOnly ? members.Select(view => new Piece("", new(view, []))) : [], (excerpt, _) => excerpt, false);
+            if (cards.Count > 0 && !await store.RelaisSourcesCurrentAsync(installation, cards, ct).ConfigureAwait(false))
+                return TicketLibraryRelaisAssistant.Changed();
+            figures.ReadMs = part.ElapsedMilliseconds;
+            figures.Retold(cards.Count, 0, 0);
+            return new(cards.Count > 0 ? "sources" : "advice", named.Said, cards)
+            {
+                Points = links, Similar = named.Shown, SimilarCount = named.Shown.Count, Named = named.Shown.Count > 0, Steps = steps, Examined = cases.Count,
+                Thread = RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, scopedQuestion, named.Said, links.Select(p => p.SourceKey))
+            };
+        }
         var attributed = members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
         var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, attributed, talk.Recall, broad);
         var retainedMembers = !talk.Quotes && !RelaisChatPolicy.StrictEvidence && !choice.Exclusive && !choice.Grounded
@@ -1016,15 +1038,13 @@ internal static class RelaisAnswer
                 // The model reads what is offered as close too: a ticket about something else is not close.
                 if (confirm is not null && near.Count > 0) near = await SameProblemAsync(near, close, message, confirm, ct).ConfigureAwait(false);
             }
-            var none = choice.Unconfirmed.Length > 0 ? choice.Unconfirmed : written.Text.Length > 0 ? written.Text
+            var none = choice.Unconfirmed.Length > 0 && (!publicOnly || RelaisAttribution.ReferencedIds(scopedQuestion).Count == 0) ? choice.Unconfirmed
+                : written.Text.Length > 0 ? written.Text
                 : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.WithoutProof(near.Count);
             // A ticket asked about by its number is answered for whatever its state, and even when this library does not hold it.
-            var unread = publicOnly || choice.Unconfirmed.Length == 0 ? [] : RelaisAttribution.ReferencedIds(scopedQuestion)
-                .Where(id => !attributed.Any(item => item.TicketId == id && !string.IsNullOrWhiteSpace(item.Solution))).ToList();
-            if (unread.Count > 0)
+            if (named is { Said.Length: > 0 })
             {
-                var named = await RelaisNamedTickets.ReadAsync(store, installation, unread, terms, ct).ConfigureAwait(false);
-                none = RelaisNamedTickets.AsksState(message) ? named.Said : none + " " + named.Said;
+                none += " " + named.Said;
                 near = named.Shown.Concat(near.Where(mention => named.Shown.All(shown => shown.Key != mention.Key))).ToList();
                 steps.Add(new("Ticket nommé, sans solution à citer : son état et ses propres textes sont montrés."));
             }
@@ -1045,8 +1065,10 @@ internal static class RelaisAnswer
         // Without a text, the solutions chosen speak for themselves.
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + message + "\n" + asked.Thread?.Text;
         var answer = written.Text.Length > 0 ? written.Text : "Voici les passages vérifiés des sources trouvées.";
+        if (named is { Said.Length: > 0 }) answer += " " + named.Said;
         return new(written.Text.Length > 0 ? "written" : "sources", answer, sources)
         {
+            Similar = named?.Shown ?? [], SimilarCount = named?.Shown.Count ?? 0, Named = named is { Shown.Count: > 0 },
             Points = points, Unverified = talk.Quotes || refused is not null ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
             Mark = sources.Count == 0 && fromDocuments == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "", Steps = steps, Examined = cases.Count + documents.Count
         };
