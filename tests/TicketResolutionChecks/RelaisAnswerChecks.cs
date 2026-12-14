@@ -714,12 +714,53 @@ internal static class RelaisAnswerChecks
         }
     }
 
+
+    private static async Task C4CancellationAsync(string root)
+    {
+        const string original = "Le câble réseau a été remplacé.";
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, "c4-cancellation"), new([
+            new("6431", "réseau", "Connexion au réseau interrompue", "Réseau", "Le réseau ne répond plus.", [], original, 1)
+        ], []));
+        using var stop = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = new List<string>();
+        var response = TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quelle solution figure dans le ticket #6431 ?", "", stop.Token,
+            talk: new() { Written = shown.Add, Write = async (_, _, token, _) =>
+            {
+                started.TrySetResult();
+                await await Task.WhenAny(Task.Delay(Timeout.InfiniteTimeSpan, token), release.Task);
+                return "Utiles : 1\n" + original + " [1]";
+            } });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            stop.Cancel();
+            try
+            {
+                await response.WaitAsync(TimeSpan.FromSeconds(5));
+                throw new Exception("L’annulation du rédacteur ne doit jamais rendre une réponse de repli.");
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            Require(shown.Count == 0, "Aucun texte de repli n’est affiché après l’annulation du rédacteur.");
+        }
+        finally { release.TrySetResult(); }
+
+        using var running = new CancellationTokenSource();
+        var cancellable = false;
+        var normal = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quelle solution figure dans le ticket #6431 ?", "", running.Token,
+            talk: new() { Write = (_, _, token, _) => { cancellable = token.CanBeCanceled; return Task.FromResult("Utiles : 1\n" + original + " [1]"); } });
+        Require(cancellable && normal.Mode == "written" && normal.Sources is [{ Ticket.Id: "6431" }] && normal.Points.Count == 1,
+            "Un jeton non annulé laisse terminer normalement la réponse.");
+    }
+
     internal static async Task RunAsync(string root)
     {
         await C4PublicThreadAsync(root);
         await C4VerbatimAsync(root);
         await C4EmptyAsync(root);
         await C4SelectionAsync(root);
+        await C4CancellationAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);
