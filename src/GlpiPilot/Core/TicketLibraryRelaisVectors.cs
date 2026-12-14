@@ -16,6 +16,8 @@ public sealed partial class TicketLibraryStore
         CREATE TABLE IF NOT EXISTS ticket_library_relais_vectors (
           source TEXT NOT NULL,published INTEGER NOT NULL,content_hash TEXT NOT NULL,model TEXT NOT NULL,vector BLOB NOT NULL,
           PRIMARY KEY(source,published));
+        CREATE INDEX IF NOT EXISTS ticket_library_relais_vectors_model
+          ON ticket_library_relais_vectors(model,published,source,content_hash);
         CREATE TRIGGER IF NOT EXISTS ticket_library_relais_vectors_ad AFTER DELETE ON ticket_library_tickets BEGIN
           DELETE FROM ticket_library_relais_vectors WHERE source=old.ticket_key; END;
         """;
@@ -93,6 +95,9 @@ public sealed partial class TicketLibraryStore
     private const int DescriptionAudience = 2;
     private const string Described = "t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash " +
         "AND length(json_extract(t.document_json,'$.confirmationId'))=32";
+    internal const string RelaisClosestDescriptionsSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source " +
+        "WHERE v.model=$model AND v.published=$audience AND v.content_hash=t.content_hash AND t.installation=$installation AND " + Described +
+        " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)";
 
     /// <summary>Every confirmed ticket whose description has no current vector, the most recent first.</summary>
     internal Task<List<string>> RelaisDescriptionsWantedAsync(string model, CancellationToken ct) => Run(c =>
@@ -126,9 +131,7 @@ public sealed partial class TicketLibraryStore
     /// <summary>The tickets of these states, or of any, whose description is the closest to the request, the closest first.</summary>
     internal Task<List<string>> RelaisClosestDescriptionsAsync(string installation, string model, byte[] request, IReadOnlyList<int> statuses, int limit, CancellationToken ct) => Run(c =>
     {
-        using var command = Command(c, null, "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source " +
-            "WHERE v.model=$model AND v.published=$audience AND v.content_hash=t.content_hash AND t.installation=$installation AND " + Described +
-            " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)",
+        using var command = Command(c, null, RelaisClosestDescriptionsSql,
             ("$model", model), ("$audience", DescriptionAudience), ("$installation", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)));
         return Interruptible(c, ct, () =>
         {
