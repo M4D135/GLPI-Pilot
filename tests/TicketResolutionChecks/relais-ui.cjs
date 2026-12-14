@@ -120,7 +120,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         }),
         // Passages found before a model that writes: shown as they are, then replaced by the answer.
         'passages trouvés': args => new Promise(resolve => {
-          const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi à quelle étape vous bloquez.';
+          const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi si cela ne suffit pas.';
           const text = value => H.emit('relais.answer.text', { requestId: args.requestId, text: value });
           H.drop = () => text('');
           H.again = () => H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
@@ -133,6 +133,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         'ma webcam ne marche plus': advice,
         'webcam bloquée': { ...advice, mark: '', message: 'J’ai trouvé des tickets proches.', similar: [{ ...advice.similar[0],
           passages: [{ section: 'Description du ticket', texte: 'La webcam reste <i>figée</i>.' }] }] },
+        'et le ticket 12': { ...advice, mark: '', named: true, message: 'Au relevé du 02/03/2026, le ticket #12 n’est pas résolu : il est « En attente ».', similar: [{ key: 'k12', ticket: { id: '12', url: '' }, title: 'Scanner arrêté', date: at }] },
         'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau ; attendez [1].', sources: [], points: [written.points[2]], unverified: [] },
         'borne en erreur': { ...advice, mark: '', message: 'Je préfère ne pas inventer. Notez l’heure ; donnez un autre mot.', similar: [], similarCount: 0 },
         'sans modèle': { ...printer, sheet },
@@ -419,6 +420,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await nearby.locator('.assistant-passage').innerText(), 'La webcam reste <i>figée</i>.');
     assert.equal(await nearby.locator('i').count(), 0);
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
+    reply = await ask('et le ticket 12');
+    assert.deepEqual(await reply.getByRole('region', { name: 'Ticket demandé' }).locator('li').allTextContents(), ['#12 · Scanner arrêté2 mars 2026'], 'A ticket asked about by its number is not told as a close one');
     reply = await ask('vider un cache');
     assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(SHEET_ALONE));

@@ -54,6 +54,8 @@ public sealed record RelaisLocalAnswer(string Mode, string Message, IReadOnlyLis
     public IReadOnlyList<RelaisLocalPoint> Points { get; init; } = [];
     public IReadOnlyList<RelaisTicketMention> Similar { get; init; } = [];
     public int SimilarCount { get; init; }
+    /// <summary>The tickets listed are the ones the question asks about, not others close to it.</summary>
+    public bool Named { get; init; }
     public IReadOnlyList<RelaisSuggestion> Suggestions { get; init; } = [];
     public IReadOnlyList<RelaisLocalStep> Steps { get; init; } = [];
     public string StopReason { get; init; } = "";

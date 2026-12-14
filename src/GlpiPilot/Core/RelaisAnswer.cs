@@ -870,7 +870,8 @@ internal static class RelaisAnswer
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
-        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList(), talk.Recall, broad);
+        var attributed = members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
+        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, attributed, talk.Recall, broad);
         var retainedMembers = !talk.Quotes && !RelaisChatPolicy.StrictEvidence && !choice.Exclusive && !choice.Grounded
             ? members.Where((_, i) => !choice.Excluded.Contains(i)).ToHashSet() : choice.Evidence.Select(i => members[i]).ToHashSet();
         var allowedNear = choice.Nearby.Select(i => members[i]).ToHashSet();
@@ -981,9 +982,19 @@ internal static class RelaisAnswer
             }
             var none = choice.Unconfirmed.Length > 0 ? choice.Unconfirmed : written.Text.Length > 0 ? written.Text
                 : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.WithoutProof(near.Count);
+            // A ticket asked about by its number is answered for whatever its state, and even when this library does not hold it.
+            var unread = publicOnly || choice.Unconfirmed.Length == 0 ? [] : RelaisAttribution.ReferencedIds(scopedQuestion)
+                .Where(id => !attributed.Any(item => item.TicketId == id && !string.IsNullOrWhiteSpace(item.Solution))).ToList();
+            if (unread.Count > 0)
+            {
+                var named = await RelaisNamedTickets.ReadAsync(store, installation, unread, terms, ct).ConfigureAwait(false);
+                none = RelaisNamedTickets.AsksState(message) ? named.Said : none + " " + named.Said;
+                near = named.Shown.Concat(near.Where(mention => named.Shown.All(shown => shown.Key != mention.Key))).ToList();
+                steps.Add(new("Ticket nommé, sans solution à citer : son état et ses propres textes sont montrés."));
+            }
             return new("advice", none, [])
             {
-                Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Steps = steps, Examined = cases.Count,
+                Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Named = choice.Exclusive && near.Count > 0, Steps = steps, Examined = cases.Count,
                 Thread = After(choice.Unconfirmed.Length > 0 ? "" : none, [])
             };
         }

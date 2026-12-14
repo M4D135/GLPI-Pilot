@@ -29,7 +29,7 @@ internal static partial class RelaisJournalReview
     private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
     {
         ["ticket-hors-recherche"] = "Ticket montré sans avoir été cherché", ["ticket-refuse-montre"] = "Ticket refusé par le modèle, mais montré",
-        ["numero-inconnu"] = "Numéro de ticket que rien ne lui a donné", ["dossier-ignore"] = "Dossier demandé et trouvé, absent de la réponse",
+        ["numero-inconnu"] = "Numéro de ticket que rien ne lui a donné", ["dossier-ignore"] = "Dossier demandé et trouvé, absent de la réponse", ["dossier-absent"] = "Ticket nommé, absent de la bibliothèque du poste",
         ["citation-infidele"] = "Citation absente de sa source", ["texte-sans-source"] = "Texte rédigé sans aucune source", ["question-en-erreur"] = "Question en échec",
         ["accepte-non-montre"] = "Ticket accepté, mais pas montré", ["avis-contradictoire"] = "Avis opposés sur le même ticket", ["hesitation"] = "Décision prise de justesse",
         ["non-verifie"] = "Valeur absente des sources, déjà signalée", ["recherche-eloignee"] = "Mots cherchés étrangers à la question",
@@ -96,6 +96,7 @@ internal static partial class RelaisJournalReview
             Named("numero-inconnu", Wrong, written.Where(id => !wanted.Contains(id) && !seen.Contains(id) && !shown.Contains(id) && !earlier.Contains(id) && !Regex.IsMatch(read, @"(?<!\d)" + id + @"(?!\d)")));
         }
         if (mode is not ("" or "chat" or "describe" or "memory" or "empty" or "changed" or "action")) Named("dossier-ignore", Wrong, wanted.Where(id => seen.Contains(id) && !shown.Contains(id) && !written.Contains(id)));
+        Named("dossier-absent", Doubtful, steps.Where(step => Text(step, "etape") == "dossier").SelectMany(step => Strings(step, "absents")));
         var unfaithful = Unfaithful(answer, steps);
         if (unfaithful > 0) Find("citation-infidele", Wrong, Counted(unfaithful, "citation", "citations"));
         if (mode == "written" && Items(answer, "sources").Count() == 0 && Items(answer, "points").Count() == 0 && Text(answer, "mark").Length == 0) Find("texte-sans-source", Wrong, "");
@@ -236,6 +237,8 @@ internal static partial class RelaisJournalReview
             Part("Demandé", "<pre>" + E(Text(entry.Question, "question")) + "</pre>");
             if (Understood(steps) is { } read) Part("Compris", "<div>" + string.Join(" · ", new[] { Text(read, "genre"), "recherche : " + Text(read, "recherche"), "sujet : " + Text(read, "sujet"), "dossier : " + Id(Text(read, "dossier")) }.Where(told => !told.EndsWith(": ", StringComparison.Ordinal)).Select(E)) + "</div>");
             Part("Cherché", string.Concat(steps.Where(step => Text(step, "etape") == "recherche").Select(step => "<div>" + E(Text(step, "ou")) + " · « " + E(Words(step)) + " » · " + Strings(step, "parMots").Count() + " par les mots, " + Items(step, "parSens").Count() + " par le sens</div>"))
+                + string.Concat(steps.Where(step => Text(step, "etape") == "dossier").SelectMany(step => Items(step, "tickets").Select(hit => "#" + Id(Text(hit, "cle")) + " trouvé, « " + Text(hit, "etat") + " » au relevé du " + Text(hit, "releve"))
+                    .Concat(Strings(step, "absents").Select(id => "#" + id + " absent de la bibliothèque"))).Select(line => "<div>Ticket nommé · " + E(line) + "</div>"))
                 + string.Concat(steps.Where(step => Text(step, "etape") == "glpi-recherche").Select(step => "<div>GLPI · " + E(step["demande"]?.ToJsonString(RelaisBench.Compact)) + " · " + E(step["total"]?.ToString()) + " résultats</div>")));
             var judged = steps.Where(step => Text(step, "etape") == "avis").GroupBy(step => Id(Text(step, "cle"))).ToDictionary(group => group.Key, group => group.Last());
             var found = steps.Where(step => Text(step, "etape") == "classement").SelectMany(step => Items(step, "tickets")).Concat(judged.Values).GroupBy(hit => Id(Text(hit, "cle"))).Where(group => group.Key.Length > 0).Take(40).ToList();
@@ -294,7 +297,7 @@ internal static partial class RelaisJournalReview
         IEnumerable<string> keys = Text(step, "etape") switch
         {
             "lecture" => [Text(step, "dossier")], "avis" => [Text(step, "cle")], "glpi-fiche" => [Text(step, "numero")], "retenus" => Strings(step, "cles"), "choix" => Strings(step, "lus").Concat(Strings(step, "retenus")),
-            "recherche" => Strings(step, "parMots").Concat(Items(step, "parSens").Select(hit => Text(hit, "cle"))).Concat(Strings(step, "exacts")), "classement" => Items(step, "tickets").Select(hit => Text(hit, "cle")),
+            "recherche" => Strings(step, "parMots").Concat(Items(step, "parSens").Select(hit => Text(hit, "cle"))).Concat(Strings(step, "exacts")), "classement" or "dossier" => Items(step, "tickets").Select(hit => Text(hit, "cle")),
             "pieces" => Items(step, "pieces").Where(piece => Text(piece, "genre") == "ticket").Select(piece => Text(piece, "cle")), "glpi-recherche" => Items(step, "tickets").Select(hit => Text(hit, "numero")), _ => []
         };
         return keys.Select(Id).Where(id => id.Length > 0);

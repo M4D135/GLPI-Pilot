@@ -46,6 +46,7 @@ Une **erreur** est une incohérence certaine. Une **attention** demande un coup 
 | `ticket-refuse-montre` | erreur | Un ticket montré avait été refusé par le modèle. |
 | `numero-inconnu` | erreur | La réponse écrit un numéro de ticket que rien ne lui a donné. |
 | `dossier-ignore` | erreur | Le dossier demandé par son numéro a été trouvé, mais la réponse n’en dit rien. |
+| `dossier-absent` | attention | La question nomme un ticket que la bibliothèque du poste n’a pas. |
 | `citation-infidele` | erreur | Une citation ne figure pas dans sa source. |
 | `texte-sans-source` | erreur | Un texte présenté comme tiré des tickets n’en cite aucun. |
 | `question-en-erreur` | erreur | La question a échoué. |
@@ -107,6 +108,7 @@ Une ligne `question` porte le numéro, la source (`cache` pour la bibliothèque 
 | --- | --- |
 | `lecture` | Ce que l’assistant a compris : genre de la demande (`incident`, `recherche`, `suite`, `conversation` ou `vague`), mots de recherche, sujet, dossier nommé. Sans appel `modele` juste avant, les mots de la question ont suffi. |
 | `recherche` | Où (`solutions` ou `descriptions`), avec quels mots, tickets trouvés par les mots et par le sens. |
+| `dossier` | Tickets nommés par leur numéro et sans solution à citer : leur état, la date du relevé, ou leur absence de la bibliothèque. |
 | `classement` | Tickets du mieux au moins bien noté, avec leur note. |
 | `avis` | Réponse du modèle, ticket par ticket : même problème ou non, avec l’écart entre ses deux réponses (`ecart`) et s’il a réfléchi (`reflechi`). |
 | `retenus`, `choix` | Tickets gardés, et pourquoi d’autres ne le sont pas. |
