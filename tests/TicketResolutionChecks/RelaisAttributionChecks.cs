@@ -11,6 +11,7 @@ internal static class RelaisAttributionChecks
         await ExcludedTicketsAsync(root);
         await LongOperationAsync();
         ApostrophizedOperation();
+        CitedComparison();
         static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
         var pump = Item("8811", "Atelier de mesures", "Le ventilateur est bruyant.",
             "La pompe a été remplacée. Le ventilateur a été nettoyé.");
@@ -174,6 +175,46 @@ internal static class RelaisAttributionChecks
             Require(!RelaisAttribution.RecordedOperation("Installation de l" + apostrophe + "application prévue."),
                 "Une installation prévue ne devient pas une opération achevée.");
         }
+    }
+
+    private static void CitedComparison()
+    {
+        var jam = new RelaisAttributionItem("key-7101", "7101", "Bourrage papier", "L’imprimante bloque le papier.", "Retirer le papier coincé puis relancer l’impression.");
+        var driver = new RelaisAttributionItem("key-7102", "7102", "Pilote défaillant", "L’imprimante refuse le document.", "Réinstaller le pilote puis relancer l’impression.");
+        var older = new RelaisAttributionItem("key-7103", "7103", "Bourrage de l’imprimante", "L’imprimante présente un bourrage.", "Nettoyer le rouleau d’entraînement du papier.");
+        var thread = RelaisThread.After(null, "imprimante", "L’imprimante présente un bourrage.", "Une affirmation sans source.", [jam.Key, driver.Key])
+            with { Said = [older.Key, jam.Key, driver.Key] };
+        foreach (var question in new[] { "Lequel des deux ?", "Laquelle de ces solutions ?", "Lequel des deux" })
+        {
+            var expanded = RelaisAttribution.ForThread(question, thread);
+            Require(expanded.StartsWith(question, StringComparison.Ordinal) && expanded.Contains("bourrage") && !expanded.Contains("affirmation"),
+                "La comparaison reprend le critère du fil sans emprunter une affirmation à la réponse.");
+            foreach (var order in new[] { new[] { jam, older, driver }, new[] { driver, jam, older } })
+            {
+                var choice = RelaisAttribution.Choose(expanded, thread.Cited, order);
+                Require(choice.Exclusive && !choice.Grounded && choice.Unconfirmed.Length == 0
+                    && choice.Evidence.Select(i => order[i].TicketId).Order(StringComparer.Ordinal).SequenceEqual(["7101", "7102"])
+                    && choice.Nearby.Select(i => order[i].TicketId).Order(StringComparer.Ordinal).SequenceEqual(["7101", "7102"]),
+                    "Les deux tickets cités juste avant restent disponibles ; une source plus ancienne ou plus proche ne les remplace pas.");
+            }
+        }
+        foreach (var keys in new IReadOnlyList<string>[] { [], [jam.Key], [jam.Key, jam.Key], [jam.Key, RelaisDocumentSource.Prefix + "document"] })
+        {
+            const string question = "Lequel des deux ?";
+            Require(RelaisAttribution.ForThread(question, thread with { Cited = keys }) == question
+                && !RelaisAttribution.Choose(question, keys, [jam, driver, older]).Exclusive,
+                "La comparaison exige au moins deux tickets distincts dans la dernière réponse.");
+        }
+        const string explicitTicket = "Lequel des deux ? Lire le ticket #7103.";
+        Require(RelaisAttribution.ForThread(explicitTicket, thread) == explicitTicket
+            && RelaisAttribution.Choose(explicitTicket, thread.Cited, [jam, driver, older]).Evidence.SequenceEqual([2]),
+            "Une nouvelle référence explicite prime sur la comparaison précédente.");
+        Require(RelaisAttribution.ForThread("Lequel des deux ?", thread with { Subject = RelaisPrompts.VagueSubject }) == "Lequel des deux ?",
+            "Un fil encore ouvert ne fournit pas de critère de comparaison.");
+        const string anotherSubject = "Lequel des deux ? Comment installer un autre scanner ?";
+        Require(RelaisAttribution.ForThread(anotherSubject, thread) == anotherSubject
+            && !RelaisAttribution.Choose(anotherSubject, thread.Cited, [jam, driver, older]).Exclusive,
+            "Une seconde demande sur un autre appareil ne se limite pas aux deux tickets précédents.");
     }
 
     private static void ReferenceCodes()
