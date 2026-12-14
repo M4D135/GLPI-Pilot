@@ -630,10 +630,45 @@ internal static class RelaisAnswerChecks
             && !document.Message.Contains(imported.Name, StringComparison.Ordinal), "Les noms de documents restent également des libellés, sans faux renvoi.");
     }
 
+
+    private static async Task C4EmptyAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        const string original = "Appuyez sur Windows + Maj + S.";
+        foreach (var output in new[] { "", " \t\r\n", "Util", "Utiles", "Utiles :", "Utiles : " })
+        {
+            var model = new Model { Answer = output };
+            var failed = false;
+            try { await RelaisAnswer.ComposeAsync(model.WriteAsync, [original], true, true, false, new("Comment faire une capture d’écran ?"), null, default); }
+            catch (InvalidDataException) { failed = true; }
+            Require(failed, "Une sortie absente ou un en-tête inachevé doit déclencher le repli : « " + output + " ».");
+        }
+        foreach (var output in new[] { "", "Utiles :" })
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "c4-empty")).FullName;
+            var store = new TicketLibraryStore(Path.Combine(folder, "tickets.db"));
+            var model = new Model { Reading = Read("recherche", "capture", "Capture d’écran"), Answer = output };
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, "", "Comment faire une capture d’écran ?", "", default,
+                talk: new() { Write = model.WriteAsync, Sheets = [new RelaisSheet(1, "Capture d’écran", ["capture"], original)] });
+            Require(answer.Sheet == new RelaisSheetSource("Capture d’écran", original)
+                && answer.Steps.Any(step => step.Label.Contains("modèle local n’a pas répondu", StringComparison.Ordinal))
+                && !answer.Message.Contains("ni fiche", StringComparison.Ordinal) && model.Asked.Count(call => Model.IsAnswer(call.Writing)) == 1,
+                "La fiche trouvée reste disponible si la génération est vide, sans nouvelle tentative : " + Show(answer));
+        }
+        foreach (var output in new[] { "Utiles : aucun", "Utiles : aucun\n", "Utiles : 1\n" })
+        {
+            var model = new Model { Answer = output };
+            var written = await RelaisAnswer.ComposeAsync(model.WriteAsync, [original], true, false, false, new("capture"), null, default);
+            Require(written.Text.Length == 0 && written.Cited.SequenceEqual(output.Contains("aucun", StringComparison.Ordinal) ? [] : new[] { 1 })
+                && model.Asked.Count == 1, "Un choix complet, vide ou non, garde son sens : « " + output + " ».");
+        }
+    }
+
     internal static async Task RunAsync(string root)
     {
         await C4PublicThreadAsync(root);
         await C4VerbatimAsync(root);
+        await C4EmptyAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);
