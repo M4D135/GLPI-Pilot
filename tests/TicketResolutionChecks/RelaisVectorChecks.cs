@@ -189,6 +189,7 @@ internal static class RelaisVectorChecks
 
     internal static async Task BackgroundAsync(string root)
     {
+        await FailedPauseAsync(Path.Combine(root, "pause-refusee"));
         var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
         // A question stops the reading at once; it goes on after the answer, from where it was.
         var calls = 0; var stopped = 0; var held = new TaskCompletionSource();
@@ -247,6 +248,45 @@ internal static class RelaisVectorChecks
         await Settled(failing);
         Require(failing.Problem.Length == 0 && failing.Ready == failing.Total && failing.Total > 0, "Une reprise réussie efface l’échec précédent.");
         SqliteConnection.ClearAllPools();
+    }
+
+    private static async Task FailedPauseAsync(string root)
+    {
+        var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var index = new RelaisVectorIndex(() => store, async (texts, ct) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                using var fault = ct.Register(() => throw new IOException("arrêt refusé"));
+                entered.SetResult();
+                await release.Task;
+                ct.ThrowIfCancellationRequested();
+            }
+            return texts.Select(Embed).ToArray();
+        }) { Sheets = () => [] };
+        try
+        {
+            index.Wake();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try { using var unused = index.Pause(); throw new InvalidOperationException("Échec d’annulation perdu."); }
+            catch (AggregateException error) { Require(error.InnerExceptions is [IOException], "L’échec du callback doit être conservé."); }
+            Require(!index.Paused, "Une pause refusée ne doit pas laisser un bail sans propriétaire.");
+            // Another caller's pause must still hold the pending wake.
+            var held = index.Pause();
+            using (index.Pause()) index.Wake();
+            release.TrySetResult();
+            await Settled(index);
+            Require(index.Paused && !index.Working && calls == 1, "Une autre pause doit toujours bloquer la reprise.");
+            held.Dispose();
+            held.Dispose();
+            await Settled(index);
+            Require(!index.Paused && calls > 1 && index.Ready == index.Total && index.Total > 0,
+                "Après l’échec du callback et la dernière pause, la lecture doit reprendre et finir.");
+        }
+        finally { index.Close(); release.TrySetResult(); await Settled(index); }
     }
 
     internal static async Task ExecutionAsync(string root)

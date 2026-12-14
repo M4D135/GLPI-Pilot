@@ -42,11 +42,16 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     /// <summary>Stops until the returned object is disposed.</summary>
     internal IDisposable Pause()
     {
+        var held = new Held(this);
         CancellationTokenSource? work;
         lock (_gate) { _pauses++; work = _work; }
-        work?.Cancel();
-        Tell();
-        return new Held(this);
+        try
+        {
+            work?.Cancel();
+            Tell();
+            return held;
+        }
+        catch { held.Dispose(); throw; }
     }
 
     /// <summary>Stops for good.</summary>
