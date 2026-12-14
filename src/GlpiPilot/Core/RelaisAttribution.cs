@@ -14,6 +14,8 @@ internal sealed record RelaisAttributionChoice(IReadOnlyList<int> Evidence, IRea
 internal static class RelaisAttribution
 {
     private static readonly Regex TicketIds = new(@"(?:\b(?:tickets?|dossiers?|incidents?)\s*(?:n[o°º]\s*)?\s*#?\s*|#)(?<id>[0-9]{1,20})\b(?:\s*(?:,|et|ou)\s*#?\s*(?<id>[0-9]{1,20})\b)*", RegexOptions.CultureInvariant);
+    private static readonly Regex QualifiedCode = new(@"\b(?:codes?(?:\s+d['’]erreurs?)?|erreurs?)\s*(?:n[o°º]\s*)?[:=]?\s*$", RegexOptions.CultureInvariant);
+    private static readonly Regex OtherNumbers = new(@"(?<![\p{L}\p{N}])(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{2,4}|[0-9]{4}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}|[0-9]{2}(?:[\s.-]+[0-9]{2}){4}|[0-9]{3}[\s.-]+[0-9]{3}[\s.-]+[0-9]{4})(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
     private static readonly Regex SameTicket = new(@"\b(?:(?:ce|cet)\s+(?:meme\s+)?(?:ticket|dossier|incident)\b|(?:du|le|au) meme (?:ticket|dossier|incident)|(?:ticket|dossier|incident)\s+(?:precedent|cite|mentionne|ci-dessus))", RegexOptions.CultureInvariant);
     private static readonly Regex Qualified = new(@"\b(?:apres|une fois|suite a|a la suite de|a l.issue de|lorsque|quand)\b", RegexOptions.CultureInvariant);
     private static readonly Regex NextStep = new(@"\b(?:suite|etape|geste|conseill\w*|ensuite|prochaine?\s+action|que\s+faire|que\s+faut.il)\b", RegexOptions.CultureInvariant);
@@ -58,11 +60,42 @@ internal static class RelaisAttribution
         if (thread is null || thread.IsOpen || !Elliptical.IsMatch(Normalize(question)) || ReferencedIds(question).Count > 0) return question;
         // Only the operator's earlier issue supplies the missing subject. A previous model answer is never evidence.
         var subject = thread.Root.Length > 0 ? thread.Root : thread.Question;
-        return question + " " + TicketIds.Replace(Normalize(subject), " ");
+        return question + " " + WithoutReferences(subject);
     }
 
-    internal static IReadOnlyList<string> ReferencedIds(string question) => TicketIds.Matches(Normalize(question))
-        .SelectMany(m => m.Groups["id"].Captures.Select(c => c.Value.TrimStart('0'))).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+    private sealed record Reference(string Id, int Start, int Length);
+
+    private static List<Reference> References(string question)
+    {
+        var text = Normalize(question);
+        var numbers = OtherNumbers.Matches(text);
+        var references = new List<Reference>();
+        foreach (Match mention in TicketIds.Matches(text))
+        {
+            if (mention.Value[0] == '#' && QualifiedCode.IsMatch(text[..mention.Index])) continue;
+            var start = mention.Index;
+            foreach (Capture capture in mention.Groups["id"].Captures)
+            {
+                var end = capture.Index + capture.Length;
+                // A list separator does not turn the beginning of another numeric value into a ticket.
+                if (!numbers.Any(number => capture.Index < number.Index + number.Length && end > number.Index)
+                    && capture.Value.TrimStart('0') is { Length: > 0 } id)
+                    references.Add(new(id, start, end - start));
+                start = end;
+            }
+        }
+        return references;
+    }
+
+    private static string WithoutReferences(string question)
+    {
+        var text = Normalize(question).ToCharArray();
+        foreach (var reference in References(question)) Array.Fill(text, ' ', reference.Start, reference.Length);
+        return new(text);
+    }
+
+    internal static IReadOnlyList<string> ReferencedIds(string question) => References(question)
+        .Select(r => r.Id).Distinct(StringComparer.Ordinal).ToList();
 
     internal static bool ContinuesTicket(string question) => SameTicket.IsMatch(Normalize(question));
 
