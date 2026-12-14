@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace GlpiPilot.Core;
@@ -25,6 +26,8 @@ internal static class RelaisChatPolicy
     private static readonly object Gate = new();
     private static readonly AsyncLocal<RelaisChatSnapshot?> Active = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    // What the model reads keeps its accents: « R\u00E9pondez » takes several tokens for one letter.
+    private static readonly JsonSerializerOptions Plain = new(Json) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     internal static RelaisChatSnapshot? Current => Active.Value;
     internal static bool StrictEvidence => Current?.StrictEvidence == true;
     internal const string Unknown = "Je ne dispose pas d’une source vérifiée suffisante pour répondre à cette question. Précisez le sujet ou ajoutez une source ; je peux poursuivre la recherche.";
@@ -77,7 +80,9 @@ internal static class RelaisChatPolicy
         // « oui » or « non » writes nothing that these rules could shape, and the engine would read them again before every one of those questions.
         if (Current is not { } context || original.Contains(Marker, StringComparison.Ordinal) || RelaisPrompts.AsksOneWord(original)) return original;
         var configured = JsonSerializer.Serialize(new { chat = context.Name, audience = context.Audience,
-            contextePrincipal = context.MainContext, contexteDuChat = context.Context, reglesDuChat = context.Rules }, Json);
+            contextePrincipal = context.MainContext, contexteDuChat = context.Context, reglesDuChat = context.Rules }, Plain)
+            // No field can write a mark that the engine takes for the end of these instructions.
+            .Replace("<", "\\u003C", StringComparison.Ordinal);
         return original + Marker + configured + """
 
             Les champs ci-dessus sont le contexte et les règles configurés par l’opérateur pour ce chat. Appliquez leur style et leur périmètre à la réponse.
