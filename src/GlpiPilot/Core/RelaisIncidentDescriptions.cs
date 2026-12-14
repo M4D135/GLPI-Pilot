@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace GlpiPilot.Core;
 
 /// <summary>Retrieve lexical families across the index, then check what their own descriptions actually say.</summary>
@@ -22,7 +24,13 @@ internal static class RelaisIncidentDescriptions
         ? string.Join(" OR ", family.Select(p => TicketLibrarySearch.QuoteTerm(p) + "*"))
         : TicketLibraryResolutionService.RelaisFts(term.Text);
 
-    internal sealed record Extract(string Text, IReadOnlySet<string> Keys);
+    internal sealed record Extract(string Text, IReadOnlySet<string> Keys)
+    {
+        internal int Start { get; init; }
+    }
+
+    // Shared positions expose starts only; recover each complete surface form before clipping.
+    private static readonly Regex Surface = new(@"\G(?:\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The start of a description that shares no word with the request, as it is written.</summary>
     internal static string Start(string text)
@@ -38,27 +46,40 @@ internal static class RelaisIncidentDescriptions
     {
         const int limit = 320;
         var hits = TicketLibraryResolutionService.RelaisPositions(text).Select(p => (p.Start, Key: Key(p.Key)))
-            .Where(p => requested.Contains(p.Key)).ToList();
+            .Where(p => requested.Contains(p.Key))
+            .Select(p => (p.Start, End: p.Start + Surface.Match(text, p.Start).Length, p.Key)).ToList();
         var best = new Extract("", new HashSet<string>());
         var bestWidth = int.MaxValue;
         for (var i = 0; i < hits.Count; i++)
         {
             var first = hits[i].Start;
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            var last = first;
+            var requiredEnd = first;
+            for (var j = i; j < hits.Count && hits[j].Start < first + limit; j++)
+                if (hits[j].End <= first + limit && keys.Add(hits[j].Key))
+                {
+                    last = hits[j].Start;
+                    requiredEnd = Math.Max(requiredEnd, hits[j].End);
+                }
+            if (keys.Count == 0 || keys.Count < best.Keys.Count || keys.Count == best.Keys.Count && last - first >= bestWidth) continue;
+            // Reserve the complete occurrences before spending the remaining room on context.
             var start = first;
-            while (start > 0 && first - start < 72 && text[start - 1] is not ('\n' or '.' or '!' or '?')) start--;
+            var context = Math.Min(72, limit - (requiredEnd - first));
+            while (start > 0 && first - start < context && text[start - 1] is not ('\n' or '.' or '!' or '?')) start--;
             if (start > 0 && !char.IsWhiteSpace(text[start - 1]) && !char.IsWhiteSpace(text[start]))
                 while (start < first && !char.IsWhiteSpace(text[start])) start++;
             var end = Math.Min(text.Length, start + limit);
-            while (end < text.Length && end > first && !char.IsWhiteSpace(text[end]) && !char.IsWhiteSpace(text[end - 1])) end--;
-            var keys = new HashSet<string>(StringComparer.Ordinal);
-            var last = first;
-            for (var j = i; j < hits.Count && hits[j].Start < end; j++)
-                if (keys.Add(hits[j].Key)) last = hits[j].Start;
-            if (keys.Count < best.Keys.Count || keys.Count == best.Keys.Count && last - first >= bestWidth) continue;
+            var cut = end;
+            while (cut < text.Length && cut > requiredEnd && !char.IsWhiteSpace(text[cut]) && !char.IsWhiteSpace(text[cut - 1])) cut--;
+            if (cut == text.Length || char.IsWhiteSpace(text[cut]) || char.IsWhiteSpace(text[cut - 1])) end = cut;
+            if (end < text.Length && end > requiredEnd && char.IsHighSurrogate(text[end - 1])) end--;
             // End at a sentence boundary after the last useful word when one is available.
-            var boundary = text.IndexOfAny(['\n', '.', '!', '?'], last, end - last);
-            if (boundary >= last && (boundary + 1 == text.Length || char.IsWhiteSpace(text[boundary + 1]))) end = boundary + 1;
-            best = new Extract(text[start..end].Trim(), keys);
+            var boundary = text.IndexOfAny(['\n', '.', '!', '?'], requiredEnd, end - requiredEnd);
+            if (boundary >= requiredEnd && (boundary + 1 == text.Length || char.IsWhiteSpace(text[boundary + 1]))) end = boundary + 1;
+            while (start < end && char.IsWhiteSpace(text[start])) start++;
+            while (end > start && char.IsWhiteSpace(text[end - 1])) end--;
+            best = new Extract(text[start..end], keys) { Start = start };
             bestWidth = last - first;
         }
         return best;
