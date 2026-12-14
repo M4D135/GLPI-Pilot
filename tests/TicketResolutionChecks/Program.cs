@@ -161,6 +161,7 @@ try
     await Check("Assistant · demandes vagues et recherches d’incidents ouverts", () => RelaisIncidentIntentChecks.RunAsync(root));
     await Check("Assistant · mots joints et état présent", () => RelaisPresentChecks.RunAsync(root));
     await Check("Assistant · un ticket nommé par son numéro, quel que soit son état", () => RelaisNamedTicketsChecks.RunAsync(Path.Combine(root, "tickets-nommes")));
+    await Check("Assistant · passages du dossier nommé, cité ou montré", () => RelaisTicketRecordChecks.RunAsync(Path.Combine(root, "passages-ticket")));
     await Check("Journal d’essai · étapes notées sans changer la réponse, une question à la fois", () => RelaisJournalChecks.RecorderAsync(Path.Combine(root, "journal-essai")));
     await Check("Journal d’essai · constats, étape perdue, rapport sans texte ni numéro, questions à rejouer", RelaisJournalChecks.Reviews);
     await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));

@@ -23,6 +23,13 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
+    public IReadOnlyList<string> Shown { get; init; } = [];
+
+    internal static IReadOnlyList<string> ShownKeys(IEnumerable<string> keys)
+    {
+        var tickets = keys.Where(RelaisAnswer.IsTicket).Distinct().Take(3).ToList();
+        return tickets.Count <= 2 ? tickets : [];
+    }
 
     /// <summary>The exchange after an answer. A new subject forgets what the one before was answered with.</summary>
     internal static RelaisThread After(RelaisThread? continued, string subject, string question, string answer, IEnumerable<string> cited)
@@ -69,6 +76,8 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
     internal const string Talk = "conversation", Question = "recherche", FollowUp = "suite", Vague = "vague";
     /// <summary>The one ticket named just before that the message is still about.</summary>
     internal string? Ticket { get; init; }
+    /// <summary>The model read a message that continues and asks something, before its words were compared with those of the exchange.</summary>
+    internal bool Continues { get; init; }
 
     internal static async Task<RelaisReading> ReadAsync(RelaisWriter write, string message, RelaisThread? thread, CancellationToken ct,
         RelaisDocumentRecall? documents = null, bool reads = false)
@@ -159,6 +168,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             }
             catch (JsonException) { }
         var named = subject.Length > 0 && !subject.Equals("rien", StringComparison.OrdinalIgnoreCase);
+        var continues = kind == FollowUp && (failed != "oui" || message.TrimEnd().EndsWith('?'));
         if (kind is not (Talk or Question or FollowUp or Vague)) return new(Question, "", message);
         if (thread is null && named && kind is Talk or FollowUp) kind = Question;
         else if (thread is null && (kind == FollowUp || kind == Talk && RelaisIncidentIntent.Complains(message))) kind = Vague;
@@ -182,7 +192,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             retold = !other && thread.Cited.Count > 0 && Simpler.IsMatch(message);
             if (other || retold) (kind, failed, search) = (FollowUp, other ? "oui" : "", thread.Subject.Length > 0 ? thread.Subject : thread.Question);
         }
-        return new(kind, named ? subject : "", search, kind == FollowUp && failed == "oui", retold);
+        return new(kind, named ? subject : "", search, kind == FollowUp && failed == "oui", retold) { Continues = continues };
     }
 
     /// <summary>What a message goes on with once it closed the subject of the thread: « c’est bon merci, par contre le wifi rame ».</summary>
@@ -895,6 +905,14 @@ internal static class RelaisAnswer
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
         CancellationToken ct, Action<string>? progress, bool broad = false)
     {
+        var answer = await AnswerAsync(store, installation, message, talk, publicOnly, ct, progress, broad).ConfigureAwait(false);
+        if (publicOnly || !talk.Reads || answer.Thread is null || answer.Similar.Count == 0) return answer;
+        return answer with { Thread = answer.Thread with { Shown = RelaisThread.ShownKeys(answer.Similar.Select(ticket => ticket.Key)) } };
+    }
+
+    private static async Task<RelaisLocalAnswer> AnswerAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
+        CancellationToken ct, Action<string>? progress, bool broad)
+    {
         var thread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (publicOnly && thread is not null)
         {
@@ -913,11 +931,30 @@ internal static class RelaisAnswer
         var steps = new List<RelaisLocalStep>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
+        var record = !publicOnly && talk.Reads ? RelaisTicketRecord.For(installation, message, thread) : null;
         // An abandoned public thread cannot resolve an unnamed ticket reference.
         var reading = publicOnly && talk.Thread is not null && thread is null && RelaisAttribution.ContinuesTicket(message)
             && RelaisAttribution.ReferencedIds(message).Count == 0 ? new RelaisReading(RelaisReading.Vague, "", "")
             : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents, talk.Reads).ConfigureAwait(false);
-        reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        var follows = record is not null && record.Applies(reading, message);
+        if (!follows && (record is null || !reading.Retold))
+            reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        var fresh = false;
+        if (record is not null && (follows || reading.Ticket is not null))
+        {
+            var result = await record.AnswerAsync(store, installation, message, talk, reading.Ticket is not null, ct).ConfigureAwait(false);
+            if (result.Answer is { } answerFromRecord)
+            {
+                if (!record.Named) reading = reading with { Kind = RelaisReading.FollowUp };
+                RelaisJournal.Understood(reading, message);
+                figures.Kind = reading.Kind;
+                figures.ReadMs = clock.ElapsedMilliseconds;
+                return answerFromRecord;
+            }
+            fresh = result.NewQuestion;
+            if (fresh) (thread, reading) = (null, new(RelaisReading.Question, "", message));
+            else if (follows) reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        }
         if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         RelaisJournal.Understood(reading, message);
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
@@ -937,7 +974,7 @@ internal static class RelaisAnswer
         progress?.Invoke("Je cherche");
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
-        var sameTicket = RelaisAttribution.ContinuesTicket(message) || reading.Ticket is not null;
+        var sameTicket = !fresh && (RelaisAttribution.ContinuesTicket(message) || reading.Ticket is not null);
         if (reading.Retold && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
             && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
         var words = reading.Words(message);

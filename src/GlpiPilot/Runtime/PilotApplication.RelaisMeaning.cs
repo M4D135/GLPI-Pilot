@@ -151,6 +151,6 @@ public sealed partial class PilotApplication
         List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
         return new(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
-            { Root = Text(thread, "root", RelaisThread.QuestionCharacters) };
+            { Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")) };
     }
 }

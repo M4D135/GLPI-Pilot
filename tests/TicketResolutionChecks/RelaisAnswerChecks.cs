@@ -11,7 +11,7 @@ internal static class RelaisAnswerChecks
     private sealed class Model
     {
         internal readonly List<(RelaisWriting Writing, string Text)> Asked = [];
-        internal string Reading = "", Answer = "", Talk = "", General = "";
+        internal string Reading = "", Answer = "", Talk = "", General = "", Record = "solution";
         internal string? Same;
         internal Func<RelaisWriting, Exception?> Fails = _ => null;
         internal static bool Is(RelaisWriting writing, RelaisWriting kind) => writing.Instructions == kind.Instructions;
@@ -23,7 +23,7 @@ internal static class RelaisAnswerChecks
         {
             if (Reading.StartsWith('{') || !Is(writing, RelaisPrompts.UnderstandJson) && !Is(writing, RelaisPrompts.UnderstandJsonDocuments)) return Reading;
             var parts = Reading.Split(" | ");
-            return JsonSerializer.Serialize(new { objet = parts.ElementAtOrDefault(1) ?? "", genre = parts[0] == "échec" ? "suite" : parts[0], echec = parts[0] == "échec" ? "oui" : "non", recherche = parts.ElementAtOrDefault(2) ?? "" });
+            return System.Text.Json.JsonSerializer.Serialize(new { objet = parts.ElementAtOrDefault(1) ?? "", genre = parts[0] == "échec" ? "suite" : parts[0], echec = parts[0] == "échec" ? "oui" : "non", recherche = parts.ElementAtOrDefault(2) ?? "" });
         }
 
         internal Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written)
@@ -31,7 +31,8 @@ internal static class RelaisAnswerChecks
             ct.ThrowIfCancellationRequested();
             Asked.Add((writing, text));
             if (Fails(writing) is { } error) return Task.FromException<string>(error);
-            var output = Same is not null && RelaisPrompts.IsSameProblem(writing) ? Same : RelaisPrompts.IsUnderstanding(writing) ? Heard(writing) : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
+            var output = Same is not null && RelaisPrompts.IsSameProblem(writing) ? Same : RelaisPrompts.IsUnderstanding(writing) ? Heard(writing)
+                : Is(writing, RelaisPrompts.TicketRecord(1, true)) || Is(writing, RelaisPrompts.TicketRecord(1, false)) ? Record : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
             if (written is not null) for (int i = 1; i <= output.Length; i++) written(output[..i]);
             return Task.FromResult(output);
         }
@@ -60,7 +61,7 @@ internal static class RelaisAnswerChecks
         static void Continue(string output, string message, RelaisThread? about, string kind, string subject, string search, bool failed = false, bool retold = false)
         {
             var reading = RelaisReading.From(output, message, about);
-            Require(reading == new RelaisReading(kind, subject, search, failed, retold), "Lecture inattendue de « " + message + " », " + output + " : " + reading);
+            Require(reading with { Continues = false } == new RelaisReading(kind, subject, search, failed, retold), "Lecture inattendue de « " + message + " », " + output + " : " + reading);
         }
         Expect(Read("recherche", "vpn", "VPN coupé"), false, "recherche", "vpn", "VPN coupé");
         Expect(Read("conversation", "rien", ""), false, "conversation", "", "");
@@ -203,7 +204,7 @@ internal static class RelaisAnswerChecks
             var prompt = reads ? thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread
                 : thread is null ? RelaisPrompts.UnderstandJson : RelaisPrompts.UnderstandJsonThread;
             Require(model.Asked.Single() == (prompt, RelaisPrompts.UnderstandText(thread, text)) && prompt.Tokens == (reads ? 48 : 120)
-                && RelaisPrompts.Decides(prompt) && journal.Steps().Single()!["consigne"]!.ToString() == "lecture" && reading == expected,
+                && RelaisPrompts.Decides(prompt) && journal.Steps().Single()!["consigne"]!.ToString() == "lecture" && reading with { Continues = false } == expected,
                 "Lecture de « " + output + " » avec le message « " + text + " » : " + reading);
         }
         const string json = """{"objet":"clavier","genre":"recherche","recherche":"Clavier bloqué"}""";
@@ -216,7 +217,7 @@ internal static class RelaisAnswerChecks
             await Check("suite | rien | Imprimante, réglage", thread, thread is null ? fallback : new("suite", "", "Imprimante, réglage"));
             await Check("échec | rien | Imprimante, traits persistants", thread, thread is null ? fallback : new("suite", "", "Imprimante, traits persistants", true));
             await Check(json, thread, new("recherche", "clavier", "Clavier bloqué"), reads: false);
-            await Check("recherche | clavier | Clavier bloqué", thread, fallback, reads: false);
+            Require(RelaisReading.From("recherche | clavier | Clavier bloqué", message, thread) == fallback, "Une ligne n’est pas une lecture pour un modèle qui rend un objet JSON.");
         }
         await Check("suite | tambour | Imprimante, réglage du tambour", printer, new("suite", "tambour", "Imprimante, réglage du tambour"), "Et le tambour, ça avait suffi ?");
         await Check("suite | tambour | Imprimante, tambour neuf", printer, new("suite", "tambour", "Imprimante, tambour neuf", true), "Le tambour est déjà neuf");
@@ -417,7 +418,6 @@ internal static class RelaisAnswerChecks
         {
             ("Comment nettoyer le capteur CIS et le miroir du scanner ?", false),
             ("Nettoyage du capteur CIS, du miroir du scanner ?", false),
-            ("Nettoyage du capteur CIS (ticket 10012) ?", false),
             ("Comparer les procédures pour les lignes sur le scanner avec capteur CIS.", false),
             (question.Texte, true)
         })
@@ -426,6 +426,8 @@ internal static class RelaisAnswerChecks
             Require(answer.Sources.Select(s => s.Ticket.Id).ToHashSet().SetEquals(["10009", "10012"])
                 && early.Contains("miroir", StringComparison.OrdinalIgnoreCase), "Sources demandées ou recherche élargie : " + Show(answer));
         }
+        var named = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Nettoyage du capteur CIS (ticket 10012) ?", "", default, talk: new() { Write = new Model().WriteAsync });
+        Require(named.Sources.Select(s => s.Ticket.Id).SequenceEqual(["10012"]), "Un numéro donné dans la question désigne le seul dossier à lire : " + Show(named));
     }
 
     private static async Task SharedSolutionAsync(string root)
@@ -763,7 +765,7 @@ internal static class RelaisAnswerChecks
             var reading = await RelaisReading.ReadAsync(reader.WriteAsync, question, thread, default, recall, reads);
             var (prompt, text) = reader.Asked.Single();
             var plain = thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread;
-            Require(text == RelaisPrompts.UnderstandText(thread, question) && reading == new RelaisReading("recherche", "frais", "Limite des frais")
+            Require(text == RelaisPrompts.UnderstandText(thread, question) && reading with { Continues = false } == new RelaisReading("recherche", "frais", "Limite des frais")
                 && RelaisPrompts.Decides(prompt) && (reads ? prompt.Instructions == plain.Instructions.Replace("objet :", rule + "\nobjet :", StringComparison.Ordinal)
                     && prompt.Grammar == plain.Grammar && prompt.Tokens == 48
                     : prompt == (thread is null ? RelaisPrompts.UnderstandJsonDocuments : RelaisPrompts.UnderstandJsonDocumentsThread)),
@@ -1047,10 +1049,10 @@ internal static class RelaisAnswerChecks
         Require(model.Asked.Count == 2 && model.Answered.Text.Contains("Graisser", StringComparison.Ordinal), "Sans lecture des tickets, la rédaction reste inchangée.");
         Replies();
         answer = await Ask(words, "Quelle solution pour le ticket #9616 ?");
-        Require(model.Asked.Count == 1 && model.Answered.Text.Contains("Graisser", StringComparison.Ordinal), "Le ticket nommé est lu directement.");
+        Require(model.Asked.Count == 1 && answer.Message.Contains("Graisser", StringComparison.Ordinal) && answer.Sources.Single().Ticket.Id == "9616", "Le ticket nommé est lu directement. " + Show(answer));
         Replies();
-        await Ask(words with { Thread = answer.Thread }, "Et la solution de ce même ticket ?");
-        Require(model.Asked.Count == 1 && model.Answered.Text.Contains("Graisser", StringComparison.Ordinal), "La suite reste sur le ticket nommé.");
+        answer = await Ask(words with { Thread = answer.Thread }, "Et la solution de ce même ticket ?");
+        Require(model.Asked.Count == 1 && answer.Message.Contains("Graisser", StringComparison.Ordinal) && answer.Sources.Single().Ticket.Id == "9616", "La suite reste sur le ticket nommé. " + Show(answer));
         Replies();
         await Ask(words, limited: true);
         Require(model.Asked.Count == 1 && model.Asked[0].Writing == RelaisPrompts.Understand, "Aucune lecture de ticket interne en mode public.");

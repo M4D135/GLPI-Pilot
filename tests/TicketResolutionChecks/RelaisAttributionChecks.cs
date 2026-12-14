@@ -380,6 +380,7 @@ internal static class RelaisAttributionChecks
                             return Task.FromResult("""{"objet":"scanner","genre":"recherche","recherche":"réinitialiser le scanner"}""");
                         if (writing.Instructions == RelaisPrompts.General.Instructions) return Task.FromResult("Connu : non");
                         passages.Add(text);
+                        if (writing.Instructions == RelaisPrompts.TicketRecord(1, true).Instructions) return Task.FromResult("solution");
                         return Task.FromResult("Utiles : 1\n" + solution + " [1]");
                     }
                 });
