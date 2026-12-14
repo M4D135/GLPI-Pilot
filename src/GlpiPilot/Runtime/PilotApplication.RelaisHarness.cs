@@ -270,7 +270,7 @@ public sealed partial class PilotApplication
                 new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }
             : source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
-        KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
+        KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread, turn.KeptQuestion);
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),

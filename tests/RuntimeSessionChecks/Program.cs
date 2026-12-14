@@ -301,6 +301,7 @@ tests.AddRange(RelaisResponseTargetChecks.Create());
 tests.AddRange(RelaisResponseComposedChecks.Create());
 tests.AddRange(RelaisResponseDraftChecks.Create());
 tests.AddRange(RelaisResponseFailureChecks.Create());
+tests.AddRange(RelaisFollowUpChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
 tests.AddRange(KbzaRankingChecks.Create());

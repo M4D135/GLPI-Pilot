@@ -66,6 +66,8 @@ internal sealed record RelaisAsked(string Message, RelaisThread? Thread = null, 
 internal sealed record RelaisReading(string Kind, string Subject, string Search, bool Failed = false, bool Retold = false)
 {
     internal const string Talk = "conversation", Question = "recherche", FollowUp = "suite", Vague = "vague";
+    /// <summary>The one ticket named just before that the message is still about.</summary>
+    internal string? Ticket { get; init; }
 
     internal static async Task<RelaisReading> ReadAsync(RelaisWriter write, string message, RelaisThread? thread, CancellationToken ct,
         RelaisDocumentRecall? documents = null)
@@ -97,6 +99,25 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
     /// <summary>« Et l’accès a-t-il été rétabli ensuite ? » asks about the one ticket the operator named just before, whatever the model read.</summary>
     internal static string? ContinuedTicket(string message, RelaisThread? thread) =>
         thread is { IsOpen: false } && (RelaisAttribution.FollowsOn(message) || RelaisAttribution.StaysOn(message, thread.Question)) ? LastRequestedId(thread) : null;
+
+    /// <summary>« Qui a validé le bon de commande ? » names something new that may belong to that ticket or leave it. The words decide where they
+    /// can; where they leave a doubt, the model is asked that alone. What is no question (« l’écran reste noir ») must first read as a continuation.</summary>
+    internal async Task<RelaisReading> FollowAsync(RelaisWriter write, string message, RelaisThread? thread, bool publicOnly, CancellationToken ct)
+    {
+        var ticket = ContinuedTicket(message, thread);
+        if (ticket is null && !publicOnly && thread is { IsOpen: false } && (message.TrimEnd().EndsWith('?') || this is { Kind: FollowUp, Failed: false })
+            && !RelaisAttribution.Leaves(message) && !RelaisAttribution.ContinuesTicket(message) && LastRequestedId(thread) is { } last)
+        {
+            // After « Et la cause ? », the question that named the ticket still says what it is about.
+            var before = thread.Root.Length > 0 && thread.Root != thread.Question && RelaisAttribution.ReferencedIds(thread.Root) is [var root] && root == last
+                ? thread.Root + "\n" + thread.Question : thread.Question;
+            if ((await write(RelaisPrompts.SameTicket, RelaisPrompts.SameTicketText(before, message), ct, null).ConfigureAwait(false)).Trim().StartsWith("oui", StringComparison.OrdinalIgnoreCase)) ticket = last;
+        }
+        // Neither a failure nor small talk that the model read takes a question off the ticket it follows.
+        return ticket is null ? this : this with { Ticket = ticket, Failed = false, Retold = false, Kind = Kind is Talk or Vague ? Question : Kind };
+    }
+    /// <summary>The question with the ticket it is about, as its passages are attributed.</summary>
+    internal string Scoped(string message, RelaisThread? thread) => Ticket is { } id ? "Ticket #" + id + ". " + message : ScopedTicketQuestion(message, thread);
 
     // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
     internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
@@ -778,10 +799,8 @@ internal static class RelaisAnswer
         var reading = publicOnly && talk.Thread is not null && thread is null && RelaisAttribution.ContinuesTicket(message)
             && RelaisAttribution.ReferencedIds(message).Count == 0 ? new RelaisReading(RelaisReading.Vague, "", "")
             : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
-        // The words of the message decide: the model cannot take a question off the ticket it follows by reading a failure in it.
-        var continued = RelaisReading.ContinuedTicket(message, thread);
-        if (continued is not null && reading.Failed) reading = reading with { Failed = false };
-        if ((talk.Search || continued is not null) && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
+        reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
@@ -799,14 +818,14 @@ internal static class RelaisAnswer
         progress?.Invoke("Je cherche");
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
-        var sameTicket = RelaisAttribution.ContinuesTicket(message) || continued is not null;
+        var sameTicket = RelaisAttribution.ContinuesTicket(message) || reading.Ticket is not null;
         if (reading.Retold && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
             && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
         var words = reading.Words(message);
         var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var scopedQuestion = continued is { } named ? "Ticket #" + named + ". " + message : RelaisReading.ScopedTicketQuestion(message, asked.Thread);
+        var scopedQuestion = reading.Scoped(message, asked.Thread);
         var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
         var previousTickets = thread?.Cited.Where(IsTicket).ToList() ?? [];
         if (sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
@@ -871,7 +890,7 @@ internal static class RelaisAnswer
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
         figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
         RelaisThread After(string answer, IEnumerable<string> cited) => PublicThread(
-            RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, continued is null ? message : scopedQuestion, answer, cited),
+            RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, reading.Ticket is null ? message : scopedQuestion, answer, cited),
             asked.Thread, installation, publicOnly, cases.Concat(evidence).SelectMany(c => c.Also.Prepend(c.Ticket))
                 .Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)), beside.Sheets);
         if (written.Cited.Count == 0)

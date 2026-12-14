@@ -125,6 +125,15 @@ internal static class RelaisPrompts
     internal static readonly RelaisWriting UnderstandDocumentsThread = new(UnderstandDocumentInstructions, UnderstandThreadGrammar + "\n", 120);
     internal static bool IsUnderstanding(RelaisWriting writing) => writing.Instructions == Understand.Instructions || writing.Instructions == UnderstandDocuments.Instructions;
 
+    /// <summary>One word, for a message whose words leave a doubt: whether it is still about the ticket the question before named.</summary>
+    internal static readonly RelaisWriting SameTicket = new("""
+        Un technicien vient de poser une question sur un ticket précis du support informatique, puis il envoie un nouveau message. Vous dites si ce message porte encore sur ce même ticket.
+        « oui » : il demande ce qui s'est passé dans ce ticket, sa cause, son issue, une date, une durée, qui a signalé, qui est intervenu, ce qui a été fait, remplacé ou réglé, ou si tout remarche pour la personne concernée.
+        « non » : il nomme un autre appareil, un autre logiciel, un autre service ou un autre lieu que la question précédente, il signale ou demande autre chose, il veut une marche à suivre générale, ou il cherche d'autres tickets.
+        Répondez par un seul mot. Dans le doute, répondez « non ».
+        """, "root ::= \"oui\" | \"non\"\n", 4);
+    internal static string SameTicketText(string before, string message) => "Question précédente : " + before + "\n\nNouveau message : " + message;
+
     private const string TalkInstructions = """
         Tu es Relais, l'assistant du support informatique intégré à GLPI-AIPilot. Tu parles français, simplement et avec chaleur, en une ou deux phrases courtes, sans émoji. Tu dis toujours « vous » à la personne. Aucun conseil technique ici.
         Tu sais chercher dans les tickets déjà résolus et expliquer comment un problème a été réglé. Tu n'as ni météo, ni actualités, ni heure, ni accès à Internet.

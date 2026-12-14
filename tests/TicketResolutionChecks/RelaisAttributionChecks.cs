@@ -78,6 +78,34 @@ internal static class RelaisAttributionChecks
         const string phone = "Le dossier 4512 sur le téléphone a-t-il été traité ?";
         Require(RelaisAttribution.StaysOn("Le téléphone est-il réparé ?", phone) && RelaisAttribution.StaysOn("Le te\u0301le\u0301phone est-il re\u0301pare\u0301 ?", phone)
             && RelaisAttribution.StaysOn("Le téléphone est-il réparé ?", phone.Normalize(System.Text.NormalizationForm.FormD)), "Un accent saisi à part de sa lettre ne change pas le sujet.");
+        // Where the words leave a doubt, the model says whether the ticket goes on. Nothing else asks it, and it never reopens what the words settled.
+        var told = new List<string>();
+        async Task<RelaisReading> Follow(string message, RelaisThread? thread, string says, RelaisReading? read = null, bool publicOnly = false)
+        {
+            told.Clear();
+            return await (read ?? new(RelaisReading.FollowUp, "", "recherche")).FollowAsync((writing, text, _, _) =>
+            {
+                Require(writing == RelaisPrompts.SameTicket, "Seule la continuité du dossier se demande ici.");
+                told.Add(text); return Task.FromResult(says);
+            }, message, thread, publicOnly, default);
+        }
+        const string order4512 = "Qui a validé le bon de commande ?";
+        var onward = await Follow(order4512, thread4512, "oui", new(RelaisReading.Talk, "", "", Failed: true, Retold: true));
+        Require(onward is { Ticket: "4512", Kind: RelaisReading.Question, Failed: false, Retold: false } && told.Count == 1
+            && onward.Scoped(order4512, thread4512) == "Ticket #4512. " + order4512, "Un détail nouveau que le modèle rattache au dossier y reste, quoi qu’il ait lu par ailleurs.");
+        Require((await Follow(order4512, thread4512, "non")).Ticket is null && told.Count == 1 && (await Follow(order4512, thread4512, "")).Ticket is null,
+            "Dans le doute, la question cherche partout.");
+        Require((await Follow("Est-ce qu’il est clos ?", thread4512, "non")).Ticket == "4512" && told.Count == 0, "Ce que les mots établissent ne se demande pas.");
+        Require((await Follow("et la cause", thread4512, "oui")).Ticket == "4512" && told.Count == 1, "Une suite écrite sans point d’interrogation se demande aussi.");
+        foreach (var read in new[] { new RelaisReading(RelaisReading.FollowUp, "", "x", Failed: true), new RelaisReading(RelaisReading.Question, "", "x"), new RelaisReading(RelaisReading.Talk, "", "") })
+            Require((await Follow("l’écran reste noir après la manipulation", thread4512, "oui", read)).Ticket is null && told.Count == 0, "Un constat d’échec ou un autre sujet ne revient pas au dossier.");
+        foreach (var (message, before, open) in new[] { ("Et sinon, un autre clavier en panne ?", thread4512, false), ("Que dit le ticket 4513 ?", thread4512, false), (order4512, thread4512, true),
+            (order4512, RelaisThread.After(null, "", "La commande est-elle partie ?", "…", ["key-4512"]), false), (order4512, RelaisThread.After(null, "", "Comparer les tickets 4512 et 4513", "…", []), false) })
+            Require((await Follow(message, before, "oui", publicOnly: open)).Ticket is null && told.Count == 0, "Aucun dossier unique à poursuivre : " + message);
+        // After a first follow-up, the question that named the ticket still tells the model what it is about.
+        var later = RelaisThread.After(thread4512, "", onward.Scoped(order4512, thread4512), "Le bon a été signé [1].", ["key-4512"]);
+        Require((await Follow("Le fournisseur a répondu ?", later, "oui")).Ticket == "4512"
+            && told.Single().Contains("Le dossier 4512 sur le clavier a-t-il été traité ?\nTicket #4512. " + order4512, StringComparison.Ordinal), "Une deuxième relance garde le dossier et son sujet.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);

@@ -47,7 +47,9 @@ public sealed partial class PilotApplication
         public bool SearchIncomplete { get; set; }
         public RelaisUserContext? UserContext { get; set; }
         public bool User => Chat.Audience == "user";
-        public string ScopedQuestion => RelaisReading.ScopedTicketQuestion(Question, Asked.Thread);
+        public string ScopedQuestion => Reading.Scoped(Question, Asked.Thread);
+        /// <summary>What the next question reads of this one: the ticket it was about stays named.</summary>
+        public string KeptQuestion => Reading.Ticket is null ? Question : ScopedQuestion;
         public RelaisAsked Asked => Reading.Kind == RelaisReading.FollowUp ? new(Question, Chat.Thread, Reading.Failed) : new(Question);
     }
 
@@ -89,6 +91,8 @@ public sealed partial class PilotApplication
         var figures = turn.Talk.Figures;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         turn.Reading = await RelaisReading.ReadAsync(turn.Talk.Write!, turn.Question, chat.Thread, ct, turn.User ? null : turn.Talk.Documents);
+        // An end user is never answered from a ticket by its number.
+        if (!turn.User) turn.Reading = await turn.Reading.FollowAsync(turn.Talk.Write!, turn.Question, chat.Thread, publicOnly: false, ct);
         if (turn.Talk.Search && turn.Reading.Kind is RelaisReading.Talk or RelaisReading.Vague) turn.Reading = turn.Reading with { Kind = RelaisReading.Question };
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (turn.Reading.Kind, turn.Reading.Failed, clock.ElapsedMilliseconds);
         if (turn.Reading.Kind == RelaisReading.Vague) return DescribeRelais(chat, turn.Question, RelaisPrompts.Vague, turn.Steps, turn.Trace);
@@ -442,7 +446,7 @@ public sealed partial class PilotApplication
             : new(piece.Source.Key, quote(piece.Source.Text, index + 1), []) { Document = piece.Source.Document }).ToList();
         var sources = cited.Where(piece => !piece.IsSheet).Select(piece => turn.User ? PublicRelaisSource(piece.Source) : piece.Source).ToList();
         if (asked.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
-        KeepRelaisTurn(chat, turn.Question, answer, cited, subject, asked.Thread);
+        KeepRelaisTurn(chat, turn.Question, answer, cited, subject, asked.Thread, turn.KeptQuestion);
         if (similar is { Count: > 0 } && chat.Thread is { } current)
             chat.Thread = current with { Said = current.Said.Concat(similar.Select(m => RelaisTicketKey(m.Ticket.Id, m.Ticket.Url))).Distinct().TakeLast(RelaisThread.Keys).ToList() };
         return new
@@ -457,15 +461,15 @@ public sealed partial class PilotApplication
         source with { TicketId = "", Url = "", Label = source.Label.StartsWith("FAQ GLPI · ", StringComparison.Ordinal) ? source.Label : "Solution vérifiée" };
 
     // The last exchange and what it was drawn from, for a question that continues it. They stay in memory, with the conversation.
-    private static void KeepRelaisTurn(RelaisConversation chat, string question, string answer, IEnumerable<RelaisPiece> cited, string subject = "", RelaisThread? continued = null)
+    private static void KeepRelaisTurn(RelaisConversation chat, string question, string answer, IEnumerable<RelaisPiece> cited, string subject = "", RelaisThread? continued = null, string? kept = null)
     {
         chat.PreviousQuestion = question; chat.PreviousAnswer = answer;
         chat.Cited = cited.ToList();
         var tickets = chat.Cited.Select(piece => piece.Source.TicketId).Where(id => id.Length > 0).Distinct().Take(2).ToList();
-        var requested = RelaisAttribution.ReferencedIds(question);
+        var requested = RelaisAttribution.ReferencedIds(kept ?? question);
         chat.SelectedTicket = tickets is [var ticket] && (requested.Count == 1 && requested[0] == ticket
             || requested.Count == 0 && continued is not null && chat.SelectedTicket == ticket) ? ticket : "";
-        chat.Thread = RelaisThread.After(continued, subject.Length > 0 ? subject : question, question, answer, chat.Cited.Select(piece => piece.Key));
+        chat.Thread = RelaisThread.After(continued, subject.Length > 0 ? subject : question, kept ?? question, answer, chat.Cited.Select(piece => piece.Key));
         while (chat.Citations.Count > 120) { chat.Objects.Remove(chat.Citations[0].Key); chat.Searches.Remove(chat.Citations[0].Key); chat.HelpPieces.Remove(chat.Citations[0].Key); chat.Citations.RemoveAt(0); }
     }
 }

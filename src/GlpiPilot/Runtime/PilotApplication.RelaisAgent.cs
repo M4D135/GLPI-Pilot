@@ -300,7 +300,8 @@ public sealed partial class PilotApplication
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
                 if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);
-                if (audience != "user" && RelaisIncidentIntent.Query(question) is { } incidents &&
+                // A follow-up on the ticket named just before stays on it, however it is worded.
+                if (audience != "user" && RelaisReading.ContinuedTicket(question, chat.Thread) is null && RelaisIncidentIntent.Query(question) is { } incidents &&
                     await FindRelaisIncidentsAsync(chat, incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
