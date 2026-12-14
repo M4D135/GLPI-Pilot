@@ -324,7 +324,7 @@ public sealed partial class PilotApplication
         if (observations.Count == 0 && !attribution.Exclusive && !turn.User && !asked.Failed && turn.Vector is not null)
         {
             // A strong semantic match with a named object may be offered for inspection even if its symptom was paraphrased.
-            var closest = tickets.Where(p => p.Closeness >= RelaisThresholds.TicketTells &&
+            var closest = tickets.Where((p, i) => !attribution.Excluded.Contains(i) && p.Closeness >= RelaisThresholds.TicketTells &&
                     TicketLibraryResolutionService.RelaisContentWords(p.Title).Any(questionWords.Contains))
                 .OrderByDescending(p => p.Closeness).FirstOrDefault();
             if (closest is not null) observations.Add(closest);

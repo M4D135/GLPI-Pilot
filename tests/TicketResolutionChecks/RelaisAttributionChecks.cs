@@ -282,7 +282,7 @@ internal static class RelaisAttributionChecks
         foreach (var order in new[] { new[] { excluded, wanted }, new[] { wanted, excluded } })
         {
             var choice = RelaisAttribution.Choose(question, [], order);
-            Require(choice.Exclusive && !choice.Grounded && choice.Unconfirmed.Length == 0
+            Require(!choice.Exclusive && choice.Excluded.Select(i => order[i].TicketId).SequenceEqual([excluded.TicketId]) && !choice.Grounded && choice.Unconfirmed.Length == 0
                 && choice.Evidence.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId])
                 && choice.Nearby.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),
                 "Le ticket exclu ne fournit ni preuve ni carte, sans transformer la sélection ordinaire en confirmation.");
@@ -297,7 +297,7 @@ internal static class RelaisAttributionChecks
             Require(mixed.Evidence.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),
                 "La référence positive conserve son attribution en présence d’une autre référence exclue.");
             var broad = RelaisAttribution.Choose(question, [], order, broad: true);
-            Require(broad.Exclusive && broad.Evidence.Concat(broad.Nearby).All(i => order[i] != excluded),
+            Require(broad.Excluded.Count == 1 && broad.Evidence.Concat(broad.Nearby).All(i => order[i] != excluded),
                 "Une demande large ne réintroduit pas le dossier explicitement exclu.");
         }
         Require(!RelaisChatPolicy.StrictEvidence, "Ce contrôle exerce le modèle sans citations seules ni politique de preuve stricte.");

@@ -9,7 +9,11 @@ internal sealed record RelaisAttributionItem(string Key, string TicketId, string
         publicOnly ? "" : ticket.Document.Seed.Ticket.Id, publicOnly ? "" : ticket.Document.Seed.Title,
         publicOnly ? "" : RelaisTicketView.Description(ticket.Document), ticket.Excerpt);
 }
-internal sealed record RelaisAttributionChoice(IReadOnlyList<int> Evidence, IReadOnlyList<int> Nearby, bool Exclusive, string Unconfirmed, bool Grounded);
+internal sealed record RelaisAttributionChoice(IReadOnlyList<int> Evidence, IReadOnlyList<int> Nearby, bool Exclusive, string Unconfirmed, bool Grounded)
+{
+    /// <summary>The tickets the message rules out: no part of the answer, in any mode. The rest of the search is unchanged.</summary>
+    internal IReadOnlyList<int> Excluded { get; init; } = [];
+}
 
 internal static class RelaisAttribution
 {
@@ -334,10 +338,10 @@ internal static class RelaisAttribution
     {
         var excluded = References(question).Where(r => r.Excluded).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         if (excluded.Count == 0) return Select(question, previousTicketKeys, items, broad);
-        var indices = Enumerable.Range(0, items.Count).Where(i => !excluded.Contains(items[i].TicketId)).ToList();
+        var left = Enumerable.Range(0, items.Count).Where(i => excluded.Contains(items[i].TicketId)).ToList();
+        var indices = Enumerable.Range(0, items.Count).Except(left).ToList();
         var choice = Select(question, previousTicketKeys, indices.Select(i => items[i]).ToList(), broad);
-        // A scope restriction must survive the caller's free-form mode without promoting a passage to proof.
-        return choice with { Evidence = choice.Evidence.Select(i => indices[i]).ToList(), Nearby = choice.Nearby.Select(i => indices[i]).ToList(), Exclusive = true };
+        return choice with { Evidence = choice.Evidence.Select(i => indices[i]).ToList(), Nearby = choice.Nearby.Select(i => indices[i]).ToList(), Excluded = left };
     }
 
     private static RelaisAttributionChoice Select(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, bool broad)
