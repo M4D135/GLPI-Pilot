@@ -17,6 +17,7 @@ internal static class RelaisIncidentIntentChecks
         CheckDescriptionContext();
         CheckUnbrokenDescription();
         CheckDescriptionPhrases();
+        await CheckRepeatedDescriptionsAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -354,5 +355,53 @@ internal static class RelaisIncidentIntentChecks
         var split=RelaisIncidentDescriptions.Best(multiline,new HashSet<string>(["mot-de-passe"],StringComparer.Ordinal));
         Require(split.Text==multiline && split.Keys.SetEquals(["mot-de-passe"]),
             "23.4 voisin : les sauts de ligne internes à une expression ne la tronquent pas.");
+    }
+
+    private static async Task<TicketLibraryDocument> SaveIncidentAsync(TicketLibraryStore store,string site,string id,string title,string description)
+    {
+        var date=new DateTimeOffset(2026,1,1,9,0,0,TimeSpan.Zero);
+        var seed=new TicketLibrarySeed{Ticket=new(id,site+"/front/ticket.form.php?id="+id),Title=title,StatusCode=2,Status="En cours",
+            LastModifiedRaw="2026-01-01 09:00:00",LastModifiedAt=date,LastModifiedReliable=true,LastModifiedPrecision="seconds",ObservedAt=date.AddHours(1)};
+        await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),
+            Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",
+                Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""]],Complete=true}}]},
+            new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
+        var doc=await store.GetAsync(TicketLibraryRules.Key(seed.Ticket),default) ?? throw new InvalidOperationException("Ticket synthétique absent.");
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[127,1])],default);
+        return doc;
+    }
+
+    private static async Task CheckRepeatedDescriptionsAsync(string root,string site)
+    {
+        const string question="Le traceur signale une cartouche vide au démarrage.";
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        var serial=0;
+        async Task<RelaisLocalAnswer?> Search(params (string Description,float Score)[] rows)
+        {
+            var store=new TicketLibraryStore(Path.Combine(root,"incidents-doublons-"+(serial++)+".db"));
+            for (var i=0;i<rows.Length;i++) await SaveIncidentAsync(store,site,(7101+i).ToString(System.Globalization.CultureInfo.InvariantCulture),"Incident "+i,rows[i].Description);
+            var calls=0;
+            var answer=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,(_,passages,_)=>
+            {
+                calls++;
+                return Task.FromResult<float[]?>(passages.Select(p=>rows[Enumerable.Range(0,rows.Length)
+                    .Single(i=>p.StartsWith("Incident "+i+"\n",StringComparison.Ordinal))].Score).ToArray());
+            },(_,_)=>Task.FromResult<byte[]?>([127,1]));
+            Require(calls==1,"04 : le contrôle doit passer par les descriptions vectorisées et le reclasseur.");
+            return answer;
+        }
+        Require(await Search((question,-1f)) is { Similar.Count: >0 },"04 voisin : un candidat unique confirmé à -1 reste proposé.");
+        Require(await Search((question,-1f),(question,-1f)) is { Similar.Count: >0 },
+            "04 : ajouter une description identique ne doit pas faire disparaître l’incident proposé.");
+        var repeated=await Search((question,-1f),("  LE TRACEUR\tSIGNALE UNE CARTOUCHE VIDE AU DÉMARRAGE.  ",-1f),("Le clavier reste bloqué.",-6f));
+        Require(repeated is { Similar.Count: >0 } && repeated.Similar.All(m=>m.Ticket.Id is "7101" or "7102"),
+            "04 : l’avance se mesure sur la première description différente, en ignorant casse et blancs.");
+        Require(await Search((question,-1f),("Le traceur signale une cartouche vide après le nettoyage.",-1f)) is null,
+            "04 voisin : deux descriptions différentes à scores proches restent ambiguës.");
+        foreach (var other in new[] {question.Replace("démarrage","demarrage",StringComparison.Ordinal),question.Replace(".","!",StringComparison.Ordinal)})
+            Require(await Search((question,-1f),(other,-1f)) is null,
+                "04 voisin : les accents et la ponctuation distinguent toujours les descriptions.");
+        Require(await Search((question,-5f),(question,-5f)) is null,
+            "04 voisin : les doublons ne relèvent pas un score inférieur au seuil d’accord.");
     }
 }
