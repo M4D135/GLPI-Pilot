@@ -680,20 +680,22 @@ internal static class RelaisAnswerChecks
             foreach (var body in new[] { originals[0] + " [1]", originals[0] + " [1]\nLe port a été", originals[0] + " [1]\nLe port a été [2]" })
             {
                 var model = new Model { Answer = header + body };
-                var written = await RelaisAnswer.ComposeAsync(model.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+                var written = await RelaisAnswer.ComposeAsync(model.WriteAsync, pieces, false, true, false, new("Compare les solutions des tickets 6421, 6422 et 6423."), null, default);
                 Require(written.Text.Length == 0 && written.Cited.SequenceEqual(selected),
-                    "Un corps interrompu ne réduit jamais la sélection explicite de l’en-tête : " + string.Join(',', written.Cited));
+                    "Un corps interrompu n’écarte aucun des tickets que l’opérateur a nommés : " + string.Join(',', written.Cited));
+                var plain = await RelaisAnswer.ComposeAsync(model.WriteAsync, pieces, false, true, false, new("Que faire quand le réseau ne répond plus ?"), null, default);
+                Require(plain.Cited.SequenceEqual([1]), "Sans tickets nommés, une source que le texte n’utilise pas ne s’affiche pas : " + string.Join(',', plain.Cited));
                 var quoted = RelaisAnswer.QuoteRefused(new(), written,
-                    pieces.Select(piece => (RelaisPrompts.TicketTold("Maintenance"), (IReadOnlyList<string>)new[] { piece })).ToList(), true, new("Compare les solutions."));
+                    pieces.Select(piece => (RelaisPrompts.TicketTold("Maintenance"), (IReadOnlyList<string>)new[] { piece })).ToList(), true, new("Compare les solutions des tickets 6421, 6422 et 6423."));
                 Require(quoted is not null && quoted.Cited.SequenceEqual(selected) && pieces.All(piece => quoted.Text.Contains(piece, StringComparison.Ordinal)),
                     "Le repli cite toutes les sources choisies, y compris au-delà de deux.");
             }
             var complete = new Model { Answer = header + string.Join('\n', pieces.Select((piece, i) => piece + " [" + (i + 1) + "]")) };
-            var full = await RelaisAnswer.ComposeAsync(complete.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+            var full = await RelaisAnswer.ComposeAsync(complete.WriteAsync, pieces, false, true, false, new("Compare les solutions des tickets 6421, 6422 et 6423."), null, default);
             Require(full.Text.Length > 0 && full.Cited.SequenceEqual(selected) && pieces.All(piece => full.Text.Contains(piece, StringComparison.Ordinal)),
                 "Une réponse complète conserve ses passages et ses références.");
             var implicitChoice = new Model { Answer = originals[0] + " [1]" };
-            var single = await RelaisAnswer.ComposeAsync(implicitChoice.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+            var single = await RelaisAnswer.ComposeAsync(implicitChoice.WriteAsync, pieces, false, true, false, new("Compare les solutions des tickets 6421, 6422 et 6423."), null, default);
             Require(single.Text == originals[0] + " [1]" && single.Cited.SequenceEqual([1]),
                 "Sans en-tête, les pièces disponibles ne deviennent pas toutes des pièces sélectionnées.");
         }

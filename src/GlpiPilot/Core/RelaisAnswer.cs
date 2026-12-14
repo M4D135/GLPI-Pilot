@@ -573,8 +573,10 @@ internal static class RelaisAnswer
                     var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
                     // A command is copied to the character; elsewhere a space or an apostrophe written otherwise changes nothing.
                     var accepted = RelaisEvidenceGate.Accept(cited, originals) && (!originals.Any(RelaisAnswerText.HasLiteral) || RelaisAnswerText.Exact(cited, originals));
-                    // A partial body cannot narrow an explicit multi-source selection.
-                    if (output.StartsWith("Utiles", StringComparison.Ordinal) && useful.Count > 1 && (!accepted || useful.Except(numbers).Any())) return new("", useful);
+                    // The operator named several tickets: a partial body cannot drop one of those selected. Otherwise a source that the text
+                    // does not use stays out, selected or not.
+                    if (output.StartsWith("Utiles", StringComparison.Ordinal) && useful.Count > 1 && (!accepted || useful.Except(numbers).Any())
+                        && RelaisAttribution.ReferencedIds(asked.Message).Count > 1) return new("", useful);
                     if (!accepted)
                     {
                         var matched = RelaisEvidenceGate.MatchingReferences(cited, originals);
