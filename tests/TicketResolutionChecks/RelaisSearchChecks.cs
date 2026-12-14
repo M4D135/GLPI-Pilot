@@ -27,6 +27,7 @@ internal static class RelaisSearchChecks
     {
         await SolutionEqualityAsync(root);
         await NumericPrecisionAsync(root);
+        await SingleCaseAsync(root);
         var store = new TicketLibraryStore(Path.Combine(root, "relais-ranking.db"));
         for (var i = 0; i < 40; i++) await Save(store, Seed((600 + i).ToString(), "Poste bureautique " + i), "Mise à jour du poste " + i + " appliquée.");
         for (var i = 0; i < 10; i++)
@@ -41,6 +42,38 @@ internal static class RelaisSearchChecks
         Require(answer.Mode == "sources" && answer.Sources.FirstOrDefault()?.Ticket.Id == "800",
             "La solution couvrant tous les termes doit passer devant les répétitions d’un seul terme : "
             + string.Join(", ", answer.Sources.Select(s => s.Ticket.Id)));
+    }
+
+    private static async Task SingleCaseAsync(string root)
+    {
+        var reads = new List<string>();
+        var store = new TicketLibraryStore(Path.Combine(root, "relais-single.db")) { RelaisRead = reads.Add };
+        const string question = "Scanner bloqué";
+        var seed = Seed("18100", question);
+        await Save(store, seed, "Débrancher puis rebrancher le câble du scanner.");
+        var installation = ObjectIdentity.Installation(seed.Ticket.Url);
+        var key = TicketLibraryRules.Key(seed.Ticket);
+        var ranking = new RelaisRanking([key], new Dictionary<string, double>(), []);
+        var calls = 0;
+        Task<float[]?> Rank(string _, IReadOnlyList<string> passages, CancellationToken ct)
+        {
+            calls++;
+            return Task.FromResult<float[]?>([0, 1]);
+        }
+        var plain = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default);
+        var expected = new[] { nameof(TicketLibraryStore.RelaisClosuresAsync), nameof(TicketLibraryStore.RelaisTicketsAsync) };
+        Require(plain.Count == 1 && reads.SequenceEqual(expected),
+            "Sans reclassement, une lecture des clôtures et une du ticket.");
+        reads.Clear();
+        var single = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default, Rank);
+        Require(calls == 0 && single.Count == 1 && single[0].Ticket.Document.Key == key && single[0].Ticket.Excerpt == plain[0].Ticket.Excerpt,
+            "Le cas unique garde sa source et son extrait sans appeler le reclasseur.");
+        Require(reads.SequenceEqual(expected), "Lectures pour un cas unique avec reclassement : " + string.Join(", ", reads));
+        var other = Seed("18101", question);
+        await Save(store, other, "Redémarrer le service de numérisation.");
+        var second = TicketLibraryRules.Key(other.Ticket);
+        var pair = await RelaisSearch.ReadAsync(store, installation, ranking with { Keys = [key, second] }, question, null, false, default, Rank);
+        Require(calls == 1 && pair.Select(c => c.Ticket.Document.Key).SequenceEqual([second, key]), "Deux cas restent reclassés selon leur score.");
     }
 
     internal static async Task SolutionEqualityAsync(string root)

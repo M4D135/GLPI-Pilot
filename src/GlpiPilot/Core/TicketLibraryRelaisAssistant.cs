@@ -104,6 +104,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal IReadOnlyList<RelaisSheet> Sheets { get; init; } = [];
     /// <summary>Explicitly imported local documents. Never provided to an end-user request.</summary>
     internal RelaisDocumentRecall? Documents { get; init; }
+    internal RelaisThread? CheckedThread { get; init; }
     internal RelaisConversationArchive? Conversations { get; init; }
     internal IReadOnlyList<RelaisDocumentMatch> FoundDocuments { get; set; } = [];
     /// <summary>What the memory does to this question; null without it.</summary>
@@ -116,6 +117,7 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
 
 public sealed partial class TicketLibraryStore
 {
+    internal Action<string>? RelaisRead { get; init; }
     private readonly object _relaisClosureGate = new();
     private readonly Dictionary<string, (string Stamp, RelaisClosures Closures)> _relaisClosures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (string Stamp, RelaisVocabulary Vocabulary)> _relaisVocabulary = new(StringComparer.Ordinal);
@@ -167,6 +169,7 @@ public sealed partial class TicketLibraryStore
         {
             ct.ThrowIfCancellationRequested();
             var document = Read(c, tx, key);
+            RelaisRead?.Invoke(nameof(RelaisTicketsAsync));
             if (!TicketLibraryResolutionService.Eligible(document) || document!.Installation != installation || document.Conflicts > 0) continue;
             var solutions = new List<TicketLibraryCitation>();
             using (var command = Command(c, tx, "SELECT citation_json FROM ticket_library_chunks WHERE ticket_key=$key AND json_extract(citation_json,'$.isSolution')=1 ORDER BY chunk_id LIMIT 64", ("$key", key)))
@@ -190,6 +193,7 @@ public sealed partial class TicketLibraryStore
     internal Task<RelaisClosures> RelaisClosuresAsync(string installation, CancellationToken ct) => Run(c =>
     {
         var stamp = RelaisStamp(c, installation);
+        RelaisRead?.Invoke(nameof(RelaisClosuresAsync));
         lock (_relaisClosureGate)
             if (_relaisClosures.TryGetValue(installation, out var known) && known.Stamp == stamp) return known.Closures;
         var closures = RelaisClosures.Learn(RelaisSolutionTexts(c, installation, ct), ct);
@@ -338,7 +342,9 @@ public static class TicketLibraryRelaisAssistant
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
-            try { return await RelaisAnswer.AskAsync(store, installation, question, talk, publicOnly, ct, progress, broad).ConfigureAwait(false); }
+            // Only the nested call can reuse this check. The caller may use the same talk again.
+            var request = currentThread is not null && talk.Documents is not null ? talk with { CheckedThread = currentThread } : talk;
+            try { return await RelaisAnswer.AskAsync(store, installation, question, request, publicOnly, ct, progress, broad).ConfigureAwait(false); }
             catch (Exception error) when (RelaisAnswer.Failed(error))
             {
                 ct.ThrowIfCancellationRequested();

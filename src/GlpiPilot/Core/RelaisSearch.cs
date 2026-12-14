@@ -144,14 +144,14 @@ internal static class RelaisSearch
     }
 
     /// <summary>The reading a reranker gives: a wider pool of the same candidates, read and left out the same way, ordered by its score
-    /// with the order of the search breaking a tie, and the tickets that hold what the message names exactly kept first. Null whenever it
-    /// cannot be used here: fewer than two cases to order, no scores, another number of them, one that is not a number, or a failure. The
-    /// caller then reads exactly as it does without a reranker. A stopping of the caller is not a failure of the reranker.</summary>
+    /// with the order of the search breaking a tie, and the tickets that hold what the message names exactly kept first. A pool of at most
+    /// one case is already final. Null asks the caller to read as it does without a reranker. A stopping of the caller is not a failure.</summary>
     private static async Task<List<RelaisCase>?> RankedAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> candidates, string question,
         bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads, IReadOnlyList<string> named,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
     {
         var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named).ConfigureAwait(false);
+        if (pool.Count < 2) return pool;
         var kept = pool.Where(found => heads.Contains(found.Ticket.Document.Key)).ToList();
         var rest = pool.Where(found => !heads.Contains(found.Ticket.Document.Key)).ToList();
         if (rest.Count < 2) return null;

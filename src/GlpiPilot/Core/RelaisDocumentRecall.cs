@@ -22,6 +22,7 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
 {
     private const int Page = 512, MaximumVectors = RelaisDocumentLimits.TotalPassages, MaximumPassage = 1200;
     private bool Allowed => allowed?.Invoke() ?? true;
+    internal Action<string>? PassageRead { get; init; }
 
     internal async Task<bool> AnyAsync(CancellationToken ct) => Allowed
         && (await store.ListAsync(ct).ConfigureAwait(false)).Any(document => document.Enabled && document.PassageCount > 0) && Allowed;
@@ -78,12 +79,12 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
             }
             return picked;
         }
+        var pool = await Pick(rank is null ? limit : Math.Max(limit, RelaisThresholds.RerankPassages)).ConfigureAwait(false);
         // The reranker orders a wider pool of the same passages, the same number kept. Whatever it answers, the search gives back what it
         // always gave; a stopping of the caller is not a failure of the reranker.
         async Task<IReadOnlyList<RelaisDocumentMatch>?> Ordered(int keep, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
         {
-            var pool = await Pick(RelaisThresholds.RerankPassages).ConfigureAwait(false);
-            if (pool.Count < 2) return null;
+            if (pool.Count < 2) return pool;
             float[]? scores;
             try
             {
@@ -97,8 +98,7 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
                 .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
             return ordered.Select(item => item.Match).Take(keep).ToList();
         }
-        IReadOnlyList<RelaisDocumentMatch> picked = await Pick(limit).ConfigureAwait(false);
-        if (rank is not null) picked = await Ordered(limit, rank).ConfigureAwait(false) ?? picked;
+        var picked = rank is null ? pool : await Ordered(limit, rank).ConfigureAwait(false) ?? pool.Take(limit).ToList();
         return Allowed ? picked : [];
     }
 
@@ -108,13 +108,19 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
         var id = key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal) ? key[RelaisDocumentSource.Prefix.Length..] : key;
         if (!Regex.IsMatch(id, @"\A[0-9a-f]{32}:[0-9]{5}\z", RegexOptions.CultureInvariant)) return null;
         var hit = await store.ReadPassageAsync(id, ct).ConfigureAwait(false);
+        PassageRead?.Invoke(id);
         return hit is not null && Allowed ? Source(hit) : null;
     }
 
     internal async Task<bool> CurrentAsync(IEnumerable<RelaisDocumentSource> sources, CancellationToken ct)
     {
         foreach (var source in sources.DistinctBy(source => source.Key))
-            if (!Allowed || !await store.CurrentAsync(source.DocumentId, source.DocumentHash, source.PassageId, source.ContentHash, ct).ConfigureAwait(false)) return false;
+        {
+            if (!Allowed) return false;
+            var current = await store.CurrentAsync(source.DocumentId, source.DocumentHash, source.PassageId, source.ContentHash, ct).ConfigureAwait(false);
+            PassageRead?.Invoke(source.PassageId);
+            if (!current) return false;
+        }
         return Allowed;
     }
 
@@ -128,7 +134,11 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
     internal static async Task<RelaisThread?> CurrentThreadAsync(RelaisTalk talk, RelaisThread? thread, bool publicOnly, CancellationToken ct)
     {
         foreach (var key in thread?.Cited.Where(key => key.StartsWith(RelaisDocumentSource.Prefix, StringComparison.Ordinal)) ?? [])
-            if (publicOnly || talk.Documents is null || await talk.Documents.ReadAsync(key, ct).ConfigureAwait(false) is null) return null;
+        {
+            if (publicOnly || talk.Documents is null) return null;
+            if (ReferenceEquals(thread, talk.CheckedThread)) return talk.Documents.Allowed ? thread : null;
+            if (await talk.Documents.ReadAsync(key, ct).ConfigureAwait(false) is null) return null;
+        }
         return thread;
     }
 }

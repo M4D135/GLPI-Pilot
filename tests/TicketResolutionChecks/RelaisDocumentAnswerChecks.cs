@@ -189,5 +189,31 @@ internal static class RelaisDocumentAnswerChecks
             throw new InvalidOperationException("Annulation perdue.");
         }
         catch (OperationCanceledException) { }
+
+        var reads = new List<string>();
+        var counted = new RelaisDocumentRecall(documents) { PassageRead = reads.Add };
+        var calls = 0;
+        Task<float[]?> NoScores(string _, IReadOnlyList<string> passages, CancellationToken ct)
+        {
+            calls++;
+            return Task.FromResult<float[]?>(null);
+        }
+        var single = await counted.SearchAsync("bouton jaune", null, default, rank: NoScores);
+        Require(calls == 0 && single.SequenceEqual(lexical), "Le passage unique reste identique sans appel au reclasseur.");
+        Require(reads.SequenceEqual([passage.Id]), $"Lectures du passage unique : {reads.Count}.");
+        reads.Clear();
+        var fallback = await counted.SearchAsync(reranked, null, default, limit: 1, rank: NoScores);
+        Require(calls == 1 && fallback.SequenceEqual(ordinary.Take(1)), "Sans scores, le premier passage de la recherche reste le seul retenu.");
+        Require(reads.SequenceEqual(ordinary.Select(match => match.Source.PassageId)), $"Lectures du lot sans scores : {reads.Count}.");
+        reads.Clear();
+        var follow = new RelaisTalk(written.Thread) { Documents = counted, Write = writer };
+        var thanks = await TicketLibraryRelaisAssistant.AskAsync(tickets, "", "Merci", "", default, talk: follow);
+        Require(reads.SequenceEqual([passage.Id]), $"Lectures du fil : {reads.Count}.");
+        reads.Clear();
+        var direct = await RelaisAnswer.AskAsync(tickets, "", "Merci", follow, false, default, null);
+        var replies = RelaisMessage.Replies("thanks", follow.Where);
+        Require(reads.SequenceEqual([passage.Id]) && new[] { thanks, direct }.All(answer =>
+            answer.Mode == "chat" && replies.Contains(answer.Message) && answer.Points.Count == 0 && answer.Sources.Count == 0),
+            "L’appel direct vérifie le passage et les deux appels répondent au remerciement sans citer de source.");
     }
 }
