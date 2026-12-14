@@ -160,7 +160,7 @@ internal static class RelaisSearch
         var procedure = RelaisAdministrativeClosure.RequestsProcedure(question);
         var asksOutcome = RelaisAttribution.AsksForRecordedOutcome(question);
         var cases = new List<RelaisCase>();
-        var known = new Dictionary<string, RelaisCase?>(StringComparer.Ordinal);
+        var known = new Dictionary<string, RelaisCase?>(StringComparer.OrdinalIgnoreCase);
         foreach (var keys in ranking.Chunk(12))
         {
             foreach (var (document, solutions) in await store.RelaisTicketsAsync(installation, keys, ct).ConfigureAwait(false))
@@ -171,23 +171,36 @@ internal static class RelaisSearch
                     && s.Parts.Any(p => RelaisAttribution.RecordedOperation(p.Excerpt) || asksOutcome && RelaisAttribution.RecordedOutcome(p.Excerpt))).OrderBy(s => procedure && RelaisAdministrativeClosure.Only(s))
                     .ThenByDescending(s => s.Words.Count(terms.Contains)).ThenByDescending(s => s.Actions).FirstOrDefault();
                 if (view.Best is null) continue;
-                var same = RelaisClosures.Key(view.Best.Words);
-                if (known.TryGetValue(same, out var found))
+                var same = SolutionKey(view);
+                if (same is not null && known.TryGetValue(same, out var found))
                 {
                     if (found is null) continue;
                     found.Also.Add(view);
                 }
                 else
                 {
-                    if (leave is not null && leave.Contains(document.Key)) { known[same] = null; continue; }
+                    if (leave is not null && leave.Contains(document.Key)) { if (same is not null) known[same] = null; continue; }
                     if (cases.Count == keep) continue;
-                    known[same] = new(view, []);
-                    cases.Add(known[same]!);
+                    var added = new RelaisCase(view, []);
+                    if (same is not null) known[same] = added;
+                    cases.Add(added);
                 }
                 (view.Cited, view.Excerpt) = TicketLibraryRelaisAssistant.Window(view.Best, terms);
             }
             if (cases.Count == keep) break;
         }
         return cases;
+    }
+
+    // The full source row remains available even when its indexed fragments were capped.
+    private static string? SolutionKey(RelaisTicketView view)
+    {
+        var citation = view.Best!.Citation;
+        var sections = view.Document.Detail?.Sections.Where(s => s.Kind == "timeline" && s.Name == citation.Section
+            && s.TabKey == citation.SectionKey && citation.Row >= 0 && citation.Row < s.Data.Rows.Count).ToList();
+        if (sections is not { Count: 1 }) return null;
+        var row = sections[0].Data.Rows[citation.Row];
+        return row.Length > 3 && row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase)
+            ? Regex.Replace(row[3], @"\s+", " ").Trim() : null;
     }
 }
