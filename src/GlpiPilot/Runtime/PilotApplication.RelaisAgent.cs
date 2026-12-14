@@ -237,7 +237,7 @@ public sealed partial class PilotApplication
             : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
-        var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
+        var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue; var selected = chat.SelectedTicket;
         var ticketRead = false;
         bool HasReadTicket() => ticketRead || chat.Citations.Any(s => NumberRelaisSource(s) > firstNew && s.TicketId.Length > 0);
         void ForgetSources()
@@ -537,7 +537,8 @@ public sealed partial class PilotApplication
             // Drop only this turn's observations. Query and Page change together after a
             // successful GLPI read and match the browser cursor, so they stay as they are.
             ForgetSources();
-            chat.SelectedTicket = "";
+            // The last answer shown is still the one before: so is its ticket, whatever this turn had started to read.
+            chat.SelectedTicket = selected;
             chat.SupportIssue = supportIssue;
             throw;
         }
