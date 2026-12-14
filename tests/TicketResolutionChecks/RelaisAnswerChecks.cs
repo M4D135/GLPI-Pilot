@@ -12,6 +12,7 @@ internal static class RelaisAnswerChecks
     {
         internal readonly List<(RelaisWriting Writing, string Text)> Asked = [];
         internal string Reading = "", Answer = "", Talk = "", General = "";
+        internal string? Same;
         internal Func<RelaisWriting, Exception?> Fails = _ => null;
         internal static bool Is(RelaisWriting writing, RelaisWriting kind) => writing.Instructions == kind.Instructions;
         internal static bool IsAnswer(RelaisWriting writing) => Is(writing, RelaisPrompts.Answer(1, false));
@@ -22,7 +23,7 @@ internal static class RelaisAnswerChecks
             ct.ThrowIfCancellationRequested();
             Asked.Add((writing, text));
             if (Fails(writing) is { } error) return Task.FromException<string>(error);
-            var output = Is(writing, RelaisPrompts.Understand) ? Reading : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
+            var output = Same is not null && RelaisPrompts.IsSameProblem(writing) ? Same : Is(writing, RelaisPrompts.Understand) ? Reading : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
             if (written is not null) for (int i = 1; i <= output.Length; i++) written(output[..i]);
             return Task.FromResult(output);
         }
@@ -957,6 +958,14 @@ internal static class RelaisAnswerChecks
         Require(answer is { Message: RelaisPrompts.Near, SimilarCount: 1, Points.Count: 0, Sources.Count: 0 } &&
             answer.Similar.Single().Passages.Single() == new RelaisMentionPassage("Description du ticket", "Le papier se coince.") &&
             answer.Thread is { Answer.Length: 0, Cited.Count: 0, Said.Count: 0 }, "Le symptôme du ticket proche peut être lu, sans devenir une solution proposée : " + Show(answer));
+        // The model that reads tickets reads those offered as close too. Without a clear answer from it, they stay.
+        foreach (var (said, offered) in new[] { ("oui", true), ("non", false), ("peut-être", true) })
+        {
+            model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
+            answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
+            Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.Unknown)
+                && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer));
+        }
         using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
         {
             model = new Model { Reading = Read("recherche", "copieur", "Copieur qui coince"), Answer = "Utiles : aucun" };

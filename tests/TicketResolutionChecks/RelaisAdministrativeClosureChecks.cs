@@ -19,6 +19,10 @@ internal static class RelaisAdministrativeClosureChecks
             Expect(!RelaisAdministrativeClosure.Only(datedClosing + " Le câble réseau a été remplacé."),
                 "Une action ajoutée à la clôture du jour reste une preuve technique.");
         }
+        Expect(RelaisAdministrativeClosure.Only("Bonjour,\n\nLe problème étant résolu, nous clôturons ce ticket.\n\nCordialement,\n\nLes correspondants informatiques.\nLe service informatique")
+            && RelaisAdministrativeClosure.Only("Bonjour,\n\nSans retour de votre part, nous clôturons ce ticket.\n\nLe département assistance informatique")
+            && !RelaisAdministrativeClosure.Only("Le problème étant lié au câble, nous clôturons ce ticket."),
+            "Une formule de clôture signée par un service reste une formule ; la cause écrite avec elle reste lisible.");
         Expect(!RelaisAdministrativeClosure.Only(closing + " " + action)
             && !RelaisAdministrativeClosure.Only("Le dossier est clos. Le seuil est 45.")
             && !RelaisAdministrativeClosure.Only(closing + " Ouvrir le client.")

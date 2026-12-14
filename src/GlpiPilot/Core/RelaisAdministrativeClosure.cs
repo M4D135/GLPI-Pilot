@@ -10,16 +10,16 @@ internal static class RelaisAdministrativeClosure
     private static readonly Regex Token = new(@"[\p{L}\p{N}]+", RegexOptions.CultureInvariant);
     private static readonly Regex NamedTicket = new(@"\b(ticket|dossier) [\w@#.-]{1,32} (est (?:clos|cloture|ferme|resolu))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Reopen = new(@"\b(?:ouvrir|rouvrir|reprendre) (?:un |une |le |la |ce |cette )?(?:nouveau |nouvelle )?(?:ticket|dossier|demande)\b", RegexOptions.CultureInvariant);
-    private static readonly HashSet<string> Courtesy = new("bonjour merci bien bonne journee salutations cordialement personne equipe le la de du des centre service services support assistance bureau departement guichet informatique technique techniciens".Split(' '), StringComparer.Ordinal);
+    private static readonly HashSet<string> Courtesy = new("bonjour merci bien bonne journee salutations cordialement personne equipe le la les de du des centre service services support assistance bureau departement guichet informatique informatiques technique techniques techniciens correspondant correspondants".Split(' '), StringComparer.Ordinal);
     // Closed vocabulary: a single unrecognised detail, command or action keeps the entire solution eligible.
     private static readonly HashSet<string> Administrative = new(("""
         a absence accord accordons administratif administrative apres assistance au aucun aucune aujourdhui aux
         avec avez avons besoin bien bon bonjour bonne bureau c ce ceci cela centre ces cet cette chere chers ci
         client clos cloture cloturee cloturer cloturons comme concernant conclusion cordialement d dans de
-        demande demandes demandeur departement des donc dossier dossiers du e effet en equipe est et ete faute
+        demande demandes demandeur departement des donc dossier dossiers du e effet en equipe est et etant ete faute
         ferme fermee fermons fin gestion guichet il incident indiquant informatique intervention intervenue jour
         journee l la le les leur m madame merci monsieur n ne necessaire necessaires ni non nos notre nous
-        nouveau nouvel nouvelle numero numerote on p par pas personne pole pour precedent precedente precisant
+        nouveau nouvel nouvelle numero numerote on p par part pas personne pole pour precedent precedente precisant probleme
         rappel rappelant re reference references remercier remercions reponse reponses resolu resolue retour
         retours s sa salutation salutations sans se service services si signalement son soucis sous suite suivi
         support sur t technicien techniciens technique ticket tickets toutefois un une validation votre vous

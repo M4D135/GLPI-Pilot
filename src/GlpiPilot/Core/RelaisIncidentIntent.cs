@@ -21,10 +21,17 @@ internal static class RelaisIncidentIntent
     // A relative needs its own antecedent; a record's creation still qualifies the ticket.
     private static readonly Regex DescriptionClause = new(@"\S\s+(?<clause>(?:qui|que|dont|ou|est|sont|etait|etaient|reste|restent)\b)(?!\s+(?:(?:a|ont|est|sont)\s+)?(?:ete\s+)?(?:cree|ouvert|saisi|enregistre|cloture|ferme|resolu)\w*\b)", RegexOptions.CultureInvariant);
 
+    // « Je cherche à retrouver ce ticket », « je n’arrive pas à remettre la main sur l’incident ». A « dossier » said this way may be a folder.
+    private const string Regain = @"(?:je\s+(?:re)?cherche\s+(?:a\s+(?:(?:re)?trouver|(?:re)?mettre\s+la\s+main\s+sur)\s+)?|(?:je\s+(?:voudrais|veux|souhaite|souhaiterais|tente|dois|essa[iy]e|n['’]\s*arrive\s+(?:pas|plus))|j['’]\s*(?:aimerais|essa[iy]e)|impossible)\s+(?:(?:a|de)\s+)?(?:(?:re)?trouver|(?:re)?mettre\s+la\s+main\s+sur)\s+)";
+    private const string Regained = @"(?:tickets?|incidents?|signalements?)";
     private static readonly Regex Listing = new(
-        @"^(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
-        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?:(?:qui\s+)?(?:sont|est)\s+)?(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
+        @"^(?:(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
+        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)|" + Regain + @"(?:(?:les?|la|des|une?)\s+|l['’]\s*)" + Regained + @")\b(?:\s+(?:(?:qui\s+)?(?:sont|est)\s+)?(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    // « … ou c’est nouveau ? », « … ou je suis le premier ? » is the other half of the question, not the state of the tickets wanted.
+    private static readonly Regex Otherwise = new(@"[\s,]*\bou\s+(?:(?:bien|alors|sinon)\s+)?(?:(?:est-ce(?:\s+que\s+c['’]est)?|c['’]est|serait-ce|ce\s+serait)\s+(?:(?:quelque chose|un cas|un probleme|une panne|un souci)\s+(?:de\s+)?)?(?:tout\s+)?(?:nouve(?:au|lle)|inedit|(?:la|une)\s+premiere(?:\s+fois)?)|(?:est-ce\s+que\s+)?(?:je\s+suis|on\s+est|nous\s+sommes)\s+les?\s+(?:premiers?|seuls?)|pas(?:\s+(?:encore|du tout))?|non|jamais)(?=\s*(?:[?!.]|$))", RegexOptions.CultureInvariant);
+    // « Je cherche ce ticket pour voir s’il y a une solution connue »: what the ticket is wanted for. Its recorded solution comes with it.
+    private static readonly Regex Purpose = new(@"(?<=\b" + Regained + @"\b[^?!.;:]{0,60}?)[\s,]*\b(?:pour|afin\s+de)\s+(?:voir|savoir|verifier|regarder|connaitre|consulter|lire)\s+[^?!.;:]{0,50}\bsolutions?\b[^?!.;:]{0,30}(?=[?!.;:]|$)", RegexOptions.CultureInvariant);
     private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?|retours?\s+(?:d['’]\s*|des\s+|de\s+l['’]\s*)?(?:utilisat(?:eur|rice)s?|agents?|collegues?|usagers?))";
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
     private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
@@ -40,11 +47,13 @@ internal static class RelaisIncidentIntent
     private const string After = @"(?:\s+(?<etat>" + State + @"))?(?:\s+(?:a ce sujet|la[- ]dessus|sur ce sujet|sur ce point|sur ce probleme|pour (?:ca|cela)|qui en parle\w*|qui (?:le|la|les|en) (?:mentionne|decri|parle|trait)\w*|correspondant\w*|qui (?:y )?correspond\w*|similaires?|semblables?|de ce (?:type|genre)|comme (?:ca|celui-ci|celle-ci)|en parle\w*|parle\w* de (?:ca|cela)|(?:le|la|les|en) (?:mentionne|decri|trait)\w*|mentionne\w*|correspond\w*|concerne\w* (?:ca|cela)|traite\w* de (?:ca|cela)|s['’]y rapporte\w*|y fait reference|fait reference a (?:ca|cela)|(?:est-ce|c['’]est)\s+(?:signale|decrit|mentionne|consigne)\w*|(?:est|a ete|ont ete|sont)\s+(?:deja\s+)?(?:ouvert|cree|signale|enregistre)\w*|deja|encore|actuellement|en ce moment|svp|s['’]il (?:te|vous) plait))*";
     private static readonly Regex AnotherSubject = new(@"\b(?:et|puis|ainsi que)\s+(?:(?:(?:un|une|des)\s+autres?(?:\s+" + Noun + @")?|(?:un|une|des)\s+" + Noun + @")\s+)?(?:sur|pour|concernant|au sujet d(?:e|u|es)|a propos d(?:e|u|es))\b", RegexOptions.CultureInvariant);
     private static readonly Regex SameSubject = new("^" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
-    private static readonly Regex RepeatedRequest = new("^(?:" + Find + "|" + Exists + "|" + Which + ")" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
+    private const string Return = Regain + @"(?:(?:cet?|ces|les?|la|des|une?)\s+|l['’]\s*)";
+    // Right after a request for tickets, « ce dossier » is one of them.
+    private static readonly Regex RepeatedRequest = new("^(?:" + Find + "|" + Return + Noun + "|" + Exists + "|" + Which + ")" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
     private static readonly Regex AnyRecord = new(@"\b" + Noun + @"\b", RegexOptions.CultureInvariant);
-    private static readonly Regex RequestHead = new(@"\b(?:" + Exists + "|" + Opened + "|" + Reported + ")" + After, RegexOptions.CultureInvariant);
+    private static readonly Regex RequestHead = new(@"\b(?:" + Exists + "|" + Opened + "|" + Reported + "|" + Return + Regained + ")" + After, RegexOptions.CultureInvariant);
     // « Un agent signale … : y a-t-il un ticket à ce sujet ? » The request closes the sentence; the subject precedes it.
-    private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.+?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + ")" + After + @")\s*[?!.]*$",
+    private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.+?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + "|" + Return + Regained + ")" + After + @")\s*[?!.]*$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     // « Y a-t-il un ticket sur … ? », « Quelqu’un a-t-il déjà signalé que … ? » The request opens the sentence.
     private static readonly Regex Asked = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?:(?:je\s+(?:voudrais|veux|souhaite|souhaiterais|aimerais)\s+savoir|(?:pouvez-vous|peux-tu|pourriez-vous|pourrais-tu)\s+(?:me\s+)?(?:dire|indiquer|confirmer)|dites-moi|dis-moi)\s+)?(?<ask>(?:" + Exists + "|" + Opened + "|" + Reported + ")" + After
@@ -110,6 +119,7 @@ internal static class RelaisIncidentIntent
         var whole = head.Success && (head.Index == 0 || RelaisMessage.Read(raw[..head.Index]).Kind == RelaisMessage.Social)
             ? head.Value + " " + TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(raw[(head.Index + head.Length)..]).Query)
             : TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(question).Query).Trim();
+        whole = Purpose.Replace(Otherwise.Replace(whole, ""), "");
         // When and how the incident happened belong to the description that precedes the request, not to the filters of a listing.
         var narrated = Narrated.Match(whole);
         if (narrated.Success && Asks(whole, narrated.Groups["ask"]))
@@ -121,7 +131,7 @@ internal static class RelaisIncidentIntent
                 // A short description still needs an identifiable device or code.
                 if (description.Trim().Length < 8 && !Terms(description).Any(term => term.Subject)) return null;
                 return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(description) ? null
-                    : Build(question, description, narrated.Groups["etat"].Value, true);
+                    : Build(question, opening.Success ? opening.Groups["sujet"].Value : description, narrated.Groups["etat"].Value, true);
             }
         }
         var match = Listing.Match(whole);
@@ -174,7 +184,9 @@ internal static class RelaisIncidentIntent
         var reported = AskedHow.Match(unquoted, ask.Index);
         if (Witnessed.IsMatch(ask.Value) && reported.Success && reported.Index < ask.Index + ask.Length)
             unquoted = unquoted.Remove(reported.Index, reported.Length).Insert(reported.Index, new string(' ', reported.Length));
-        return !Procedure.IsMatch(unquoted) && (whole.EndsWith('?') || !Statement.IsMatch(ask.Value));
+        // « On a déjà eu ce souci ? Je cherche le ticket. » asks in its first sentence.
+        var stop = unquoted.IndexOfAny(['?', '!', '.', ';'], ask.Index + ask.Length);
+        return !Procedure.IsMatch(unquoted) && (whole.EndsWith('?') || stop >= 0 && unquoted[stop] == '?' || !Statement.IsMatch(ask.Value));
     }
 
     private static Request? Build(string question, string tail, string state, bool worded)
@@ -336,6 +348,9 @@ internal static class RelaisIncidentIntent
 
     private sealed record Candidate(RelaisTicketMention Mention, string Text, string Description);
 
+    /// <summary>What the reranker and the model read of a ticket.</summary>
+    internal static string ReadText(TicketLibraryDocument doc) => RelaisVectors.Cut(doc.Seed.Title + "\n" + RelaisTicketView.Description(doc), RelaisSearch.RankedCharacters);
+
     // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
     // Words place a ticket worded like the request; the meaning finds it however it is worded, and the reranker orders both. The model,
     // where there is one, reads the best of them and keeps the problem asked about. Without its answer the reranker alone decides.
@@ -419,7 +434,7 @@ internal static class RelaisIncidentIntent
                     mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
                         { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
                 }
-                list.Add(new(mention, RelaisVectors.Cut(doc.Seed.Title + "\n" + description, RelaisSearch.RankedCharacters), RelaisVectors.Flat(description)));
+                list.Add(new(mention, ReadText(doc), RelaisVectors.Flat(description)));
             }
             return list;
         }

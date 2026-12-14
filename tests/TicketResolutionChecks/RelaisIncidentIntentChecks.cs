@@ -115,6 +115,28 @@ internal static class RelaisIncidentIntentChecks
             && Reads("Y a-t-il un dossier sur le routeur ?","routeur")
             && Reads("Y a-t-il un dossier sur le routeur ??","routeur"),
             "26.1 voisin : la reformulation déjà reconnue et la demande simple gardent le sujet.");
+        Check(Reads("Quelqu’un a-t-il déjà signalé que la souris se bloque, ou c’est nouveau ?","souris se bloque")
+            && Reads("Y a-t-il un ticket sur un scanner qui ne numérise plus, ou est-ce nouveau ?","scanner qui ne numerise plus")
+            && Reads("On a déjà eu un souci de pointeuse ou c’est la première fois ?","souci de pointeuse"),
+            "« Ou c’est nouveau ? » est l’autre moitié de la question, pas un statut.");
+        Check(Reads("Quels tickets nouveaux concernent le scanner ?","scanner",1)
+            && Reads("Y a-t-il des tickets nouveaux sur le scanner ?","scanner",1)
+            && Reads("Quelqu’un a déjà eu un souci avec un nouveau téléphone muet ?","souci avec un nouveau telephone muet"),
+            "Le statut « Nouveau » demandé pour des tickets reste un filtre.");
+        Check(Reads("Quelqu’un a déjà signalé une panne de vidéoprojecteur ? Je cherche à retrouver ce ticket.","panne de videoprojecteur")
+            && Reads("On a déjà eu une panne de vidéoprojecteur ? J’aimerais retrouver ce dossier.","panne de videoprojecteur")
+            && Reads("Je n’arrive pas à remettre la main sur l’incident du photocopieur.","photocopieur")
+            && Reads("J’essaie de retrouver un ticket où l’écran restait noir.","ecran restait noir")
+            && Reads("L’écran du guichet est noir. Je voudrais retrouver le ticket.","ecran du guichet est noir"),
+            "Vouloir retrouver un ticket est une recherche, quelle que soit la tournure.");
+        Check(RelaisIncidentIntent.Query("Je n’arrive pas à trouver le dossier partagé sur le serveur.") is null
+            && RelaisIncidentIntent.Query("Je voudrais un ticket pour mon écran cassé.") is null
+            && RelaisIncidentIntent.Query("Ce ticket est-il résolu ?") is null,
+            "Un dossier de fichiers, une demande d’ouverture et une question sur un ticket ne sont pas des recherches.");
+        Check(Reads("On a déjà eu une panne de borne ? Je cherche le ticket pour voir s’il y a une solution connue.","panne de borne")
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà eu une panne de borne ? Je cherche une solution.") is null
+            && RelaisIncidentIntent.Query("Quelqu’un a déjà eu une panne de borne ? Quelle est la solution ?") is null,
+            "Chercher un ticket pour sa solution reste une recherche ; demander la solution garde son parcours.");
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 

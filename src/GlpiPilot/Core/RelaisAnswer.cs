@@ -679,6 +679,30 @@ internal static class RelaisAnswer
     internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, again, ct) =>
         (await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem, RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false))
             .Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
+    /// <summary>The same confirmation, which answers at once about a ticket that it has already read.</summary>
+    private static RelaisIncidentIntent.Confirmation? Remembered(RelaisIncidentIntent.Confirmation? confirm)
+    {
+        if (confirm is null) return null;
+        var read = new Dictionary<(string Question, string Ticket, bool Again), bool>();
+        return async (question, ticket, again, ct) => read.TryGetValue((question, ticket, again), out var said) ? said
+            : read[(question, ticket, again)] = await confirm(question, ticket, again, ct).ConfigureAwait(false);
+    }
+
+    // Without its answer, the tickets stay as their meaning and their words place them.
+    private static async Task<List<RelaisTicketMention>> SameProblemAsync(List<RelaisTicketMention> near, List<RelaisTicketView> close, string message,
+        RelaisIncidentIntent.Confirmation confirm, CancellationToken ct)
+    {
+        var kept = new List<RelaisTicketMention>();
+        try
+        {
+            for (var i = 0; i < near.Count; i++)
+                if (await confirm(message, RelaisIncidentIntent.ReadText(close[i].Document), false, ct).ConfigureAwait(false)) kept.Add(near[i]);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return near; }
+        return kept;
+    }
+
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
 
     /// <summary>A part of a ticket, short and without the blank lines that separate the pieces.</summary>
@@ -934,11 +958,16 @@ internal static class RelaisAnswer
                 return TicketLibraryRelaisAssistant.Changed();
             // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
             if (!publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive && !asked.Failed && asked.Thread is null
-                && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
-                && await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk), Confirmation(talk)).ConfigureAwait(false) is { } reported)
+                && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0)
             {
-                steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
-                return reported with { Steps = steps };
+                var confirm = Remembered(Confirmation(talk));
+                if (await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk), confirm).ConfigureAwait(false) is { } reported)
+                {
+                    steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
+                    return reported with { Steps = steps };
+                }
+                // The model reads what is offered as close too: a ticket about something else is not close.
+                if (confirm is not null && near.Count > 0) near = await SameProblemAsync(near, close, message, confirm, ct).ConfigureAwait(false);
             }
             var none = choice.Unconfirmed.Length > 0 ? choice.Unconfirmed : written.Text.Length > 0 ? written.Text
                 : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : asked.WithoutProof(near.Count);
