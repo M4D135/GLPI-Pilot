@@ -58,6 +58,21 @@ Le calcul dispose d’un budget propre de deux minutes. Quand le reclasseur est 
 
 Le [lot R](chantier-5.9/LOT-R-RECLASSEUR.md) distingue ce raccord R3a du futur reclassement des tickets et documents R3b. Le contrôle `--relais-rank-real <pack>` prépare une mesure synthétique avec les vrais poids sous Windows ; ni son ajout au workflow ni les tests du protocole ne prouvent un gain sur les questions des utilisateurs. La case reste décochée tant que le banc avec et sans reclassement et les mesures sur un PC de 32 Go n’ont pas justifié un autre défaut.
 
+## Ce que la recherche de tickets reprend de KBZA
+
+Deux règles viennent du moteur de notes de KBZA 2.36, que GLPI n’embarque pas. Elles sont réécrites dans l’application, pour les tickets conservés.
+
+| Règle | Effet dans l’Assistant | Code |
+| --- | --- | --- |
+| Mots écrits en un ou en deux | « télé travail » et « télé-travail » cherchent aussi « télétravail ». Chaque moitié doit compter au moins trois lettres ; un nombre, un mot outil ou une ponctuation ne joignent rien, et une question qui porte un code garde ses mots tels quels. | `TicketLibraryResolutionService.RelaisJoined`, `RelaisIncidentDescriptions.Joined` |
+| Un constat daté n’est pas l’état présent | « Le serveur est-il toujours en panne ? » reçoit, avec les tickets, un rappel : ils disent ce qui a été noté, pas l’état actuel, et la date du plus récent. Le rappel n’apparaît que si un ticket daté est montré ; une recherche de GLPI en direct n’en a pas besoin. | `RelaisPresent` |
+
+L’inverse de la première règle n’est pas couvert : une question en un mot ne cherche pas un ticket qui l’écrit en deux. Sur la bibliothèque qui sert aux essais, cette écriture est rare : un seul ticket pour « télétravail », contre quatre-vingt-quinze en un mot.
+
+Restent propres à KBZA, sans équivalent dans la recherche de tickets : sa fusion des classements par les mots et par le sens, parce que le reclasseur puis la lecture de chaque ticket par le modèle décident ici, et ses outils d’évaluation, parce que l’application a les siens.
+
+Ces deux règles sont contrôlées sur des phrases et des tickets inventés (`RelaisPresentChecks`). Elles ne prouvent pas un gain sur les questions des utilisateurs : aucune des questions d’essai ne demande l’état présent.
+
 ## Provenance, corrections et absence de résurrection
 
 Chaque événement GLPI conserve les références des tickets et passages documentaires qui ont réellement servi. Une citation conversationnelle ajoute l’événement parent, sa conversation, son hash, sa révision et la révision du graphe de corrections. Le rappel revérifie récursivement ces parents et leurs droits ; les références sont bornées et ne sont jamais tronquées silencieusement pour pouvoir prétendre avoir tout conservé.

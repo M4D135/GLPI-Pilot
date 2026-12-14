@@ -159,6 +159,7 @@ try
     await Check("Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI", RelaisBenchChecks.Run);
     await Check("Banc d’essai · questions tirées de l’historique : éligibilité, répartition, déterminisme et rapport sans titre ni numéro", () => RelaisBenchChecks.HistoryAsync(root));
     await Check("Assistant · demandes vagues et recherches d’incidents ouverts", () => RelaisIncidentIntentChecks.RunAsync(root));
+    await Check("Assistant · mots joints et état présent", () => RelaisPresentChecks.RunAsync(root));
     await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));
     await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);
     await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);

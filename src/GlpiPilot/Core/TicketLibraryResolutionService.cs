@@ -165,7 +165,7 @@ public static class TicketLibraryResolutionService
         // Literal diagnostics take priority: synonyms can displace the very snippet containing the supplied error code.
         if (words.Any(word => word.Code)) return string.Join(" OR ", words.Select(word => Numeric(word.Text)
             ? TicketLibrarySearch.QuoteTerm(word.Text) : TicketLibrarySearch.MatchQuery(word.Text)));
-        return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Distinct(StringComparer.OrdinalIgnoreCase));
+        return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Concat(RelaisJoined(terms).Select(j => RelaisFtsWord(j.Word))).Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
     // Family forms stay literal. Another word of four letters or more also matches its plural and feminine forms.
@@ -175,6 +175,8 @@ public static class TicketLibraryResolutionService
         if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return RelaisFamilyForms(forms).Select(TicketLibrarySearch.QuoteTerm);
         return [stem.Length >= 4 && !Numeric(word.Text) ? "\"" + stem + "\"*" : TicketLibrarySearch.QuoteTerm(word.Text)];
     }
+
+    internal static string RelaisFtsWord(string key) => "\"" + RelaisCanonical(key) + "\"*";
 
     // Expand only plural endings that the same comparison key already accepts.
     private static IEnumerable<string> RelaisFamilyForms(string[] forms) => forms.SelectMany(form => new[] { form, form + "s", form + "x" })
@@ -193,14 +195,42 @@ public static class TicketLibraryResolutionService
     /// <summary>One distinctive term of a question: its comparison key and the form the operator typed.</summary>
     internal sealed record RelaisTerm(string Key, string Text, bool Code)
     {
+        /// <summary>The words that hold this one together with its neighbour, separated by a space.</summary>
+        internal string Joined { get; init; } = "";
         /// <summary>An error code or a named device, product or service: a ticket must be about it.</summary>
         public bool Subject => Code || RelaisSubjectKeys.Contains(Key);
         public bool Broad => Key is "réseau" or "serveur" or "restaurer";
     }
 
-    internal static RelaisTerm[] RelaisQueryTerms(string text) => RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
-        .Select(w => new RelaisTerm(RelaisCanonical(w.Key), w.Text, w.Code)).DistinctBy(t => t.Key, StringComparer.Ordinal)
-        .OrderByDescending(t => t.Code).Take(MaximumTerms).ToArray();
+    internal static RelaisTerm[] RelaisQueryTerms(string text)
+    {
+        var joined = RelaisJoined(text);
+        return RelaisWords(text).Where(w => !QuestionWords.Contains(w.Key))
+            .Select(w => new RelaisTerm(RelaisCanonical(w.Key), w.Text, w.Code)
+                { Joined = string.Join(' ', joined.Where(j => j.First == w.Key || j.Second == w.Key).Select(j => j.Word).Distinct()) })
+            .DistinctBy(t => t.Key, StringComparer.Ordinal).OrderByDescending(t => t.Code).Take(MaximumTerms).ToArray();
+    }
+
+    // Three letters on each side, and letters only: a number, a code or a short word keeps its own form.
+    private static bool Joins(string word) => word.Length >= 3 && word.All(char.IsLetter);
+
+    /// <summary>What tickets may write as one word: « télé travail » and « télé-travail » are also « télétravail ». The rule comes from the
+    /// KBZA memory. Nothing is joined in a question that names a code.</summary>
+    internal static IReadOnlyList<(string Word, string First, string Second)> RelaisJoined(string text)
+    {
+        var words = Regex.Matches(text, WordPattern, RegexOptions.CultureInvariant).Select(m => (m.Index, End: m.Index + m.Length, Key: Normalize(m.Value))).ToList();
+        var joined = new List<(string, string, string)>();
+        if (words.Any(w => w.Key.Any(char.IsDigit) && w.Key.Any(char.IsLetter))) return joined;
+        for (var i = 0; i < words.Count; i++)
+        {
+            var key = words[i].Key;
+            if (key.Split('-') is [var left, var right] && Joins(left) && Joins(right)) joined.Add((left + right, key, key));
+            if (i + 1 == words.Count || !string.IsNullOrWhiteSpace(text[words[i].End..words[i + 1].Index])) continue;
+            var next = words[i + 1].Key;
+            if (Joins(key) && Joins(next) && !new[] { key, next }.Any(w => StopWords.Contains(w) || QuestionWords.Contains(w))) joined.Add((key + next, key, next));
+        }
+        return joined;
+    }
 
     /// <summary>Distinctive words of a text in reading order, folded like question terms. Stop words and repeats are dropped.</summary>
     internal static string[] RelaisContentWords(string text) => RelaisWords(text).Select(w => RelaisCanonical(w.Key)).Distinct(StringComparer.Ordinal).ToArray();

@@ -60,7 +60,7 @@ internal static class RelaisIncidentIntent
         + @")\s*,?\s*(?:(?:pour|sur|concernant|au sujet d(?:e|u|es)|a propos d(?:e|u|es)|lie(?:e|s|es)? a(?:u|ux)?|relati(?:f|fs|ve|ves) a(?:u|ux)?|que|qu['’]|qui (?:parle|concerne|mentionne|decri)\w*(?:\s+d(?:e|u|es))?)\s*)?(?<sujet>\S.{2,})$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private static readonly Regex Statement = new(@"^(?:il y a|il existe|vous avez|tu as|on a)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner|quelles?\s+(?:etapes?|manipulations?)\s+(?:suivre|effectuer|realiser|faire))\b", RegexOptions.CultureInvariant);
+    internal static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner|quelles?\s+(?:etapes?|manipulations?)\s+(?:suivre|effectuer|realiser|faire))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Quoted = new(@"«[^»]*»|“[^”]*”|""[^""]*""", RegexOptions.CultureInvariant);
     private static readonly Regex People = new(@"\b(?:technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|priorites?|categories?)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Settled = new(@"^resolus?(?:\s|$)", RegexOptions.CultureInvariant);
@@ -358,7 +358,9 @@ internal static class RelaisIncidentIntent
         bool inDescription = false, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
         Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null)
     {
-        var keys = Terms(request.Text).Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+        var asked = Terms(request.Text);
+        var keys = asked.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+        var joined = RelaisIncidentDescriptions.Joined(asked);
         // What the model refused does not come back if it fails later.
         var refused = new HashSet<string>(StringComparer.Ordinal);
         if (rank is null || meaning is null) return await PlacedAsync(await MatchWordsAsync(store, installation, request, ct, inDescription, rank).ConfigureAwait(false)).ConfigureAwait(false);
@@ -430,7 +432,7 @@ internal static class RelaisIncidentIntent
                 if (description.Length == 0 && mention is null) continue;
                 if (mention is null)
                 {
-                    var body = RelaisIncidentDescriptions.Best(description, keys);
+                    var body = RelaisIncidentDescriptions.Best(description, keys, joined);
                     mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
                         { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
                 }
@@ -490,6 +492,7 @@ internal static class RelaisIncidentIntent
         // An optional reranker may still confirm a phrasing whose device word is absent from the library.
         if (inDescription && (rank is null ? !topic.Describable : topic.Rare.Count == 0)) return new([], topic, 0);
         var keys = terms.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
+        var joined = RelaisIncidentDescriptions.Joined(terms);
         // « Après saisie de son adresse mail » names an identifier, not the mail service the ticket would have to be about.
         var text = TicketLibraryResolutionService.RelaisNormalize(request.Text);
         var addressOnly = Mail.Matches(text).Count is > 0 and var mails && mails == Address.Matches(text).Count;
@@ -508,8 +511,8 @@ internal static class RelaisIncidentIntent
             if (doc is null || doc.Installation != installation || !TicketLibraryRules.IsContentConfirmed(doc) || !doc.DetailComplete) continue;
             if (request.StatusCodes.Count > 0 && (doc.Seed.StatusCode is not int code || !request.StatusCodes.Contains(code))) continue;
             var description = RelaisTicketView.Description(doc);
-            var title = RelaisIncidentDescriptions.Best(doc.Seed.Title, keys);
-            var body = RelaisIncidentDescriptions.Best(description, keys);
+            var title = RelaisIncidentDescriptions.Best(doc.Seed.Title, keys, joined);
+            var body = RelaisIncidentDescriptions.Best(description, keys, joined);
             var observed = (inDescription ? body.Keys : body.Keys.Union(title.Keys)).ToHashSet(StringComparer.Ordinal);
             var named = observed.Count(subjects.Contains);
             if (observed.Count == 0 || subjects.Count > 0 && named == 0 || events.Count > 0 && !body.Keys.Overlaps(events)) continue;
