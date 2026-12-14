@@ -36,22 +36,27 @@ internal static class RelaisJournalChecks
         await Add("48301", "Hotte du laboratoire", "La hotte aspirante du laboratoire vibre fort au démarrage.");
         await Add("48302", "Hotte de la cuisine", "La hotte aspirante de la cuisine reste éteinte.");
         const string question = "Y a-t-il un ticket sur la hotte aspirante du laboratoire qui vibre ?";
-        var read = 0;
-        async Task<(string Answer, int Read, JsonArray Steps)> Ask(RelaisJournal? journal)
+        async Task<(string Answer, List<(RelaisWriting Writing, string Text)> Read, List<string> Replies, JsonArray Steps)> Ask(RelaisJournal? journal)
         {
-            read = 0;
+            List<(RelaisWriting, string)> read = [];
+            List<string> replies = [];
             using var noting = RelaisJournal.Use(journal);
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, talk: new RelaisTalk
             {
-                Write = RelaisJournal.Heard((_, text, _, _) => { read++; return Task.FromResult(text.Contains("vibre fort", StringComparison.Ordinal) ? "oui" : "non"); }),
+                Write = RelaisJournal.Heard((writing, text, _, _) =>
+                {
+                    read.Add((writing, text));
+                    replies.Add(text.Contains("vibre fort", StringComparison.Ordinal) ? "oui" : "non");
+                    return Task.FromResult(replies[^1]);
+                }),
                 Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 127, 1 }).ToArray()),
                 Rank = (_, passages, _) => Task.FromResult<float[]?>(passages.Select(p => p.Contains("laboratoire", StringComparison.Ordinal) ? 3.25f : -2f).ToArray())
             });
-            return (answer.Mode + "|" + answer.Message + "|" + JsonSerializer.Serialize(answer.Similar), read, journal?.Steps() ?? []);
+            return (answer.Mode + "|" + answer.Message + "|" + JsonSerializer.Serialize(answer.Similar), read, replies, journal?.Steps() ?? []);
         }
         var silent = await Ask(null);
         var heard = await Ask(new RelaisJournal());
-        Require(silent.Answer == heard.Answer && silent.Read == heard.Read && silent.Answer.StartsWith("incidents|", StringComparison.Ordinal),
+        Require(silent.Answer == heard.Answer && silent.Read.SequenceEqual(heard.Read) && silent.Answer.StartsWith("incidents|", StringComparison.Ordinal),
             "Enregistrer ne change ni la réponse ni ce que le modèle lit : " + silent.Answer + " / " + heard.Answer);
         Require(!RelaisJournal.On && silent.Steps.Count == 0, "Hors enregistrement, rien n’est noté.");
         var steps = heard.Steps.Select(step => step!.AsObject()).ToList();
@@ -63,8 +68,9 @@ internal static class RelaisJournalChecks
         Require((string?)One("classement")["tickets"]![0]!["cle"] == key && (double)One("classement")["tickets"]![0]!["score"]! == 3.25, "Le classement garde l’ordre et les notes.");
         var said = steps.Where(step => (string?)step["etape"] == "avis").ToList();
         Require((string?)One("lecture")["genre"] == "incident" && ((string?)One("lecture")["recherche"])!.Contains("hotte", StringComparison.Ordinal), "Ce que les mots suffisent à comprendre est dit aussi : " + heard.Steps.ToJsonString());
-        Require(said.Count == heard.Read && said.Any(step => (string?)step["cle"] == key && (string?)step["dit"] == "oui"), "Chaque avis du modèle est noté avec son ticket : " + Names());
-        Require(steps.Count(step => (string?)step["etape"] == "modele") == heard.Read && (string?)One("modele")["consigne"] == "avis"
+        Require(said.Count == heard.Read.Count && said.Any(step => (string?)step["cle"] == key && (string?)step["dit"] == "oui"), "Chaque avis du modèle est noté avec son ticket : " + Names());
+        var calls = steps.Where(step => (string?)step["etape"] == "modele").ToList();
+        Require(calls.Count == heard.Read.Count && calls.Select(step => (string?)step["reponse"]).SequenceEqual(heard.Replies) && (string?)One("modele")["consigne"] == "avis"
             && ((string?)One("modele")["texte"])!.Contains("hotte", StringComparison.Ordinal), "Ce que le modèle lit et répond est gardé.");
         Require((string?)One("retenus")["cles"]![0] == key && steps.All(step => step.ContainsKey("ms")), "Les tickets retenus et l’heure de chaque étape sont notés.");
 
@@ -94,8 +100,8 @@ internal static class RelaisJournalChecks
         // Two questions at once keep their own notes, and a note that fails never reaches the question.
         RelaisJournal one = new(), other = new();
         await Task.WhenAll(Noted(one, "a"), Noted(other, "b"), Noted(null, "c"));
-        Require(one.Steps().ToJsonString().Contains("\"a\"", StringComparison.Ordinal) && !one.Steps().ToJsonString().Contains("\"b\"", StringComparison.Ordinal)
-            && one.Steps().Count == 20 && other.Steps().Count == 20, "Deux questions en même temps gardent chacune leur journal.");
+        Require(!one.Steps().ToJsonString().Contains("\"b\"", StringComparison.Ordinal) && one.Steps().Select(step => (string?)step!["name"]).SequenceEqual(Enumerable.Repeat("a", 20))
+            && other.Steps().Select(step => (string?)step!["name"]).SequenceEqual(Enumerable.Repeat("b", 20)), "Deux questions en même temps gardent chacune leur journal.");
         var broken = new RelaisJournal();
         using (RelaisJournal.Use(broken))
         {
@@ -107,11 +113,140 @@ internal static class RelaisJournalChecks
         RelaisJournal.Note("essai", () => { built = true; return new { }; });
         Require(!built, "Sans enregistrement, la donnée d’une étape n’est même pas préparée.");
 
+        var cached = new RelaisJournal();
+        var readings = 0;
+        using (RelaisJournal.Use(cached))
+        {
+            var confirm = RelaisAnswer.Remembered(async (_, _, again, _) =>
+            {
+                await Task.Yield();
+                readings++;
+                RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true, Preference: again ? -3 : -1, ThoughtTokens: again ? 90 : 0));
+                return false;
+            })!;
+            foreach (var again in new[] { false, true, false })
+            {
+                var accepted = await confirm(question, "Hotte", again, default);
+                Require(!accepted, "Le refus est conservé.");
+                RelaisJournal.Judged(key, "Hotte", again, accepted);
+            }
+        }
+        var refusals = cached.Steps().Where(step => (string?)step!["etape"] == "avis").ToList();
+        Require(readings == 2 && refusals.Count == 2 && (double?)refusals[0]!["ecart"] == -1 && (double?)refusals[1]!["ecart"] == -3
+            && !(bool)refusals[0]!["reflechi"]! && (bool)refusals[1]!["reflechi"]!, "Un retour du cache ne crée pas un troisième avis : " + cached.Steps());
+        await RecordingsAsync(Path.Combine(root, "essais"));
+
         static async Task Noted(RelaisJournal? journal, string name)
         {
             using var noting = RelaisJournal.Use(journal);
             for (var i = 0; i < 20; i++) { RelaisJournal.Note("essai", () => new { name }); await Task.Yield(); }
         }
+    }
+
+    private static async Task RecordingsAsync(string root)
+    {
+        var notices = new List<string>();
+        static string FileOf(RelaisJournalRun run) => Path.Combine(run.Folder, RelaisJournalRun.FileName);
+        async Task<RelaisJournalRun> Start(string id, DateTimeOffset? at = null, int limit = 4096, Action<string>? notify = null)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, id)).FullName;
+            var run = new RelaisJournalRun(folder, "", at ?? DateTimeOffset.Now, (_, notice) => (notify ?? notices.Add)(notice),
+                path => Task.FromResult<object?>(path), limit);
+            await run.StartAsync(new { nom = "" }, default);
+            return run;
+        }
+        var time = DateTimeOffset.Now.AddMinutes(-1);
+        var first = await Start("20261214-120000-f00000", time);
+        var broken = Directory.CreateDirectory(Path.Combine(root, "20261214-120001-ffffff")).FullName;
+        var partial = Path.Combine(broken, RelaisJournalRun.FileName);
+        await File.WriteAllTextAsync(partial + ".tmp", "{");
+        Require(RelaisJournalRun.Last(root).Folder == first.Folder && !File.Exists(FileOf(first) + ".tmp"), "Un en-tête temporaire reste invisible.");
+        await File.WriteAllTextAsync(partial, "{\"type\":\"debut\"");
+        Require(RelaisJournalRun.Last(root).Folder == first.Folder, "Un ancien en-tête tronqué ne masque pas un journal lisible.");
+        var later = await Start("20261214-120000-100000", time.AddTicks(1));
+        Require(RelaisJournalRun.Last(root).Folder == later.Folder, "Une fraction de seconde départage deux essais.");
+        var tied = await Start("20261214-120000-000000", time.AddTicks(1));
+        var older = await Start("20261214-120000-eeeeee", time);
+        Require(RelaisJournalRun.Last(root).Folder == tied.Folder, "À début égal, l’ordre enregistré tranche. Une date antérieure reste antérieure.");
+        var note = Path.Combine(tied.Folder, "note.txt");
+        await File.WriteAllTextAsync(note, "à conserver");
+        RelaisJournalRun.Delete(RelaisJournalRun.Last(root).Folder);
+        Require(await File.ReadAllTextAsync(note) == "à conserver" && !File.Exists(FileOf(tied)) && RelaisJournalRun.Last(root).Folder == later.Folder,
+            "La suppression préserve les fichiers personnels et l’essai précédent.");
+        RelaisJournalRun.Delete(older.Folder);
+        Require(!Directory.Exists(older.Folder), "Le dossier vide est supprimé.");
+
+        JsonObject answer = new() { ["state"] = "preview", ["preview"] = new JsonObject() };
+        var summary = RelaisJournal.ActionSummary(answer);
+        Require((string?)summary?["mode"] == "action" && summary!["preview"] is null && RelaisJournal.ActionSummary(new() { ["state"] = "search" }) is null,
+            "Une action ne garde que son résumé et une demande de recherche attend sa réponse.");
+        later.Question("", new() { ["type"] = "question", ["reponse"] = summary }, answer);
+        Require((int?)answer["journal"] == 1 && (string?)answer["essai"] == later.Id && answer["preview"] is JsonObject, "Une préparation porte son numéro et son essai.");
+        RelaisJournalRun.CheckTrial(JsonSerializer.SerializeToElement(answer), later.Id);
+        RelaisJournalRun.CheckTrial(JsonSerializer.SerializeToElement(new { }), later.Id);
+        foreach (var id in new[] { first.Id, null })
+        {
+            try { RelaisJournalRun.CheckTrial(JsonSerializer.SerializeToElement(answer), id); throw new InvalidDataException("Avis accepté hors de son essai."); }
+            catch (InvalidOperationException error) when (error.Message == "Cette réponse appartient à un essai terminé.") { }
+        }
+        Require((string?)await later.StopAsync() == later.Folder && notices.SequenceEqual([""]) && File.ReadAllLines(FileOf(later)).Length == 3,
+            "L’arrêt demandé attend la question, puis la fin.");
+        File.Delete(FileOf(first));
+        Require(await first.StopAsync() is null && notices.SequenceEqual(["", RelaisJournalRun.Failed]) && !File.Exists(FileOf(first)),
+            "Un arrêt impossible signale la panne à la page sans recréer un journal sans en-tête.");
+
+        var expired = await Start("retard", DateTimeOffset.Now.AddHours(-13));
+        JsonObject late = new();
+        expired.Question("", new() { ["type"] = "question" }, late);
+        await expired.StopAsync();
+        Require(!late.ContainsKey("journal") && File.ReadAllLines(FileOf(expired)).Length == 2 && notices[^1].Contains("douze heures", StringComparison.Ordinal),
+            "Après douze heures, la question arrive sans être enregistrée.");
+        var closed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var idle = await Start("repos", DateTimeOffset.Now.AddHours(-12), notify: closed.SetResult);
+        idle.Arm();
+        Require((await closed.Task.WaitAsync(TimeSpan.FromSeconds(5))).Contains("douze heures", StringComparison.Ordinal)
+            && File.ReadAllLines(FileOf(idle)).Length == 2, "Un essai sans nouvelle question se termine seul.");
+
+        const int limit = 1300;
+        var small = await Start("limite", limit: limit);
+        small.Question("", new() { ["type"] = "question" }, new());
+        var mark = new { type = "avis", n = 1, avis = "bonne", commentaire = new string('a', 500) };
+        await small.MarkAsync(1, mark);
+        try { await small.MarkAsync(1, mark); throw new InvalidDataException("Avis de trop accepté."); }
+        catch (InvalidOperationException error) when (error.Message == RelaisJournalRun.Ended) { }
+        await small.StopAsync();
+        var lines = File.ReadAllLines(FileOf(small));
+        Require(lines.Length == 4 && lines.Sum(line => line.Length + 1) <= limit && lines[^1].Contains("taille maximale", StringComparison.Ordinal)
+            && small.Judged == 1, "Chaque avis compte, même répété, et la fin tient dans la limite.");
+        var full = await Start("question", limit: limit);
+        JsonObject tooLong = new();
+        full.Question("", new() { ["type"] = "question", ["question"] = new string('a', limit) }, tooLong);
+        await full.StopAsync();
+        Require(tooLong.Count == 0 && File.ReadAllLines(FileOf(full)).Length == 2 && notices[^1].Contains("taille maximale", StringComparison.Ordinal),
+            "Une question qui ne tiendrait pas dans le journal n’est pas numérotée.");
+
+        var burst = await Start("suite", limit: 32768);
+        for (var n = 1; n <= 301; n++) burst.Question("", new() { ["type"] = "question" }, new());
+        await burst.StopAsync();
+        var saved = File.ReadAllLines(FileOf(burst));
+        Require(saved.Length == 302 && saved.Skip(1).Take(300).Select(line => (int)JsonNode.Parse(line)!["n"]!).SequenceEqual(Enumerable.Range(1, 300))
+            && saved[^1].Contains("300 questions", StringComparison.Ordinal), "Les écritures en attente précèdent la fin, sans perdre ni répéter un numéro.");
+
+        var failed = await Start("avis");
+        failed.Question("", new() { ["type"] = "question" }, new());
+        await failed.MarkAsync(1, mark);
+        File.Delete(FileOf(failed));
+        try { await failed.MarkAsync(1, mark); throw new InvalidDataException("Échec d’écriture ignoré."); }
+        catch (InvalidOperationException error) when (error.Message == RelaisJournalRun.Failed) { }
+        Require(notices[^1] == RelaisJournalRun.Failed, "Un avis impossible à écrire arrête l’essai.");
+        var inaccessible = await Start("inaccessible", notify: message => { notices.Add(message); throw new UnauthorizedAccessException(); });
+        RelaisJournalRun.Delete(inaccessible.Folder);
+        var count = notices.Count;
+        JsonObject intact = new() { ["message"] = "Réponse" };
+        inaccessible.Question("", new() { ["type"] = "question" }, intact);
+        await inaccessible.StopAsync();
+        Require(notices.Count == count + 1 && notices[^1] == RelaisJournalRun.Failed && !intact.ContainsKey("journal") && (string?)intact["message"] == "Réponse",
+            "La question survit à la perte d’accès, même si la notification échoue aussi.");
     }
 
     // A small journal written by hand: every ticket number, title and text in it must stay out of the report.

@@ -710,12 +710,17 @@ internal static class RelaisAnswer
         (await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem, RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false))
             .Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
     /// <summary>The same confirmation, which answers at once about a ticket that it has already read.</summary>
-    private static RelaisIncidentIntent.Confirmation? Remembered(RelaisIncidentIntent.Confirmation? confirm)
+    internal static RelaisIncidentIntent.Confirmation? Remembered(RelaisIncidentIntent.Confirmation? confirm)
     {
         if (confirm is null) return null;
         var read = new Dictionary<(string Question, string Ticket, bool Again), bool>();
-        return async (question, ticket, again, ct) => read.TryGetValue((question, ticket, again), out var said) ? said
-            : read[(question, ticket, again)] = await confirm(question, ticket, again, ct).ConfigureAwait(false);
+        return async (question, ticket, again, ct) =>
+        {
+            var key = (question, ticket, again);
+            if (!read.TryGetValue(key, out var said)) return read[key] = await confirm(question, ticket, again, ct).ConfigureAwait(false);
+            RelaisJournal.Cached();
+            return said;
+        };
     }
 
     // Without its answer, the tickets stay as their meaning and their words place them.
