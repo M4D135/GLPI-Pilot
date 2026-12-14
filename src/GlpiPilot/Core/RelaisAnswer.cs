@@ -17,6 +17,9 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     // Server-restored provenance only. It is not accepted from or serialized to
     // the browser's conversation thread.
     internal IReadOnlyList<RelaisConversationSource> ConversationSources { get; init; } = [];
+    // Only an in-process public answer can attest its exact sources and thread text.
+    internal Provenance? PublicSources { get; init; }
+    internal sealed record Provenance(string Installation, RelaisThread Value, IReadOnlyList<RelaisSolutionSource> Tickets, IReadOnlyList<RelaisSheet> Sheets);
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
@@ -714,6 +717,14 @@ internal static class RelaisAnswer
         CancellationToken ct, Action<string>? progress, bool broad = false)
     {
         var thread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
+        if (publicOnly && thread is not null)
+        {
+            var proof = thread.PublicSources;
+            if (proof is null || proof.Installation != installation || (thread with { PublicSources = null }) != proof.Value
+                || thread.Cited.Concat(thread.Said).Any(key => !proof.Tickets.Any(source => source.Key == key) && !proof.Sheets.Any(sheet => sheet.Key == key))
+                || proof.Sheets.Any(sheet => !talk.Sheets.Any(current => current.Key == sheet.Key && current.Title == sheet.Title && current.Answer == sheet.Answer))
+                || !await store.RelaisSourcesCurrentAsync(installation, proof.Tickets, ct, publicOnly: true).ConfigureAwait(false)) thread = null;
+        }
         if (thread is not null && RelaisReading.Next(message) is { } next) (message, thread) = (next, null);
         // A greeting or thanks alone need no model.
         if (RelaisMessage.Alone(message) is { } courtesy)
@@ -723,7 +734,10 @@ internal static class RelaisAnswer
         var steps = new List<RelaisLocalStep>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
-        var reading = await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
+        // An abandoned public thread cannot resolve an unnamed ticket reference.
+        var reading = publicOnly && talk.Thread is not null && thread is null && RelaisAttribution.ContinuesTicket(message)
+            && RelaisAttribution.ReferencedIds(message).Count == 0 ? new RelaisReading(RelaisReading.Vague, "", "")
+            : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
         // The words of the message decide: the model cannot take a question off the ticket it follows by reading a failure in it.
         var continued = RelaisReading.ContinuedTicket(message, thread);
         if (continued is not null && reading.Failed) reading = reading with { Failed = false };
@@ -816,7 +830,10 @@ internal static class RelaisAnswer
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
         figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
-        RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, continued is null ? message : scopedQuestion, answer, cited);
+        RelaisThread After(string answer, IEnumerable<string> cited) => PublicThread(
+            RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, continued is null ? message : scopedQuestion, answer, cited),
+            asked.Thread, installation, publicOnly, cases.Concat(evidence).SelectMany(c => c.Also.Prepend(c.Ticket))
+                .Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)), beside.Sheets);
         if (written.Cited.Count == 0)
         {
             // The model may be wrong about what it left out: the person decides.
@@ -888,6 +905,16 @@ internal static class RelaisAnswer
     internal const string Quoted = "Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas.";
     private sealed record Piece(string Text, RelaisCase? Case = null, RelaisSheet? Sheet = null, RelaisDocumentSource? Document = null);
 
+    private static RelaisThread PublicThread(RelaisThread thread, RelaisThread? before, string installation, bool publicOnly,
+        IEnumerable<RelaisSolutionSource> tickets, IEnumerable<RelaisSheet> sheets)
+    {
+        if (!publicOnly) return thread;
+        // The continued subject and root can still depend on earlier sources.
+        return thread with { PublicSources = new(installation, thread,
+            (before?.PublicSources?.Tickets ?? []).Concat(tickets).DistinctBy(source => (source.Key, source.ContentHash, source.ChunkKey, source.Excerpt)).ToList(),
+            (before?.PublicSources?.Sheets ?? []).Concat(sheets).DistinctBy(sheet => (sheet.Key, sheet.Title, sheet.Answer)).ToList()) };
+    }
+
     private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly) => piece.Document is { } document ? (RelaisDocumentRecall.Told(document), RelaisAnswerText.Steps(document.Excerpt))
         : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), RelaisAnswerText.Steps(sheet.Answer))
         : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), RelaisAnswerText.Steps(piece.Case!.Ticket.Excerpt));
@@ -939,7 +966,8 @@ internal static class RelaisAnswer
         talk.Figures.Retold(tickets, pieces.Count(piece => piece.Sheet is not null), pieces.Count(piece => piece.Document is not null));
         return new("written", answer, sources)
         {
-            Points = points, Thread = RelaisThread.After(thread, thread.Subject, asked.Message, answer, points.Select(p => p.SourceKey)), Examined = cases.Count,
+            Points = points, Thread = PublicThread(RelaisThread.After(thread, thread.Subject, asked.Message, answer, points.Select(p => p.SourceKey)),
+                thread, installation, publicOnly, sources, pieces.Select(p => p.Sheet).OfType<RelaisSheet>()), Examined = cases.Count,
             Steps = [new("Étapes reprises telles qu’elles sont écrites dans les sources de la réponse précédente, sans le modèle local."), new("Sources revérifiées dans la bibliothèque juste avant la réponse.")]
         };
     }

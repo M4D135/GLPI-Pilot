@@ -404,8 +404,102 @@ internal static class RelaisAnswerChecks
         Require(answer.Mode == "changed" && answer.Similar.Count == 0 && answer.Sources.Count == 0, "Un passage de ticket proche modifié pendant la rédaction doit être retiré.");
     }
 
+
+    // A public thread carries its exact source, not merely a ticket that still has some public solution.
+    private static async Task C4PublicThreadAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "user"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "c4-public-thread")).FullName;
+        var store = new TicketLibraryStore(Path.Combine(folder, "tickets.db"));
+        var ticket = new TicketReference("6401", "https://assistance.example/glpi/front/ticket.form.php?id=6401");
+        var installation = ObjectIdentity.Installation(ticket.Url);
+        const string marker = "E4826", solution = "Le module E4826 a été remplacé, puis le service a été rétabli.";
+        const string question = "Que faire pour le code E4826 du service ?", follow = "j’ai rien compris";
+        var revision = 0;
+        async Task Save(bool published, string content = solution, bool other = false)
+        {
+            var date = new DateTimeOffset(2026, 8, 1, 9, 0, 0, TimeSpan.Zero).AddSeconds(++revision);
+            var seed = new TicketLibrarySeed
+            {
+                Ticket = ticket, Title = "Maintenance du service", StatusCode = 6, Status = "Clos", Category = "Maintenance",
+                LastModifiedRaw = date.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),
+                LastModifiedAt = date, LastModifiedReliable = true, LastModifiedPrecision = "seconds", ObservedAt = date
+            };
+            var rows = new List<string[]>
+            {
+                new[] { "Description initiale", "", "", "Le service ne démarre plus.", "", "" },
+                new[] { "Solution", "", "", content, "", published ? "Publique" : "Privée" }
+            };
+            if (other) rows.Add(["Solution", "", "", "Le câble a été remplacé avant de relancer le poste.", "", "Publique"]);
+            await store.SaveDetailAsync(seed, new TicketDetailResult
+            {
+                Ticket = ticket, Title = seed.Title, ReadAt = date, Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+                Sections = [new() { Name = "Traitement", Kind = "timeline", TabKey = "timeline", Data = new()
+                { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"], Rows = rows, Complete = true } }]
+            }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+        }
+        async Task<(RelaisLocalAnswer Answer, Model Model)> Ask(RelaisThread? thread, string scope, string message)
+        {
+            var model = new Model { Reading = thread is null ? Read("recherche", "service", "Maintenance E4826") : Read("suite", "rien", "", "non") };
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, scope, message, "", default, publicOnly: true,
+                talk: new(thread) { Write = model.WriteAsync, Quotes = true });
+            return (answer, model);
+        }
+        static void Discarded((RelaisLocalAnswer Answer, Model Model) result, string why)
+        {
+            Require(result.Model.Asked.Count > 0 && result.Model.Asked[0].Text == RelaisPrompts.UnderstandText(null, follow)
+                && result.Model.Asked.All(call => !call.Text.Contains(marker, StringComparison.Ordinal))
+                && !System.Text.Json.JsonSerializer.Serialize(result.Answer).Contains(marker, StringComparison.Ordinal),
+                "Un fil public non vérifiable doit disparaître avant le premier prompt et de toute la réponse : " + why);
+        }
+
+        await Save(true);
+        var initial = (await Ask(null, installation, question)).Answer;
+        Require(initial.Thread is not null && initial.Sources is [{ Excerpt: solution }] && initial.Message.Contains(marker, StringComparison.Ordinal),
+            "Prémisse : une réponse publique cite la solution exacte avant sa modification : " + Show(initial));
+        var current = await Ask(initial.Thread, installation, follow);
+        Require(current.Model.Asked.Count == 1 && current.Model.Asked[0].Text.Contains(marker, StringComparison.Ordinal)
+            && current.Answer.Sources is [{ Excerpt: solution }] && current.Answer.Message.Contains(marker, StringComparison.Ordinal),
+            "Une source encore publique permet toujours de reprendre le fil.");
+
+        var restored = System.Text.Json.JsonSerializer.Deserialize<RelaisThread>(System.Text.Json.JsonSerializer.Serialize(initial.Thread))!;
+        Discarded(await Ask(restored, installation, follow), "provenance absente du fil envoyé par la page");
+        var unscoped = await Ask(restored, installation, "Et quelle manipulation est consignée dans ce ticket ?");
+        Require(unscoped.Model.Asked.Count == 0 && unscoped.Answer is { Mode: "describe", Sources.Count: 0, Points.Count: 0, Similar.Count: 0, SimilarCount: 0 }
+            && !System.Text.Json.JsonSerializer.Serialize(unscoped.Answer).Contains(marker, StringComparison.Ordinal),
+            "Une référence au ticket d’un fil public abandonné demande une précision sans modèle ni ancien contenu.");
+        Discarded(await Ask(initial.Thread, installation + "/autre", follow), "autre installation");
+        await Save(false, other: true);
+        Require((await store.RelaisTicketsAsync(installation, [Key(ticket.Id)], default)).Single().Solutions.Any(item => item.IsPublicSolution),
+            "Prémisse : une autre solution du même ticket reste publique.");
+        Discarded(await Ask(initial.Thread, installation, follow), "solution citée devenue privée, autre solution publique");
+        await Save(true, "Le câble a été remplacé, puis le service a été relancé.");
+        Discarded(await Ask(initial.Thread, installation, follow), "solution publique remplacée");
+
+        // A sheet has the same key after a text change; that does not validate the old answer.
+        var sheet = new RelaisSheet(1, "Capture d’écran", ["capture"], "Appuyez sur Windows + Maj + S.");
+        var sheetModel = new Model { Reading = Read("recherche", "capture", "Capture d’écran") };
+        var sheetAnswer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Comment faire une capture d’écran ?", "", default, publicOnly: true,
+            talk: new() { Write = sheetModel.WriteAsync, Quotes = true, Sheets = [sheet] });
+        Require(sheetAnswer.Points is [{ Sheet.Text: "Appuyez sur Windows + Maj + S." }] && sheetAnswer.Thread is not null,
+            "Prémisse : une fiche publique forme également un fil vérifiable.");
+        foreach (var unchanged in new[] { true, false })
+        {
+            sheetModel = new() { Reading = Read("suite", "rien", "", "non") };
+            var next = await TicketLibraryRelaisAssistant.AskAsync(store, installation, follow, "", default, publicOnly: true,
+                talk: new(sheetAnswer.Thread) { Write = sheetModel.WriteAsync, Quotes = true,
+                    Sheets = [unchanged ? sheet : new RelaisSheet(1, sheet.Title, ["capture"], "Utilisez la touche de capture du clavier.")] });
+            Require(sheetModel.Asked[0].Text.Contains("Windows", StringComparison.Ordinal) == unchanged
+                && (unchanged ? next.Points is [{ Sheet.Text: "Appuyez sur Windows + Maj + S." }]
+                    : sheetModel.Asked[0].Text == RelaisPrompts.UnderstandText(null, follow)
+                        && !System.Text.Json.JsonSerializer.Serialize(next).Contains("Windows", StringComparison.Ordinal)),
+                "La fiche entière est revérifiée avant de reprendre son fil, avec le témoin inchangé.");
+        }
+    }
+
     internal static async Task RunAsync(string root)
     {
+        await C4PublicThreadAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);
