@@ -1,0 +1,173 @@
+using System.Reflection;
+using System.Text.Json;
+using GlpiPilot.Core;
+using Microsoft.Playwright;
+
+// Scripted DOM observations keep the real browser readers and scope checks in the path.
+internal sealed class RelaisResponseBrowser
+{
+    internal BrowserService Service { get; } = new();
+    internal List<RelaisPublicFaqHit> Faq { get; } = [];
+    internal Func<string, RelaisPublicFaqHit, bool> FaqMatches { get; set; } = (_, _) => true;
+    internal Dictionary<string, (string Title, string Solution)> Tickets { get; } = new(StringComparer.Ordinal);
+    internal List<string> Events { get; } = [];
+    internal Func<string, Exception?>? ReadFailure { get; set; }
+    internal string Scope { get; set; } = "scope-initial";
+    private readonly IBrowserContext _context;
+    private readonly List<IPage> _pages = [];
+    private string _faqSearch = "";
+
+    internal RelaisResponseBrowser()
+    {
+        _context = CleanupForwarder.Create<IBrowserContext>(null!, (method, args) =>
+        {
+            if (method.Name.StartsWith("add_", StringComparison.Ordinal) || method.Name.StartsWith("remove_", StringComparison.Ordinal)) return (true, null);
+            return method.Name switch
+            {
+                "get_Pages" => (true, _pages.Where(page => !page.IsClosed).ToArray()),
+                "get_Browser" => (true, null),
+                nameof(IBrowserContext.NewPageAsync) => (true, Task.FromResult(NewPage())),
+                nameof(IBrowserContext.SetDefaultTimeout) or nameof(IBrowserContext.SetDefaultNavigationTimeout) => (true, null),
+                nameof(IBrowserContext.CloseAsync) => (true, Task.WhenAll(_pages.Select(page => page.CloseAsync()))),
+                _ => throw new InvalidOperationException("Unexpected context call: " + method.Name)
+            };
+        });
+        Service.AttachForTesting(_context, SessionFixture.SourceA);
+    }
+
+    internal Task ConnectAsync(AppSettings settings) => Service.ConnectRelaisSupportAsync(settings, default);
+
+    private IPage NewPage()
+    {
+        var address = "about:blank"; var closed = false; var searched = false; string? checkedScope = null;
+        IPage page = null!;
+        var events = new Dictionary<string, Delegate?>(StringComparer.Ordinal);
+        var frame = CleanupForwarder.Create<IFrame>(null!, (method, args) =>
+        {
+            if (method.Name == nameof(IFrame.EvaluateAsync))
+            {
+                var argument = JsonSerializer.SerializeToElement(args!.Length > 1 ? args[1] : null);
+                if (argument.ValueKind == JsonValueKind.Object && argument.TryGetProperty("mode", out _)) searched = true;
+                return (true, Evaluate(method, args, address));
+            }
+            return method.Name switch
+            {
+                "get_Url" => (true, address),
+                "get_IsDetached" => (true, false),
+                "get_ParentFrame" => (true, null),
+                "get_Page" => (true, page),
+                _ => throw new InvalidOperationException("Unexpected frame call: " + method.Name)
+            };
+        });
+        page = CleanupForwarder.Create<IPage>(null!, (method, args) =>
+        {
+            if (method.Name.StartsWith("add_", StringComparison.Ordinal))
+            {
+                var name = method.Name[4..]; events[name] = Delegate.Combine(events.GetValueOrDefault(name), (Delegate?)args![0]);
+                return (true, null);
+            }
+            if (method.Name.StartsWith("remove_", StringComparison.Ordinal))
+            {
+                var name = method.Name[7..]; events[name] = Delegate.Remove(events.GetValueOrDefault(name), (Delegate?)args![0]);
+                return (true, null);
+            }
+            switch (method.Name)
+            {
+                case "get_Url": return (true, address);
+                case "get_IsClosed": return (true, closed);
+                case "get_Context": return (true, _context);
+                case "get_MainFrame": return (true, frame);
+                case "get_Frames": return (true, new[] { frame });
+                case nameof(IPage.OpenerAsync): return (true, Task.FromResult<IPage?>(null));
+                case nameof(IPage.EvaluateAsync):
+                    if (((string)args![0]!).Contains("JSON.stringify([controls,context])", StringComparison.Ordinal)) checkedScope = Scope;
+                    return (true, Evaluate(method, args, address));
+                case nameof(IPage.WaitForFunctionAsync): return (true, Task.FromResult(SearchHandle()));
+                case nameof(IPage.CloseAsync):
+                    if (!closed)
+                    {
+                        if (!searched && checkedScope is not null && new Uri(address).AbsolutePath.EndsWith("/front/ticket.php", StringComparison.Ordinal))
+                            Events.Add("scope-check:" + checkedScope);
+                        closed = true;
+                        (events.GetValueOrDefault("Close") as EventHandler<IPage>)?.Invoke(page, page);
+                    }
+                    return (true, Task.CompletedTask);
+                case nameof(IPage.GotoAsync):
+                    address = (string)args![0]!;
+                    var uri = new Uri(address);
+                    var query = TicketReferenceResolver.ParseQuery(uri).ToDictionary(pair => pair.Key, pair => pair.Value);
+                    if (uri.AbsolutePath.EndsWith("helpdesk.faq.php", StringComparison.Ordinal) && query.TryGetValue("contains", out var search)) _faqSearch = search;
+                    if (uri.AbsolutePath.EndsWith("ticket.form.php", StringComparison.Ordinal))
+                    {
+                        var id = query["id"]; Events.Add("read:" + id);
+                        if (ReadFailure?.Invoke(id) is { } error) return (true, Task.FromException<IResponse?>(error));
+                    }
+                    return (true, Task.FromResult<IResponse?>(null));
+                default: throw new InvalidOperationException("Unexpected page call: " + method.Name);
+            }
+        });
+        _pages.Add(page);
+        return page;
+    }
+
+    private IJSHandle SearchHandle() => CleanupForwarder.Create<IJSHandle>(null!, (method, _) => method.Name switch
+    {
+        nameof(IJSHandle.EvaluateAsync) => (true, Task.FromResult(_faqSearch)),
+        nameof(IJSHandle.DisposeAsync) => (true, ValueTask.CompletedTask),
+        _ => throw new InvalidOperationException("Unexpected search handle call: " + method.Name)
+    });
+
+    private object Evaluate(MethodInfo method, object?[]? args, string address)
+    {
+        if (!method.IsGenericMethod) return Task.FromResult<JsonElement?>(null);
+        var script = (string)args![0]!;
+        var argument = JsonSerializer.SerializeToElement(args.Length > 1 ? args[1] : null);
+        object? value;
+        if (script.Contains("account.flat(2)", StringComparison.Ordinal)) value = "support-identity";
+        else if (script.Contains("JSON.stringify([controls,context])", StringComparison.Ordinal))
+        {
+            Events.Add("scope:" + Scope); value = Scope;
+        }
+        else if (script.Contains("table td .kb", StringComparison.Ordinal))
+            value = Faq.Where(article => FaqMatches(_faqSearch, article)).Select(article => new[] { article.Url, article.Title, "FAQ publiée" }).ToArray();
+        else if (script.Contains("table.tab_cadre_fixe td #kbanswer", StringComparison.Ordinal))
+            value = Faq.FirstOrDefault(article => article.Url == address) is { } hit ? new[] { hit.Title, hit.Text } : null;
+        else if (script.Contains("#c_menu a[href]", StringComparison.Ordinal)) value = true;
+        else if (script.StartsWith("arg => JSON.stringify((", StringComparison.Ordinal))
+        {
+            object payload;
+            if (argument.TryGetProperty("mode", out _)) payload = new { ready = true, documentReady = true, restoreUrl = SessionFixture.SourceA };
+            else if (script.Contains("const empty={Field", StringComparison.Ordinal))
+                payload = new { Field = argument.GetProperty("field").GetString(), Operator = "equals", Choices = Array.Empty<object>(), Remote = false };
+            else if (script.Contains("const fail=Error=>({Error,Total", StringComparison.Ordinal))
+            {
+                var id = argument.GetProperty("criteria").EnumerateArray().Where(item => item.GetProperty("field").GetString() == "2")
+                    .Select(item => item.GetProperty("value").GetString()).FirstOrDefault();
+                Events.Add("search:" + (id ?? ""));
+                var rows = Tickets.Where(item => id is null || item.Key == id)
+                    .Select(item => new RelaisLiveHit(item.Key, item.Value.Title, "Résolu", TicketUrl(item.Key))).ToArray();
+                payload = new { Error = "", Total = rows.Length, Size = 100, Rows = rows };
+            }
+            else if (script.Contains("window.__glpiPilotTicket.inspect", StringComparison.Ordinal))
+            {
+                var id = TicketId(address);
+                payload = new { ready = true, identityConfirmed = true, title = Tickets[id].Title,
+                    sections = new[] { new { name = "Traitement", selector = ".timeline", kind = "timeline" } } };
+            }
+            else if (script.Contains("window.__glpiPilotTicket.read", StringComparison.Ordinal))
+                payload = new { found = true, matches = 1, totalRows = 1, headers = Headers, rows = new[] { Row(Tickets[TicketId(address)].Solution) } };
+            else if (script.Contains("window.__glpiPilotTicket.observe", StringComparison.Ordinal)) payload = Array.Empty<object>();
+            else throw new InvalidOperationException("Unexpected JSON observation.");
+            value = JsonSerializer.Serialize(payload);
+        }
+        else if (method.GetGenericArguments()[0] == typeof(bool)) value = false;
+        else throw new InvalidOperationException("Unexpected page observation.");
+        return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(method.GetGenericArguments()[0]).Invoke(null, [value])!;
+    }
+
+    internal static string TicketUrl(string id) => ObjectIdentity.Installation(SessionFixture.SourceA) + "/front/ticket.form.php?id=" + id;
+    private static string TicketId(string address) => TicketReferenceResolver.ParseQuery(new Uri(address)).Single(pair => pair.Key == "id").Value;
+    internal static string[] Headers => ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"];
+    internal static string[] Row(string solution) => ["Solution", "2026-03-01 09:00", "", solution, "", "Publique"];
+}
+

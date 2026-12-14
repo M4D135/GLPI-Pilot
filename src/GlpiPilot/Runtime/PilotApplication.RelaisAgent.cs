@@ -506,12 +506,6 @@ public sealed partial class PilotApplication
                 "Précisez le ticket, le module ou le filtre à vérifier dans GLPI.";
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             object? action = null;
-            if (requestedAction.Length > 0)
-            {
-                Trace("prepare","Préparation de la modification demandée");
-                action = await RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = requestedAction,
-                    installation = chat.Installation, conversationId = chat.Id }), ct);
-            }
             // Every public source shown without a model must keep its original publication receipt too. Public cards themselves
             // contain no native ticket identity. Technical follow-ups retain the existing selected-ticket behavior.
             var keptSources = (audience == "user" ? verified.Select(source => chat.HelpPieces.GetValueOrDefault(source.Key)
@@ -525,6 +519,12 @@ public sealed partial class PilotApplication
                 ticketDraft ??= DraftFromRequest(request, "");
             }
             KeepRelaisTurn(chat,original,answer,keptSources);
+            if (requestedAction.Length > 0)
+            {
+                Trace("prepare","Préparation de la modification demandée");
+                action = await RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = requestedAction,
+                    installation = chat.Installation, conversationId = chat.Id }), ct);
+            }
             return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };
@@ -535,6 +535,7 @@ public sealed partial class PilotApplication
             // Drop only this turn's observations. Query and Page change together after a
             // successful GLPI read and match the browser cursor, so they stay as they are.
             ForgetSources();
+            chat.SelectedTicket = "";
             chat.SupportIssue = supportIssue;
             throw;
         }

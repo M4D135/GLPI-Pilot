@@ -446,6 +446,10 @@ public sealed partial class PilotApplication
     {
         chat.PreviousQuestion = question; chat.PreviousAnswer = answer;
         chat.Cited = cited.ToList();
+        var tickets = chat.Cited.Select(piece => piece.Source.TicketId).Where(id => id.Length > 0).Distinct().Take(2).ToList();
+        var requested = RelaisAttribution.ReferencedIds(question);
+        chat.SelectedTicket = tickets is [var ticket] && (requested.Count == 1 && requested[0] == ticket
+            || requested.Count == 0 && continued is not null && chat.SelectedTicket == ticket) ? ticket : "";
         chat.Thread = RelaisThread.After(continued, subject.Length > 0 ? subject : question, question, answer, chat.Cited.Select(piece => piece.Key));
         while (chat.Citations.Count > 120) { chat.Objects.Remove(chat.Citations[0].Key); chat.Searches.Remove(chat.Citations[0].Key); chat.HelpPieces.Remove(chat.Citations[0].Key); chat.Citations.RemoveAt(0); }
     }
