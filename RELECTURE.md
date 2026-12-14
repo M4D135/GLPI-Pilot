@@ -1,0 +1,21 @@
+# R03 — Constats de RelaisJournalReview.cs à de5fae9
+Chaque ligne décrit une question indépendante, sauf mention contraire. « Variante » désigne un journal JSON incomplet ou de structure différente, sans supposer que la version actuelle le produit.
+
+- CERTAIN — RelaisJournalReview.cs:90,336 — ticket-hors-recherche. « Tickets 401 et 402 » → aucune recherche → 402 dans similar. Le second numéro demandé est signalé hors recherche. Reconnaître les listes comme RelaisAttribution.ReferencedIds.
+- CERTAIN — RelaisJournalReview.cs:84,91 — ticket-refuse-montre. Variante avec avis sur 401 sans dit → 401 affiché. L’absence de verdict devient un refus. Ne retenir que oui et non.
+- CERTAIN — RelaisJournalReview.cs:96,336 — numero-inconnu. Aucune référence → message « Voir le ticket 42 ». L’invention passe inaperçue car trois chiffres sont exigés. Accepter les identifiants courts après « ticket ».
+- CERTAIN — RelaisJournalReview.cs:98,299 — dossier-ignore. « Ticket 401 » → lecture.dossier=401 → dossier.absents=["401"] sans résultat → advice « Introuvable ». Le lecteur annonce aussi un dossier trouvé puis ignoré. Exiger une preuve de résultat distincte de la lecture.
+- PROBABLE — RelaisJournalReview.cs:99 — dossier-absent. Variante avec dossier.absents=[401] → réponse signalant l’absence. Strings écarte le numéro et le bilan omet le dossier manquant. Lire aussi les entiers positifs.
+- CERTAIN — RelaisJournalReview.cs:143-146 — citation-infidele. Même clé, extrait « Couper le courant », pièce « Brancher le câble » → citation « courant Brancher ». La jointure invente une continuité et valide la citation. Tester chaque fragment dans un seul passage à la fois.
+- CERTAIN — RelaisJournalReview.cs:102 — texte-sans-source. Mode written, message « Redémarrer », aucune source, points=[{}], mark vide → rédaction sans preuve non signalée. Vérifier la présence d’une référence exploitable dans les points.
+- CERTAIN — RelaisJournalReview.cs:104 — question-en-erreur. Échec de délai, erreur.type=TaskCanceledException, message « Délai dépassé », sans arrêt manuel → panne masquée. Enregistrer et tester l’arrêt explicite au lieu du suffixe du type.
+- CERTAIN — RelaisJournalReview.cs:106 — accepte-non-montre. Avis oui sur 401 → annulation de l’opérateur avant toute réponse. Le bilan reproche un défaut d’affichage. Exiger une réponse terminée.
+- CERTAIN — RelaisJournalReview.cs:84,107 — avis-contradictoire. Variante avec oui pour 401 puis relecture sans dit sur 401 → contradiction fictive. Écarter les avis indéterminés avant regroupement.
+- CERTAIN — RelaisJournalReview.cs:84,108 — hesitation. Variante avec avis sur 401, ecart=0.2 sans dit → décision serrée comptée sans décision. Exiger un verdict explicite avant de compter.
+- CERTAIN — RelaisJournalReview.cs:109 — non-verifie. Variante avec unverified=[null,""] → deux valeurs suspectes annoncées sans aucune valeur. Compter les chaînes non vides après nettoyage.
+- CERTAIN — RelaisJournalReview.cs:112-114 — recherche-eloignee. « Imprimante bloquée » → lecture genre recherche, mots « imprimante » → unique recherche.mots « batterie ». La lecture masque la dérive. Comparer les recherches exécutées, utiliser la lecture uniquement à défaut.
+- PROBABLE — RelaisJournalReview.cs:117 — composant-absent. Variante avec components.search.state="Unavailable" → indisponibilité omise par comparaison sensible à la casse. Normaliser la casse de state.
+- PROBABLE — RelaisJournalReview.cs:118,331 — lent. Variante avec réponse et ms="31000" → durée lue comme absente, aucune alerte. Accepter aussi les chaînes numériques finies en culture invariante.
+- CERTAIN — RelaisJournalReview.cs:120,319 — rien-montre. Recherche → classement de 401 à 4 → réponse written « Voir le ticket #401 » sans carte. Le bilan indique que rien n’est montré malgré la référence explicite. Tenir compte des numéros classés cités dans le texte.
+- CERTAIN — RelaisJournalReview.cs:121-122,327 — instable. Même source, recherches « ticket 4012 » puis « ticket 401 2 » avec des résultats différents. Plain fusionne les groupes de chiffres et signale une répétition fictive. Conserver les frontières entre mots et nombres.
+- PROBABLE — RelaisJournalReview.cs:123,331-332 — etapes-omises. Variante avec omises="3" → compteur ramené à zéro, journal incomplet sans alerte. Accepter également les chaînes représentant un entier positif.
