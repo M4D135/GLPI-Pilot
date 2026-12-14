@@ -1,4 +1,4 @@
-import { el, button, confirm, field, formatNumber } from '../ui.js';
+import { el, button, confirm, dialog, field, formatNumber } from '../ui.js';
 
 // Trial journal: the operator records what is asked, then judges each answer. The host writes everything on this workstation and
 // reviews it; this block only starts, judges, stops and shows what the review found.
@@ -11,26 +11,63 @@ const VERDICTS = [['bonne', 'Bonne'], ['incomplete', 'Incomplète'], ['fausse', 
 const counted = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
 const seconds = value => formatNumber(value, { maximumFractionDigits: 1 }) + ' s';
 
-export function relaisJournal({ api, signal }) {
+// The thread and its drafts survive a page change. Only the current page can send them.
+const marks = new WeakMap();
+export function relaisJournal({ api, signal, thread }) {
   const call = (name, args = {}) => api.call('relais.journal.' + name, args, { signal });
   const state = el('span', { class: 'assistant-journal-state', role: 'status' }), actions = el('div', { class: 'assistant-journal-actions' });
   const outcome = el('div', { class: 'assistant-journal-outcome' });
   const node = el('section', { class: 'assistant-journal', 'aria-label': 'Journal d’essai', hidden: true },
     el('div', { class: 'assistant-journal-bar' }, el('span', { class: 'assistant-journal-dot', 'aria-hidden': 'true' }), state, actions), outcome);
-  let view = null;
+  let view = null, stopping = false;
+  const active = () => view?.recording && !view.unavailable && !signal.aborted ? view.id : null;
+  const forms = () => Array.from(thread.querySelectorAll('.assistant-journal-mark'), group => marks.get(group));
+  const bind = form => form.bind(form.essai && form.essai === active() ? call : null, stopping);
 
   function paint(next) {
     if (signal.aborted || !next) return;
     view = next; node.hidden = !!view.unavailable; node.classList.toggle('is-recording', !!view.recording);
+    forms().forEach(bind);
     if (view.recording) {
       state.textContent = 'Essai en cours' + (view.name ? ' « ' + view.name + ' »' : '') + ' · ' + counted(view.questions, 'question', 'questions')
         + (view.questions ? ', ' + counted(view.judged, 'jugée', 'jugées') : '') + '. Travaillez normalement, puis donnez votre avis sous chaque réponse.';
-      actions.replaceChildren(button('Arrêter l’essai', async () => review(await call('stop'))));
+      actions.replaceChildren(button('Arrêter l’essai', stop, { disabled: stopping }));
       return;
     }
     state.textContent = view.notice || 'Journal d’essai : garde sur ce poste vos questions et tout ce que l’assistant en fait, pour vérifier ses réponses.';
-    actions.replaceChildren(button('Enregistrer un essai', async () => { outcome.replaceChildren(); paint(await call('start')); }),
-      ...(view.last && !outcome.childElementCount ? [button('Relire le dernier', async () => review(await call('review')))] : []));
+    actions.replaceChildren(button('Enregistrer un essai', async () => { outcome.replaceChildren(); paint(await call('start')); }, { disabled: stopping }),
+      ...(view.last && !outcome.childElementCount && !stopping ? [button('Relire le dernier', async () => review(await call('review')))] : []));
+  }
+  function askAboutDrafts() {
+    return new Promise(resolve => {
+      const modal = dialog('Avis non enregistrés', el('p', { text: 'Voulez-vous enregistrer vos avis en attente avant d’arrêter l’essai ?' }), [
+        { label: 'Annuler', action: close => close() },
+        { label: 'Abandonner et arrêter', danger: true, action: close => close('discard') },
+        { label: 'Enregistrer et arrêter', primary: true, action: close => close('save') }
+      ]);
+      const cancel = () => modal.close();
+      signal.addEventListener('abort', cancel, { once: true });
+      modal.element.addEventListener('pilot:closed', event => { signal.removeEventListener('abort', cancel); resolve(event.detail); }, { once: true });
+    });
+  }
+  async function stop() {
+    if (stopping) return;
+    const id = active(), current = forms().filter(form => form.essai === id);
+    stopping = true; current.forEach(bind);
+    try {
+      const results = await Promise.allSettled(current.map(form => form.pending));
+      if (signal.aborted || id !== active() || results.some(result => result.status === 'rejected')) return;
+      const drafts = current.filter(form => form.dirty());
+      if (drafts.length) {
+        const choice = await askAboutDrafts();
+        if (!choice || id !== active()) return;
+        if (choice === 'save') {
+          for (const draft of drafts) await draft.save();
+          if (drafts.some(form => form.dirty())) return;
+        }
+      }
+      if (!signal.aborted && id === active()) review(await call('stop'));
+    } finally { stopping = false; paint(view); }
   }
   function review(result) {
     if (signal.aborted || !result?.totals) return;
@@ -54,31 +91,49 @@ export function relaisJournal({ api, signal }) {
     paint({ ...view, recording: false, notice: '', last: { folder: result.folder } });
   }
   /** The operator's judgement of one answer. */
-  function mark(number) {
+  function mark(number, essai) {
     const told = el('span', { class: 'assistant-journal-told', role: 'status' });
     const expected = el('input', { type: 'text', inputMode: 'numeric', maxLength: 10, autocomplete: 'off' }), comment = el('textarea', { rows: 2, maxLength: 500 });
     const detail = el('div', { class: 'assistant-journal-detail', hidden: true });
-    let verdict = '';
+    let verdict = '', send = null, locked = false, pending = null, saved = '', receipt = '';
+    const values = () => ({ essai, number, verdict, ...(verdict === 'bonne' ? {} : { expected: expected.value.trim(), comment: comment.value.trim() }) });
+    const dirty = () => !!verdict && JSON.stringify(values()) !== saved;
+    function update() {
+      group.disabled = !send || locked || !!pending;
+      told.textContent = !send ? 'Essai terminé' : pending ? 'Enregistrement…'
+        : !dirty() ? receipt : saved ? 'Modifié, à noter de nouveau' : 'Avis non enregistré';
+    }
     const choices = VERDICTS.map(([value, label]) => {
       const choice = button(label, async () => {
+        if (group.disabled) return;
         verdict = value; for (const item of choices) item.setAttribute('aria-pressed', String(item === choice));
-        detail.hidden = value === 'bonne'; told.textContent = '';
+        detail.hidden = value === 'bonne'; update();
         if (value === 'bonne') await save(); else expected.focus();
       });
       choice.setAttribute('aria-pressed', 'false');
       return choice;
     });
-    async function save() {
-      const saved = await call('mark', { number, verdict, ...(verdict === 'bonne' ? {} : { expected: expected.value.trim(), comment: comment.value.trim() }) });
-      told.textContent = saved.known === false ? 'Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.' : 'Avis noté.';
+    function save() {
+      if (!send || pending) return pending;
+      const args = values();
+      pending = send('mark', args).then(result => {
+        saved = JSON.stringify(args);
+        receipt = result.known === false ? 'Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.' : 'Avis noté.';
+      }).finally(() => { pending = null; update(); });
+      update();
+      return pending;
     }
     detail.append(field('Ticket attendu, si vous le connaissez (numéro)', expected), field('Ce qui manque ou ce qui est faux', comment), button('Noter cet avis', save, { primary: true }));
-    return el('div', { class: 'assistant-journal-mark', role: 'group', 'aria-label': 'Avis sur la réponse ' + number },
+    const group = el('fieldset', { class: 'assistant-journal-mark', 'aria-label': 'Avis sur la réponse ' + number, onInput: update },
       el('span', { text: 'Essai, question ' + number + ' · cette réponse est' }), ...choices, told, detail);
+    const form = { essai, dirty, save, get pending() { return pending; },
+      bind(call, stopping) { send = call; locked = stopping; update(); } };
+    marks.set(group, form); bind(form);
+    return group;
   }
   const off = api.on('relais.journal.changed', paint);
   return {
-    node, mark, dispose: off,
-    async load() { try { paint(await call('status')); } catch { node.hidden = true; } }
+    node, mark, dispose() { off(); for (const form of forms()) form.bind(null, false); },
+    async load() { try { const initial = await call('status'); if (!view) paint(initial); } catch { if (!view) node.hidden = true; } }
   };
 }

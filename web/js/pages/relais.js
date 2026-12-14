@@ -211,7 +211,7 @@ async function run(request, reply) {
       }
       components.update(answer?.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
-        ...[memory.learning?.(answer?.learning, place('live')), judged(answer)].filter(Boolean));
+        ...[memory.learning?.(answer?.learning, place('live')), judged(answer ?? action)].filter(Boolean));
     }
   } catch (error) {
     reply.node.classList.add('is-error');
@@ -237,7 +237,7 @@ function generationNote(answer) {
     ? [el('p', { class: 'assistant-note', text: 'Réglages du modèle : ' + generationLabel(answer.generation) })] : [];
 }
 // While a trial is recorded, the operator judges each answer where it is read.
-function judged(answer) { return answer?.journal > 0 ? env.page?.journal?.mark(answer.journal) : null; }
+function judged(answer) { return answer?.journal > 0 && answer.essai ? env.page?.journal?.mark(answer.journal, answer.essai) : null; }
 function failedNote(text) { return text ? [el('p', { class: 'assistant-note', role: 'note', text })] : []; }
 function audience() {
   return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
@@ -713,12 +713,15 @@ export async function renderRelais(ctx) {
   const gate = el('div', { class: 'assistant-gate', role: 'status' });
   const input = el('textarea', { class: 'assistant-input', id: 'assistant-input', rows: 1, spellcheck: true, 'aria-describedby': 'assistant-hint' });
   const label = el('label', { class: 'assistant-sr', htmlFor: 'assistant-input', text: user ? 'Décrire le problème' : 'Question à l’assistant' });
-  const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: () => chat.pending ? stopPending('stop') : submit() });
+  const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: event => {
+    if (!chat.pending) submit();
+    else if (event.detail <= 1) stopPending('stop');
+  } });
   // A refused question is announced; the keyboard hint is written again only after a warning, never at each key.
   const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint', 'aria-live': 'polite' });
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
-  const journal = user ? null : relaisJournal({ api, signal });
+  const journal = user ? null : relaisJournal({ api, signal, thread: chat.thread });
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
     bar, components?.node, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   const history = relaisConversations({ api, signal,

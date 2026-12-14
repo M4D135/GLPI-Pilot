@@ -474,30 +474,48 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await freshConversation();
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
 
+    // The second click of a double click still belongs to Send. A separate click stops the reply.
+    const beforeDouble = (await ops('library.relais.ask')).length;
+    await input.fill('attente'); await sendButton.dblclick();
+    assert.equal((await ops('library.relais.ask')).length, beforeDouble + 1);
+    assert.equal(await sendButton.innerText(), 'Arrêter');
+    await sendButton.click(); await settled();
+    assert.equal(await replies.last().locator('.assistant-error').innerText(), 'Réponse arrêtée.');
+    await freshConversation();
+
     // ----- The trial journal: recorded, judged under each answer, reviewed, erased -----
     const trial = page.locator('.assistant-journal');
     assert.equal(await trial.isVisible(), false, 'A host without a journal shows no bar');
     await page.evaluate(() => {
-      let recording = false, questions = 0, judged = 0, last = null;
-      const view = (notice = '') => ({ recording, name: '', questions, judged, last, notice });
+      let recording = false, questions = 0, judged = 0, last = null, trialNumber = 0;
+      const view = (notice = '') => ({ recording, id: 'essai-' + trialNumber, name: '', questions, judged, last, notice });
       const review = () => ({ recording: false, folder: 'C:/essai', page: 'C:/essai/journal-PRIVE.html', report: '{"format":"essai"}', markdown: '',
         totals: { questions, jugees: judged, bonnes: 0, erreurs: 1, attentions: 0, dureeMedianeS: 4.2 },
         findings: [{ number: 1, place: 'classement', findings: [{ code: 'numero-inconnu', gravity: 'erreur', label: 'Numéro de ticket inconnu', detail: '<b>1 numéro</b>' }] }] });
-      H.mount((op, args, options) => {
+      H.trialBackend = async (op, args, options) => {
         if (op === 'relais.journal.status') return view();
-        if (op === 'relais.journal.start') { recording = true; questions = judged = 0; return view(); }
-        if (op === 'relais.journal.mark') { judged = 1; H.emit('relais.journal.changed', view()); return { number: args.number, verdict: args.verdict, known: args.expected ? args.expected !== '99999' : null }; }
+        if (op === 'relais.journal.start') { recording = true; trialNumber++; questions = judged = 0; return view(); }
+        if (op === 'relais.journal.mark') {
+          options.signal.throwIfAborted();
+          if (H.waitMark) await new Promise(resolve => { H.releaseMark = resolve; });
+          judged = 1; H.emit('relais.journal.changed', view());
+          return { number: args.number, verdict: args.verdict, known: args.expected ? args.expected !== '99999' : null };
+        }
         if (op === 'relais.journal.stop') { recording = false; last = { folder: 'C:/essai' }; return review(); }
         if (op === 'relais.journal.review') return review();
         if (op === 'relais.journal.replay') return { cancelled: false, name: 'Journal d’essai', count: questions, questions: [] };
         if (op === 'relais.journal.save') return { cancelled: false, path: 'C:/Bureau/essai.json' };
         if (op === 'relais.journal.delete') { last = null; return view(); }
         if (op === 'app.copy') return { copied: true };
-        const answer = H.offline(op, args, options);
-        if (op !== 'library.relais.ask' || !recording) return answer;
+        if (op === 'relais.agent.status' && recording) return { ...H.offline(op, args, options), available: true };
+        if (op === 'library.relais.action.prepare' && args.question === 'Recherche') return { state: 'search' };
+        const answer = op === 'library.relais.action.prepare' ? { state: 'clarify', message: 'Précisez le ticket.' }
+          : op === 'relais.agent.ask' ? { answer: 'Recherche terminée.', steps: [], sources: [] } : H.offline(op, args, options);
+        if (!recording || !['library.relais.ask', 'library.relais.action.prepare', 'relais.agent.ask'].includes(op)) return answer;
         questions++; H.emit('relais.journal.changed', view());
-        return { ...answer, journal: questions };
-      });
+        return { ...answer, journal: questions, essai: view().id };
+      };
+      return H.mount(H.trialBackend);
     });
     await trial.getByRole('button', { name: 'Enregistrer un essai', exact: true }).waitFor();
     assert.equal(await trial.getByRole('button').count(), 1, 'Nothing to review before the first trial');
@@ -511,7 +529,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const judging = reply.getByRole('group', { name: 'Avis sur la réponse 1' });
     await judging.getByRole('button', { name: 'Bonne', exact: true }).click();
     await judging.getByText('Avis noté.', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.journal.mark'), { number: 1, verdict: 'bonne' });
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-1', number: 1, verdict: 'bonne' });
     // A wrong answer asks which ticket was awaited; nothing is sent before the operator says so.
     await judging.getByRole('button', { name: 'Fausse', exact: true }).click();
     assert.deepEqual(await judging.getByRole('button', { pressed: true }).allTextContents(), ['Fausse']);
@@ -520,9 +538,20 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await judging.getByLabel('Ce qui manque ou ce qui est faux').fill('Mauvais service');
     await judging.getByRole('button', { name: 'Noter cet avis', exact: true }).click();
     await judging.getByText('Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.journal.mark'), { number: 1, verdict: 'fausse', expected: '99999', comment: 'Mauvais service' });
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-1', number: 1, verdict: 'fausse', expected: '99999', comment: 'Mauvais service' });
+    const modified = 'Modifié, à noter de nouveau';
+    for (const control of [judging.locator('textarea'), judging.locator('input')]) {
+      const original = await control.inputValue();
+      await control.fill('123');
+      assert.equal(await judging.getByRole('status').innerText(), modified);
+      await control.fill(original);
+      assert.equal(await judging.getByRole('status').innerText(), 'Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.');
+    }
     await trial.getByRole('button', { name: 'Arrêter l’essai', exact: true }).click();
     await trial.getByText(/^Essai relu : 1 question/).waitFor();
+    assert.equal(await judging.getByRole('status').innerText(), 'Essai terminé');
+    assert.equal(await judging.locator(':enabled').count(), 0);
+    assert.equal(await judging.locator('textarea').inputValue(), 'Mauvais service');
     assert.equal(await trial.locator('.assistant-journal-findings li').innerText(), 'Question 1 · trouvé, mais classé trop loin pour être lu · Numéro de ticket inconnu (<b>1 numéro</b>)');
     assert.equal(/is-recording/.test(await trial.getAttribute('class')), false);
     await trial.getByRole('button', { name: 'Copier le rapport sans texte', exact: true }).click();
@@ -537,6 +566,69 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.waitForFunction(() => H.calls('relais.journal.delete').length === 1);
     assert.equal(await trial.locator('.assistant-journal-outcome > *').count(), 0);
     assert.deepEqual(await trial.getByRole('button').allTextContents(), ['Enregistrer un essai']);
+    // Both trials have an answer 1. Only the current one can be judged, even after leaving the page.
+    const startTrial = trial.getByRole('button', { name: 'Enregistrer un essai', exact: true });
+    const stopTrial = trial.getByRole('button', { name: 'Arrêter l’essai', exact: true });
+    await startTrial.click();
+    const currentMark = (await ask('scanner')).locator('.assistant-journal-mark');
+    await page.evaluate(() => H.mount(H.trialBackend));
+    await stopTrial.waitFor();
+    assert.equal(await judging.locator(':enabled').count(), 0);
+    await judging.getByRole('button', { name: 'Bonne' }).evaluate(node => node.click());
+    assert.equal((await ops('relais.journal.mark')).length, 2);
+    const good = currentMark.getByRole('button', { name: 'Bonne' });
+    await good.click();
+    await currentMark.getByText('Avis noté.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-2', number: 1, verdict: 'bonne' });
+    // A slow ticket lookup locks the whole group. Its receipt applies only to the fields sent.
+    await currentMark.getByRole('button', { name: 'Fausse' }).click();
+    await currentMark.locator('input').fill('123');
+    await page.evaluate(() => { H.waitMark = true; });
+    await currentMark.getByRole('button', { name: 'Noter cet avis' }).click();
+    await page.waitForFunction(() => !!H.releaseMark);
+    assert.equal(await currentMark.locator(':enabled').count(), 0);
+    await good.evaluate(node => node.click());
+    assert.equal((await ops('relais.journal.mark')).length, 4);
+    await currentMark.locator('textarea').evaluate(node => { node.value = 'Précision'; node.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => { H.waitMark = false; H.releaseMark(); });
+    await currentMark.getByText(modified, { exact: true }).waitFor();
+    await good.click();
+    await currentMark.getByText('Avis noté.', { exact: true }).waitFor();
+    assert.equal((await last('relais.journal.mark')).verdict, 'bonne');
+    // A prepared action and a live search each carry their own number.
+    await switcher.getByRole('button', { name: 'GLPI en direct' }).click();
+    const actionMark = (await ask('Modifier le ticket')).getByRole('group', { name: 'Avis sur la réponse 2' });
+    await actionMark.getByRole('button', { name: 'Incomplète' }).click();
+    await actionMark.locator('textarea').fill('Il manque une étape');
+    const searchMark = (await ask('Recherche')).locator('.assistant-journal-mark');
+    assert.equal(await searchMark.count(), 1);
+    assert.equal(await searchMark.getAttribute('aria-label'), 'Avis sur la réponse 3');
+    const pendingMarks = page.getByRole('dialog');
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Annuler' }).click();
+    assert.equal((await ops('relais.journal.stop')).length, 1);
+    assert.equal(await actionMark.locator('textarea').inputValue(), 'Il manque une étape');
+    await page.evaluate(() => { H.waitMark = true; H.releaseMark = null; });
+    await searchMark.getByRole('button', { name: 'Bonne' }).click();
+    await page.waitForFunction(() => !!H.releaseMark);
+    assert.equal(await actionMark.locator('textarea').isEnabled(), true, 'Other answers stay editable during a save');
+    await stopTrial.click();
+    assert.equal(await pendingMarks.count(), 0, 'Wait for the current save before checking the drafts');
+    assert.equal((await ops('relais.journal.stop')).length, 1);
+    await page.evaluate(() => { H.waitMark = false; H.releaseMark(); });
+    await pendingMarks.getByRole('button', { name: 'Enregistrer et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-2', number: 2, verdict: 'incomplete', expected: '', comment: 'Il manque une étape' });
+    assert.equal(await actionMark.getByRole('status').innerText(), 'Essai terminé');
+    await startTrial.click();
+    const discarded = (await ask('Recherche')).locator('.assistant-journal-mark');
+    await discarded.getByRole('button', { name: 'Incomplète' }).click();
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Abandonner et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.equal((await ops('relais.journal.mark')).length, 7);
+    assert.equal(await discarded.locator(':enabled').count(), 0);
+    await switcher.getByRole('button', { name: 'Hors connexion' }).click();
     await freshConversation();
 
     // ----- What the model thinks about is told with its settings -----
