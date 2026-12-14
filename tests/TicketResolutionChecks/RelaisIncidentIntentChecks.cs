@@ -100,6 +100,18 @@ internal static class RelaisIncidentIntentChecks
             && RelaisIncidentIntent.Query("Liste les tickets créés le 14 décembre 2026 sur la borne.") is null
             && Reads("Y a-t-il un ticket sur l’erreur 4097 ?","erreur 4097"),
             "27.3 voisin : une année contextualisée reste temporelle et un autre code reste inchangé.");
+        Check(RelaisIncidentIntent.Query("Y a-t-il un dossier sur le routeur ? Et sur le projecteur ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket sur le routeur ? Je cherche aussi le ticket du scanner.") is null
+            && RelaisIncidentIntent.Query("Liste les tickets sur le routeur ? Et sur le projecteur ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket sur le routeur et un autre sur le scanner ?") is null,
+            "26.1 : un second sujet rend la main au lieu de disparaître.");
+        Check(Reads("Y a-t-il un dossier sur le routeur ? Montrez le ticket correspondant.","routeur")
+            && Reads("Y a-t-il un ticket pour le message « Réparer le disque ? » affiché au démarrage ?","message « reparer le disque ? » affiche au demarrage"),
+            "26.1 : seules les reformulations sont retirées, pas les questions citées.");
+        Check(Reads("Y a-t-il un dossier sur le routeur ? Je cherche le ticket correspondant.","routeur")
+            && Reads("Y a-t-il un dossier sur le routeur ?","routeur")
+            && Reads("Y a-t-il un dossier sur le routeur ??","routeur"),
+            "26.1 voisin : la reformulation déjà reconnue et la demande simple gardent le sujet.");
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 
