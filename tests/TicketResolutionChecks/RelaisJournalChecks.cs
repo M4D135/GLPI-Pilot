@@ -70,7 +70,7 @@ internal static class RelaisJournalChecks
         Require((string?)One("lecture")["genre"] == "incident" && ((string?)One("lecture")["recherche"])!.Contains("hotte", StringComparison.Ordinal), "Ce que les mots suffisent à comprendre est dit aussi : " + heard.Steps.ToJsonString());
         Require(said.Count == heard.Read.Count && said.Any(step => (string?)step["cle"] == key && (string?)step["dit"] == "oui"), "Chaque avis du modèle est noté avec son ticket : " + Names());
         var calls = steps.Where(step => (string?)step["etape"] == "modele").ToList();
-        Require(calls.Count == heard.Read.Count && calls.Select(step => (string?)step["reponse"]).SequenceEqual(heard.Replies) && (string?)One("modele")["consigne"] == "avis"
+        Require(calls.Count == heard.Read.Count && calls.Select(step => (string?)step["reponse"]).SequenceEqual(heard.Replies) && (string?)One("modele")["consigne"] == "avis-relu"
             && ((string?)One("modele")["texte"])!.Contains("hotte", StringComparison.Ordinal), "Ce que le modèle lit et répond est gardé.");
         Require((string?)One("retenus")["cles"]![0] == key && steps.All(step => step.ContainsKey("ms")), "Les tickets retenus et l’heure de chaque étape sont notés.");
 
@@ -90,9 +90,9 @@ internal static class RelaisJournalChecks
         using (RelaisJournal.Use(measured))
         {
             RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true, Preference: -1.25, ThoughtTokens: 90));
-            RelaisJournal.Judged(key, "Hotte", false, false);
+            RelaisJournal.Judged(key, "Hotte", false, new(false, -1.25, true));
             RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true));
-            RelaisJournal.Judged(key, "Hotte", true, true);
+            RelaisJournal.Judged(key, "Hotte", true, new(true));
         }
         var opinions = measured.Steps().Select(step => step!.AsObject()).Where(step => (string?)step["etape"] == "avis").ToList();
         Require((double?)opinions[0]["ecart"] == -1.25 && (bool)opinions[0]["reflechi"]! && opinions[1]["ecart"] is null && !(bool)opinions[1]["reflechi"]!, "L’hésitation du modèle est notée : " + measured.Steps().ToJsonString());
@@ -117,18 +117,18 @@ internal static class RelaisJournalChecks
         var readings = 0;
         using (RelaisJournal.Use(cached))
         {
-            var confirm = RelaisAnswer.Remembered(async (_, _, again, _) =>
+            var confirm = RelaisAnswer.Remembered(async (_, _, _, again, _) =>
             {
                 await Task.Yield();
                 readings++;
                 RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true, Preference: again ? -3 : -1, ThoughtTokens: again ? 90 : 0));
-                return false;
+                return new(false, again ? -3 : -1, again);
             })!;
             foreach (var again in new[] { false, true, false })
             {
-                var accepted = await confirm(question, "Hotte", again, default);
-                Require(!accepted, "Le refus est conservé.");
-                RelaisJournal.Judged(key, "Hotte", again, accepted);
+                var accepted = await confirm(question, "Hotte", !again, again, default);
+                Require(!accepted.Yes && accepted.Gap == (readings == 1 ? -1 : -3), "Le refus et sa marge sont conservés.");
+                RelaisJournal.Judged(key, "Hotte", !again, accepted);
             }
         }
         var refusals = cached.Steps().Where(step => (string?)step!["etape"] == "avis").ToList();

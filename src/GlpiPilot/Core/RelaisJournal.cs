@@ -14,8 +14,6 @@ internal sealed class RelaisJournal
     private static readonly AsyncLocal<RelaisJournal?> Flow = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<JsonObject> _steps = [];
-    private (double? Gap, bool Thought) _last;
-    private bool _cached;
     internal int Omitted { get; private set; }
     internal long ElapsedMs => _clock.ElapsedMilliseconds;
     internal static bool On => Flow.Value is not null;
@@ -53,15 +51,12 @@ internal sealed class RelaisJournal
         ? new() { ["mode"] = "action", ["state"] = state, ["message"] = reply["message"]?.ToString() ?? "", ["ticketId"] = reply["ticketId"]?.ToString() ?? "" }
         : null;
 
-    internal static void Cached() { if (Flow.Value is { } journal) journal._cached = true; }
-
-    /// <summary>What the model says of one ticket found, and by how much: the engine has just measured it.</summary>
-    internal static void Judged(string key, string title, bool again, bool said)
+    /// <summary>One opinion per actual reading, with the margin of that answer.</summary>
+    internal static void Judged(string key, string title, bool questionFirst, RelaisIncidentIntent.Opinion opinion)
     {
-        if (Flow.Value is not { } journal) return;
-        if (journal._cached) { journal._cached = false; return; }
-        var (gap, thought) = journal._last;
-        Note("avis", () => new { cle = key, titre = title, relu = again, dit = said ? "oui" : "non", ecart = gap, reflechi = thought });
+        if (opinion.Cached) return;
+        Note("avis", () => new { cle = key, titre = title, relu = questionFirst, consigne = Named(questionFirst ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem),
+            dit = opinion.Yes ? "oui" : "non", ecart = opinion.Gap, reflechi = opinion.Thought });
     }
 
     /// <summary>The same model, with what it reads and what it writes noted.</summary>
@@ -88,7 +83,6 @@ internal sealed class RelaisJournal
     /// <summary>One run of the engine, in figures.</summary>
     internal static void Measured(RelaisGenerationMeasure measure)
     {
-        if (Flow.Value is { } journal) journal._last = (measure.Preference, measure.ThoughtTokens > 0);
         Note("moteur", () => new
         {
             ou = measure.BackendUnconfirmed ? "non confirmé" : measure.Cuda ? "cuda" : measure.Graphics ? "puce" : "processeur", lus = measure.PromptTokens, ecrits = measure.GeneratedTokens,

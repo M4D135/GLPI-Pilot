@@ -59,18 +59,37 @@ internal static class RelaisGenerationSettings
         : new Restore(() => { });
     /// <summary>Below this gap between its « oui » and its « non », Qwen4 hesitates about a ticket.</summary>
     internal const double Doubt = 2;
+    internal const int Reflections = 2;
     /// <summary>For measurements only: another rule than the one of the chosen level.</summary>
     internal static (string Effort, double Doubt)? TicketTrial { get; set; }
-    /// <summary>How much the model thinks about whether a ticket is the problem asked about, and how close its two answers have to be for
-    /// that. On 479 tickets each read by three judges, Qwen4 answering at once is wrong on 39. Thinking over the 34 it hesitates about
-    /// corrects ten and spoils none; a shorter reflection, or a wider doubt, spoils some. An explicit level thinks over every ticket.</summary>
     internal static (string Effort, double Doubt) Tickets(RelaisModelFile model, RelaisGenerationChoice? choice = null) =>
-        TicketTrial ?? (model.Id != RelaisModelCatalog.Qwen4Id ? ("off", 0) : (choice ?? Current.Value?.Choice)?.Thinking switch
+        TicketTrial ?? (model.Id != RelaisModelCatalog.Qwen4Id ? ("off", 0) : TicketRule(choice));
+
+    internal static (string Effort, double Doubt) TicketRule(RelaisGenerationChoice? choice = null) =>
+        TicketTrial ?? ((choice ?? Current.Value?.Choice)?.Thinking switch
         {
             "off" => ("off", 0),
             "high" or "xhigh" => ("high", double.PositiveInfinity),
             _ => ("high", Doubt)
         });
+
+    // The writer returns text only. Keep the engine's margin with this call, across awaits.
+    internal sealed class TicketReading : IDisposable
+    {
+        private static readonly AsyncLocal<TicketReading?> Active = new();
+        private readonly TicketReading? _previous = Active.Value;
+        internal static TicketReading? Current => Active.Value;
+        internal bool Think { get; set; }
+        internal double? Preference { get; set; }
+
+        internal TicketReading(bool think)
+        {
+            Think = think;
+            Active.Value = this;
+        }
+
+        public void Dispose() => Active.Value = _previous;
+    }
 
     private static IDisposable Open(Turn turn)
     {

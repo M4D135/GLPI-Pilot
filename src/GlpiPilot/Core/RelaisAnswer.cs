@@ -734,20 +734,29 @@ internal static class RelaisAnswer
     /// <summary>The meaning of a request for tickets, or null where nothing can make it.</summary>
     internal static Func<string, CancellationToken, Task<byte[]?>>? Meaning(RelaisTalk talk) => talk.Vectors is null ? null : (text, ct) => VectorAsync(talk, text, ct);
     /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » is no answer, and the search decides without it.</summary>
-    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, again, ct) =>
-        (await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem, RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false))
-            .Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
-    /// <summary>The same confirmation, which answers at once about a ticket that it has already read.</summary>
+    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, questionFirst, think, ct) =>
+    {
+        var (effort, doubt) = RelaisGenerationSettings.TicketRule();
+        using var reading = new RelaisGenerationSettings.TicketReading(effort != "off" && (think || double.IsPositiveInfinity(doubt)));
+        var said = await write(questionFirst ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem,
+            RelaisPrompts.SameProblemText(question, ticket, questionFirst), ct, null).ConfigureAwait(false);
+        var yes = said.Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
+        return new(yes, reading.Preference, reading.Think);
+    };
+
+    // Changing the prompt for incident search cannot reopen a settled refusal.
     internal static RelaisIncidentIntent.Confirmation? Remembered(RelaisIncidentIntent.Confirmation? confirm)
     {
         if (confirm is null) return null;
-        var read = new Dictionary<(string Question, string Ticket, bool Again), bool>();
-        return async (question, ticket, again, ct) =>
+        var read = new Dictionary<(string Question, string Ticket), RelaisIncidentIntent.Opinion>();
+        return async (question, ticket, questionFirst, think, ct) =>
         {
-            var key = (question, ticket, again);
-            if (!read.TryGetValue(key, out var said)) return read[key] = await confirm(question, ticket, again, ct).ConfigureAwait(false);
-            RelaisJournal.Cached();
-            return said;
+            var key = (question, ticket);
+            if (read.TryGetValue(key, out var said) && (!think || said.Thought)) return said with { Cached = true };
+            // The incident fallback shares the question's two automatic reflections.
+            if (think && read.Count(r => r.Key.Question == question && r.Value.Thought) >= RelaisGenerationSettings.Reflections)
+                return read[key] = new(false, Cached: true);
+            return read[key] = await confirm(question, ticket, questionFirst, think, ct).ConfigureAwait(false);
         };
     }
 
@@ -755,50 +764,28 @@ internal static class RelaisAnswer
     private static async Task<List<RelaisCase>?> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
         HashSet<string> refused, CancellationToken ct)
     {
-        var kept = new List<RelaisCase>();
-        foreach (var candidate in candidates)
+        var read = new RelaisIncidentIntent.Readings<RelaisCase>(question, false, confirm, refused, ct);
+        try
         {
-            var document = candidate.Ticket.Document;
-            var text = RelaisIncidentIntent.ReadText(document);
-            async Task<bool> SaidAsync(bool again)
-            {
-                var said = await confirm(question, text, again, ct).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-                RelaisJournal.Judged(document.Key, document.Seed.Title, again, said);
-                return said;
-            }
-            try
-            {
-                if (!await SaidAsync(false).ConfigureAwait(false))
-                {
-                    refused.Add(document.Key);
-                    if (candidate.Score is not >= RelaisThresholds.ConfirmedTwice || !await SaidAsync(true).ConfigureAwait(false)) continue;
-                    refused.Remove(document.Key);
-                }
-            }
-            catch (Exception) { ct.ThrowIfCancellationRequested(); return null; }
-            if (!RelaisAdministrativeClosure.Only(candidate.Ticket.Best!)) kept.Add(candidate);
+            foreach (var candidate in candidates) await read.AddAsync(candidate, candidate.Ticket.Document).ConfigureAwait(false);
+            var kept = (await read.KeptAsync().ConfigureAwait(false)).Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
+            return kept.Where((r, i) => i == 0 || kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
         }
-        return kept;
+        catch (Exception) { ct.ThrowIfCancellationRequested(); return null; }
     }
 
-    // Without its answer, the tickets stay as their meaning and their words place them.
     private static async Task<List<RelaisTicketMention>> SameProblemAsync(List<RelaisTicketMention> near, List<RelaisTicketView> close, string message,
         RelaisIncidentIntent.Confirmation confirm, CancellationToken ct)
     {
-        var kept = new List<RelaisTicketMention>();
+        var refused = new HashSet<string>(StringComparer.Ordinal);
+        var read = new RelaisIncidentIntent.Readings<RelaisTicketMention>(message, true, confirm, refused, ct);
         try
         {
-            for (var i = 0; i < near.Count; i++)
-            {
-                var said = await confirm(message, RelaisIncidentIntent.ReadText(close[i].Document), false, ct).ConfigureAwait(false);
-                RelaisJournal.Judged(near[i].Key, near[i].Title, false, said);
-                if (said) kept.Add(near[i]);
-            }
+            for (var i = 0; i < near.Count; i++) await read.AddAsync(near[i], close[i].Document).ConfigureAwait(false);
+            return (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception) { return near; }
-        return kept;
+        catch (Exception) { return near.Where(m => !refused.Contains(m.Key)).ToList(); }
     }
 
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
@@ -1111,8 +1098,7 @@ internal static class RelaisAnswer
         var refused = QuoteRefused(talk, written, pieces.Select(p => Told(p, publicOnly)).ToList(), certain, asked);
         if (refused is not null) written = refused;
         RelaisJournal.Note("ecriture", () => new { cites = written.Cited, caracteres = written.Text.Length, refusee = refused is not null, citation = quoteConfirmed || talk.Quotes || groundedQuote || writerFailed });
-        if (quoteConfirmed) steps.Add(new(written.Cited.Count == 1 ? "Le modèle a reconnu le ticket. Sa solution est citée telle quelle."
-            : "Le modèle a reconnu les tickets. Leurs solutions sont citées telles quelles."));
+        if (quoteConfirmed) steps.Add(new("Le modèle a reconnu le ticket. Sa solution est citée telle quelle."));
         else if (writerFailed) steps.Add(new("Le modèle n’a pas pu rédiger la réponse. Seules les sources retenues sont proposées."));
         else if (!reportOnly) steps.Add(new(talk.Quotes ? Quoted : groundedQuote || refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
@@ -1162,12 +1148,6 @@ internal static class RelaisAnswer
                 && !asked.Failed && asked.Thread is null && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0)
             {
                 var leading = cases.Take(1).Select(c => c.Ticket.Document.Key).Union(ranking.Leading).ToList();
-                if (confirm is { } remembered && rejected.Count > 0)
-                {
-                    // A description score cannot reopen a refusal already settled on the solution search.
-                    var settled = members.Where(t => rejected.Contains(t.Document.Key)).Select(t => RelaisIncidentIntent.ReadText(t.Document)).ToHashSet();
-                    confirm = (query, text, again, token) => remembered(query, text, again && !settled.Contains(text), token);
-                }
                 if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading).ConfigureAwait(false) is { } reported)
                 {
                     var shown = reported.Similar.Where(m => !rejected.Contains(m.Key) && (confirmed is null || !ranking.Left.Contains(m.Key) && failed?.Contains(m.Key) != true)).ToList();

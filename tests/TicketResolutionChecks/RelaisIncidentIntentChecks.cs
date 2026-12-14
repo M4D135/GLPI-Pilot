@@ -449,26 +449,28 @@ internal static class RelaisIncidentIntentChecks
             Check(answer.Mode=="incidents" && answer.Message.StartsWith("Voici",StringComparison.Ordinal)==(answer.Similar.Count>0),"Le message ne dit avoir trouvé des tickets que s’il en montre.");
             return string.Join(",",answer.Similar.Select(m=>m.Ticket.Id))+" "+string.Concat(reads.Select(second=>second ? '2' : '1'));
         }
-        Check(await Read(beamer,(t,_)=>t.Contains("amphithéâtre",StringComparison.Ordinal) ? "oui" : "non",Judge(4f))=="9486 1","Un ticket que le modèle confirme est montré après une seule lecture.");
-        Check(await Read(beamer,(_,_)=>"non",Judge(4f))==" 12","Un ticket que le modèle refuse deux fois n’est pas montré, même bien noté.");
-        Check(await Read(beamer,(_,second)=>second ? "oui" : "non",Judge(4f))=="9486 12","Bien noté et refusé à la première lecture, la seconde tranche.");
-        Check(await Read(beamer,(_,_)=>"oui",Judge(-5f))=="9486 1" && await Read(beamer,(_,second)=>second ? "oui" : "non",Judge(-5f))==" 1",
-            "Mal noté, un ticket est montré quand le modèle le confirme, et un refus n’est pas relu.");
-        Check(await Read(beamer,(_,_)=>"oui",Judge(-7.5f))=="9486 1" && await Read(beamer,(_,_)=>"non",Judge(-7.5f))==" 1",
-            "Le plus proche par le sens est lu même mal noté ; les autres, trop loin de la demande, ne le sont pas.");
+        string Projector(string text,bool second)=>second && text.StartsWith("Question : "+beamer+"\n\nTicket :\n",StringComparison.Ordinal)
+            && text.Contains("amphithéâtre",StringComparison.Ordinal) ? "oui" : "non";
+        foreach (var score in new[]{4f,-5f,-7.5f})
+        {
+            var kept=await Read(beamer,Projector,Judge(score));
+            var refused=await Read(beamer,(_,_)=>"non",Judge(score));
+            Check(kept=="9486 222" && refused==" 22222222","Trois lectures, puis cinq si tous sont refusés, même avec une note extrême : "+kept+" | "+refused);
+        }
         var answered=0;
         var partial=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
             Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 3.5f).ToArray()));
-        Check(!partial.Contains("9486",StringComparison.Ordinal) && partial.EndsWith(" 121",StringComparison.Ordinal) && partial.Length>5,
+        Check(!partial.Contains("9486",StringComparison.Ordinal) && partial.EndsWith(" 222",StringComparison.Ordinal) && partial.Length>5,
             "Le modèle s’arrête en route : un ticket déjà refusé ne revient pas, le reclasseur décide des autres : "+partial);
-        Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 1","Une réponse autre que oui ou non rend la décision au reclasseur.");
-        var halted=await Read(beamer,(_,second)=>second ? throw new IOException("modèle arrêté") : "non",Judge(4f));
-        Check(!halted.Contains("9486",StringComparison.Ordinal) && halted.EndsWith(" 12",StringComparison.Ordinal),"Refusé, puis le modèle s’arrête à la seconde lecture : le ticket ne revient pas par le reclasseur : "+halted);
+        Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 2","Une réponse autre que oui ou non rend la décision au reclasseur.");
+        answered=0;
+        var halted=await Read(beamer,(_,_)=>answered++>0 ? throw new IOException("modèle arrêté") : "non",Judge(4f));
+        Check(!halted.Contains("9486",StringComparison.Ordinal) && halted.EndsWith(" 22",StringComparison.Ordinal),"Refusé, puis le modèle s’arrête à la seconde lecture : le ticket ne revient pas par le reclasseur : "+halted);
         answered=0;
         var lower=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
             Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 1.5f).ToArray()));
         Check(lower==partial,"Un ticket refusé ne fixe pas la note que les autres doivent approcher : "+lower);
-        Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)=="9487 1",
+        Check(await Read(hood,(_,_)=>"non",null)==" 2" && await Read(hood,(_,_)=>"oui",null)=="9487 2" && await Read(hood,(_,_)=>"",null)=="9487 2",
             "Sans reclasseur, le modèle écarte un ticket retenu par les mots ; sans réponse de sa part, le ticket reste montré.");
         // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
         const string fuse="Le fusible de la commande du rideau a été remplacé, puis la course recalibrée.";
@@ -485,7 +487,7 @@ internal static class RelaisIncidentIntentChecks
             "Sans lecture du modèle, un ticket retenu par les mots ne montre que sa description.");
         foreach (var twin in new[]{"9531","9532"}) await Add(site,twin,2,"Store de la verrière cassé","Le store de la verrière est cassé et pend dans le vide.");
         var twins=await Read("Y a-t-il un ticket sur le store cassé de la verrière ?",(_,_)=>"oui",null);
-        Check(twins is "9531,9532 1" or "9532,9531 1","Deux tickets au même texte sont tous deux montrés après une seule lecture : "+twins);
+        Check(twins is "9531,9532 2" or "9532,9531 2","Deux tickets au même texte sont tous deux montrés après une seule lecture : "+twins);
         // None of the nearest is the problem asked about: the meaning then brings more.
         for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
         await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
@@ -499,14 +501,26 @@ internal static class RelaisIncidentIntentChecks
         string Muted(string text,bool _)=>text.Contains("pupitre",StringComparison.Ordinal) ? "oui" : "non";
         var stage="Y a-t-il un ticket sur la régie qui n’a plus de son ?";
         var widened=await Read(stage,Muted,Doubt,Staged);
-        // The first two and the closest by meaning are refused; then come the console and two more.
-        Check(widened=="9498 111111","Aucun des premiers n’est confirmé : la recherche s’élargit et lit aussi ceux qui restaient : "+widened);
+        // The nearest by meaning is outside the first three. Five more follow the four refusals.
+        Check(widened=="9498 222222222","Aucun des premiers n’est confirmé : la recherche s’élargit et lit aussi ceux qui restaient : "+widened);
         var single=await Read("Y a-t-il un ticket sur la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
         var listed=await Read("Quels tickets parlent de la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
-        Check(single.Split(',').Length==2 && single.EndsWith(" 11",StringComparison.Ordinal) && listed.Split(',').Length==4 && listed.EndsWith(" 1111",StringComparison.Ordinal),
-            "Deux tickets sont lus pour un problème, quatre quand la question demande une liste : "+single+" | "+listed);
+        Check(single.Split(',').Length==4 && single.EndsWith(",9486 2222",StringComparison.Ordinal) && listed==single,
+            "Les trois premiers et le plus proche par le sens sont lus pour un problème et pour une liste : "+single+" | "+listed);
+        var gaps=new[]{3d,7d,4d,-6d};
+        var prompts=new List<string>();
+        var ranked=await Read("Quels tickets parlent de la clé de la régie ?",(text,_)=>
+        {
+            RelaisGenerationSettings.TicketReading.Current!.Preference=gaps[prompts.Count];
+            prompts.Add(text);
+            return gaps[prompts.Count-1]>0 ? "oui" : "non";
+        },Doubt,Staged);
+        var ids=listed.Split(' ')[0].Split(',');
+        Check(ranked==ids[1]+","+ids[2]+","+ids[0]+" 2222" && prompts.Count==4
+            && prompts.All(text=>text.StartsWith("Question : Quels tickets parlent de la clé de la régie ?\n\nTicket :\n",StringComparison.Ordinal)),
+            "Les trois tickets reconnus restent proposés, par marge décroissante : "+ranked);
         Task<byte[]?> Stage(string text,CancellationToken _)=>Task.FromResult<byte[]?>([127,1]);
-        RelaisIncidentIntent.Confirmation Say(bool yes)=>(_,ticket,_,_)=>Task.FromResult(yes && ticket.Contains("pupitre",StringComparison.Ordinal));
+        RelaisIncidentIntent.Confirmation Say(bool yes)=>(_,ticket,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(yes && ticket.Contains("pupitre",StringComparison.Ordinal)));
         var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(true));
         Check(offered?.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9498"])==true
             && await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(false)) is null
@@ -515,17 +529,17 @@ internal static class RelaisIncidentIntentChecks
         // A solved ticket that the search of solutions places first is read whatever its place here, so long as this search finds it too.
         Task<float[]?> Behind(string _,IReadOnlyList<string> passages,CancellationToken __)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains("pupitre",StringComparison.Ordinal) ? -6f : -1f).ToArray());
         async Task<string> Led(string question,bool yes,params string[] leading)=>string.Join(",",(await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,Behind,Stage,
-            (_,ticket,_,_)=>Task.FromResult(yes || !ticket.Contains("pupitre",StringComparison.Ordinal)),leading))!.Similar.Select(m=>m.Ticket.Id));
+            (_,ticket,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(yes || !ticket.Contains("pupitre",StringComparison.Ordinal))),leading))!.Similar.Select(m=>m.Ticket.Id));
         const string desk="Le pupitre de la régie n’a plus de son, que faire ?";
         var console=offered!.Similar[0].Key;
         var unled=await Led(desk,true);
-        Check(unled.Split(',').Length==2 && !unled.Contains("9498",StringComparison.Ordinal) && await Led(desk,true,console)==unled+",9498" && await Led(desk,false,console)==unled
+        Check(unled.Split(',').Length==3 && !unled.Contains("9498",StringComparison.Ordinal) && await Led(desk,true,console)==unled+",9498" && await Led(desk,false,console)==unled
             && await Led("La régie n’a plus de son, que faire ?",true,console)==unled,
             "Un ticket réglé en tête des solutions est lu s’il est aussi parmi les descriptions trouvées, et montré seulement si le modèle le confirme : "+unled);
         using (var stopped=new CancellationTokenSource())
         {
             var cancelled=false;
-            try { await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",stopped.Token,Doubt,Stage,(_,_,_,ct)=>{ stopped.Cancel(); ct.ThrowIfCancellationRequested(); return Task.FromResult(true); }); }
+            try { await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",stopped.Token,Doubt,Stage,(_,_,_,_,ct)=>{ stopped.Cancel(); ct.ThrowIfCancellationRequested(); return Task.FromResult(new RelaisIncidentIntent.Opinion(true)); }); }
             catch (OperationCanceledException) { cancelled=true; }
             Check(cancelled,"Une question annulée pendant la lecture s’arrête au lieu de rendre la décision au reclasseur.");
         }
@@ -619,41 +633,62 @@ internal static class RelaisIncidentIntentChecks
             Row("Suivi","01/01/2026 08:00",last),Row("Suivi","31/12/2025 16:00","La trieuse sera examinée."),
             Row("Tâche","","Vérifier le câble."));
         var calls=new List<(string Question,string Text,bool Again)>();
-        RelaisIncidentIntent.Confirmation confirm=(question,text,again,_)=>{ calls.Add((question,text,again)); return Task.FromResult(true); };
+        RelaisIncidentIntent.Confirmation confirm=(question,text,again,_,_)=>{ calls.Add((question,text,again)); return Task.FromResult(new RelaisIncidentIntent.Opinion(true)); };
         async Task<RelaisLocalAnswer> Find(string text,params int[] codes)
         {
             calls.Clear();
             return await RelaisIncidentIntent.FindAsync(store,installation,new(text,codes),text,default,confirm:confirm);
         }
         const string lead="Voici le ticket qui décrit ce problème : #7201. Au relevé du 01/01/2026, il n’est pas résolu : il est « En attente ».";
+        const string pendingText="Trieuse bloquée\n"+description+"\nTâche : Vérifier le câble.\nSuivi : La trieuse sera examinée.\nSuivi : "+last;
+        const string solvedText="Trieuse lente\nLa trieuse ralentit.\nTâche : "+last;
         var waiting=await Find("trieuse",4);
         Require(waiting.Message==lead && waiting.Similar.Single() is { State:"En attente" } ticket && ticket.Observed==pending.Seed.ObservedAt
             && ticket.Date==pending.Seed.LastModifiedAt && ticket.Passages.SequenceEqual([new("Description du ticket",description),new("Suivi du 01/01/2026",last)])
-            && calls.SequenceEqual([("trieuse","Trieuse bloquée\n"+description,false)]),"Seul le dernier suivi daté suit la description, sans entrer dans la lecture : "+waiting.Message);
+            && calls.SequenceEqual([("trieuse",pendingText,true)]),"Le modèle lit le dossier entier, seul le dernier suivi daté est affiché : "+waiting.Message);
         calls.Clear();
         const string question="Le papier se chiffonne.";
         var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,(_,_,_)=>Task.FromResult<float[]?>([4f]),
             (_,_)=>Task.FromResult<byte[]?>([127,1]),confirm);
         Require(offered?.Message==lead && offered.Similar.Single().Passages.SequenceEqual(waiting.Similar.Single().Passages)
-            && calls.SequenceEqual([(question,"Trieuse bloquée\n"+description,false)]),"Le ticket retrouvé par le sens garde le même suivi, avec une seule lecture.");
+            && calls.SequenceEqual([(question,pendingText,true)]),"Le ticket retrouvé par le sens garde le même suivi, avec une seule lecture.");
         await SaveIncidentAsync(store,site,"7202","Trieuse lente","La trieuse ralentit.",5,"Résolu",Row("Tâche","01/01/2026 08:00",last));
         var solved=await Find("trieuse",5);
         Require(solved.Message=="Voici le ticket qui décrit ce problème : #7202. Au relevé du 01/01/2026, il est « Résolu »."
-            && solved.Similar.Single() is { State:"Résolu", Passages.Count:1 } && calls.SequenceEqual([("trieuse","Trieuse lente\nLa trieuse ralentit.",false)]),
+            && solved.Similar.Single() is { State:"Résolu", Passages.Count:1 } && calls.SequenceEqual([("trieuse",solvedText,true)]),
             "Un ticket résolu ne reprend pas la tâche.");
         var both=await Find("trieuse");
         Require(both.Message=="Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
             && both.Similar.Select(m=>m.State).ToHashSet().SetEquals(["En attente","Résolu"]) && calls.Count==2
-            && calls.Select(c=>c.Text).SequenceEqual(both.Similar.Select(m=>m.Title+"\n"+m.Passages[0].Texte)),"Deux tickets gardent le message collectif et leur ordre de lecture.");
+            && calls.Select(c=>c.Text).SequenceEqual(both.Similar.Select(m=>m.Ticket.Id=="7201" ? pendingText : solvedText)),"Deux tickets gardent le message collectif et leur ordre de lecture.");
         await SaveIncidentAsync(store,site,"7203","Minuteur","Le minuteur s’arrête.",null,"");
         var unknown=await Find("minuteur");
         Require(unknown.Similar.Single() is { State:"",Observed:null,Passages.Count:1 } && unknown.Message=="Voici le ticket qui décrit ce problème : #7203."
-            && calls.SequenceEqual([("minuteur","Minuteur\nLe minuteur s’arrête.",false)]),"Sans état connu, aucun relevé ni conclusion sur la solution.");
+            && calls.SequenceEqual([("minuteur","Minuteur\nLe minuteur s’arrête.",true)]),"Sans état connu, aucun relevé ni conclusion sur la solution.");
         await SaveIncidentAsync(store,site,"7204","Calibreuse","La calibreuse vibre.",2,"En cours (Attribué)",
             Row("Suivi","01/01/2026 07:00","Premier essai."),Row("Tâche","01/01/2026 08:00","La calibreuse vibre."));
         var duplicate=await Find("calibreuse");
         Require(duplicate.Similar.Single() is { State:"En cours (Attribué)",Passages.Count:1 }
-            && calls.SequenceEqual([("calibreuse","Calibreuse\nLa calibreuse vibre.",false)]),"Une tâche identique à la description ne la répète pas.");
+            && calls.SequenceEqual([("calibreuse","Calibreuse\nLa calibreuse vibre.\nSuivi : Premier essai.\nTâche : La calibreuse vibre.",true)]),"Une tâche identique à la description ne la répète pas.");
+        var longDescription="La bobine grince."+new string('d',1400);
+        var solution="Remplacer le ressort."+new string('s',800);
+        await SaveIncidentAsync(store,site,"7205","Bobine",longDescription,5,"Résolu",
+            Row("Solution","04/01/2026",solution),Row("Suivi","02/01/2026",new string('a',800)),
+            Row("Suivi","01/01/2026","Ancien suivi."),Row("Tâche","03/01/2026","Contrôle\ndu ressort."));
+        var ranked=new List<string>();
+        calls.Clear();
+        var result=await RelaisIncidentIntent.FindAsync(store,installation,new("bobine",[5]),"bobine",default,(_,texts,_)=>
+        {
+            ranked.AddRange(texts);
+            return Task.FromResult<float[]?>(texts.Select(t=>t.StartsWith("Bobine",StringComparison.Ordinal) ? 5f : 0f).ToArray());
+        },(_,_)=>Task.FromResult<byte[]?>([127,1]),confirm);
+        var dossier=calls.Single(c=>c.Text.StartsWith("Bobine",StringComparison.Ordinal)).Text;
+        Require(result.Similar[0].Ticket.Id=="7205" && calls.Count==2 && calls.All(c=>c.Again)
+            && ranked.Single(t=>t.StartsWith("Bobine",StringComparison.Ordinal))==("Bobine\n"+longDescription)[..1200]
+            && dossier.Length==2400 && dossier.StartsWith("Bobine\n"+longDescription[..1200]+"\nSuivi : aaa",StringComparison.Ordinal)
+            && !dossier.Contains("Ancien suivi",StringComparison.Ordinal)
+            && dossier.EndsWith("\nTâche : Contrôle du ressort.\nSolution : "+solution[..600],StringComparison.Ordinal),
+            "Le dossier long réserve la solution et les derniers événements, le reclasseur lit le début de la description.");
         pending.ConfirmationPending=true;
         var excerpt=new RelaisMentionPassage("Description du ticket",description);
         Require(RelaisNamedTickets.Mention(pending,new HashSet<string>(),excerpt).Passages.SequenceEqual([excerpt]),

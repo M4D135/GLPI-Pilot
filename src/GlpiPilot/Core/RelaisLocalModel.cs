@@ -362,15 +362,20 @@ internal sealed class RelaisLocalModel
     }
 
     /// <summary>One text of the assistant, written under its constant instructions: freely, or under its own grammar. The resident
-    /// engine gives the text so far each time it grows; the short process gives nothing before the end. Where the model hesitates about a
-    /// ticket, it thinks, then says again whether it is the problem asked about.</summary>
+    /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
-        var (effort, doubt) = RelaisPrompts.IsSameProblem(writing) ? RelaisGenerationSettings.Tickets(_model) : ("off", 0);
-        bool always = effort != "off" && double.IsPositiveInfinity(doubt);
-        var (said, preference) = await WriteOnceAsync(writing, text, always ? effort : "off", ct, written).ConfigureAwait(false);
-        if (effort == "off" || always || preference is not { } lean || Math.Abs(lean) >= doubt) return said;
-        return (await WriteOnceAsync(writing, text, effort, ct, written).ConfigureAwait(false)).Text;
+        var ticket = RelaisPrompts.IsSameProblem(writing);
+        var reading = ticket ? RelaisGenerationSettings.TicketReading.Current : null;
+        var (effort, doubt) = ticket ? RelaisGenerationSettings.Tickets(_model) : ("off", 0);
+        var think = effort != "off" && (double.IsPositiveInfinity(doubt) || reading?.Think == true);
+        var (said, preference) = await WriteOnceAsync(writing, text, think ? effort : "off", ct, written).ConfigureAwait(false);
+        if (reading is not null)
+        {
+            reading.Preference = preference;
+            reading.Think = think;
+        }
+        return said;
     }
 
     private async Task<(string Text, double? Preference)> WriteOnceAsync(RelaisWriting writing, string text, string effort, CancellationToken ct, Action<string>? written)

@@ -490,9 +490,9 @@ internal static class RelaisAnswerChecks
             };
             var answer = await RelaisAnswer.AskAsync(store, installation, "Comment redémarrer le service local ?", new() { Write = model.WriteAsync }, false, default, null);
             Require(model.Asked.Count == 3 && model.Asked.Skip(1).All(a => a.Writing == RelaisPrompts.SameProblem)
-                && answer.Points.Single().Also.Count == (both ? 1 : 0) && answer.Similar.Count == 0
-                && answer.Sources.Select(s => s.Ticket.Id).ToHashSet().SetEquals(both ? new[] { vpn, printer } : [printer]),
-                "Seuls les tickets reconnus partagent la carte de leur solution. " + Show(answer));
+                && answer.Points.Single().Also.Count == 0 && answer.Similar.Count == 0
+                && answer.Sources.Single().Ticket.Id == (both && model.Asked[1].Text.Contains("Le tunnel refuse", StringComparison.Ordinal) ? vpn : printer),
+                "Une solution partagée garde une seule source reconnue, dans l’ordre sans marge. " + Show(answer));
         }
     }
 
@@ -960,55 +960,94 @@ internal static class RelaisAnswerChecks
         Task<RelaisLocalAnswer> Ask(RelaisTalk request, string text = message, CancellationToken ct = default, bool limited = false) =>
             RelaisAnswer.AskAsync(store, installation, text, request, limited, ct, null);
         string Prompt(int i, bool again = false, string question = message) =>
-            RelaisPrompts.SameProblemText(question, RelaisIncidentIntent.ReadText(rows[i].Document), again);
+            RelaisPrompts.SameProblemText(question, RelaisIncidentIntent.TicketText(rows[i].Document), again);
+        var thoughts = new List<bool>();
         void Replies(params string[] replies)
         {
             model.Asked.Clear();
             shown.Clear();
+            thoughts.Clear();
             var next = 0;
             model.Fails = writing =>
             {
                 if (!RelaisPrompts.IsSameProblem(writing)) return null;
-                model.Same = replies[next++];
-                return model.Same == "panne" ? new IOException("Lecture interrompue") : null;
+                var reading = RelaisGenerationSettings.TicketReading.Current!;
+                thoughts.Add(reading.Think);
+                var reply = replies[next++];
+                if (double.TryParse(reply, System.Globalization.CultureInfo.InvariantCulture, out var gap))
+                {
+                    reading.Preference = gap;
+                    reply = gap > 0 ? "oui" : "non";
+                }
+                model.Same = reply;
+                return reply == "panne" ? new IOException("Lecture interrompue") : null;
             };
         }
         IEnumerable<string> Readings() => model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text);
-        Replies("oui", "oui", "non", "non", "non", "oui", "non");
+        string Seen() => string.Join(", ", Readings().Select(text => text.Split('\n')[1]));
+        var order = new[] { 0, 3, 1, 4, 5 }.Select(i => Prompt(i)).ToArray();
+        Replies("5", "non", "4", "3", "non");
         var answer = await Ask(talk);
-        Require(model.Asked.Count == 9 && model.Answered.Text.Contains("Remplacer les patins.", StringComparison.Ordinal)
-            && model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal) && !model.Answered.Text.Contains("Nettoyer", StringComparison.Ordinal)
-            && answer.Similar.Select(m => m.Ticket.Id).SequenceEqual(["9612", "9615"]), "Rédaction limitée aux tickets reconnus, les autres restent proposés. " + Show(answer));
+        Require(model.Asked.Count == 7 && Readings().SequenceEqual(order) && model.Answered.Text.Contains("Remplacer les patins.", StringComparison.Ordinal)
+            && !model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal) && !model.Answered.Text.Contains("Nettoyer", StringComparison.Ordinal)
+            && answer.Similar.Select(m => m.Ticket.Id).SequenceEqual(["9612"]), "Seule la meilleure solution va en rédaction, à deux points la voisine disparaît. " + Seen() + Show(answer));
         Replies("non");
         answer = await Ask(talk with { Rank = null, Vectors = null });
         Require(model.Asked.Count == 2 && Readings().Single() == Prompt(5) && answer.Sources.Count == 0 && answer.Similar.Count == 0,
             "Même hors preuve stricte, aucun conseil général ne suit un refus sans autre source.");
 
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
-        Replies("non", "non", "non", "non", "non", "non", "oui", "oui", "oui");
+        Replies("3.5", "5", "-1", "2.9", "non");
         var journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(talk);
-        Require(model.Asked.Count == 10 && Readings().SequenceEqual([Prompt(0), Prompt(0, true), Prompt(1), Prompt(1, true), Prompt(2), Prompt(2, true), Prompt(3), Prompt(4), Prompt(5)])
-            && model.Asked[6].Writing == RelaisPrompts.SameProblemAgain && journal.Steps().Count(s => (string?)s!["etape"] == "avis") == 9,
-            "Les trois premiers sont relus dès zéro, puis viennent les deux voisins par le sens et le premier par les mots. " + string.Join(" | ", Readings()));
-        Require(shown.Count == 0 && answer.Sources.Select(s => s.Ticket.Id).SequenceEqual(["9614", "9615"]) && answer.Similar.Single().Ticket.Id == "9616"
-            && answer.SimilarCount == 1 && answer.Message.Contains("117. Rétablir le courant.", StringComparison.Ordinal) && answer.Message.Contains("Nettoyer le rouleau.", StringComparison.Ordinal)
-            && answer.Steps.Any(s => s.Label.Contains("reconnu", StringComparison.Ordinal)) && answer.Unverified.Count == 0, "Deux solutions intégrales sans rédaction. " + Show(answer));
+        Require(model.Asked.Count == 6 && Readings().SequenceEqual(order) && model.Asked.Skip(1).All(a => a.Writing == RelaisPrompts.SameProblem)
+            && thoughts.All(t => !t) && journal.Steps().Count(s => (string?)s!["etape"] == "avis") == 5,
+            "Ordre réuni, puis voisins par le sens et les mots. Une marge franche évite toute réflexion. " + Seen());
+        Require(shown.Count == 0 && answer.Sources.Single().Ticket.Id == "9614" && answer.Similar.Single().Ticket.Id == "9611"
+            && answer.SimilarCount == 1 && answer.Message.Contains("117. Rétablir le courant.", StringComparison.Ordinal) && !answer.Message.Contains("Nettoyer le rouleau.", StringComparison.Ordinal)
+            && answer.Steps.Any(s => s.Label.Contains("reconnu", StringComparison.Ordinal)) && answer.Unverified.Count == 0, "La meilleure marge donne la seule solution intégrale. " + Show(answer));
 
-        Replies("non", "oui", "oui", "oui", "non", "non", "non");
+        Replies("oui", "oui", "non", "non", "non");
         answer = await Ask(talk);
-        Require(model.Asked.Count == 8 && answer.Sources.Select(s => s.Ticket.Id).SequenceEqual(["9611", "9612"]) && answer.Similar.Single().Ticket.Id == "9613",
-            "La seconde lecture positive rétablit le rang initial. " + Show(answer));
+        Require(Readings().SequenceEqual(order) && answer.Sources.Single().Ticket.Id == "9611" && thoughts.All(t => !t), "Sans marge, le premier reconnu décide. " + Show(answer));
+        Replies("2", "2", "-1", "-3", "-4");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order) && answer.Sources.Single().Ticket.Id == "9611" && answer.Similar.Single().Ticket.Id == "9614"
+            && thoughts.All(t => !t), "À égalité le premier décide, au seuil le oui est franc.");
+        Replies("-2", "-3", "-0.5", "-4", "-5", "4");
+        journal = new RelaisJournal();
+        using (RelaisJournal.Use(journal)) answer = await Ask(talk);
+        var opinions = journal.Steps().Where(s => (string?)s!["etape"] == "avis").ToList();
+        Require(Readings().SequenceEqual(order.Append(Prompt(1))) && thoughts.SequenceEqual([false,false,false,false,false,true])
+            && answer.Sources.Single().Ticket.Id == "9612" && answer.Similar.Count == 0 && opinions.Count == 6
+            && opinions.All(s => (string?)s!["consigne"] == "avis") && (double?)opinions[2]!["ecart"] == -.5 && (double?)opinions[^1]!["ecart"] == 4
+            && (bool)opinions[^1]!["reflechi"]!, "Seul le refus hésitant est relu avec réflexion après les autres. " + Seen());
+        Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "4");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3)])) && thoughts.Count(t => t) == 2
+            && answer.Sources.Single().Ticket.Id == "9614" && answer.Similar.Count == 0, "Les deux plus proches du oui sont relus dans cet ordre. " + Seen());
+        Replies("-1", "0.5", "1.5", "-4", "-5", "4");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order.Append(Prompt(1))) && thoughts.Count(t => t) == 1 && answer.Sources.Single().Ticket.Id == "9612"
+            && answer.Similar.Count == 0, "Le premier oui réfléchi suffit.");
+        foreach (var mode in new[] { "off", "high", "xhigh" })
+        {
+            using var setting = RelaisGenerationSettings.Use(new(mode));
+            Replies("-1", "0.5", "-2", "-4", "-5");
+            answer = await Ask(talk);
+            Require(Readings().SequenceEqual(order) && thoughts.All(t => t == (mode != "off")) && answer.Sources.Single().Ticket.Id == "9614",
+                "Le réglage explicite décide dès la première lecture. " + mode);
+        }
         Replies("non", "panne");
         answer = await RelaisAnswer.AskAsync(store, installation, message, talk, false, default, null, broad: true);
-        Require(model.Asked.Count == 4 && Readings().SequenceEqual([Prompt(0), Prompt(0, true)]) && !model.Answered.Text.Contains("patins", StringComparison.Ordinal)
-            && answer.Sources.First().Ticket.Id == "9612" && shown.All(text => !text.Contains("patins", StringComparison.Ordinal))
-            && answer.Similar.All(m => m.Ticket.Id != "9611"), "Une panne à la relecture ne rétablit pas un refus. " + Show(answer));
+        Require(model.Asked.Count == 4 && Readings().SequenceEqual([Prompt(0), Prompt(3)]) && !model.Answered.Text.Contains("patins", StringComparison.Ordinal)
+            && answer.Sources.First().Ticket.Id == "9614" && shown.All(text => !text.Contains("patins", StringComparison.Ordinal))
+            && answer.Similar.All(m => m.Ticket.Id != "9611"), "Une panne à la lecture suivante ne rétablit pas un refus. " + Show(answer));
         Replies("non", "panne");
         var fail = model.Fails;
         model.Fails = writing => Model.IsAnswer(writing) ? new IOException("Rédaction indisponible") : fail(writing);
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: true, talk: talk);
-        Require(model.Asked.Count == 4 && !model.Answered.Text.Contains("patins", StringComparison.Ordinal) && answer.Sources.First().Ticket.Id == "9612"
+        Require(model.Asked.Count == 4 && !model.Answered.Text.Contains("patins", StringComparison.Ordinal) && answer.Sources.First().Ticket.Id == "9614"
             && answer.Similar.All(m => m.Ticket.Id != "9611"), "Une panne persistante ne relance pas une recherche qui oublierait les refus. " + Show(answer));
         using var stop = new CancellationTokenSource();
         Replies();
@@ -1026,10 +1065,14 @@ internal static class RelaisAnswerChecks
             "Sans preuve, la recherche des descriptions réutilise le refus sans nouvelle lecture. " + Show(answer));
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Skip(5).Select(row =>
             new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, [127, 0])).ToList(), default);
-        Replies("non", "non", "non", "non", "non", "non", "non", "non", "non", "oui");
+        Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "-3", "-0.5");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3), Prompt(6, true)])) && thoughts.Count(t => t) == 2
+            && answer.Sources.Count == 0 && answer.Similar.Count == 0, "Deux refus réfléchis épuisent les relectures de la question, recherche des descriptions comprise. " + Seen());
+        Replies("non", "non", "non", "non", "non", "oui");
         answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 2 ? Task.FromResult<float[]?>([1, 1]) : talk.Rank!(query, texts, ct) });
-        Require(answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9617" && model.Asked.Count == 11
-            && Readings().TakeLast(2).SequenceEqual([Prompt(5), Prompt(6)]), "Seule la description encore inconnue est lue, même si les notes changent. " + Show(answer));
+        Require(answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9617" && model.Asked.Count == 7
+            && Readings().SequenceEqual(order.Append(Prompt(6, true))) && model.Asked[^1].Writing == RelaisPrompts.SameProblemAgain, "Seule la description encore inconnue est lue, même si les notes changent. " + Show(answer));
         Replies("non");
         answer = await Ask(words with { Sheets = [new(1, "Numériseur", ["numériseur"], "Vérifier le verrou de transport.")] });
         Require(model.Asked.Count == 3 && Readings().Single() == Prompt(5) && model.Answered.Text.Contains("verrou", StringComparison.Ordinal)

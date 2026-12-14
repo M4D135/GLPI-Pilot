@@ -21,7 +21,8 @@ internal static class RelaisThresholds
     internal const double WordsWeight = .5, MeaningWeight = 1, ContinuedWeight = .7;
 
     // What is read: the tickets close enough. After a failure they must be closer, and nearly as close as the closest of all.
-    internal const int Tickets = 3, SolutionCandidates = 6, SolutionsCited = 2;
+    internal const int Tickets = 3, SolutionCandidates = 6, SolutionsCited = 1;
+    internal const double SimilarGap = 2;
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
     // What the reranker reads before it orders: a wider pool of tickets and of document passages, the number above kept afterwards.
     internal const int RerankTickets = 10, RerankPassages = 10;
@@ -38,15 +39,8 @@ internal static class RelaisThresholds
     internal const float WordsScore = -6.5f;
     // A ticket the words had placed stays when the reranker, confirming none, still puts it this far ahead of all others.
     internal const float AgreedScore = -4f, AgreedAhead = 2f;
-    // The model then reads the tickets found, best first, and says whether each is the problem asked about. Where it confirms none of the
-    // first, the meaning brings more. How many descriptions in all; how many the model reads first, or for a question that asks for a
-    // list, how many more it reads next, and how many of those that the words alone place. Each reading takes several seconds on a small
-    // computer: the ticket expected was among the first two, or the closest by meaning, in 82 searches of 85.
-    internal const int ConfirmedPool = 24, ConfirmedFirst = 2, ConfirmedList = 4, ConfirmedMore = 3, ConfirmedPlaced = 8;
-    // The score from which a ticket refused is read a second time, the score below which only the closest by meaning is read, and how far
-    // behind the best confirmed one it still reads. On the 85 searches measured, the ticket expected is shown 83 times, instead of
-    // 78 without the model.
-    internal const float ConfirmedTwice = 0f, ConfirmedScore = -7f, ConfirmedBehind = 3f;
+    // Read the best tickets first, then widen the search if none was recognised.
+    internal const int ConfirmedPool = 24, ConfirmedFirst = 3, ConfirmedMore = 5, ConfirmedPlaced = 8;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
@@ -219,8 +213,7 @@ internal static class RelaisPrompts
         "root ::= \"aucun\" " + (solution ? "| \"solution\" " : "") + "| n (\",\" \" \"? n){0,3}\nn ::= "
         + string.Join(" | ", Enumerable.Range(1, count).Select(i => "\"" + i.ToString(CultureInfo.InvariantCulture) + "\"")) + "\n", 24);
 
-    /// <summary>One word, for a ticket that the search found: whether it is a case of the problem asked about, the ticket given first. A
-    /// ticket that the reranker places well and that the model refuses is read again, the question first and worded otherwise.</summary>
+    /// <summary>Ticket first for solutions, question first for incident searches.</summary>
     internal static readonly RelaisWriting SameProblem = new("Voici un ticket du support informatique, puis la question d'un technicien qui cherche si son problème a déjà été signalé. Vous dites si ce ticket est bien un cas de ce problème.\n"
         + "« oui » seulement si le ticket décrit le même symptôme ou la même demande, sur le même appareil, le même logiciel ou le même service que la question. Si la question cherche les tickets d’un sujet sans décrire de symptôme ni de demande, « oui » dès que le ticket porte sur ce sujet. « non » si l’un des deux diffère, ou si vous hésitez.\n"
         + "Exemple : pour « Quels tickets parlent du portail ? », « oui » pour tout ticket sur le portail, quelle que soit la panne ou la demande.\nRépondez par un seul mot.",

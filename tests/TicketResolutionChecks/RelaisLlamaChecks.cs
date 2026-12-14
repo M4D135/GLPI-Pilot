@@ -691,20 +691,23 @@ internal static class RelaisLlamaChecks
                     "The text written keeps the private pass and the temperature of the turn.");
             }
 
-            // Where the yes and the no are close, the model thinks and says again; elsewhere its first word stands.
+            // The caller decides when to think. Each call reports the margin of its own answer.
             Use("hesitates");
             try
             {
-                foreach (var (tickets, text, expected, requests) in new[]
+                foreach (var (tickets, text, think, expected, gap) in new[]
                 {
-                    (("off", 0d), "Ticket ambigu", "oui", 1), (("high", 3d), "Ticket ambigu", "non", 2), (("high", 3d), "Ticket clair", "oui", 1),
-                    (("high", 1d), "Ticket ambigu", "oui", 1), (("low", double.PositiveInfinity), "Ticket clair", "non", 1)
+                    (("off", 0d), "Ticket ambigu", false, "oui", 1.5), (("high", 3d), "Ticket ambigu", false, "oui", 1.5),
+                    (("high", 3d), "Ticket ambigu", true, "non", -8d), (("high", 3d), "Ticket clair", false, "oui", 9d),
+                    (("high", 1d), "Ticket ambigu", false, "oui", 1.5), (("low", double.PositiveInfinity), "Ticket clair", false, "non", -8d)
                 })
                 {
                     RelaisGenerationSettings.TicketTrial = tickets;
                     int before = RelaisLocalModel.ResidentAnswers;
+                    using var reading = new RelaisGenerationSettings.TicketReading(think);
                     var said = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.SameProblem, text, default);
-                    Require(said == expected && RelaisLocalModel.ResidentAnswers == before + requests, $"A hesitation is thought over, and nothing else: {tickets} {text} → {said}");
+                    Require(said == expected && reading.Preference == gap && reading.Think == (expected == "non") && RelaisLocalModel.ResidentAnswers == before + 1,
+                        $"A ticket is read once with the requested effort: {tickets} {text} → {said}");
                 }
             }
             finally { RelaisGenerationSettings.TicketTrial = null; }
