@@ -4,7 +4,7 @@ namespace GlpiPilot.Core;
 
 /// <summary>One documented solution among the kept tickets: the ticket it is read from, others that record the same text, and whether the
 /// ticket holds what the message names exactly.</summary>
-internal sealed record RelaisCase(RelaisTicketView Ticket, List<RelaisTicketView> Also, bool Precise = false);
+internal sealed record RelaisCase(RelaisTicketView Ticket, List<RelaisTicketView> Also, bool Precise = false, float? Score = null);
 
 /// <summary>The keys a search found, the closest first, how close each is by its meaning, up to 1, and those of the tickets that hold what
 /// the message names exactly.</summary>
@@ -14,6 +14,7 @@ internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictio
     internal IReadOnlyCollection<string> Left { get; init; } = [];
     /// <summary>The tickets that the words, then the meaning, place first.</summary>
     internal IReadOnlyList<string> Leading { get; init; } = [];
+    internal IReadOnlyList<string> ToConfirm { get; init; } = [];
     internal string OperatorQuestion { get; init; } = "";
     /// <summary>The memory that explains the words of the house in the question.</summary>
     internal RelaisRecall? Recall { get; init; }
@@ -97,7 +98,8 @@ internal static class RelaisSearch
                 .Where(ticket => HoldsNumeric(ticket.Document, value, publicOnly)).Select(ticket => ticket.Document.Key));
         }
         var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
-            { OperatorQuestion = message, Recall = recall, Leading = lexical.Take(1).Union(meaning.Take(1).Select(m => m.Key)).ToList() };
+            { OperatorQuestion = message, Recall = recall, Leading = lexical.Take(1).Union(meaning.Take(1).Select(m => m.Key)).ToList(),
+                ToConfirm = meaning.Take(2).Select(m => m.Key).Union(lexical.Take(1)).ToList() };
         RelaisJournal.Note("recherche", () => new { ou = "solutions", mots = words, parMots = lexical.Take(RelaisJournal.Listed),
             parSens = meaning.Take(RelaisJournal.Listed).Select(m => new { cle = m.Key, proximite = Math.Round(m.Closeness, 3) }), exacts = ranking.Precise });
         return recall is not { Failed.Count: > 0 } ? ranking : ranking with
@@ -112,7 +114,7 @@ internal static class RelaisSearch
     /// one, orders only what follows those: it never moves them and never drops them.</summary>
     internal static async Task<List<RelaisCase>> ReadAsync(TicketLibraryStore store, string installation, RelaisRanking ranking, string question,
         IReadOnlyCollection<string>? failed, bool publicOnly, CancellationToken ct,
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null, List<RelaisCase>? discarded = null)
     {
         var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
         bool Close(string key) => ranking.Reads(ranking.Closeness(key), failed is not null);
@@ -138,7 +140,7 @@ internal static class RelaisSearch
                 protectedHeads.UnionWith(matching);
             }
         }
-        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, named, rank).ConfigureAwait(false);
+        var ranked = rank is null ? null : await RankedAsync(store, installation, candidates, question, publicOnly, ct, left, protectedHeads, named, rank, discarded).ConfigureAwait(false);
         var cases = ranked ?? await CasesAsync(store, installation, candidates, question, RelaisThresholds.Tickets, publicOnly, ct, left, named).ConfigureAwait(false);
         return cases.Select(c => c with { Precise = heads.Contains(c.Ticket.Document.Key) }).ToList();
     }
@@ -148,7 +150,7 @@ internal static class RelaisSearch
     /// one case is already final. Null asks the caller to read as it does without a reranker. A stopping of the caller is not a failure.</summary>
     private static async Task<List<RelaisCase>?> RankedAsync(TicketLibraryStore store, string installation, IReadOnlyList<string> candidates, string question,
         bool publicOnly, CancellationToken ct, IReadOnlyCollection<string> left, HashSet<string> heads, IReadOnlyList<string> named,
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank)
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>> rank, List<RelaisCase>? discarded)
     {
         var pool = await CasesAsync(store, installation, candidates, question, RelaisThresholds.RerankTickets, publicOnly, ct, left, named).ConfigureAwait(false);
         if (pool.Count < 2) return pool;
@@ -164,10 +166,45 @@ internal static class RelaisSearch
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception) { return null; }
         if (scores is null || scores.Length != rest.Count || scores.Any(score => !float.IsFinite(score))) return null;
-        var ordered = rest.Select((found, index) => (Found: found, Score: scores[index], Rank: index))
-            .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
-        RelaisJournal.Note("classement", () => new { ou = "solutions", tickets = ordered.Select(item => new { cle = item.Found.Ticket.Document.Key, titre = item.Found.Ticket.Document.Seed.Title, score = Math.Round(item.Score, 2) }) });
-        return kept.Concat(ordered.Select(item => item.Found).Take(Math.Max(0, RelaisThresholds.Tickets - kept.Count))).ToList();
+        var ordered = rest.Select((found, index) => found with { Score = scores[index] }).OrderByDescending(found => found.Score).ToList();
+        RelaisJournal.Note("classement", () => new { ou = "solutions", tickets = ordered.Select(item => new { cle = item.Ticket.Document.Key, titre = item.Ticket.Document.Seed.Title, score = Math.Round(item.Score!.Value, 2) }) });
+        var take = Math.Max(0, RelaisThresholds.Tickets - kept.Count);
+        discarded?.AddRange(ordered.Skip(take));
+        return kept.Concat(ordered.Take(take)).ToList();
+    }
+
+    // Each problem needs its own reading, even when several tickets record the same solution.
+    internal static async Task<List<RelaisCase>> CandidatesAsync(TicketLibraryStore store, string installation, RelaisRanking ranking, string question,
+        IReadOnlyCollection<string>? failed, List<RelaisCase> cases, List<RelaisCase> discarded, CancellationToken ct)
+    {
+        static IEnumerable<RelaisCase> Tickets(IEnumerable<RelaisCase> groups) => groups.SelectMany(group =>
+            group.Also.Select(ticket => new RelaisCase(ticket, [])).Prepend(group with { Also = [] }));
+        var candidates = Tickets(cases).Take(RelaisThresholds.SolutionCandidates).ToList();
+        if (candidates.Count == RelaisThresholds.SolutionCandidates) return candidates;
+        var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
+        var extra = ranking.ToConfirm.Except(left).Except(candidates.Select(c => c.Ticket.Document.Key)).ToList();
+        var pool = Tickets(discarded).ToDictionary(c => c.Ticket.Document.Key);
+        var missing = extra.Except(pool.Keys).ToList();
+        if (missing.Count > 0)
+        {
+            var more = await CasesAsync(store, installation, left.Concat(missing).ToList(), question, missing.Count, false, ct, left).ConfigureAwait(false);
+            foreach (var item in Tickets(more)) pool.Add(item.Ticket.Document.Key, item);
+        }
+        candidates.AddRange(extra.Where(pool.ContainsKey).Take(RelaisThresholds.SolutionCandidates - candidates.Count).Select(key => pool[key]));
+        return candidates;
+    }
+
+    internal static List<RelaisCase> Group(IEnumerable<RelaisCase> tickets)
+    {
+        var cases = new List<RelaisCase>();
+        foreach (var ticket in tickets)
+        {
+            var same = SolutionKey(ticket.Ticket);
+            var found = same is null ? null : cases.Find(c => string.Equals(SolutionKey(c.Ticket), same, StringComparison.OrdinalIgnoreCase));
+            if (found is null) cases.Add(ticket with { Also = [] });
+            else found.Also.Add(ticket.Ticket);
+        }
+        return cases;
     }
 
     /// <summary>The first documented solutions of a ranking, each read from the passage that speaks most of the question. Tickets that
@@ -213,14 +250,15 @@ internal static class RelaisSearch
     }
 
     // The full source row remains available even when its indexed fragments were capped.
-    private static string? SolutionKey(RelaisTicketView view)
+    private static string? SolutionKey(RelaisTicketView view) => SolutionText(view) is { } text ? Regex.Replace(text, @"\s+", " ").Trim() : null;
+
+    internal static string? SolutionText(RelaisTicketView view)
     {
         var citation = view.Best!.Citation;
         var sections = view.Document.Detail?.Sections.Where(s => s.Kind == "timeline" && s.Name == citation.Section
             && s.TabKey == citation.SectionKey && citation.Row >= 0 && citation.Row < s.Data.Rows.Count).ToList();
         if (sections is not { Count: 1 }) return null;
         var row = sections[0].Data.Rows[citation.Row];
-        return row.Length > 3 && row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase)
-            ? Regex.Replace(row[3], @"\s+", " ").Trim() : null;
+        return row.Length > 3 && row[0].Equals("Solution", StringComparison.OrdinalIgnoreCase) ? row[3] : null;
     }
 }

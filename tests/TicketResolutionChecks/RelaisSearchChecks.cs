@@ -62,11 +62,11 @@ internal static class RelaisSearchChecks
         }
         var plain = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default);
         var expected = new[] { nameof(TicketLibraryStore.RelaisClosuresAsync), nameof(TicketLibraryStore.RelaisTicketsAsync) };
-        Require(plain.Count == 1 && reads.SequenceEqual(expected),
+        Require(plain.Count == 1 && plain[0].Score is null && reads.SequenceEqual(expected),
             "Sans reclassement, une lecture des clôtures et une du ticket.");
         reads.Clear();
         var single = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default, Rank);
-        Require(calls == 0 && single.Count == 1 && single[0].Ticket.Document.Key == key && single[0].Ticket.Excerpt == plain[0].Ticket.Excerpt,
+        Require(calls == 0 && single.Count == 1 && single[0].Score is null && single[0].Ticket.Document.Key == key && single[0].Ticket.Excerpt == plain[0].Ticket.Excerpt,
             "Le cas unique garde sa source et son extrait sans appeler le reclasseur.");
         Require(reads.SequenceEqual(expected), "Lectures pour un cas unique avec reclassement : " + string.Join(", ", reads));
         var other = Seed("18101", question);
@@ -74,6 +74,7 @@ internal static class RelaisSearchChecks
         var second = TicketLibraryRules.Key(other.Ticket);
         var pair = await RelaisSearch.ReadAsync(store, installation, ranking with { Keys = [key, second] }, question, null, false, default, Rank);
         Require(calls == 1 && pair.Select(c => c.Ticket.Document.Key).SequenceEqual([second, key]), "Deux cas restent reclassés selon leur score.");
+        Require(pair.Select(c => c.Score).SequenceEqual([1f, 0f]), "Chaque cas garde sa note, y compris zéro.");
     }
 
     internal static async Task SolutionEqualityAsync(string root)
@@ -99,6 +100,10 @@ internal static class RelaisSearchChecks
         var duplicates = same[0].Also.Prepend(same[0].Ticket).Select(t => t.Document.Key).ToList();
         Require((await RelaisSearch.CasesAsync(store, installation, duplicates, "Comment corriger l’imprimante ?", 8, false, default, [duplicates[0]])).Count == 0,
             "Les vrais doublons d’une solution écartée restent écartés.");
+        var other = opposed[1].Ticket.Document.Key;
+        var ranking = new RelaisRanking([], new Dictionary<string, double>(), []) { ToConfirm = [duplicates[1], other], Left = [duplicates[0]] };
+        var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, "Imprimante", null, [], [], default);
+        Require(candidates.Single().Ticket.Document.Key == other, "Le voisin par le sens ne réintroduit pas une solution écartée par la mémoire.");
         foreach (var (first, second) in new[]
         {
             ("Régler l’attente sur 5 secondes.", "Régler l’attente sur 8 secondes."),

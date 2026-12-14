@@ -21,7 +21,7 @@ internal static class RelaisThresholds
     internal const double WordsWeight = .5, MeaningWeight = 1, ContinuedWeight = .7;
 
     // What is read: the tickets close enough. After a failure they must be closer, and nearly as close as the closest of all.
-    internal const int Tickets = 3;
+    internal const int Tickets = 3, SolutionCandidates = 6, SolutionsCited = 2;
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
     // What the reranker reads before it orders: a wider pool of tickets and of document passages, the number above kept afterwards.
     internal const int RerankTickets = 10, RerankPassages = 10;
