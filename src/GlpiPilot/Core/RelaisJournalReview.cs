@@ -15,8 +15,7 @@ internal static partial class RelaisJournalReview
 {
     internal const string JournalFormat = "glpi-aipilot-journal/1", ReportFormat = "glpi-aipilot-journal-rapport/1";
     private const string Wrong = "erreur", Doubtful = "attention";
-    // Below this gap between its two answers, the model hesitates; beyond this time, the person waits.
-    internal const double Hesitant = 3; internal const int SlowMs = 30_000;
+    internal const int SlowMs = 30_000;
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
     // Accents stay readable in the page; what the browser could run does not.
     private static readonly HtmlEncoder Encoder = HtmlEncoder.Create(UnicodeRanges.All);
@@ -105,7 +104,7 @@ internal static partial class RelaisJournalReview
 
         if (shown.Count < 5) Named("accepte-non-montre", Doubtful, last.Where(pair => pair.Value && !shown.Contains(pair.Key)).Select(pair => pair.Key));
         Named("avis-contradictoire", Doubtful, opinions.GroupBy(o => o.Ticket).Where(group => group.Select(o => o.Yes).Distinct().Count() > 1).Select(group => group.Key));
-        if (opinions.Count(o => o.Gap is { } gap && Math.Abs(gap) < Hesitant) is > 0 and var close) Find("hesitation", Doubtful, Counted(close, "avis", "avis"));
+        if (opinions.Count(o => o.Gap is { } gap && Math.Abs(gap) < RelaisGenerationSettings.Doubt) is > 0 and var close) Find("hesitation", Doubtful, Counted(close, "avis", "avis"));
         if (answer?["unverified"] is JsonArray { Count: > 0 } doubtful) Find("non-verifie", Doubtful, Counted(doubtful.Count, "valeur", "valeurs"));
         if (kind == "recherche")
         {

@@ -13,6 +13,7 @@ internal sealed class RelaisJournal
     private static readonly AsyncLocal<RelaisJournal?> Flow = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<JsonObject> _steps = [];
+    private (double? Gap, bool Thought) _last;
     internal int Omitted { get; private set; }
     internal long ElapsedMs => _clock.ElapsedMilliseconds;
     internal static bool On => Flow.Value is not null;
@@ -45,8 +46,12 @@ internal sealed class RelaisJournal
     internal JsonArray Steps() { lock (_steps) return new([.. _steps.Select(step => step.DeepClone())]); }
     internal static string Cut(string? text) => RelaisVectors.Cut(text ?? "", TextCharacters);
 
-    /// <summary>What the model says of one ticket found.</summary>
-    internal static void Judged(string key, string title, bool again, bool said) => Note("avis", () => new { cle = key, titre = title, relu = again, dit = said ? "oui" : "non" });
+    /// <summary>What the model says of one ticket found, and by how much: the engine has just measured it.</summary>
+    internal static void Judged(string key, string title, bool again, bool said)
+    {
+        var (gap, thought) = Flow.Value?._last ?? default;
+        Note("avis", () => new { cle = key, titre = title, relu = again, dit = said ? "oui" : "non", ecart = gap, reflechi = thought });
+    }
 
     /// <summary>The same model, with what it reads and what it writes noted.</summary>
     internal static RelaisWriter Heard(RelaisWriter write) => async (writing, text, ct, written) =>
@@ -56,12 +61,12 @@ internal sealed class RelaisJournal
         try
         {
             var said = await write(writing, text, ct, written).ConfigureAwait(false);
-            Note("modele", () => new { consigne = Named(writing), texte = Cut(text), reponse = Cut(said), ms = clock.ElapsedMilliseconds });
+            Note("modele", () => new { consigne = Named(writing), texte = Cut(text), reponse = Cut(said), duree = clock.ElapsedMilliseconds });
             return said;
         }
         catch (Exception error)
         {
-            Note("modele", () => new { consigne = Named(writing), texte = Cut(text), erreur = error.GetType().Name, ms = clock.ElapsedMilliseconds });
+            Note("modele", () => new { consigne = Named(writing), texte = Cut(text), erreur = error.GetType().Name, duree = clock.ElapsedMilliseconds });
             throw;
         }
     };
@@ -70,11 +75,15 @@ internal sealed class RelaisJournal
         : writing == RelaisPrompts.Talk ? "conversation" : writing == RelaisPrompts.General ? "conseil" : "redaction";
 
     /// <summary>One run of the engine, in figures.</summary>
-    internal static void Measured(RelaisGenerationMeasure measure) => Note("moteur", () => new
+    internal static void Measured(RelaisGenerationMeasure measure)
     {
-        ou = measure.BackendUnconfirmed ? "non confirmé" : measure.Cuda ? "cuda" : measure.Graphics ? "puce" : "processeur", lus = measure.PromptTokens, ecrits = measure.GeneratedTokens,
-        reutilises = measure.ReusedTokens, ms = Math.Round(measure.TotalMs), charge = measure.Loaded
-    });
+        if (Flow.Value is { } journal) journal._last = (measure.Preference, measure.ThoughtTokens > 0);
+        Note("moteur", () => new
+        {
+            ou = measure.BackendUnconfirmed ? "non confirmé" : measure.Cuda ? "cuda" : measure.Graphics ? "puce" : "processeur", lus = measure.PromptTokens, ecrits = measure.GeneratedTokens,
+            reutilises = measure.ReusedTokens, penses = measure.ThoughtTokens, penseeCoupee = measure.ThoughtCut, ecart = measure.Preference, duree = Math.Round(measure.TotalMs), charge = measure.Loaded
+        });
+    }
 
     /// <summary>What was read of the message.</summary>
     internal static void Understood(RelaisReading reading, string message) => Note("lecture", () => new

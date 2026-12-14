@@ -63,6 +63,35 @@ La recherche de tickets de l'application a aussi été rejouée sur ce portable,
 
 Les 19 questions sans rapport avec la bibliothèque n'ont reçu aucun ticket, dans les trois cas. La relecture par le 9B n'apporte presque rien : l'application la réserve à Qwen4.
 
+### Version du modèle
+
+Qwen4-35B-A3B est la seule version ouverte de Qwen4 : « plus grand » veut dire ici moins compressé. Les deux versions ont répondu aux 56 questions de la série N, avec le même moteur.
+
+| Qwen4-35B-A3B | Fichier | Bon ticket montré | Durée médiane | Mémoire encore libre |
+| --- | ---: | ---: | ---: | ---: |
+| IQ3_XXS, retenue | 15,5 Go | 37 sur 41 | 3,7 s | 9,3 Go |
+| UD-Q4_K_M | 23,7 Go | 37 sur 41 | 5,7 s | 1,7 Go |
+
+La version plus grande montre les mêmes tickets, plus lentement, et ne laisse presque rien à Windows et au navigateur.
+
+### Réflexion
+
+Mêmes 56 questions, déjà lues auparavant : cette comparaison règle l'application, elle ne mesure pas sa justesse sur des questions nouvelles.
+
+| Réflexion du modèle | Bon ticket montré | Tickets hors sujet | Total | Médiane | Neuf fois sur dix sous | Plus longue |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Désactivée | 37 sur 41 | 5 | 279 s | 3,8 s | 10,1 s | 25 s |
+| Automatique | 38 sur 41 | 2 | 434 s | 4,5 s | 14,4 s | 53 s |
+| Approfondie | 38 sur 41 | 0 | 775 s | 8,1 s | 28,4 s | 66 s |
+
+En automatique, la réflexion ne sert que pour 8 questions sur 56. Elle dure une dizaine de secondes par ticket hésitant.
+
+### Écriture anticipée (MTP)
+
+Le modèle sait proposer plusieurs mots d'avance. Sur ce portable, la version retenue écrit alors moins vite : 18,9 tokens/s avec deux mots d'avance et 16,7 avec trois, contre 21,3 sans. L'application ne s'en sert pas.
+
+### Ancien portable
+
 L'ancien portable de mesure, Core i5-1335U et puce Intel UHD sans cœurs matriciels, n'utilise pas sa puce en automatique. En « Toujours », avec le 9B, elle lit 75 tokens/s contre 22 pour le processeur et écrit 2,9 tokens/s contre 3,7.
 
 ## Limites

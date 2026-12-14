@@ -116,17 +116,32 @@ Deux réglages distincts sont appliqués.
 | Réflexion approfondie | Budget privé de 512 tokens ; effort natif `high` pour Qwen4. |
 | Réflexion maximale | Budget privé de 1 024 tokens ; effort natif `xhigh` pour Qwen4. |
 
-Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour le moyen et Qwen4, « Automatique » garde la correspondance rapide → `off`, équilibrée → `low`, approfondie → `high`. Le mini conserve son style `Direct` : sa réflexion reste désactivée, y compris si un niveau explicite a été choisi. Le réglage fin des modes est un autre lot.
+Les limites plus courtes fournies explicitement au harnais restent prioritaires. Le démarrage du moteur possède sa propre limite. Pour le moyen, « Automatique » garde la correspondance rapide → `off`, équilibrée → `low`, approfondie → `high`. Qwen4 a sa propre règle, décrite plus bas. Le mini conserve son style `Direct` : sa réflexion reste désactivée, y compris si un niveau explicite a été choisi. Le réglage fin des modes est un autre lot.
 
 Les anciens Qwen3.5-2B et Qwen3.5-9B conservent leur défaut mesuré sans réflexion à toutes les profondeurs de recherche ; leurs budgets de recherche restent distincts et un choix explicite de réflexion reste respecté. Le moyen, comme Qwen3.5, ne dispose pas des niveaux natifs Qwen4 : ses niveaux désignent des budgets de réflexion privés. Cette différence est affichée dans les réglages.
 
-Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
+### Qwen4 : réfléchir aux tickets, pas aux phrases
+
+Pour chaque ticket trouvé, Qwen4 dit par « oui » ou « non » s’il décrit le problème demandé. Le moteur mesure de combien il préfère l’un à l’autre. Quand les deux réponses sont proches, le modèle hésite, et c’est là qu’il se trompe le plus.
+
+| Réflexion du modèle | Rédaction | Avis sur un ticket |
+| --- | --- | --- |
+| Automatique | directe | réflexion seulement en cas d’hésitation (écart inférieur à 2) |
+| Désactivée | directe | direct |
+| Légère | 128 tokens de réflexion | réflexion seulement en cas d’hésitation |
+| Approfondie, Maximale | 512 ou 1 024 tokens | réflexion sur chaque ticket |
+
+La règle vient de 479 tickets, chacun jugé trois fois par un grand modèle : sans réflexion, Qwen4 se trompe 39 fois. Réfléchir aux 34 tickets sur lesquels il hésite corrige dix erreurs et n’en crée aucune. Une réflexion plus courte, ou une hésitation définie plus largement, en crée. La rédaction, elle, donne les mêmes réponses avec et sans réflexion, en plus de temps : « Automatique » rédige donc directement. Les durées sont dans [Puce graphique Intel sous Windows x64](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md#mesures).
+
+Les autres modèles n’ont pas cette mesure : leurs avis restent directs.
+
+Pour les réponses sous grammaire, un passage de réflexion borné et privé précède la réponse finale contrainte, dans la même lecture de la demande. Il n’est jamais envoyé au callback de l’interface. Les balises de réflexion inattendues, y compris fragmentées entre deux morceaux de texte, sont retenues par le filtre de sortie. Le serveur OpenCode sépare également la réflexion de la réponse et ne préserve pas les traces privées dans l’historique.
 
 L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixes exacts sont appliqués au chemin natif et au CLI. Le serveur OpenCode utilise le modèle Jinja et les options natives d’effort et de budget.
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les trois modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, jamais avec un statut de mesure. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
+La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les trois modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
 
 | Modèle actuel et mode | Température | Top-p | Top-k | Présence | Origine du choix |
 | --- | ---: | ---: | ---: | ---: | --- |

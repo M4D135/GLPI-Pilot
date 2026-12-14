@@ -536,6 +536,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await trial.getByRole('button').allTextContents(), ['Enregistrer un essai']);
     await freshConversation();
 
+    // ----- What the model thinks about is told with its settings -----
+    const told = await page.evaluate(async () => {
+      const { generationLabel, relaisGenerationControls } = await import('/js/pages/relais-generation.js');
+      const described = (effectiveThinking, tickets) => ({ effectiveThinking, tickets, nativeEffort: true, effectiveTemperature: .7, recommendedTemperature: true, defaultStatus: 'measured-private' });
+      return { labels: [described('off', 'doubt'), described('off', 'none'), described('high', 'all')].map(generationLabel),
+        note: relaisGenerationControls({ description: described('off', 'doubt') }).node.textContent };
+    });
+    assert.match(told.labels[0], /réponse directe.*Tickets : réflexion en cas d’hésitation\.$/, 'An automatic Qwen4 tells which tickets it thinks about');
+    assert.ok(!told.labels[1].includes('Tickets') && /effort natif.*Tickets : réflexion sur chacun\.$/.test(told.labels[2]), 'Nothing is announced without a reflection: ' + told.labels.join(' / '));
+    assert.match(told.note, /essais sur le portable de production.*« Désactivée » va au plus vite/, 'The measured profile is told as measured');
+
     // ----- Réglages › Assistant -----
     await page.evaluate(async () => {
       H.unmount?.();

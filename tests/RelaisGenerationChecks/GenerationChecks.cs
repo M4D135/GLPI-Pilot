@@ -34,13 +34,21 @@ internal static class GenerationChecks
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
-                Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
-                    && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
-                    "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
+                if (id == RelaisModelCatalog.Qwen4Id)
+                    Require(automatic == off, "Qwen4 must answer at once at every search depth: that is how it was measured.");
+                else
+                    Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
+                        && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
+                        "Current models must preserve the reasoning mapping without borrowing a measured legacy default.");
             }
             foreach (var thinking in RelaisGenerationSettings.Modes)
-                Require(RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking)).DefaultStatus == "official-provisional",
-                    "Every current model must be marked provisional at every thinking level.");
+            {
+                var described = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking));
+                var measured = id == RelaisModelCatalog.Qwen4Id && thinking is ("auto" or "off");
+                Require(described.DefaultStatus == (measured ? "measured-private" : "official-provisional"), "Only the profile that was measured may be presented as such: " + id + " " + thinking);
+                Require(described.Tickets == (id != RelaisModelCatalog.Qwen4Id || thinking == "off" ? "none" : thinking is "high" or "xhigh" ? "all" : "doubt"),
+                    "The tickets thought over must be told for each level: " + id + " " + thinking + " " + described.Tickets);
+            }
             foreach (var thinking in new[] { "off", "low", "high", "xhigh" })
             foreach (var temperature in new[] { 0d, .35, 2d })
             {
@@ -123,6 +131,17 @@ internal static class GenerationChecks
         }
         using (RelaisGenerationSettings.Deciding(qwen4))
             Require(RelaisGenerationSettings.Capture(qwen4) is null, "A decision outside a turn stays unscoped.");
+        // Qwen4 thinks about the tickets it hesitates about, unless the level chosen says none or all. No other model was measured so.
+        foreach (var (thinking, rule) in new[] { ("auto", ("high", 2d)), ("off", ("off", 0d)), ("low", ("high", 2d)), ("high", ("high", double.PositiveInfinity)), ("xhigh", ("high", double.PositiveInfinity)) })
+        using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(thinking), "fast"))
+            Require(RelaisGenerationSettings.Tickets(qwen4) == rule && RelaisGenerationSettings.Tickets(small) == ("off", 0), "The level must decide which tickets are thought over: " + thinking + " " + RelaisGenerationSettings.Tickets(qwen4));
+        Require(RelaisGenerationSettings.Tickets(qwen4) == ("high", RelaisGenerationSettings.Doubt), "Outside a turn the automatic rule applies.");
+        foreach (var scoped in new[] { false, true })
+        {
+            using var turn = scoped ? RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("auto", 1.5)) : null;
+            using (RelaisGenerationSettings.Deciding(qwen4, "high"))
+                Require(RelaisGenerationSettings.Capture(qwen4) is { Thinking: "high", ThoughtTokens: 512, Temperature: 0.0, PresencePenalty: 0.0, RepeatPenalty: 1.0 }, "A ticket thought over keeps a greedy answer.");
+        }
         Require(RelaisLocalModel.Qwen4Header("low") == "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n", "Qwen4 effort must be model-native instruction.");
         Require(RelaisLocalModel.Qwen4Template("high", true).EndsWith("{{ '<think>' }}{% endif %}", StringComparison.Ordinal), "Qwen4 must not use the Qwen3.5 newline suffix.");
         var selected = RelaisGenerationSettings.Resolve(qwen4, RelaisGenerationSettings.Create("xhigh", .85));

@@ -364,7 +364,7 @@ internal sealed class RelaisLocalModel
     /// ticket, it thinks, then says again whether it is the problem asked about.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
-        var (effort, doubt) = RelaisPrompts.IsSameProblem(writing) ? RelaisGenerationSettings.Tickets : ("off", 0);
+        var (effort, doubt) = RelaisPrompts.IsSameProblem(writing) ? RelaisGenerationSettings.Tickets(_model) : ("off", 0);
         bool always = effort != "off" && double.IsPositiveInfinity(doubt);
         var (said, preference) = await WriteOnceAsync(writing, text, always ? effort : "off", ct, written).ConfigureAwait(false);
         if (effort == "off" || always || preference is not { } lean || Math.Abs(lean) >= doubt) return said;

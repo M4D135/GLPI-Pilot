@@ -67,6 +67,20 @@ internal static class RelaisJournalChecks
             && ((string?)One("modele")["texte"])!.Contains("hotte", StringComparison.Ordinal), "Ce que le modèle lit et répond est gardé.");
         Require((string?)One("retenus")["cles"]![0] == key && steps.All(step => step.ContainsKey("ms")), "Les tickets retenus et l’heure de chaque étape sont notés.");
 
+        Require(steps.Where(step => (string?)step["etape"] == "modele").All(step => step.ContainsKey("duree")) && steps.Zip(steps.Skip(1)).All(pair => (long)pair.First["ms"]! <= (long)pair.Second["ms"]!),
+            "L’heure d’une étape n’est pas remplacée par sa durée : " + heard.Steps.ToJsonString());
+        // The engine tells how close the two answers were, and whether the model thought: the next opinion carries it, the one after does not.
+        var measured = new RelaisJournal();
+        using (RelaisJournal.Use(measured))
+        {
+            RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true, Preference: -1.25, ThoughtTokens: 90));
+            RelaisJournal.Judged(key, "Hotte", false, false);
+            RelaisJournal.Measured(new(0, 400, 900, 1, 60, 950, 960, true));
+            RelaisJournal.Judged(key, "Hotte", true, true);
+        }
+        var opinions = measured.Steps().Select(step => step!.AsObject()).Where(step => (string?)step["etape"] == "avis").ToList();
+        Require((double?)opinions[0]["ecart"] == -1.25 && (bool)opinions[0]["reflechi"]! && opinions[1]["ecart"] is null && !(bool)opinions[1]["reflechi"]!, "L’hésitation du modèle est notée : " + measured.Steps().ToJsonString());
+
         // Two questions at once keep their own notes, and a note that fails never reaches the question.
         RelaisJournal one = new(), other = new();
         await Task.WhenAll(Noted(one, "a"), Noted(other, "b"), Noted(null, "c"));

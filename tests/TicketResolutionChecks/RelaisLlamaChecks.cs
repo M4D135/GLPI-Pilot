@@ -619,13 +619,13 @@ internal static class RelaisLlamaChecks
                     (("high", 1d), "Ticket ambigu", "oui", 1), (("low", double.PositiveInfinity), "Ticket clair", "non", 1)
                 })
                 {
-                    RelaisGenerationSettings.Tickets = tickets;
+                    RelaisGenerationSettings.TicketTrial = tickets;
                     int before = RelaisLocalModel.ResidentAnswers;
                     var said = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.SameProblem, text, default);
                     Require(said == expected && RelaisLocalModel.ResidentAnswers == before + requests, $"A hesitation is thought over, and nothing else: {tickets} {text} → {said}");
                 }
             }
-            finally { RelaisGenerationSettings.Tickets = ("off", 0); }
+            finally { RelaisGenerationSettings.TicketTrial = null; }
 
             // A reflection stopped at its bound may go on in the answer, unmarked until its closing tag becomes recognizable.
             Use("unmarked-thought");

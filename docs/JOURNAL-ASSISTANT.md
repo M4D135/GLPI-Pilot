@@ -51,7 +51,7 @@ Une **erreur** est une incohérence certaine. Une **attention** demande un coup 
 | `question-en-erreur` | erreur | La question a échoué. |
 | `accepte-non-montre` | attention | Un ticket accepté par le modèle n’apparaît pas dans la réponse. |
 | `avis-contradictoire` | attention | Le modèle a dit oui puis non du même ticket. |
-| `hesitation` | attention | Une décision a été prise de justesse. |
+| `hesitation` | attention | Les deux réponses du modèle sont restées proches : la décision a été prise de justesse. |
 | `non-verifie` | attention | Une valeur de la réponse ne figure pas dans les sources ; l’application l’a déjà signalée. |
 | `recherche-eloignee` | attention | Les mots cherchés n’ont rien de commun avec la question. |
 | `composant-absent` | attention | Un composant manquait ou a été remplacé par un autre chemin. |
@@ -108,12 +108,12 @@ Une ligne `question` porte le numéro, la source (`cache` pour la bibliothèque 
 | `lecture` | Genre de la demande, mots de recherche, sujet, dossier nommé. |
 | `recherche` | Où (`solutions` ou `descriptions`), avec quels mots, tickets trouvés par les mots et par le sens. |
 | `classement` | Tickets du mieux au moins bien noté, avec leur note. |
-| `avis` | Réponse du modèle, ticket par ticket : même problème ou non. |
+| `avis` | Réponse du modèle, ticket par ticket : même problème ou non, avec l’écart entre ses deux réponses (`ecart`) et s’il a réfléchi (`reflechi`). |
 | `retenus`, `choix` | Tickets gardés, et pourquoi d’autres ne le sont pas. |
 | `pieces` | Textes donnés au modèle pour rédiger. |
 | `ecriture` | Sources citées, texte refusé ou non. |
 | `modele` | Chaque appel au modèle : consigne, texte lu, réponse, durée. |
-| `moteur` | Mesures du moteur : puce ou processeur, symboles lus et écrits. |
+| `moteur` | Mesures du moteur : puce ou processeur, symboles lus, pensés et écrits, durée. |
 | `glpi`, `glpi-recherche`, `glpi-fiche` | Consultations de GLPI en direct. |
 
 Au plus 400 étapes par question et 6 000 caractères par texte ; ce qui dépasse est compté dans `omises`.

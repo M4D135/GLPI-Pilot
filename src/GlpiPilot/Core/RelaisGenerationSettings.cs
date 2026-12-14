@@ -18,7 +18,7 @@ internal sealed record RelaisSamplingProfile(string Thinking, double Temperature
 
 internal sealed record RelaisGenerationDescription(string Thinking, string EffectiveThinking, double? Temperature,
     double EffectiveTemperature, bool RecommendedTemperature, bool NativeEffort, int ThoughtTokens, string DefaultStatus,
-    string SourceUrl, IReadOnlyList<string> Modes);
+    string SourceUrl, IReadOnlyList<string> Modes, string Tickets = "none");
 
 internal static class RelaisGenerationSettings
 {
@@ -52,13 +52,25 @@ internal static class RelaisGenerationSettings
             : new Restore(() => { });
 
     /// <summary>What the application decides on (what a message asks, « oui » or « non » for a ticket) is read the way it was measured: at once
-    /// and greedily. The thinking and the temperature of the turn are for the text written: thought over first, each ticket read would cost a
-    /// hundred tokens more for one word, and sampled, the same question could show other tickets.</summary>
+    /// and greedily. The temperature of the turn is for the text written: sampled, the same question could show other tickets. Only a ticket
+    /// that the model hesitates about is thought over.</summary>
     internal static IDisposable Deciding(RelaisModelFile model, string effort = "off") => (Current.Value ?? (effort == "off" ? null : new(Create("off"), "fast", null))) is { } turn
         ? Open(turn with { Override = Resolve(model, Create(effort), turn.Reasoning) with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
         : new Restore(() => { });
-    /// <summary>Trial only: how much the model thinks about a ticket, and how near its yes and its no have to be for that.</summary>
-    internal static (string Effort, double Doubt) Tickets { get; set; } = ("off", 0);
+    /// <summary>Below this gap between its « oui » and its « non », Qwen4 hesitates about a ticket.</summary>
+    internal const double Doubt = 2;
+    /// <summary>For measurements only: another rule than the one of the chosen level.</summary>
+    internal static (string Effort, double Doubt)? TicketTrial { get; set; }
+    /// <summary>How much the model thinks about whether a ticket is the problem asked about, and how close its two answers have to be for
+    /// that. On 479 tickets each read by three judges, Qwen4 answering at once is wrong on 39. Thinking over the 34 it hesitates about
+    /// corrects ten and spoils none; a shorter reflection, or a wider doubt, spoils some. An explicit level thinks over every ticket.</summary>
+    internal static (string Effort, double Doubt) Tickets(RelaisModelFile model, RelaisGenerationChoice? choice = null) =>
+        TicketTrial ?? (model.Id != RelaisModelCatalog.Qwen4Id ? ("off", 0) : (choice ?? Current.Value?.Choice)?.Thinking switch
+        {
+            "off" => ("off", 0),
+            "high" or "xhigh" => ("high", double.PositiveInfinity),
+            _ => ("high", Doubt)
+        });
 
     private static IDisposable Open(Turn turn)
     {
@@ -85,7 +97,8 @@ internal static class RelaisGenerationSettings
         // The 2B sweep only supports protected extraction; the 9B passed all six synthetic cases cold and warm.
         // Both use the measured off profile by default. A private draft cost about four times as much without a better score.
         var measured = model.Id is RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId;
-        var requested = measured && settings.Thinking == "auto" ? settings with { Thinking = "off" } : settings;
+        // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
+        var requested = settings.Thinking == "auto" && (measured || model.Id == RelaisModelCatalog.Qwen4Id) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
         return measured && profile.Thinking == "off"
             ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
@@ -118,7 +131,10 @@ internal static class RelaisGenerationSettings
         return new(settings.Thinking, profile.Thinking, settings.Temperature, profile.Temperature, settings.Temperature is null,
             profile.Qwen4, profile.ThoughtTokens, model.Id == RelaisModelCatalog.FastId && profile.Thinking == "off" ? "measured-extractive"
                 : model.Id == RelaisModelCatalog.BalancedId && profile.Thinking == "off" ? "measured-synthetic"
-                : RelaisModelCatalog.IsCurrent(model.Id) ? "official-provisional" : "legacy-compatibility", "https://huggingface.co/" + model.Source, Modes);
+                : model.Id == RelaisModelCatalog.Qwen4Id && settings.Temperature is null && profile.Thinking == "off" ? "measured-private"
+                : RelaisModelCatalog.IsCurrent(model.Id) ? "official-provisional" : "legacy-compatibility", "https://huggingface.co/" + model.Source, Modes,
+            // Which tickets are thought over: none, those that the model hesitates about, or all.
+            Tickets(model, settings) is var (effort, doubt) && effort == "off" ? "none" : double.IsPositiveInfinity(doubt) ? "all" : "doubt");
     }
 
     internal static void AddSamplingArguments(List<string> arguments, RelaisSamplingProfile? profile)
