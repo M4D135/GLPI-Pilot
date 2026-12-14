@@ -76,13 +76,13 @@ La version plus grande montre les mêmes tickets, plus lentement, et ne laisse p
 
 ### Réflexion
 
-Mêmes 56 questions, déjà lues auparavant : cette comparaison règle l'application, elle ne mesure pas sa justesse sur des questions nouvelles.
+Mêmes 56 questions et même version pour les trois lignes, déjà lues auparavant : cette comparaison règle l'application, elle ne mesure pas sa justesse sur des questions nouvelles.
 
 | Réflexion du modèle | Bon ticket montré | Tickets hors sujet | Total | Médiane | Neuf fois sur dix sous | Plus longue |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Désactivée | 37 sur 41 | 5 | 279 s | 3,8 s | 10,1 s | 25 s |
-| Automatique | 38 sur 41 | 2 | 434 s | 4,5 s | 14,4 s | 53 s |
-| Approfondie | 38 sur 41 | 0 | 775 s | 8,1 s | 28,4 s | 66 s |
+| Désactivée | 37 sur 41 | 5 | 262 s | 3,5 s | 8,5 s | 23 s |
+| Automatique | 38 sur 41 | 2 | 382 s | 3,7 s | 13,2 s | 49 s |
+| Approfondie | 38 sur 41 | 0 | 909 s | 8,1 s | 34,3 s | 82 s |
 
 En automatique, la réflexion ne sert que pour 8 questions sur 56. Elle dure une dizaine de secondes par ticket hésitant.
 
