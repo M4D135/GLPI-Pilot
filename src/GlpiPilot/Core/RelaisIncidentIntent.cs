@@ -80,6 +80,9 @@ internal static class RelaisIncidentIntent
         + "resolu resolue resolus resolues resolution procedure procedures manipulation manipulations methode methodes demarche demarches astuce astuces "
         + "contournement remede remedes retablir retabli retablie parametrage parametrages").Split(' '));
 
+    // « Quels tickets… », « tous les incidents… »: the operator asks for a list, not for one case of a problem.
+    private static readonly Regex Several = new(@"\b(?:(?:les)?quel(?:le)?s|liste[rz]?|tou(?:te)?s|plusieurs|combien)\b|\b(?:les|des|mes|ces|nos|autres) (?:\w+ ){0,2}(?:tickets|incidents|dossiers|demandes|signalements)\b", RegexOptions.CultureInvariant);
+
     /// <summary>« C’est encore en panne, vous pouvez regarder ? » complains of something without naming it: a small model may read a conversation there.</summary>
     internal static bool Complains(string message) => RelaisMessage.Read(message).Kind != RelaisMessage.Social
         && Regex.Matches(TicketLibraryResolutionService.RelaisNormalize(message), @"[\p{L}\p{N}]+").Any(word => Symptom.Contains(word.Value) || Relapse.Contains(word.Value));
@@ -314,12 +317,13 @@ internal static class RelaisIncidentIntent
     // « Read »: the model itself recognised the tickets shown.
     private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false);
     internal const string SolutionSection = "Rubrique Solution";
+    private const int Shown = 5;
 
     /// <summary>The tickets shown. A solved one that the model recognised as this problem also shows the solution recorded in it, word for
     /// word; a formula of closure is no solution.</summary>
     private static async Task<(List<RelaisTicketMention> Tickets, bool Solved)> ShownAsync(TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct)
     {
-        var shown = found.Kept.Take(5).ToList();
+        var shown = found.Kept.Take(Shown).ToList();
         if (!found.Read) return (shown, false);
         var solutions = (await RelaisSearch.CasesAsync(store, installation, shown.Select(m => m.Key).ToList(), question, shown.Count, publicOnly: false, ct).ConfigureAwait(false))
             .SelectMany(c => c.Also.Prepend(c.Ticket)).Where(t => t.Excerpt.Length > 0 && !RelaisAdministrativeClosure.Only(t.Best!))
@@ -365,7 +369,8 @@ internal static class RelaisIncidentIntent
             {
                 // The closest by meaning is read whatever the reranker thinks of it.
                 var ordered = pool.Select((ticket, index) => (Ticket: ticket, Score: scores[index])).OrderByDescending(x => x.Score).ToList();
-                var first = ordered.Where((x, place) => place < RelaisThresholds.ConfirmedRead || x.Ticket.Mention.Key == near[0]).ToList();
+                var several = !inDescription && Several.IsMatch(TicketLibraryResolutionService.RelaisNormalize(question));
+                var first = ordered.Where((x, place) => place < (several ? RelaisThresholds.ConfirmedList : RelaisThresholds.ConfirmedFirst) || x.Ticket.Mention.Key == near[0]).ToList();
                 var read = await ConfirmedAsync(first).ConfigureAwait(false);
                 if (read.Count == 0)
                 {
@@ -374,7 +379,7 @@ internal static class RelaisIncidentIntent
                     try { others = await ScoresAsync(more).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
                     read = await ConfirmedAsync(ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
-                        .OrderByDescending(x => x.Score).Take(RelaisThresholds.ConfirmedRead)).ConfigureAwait(false);
+                        .OrderByDescending(x => x.Score).Take(RelaisThresholds.ConfirmedMore)).ConfigureAwait(false);
                 }
                 return found with { Kept = read, Read = true };
             }
@@ -423,7 +428,7 @@ internal static class RelaisIncidentIntent
             && await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => p.Text).ToList(), ct).ConfigureAwait(false) is { } marks
             && marks.Length == tickets.Count && marks.All(float.IsFinite) ? marks : null;
 
-        // Best first. Where the reranker and the model agree, that is enough; where they do not, the model reads the ticket again and settles it.
+        // Best first, and one « oui » is enough. A ticket that the reranker places well and that the model refuses is read a second time.
         async Task<List<RelaisTicketMention>> ConfirmedAsync(IEnumerable<(Candidate Ticket, float Score)> tickets)
         {
             var kept = new List<RelaisTicketMention>();
@@ -432,7 +437,7 @@ internal static class RelaisIncidentIntent
             {
                 if (score < RelaisThresholds.ConfirmedScore && ticket.Mention.Key != near[0] || kept.Count > 0 && score < best - RelaisThresholds.ConfirmedBehind) continue;
                 var said = await confirm(question, ticket.Text, false, ct).ConfigureAwait(false);
-                if (said != score >= RelaisThresholds.ConfirmedOnce) said = await confirm(question, ticket.Text, true, ct).ConfigureAwait(false);
+                if (!said && score >= RelaisThresholds.ConfirmedTwice) said = await confirm(question, ticket.Text, true, ct).ConfigureAwait(false);
                 if (!said) { refused.Add(ticket.Mention.Key); continue; }
                 if (kept.Count == 0) best = score;
                 kept.Add(ticket.Mention);
@@ -447,10 +452,10 @@ internal static class RelaisIncidentIntent
             var kept = new List<RelaisTicketMention>();
             try
             {
-                var placed = words.Kept.Take(2 * RelaisThresholds.ConfirmedRead).ToDictionary(m => m.Key, StringComparer.Ordinal);
+                var placed = words.Kept.Take(RelaisThresholds.ConfirmedPlaced).ToDictionary(m => m.Key, StringComparer.Ordinal);
                 foreach (var ticket in await CandidatesAsync(placed.Keys, placed).ConfigureAwait(false))
                 {
-                    if (kept.Count > RelaisThresholds.ConfirmedRead) break;
+                    if (kept.Count == Shown) break;
                     if (await confirm(question, ticket.Text, false, ct).ConfigureAwait(false)) kept.Add(ticket.Mention);
                     else refused.Add(ticket.Mention.Key);
                 }

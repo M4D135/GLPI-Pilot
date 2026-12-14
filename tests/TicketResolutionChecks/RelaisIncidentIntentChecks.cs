@@ -426,13 +426,12 @@ internal static class RelaisIncidentIntentChecks
             Check(answer.Mode=="incidents" && answer.Message.StartsWith("Voici",StringComparison.Ordinal)==(answer.Similar.Count>0),"Le message ne dit avoir trouvé des tickets que s’il en montre.");
             return string.Join(",",answer.Similar.Select(m=>m.Ticket.Id))+" "+string.Concat(reads.Select(second=>second ? '2' : '1'));
         }
-        Check(await Read(beamer,(t,_)=>t.Contains("amphithéâtre",StringComparison.Ordinal) ? "oui" : "non",Judge(4f))=="9486 1","Le reclasseur et le modèle sont d’accord : une seule lecture.");
+        Check(await Read(beamer,(t,_)=>t.Contains("amphithéâtre",StringComparison.Ordinal) ? "oui" : "non",Judge(4f))=="9486 1","Un ticket que le modèle confirme est montré après une seule lecture.");
         Check(await Read(beamer,(_,_)=>"non",Judge(4f))==" 12","Un ticket que le modèle refuse deux fois n’est pas montré, même bien noté.");
         Check(await Read(beamer,(_,second)=>second ? "oui" : "non",Judge(4f))=="9486 12","Bien noté et refusé à la première lecture, la seconde tranche.");
-        Check(await Read(beamer,(_,_)=>"oui",Judge(-5f))=="9486 12","Un ticket mal noté est montré quand le modèle le confirme deux fois.");
-        Check(await Read(beamer,(_,second)=>second ? "non" : "oui",Judge(-5f))==" 12" && await Read(beamer,(_,_)=>"non",Judge(-5f))==" 1",
-            "Mal noté, un seul oui ne suffit pas, et un refus évite la seconde lecture.");
-        Check(await Read(beamer,(_,_)=>"oui",Judge(-7.5f))=="9486 12" && await Read(beamer,(_,_)=>"non",Judge(-7.5f))==" 1",
+        Check(await Read(beamer,(_,_)=>"oui",Judge(-5f))=="9486 1" && await Read(beamer,(_,second)=>second ? "oui" : "non",Judge(-5f))==" 1",
+            "Mal noté, un ticket est montré quand le modèle le confirme, et un refus n’est pas relu.");
+        Check(await Read(beamer,(_,_)=>"oui",Judge(-7.5f))=="9486 1" && await Read(beamer,(_,_)=>"non",Judge(-7.5f))==" 1",
             "Le plus proche par le sens est lu même mal noté ; les autres, trop loin de la demande, ne le sont pas.");
         var answered=0;
         var partial=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
@@ -468,7 +467,12 @@ internal static class RelaisIncidentIntentChecks
         string Muted(string text,bool _)=>text.Contains("pupitre",StringComparison.Ordinal) ? "oui" : "non";
         var stage="Y a-t-il un ticket sur la régie qui n’a plus de son ?";
         var widened=await Read(stage,Muted,Doubt,Staged);
-        Check(widened=="9498 1111112111","Aucun des premiers n’est confirmé : la recherche s’élargit et lit aussi ceux qui restaient : "+widened);
+        // The first two and the closest by meaning are refused; then come the console and two more.
+        Check(widened=="9498 111111","Aucun des premiers n’est confirmé : la recherche s’élargit et lit aussi ceux qui restaient : "+widened);
+        var single=await Read("Y a-t-il un ticket sur la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
+        var listed=await Read("Quels tickets parlent de la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
+        Check(single.Split(',').Length==2 && single.EndsWith(" 11",StringComparison.Ordinal) && listed.Split(',').Length==4 && listed.EndsWith(" 1111",StringComparison.Ordinal),
+            "Deux tickets sont lus pour un problème, quatre quand la question demande une liste : "+single+" | "+listed);
         Task<byte[]?> Stage(string text,CancellationToken _)=>Task.FromResult<byte[]?>([127,1]);
         RelaisIncidentIntent.Confirmation Say(bool yes)=>(_,ticket,_,_)=>Task.FromResult(yes && ticket.Contains("pupitre",StringComparison.Ordinal));
         var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(true));

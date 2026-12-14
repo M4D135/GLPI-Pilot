@@ -39,11 +39,14 @@ internal static class RelaisThresholds
     // A ticket the words had placed stays when the reranker, confirming none, still puts it this far ahead of all others.
     internal const float AgreedScore = -4f, AgreedAhead = 2f;
     // The model then reads the tickets found, best first, and says whether each is the problem asked about. Where it confirms none of the
-    // first, the meaning brings more. How many descriptions in all, how many the model reads each time, the score from which one reading
-    // is enough, the score below which only the closest by meaning is read, and how far behind the best confirmed one it still reads.
-    // On the 121 questions measured, the ticket expected is shown for 83 searches in 85, instead of 78 without the model.
-    internal const int ConfirmedPool = 24, ConfirmedRead = 4;
-    internal const float ConfirmedOnce = 0f, ConfirmedScore = -7f, ConfirmedBehind = 3f;
+    // first, the meaning brings more. How many descriptions in all; how many the model reads first, or for a question that asks for a
+    // list, how many more it reads next, and how many of those that the words alone place. Each reading takes several seconds on a small
+    // computer: the ticket expected was among the first two, or the closest by meaning, in 82 searches of 85.
+    internal const int ConfirmedPool = 24, ConfirmedFirst = 2, ConfirmedList = 4, ConfirmedMore = 3, ConfirmedPlaced = 8;
+    // The score from which a ticket refused is read a second time, the score below which only the closest by meaning is read, and how far
+    // behind the best confirmed one it still reads. On the 85 searches measured, the ticket expected is shown 83 times, instead of
+    // 78 without the model.
+    internal const float ConfirmedTwice = 0f, ConfirmedScore = -7f, ConfirmedBehind = 3f;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
@@ -159,14 +162,14 @@ internal static class RelaisPrompts
         """, "root ::= \"oui\" | \"non\"\n", 4);
     internal static string SameTicketText(string before, string message) => "Question précédente : " + before + "\n\nNouveau message : " + message;
 
-    private const string SameProblemRule = "« oui » seulement si le ticket décrit le même symptôme ou la même demande, sur le même appareil, le même logiciel ou le même service que la question. ";
-    /// <summary>One word, for a ticket that the search found: whether it is a case of the problem asked about, the ticket given first. Where
-    /// the reranker thinks otherwise, the model reads it again, the question first.</summary>
+    /// <summary>One word, for a ticket that the search found: whether it is a case of the problem asked about, the ticket given first. A
+    /// ticket that the reranker places well and that the model refuses is read again, the question first and worded otherwise.</summary>
     internal static readonly RelaisWriting SameProblem = new("Voici un ticket du support informatique, puis la question d'un technicien qui cherche si son problème a déjà été signalé. Vous dites si ce ticket est bien un cas de ce problème.\n"
-        + SameProblemRule + "Si la question cherche les tickets d’un sujet sans décrire de symptôme ni de demande, « oui » dès que le ticket porte sur ce sujet. « non » si l’un des deux diffère, ou si vous hésitez.\nRépondez par un seul mot.",
+        + "« oui » seulement si le ticket décrit le même symptôme ou la même demande, sur le même appareil, le même logiciel ou le même service que la question. Si la question cherche les tickets d’un sujet sans décrire de symptôme ni de demande, « oui » dès que le ticket porte sur ce sujet. « non » si l’un des deux diffère, ou si vous hésitez.\n"
+        + "Exemple : pour « Quels tickets parlent du portail ? », « oui » pour tout ticket sur le portail, quelle que soit la panne ou la demande.\nRépondez par un seul mot.",
         "root ::= \"oui\" | \"non\"\n", 4);
-    internal static readonly RelaisWriting SameProblemAgain = new("Un technicien du support informatique pose une question. On lui montre un ticket. Vous dites si ce ticket décrit le même problème que la question.\n"
-        + SameProblemRule + "« non » si l'un des deux diffère, ou si vous hésitez.\nRépondez par un seul mot.", SameProblem.Grammar, 4);
+    internal static readonly RelaisWriting SameProblemAgain = new("Un technicien du support informatique cherche tous les tickets d’un sujet. Voici sa question, puis un ticket. Vous dites si ce ticket fait partie de ceux qu’il cherche.\n"
+        + "« oui » si le ticket porte sur l’appareil, le logiciel, le service ou la demande que la question nomme. Si la question précise aussi un symptôme ou une action, le ticket doit le montrer. « non » si le ticket parle d’autre chose, ou si vous hésitez.\nRépondez par un seul mot.", SameProblem.Grammar, 4);
     internal static bool IsSameProblem(RelaisWriting writing) => writing == SameProblem || writing == SameProblemAgain;
     internal static bool AsksOneWord(string instructions) => instructions == SameTicket.Instructions || instructions == SameProblem.Instructions || instructions == SameProblemAgain.Instructions;
     internal static string SameProblemText(string question, string ticket, bool again) =>
