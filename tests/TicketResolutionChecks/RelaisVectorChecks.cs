@@ -92,6 +92,7 @@ internal static class RelaisVectorChecks
 
     internal static async Task KeptAsync(string root)
     {
+        await DescriptionsAsync(Path.Combine(root, "index-descriptions"));
         var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
         // A library of an earlier version gets the table at its next opening, its tickets untouched.
         using (var old = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
@@ -185,6 +186,116 @@ internal static class RelaisVectorChecks
             Require(Convert.ToInt64(tables.ExecuteScalar()) == 0, "L’export contient les vecteurs.");
         }
         SqliteConnection.ClearAllPools();
+    }
+
+    private static async Task DescriptionsAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        var keys = (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).Take(8).Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+        var rows = new List<RelaisVectorRow>();
+        foreach (var key in keys) rows.Add(new(key, false, (await store.GetAsync(key))!.ContentHash, [127, 1]));
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, rows, default);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows, default);
+        using var direct = new SqliteConnection(store.ConnectionString);
+        direct.Open();
+        string Snapshot(string table)
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "SELECT * FROM " + table + " ORDER BY 1,2";
+            using var reader = command.ExecuteReader();
+            var data = new List<object[]>();
+            while (reader.Read()) { var values = new object[reader.FieldCount]; reader.GetValues(values); data.Add(values); }
+            return JsonSerializer.Serialize(data);
+        }
+        string[] Columns()
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "SELECT name FROM pragma_index_info('ticket_library_relais_vectors_model') ORDER BY seqno";
+            using var reader = command.ExecuteReader();
+            var names = new List<string>();
+            while (reader.Read()) names.Add(reader.GetString(0));
+            return names.ToArray();
+        }
+        string[] columns = ["model", "published", "source", "content_hash"];
+        var created = Columns().SequenceEqual(columns);
+        var tickets = Snapshot("ticket_library_tickets");
+        var vectors = Snapshot("ticket_library_relais_vectors");
+        using (var drop = direct.CreateCommand())
+        {
+            drop.CommandText = "DROP INDEX IF EXISTS ticket_library_relais_vectors_model";
+            drop.ExecuteNonQuery();
+        }
+        store = new TicketLibraryStore(store.DatabasePath);
+        await store.InitializeAsync();
+        Require(Columns().SequenceEqual(columns), "Une base existante doit recevoir l’index des descriptions dans l’ordre modèle, audience, source, empreinte.");
+        Require(created, "Une base neuve doit recevoir le même index des descriptions.");
+        Require(Snapshot("ticket_library_tickets") == tickets && Snapshot("ticket_library_relais_vectors") == vectors,
+            "L’ajout de l’index doit conserver intégralement les tickets et leurs vecteurs.");
+        Task<List<string>> Closest(IReadOnlyList<int>? statuses = null) => store.RelaisClosestDescriptionsAsync(installation, RelaisVectors.Model, [127, 1], statuses ?? [], 100, default);
+        Require((await Closest()).SequenceEqual(keys), "Seules les descriptions prêtes du modèle sont comparées.");
+        // The faster path keeps every confirmation and audience boundary.
+        using (var change = direct.CreateCommand())
+        {
+            change.CommandText = """
+                UPDATE ticket_library_tickets SET document_json=json_remove(document_json,'$.confirmationId') WHERE ticket_key=$missing;
+                UPDATE ticket_library_tickets SET document_json=json_set(document_json,'$.confirmedContentHash','périmée') WHERE ticket_key=$hash;
+                UPDATE ticket_library_tickets SET document_json=json_set(document_json,'$.confirmationId','court') WHERE ticket_key=$id;
+                UPDATE ticket_library_tickets SET detail_complete=0 WHERE ticket_key=$incomplete;
+                UPDATE ticket_library_tickets SET details_current=0 WHERE ticket_key=$stale;
+                UPDATE ticket_library_relais_vectors SET model='autre' WHERE source=$model AND published=2;
+                DELETE FROM ticket_library_relais_vectors WHERE source=$solution AND published=2;
+                """;
+            foreach (var (parameter, key) in new[] { "$missing", "$hash", "$id", "$incomplete", "$stale", "$model", "$solution" }.Zip(keys)) change.Parameters.AddWithValue(parameter, key);
+            change.ExecuteNonQuery();
+        }
+        Require((await Closest()).SequenceEqual(keys.Skip(7)) && (await Closest([6])).SequenceEqual(keys.Skip(7)) && (await Closest([2])).Count == 0,
+            "Une description non confirmée, incomplète, périmée, d’un autre modèle ou remplacée par une solution doit rester exclue.");
+        Require((await store.RelaisClosestDescriptionsAsync(installation + "x", RelaisVectors.Model, [127, 1], [], 100, default)).Count == 0,
+            "L’index ne doit pas mélanger les installations.");
+        DescriptionPlan();
+    }
+
+    private static void DescriptionPlan()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using (var transaction = connection.BeginTransaction())
+        {
+            using var seed = connection.CreateCommand();
+            seed.Transaction = transaction;
+            seed.CommandText = TicketLibraryStore.SchemaSql;
+            seed.ExecuteNonQuery();
+            TicketLibraryStore.InitializeRelaisVectors(connection, transaction);
+            seed.CommandText = """
+                WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<50000)
+                INSERT INTO ticket_library_tickets(ticket_key,installation,title,status_code,document_json,seed_json,content_hash,local_revision,detail_complete,details_current,has_content)
+                SELECT 'description-'||n,'installation','',6,json_object('confirmedContentHash','empreinte-'||n,'confirmationId',printf('%032d',n)),
+                  '{}','empreinte-'||n,1,1,1,0 FROM numbers;
+                INSERT INTO ticket_library_relais_vectors SELECT ticket_key,0,content_hash,$model,X'7F01' FROM ticket_library_tickets;
+                INSERT INTO ticket_library_relais_vectors SELECT ticket_key,2,content_hash,$model,X'7F01' FROM ticket_library_tickets WHERE rowid<=8;
+                ANALYZE;
+                """;
+            seed.Parameters.AddWithValue("$model", RelaisVectors.Model);
+            seed.ExecuteNonQuery();
+            transaction.Commit();
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + TicketLibraryStore.RelaisClosestDescriptionsSql;
+        command.Parameters.AddWithValue("$model", RelaisVectors.Model);
+        command.Parameters.AddWithValue("$audience", 2);
+        command.Parameters.AddWithValue("$installation", "installation");
+        command.Parameters.AddWithValue("$statuses", 0);
+        var plan = new List<string>();
+        using (var reader = command.ExecuteReader()) while (reader.Read()) plan.Add(reader.GetString(3));
+        var reads = plan.Where(step => step.StartsWith("SEARCH ", StringComparison.Ordinal) || step.StartsWith("SCAN ", StringComparison.Ordinal)).ToList();
+        Require(reads.Count >= 2 && reads[0].Contains("SEARCH v ", StringComparison.Ordinal) && reads[0].Contains("ticket_library_relais_vectors_model", StringComparison.Ordinal)
+            && reads[1].Contains("SEARCH t ", StringComparison.Ordinal) && reads[1].Contains("ticket_key=?", StringComparison.Ordinal),
+            "Un index de descriptions presque vide doit partir des vecteurs disponibles : " + string.Join(" ; ", plan));
+        command.CommandText = TicketLibraryStore.RelaisClosestDescriptionsSql;
+        var found = new List<string>();
+        using (var reader = command.ExecuteReader()) while (reader.Read()) found.Add(reader.GetString(0));
+        Require(found.Order(StringComparer.Ordinal).SequenceEqual(Enumerable.Range(1, 8).Select(n => "description-" + n)),
+            "Les huit descriptions prêtes doivent rester les seuls résultats parmi 50 000 tickets.");
     }
 
     internal static async Task BackgroundAsync(string root)
