@@ -238,8 +238,11 @@ public sealed partial class PilotApplication
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
         var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
+        var ticketRead = false;
+        bool HasReadTicket() => ticketRead || chat.Citations.Any(s => NumberRelaisSource(s) > firstNew && s.TicketId.Length > 0);
         void ForgetSources()
         {
+            ticketRead = HasReadTicket();
             foreach (var added in chat.Citations.Where(s => NumberRelaisSource(s) > firstNew)) { chat.Objects.Remove(added.Key); chat.Searches.Remove(added.Key); chat.HelpPieces.Remove(added.Key); }
             chat.Citations.RemoveAll(s => NumberRelaisSource(s) > firstNew);
         }
@@ -251,6 +254,7 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             if (FindRelaisConversation(chat.Id) is null) throw new InvalidOperationException("La session GLPI de la conversation a changé.");
             chat.LastUse = DateTimeOffset.UtcNow;
+            ticketRead |= tool is "read" or "solutions";
             if (audience == "user" && tool is "read" or "search") label = "Vérification dans le portail d’assistance";
             steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = stage.Length > 0 ? stage : label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
@@ -445,13 +449,13 @@ public sealed partial class PilotApplication
                 catch (Exception e) when (e is JsonException or InvalidDataException or RelaisMalformedOutputException) { return new(null,true); }
                 catch (Exception e) when (e is IOException or TimeoutException) { return new(null,false); }
             }
-            var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync,
+            var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync, HasReadTicket = HasReadTicket,
                 TimeBudget = TimeSpan.FromSeconds(reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 }) };
             string stop;
             try { stop = await harness.RunAsync(ct); }
             finally { if (_relaisProbe is { } probed) { probed.StopReason = harness.StopReason; probed.PlanRetries = harness.PlanRetries; } }
             // Neither the solved tickets nor the agent found anything: the sheets of the application answer, or general advice.
-            if (turn is not null && stop != RelaisStop.Workspace && !(turn.Listing && stop == RelaisStop.Clarify) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
+            if (turn is not null && stop != RelaisStop.Workspace && !(stop == RelaisStop.Clarify && (turn.Listing || HasReadTicket())) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
                 && (s.TicketId.Length > 0 || chat.Objects.TryGetValue(s.Key,out var item) && item.Id.Length > 0)))
             {
                 try { if (await WriteRelaisAsync(turn,[],advise: true,ct) is { } advice) return advice; }

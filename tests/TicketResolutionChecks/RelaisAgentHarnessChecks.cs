@@ -219,6 +219,50 @@ internal static class RelaisAgentHarnessChecks
         var clarify = new Script(M("clarify", "Quel ticket ?"));
         Same(await clarify.Harness("balanced").RunAsync(default), RelaisStop.Clarify, "clarify stop");
         Calls(clarify, "plan");
+
+        // Ticket text must not become an unchecked answer through a later clarification.
+        foreach (var observation in new[] { new RelaisAgentObservation("read", 1, 1, "42", 2),
+            new RelaisAgentObservation("search", 2, 2, "42", 2), new RelaisAgentObservation("read", 1, 1) })
+        {
+            var readThenClarify = new Script(M(observation.Tool, ticket: "42"), M("clarify", "La panne est résolue."))
+            { Run = (_, _) => observation };
+            harness = readThenClarify.Harness("balanced");
+            Same(await harness.RunAsync(default), RelaisStop.Clarify, "clarify after ticket read");
+            Same(harness.Last!.Move.Text, "", "application clarification after ticket read");
+            Require(harness.Observations.Count == 1 && !harness.SynthesisTried && harness.Last!.Origin == "modele",
+                "A protected clarification changed the observed evidence or invoked synthesis.");
+        }
+        // A later refusal cannot make an earlier ticket read disappear.
+        var readThenRefused = new Script(M("read", ticket: "42"), M("read", ticket: "404"), M("clarify", "La panne est résolue."))
+        { Run = (move, _) => move.TicketId == "404" ? new("read", Error: refused.Message) { Failure = refused } : new("read", 1, 1, "42", 2) };
+        harness = readThenRefused.Harness("deep");
+        Same(await harness.RunAsync(default), RelaisStop.Clarify, "clarify after read then refusal");
+        Same(harness.Last!.Move.Text, "", "earlier read still protects clarification");
+        // A prior reading path remains protected even when it retained no citation.
+        foreach (var alreadyRead in new[] { true, false })
+        {
+            harness = new RelaisAgentHarness
+            {
+                Reasoning = "balanced",
+                Plan = (_, _) => Task.FromResult(M("clarify", "Quelle priorité souhaitez-vous rechercher ?")),
+                Execute = (_, _, _) => throw new InvalidOperationException("A clarification must not execute a tool.")
+            };
+            // The same checks also compile against the unchanged harness.
+            typeof(RelaisAgentHarness).GetProperty("HasReadTicket", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(harness, (Func<bool>)(() => alreadyRead));
+            Same(await harness.RunAsync(default), RelaisStop.Clarify, "clarify after a prior reading path");
+            Same(harness.Last!.Move.Text, alreadyRead ? "" : "Quelle priorité souhaitez-vous rechercher ?", "prior reading path controls clarification");
+        }
+        // Before any ticket read, a question about missing criteria keeps its existing text.
+        foreach (var observation in new[] { new RelaisAgentObservation("search", 0, 0),
+            new RelaisAgentObservation("read", Error: refused.Message) { Failure = refused } })
+        {
+            var noTicket = new Script(M(observation.Tool), M("clarify", "Quel statut souhaitez-vous rechercher ?"))
+            { Run = (_, _) => observation };
+            harness = noTicket.Harness("balanced");
+            Same(await harness.RunAsync(default), RelaisStop.Clarify, "clarify without ticket read");
+            Same(harness.Last!.Move.Text, "Quel statut souhaitez-vous rechercher ?", "unchanged clarification without a read");
+        }
     }
 
     private static string Prompt(RelaisPlanContext context) => JsonSerializer.Serialize(context.Observations.Select(o => o.Prompt()), Relaxed);
