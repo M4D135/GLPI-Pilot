@@ -157,6 +157,7 @@ internal static class RelaisIncidentIntentChecks
         CheckUnbrokenDescription();
         CheckDescriptionPhrases();
         await CheckRepeatedDescriptionsAsync(root,site);
+        await CheckMentionsAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -593,18 +594,70 @@ internal static class RelaisIncidentIntentChecks
             "23.4 voisin : les sauts de ligne internes à une expression ne la tronquent pas.");
     }
 
-    private static async Task<TicketLibraryDocument> SaveIncidentAsync(TicketLibraryStore store,string site,string id,string title,string description)
+    private static async Task<TicketLibraryDocument> SaveIncidentAsync(TicketLibraryStore store,string site,string id,string title,string description,
+        int? code=2,string status="En cours",params string[][] rows)
     {
         var date=new DateTimeOffset(2026,1,1,9,0,0,TimeSpan.Zero);
-        var seed=new TicketLibrarySeed{Ticket=new(id,site+"/front/ticket.form.php?id="+id),Title=title,StatusCode=2,Status="En cours",
+        var seed=new TicketLibrarySeed{Ticket=new(id,site+"/front/ticket.form.php?id="+id),Title=title,StatusCode=code,Status=status,
             LastModifiedRaw="2026-01-01 09:00:00",LastModifiedAt=date,LastModifiedReliable=true,LastModifiedPrecision="seconds",ObservedAt=date.AddHours(1)};
         await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),
             Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",
-                Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""]],Complete=true}}]},
+                Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""],..rows],Complete=true}}]},
             new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
         var doc=await store.GetAsync(TicketLibraryRules.Key(seed.Ticket),default) ?? throw new InvalidOperationException("Ticket synthétique absent.");
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[127,1])],default);
         return doc;
+    }
+
+    private static async Task CheckMentionsAsync(string root,string site)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"incidents-suivis.db"));
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        static string[] Row(string kind,string date,string text)=>[kind,date,"",text,"",""];
+        const string description="La trieuse froisse les feuilles.",last="Essai <b>prévu</b> demain.";
+        var pending=await SaveIncidentAsync(store,site,"7201","Trieuse bloquée",description,4,"",
+            Row("Suivi","01/01/2026 08:00",last),Row("Suivi","31/12/2025 16:00","La trieuse sera examinée."),
+            Row("Tâche","","Vérifier le câble."));
+        var calls=new List<(string Question,string Text,bool Again)>();
+        RelaisIncidentIntent.Confirmation confirm=(question,text,again,_)=>{ calls.Add((question,text,again)); return Task.FromResult(true); };
+        async Task<RelaisLocalAnswer> Find(string text,params int[] codes)
+        {
+            calls.Clear();
+            return await RelaisIncidentIntent.FindAsync(store,installation,new(text,codes),text,default,confirm:confirm);
+        }
+        const string lead="Voici le ticket qui décrit ce problème : #7201. Au relevé du 01/01/2026, il n’est pas résolu : il est « En attente ».";
+        var waiting=await Find("trieuse",4);
+        Require(waiting.Message==lead && waiting.Similar.Single() is { State:"En attente" } ticket && ticket.Observed==pending.Seed.ObservedAt
+            && ticket.Date==pending.Seed.LastModifiedAt && ticket.Passages.SequenceEqual([new("Description du ticket",description),new("Suivi du 01/01/2026",last)])
+            && calls.SequenceEqual([("trieuse","Trieuse bloquée\n"+description,false)]),"Seul le dernier suivi daté suit la description, sans entrer dans la lecture : "+waiting.Message);
+        calls.Clear();
+        const string question="Le papier se chiffonne.";
+        var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,(_,_,_)=>Task.FromResult<float[]?>([4f]),
+            (_,_)=>Task.FromResult<byte[]?>([127,1]),confirm);
+        Require(offered?.Message==lead && offered.Similar.Single().Passages.SequenceEqual(waiting.Similar.Single().Passages)
+            && calls.SequenceEqual([(question,"Trieuse bloquée\n"+description,false)]),"Le ticket retrouvé par le sens garde le même suivi, avec une seule lecture.");
+        await SaveIncidentAsync(store,site,"7202","Trieuse lente","La trieuse ralentit.",5,"Résolu",Row("Tâche","01/01/2026 08:00",last));
+        var solved=await Find("trieuse",5);
+        Require(solved.Message=="Voici le ticket qui décrit ce problème : #7202. Au relevé du 01/01/2026, il est « Résolu »."
+            && solved.Similar.Single() is { State:"Résolu", Passages.Count:1 } && calls.SequenceEqual([("trieuse","Trieuse lente\nLa trieuse ralentit.",false)]),
+            "Un ticket résolu ne reprend pas la tâche.");
+        var both=await Find("trieuse");
+        Require(both.Message=="Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
+            && both.Similar.Select(m=>m.State).ToHashSet().SetEquals(["En attente","Résolu"]) && calls.Count==2
+            && calls.Select(c=>c.Text).SequenceEqual(both.Similar.Select(m=>m.Title+"\n"+m.Passages[0].Texte)),"Deux tickets gardent le message collectif et leur ordre de lecture.");
+        await SaveIncidentAsync(store,site,"7203","Minuteur","Le minuteur s’arrête.",null,"");
+        var unknown=await Find("minuteur");
+        Require(unknown.Similar.Single() is { State:"",Observed:null,Passages.Count:1 } && unknown.Message=="Voici le ticket qui décrit ce problème : #7203."
+            && calls.SequenceEqual([("minuteur","Minuteur\nLe minuteur s’arrête.",false)]),"Sans état connu, aucun relevé ni conclusion sur la solution.");
+        await SaveIncidentAsync(store,site,"7204","Calibreuse","La calibreuse vibre.",2,"En cours (Attribué)",
+            Row("Suivi","01/01/2026 07:00","Premier essai."),Row("Tâche","01/01/2026 08:00","La calibreuse vibre."));
+        var duplicate=await Find("calibreuse");
+        Require(duplicate.Similar.Single() is { State:"En cours (Attribué)",Passages.Count:1 }
+            && calls.SequenceEqual([("calibreuse","Calibreuse\nLa calibreuse vibre.",false)]),"Une tâche identique à la description ne la répète pas.");
+        pending.ConfirmationPending=true;
+        var excerpt=new RelaisMentionPassage("Description du ticket",description);
+        Require(RelaisNamedTickets.Mention(pending,new HashSet<string>(),excerpt).Passages.SequenceEqual([excerpt]),
+            "Un contenu non confirmé n’ajoute aucun suivi.");
     }
 
     private static async Task CheckRepeatedDescriptionsAsync(string root,string site)

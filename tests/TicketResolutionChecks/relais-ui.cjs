@@ -142,7 +142,8 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
             { label: 'Toutes les solutions', question: 'problème de vpn', broad: true }], steps, stopReason: 'Question à préciser.' },
         'Accès distant': vpn, 'scanner': vpn,
         'tickets de clavier': { mode: 'incidents', message: 'Voici les tickets retrouvés.', sources: [], points: [], steps,
-          similar: [{ key: 'k9', ticket: { id: '9', url: '' }, title: 'Clavier', passages: [{ section: 'Description du ticket', texte: 'Le clavier se déconnecte.' }] }] },
+          similar: [{ key: 'k9', ticket: { id: '9', url: '' }, title: 'Clavier', date: at, state: 'En attente', observed: '2026-03-04T10:00:00Z',
+            passages: [{ section: 'Description du ticket', texte: 'Le clavier se déconnecte.' }, { section: 'Suivi du 02/03/2026', texte: 'Essai <b>prévu</b> demain.' }] }] },
         'scanner réseau': { mode: 'undocumented', message: 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.', sources: [],
           similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
           suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
@@ -293,11 +294,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     reply = await ask('tickets de clavier');
     const incidents = reply.getByRole('region', { name: 'Tickets retrouvés' });
     assert.equal(await incidents.getByText('Le clavier se déconnecte.').count(), 1);
+    assert.equal(await incidents.locator('.assistant-similar-date').innerText(), 'En attente · 2 mars 2026');
+    assert.equal(await incidents.locator('.assistant-similar-date').getAttribute('title'), 'Relevé du 4 mars 2026');
+    assert.equal(await incidents.locator('.assistant-passage').last().innerText(), 'Essai <b>prévu</b> demain.');
+    assert.equal(await incidents.locator('b').count(), 0);
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     // No documented solution: the tickets that speak of it, a broader search and the next steps.
     reply = await ask('scanner réseau');
     assert.equal(await reply.locator('.assistant-lead').innerText(), 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.');
     assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'SEMBLABLES, SANS SOLUTION DOCUMENTÉE · 3 SUR 7');
+    assert.equal(await reply.locator('.assistant-similar-date').first().innerText(), '2 mars 2026');
+    assert.equal(await reply.locator('.assistant-similar-date').first().getAttribute('title'), null);
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     const next = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
     assert.deepEqual(await next.allTextContents(), ['Solutions documentées pour « scanner » · 2 tickets', 'Chercher dans GLPI en direct', 'Reformuler']);

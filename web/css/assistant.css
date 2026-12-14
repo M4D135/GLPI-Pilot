@@ -211,6 +211,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-similar ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .assistant-similar li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; font-size: 13px; }
 .assistant-similar-date { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.assistant-similar-date[title] { max-width: 45%; }
 .assistant-trace { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .assistant-trace > summary { cursor: pointer; width: max-content; max-width: 100%; font-weight: 600; }
 .assistant-trace > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

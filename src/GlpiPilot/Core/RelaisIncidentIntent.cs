@@ -253,7 +253,8 @@ internal static class RelaisIncidentIntent
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
-        var message = found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
+        var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
+            : found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
                 + (solved ? " Quand le ticket a une solution enregistrée, elle est reprise telle quelle." : "")
             : found.Topic.Unknown.Length > 0 ? "Aucun ticket de la bibliothèque ne mentionne « " + found.Topic.Unknown + " »."
             : "Je n’ai pas trouvé de description correspondante dans les résultats examinés.";
@@ -275,7 +276,8 @@ internal static class RelaisIncidentIntent
         if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm, leading).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
-        var message = solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
+        var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
+            : solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
             : "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
         return new("incidents", message, [])
         {
@@ -335,6 +337,10 @@ internal static class RelaisIncidentIntent
     private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false);
     internal const string SolutionSection = "Rubrique Solution";
     private const int Shown = 5;
+
+    private static string SingleTicket(RelaisTicketMention ticket, bool solved) => "Voici le ticket qui décrit ce problème : #" + ticket.Ticket.Id + "."
+        + (ticket.Observed is { } date ? " Au relevé du " + RelaisNamedTickets.Day(date) + ", il " + (ticket.Open ? "n’est pas résolu : il est" : "est") + " « " + ticket.State + " »." : "")
+        + (solved ? " Sa solution est reprise telle quelle : vérifiez qu’elle convient à votre cas." : "");
 
     /// <summary>The tickets shown. A solved one that the model recognised as this problem also shows the solution recorded in it, word for
     /// word; a formula of closure is no solution.</summary>
@@ -445,8 +451,7 @@ internal static class RelaisIncidentIntent
                 if (mention is null)
                 {
                     var body = RelaisIncidentDescriptions.Best(description, keys, joined);
-                    mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
-                        { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
+                    mention = RelaisNamedTickets.Mention(doc, keys, new("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description)));
                 }
                 list.Add(new(mention, ReadText(doc), RelaisVectors.Flat(description)));
             }
@@ -558,7 +563,7 @@ internal static class RelaisIncidentIntent
             var touched = rank is not null && topic.Touches(observed);
             var passage = body.Keys.Count > 0 ? new RelaisMentionPassage("Description du ticket", body.Text)
                 : new RelaisMentionPassage("Titre du ticket", title.Text);
-            var mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt) { Passages = [passage] };
+            var mention = RelaisNamedTickets.Mention(doc, keys, passage);
             matches.Add((observed.Count, named, body.Keys.Count, lexical, touched, topic.Names(observed), description, mention));
         }
         var ranked = matches.OrderByDescending(m => m.Coverage).ThenByDescending(m => m.Subjects).ThenByDescending(m => m.InPassage)

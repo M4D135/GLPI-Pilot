@@ -505,7 +505,9 @@ function similarBlock(label, tickets, open, total = 0) {
     el('ul', {}, ...tickets.map(item => el('li', {},
       el('div', {}, control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
         ...(item.passages || []).map(part => el('div', {}, el('span', { class: 'assistant-meta', text: part.section }), passage(part.texte)))),
-      item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
+      item.state || item.date ? el('span', { class: 'assistant-similar-date',
+        text: [item.state, shortDate(item.date)].filter(Boolean).join(' · '),
+        title: item.observed ? 'Relevé du ' + shortDate(item.observed) : null }) : null))));
 }
 
 // GLPI in real time: the answer, the sources read and, for a technician, the write previews.

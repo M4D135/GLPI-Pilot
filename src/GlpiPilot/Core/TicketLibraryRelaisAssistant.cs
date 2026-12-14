@@ -27,6 +27,9 @@ public sealed record RelaisSheetSource(string Title, string Text);
 /// keep it.</summary>
 public sealed record RelaisTicketMention(string Key, TicketReference Ticket, string Title, DateTimeOffset? Date)
 {
+    public string State { get; init; } = "";
+    public DateTimeOffset? Observed { get; init; }
+    internal bool Open { get; init; }
     public IReadOnlyList<RelaisMentionPassage> Passages { get; init; } = [];
 
     // Excerpts for inspecting this ticket. They are never sources or steps of the answer.

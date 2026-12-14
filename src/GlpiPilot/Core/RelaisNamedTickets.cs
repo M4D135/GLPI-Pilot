@@ -56,14 +56,24 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
     {
         1 => "Nouveau", 2 => "En cours (attribué)", 3 => "En cours (planifié)", 4 => "En attente", 5 => "Résolu", 6 => "Clos", _ => ""
     };
-    private static string Day(DateTimeOffset date) => date.ToLocalTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    internal static string Day(DateTimeOffset date) => date.ToLocalTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    // The problem, then the follow-ups: the one that speaks of the question, and the last one dated.
-    private static RelaisTicketMention Mention(TicketLibraryDocument ticket, IReadOnlySet<string> terms)
+    // A proposed ticket already has its excerpt. Only a named one also shows the closest follow-up.
+    internal static RelaisTicketMention Mention(TicketLibraryDocument ticket, IReadOnlySet<string> terms, RelaisMentionPassage? excerpt = null)
     {
         var mention = new RelaisTicketMention(ticket.Key, ticket.Seed.Ticket, ticket.Seed.Title, ticket.Seed.LastModifiedAt);
+        if (excerpt is not null)
+        {
+            var state = Name(ticket.Seed);
+            mention = mention with
+            {
+                State = state, Observed = state.Length > 0 ? ticket.Seed.ObservedAt : null, Passages = [excerpt],
+                Open = state.Length > 0 && ticket.Seed.StatusCode is not (5 or 6) && LibraryCollectionScopePlanner.ParseStatusCode(state) is not (5 or 6)
+            };
+            if (!mention.Open) return mention;
+        }
         if (!TicketLibraryRules.IsContentConfirmed(ticket)) return mention;
-        var passages = new List<RelaisMentionPassage>();
+        var passages = mention.Passages.ToList();
         void Add(string section, string text)
         {
             var passage = Said(text) > 0 ? TicketLibraryRelaisAssistant.Passage(text, terms) : RelaisIncidentDescriptions.Start(text);
@@ -71,12 +81,12 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
         }
         int Said(string text) => TicketLibraryResolutionService.RelaisContentWords(text).Where(terms.Contains).Distinct(StringComparer.Ordinal).Count();
 
-        Add("Description du ticket", RelaisTicketView.Description(ticket));
+        if (excerpt is null) Add("Description du ticket", RelaisTicketView.Description(ticket));
         var follows = (ticket.Detail?.Sections ?? []).Where(section => section.Kind == "timeline").SelectMany(section => section.Data.Rows)
             .Where(row => row.Length > 3 && (TicketReadingService.Contains(row[0], "Suivi") || TicketReadingService.Contains(row[0], "Tâche")) && row[3].Trim().Length > 0)
             .Select(row => (Kind: row[0].Trim(), Text: row[3].Trim(), Date: TicketReadingService.TryDate(row[1], out var date) ? date : (DateTime?)null)).ToList();
         static string Titled(string kind, DateTime? date) => kind + (date is { } day ? " du " + day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "");
-        if (follows.OrderByDescending(follow => Said(follow.Text)).ThenByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } near && Said(near.Text) > 0) Add(Titled(near.Kind, near.Date), near.Text);
+        if (excerpt is null && follows.OrderByDescending(follow => Said(follow.Text)).ThenByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } near && Said(near.Text) > 0) Add(Titled(near.Kind, near.Date), near.Text);
         if (follows.Where(follow => follow.Date is not null).OrderByDescending(follow => follow.Date).FirstOrDefault() is { Text: not null } last) Add(Titled(last.Kind, last.Date), last.Text);
         return mention with { Passages = passages };
     }
