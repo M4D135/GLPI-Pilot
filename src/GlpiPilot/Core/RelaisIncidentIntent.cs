@@ -38,6 +38,10 @@ internal static class RelaisIncidentIntent
     private const string Find = @"(?:peux-tu\s+|pouvez-vous\s+|pourriez-vous\s+|merci de\s+)?(?:me\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?|donne[rz]?|indique[rz]?|montre[rz]?)(?:-le|-la|-les|-moi)?\s+(?:moi\s+)?(?:ce|cet|cette|ces|le|la|les|un|une|des)\s+(?:(?:numero|reference)\s+(?:du|de la|des)\s+)?" + Noun;
     // What may follow the request: the state asked for, and words pointing back to the description.
     private const string After = @"(?:\s+(?<etat>" + State + @"))?(?:\s+(?:a ce sujet|la[- ]dessus|sur ce sujet|sur ce point|sur ce probleme|pour (?:ca|cela)|qui en parle\w*|qui (?:le|la|les|en) (?:mentionne|decri|parle|trait)\w*|correspondant\w*|qui (?:y )?correspond\w*|similaires?|semblables?|de ce (?:type|genre)|comme (?:ca|celui-ci|celle-ci)|en parle\w*|parle\w* de (?:ca|cela)|(?:le|la|les|en) (?:mentionne|decri|trait)\w*|mentionne\w*|correspond\w*|concerne\w* (?:ca|cela)|traite\w* de (?:ca|cela)|s['’]y rapporte\w*|y fait reference|fait reference a (?:ca|cela)|(?:est-ce|c['’]est)\s+(?:signale|decrit|mentionne|consigne)\w*|(?:est|a ete|ont ete|sont)\s+(?:deja\s+)?(?:ouvert|cree|signale|enregistre)\w*|deja|encore|actuellement|en ce moment|svp|s['’]il (?:te|vous) plait))*";
+    private static readonly Regex AnotherSubject = new(@"\b(?:et|puis|ainsi que)\s+(?:(?:(?:un|une|des)\s+autres?(?:\s+" + Noun + @")?|(?:un|une|des)\s+" + Noun + @")\s+)?(?:sur|pour|concernant|au sujet d(?:e|u|es)|a propos d(?:e|u|es))\b", RegexOptions.CultureInvariant);
+    private static readonly Regex SameSubject = new("^" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex RepeatedRequest = new("^(?:" + Find + "|" + Exists + "|" + Which + ")" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex AnyRecord = new(@"\b" + Noun + @"\b", RegexOptions.CultureInvariant);
     private static readonly Regex RequestHead = new(@"\b(?:" + Exists + "|" + Opened + "|" + Reported + ")" + After, RegexOptions.CultureInvariant);
     // « Un agent signale … : y a-t-il un ticket à ce sujet ? » The request closes the sentence; the subject precedes it.
     private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.+?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + ")" + After + @")\s*[?!.]*$",
@@ -103,10 +107,14 @@ internal static class RelaisIncidentIntent
         if (narrated.Success && Asks(whole, narrated.Groups["ask"]))
         {
             var description = narrated.Groups["sujet"].Value;
-            // A short description still needs an identifiable device or code.
-            if (description.Trim().Length < 8 && !Terms(description).Any(term => term.Subject)) return null;
-            return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(description) ? null
-                : Build(question, description, narrated.Groups["etat"].Value, true);
+            var opening = Asked.Match(description);
+            if ((!opening.Success || Witnessed.IsMatch(opening.Groups["ask"].Value)) && !Listing.IsMatch(description))
+            {
+                // A short description still needs an identifiable device or code.
+                if (description.Trim().Length < 8 && !Terms(description).Any(term => term.Subject)) return null;
+                return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(description) ? null
+                    : Build(question, description, narrated.Groups["etat"].Value, true);
+            }
         }
         var match = Listing.Match(whole);
         if (match.Success) return Asks(whole, match.Groups[0]) ? Read(question, whole, match, false) : null;
@@ -135,10 +143,7 @@ internal static class RelaisIncidentIntent
                 { boundary = Math.Min(boundary, symptom.Index); break; }
             if (PeriodFilters.IsMatch(unquoted[..(subject.Index + boundary)]) || DatedRecordClause.IsMatch(unquoted)) return null;
         }
-        // « … ? Je cherche le ticket correspondant. » What follows the question frames the search, it does not describe the incident.
-        var text = subject.Value;
-        var end = text.IndexOf('?');
-        return Build(question, worded && end > 0 && text[(end + 1)..].Trim().Length > 0 ? text[..end] : text, match.Groups["etat"].Value, worded);
+        return Build(question, subject.Value, match.Groups["etat"].Value, worded);
     }
 
     private static readonly Regex Address = new(@"\badresses?\s+(?:e-?)?mails?\b", RegexOptions.CultureInvariant);
@@ -166,6 +171,19 @@ internal static class RelaisIncidentIntent
 
     private static Request? Build(string question, string tail, string state, bool worded)
     {
+        var unquoted = Quoted.Replace(tail, quoted => new string(' ', quoted.Length));
+        if (AnotherSubject.IsMatch(unquoted)) return null;
+        var end = unquoted.IndexOf('?');
+        if (end >= 0 && tail[(end + 1)..].Trim(' ', '\t', '\r', '\n', '?', '!', '.').Length > 0)
+        {
+            // Another request that is not a complete restatement belongs to the general path. A remark (« l’agent est au siège ») only frames the search.
+            var following = tail[(end + 1)..].Trim();
+            var listing = Listing.Match(following);
+            var repeated = listing.Success ? SameSubject.Match(" " + listing.Groups["sujet"].Value) : RepeatedRequest.Match(following);
+            if ((following.Contains('?') || AnyRecord.IsMatch(following))
+                && (!repeated.Success || listing.Groups["etat"].Success || repeated.Groups["etat"].Success)) return null;
+            tail = tail[..end];
+        }
         var trailing = TrailingState.Match(tail);
         if (trailing.Success)
         {
