@@ -375,7 +375,7 @@ internal static class RelaisAttributionChecks
         Require(recorded.Sources.Select(s => s.Ticket.Id).SequenceEqual([resultEntry.Id]) && recorded.Points.Single().Quote.Contains("rétabli"),
             "Le résultat consigné dans le dossier ciblé doit être accessible dans le point de réponse.");
         var mismatch = await Ask("Dans le ticket #8940, le technicien confirme-t-il avoir remplacé le ventilateur ?");
-        Require(mismatch.Message.Contains("confirmer") && mismatch.Sources.Count == 0 && mismatch.Points.Count == 0
+        Require(mismatch.Message == "Je ne peux pas confirmer cette action à partir du dossier indiqué." && mismatch.Sources.Count == 0 && mismatch.Points.Count == 0
             && mismatch.Similar.Single().Ticket.Id == target.Id && mismatch.Similar[0].Passages.Any(p => p.Section == "Rubrique Solution" && target.Solution.Contains(p.Texte)),
             "Une affirmation non établie présente uniquement l’entrée vérifiée du dossier nommé, comme piste.");
     }
