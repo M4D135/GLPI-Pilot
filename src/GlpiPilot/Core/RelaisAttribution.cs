@@ -133,6 +133,7 @@ internal static class RelaisAttribution
         + "desormais dorenavant actuellement present enfin alors donc deja hier aujourd hui matin soir jour jours semaine super merci parfait genial top cool bravo voila tiens allez dites dis bah ben bref ah oh eh hein euh hum ouf zut mince okay oui non accord daccord marche fonctionne fonctionnent remarche refonctionne operationnel operationnelle retabli retablie debloque debloquee repond acces recu recue livre livree installe installee servi servie satisfait satisfaite content contente clos close ferme fermee cloture cloturee valide validee confirme confirmee probleme souci demande dossier ticket affaire intervention retour point employe employee salarie salariee stagiaire usager usagere client cliente requerant requerante interesse interessee monsieur madame ca cela")
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Inverted = new(@"^(?:est-ce|\p{L}+(?:-t)?-(?:il|elle|ils|elles|on|vous|tu|je|nous))$", RegexOptions.CultureInvariant);
+    private static readonly HashSet<string> Elided = new(["qu", "lorsqu", "puisqu", "jusqu"], StringComparer.Ordinal);
 
     // A question right after one on a named ticket stays on it unless it brings in something of its own: a new word that an article or a
     // preposition makes a thing (« l’imprimante », « sur Teams »), one that opens the question, or a request for a procedure. Elsewhere
@@ -180,7 +181,8 @@ internal static class RelaisAttribution
         // The possessif is taken for a word of its own: « de votre côté » and « du côté de » say whose side it is, not a thing.
         var asked = OwnSide.Replace(question, " ").Trim();
         var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
-        var words = TicketLibraryResolutionService.RelaisQueryTerms(asked).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
+        var words = TicketLibraryResolutionService.RelaisQueryTerms(asked)
+            .Where(t => !Inverted.IsMatch(Normalize(t.Text)) && !Elided.Contains(Normalize(t.Text))).Select(t => t.Key).ToList();
         if (words.Count > 8) return false;
         var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
         if (foreign.Count == 0) return true;

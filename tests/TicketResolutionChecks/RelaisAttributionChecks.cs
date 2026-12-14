@@ -53,7 +53,8 @@ internal static class RelaisAttributionChecks
             "Et son écran, il est arrivé finalement ?",
             "Son micro-casque est-il arrivé ?",
             "Son nouveau casque est-il arrivé ?",
-            "Peut-on clôturer le dossier maintenant ?" })
+            "Peut-on clôturer le dossier maintenant ?",
+            "Est-ce qu’il est clos ?", "Est-ce qu’elle a régularisé ?" })
             Require(RelaisAttribution.StaysOn(stays, asked4512) && RelaisReading.ContinuedTicket(stays, thread4512) == "4512",
                 "Relance à garder sur le dossier nommé : " + stays);
         foreach (var leaves in new[] { "Le vidéoprojecteur est-il réparé ?", "Comment synchroniser Outlook ?", "Outlook est rétabli ?", "Et Outlook ?", "Est-ce que Teams remarche ?", "Tout est réglé à Lyon ?", "C’est bon sur Teams ?",
@@ -62,7 +63,8 @@ internal static class RelaisAttributionChecks
             "Et l’imprimante du hall, c’est réglé ?", "Et le scanner de l’accueil, c’est résolu ?",
             "Le Wi-Fi est-il rétabli ?", "Le pare-feu est-il rétabli ?",
             "La nouvelle imprimante est-elle installée ?", "La bonne imprimante est-elle branchée ?",
-            "Peut-on configurer Outlook ?", "Peux-tu installer Zoom ?" })
+            "Peut-on configurer Outlook ?", "Peux-tu installer Zoom ?",
+            "Est-ce qu’Outlook fonctionne ?" })
             Require(!RelaisAttribution.StaysOn(leaves, asked4512) && RelaisReading.ContinuedTicket(leaves, thread4512) is null,
                 "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
