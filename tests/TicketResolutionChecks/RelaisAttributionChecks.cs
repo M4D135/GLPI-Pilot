@@ -68,7 +68,8 @@ internal static class RelaisAttributionChecks
             Require(follow.Exclusive && !follow.Grounded && follow.Unconfirmed.Length > 0 && follow.Evidence.Count == 0
                 && follow.Nearby.All(i => (i < order.Length ? order[i] : restored) == pump), "La relance reprise sur le dossier nommé ne confirme rien et ne montre aucun autre dossier.");
             var both = Choose("Comparer les tickets #8811 et #8812", order);
-            Require(both.Exclusive && both.Evidence.Count == 2, "Les deux références d’une comparaison restent disponibles.");
+            Require(both.Exclusive && both.Evidence.Select(i => order[i].TicketId).Order(StringComparer.Ordinal).SequenceEqual(["8811", "8812"]),
+                "Les deux références distinctes d’une comparaison restent disponibles dans les deux ordres.");
         }
         foreach (var solution in new[] { "Le remplacement du ventilateur est seulement envisagé.", "Le ventilateur n’a pas été remplacé.",
             "Le moteur du ventilateur a été remplacé.", "Il faut remplacer le ventilateur." })
