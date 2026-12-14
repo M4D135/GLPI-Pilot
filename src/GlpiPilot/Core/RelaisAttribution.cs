@@ -149,7 +149,7 @@ internal static class RelaisAttribution
         + "prochain prochaine prochains prochaines double doubles simple simples propre propres vrai vraie vrais vraies deux trois quatre cinq six sept huit neuf dix")
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Asking = new(
-        @"^(?:(?:et|mais|alors|donc|puis|du coup)\s+)*(?:(?:comment|pourquoi|ou|que|quoi)\b|(?:(?:peut|doit|pouvait|devait)-on|peux-tu|pouvez-vous|pouvons-nous|dois-tu|devez-vous|devons-nous|faut-il|il faut|(?:on|tu|vous|nous)\s+(?:peut|peux|pouvez|pouvons|doit|dois|devez|devons))\b)|\b(?:je|j)\b",
+        @"^(?:(?:et|mais|alors|donc|puis|du coup)\s+)*(?:(?!(?:comment|pourquoi)\s+(?:est-ce\s+qu['’]\s*)?(?:(?:il|elle|ils|elles)\b|(?:[ns]['’]\s*)?\p{L}+(?:-t)?-(?:il|elle|ils|elles)\b))(?:comment|pourquoi|ou|que|quoi)\b|(?:(?:peut|doit|pouvait|devait)-on|peux-tu|pouvez-vous|pouvons-nous|dois-tu|devez-vous|devons-nous|faut-il|il faut|(?:on|tu|vous|nous)\s+(?:peut|peux|pouvez|pouvons|doit|dois|devez|devons))\b)|\b(?:je|j)\b",
         RegexOptions.CultureInvariant);
     private static readonly Regex Tokens = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
