@@ -6,6 +6,8 @@ internal static class RelaisAttributionChecks
 
     internal static async Task RunAsync(string root)
     {
+        ReferenceCodes();
+        ReferenceValues();
         await LongOperationAsync();
         ApostrophizedOperation();
         static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
@@ -171,6 +173,57 @@ internal static class RelaisAttributionChecks
             Require(!RelaisAttribution.RecordedOperation("Installation de l" + apostrophe + "application prévue."),
                 "Une installation prévue ne devient pas une opération achevée.");
         }
+    }
+
+    private static void ReferenceCodes()
+    {
+        foreach (var qualifier in new[] { "l’erreur", "le code", "le code d’erreur", "le code :" })
+            Require(RelaisAttribution.ReferencedIds($"Y a-t-il un ticket sur {qualifier} #404 ?").Count == 0,
+                "Un numéro qualifié de code ou d’erreur ne désigne pas un ticket : " + qualifier);
+        Require(RelaisAttribution.ReferencedIds("Que contient le ticket #404 ?").SequenceEqual(["404"])
+            && RelaisAttribution.ReferencedIds("Cette erreur concerne #4101.").SequenceEqual(["4101"])
+            && RelaisAttribution.ReferencedIds("Dans le ticket #8811, l’erreur #404 apparaît.").SequenceEqual(["8811"])
+            && RelaisAttribution.ReferencedIds("Les erreurs #404 et #503 persistent.").Count == 0,
+            "La qualification du code ne masque pas un véritable numéro de ticket et s’applique à sa liste de valeurs.");
+        var error = new RelaisAttributionItem("key-4510", "4510", "Erreur du scanner", "Le scanner affiche le code #404.", "Réinitialiser le scanner depuis son panneau.");
+        var numbered = new RelaisAttributionItem("key-404", "404", "Routeur indisponible", "La liaison du routeur est perdue.", "Le câble du routeur a été remplacé.");
+        foreach (var order in new[] { new[] { error, numbered }, new[] { numbered, error } })
+        {
+            var choice = RelaisAttribution.Choose("Comment corriger l’erreur #404 du scanner ?", [], order);
+            Require(!choice.Exclusive && choice.Evidence.Select(i => order[i].TicketId).SequenceEqual([error.TicketId]),
+                "Le code d’erreur ne réserve pas la réponse au dossier qui porte le même numéro.");
+        }
+        var thread = RelaisThread.After(null, "", "Le scanner affiche l’erreur #404.", "…", [error.Key]);
+        Require(RelaisAttribution.ForThread("Les détails ?", thread).Contains("#404", StringComparison.Ordinal),
+            "Le sujet repris conserve un code d’erreur précédé d’un croisillon.");
+    }
+
+    private static void ReferenceValues()
+    {
+        var requested = new RelaisAttributionItem("key-8811", "8811", "Liaison interrompue", "La liaison ne répond plus.", "Le service a été rétabli.");
+        foreach (var (value, prefix) in new[] { ("192.0.2.1", "192"), ("14/12/2026", "14"), ("2026-12-14", "2026"),
+            ("01 00 00 00 00", "1"), ("01  00 00 00 00", "1"), ("01-00-00-00-00", "1"), ("123 456 7890", "123") })
+        {
+            var question = $"Dans le ticket 8811, {value} : quelle issue est consignée ?";
+            Require(RelaisAttribution.ReferencedIds(question).SequenceEqual([requested.TicketId]),
+                "Une valeur numérique complète après la virgule n’ajoute pas son préfixe aux tickets cités : " + value);
+            var neighbour = new RelaisAttributionItem("key-" + prefix, prefix, "Autre liaison", "L’accès est coupé.", "L’accès a été rétabli.");
+            foreach (var order in new[] { new[] { requested, neighbour }, new[] { neighbour, requested } })
+            {
+                var choice = RelaisAttribution.Choose(question, [], order);
+                Require(choice.Exclusive && choice.Evidence.Select(i => order[i].TicketId).SequenceEqual([requested.TicketId])
+                    && choice.Nearby.Select(i => order[i].TicketId).SequenceEqual([requested.TicketId]),
+                    "L’issue du dossier dont le numéro ressemble au préfixe reste hors du périmètre : " + value);
+            }
+            var thread = RelaisThread.After(null, "", question, "…", [requested.Key]);
+            Require(RelaisAttribution.ForThread("Plus de détails ?", thread).Contains(value, StringComparison.Ordinal),
+                "Le retrait des références conserve la valeur numérique entière dans le sujet repris : " + value);
+        }
+        Require(RelaisAttribution.ReferencedIds("Comparer les tickets 8811, 8812 et 8813.").SequenceEqual(["8811", "8812", "8813"])
+            && RelaisAttribution.ReferencedIds("Lire le ticket 8811.").SequenceEqual(["8811"])
+            && RelaisAttribution.ReferencedIds("Lire le dossier 2026.").SequenceEqual(["2026"])
+            && RelaisAttribution.ReferencedIds("Lire le ticket 0100000000.").SequenceEqual(["100000000"]),
+            "Une liste réelle, un point final, un numéro d’année explicite et un identifiant long gardent leur sens de tickets.");
     }
 
     private static async Task LibraryAsync(string root)
