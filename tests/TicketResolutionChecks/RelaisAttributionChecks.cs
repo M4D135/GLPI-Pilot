@@ -341,8 +341,9 @@ internal static class RelaisAttributionChecks
     private static async Task LibraryAsync(string root)
     {
         const string question = "Une station doit consulter un espace partagé après activation de son profil personnel. Quelle suite était indiquée ?";
-        var distractors = Enumerable.Range(1, 8).Select(i => new RelaisQualityChecks.Ticket((8920+i).ToString(), "réseau", "Interruption de la station", "Atelier",
-            "Le voyant de la station clignote.", [], $"Le connecteur de la station a été nettoyé sur le port {i}.", i));
+        var distractors = new[] { "audio", "vidéo", "réseau", "série", "parallèle", "optique", "maintenance", "diagnostic" }
+            .Select((port, i) => new RelaisQualityChecks.Ticket((8921+i).ToString(), "réseau", "Interruption de la station", "Atelier",
+                "Le voyant de la station clignote.", [], $"Le connecteur de la station a été nettoyé sur le port {port}.", i + 1));
         var target = new RelaisQualityChecks.Ticket("8940", "espace", "Activation du profil personnel", "Atelier", "La station attend l’espace partagé.", [],
             "Une fois activé, rattacher l’espace partagé au profil personnel pour le rendre visible.", 12);
         var shortEntry = new RelaisQualityChecks.Ticket("8941", "version", "La mise à jour a été effectuée", "Atelier",
@@ -353,6 +354,12 @@ internal static class RelaisAttributionChecks
         var (store, installation) = await RelaisQualityChecks.OpenAsync(root, new(library, []));
         var keys = library.Select(t => ObjectIdentity.Key(installation,"Ticket",t.Id)).ToList();
         var ranking = new RelaisRanking(keys, keys.ToDictionary(key => key, _ => .55), []) { OperatorQuestion = question };
+        var ordinary = await RelaisSearch.CasesAsync(store, installation, keys, question, 3, false, default);
+        Require(ordinary.Count == 3 && ordinary.SelectMany(c => c.Also.Prepend(c.Ticket)).All(t => t.Document.Seed.Ticket.Id != target.Id),
+            "La lecture ordinaire limitée à trois cas ne lit pas encore le dossier cible.");
+        var distinct = await RelaisSearch.CasesAsync(store, installation, keys, question, 9, false, default);
+        Require(distinct.Count == 9 && distinct.Select(c => c.Ticket.Document.Seed.Ticket.Id).SequenceEqual(library.Take(9).Select(t => t.Id)),
+            "Les huit premières solutions restent distinctes après normalisation et la cible occupe le neuvième rang.");
         var first = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default);
         Require(first[0].Ticket.Document.Seed.Ticket.Id == target.Id, "Le passage qui réunit l’objet et la condition remonte du neuvième rang.");
         var reversed = await RelaisSearch.ReadAsync(store, installation, ranking, question, null, false, default,
