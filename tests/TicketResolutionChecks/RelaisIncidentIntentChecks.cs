@@ -18,6 +18,7 @@ internal static class RelaisIncidentIntentChecks
         CheckUnbrokenDescription();
         CheckDescriptionPhrases();
         await CheckRepeatedDescriptionsAsync(root,site);
+        await CheckRankingPassagesAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -403,5 +404,51 @@ internal static class RelaisIncidentIntentChecks
                 "04 voisin : les accents et la ponctuation distinguent toujours les descriptions.");
         Require(await Search((question,-5f),(question,-5f)) is null,
             "04 voisin : les doublons ne relèvent pas un score inférieur au seuil d’accord.");
+    }
+
+    private static async Task CheckRankingPassagesAsync(string root,string site)
+    {
+        const string title="Demande technique";
+        const string incident="Le routeur surchauffe et redémarre.";
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        var serial=0;
+        async Task Verify(string heading,string description,bool vectors,bool changed,bool words=true)
+        {
+            var store=new TicketLibraryStore(Path.Combine(root,"incidents-passages-"+(serial++)+".db"));
+            var doc=await SaveIncidentAsync(store,site,"7201",heading,description);
+            var source=RelaisTicketView.Description(doc);
+            string? read=null;
+            Task<float[]?> Rank(string _,IReadOnlyList<string> passages,CancellationToken __)
+            {
+                Require(passages.Count==1,"23.5 : un seul candidat doit être soumis au reclasseur.");
+                read=passages[0];
+                return Task.FromResult<float[]?>([!words || read.Contains(incident,StringComparison.Ordinal) ? 4f : -7f]);
+            }
+            RelaisLocalAnswer? answer;
+            if (vectors)
+                answer=await RelaisIncidentIntent.FindAsync(store,installation,new("routeur surchauffe et redémarre",[]),"Recherche d’incident",default,Rank,
+                    (_,_)=>Task.FromResult<byte[]?>([127,1]));
+            else
+                answer=await RelaisIncidentIntent.ReportedAsync(store,installation,"Le routeur xylotron surchauffe et redémarre.",default,Rank);
+            var original=RelaisVectors.Cut(heading+"\n"+source,RelaisSearch.RankedCharacters);
+            Require(read is not null,"23.5 : le chemin de recherche doit appeler le reclasseur.");
+            Require(changed ? read!=original && read!.Contains(incident,StringComparison.Ordinal) && read.Length<=RelaisSearch.RankedCharacters : read==original,
+                changed ? "23.5 : le reclasseur doit lire l’extrait pertinent au-delà de son ancienne coupe."
+                    : "23.5 voisin : une entrée déjà lisible, ou sans correspondance, reste identique caractère par caractère.");
+            Require(answer is { Similar.Count: 1 } && answer.Similar[0].Ticket.Id=="7201",
+                "23.5 : l’incident confirmé à partir du passage transmis reste proposé.");
+        }
+        var late=string.Concat(Enumerable.Repeat("Contrôle initial. ",80))+incident;
+        foreach (var vectors in new[] {true,false})
+        {
+            await Verify(title,late,vectors,true);
+            await Verify(title,incident+"\n\n"+string.Concat(Enumerable.Repeat("Contrôle initial. ",80)),vectors,false);
+            await Verify(title,incident,vectors,false);
+            var padding=RelaisSearch.RankedCharacters-title.Length-1-incident.Length;
+            await Verify(title,new string('x',padding-1)+" "+incident,vectors,false);
+            await Verify(title,new string('x',padding)+" "+incident,vectors,true);
+        }
+        await Verify(new string('x',1300),late,true,true);
+        await Verify(title,"L’appareil reste brûlant puis repart sans intervention.",true,false,false);
     }
 }

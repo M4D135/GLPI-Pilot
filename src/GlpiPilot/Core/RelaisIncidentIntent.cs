@@ -264,14 +264,14 @@ internal static class RelaisIncidentIntent
                 if (await store.GetAsync(key, ct).ConfigureAwait(false) is not { } doc) continue;
                 var description = RelaisTicketView.Description(doc);
                 if (description.Length == 0 && !kept.ContainsKey(key)) continue;
+                var body = RelaisIncidentDescriptions.Best(description, keys);
                 var mention = kept.GetValueOrDefault(key);
                 if (mention is null)
                 {
-                    var body = RelaisIncidentDescriptions.Best(description, keys);
                     mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
                         { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
                 }
-                pool.Add((mention, RelaisVectors.Cut(doc.Seed.Title + "\n" + description, RelaisSearch.RankedCharacters), RelaisVectors.Flat(description)));
+                pool.Add((mention, RankedPassage(doc.Seed.Title, description, body), RelaisVectors.Flat(description)));
             }
             if (pool.Count == 0) return found;
             scores = await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), pool.Select(p => p.Text).ToList(), ct).ConfigureAwait(false);
@@ -319,7 +319,7 @@ internal static class RelaisIncidentIntent
         // rank of the user's own words instead of letting the ticket identifier decide.
         var literal = await store.SearchAsync(new() { Installation = installation, Text = string.Join(" ", terms.Select(t => t.Text)), Limit = 10 }, ct).ConfigureAwait(false);
         var literalRanks = literal.Rows.Select((row, index) => (row.Key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
-        var matches = new List<(int Coverage, int Subjects, int InPassage, bool Lexical, bool Touched, bool Named, string Description, RelaisTicketMention Mention)>();
+        var matches = new List<(int Coverage, int Subjects, int InPassage, bool Lexical, bool Touched, bool Named, string Description, RelaisIncidentDescriptions.Extract Body, RelaisTicketMention Mention)>();
         foreach (var key in candidates.Union(literalRanks.Keys, StringComparer.Ordinal))
         {
             var doc = await store.GetAsync(key, ct).ConfigureAwait(false);
@@ -337,7 +337,7 @@ internal static class RelaisIncidentIntent
             var passage = body.Keys.Count > 0 ? new RelaisMentionPassage("Description du ticket", body.Text)
                 : new RelaisMentionPassage("Titre du ticket", title.Text);
             var mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt) { Passages = [passage] };
-            matches.Add((observed.Count, named, body.Keys.Count, lexical, touched, topic.Names(observed), description, mention));
+            matches.Add((observed.Count, named, body.Keys.Count, lexical, touched, topic.Names(observed), description, body, mention));
         }
         var ranked = matches.OrderByDescending(m => m.Coverage).ThenByDescending(m => m.Subjects).ThenByDescending(m => m.InPassage)
             .ThenBy(m => literalRanks.GetValueOrDefault(m.Mention.Key, int.MaxValue)).ToList();
@@ -357,7 +357,7 @@ internal static class RelaisIncidentIntent
         if (rank is null || found.Kept.Count > 0) return found;
         var pool = ranked.Where(m => m.Touched).Take(RelaisThresholds.DescribedPool).ToList();
         if (pool.Count == 0) return found;
-        var passages = pool.Select(m => RelaisVectors.Cut(m.Mention.Title + "\n" + m.Description, RelaisSearch.RankedCharacters)).ToList();
+        var passages = pool.Select(m => RankedPassage(m.Mention.Title, m.Description, m.Body)).ToList();
         float[]? scores;
         try { scores = await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), passages, ct).ConfigureAwait(false); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -367,5 +367,13 @@ internal static class RelaisIncidentIntent
         var ordered = pool.Select((m, index) => (m.Mention, Score: scores[index], Order: index))
             .Where(x => x.Score >= floor).OrderByDescending(x => x.Score).ThenBy(x => x.Order).Select(x => x.Mention).ToList();
         return new(ordered, topic, candidates.Count);
+    }
+
+    private static string RankedPassage(string title, string description, RelaisIncidentDescriptions.Extract body)
+    {
+        var text = RelaisVectors.Cut(title + "\n" + description, RelaisSearch.RankedCharacters);
+        if (body.Keys.Count == 0 || title.Length + 1 + body.Start + body.Text.Length <= text.Length) return text;
+        // Keep calibrated inputs unless they cut off the selected passage.
+        return RelaisVectors.Cut(title, RelaisSearch.RankedCharacters - body.Text.Length - 1) + "\n" + body.Text;
     }
 }
