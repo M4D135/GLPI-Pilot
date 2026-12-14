@@ -288,8 +288,11 @@ internal static class RelaisIncidentIntent
             if (scores[order[0]] >= RelaisThresholds.AgreedScore && (order.Count == 1 || scores[order[0]] - scores[order[1]] >= RelaisThresholds.AgreedAhead)
                 && found.Kept.Any(m => m.Key == pool[order[0]].Mention.Key)) judged.Add(pool[order[0]].Mention);
         }
-        // Offered unasked, only what the reranker confirms is shown; a request for tickets keeps what its own words place.
-        return judged.Count > 0 || inDescription ? found with { Kept = judged } : found;
+        // Offered unasked, only what the reranker confirms is shown; a request for tickets keeps what its own words place, so long as
+        // the reranker, having read it, still holds it up. One it never read is not kept.
+        if (judged.Count > 0 || inDescription) return found with { Kept = judged };
+        var placed = pool.Select((p, index) => (p.Mention.Key, Score: scores[index])).ToDictionary(x => x.Item1, x => x.Score, StringComparer.Ordinal);
+        return found with { Kept = found.Kept.Where(m => placed.TryGetValue(m.Key, out var score) && score >= RelaisThresholds.WordsScore).ToList() };
     }
 
     private static async Task<Found?> MatchWordsAsync(TicketLibraryStore store, string installation, Request request, CancellationToken ct,

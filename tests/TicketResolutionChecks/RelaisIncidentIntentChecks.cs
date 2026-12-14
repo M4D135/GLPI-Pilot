@@ -272,6 +272,22 @@ internal static class RelaisIncidentIntentChecks
             && (await Meant(Judge(4f),vectors:false)).Similar.All(m=>m.Ticket.Id!="9486")
             && (await Meant((_,_,_)=>throw new IOException("moteur arrêté"))).Similar.All(m=>m.Ticket.Id!="9486"),
             "Un ticket proche que le reclasseur ne confirme pas n’est jamais montré ; sans lui, sans vecteurs ou en panne, les mots seuls décident.");
+        // What the words place stays when the reranker confirms nothing, unless it finds it foreign to the request.
+        await Add(site,"9487",2,"Hotte du labo","La hotte aspirante du laboratoire vibre fort au démarrage.");
+        described.Wake();
+        for (var tries=0;described.Working && tries<1200;tries++) await Task.Delay(50);
+        const string hood="Y a-t-il un ticket sur la hotte aspirante du laboratoire qui vibre au démarrage ?";
+        Task<RelaisLocalAnswer> Worded(Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>>? rank)=>
+            TicketLibraryRelaisAssistant.AskAsync(store,installation,hood,"",default,talk:forbid with { Rank=rank, Vectors=Seen });
+        Check((await Worded(null)).Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9487"]),
+            "Prémisse : sans reclasseur, les mots seuls retiennent bien le ticket de la hotte.");
+        Check((await Worded((_,passages,_)=>Task.FromResult<float[]?>(passages.Select(_=>-6f).ToArray()))).Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9487"]),
+            "Score -6 pour tous : le ticket retenu par les mots reste montré.");
+        var lowered=await Worded((_,passages,_)=>Task.FromResult<float[]?>(passages.Select(_=>-7f).ToArray()));
+        Check(lowered.Mode=="incidents" && lowered.Similar.Count==0 && !lowered.Message.StartsWith("Voici",StringComparison.Ordinal),
+            "Score -7 pour tous : mode incidents, aucune carte, et le message ne prétend pas avoir trouvé de ticket.");
+        Check((await Worded((_,_,_)=>throw new IOException("moteur arrêté"))).Similar.Select(m=>m.Ticket.Id).SequenceEqual(["9487"]),
+            "Reclasseur en panne : le ticket retenu par les mots reste montré.");
         var noScope=await TicketLibraryRelaisAssistant.AskAsync(store,"",q,"",default,talk:forbid);
         Check(noScope.Similar.Count==0,"L’installation est obligatoire.");
         var vague=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Ça bloque encore, comment faire ?","",default,talk:forbid);
