@@ -24,16 +24,18 @@ internal static class RelaisIncidentIntent
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
     private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
     private const string Asides = @"(?:\s+|(?:(?:\s*,\s*|\s+)" + Aside + @")+(?:\s*,\s*|\s+))";
-    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|(?:est-ce que\s+)?vous avez|as-tu|(?:est-ce que\s+)?tu as|(?:est-ce qu['’]\s*)?on a|(?:est-ce que\s+)?quelqu['’]un a(?:[- ]t[- ]il)?|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
+    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|avons[- ]nous|a[- ]t[- ]on|(?:est-ce que\s+)?vous avez|as-tu|(?:est-ce que\s+)?tu as|(?:est-ce qu['’]\s*)?on a|(?:est-ce que\s+)?quelqu['’]un a(?:[- ]t[- ]il)?|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
     private const string Which = @"(?:(?:dans|sous|avec|pour|a)\s+)?(?:quel(?:le)?s?|lequel|laquelle|lesquel(?:le)?s)\s+(?:(?:de ces|des)\s+)?" + Noun;
-    private const string Opened = @"(?:est-ce qu['’]\s*)?(?:un|une|des)\s+" + Noun + @"\s+(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles))?\s+(?:deja\s+)?ete\s+(?:ouvert|cree|fait|saisi|enregistre|declare|depose|signale)\w*";
-    private const string Reported = @"(?:(?:est-ce (?:qu['’]\s*|que\s+))?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles|on))?\s+(?:deja\s+)?(?:(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare|demande|rencontre|constate)\w*|eu|vu)\b(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"
-        + @"|(?:est-ce qu['’]\s*)?(?:(?:ca|cela|ce probleme|ce souci)\s+)?(?:a|ont)(?:[- ]t[- ](?:il|elle|ils|elles))?\s+(?:deja\s+)?ete\s+(?:signale|remonte|declare)\w*)";
+    private const string Have = @"(?:a(?:[- ]t[- ](?:il|elle|on))?|ont(?:[- ](?:ils|elles))?)";
+    private const string Opened = @"(?:est-ce qu['’]\s*)?(?:un|une|des)\s+" + Noun + @"\s+" + Have + @"\s+(?:deja\s+)?ete\s+(?:ouvert|cree|fait|saisi|enregistre|declare|depose|signale)\w*";
+    private const string Reported = @"(?:(?:est-ce (?:qu['’]\s*|que\s+))?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?" + Have + @"\s+(?:deja\s+)?(?:(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare|demande|rencontre|constate)\w*|eu|vu)\b(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"
+        + @"|(?:est-ce qu['’]\s*)?(?:(?:ca|cela|ce probleme|ce souci)\s+)?" + Have + @"\s+(?:deja\s+)?ete\s+(?:signale|remonte|declare)\w*)";
     private const string Find = @"(?:peux-tu\s+|pouvez-vous\s+|pourriez-vous\s+|merci de\s+)?(?:me\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?|donne[rz]?|indique[rz]?|montre[rz]?)(?:-le|-la|-les|-moi)?\s+(?:moi\s+)?(?:ce|cet|cette|ces|le|la|les|un|une|des)\s+(?:(?:numero|reference)\s+(?:du|de la|des)\s+)?" + Noun;
     // What may follow the request: the state asked for, and words pointing back to the description.
     private const string After = @"(?:\s+(?<etat>" + State + @"))?(?:\s+(?:a ce sujet|la[- ]dessus|sur ce sujet|sur ce point|sur ce probleme|pour (?:ca|cela)|qui en parle\w*|qui (?:le|la|les|en) (?:mentionne|decri|parle|trait)\w*|correspondant\w*|qui (?:y )?correspond\w*|similaires?|semblables?|de ce (?:type|genre)|comme (?:ca|celui-ci|celle-ci)|en parle\w*|parle\w* de (?:ca|cela)|(?:le|la|les|en) (?:mentionne|decri|trait)\w*|mentionne\w*|correspond\w*|concerne\w* (?:ca|cela)|traite\w* de (?:ca|cela)|s['’]y rapporte\w*|y fait reference|fait reference a (?:ca|cela)|(?:est-ce|c['’]est)\s+(?:signale|decrit|mentionne|consigne)\w*|(?:est|a ete|ont ete|sont)\s+(?:deja\s+)?(?:ouvert|cree|signale|enregistre)\w*|deja|encore|actuellement|en ce moment|svp|s['’]il (?:te|vous) plait))*";
+    private static readonly Regex RequestHead = new(@"\b(?:" + Exists + "|" + Opened + "|" + Reported + ")" + After, RegexOptions.CultureInvariant);
     // « Un agent signale … : y a-t-il un ticket à ce sujet ? » The request closes the sentence; the subject precedes it.
-    private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.{8,}?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + ")" + After + @")\s*[?!.]*$",
+    private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.+?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + ")" + After + @")\s*[?!.]*$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     // « Y a-t-il un ticket sur … ? », « Quelqu’un a-t-il déjà signalé que … ? » The request opens the sentence.
     private static readonly Regex Asked = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?:(?:je\s+(?:voudrais|veux|souhaite|souhaiterais|aimerais)\s+savoir|(?:pouvez-vous|peux-tu|pourriez-vous|pourrais-tu)\s+(?:me\s+)?(?:dire|indiquer|confirmer)|dites-moi|dis-moi)\s+)?(?<ask>(?:" + Exists + "|" + Opened + "|" + Reported + ")" + After
@@ -84,15 +86,24 @@ internal static class RelaisIncidentIntent
     internal static Request? Query(string question)
     {
         if (RelaisMessage.NamesTicket(question) || RelaisConversationEvidence.Requested(question)) return null;
-        var whole = TicketLibraryResolutionService.RelaisNormalize(question).Trim();
+        var raw = TicketLibraryResolutionService.RelaisNormalize(question).Trim();
+        var head = RequestHead.Match(raw);
+        // A recognized request keeps its subject pronoun, even when it could also be a greeting.
+        var whole = head.Success && (head.Index == 0 || RelaisMessage.Read(raw[..head.Index]).Kind == RelaisMessage.Social)
+            ? head.Value + " " + TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(raw[(head.Index + head.Length)..]).Query)
+            : TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(question).Query).Trim();
         // When and how the incident happened belong to the description that precedes the request, not to the filters of a listing.
         var narrated = Narrated.Match(whole);
         if (narrated.Success && Asks(whole, narrated.Groups["ask"].Value))
-            return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(narrated.Groups["sujet"].Value) ? null
-                : Build(question, narrated.Groups["sujet"].Value, narrated.Groups["etat"].Value, true);
-        var text = TicketLibraryResolutionService.RelaisNormalize(RelaisMessage.Read(question).Query);
-        var match = Listing.Match(text);
-        if (match.Success) return OtherFilters.IsMatch(text) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
+        {
+            var description = narrated.Groups["sujet"].Value;
+            // A short description still needs an identifiable device or code.
+            if (description.Trim().Length < 8 && !Terms(description).Any(term => term.Subject)) return null;
+            return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(description) ? null
+                : Build(question, description, narrated.Groups["etat"].Value, true);
+        }
+        var match = Listing.Match(whole);
+        if (match.Success) return OtherFilters.IsMatch(whole) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
         var asked = Asked.Match(whole);
         if (!asked.Success || !Asks(whole, asked.Groups["ask"].Value)) return null;
         // Someone who reported, asked for or met the incident itself frames it: when it happened belongs to its description.

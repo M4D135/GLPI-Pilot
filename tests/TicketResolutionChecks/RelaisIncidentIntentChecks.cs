@@ -2,9 +2,49 @@ using GlpiPilot.Core;
 
 internal static class RelaisIncidentIntentChecks
 {
+    private static void ReadingChecks()
+    {
+        var failures=new List<string>();
+        void Check(bool ok,string message) { if (!ok) failures.Add(message); }
+        static bool Reads(string question,string text,params int[] codes) =>
+            RelaisIncidentIntent.Query(question) is { } request && request.Text==text && request.StatusCodes.SequenceEqual(codes);
+
+        Check(Reads("Avons-nous déjà un ticket sur le clavier muet ?","clavier muet")
+            && Reads("A-t-on déjà un ticket sur le clavier muet ?","clavier muet"),
+            "02.1 : les inversions de la demande d’existence sont reconnues.");
+        Check(Reads("Avez-vous déjà un ticket sur le clavier muet ?","clavier muet"),
+            "02.1 voisin : l’inversion déjà reconnue garde son sujet.");
+        Check(Reads("Des tickets ont-ils été ouverts pour le routeur muet ?","routeur muet")
+            && Reads("D’autres agents ont-ils signalé un clavier muet ?","clavier muet")
+            && Reads("Le routeur reste muet : cela a-t-il déjà été signalé ?","routeur reste muet")
+            && Reads("Les coupures persistent : ont-elles déjà été signalées ?","coupures persistent"),
+            "02.2 : les auxiliaires singuliers et pluriels gardent leur inversion.");
+        Check(Reads("Un ticket a-t-il été ouvert pour le routeur muet ?","routeur muet"),
+            "02.2 voisin : l’inversion singulière reste reconnue.");
+        Check(Reads("Rebonjour, y a-t-il un ticket sur le clavier muet ?","clavier muet")
+            && Reads("On a un ticket sur le clavier muet ? Merci.","clavier muet")
+            && Reads("Rebonjour, quelqu’un a déjà signalé un clavier muet ?","clavier muet"),
+            "02.3 : la courtoisie n’empêche pas de lire la question.");
+        Check(RelaisIncidentIntent.Query("On a un ticket sur le clavier muet. Merci.") is null
+            && Reads("Y a-t-il un ticket sur le clavier muet ?","clavier muet")
+            && Reads("Quelqu’un a déjà signalé un clavier muet ?","clavier muet"),
+            "02.3 voisin : une affirmation polie reste une affirmation.");
+        Check(Reads("VPN HS : y a-t-il un ticket ?","vpn hs"),
+            "02.4 : une description courte peut nommer l’équipement recherché.");
+        Check(RelaisIncidentIntent.Query("Ça : y a-t-il un ticket ?") is null
+            && Reads("Le clavier reste muet : y a-t-il un ticket ?","clavier reste muet"),
+            "02.4 voisin : un sujet vague reste exclu et une description longue reste reconnue.");
+        Check(Reads("Y a-t-il un ticket, s’il vous plaît, sur le VPN ?","vpn"),
+            "05.1 : la politesse médiane ne devient pas un terme recherché.");
+        Check(Reads("Y a-t-il un ticket sur le VPN ?","vpn"),
+            "05.1 voisin : la même recherche sans politesse garde son sujet.");
+        if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
+    }
+
     internal static async Task RunAsync(string root)
     {
         static void Check(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
+        ReadingChecks();
         var store=new TicketLibraryStore(Path.Combine(root,"recherche-incidents.db"));
         var site="https://atelier.example.test/glpi";
         var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
