@@ -66,10 +66,9 @@ internal static class RelaisAttribution
 
     internal static bool ContinuesTicket(string question) => SameTicket.IsMatch(Normalize(question));
 
-    // « Et l’accès a-t-il été rétabli ensuite ? », « Il a reçu son matériel finalement ? » : a question on what followed the exchange
-    // before, naming no ticket. Another subject, other tickets or a failure leave that exchange.
-    private static readonly Regex Following = new(@"^(?:et|mais|puis|ensuite|apres (?:ca|cela)|du coup|donc|finalement|au final|entre-temps)\b|\b(?:finalement|au final|du coup|entre-temps|depuis (?:ca|cela)|ensuite)\b|^(?:c['’]est|tout est|ca y est)\s+(?:bien\s+)?(?:regle|fait|bon|resolu|repare|termine|ok|fini|arrange)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Elsewhere = new(@"^(?:et|mais)\s+(?:pour|concernant|cote|quant|au sujet|en ce qui concerne|s.agissant|sinon|autrement)\b|\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
+    // An opening alone says nothing about whether the subject stays the same.
+    private static readonly Regex Following = new(@"^(?:(?:et|ou|mais|alors|donc|puis|du coup)\s+)+", RegexOptions.CultureInvariant);
+    private static readonly Regex Elsewhere = new(@"\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
 
     // What a follow-up may ask about the same ticket without naming it: whether it is settled, for whom, since when.
     private static readonly HashSet<string> Settling = ("bon bonne ok regle reglee fait faite termine terminee fini finie resolu resolue repare reparee arrange arrangee "
@@ -85,22 +84,63 @@ internal static class RelaisAttribution
     // a new word says what became of the ticket (« est-elle désormais régularisée », « a-t-il pu se reconnecter »), and « son » is
     // said of the person of that ticket.
     private static readonly HashSet<string> Introduces = ("le la les l un une des du de d au aux en ce cet cette ces mon ma mes ton ta tes notre nos votre vos quel quelle quels quelles "
-        + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand dossier ticket probleme souci demande affaire intervention")
+        + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand concernant cote quant sujet concerne dossier ticket probleme souci demande affaire intervention")
         .Split(' ').ToHashSet(StringComparer.Ordinal);
-    private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Tokens = new(@"\p{L}[\p{L}\p{N}]*|\p{N}+|[,;:.!?]", RegexOptions.CultureInvariant);
+    private static readonly Regex Modifiers = new(@"^(?:nouve(?:au|aux|lle?s?)|urgent(?:e?s?)?)$", RegexOptions.CultureInvariant);
+    private static readonly Regex Asking = new(@"^(?:(?:comment|pourquoi|ou|que|quoi)\s+)?(?:\p{L}+(?:-t)?-(?:ils?|elles?|on|vous|tu|je|nous)|(?<personal>(?:je|tu|ils?|elles?|on|nous|vous)\s+|j['’])(?:(?:me|te|se|le|la|les|lui|leur|nous|vous|en|y)\s+|[mtls]['’])*(?<verb>\p{L}+))\b\s*|^(?:comment|pourquoi|ou|que|quoi)\s+", RegexOptions.CultureInvariant);
+    private static readonly Regex Procedure = new(@"^(?:(?<object>le|la|les)\s+|(?<object>l)['’]|(?:me|te|se|lui|leur|nous|vous|en|y)\s+|[mts]['’])*(?!etre\b|avoir\b)\p{L}+(?:er|ir|re)\b\s*", RegexOptions.CultureInvariant);
+    private static readonly Regex Predicate = new(@"^(?:a|ont|est|sont|fut|\p{L}+(?:e|es|ent|ons|ez|ais|ait|aient|is|it|issent))$", RegexOptions.CultureInvariant);
+    private static readonly Regex StateVerb = new(@"^(?:etre|avoir|ai|as|a|avons|avez|ont|suis|es|est|sommes|etes|sont|(?:av|et)(?:ais|ait|ions|iez|aient)|(?:aur|ser)(?:ai|as|a|ons|ez|ont|ais|ait|ions|iez|aient)|(?:rest|sembl|demeur)(?:e|es|ons|ez|ent|ais|ait|ions|iez|aient)|deviens|devient|devenons|devenez|deviennent|parais|parait|paraissons|paraissez|paraissent)$", RegexOptions.CultureInvariant);
+    private static readonly Regex ModalVerb = new(@"^(?:peu(?:x|t|vent)|pouv\p{L}+|pourr\p{L}+|doi(?:s|t|vent)|dev(?:ons|ez|ais|ait|ions|iez|aient)|devr\p{L}+|veu(?:x|t|lent)|voul\p{L}+|voudr\p{L}+|sais|sait|sav\p{L}+|saur\p{L}+|souhait\p{L}+|desir\p{L}+)$", RegexOptions.CultureInvariant);
+    private static readonly Regex Adverb = new(@"^(?:\p{L}+ment|demain|bientot|tard|tot|davantage|moins|mieux|beaucoup|peu|assez|tres|vite|trop|souvent|parfois|bien|deja|encore|toujours|aussi)\b\s*", RegexOptions.CultureInvariant);
+    private static readonly Regex Tokens = new(@"\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
     private static readonly Regex OwnSide = new(@"\b(?:de|du)\s+(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)\s+c[ôo]t[ée]\b|\bdu\s+c[ôo]t[ée]\s+de\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool BringsIn(string question, HashSet<string> foreign)
     {
-        if (Asking.IsMatch(question)) return true;
         var previous = "";
         // « Et Outlook ? » opens with it; between two verbs, « et » introduces nothing.
-        question = Regex.Replace(question, @"^(?:(?:et|ou|mais|alors|donc|puis|du coup)\s+)+", "", RegexOptions.CultureInvariant);
+        question = Following.Replace(question, "");
+        var procedural = false;
+        if (Asking.Match(question) is { Success: true } asking)
+        {
+            var rest = question[asking.Length..];
+            while (Adverb.Match(rest) is { Success: true } adverb) rest = rest[adverb.Length..];
+            var personal = asking.Groups["personal"].Success && !StateVerb.IsMatch(asking.Groups["verb"].Value)
+                && !StateVerb.IsMatch(Tokens.Match(rest).Value);
+            // After a conjugated action, le/la/les can introduce its object, even when that noun ends in -er.
+            if (personal && !ModalVerb.IsMatch(asking.Groups["verb"].Value))
+            {
+                question = rest;
+                procedural = true;
+            }
+            else if (Procedure.Match(rest) is { Success: true } procedure)
+            {
+                var after = rest[procedure.Length..];
+                var predicate = after;
+                while (Adverb.Match(predicate) is { Success: true } adverb) predicate = predicate[adverb.Length..];
+                var next = Tokens.Match(predicate).Value;
+                // Before a predicate, le/la/les introduces a noun, not an infinitive's object pronoun.
+                if (!procedure.Groups["object"].Success || !Inverted.IsMatch(next) && !Predicate.IsMatch(next))
+                {
+                    question = after;
+                    procedural = true;
+                }
+            }
+            if (!procedural && personal)
+            {
+                // A conjugated action also introduces an object; auxiliaries and linking verbs do not.
+                question = rest;
+                procedural = true;
+            }
+        }
         foreach (Match token in Tokens.Matches(question))
         {
-            if (foreign.Contains(TicketLibraryResolutionService.RelaisCanonical(token.Value))
+            if (previous.Length == 0 && procedural && Adverb.IsMatch(token.Value)
+                || (previous.Length == 0 || Introduces.Contains(previous)) && Modifiers.IsMatch(token.Value)) continue;
+            var word = token.Value.Any(char.IsWhiteSpace) ? "mot-de-passe" : token.Value;
+            if (foreign.Contains(TicketLibraryResolutionService.RelaisCanonical(word))
                 && (previous.Length == 0 || !char.IsLetter(previous[0]) || Introduces.Contains(previous))) return true;
             previous = token.Value;
         }
@@ -111,15 +151,18 @@ internal static class RelaisAttribution
     /// whether the matter is settled or comes from that question, so it stays on that ticket.</summary>
     internal static bool StaysOn(string question, string previous)
     {
+        question = question.Normalize(System.Text.NormalizationForm.FormC);
         var q = Normalize(question).Trim();
         if (!q.EndsWith('?') || ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(q)) return false;
         // The possessif is taken for a word of its own: « de votre côté » and « du côté de » say whose side it is, not a thing.
         var asked = OwnSide.Replace(question, " ").Trim();
-        var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
-        var words = TicketLibraryResolutionService.RelaisQueryTerms(asked).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
-        if (words.Count > 8) return false;
+        var before = TicketLibraryResolutionService.RelaisQueryTerms(previous.Normalize(System.Text.NormalizationForm.FormC)).Select(t => t.Key).ToList();
+        var words = TicketLibraryResolutionService.RelaisQueryTerms(asked)
+            .Where(t => !Inverted.IsMatch(Normalize(t.Text)) && !Introduces.Contains(Normalize(t.Text)) && !Modifiers.IsMatch(Normalize(t.Text)))
+            .Select(t => t.Key).ToList();
         var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
         if (foreign.Count == 0) return true;
+        if (words.Count > 8) return false;
         // Without its accent, « à Lyon » would read as « a régularisé ».
         return !BringsIn(Normalize(asked.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
     }
@@ -129,12 +172,6 @@ internal static class RelaisAttribution
         if (a == b) return true;
         var length = Math.Min(6, Math.Min(a.Length, b.Length));
         return length >= 5 && string.CompareOrdinal(a, 0, b, 0, length) == 0;
-    }
-
-    internal static bool FollowsOn(string question)
-    {
-        var q = Normalize(question).Trim();
-        return q.EndsWith('?') && ReferencedIds(question).Count == 0 && Following.IsMatch(q) && !Elsewhere.IsMatch(q);
     }
 
     // These are normalised *terms*, not snippets or ticket titles that a particular installation happens to use.

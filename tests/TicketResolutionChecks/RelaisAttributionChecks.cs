@@ -6,6 +6,7 @@ internal static class RelaisAttributionChecks
 
     internal static async Task RunAsync(string root)
     {
+        FollowUps();
         static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
         var pump = Item("8811", "Atelier de mesures", "Le ventilateur est bruyant.",
             "La pompe a été remplacée. Le ventilateur a été nettoyé.");
@@ -145,6 +146,91 @@ internal static class RelaisAttributionChecks
             && Choose("Combien de minutes pour l’annuaire ?", wait, delay).Evidence.Count == 0,
             "Une durée absente et un délai d’un autre objet ne deviennent pas celui de l’annuaire.");
         await LibraryAsync(root);
+    }
+
+    private static void FollowUps()
+    {
+        const string previous = "Le dossier 4512 sur le clavier a-t-il été traité ?";
+        var failures = new List<string>();
+        void Check(string rule, string question, bool stays, string before = previous)
+        {
+            var thread = RelaisThread.After(null, "", before, "Aucun résultat confirmé.", []);
+            var expected = stays ? RelaisAttribution.ReferencedIds(before).Single() : null;
+            if (RelaisReading.ContinuedTicket(question, thread) != expected)
+                failures.Add(rule + " · rattachement : " + question);
+            if (RelaisAttribution.StaysOn(question, before) != stays)
+                failures.Add(rule + " · changement d’objet : " + question);
+        }
+        // Each reviewed defect has a new follow-up and a new subject next to its reproducer.
+        foreach (var (rule, question, stays, same, other) in new (string, string, bool, string, string)[]
+        {
+            ("01.1", "Et l’imprimante du hall, c’est réglé ?", false,
+                "Et le clavier, c’est réglé ?", "Et le scanner, c’est réglé ?"),
+            ("01.2", "Le Wi-Fi est-il rétabli ?", false,
+                "Le clavier est-il désormais fonctionnel ?", "Le lecteur-optique est-il désormais fonctionnel ?"),
+            ("01.3", "La nouvelle imprimante est-elle installée ?", false,
+                "La nouvelle situation est-elle confirmée ?", "Le nouveau scanner est-il installé ?"),
+            ("01.4", "Peut-on configurer Outlook ?", false,
+                "Peut-il être refusé ?", "Peux-tu configurer Firefox ?"),
+            ("01.5", "Est-ce qu’il est clos ?", true,
+                "Est-ce qu’il est réglé ?", "Est-ce qu’elle est connectée au scanner ?"),
+            ("01.6", "La personne concernée a-t-elle bien confirmé que tout est revenu à la normale depuis hier matin ?", true,
+                "La personne concernée a-t-elle bien confirmé que tout est revenu à la normale depuis hier soir ?",
+                "La personne concernée a-t-elle bien confirmé que le scanner est revenu à la normale depuis hier soir ?"),
+            ("01.7", "Pourquoi a-t-il été refusé ?", true,
+                "Comment a-t-elle été suspendue ?", "Pourquoi le disque a-t-il été remplacé ?"),
+            ("01.8", "Et pour la personne concernée, c’est réglé ?", true,
+                "Et concernant l’utilisateur, c’est confirmé ?", "Et concernant le routeur, c’est confirmé ?"),
+            ("24.6", "De votre co\u0302te\u0301, c’est réglé ?", true,
+                "De notre co\u0302te\u0301, c’est confirmé ?", "De notre co\u0302te\u0301, le scanner est-il installé ?")
+        })
+        {
+            Check(rule, question, stays);
+            Check(rule + " · reste", same, true);
+            Check(rule + " · quitte", other, false);
+        }
+        Check("01.2 · composé déjà nommé", "Le Wi-Fi est-il rétabli ?", true, "Le dossier 4512 sur le Wi-Fi a-t-il été traité ?");
+        Check("01.2 · souligné", "Le port_usb est-il rétabli ?", false);
+        Check("01.2 · composé grammatical", "Le mot de passe est-il rétabli ?", false);
+        Check("01.2 · composé grammatical déjà nommé", "Le mot de passe est-il rétabli ?", true, "Le dossier 4512 sur le mot de passe a-t-il été traité ?");
+        Check("01.3 · qualificatif filtré", "Le nouveau clavier est-il installé ?", true);
+        Check("01.3 · pronom après élision", "Est-ce qu’il est refusé ?", true);
+        Check("01.4 · objet pronominal", "Peut-on le relancer ?", true);
+        Check("01.4 · objet déjà nommé", "Pourrait-on configurer le clavier ?", true);
+        Check("01.4 · complément pronominal", "Peux-tu me configurer Firefox ?", false);
+        Check("01.4 · adverbe avant le verbe", "Peut-on rapidement configurer Firefox ?", false);
+        Check("01.4 · adverbe après le verbe", "Peut-on configurer rapidement Firefox ?", false);
+        Check("01.4 · ajout modal", "Peut-on aussi configurer Firefox ?", false);
+        Check("01.4 · retour sans nouvel objet", "Peut-il revenir demain ?", true);
+        Check("01.4 · attente sans nouvel objet", "Peut-on patienter davantage ?", true);
+        Check("01.4 · adverbe et pronom", "Peux-tu vraiment le relancer ?", true);
+        Check("01.4 · nom après déterminant", "Peut-on configurer le département ?", false);
+        Check("01.4 · objet après verbe conjugué", "Je configure le scanner ?", false);
+        Check("01.4 · modal personnel et pronom", "Je peux le relancer ?", true);
+        Check("01.4 · modal au pluriel et pronom", "Vous pouvez le relancer ?", true);
+        Check("01.4 · modal au conditionnel et pronom", "Je voudrais le relancer ?", true);
+        Check("01.4 · objet après infinitif nu", "Peut-on configurer Chrome ?", false);
+        Check("01.4 · verbe conjugué", "Je configure Outlook ?", false);
+        Check("01.4 · autre verbe conjugué", "Je lance Firefox ?", false);
+        Check("01.4 · verbe conjugué et objet partagé", "Je configure le clavier ?", true);
+        Check("01.4 · prédicat sans objet", "Je suis perplexe ?", true);
+        Check("01.4 · verbe sans complément", "Je patiente calmement ?", true);
+        Check("01.4 · auxiliaire modal", "Je peux être contrarié ?", true);
+        Check("01.7 · procédure", "Comment installer le pilote ?", false);
+        Check("01.7 · objet pronominal", "Comment le configurer ?", true);
+        Check("01.7 · nom suivi d’une inversion", "Comment le scanner a-t-il été réparé ?", false);
+        Check("01.7 · nom suivi d’un état", "Pourquoi le scanner est-il bloqué ?", false);
+        Check("01.7 · nom suivi d’un verbe", "Comment le scanner fonctionne ?", false);
+        Check("01.7 · autre nom en er", "Pourquoi le boîtier redémarre ?", false);
+        Check("01.8 · bénéficiaire", "Et côté utilisateur, c’est réglé ?", true);
+        Check("01.8 · nouvel appareil", "Et côté scanner, c’est réglé ?", false);
+        Check("01.8 · échec", "Et pour la personne concernée, ça ne marche toujours pas ?", false);
+        Check("01.8 · autre dossier", "Et pour un autre dossier, c’est réglé ?", false);
+        Check("24.6 · accents composés", "De votre côté, c’est réglé ?", true);
+        Check("24.6 · autre objet composé", "De notre côté, le scanner est-il installé ?", false);
+        Check("24.6 · question précédente", "L’écran est-il installé ?", true, "Le dossier 4512 sur l’e\u0301cran a-t-il été traité ?");
+        Check("24.6 · question courante", "L’e\u0301cran est-il installé ?", true, "Le dossier 4512 sur l’écran a-t-il été traité ?");
+        Require(failures.Count == 0, "Relances C0 :\n" + string.Join('\n', failures));
     }
 
     private static async Task LibraryAsync(string root)
