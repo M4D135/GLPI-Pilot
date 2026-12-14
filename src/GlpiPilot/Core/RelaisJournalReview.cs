@@ -79,7 +79,7 @@ internal static partial class RelaisJournalReview
         var thread = conversation.Length == 0 ? [] : before.FindAll(entry => Text(entry.Question, "conversation") == conversation);
         var earlier = thread.SelectMany(entry => entry.Shown).ToHashSet(StringComparer.Ordinal);
         var steps = Items(question, "etapes").ToList(); var answer = question["reponse"] as JsonObject;
-        var asked = Text(question, "question"); var mode = Text(answer, "mode"); var kind = Text(Step(steps, "lecture"), "genre"); var said = Said(answer);
+        var asked = Text(question, "question"); var mode = Text(answer, "mode"); var kind = Text(Understood(steps), "genre"); var said = Said(answer);
         var wanted = Numbers(asked); var seen = steps.SelectMany(Tickets).ToHashSet(StringComparer.Ordinal); var shown = Shown(answer); var written = Numbers(said);
         var opinions = steps.Where(step => Text(step, "etape") == "avis").Select(step => (Ticket: Id(Text(step, "cle")), Yes: Text(step, "dit") == "oui", Gap: Number(step, "ecart"))).Where(o => o.Ticket.Length > 0).ToList();
         var last = opinions.GroupBy(o => o.Ticket).ToDictionary(group => group.Key, group => group.Last().Yes);
@@ -116,8 +116,8 @@ internal static partial class RelaisJournalReview
             foreach (var (name, component) in components) if (Text(component, "state") is "fallback" or "unavailable") Find("composant-absent", Doubtful, name);
         if (Number(question, "ms") is > SlowMs and var ms) Find("lent", Doubtful, (ms / 1000).ToString("0.0", French) + " s");
         var best = Best(steps);
-        if (kind is "recherche" or "suite" && mode is not ("" or "chat" or "describe" or "memory" or "changed" or "action") && shown.Count == 0 && best >= 0) Find("rien-montre", Doubtful, "note " + best.Value.ToString("0.0", French));
-        if (kind != "suite" && answer is not null && before.Find(entry => entry.Question["reponse"] is JsonObject && Text(Step(Items(entry.Question, "etapes"), "lecture"), "genre") != "suite" && Text(entry.Question, "source") == Text(question, "source")
+        if (kind is "recherche" or "suite" or RelaisIncidentIntent.Incident && mode is not ("" or "chat" or "describe" or "memory" or "changed" or "action") && shown.Count == 0 && best >= 0) Find("rien-montre", Doubtful, "note " + best.Value.ToString("0.0", French));
+        if (kind != "suite" && answer is not null && before.Find(entry => entry.Question["reponse"] is JsonObject && Text(Understood(Items(entry.Question, "etapes")), "genre") != "suite" && Text(entry.Question, "source") == Text(question, "source")
             && Plain(Text(entry.Question, "question")) == Plain(asked)) is { } twin && !twin.Shown.ToHashSet().SetEquals(shown)) Find("instable", Doubtful, "comme la question " + twin.Number);
         if (Whole(question, "omises") is > 0 and var omitted) Find("etapes-omises", Doubtful, Counted(omitted, "étape", "étapes"));
         return new(Whole(question, "n"), question, verdict, findings, Place(verdict, steps, shown, last, said), shown);
@@ -157,7 +157,7 @@ internal static partial class RelaisJournalReview
             var last = steps.Where(step => Text(step, "etape") == "avis").GroupBy(step => Text(step, "cle")).Select(group => Text(group.Last(), "dit")).ToList();
             var row = new JsonObject
             {
-                ["n"] = entry.Number, ["source"] = Text(entry.Question, "source"), ["genre"] = Text(Step(steps, "lecture"), "genre"), ["mode"] = Text(answer, "mode"), ["mots"] = Text(entry.Question, "question").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length,
+                ["n"] = entry.Number, ["source"] = Text(entry.Question, "source"), ["genre"] = Text(Understood(steps), "genre"), ["mode"] = Text(answer, "mode"), ["mots"] = Text(entry.Question, "question").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length,
                 ["dureeS"] = Seconds(entry), ["etapes"] = Spent(entry.Question, steps), ["vus"] = steps.SelectMany(Tickets).Distinct().Count(), ["meilleureNote"] = Best(steps) is { } best ? Math.Round(best, 2) : null,
                 ["avisOui"] = last.Count(said => said == "oui"), ["avisNon"] = last.Count(said => said == "non"), ["montres"] = new JsonArray([.. entry.Shown.Select(id => (JsonNode)Alias(id))]),
                 ["attendu"] = Alias(Text(entry.Verdict, "attendu")), ["avis"] = Text(entry.Verdict, "avis"), ["perdu"] = entry.Place,
@@ -234,7 +234,7 @@ internal static partial class RelaisJournalReview
                 + (entry.Place.Length > 0 ? "<div class=\"erreur\">" + E(Places[entry.Place]) + "</div>" : ""));
             Part("Avis de l’opérateur", entry.Verdict is null ? "" : "<div>" + E(verdict) + (Text(entry.Verdict, "attendu") is { Length: > 0 } awaited ? " · ticket attendu : " + E(awaited) : "") + "</div>" + (Text(entry.Verdict, "commentaire") is { Length: > 0 } comment ? "<pre>" + E(comment) + "</pre>" : ""));
             Part("Demandé", "<pre>" + E(Text(entry.Question, "question")) + "</pre>");
-            if (Step(steps, "lecture") is { } read) Part("Compris", "<div>" + string.Join(" · ", new[] { Text(read, "genre"), "recherche : " + Text(read, "recherche"), "sujet : " + Text(read, "sujet"), "dossier : " + Id(Text(read, "dossier")) }.Where(told => !told.EndsWith(": ", StringComparison.Ordinal)).Select(E)) + "</div>");
+            if (Understood(steps) is { } read) Part("Compris", "<div>" + string.Join(" · ", new[] { Text(read, "genre"), "recherche : " + Text(read, "recherche"), "sujet : " + Text(read, "sujet"), "dossier : " + Id(Text(read, "dossier")) }.Where(told => !told.EndsWith(": ", StringComparison.Ordinal)).Select(E)) + "</div>");
             Part("Cherché", string.Concat(steps.Where(step => Text(step, "etape") == "recherche").Select(step => "<div>" + E(Text(step, "ou")) + " · « " + E(Words(step)) + " » · " + Strings(step, "parMots").Count() + " par les mots, " + Items(step, "parSens").Count() + " par le sens</div>"))
                 + string.Concat(steps.Where(step => Text(step, "etape") == "glpi-recherche").Select(step => "<div>GLPI · " + E(step["demande"]?.ToJsonString(RelaisBench.Compact)) + " · " + E(step["total"]?.ToString()) + " résultats</div>")));
             var judged = steps.Where(step => Text(step, "etape") == "avis").GroupBy(step => Id(Text(step, "cle"))).ToDictionary(group => group.Key, group => group.Last());
@@ -261,7 +261,7 @@ internal static partial class RelaisJournalReview
             var conversation = Text(entry.Question, "conversation"); var verdict = Text(entry.Verdict, "avis"); var awaited = Text(entry.Verdict, "attendu");
             var expected = awaited.Length > 0 ? entry.Place == "bibliotheque" ? [] : [awaited] : verdict == "bonne" ? entry.Shown.Take(20).ToArray() : Array.Empty<string>();
             var question = new JsonObject { ["id"] = "j" + entry.Number.ToString("000", CultureInfo.InvariantCulture), ["question"] = text, ["categorie"] = "journal", ["confidentiel"] = true };
-            if (before.Length > 0 && before == conversation && Text(Step(Items(entry.Question, "etapes"), "lecture"), "genre") == "suite") question["enchaine"] = true;
+            if (before.Length > 0 && before == conversation && Text(Understood(Items(entry.Question, "etapes")), "genre") == "suite") question["enchaine"] = true;
             if (expected.Length > 0) question["attendu"] = new JsonObject { ["ticketsCites"] = new JsonArray([.. expected.Select(id => (JsonNode)id)]) };
             list.Add(question); before = conversation;
             if (list.Count == RelaisBench.MaxQuestions) break;
@@ -317,6 +317,8 @@ internal static partial class RelaisJournalReview
     private static double Seconds(Entry entry) => Math.Round((Number(entry.Question, "ms") ?? 0) / 1000, 1);
     private static string Counted(int count, string one, string many) => count + " " + (count > 1 ? many : one);
     private static JsonObject? Step(IEnumerable<JsonObject> steps, string name) => steps.FirstOrDefault(step => Text(step, "etape") == name);
+    // What the words settled first may give way to what the model read: the last one led the answer.
+    private static JsonObject? Understood(IEnumerable<JsonObject> steps) => steps.LastOrDefault(step => Text(step, "etape") == "lecture");
 
     private static string Fold(string text) => new([.. text.Normalize(NormalizationForm.FormD).Where(letter => CharUnicodeInfo.GetUnicodeCategory(letter) != UnicodeCategory.NonSpacingMark).Select(char.ToLowerInvariant)]);
     private static string Plain(string text) => new([.. Fold(text).Where(char.IsLetterOrDigit)]);

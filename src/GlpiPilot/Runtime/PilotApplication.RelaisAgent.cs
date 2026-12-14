@@ -302,13 +302,17 @@ public sealed partial class PilotApplication
                 if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
                 if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                {
+                    RelaisJournal.Settled(RelaisMessage.Describe);
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);
+                }
                 // A follow-up on the ticket named just before stays on it, however it is worded.
                 if (audience != "user" && RelaisReading.ContinuedTicket(question, chat.Thread) is null && RelaisIncidentIntent.Query(question) is { } incidents &&
                     await FindRelaisIncidentsAsync(chat, RelaisTalkOf(args, "live", model, modelReady ? RelaisLiveWriterOf(model) : null), incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
+                if (!modelReady) RelaisJournal.Settled(plain.Kind, plain.Query);
                 if (plain.Kind == RelaisMessage.Search) question = request = plain.Query;
                 else if (!modelReady) return plain.Kind == RelaisMessage.Describe ? DescribeRelais(chat,plain.Query,RelaisMessage.DescribeText,steps,Trace)
                     : TalkRelais(chat,plain.Kind == RelaisMessage.Social ? RelaisMessage.Greeting : RelaisMessage.Explain,plain.Courtesy,steps,Trace);

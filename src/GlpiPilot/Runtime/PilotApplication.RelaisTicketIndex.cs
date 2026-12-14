@@ -41,6 +41,7 @@ public sealed partial class PilotApplication
         List<RelaisAgentStep> steps, Action<string, string> trace, CancellationToken ct)
     {
         if (chat.Audience == "user") return null;
+        RelaisJournal.Settled(RelaisIncidentIntent.Incident, request.Text);
         var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk));
         if (local.Similar.Count == 0) return null;
         var settings = Settings.Copy();

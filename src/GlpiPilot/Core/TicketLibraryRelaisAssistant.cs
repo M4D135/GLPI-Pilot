@@ -322,11 +322,17 @@ public static class TicketLibraryRelaisAssistant
         var currentThread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
         if (!ReferenceEquals(currentThread, talk.Thread)) talk = talk with { Thread = currentThread };
         if (talk.Write is not null && RelaisIncidentIntent.Clarification(question, currentThread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is { } clarification)
+        {
+            RelaisJournal.Settled(RelaisMessage.Describe);
             return clarification;
+        }
         // A follow-up on the ticket named just before stays on it, however it is worded.
         if (!publicOnly && RelaisChatPolicy.Current?.Audience != "user" && RelaisReading.ContinuedTicket(question, currentThread) is null
             && RelaisIncidentIntent.Query(question) is { } incidents)
+        {
+            RelaisJournal.Settled(RelaisIncidentIntent.Incident, incidents.Text);
             return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk)).ConfigureAwait(false);
+        }
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)
         {
@@ -368,13 +374,15 @@ public static class TicketLibraryRelaisAssistant
         var vocabulary = publicOnly ? new RelaisVocabulary() : await store.RelaisVocabularyAsync(installation, ct).ConfigureAwait(false);
         // Only the conversation itself makes a message a question about its answer: previous questions hold no answer to explain.
         var reading = RelaisMessage.Read(question, talk.Thread?.Text ?? "", vocabulary.Common);
-        if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp && !publicOnly && talk.Documents is { } documentLibrary
             && (await documentLibrary.SearchAsync(question, null, ct).ConfigureAwait(false)).Any(match => match.Certain))
             reading = new(RelaisMessage.Search, question);
+        var vague = reading.Kind == RelaisMessage.Describe
+            || reading.Kind == RelaisMessage.Search && RelaisIncidentIntent.Clarification(question, talk.Thread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is not null;
+        RelaisJournal.Settled(vague ? RelaisMessage.Describe : reading.Kind, reading.Query);
+        if (reading.Kind == RelaisMessage.Social) return Talk(RelaisMessage.Greeting, reading.Courtesy, talk);
         if (reading.Kind == RelaisMessage.FollowUp) return Talk(RelaisMessage.Explain, "", talk);
-        if (reading.Kind == RelaisMessage.Describe || RelaisIncidentIntent.Clarification(question, talk.Thread is { IsOpen: false } || !string.IsNullOrWhiteSpace(previous)) is not null)
-            return Describe(vocabulary, publicOnly);
+        if (vague) return Describe(vocabulary, publicOnly);
         if (talk.Recall is { } recall) await recall.OpenAsync(installation, publicOnly, reading.Query, ct).ConfigureAwait(false);
         var primary = RelaisMessage.SearchTerms(reading.Query, vocabulary.Common);
         var context = RelaisMessage.SearchTerms(previous, vocabulary.Common).Where(t => primary.All(p => p.Key != t.Key)).ToArray();

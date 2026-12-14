@@ -7,6 +7,8 @@ namespace GlpiPilot.Core;
 internal static class RelaisIncidentIntent
 {
     internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes);
+    /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
+    internal const string Incident = "incident";
 
     private const string State = @"resolus? (?:ou|et) (?:clos|clotures?)|(?:encore )?ouverts?|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);

@@ -62,6 +62,7 @@ internal static class RelaisJournalChecks
             && One("recherche")["mots"]!.ToJsonString().Contains("hotte", StringComparison.Ordinal), "La recherche dit où, avec quels mots, et ce qu’elle trouve : " + Names());
         Require((string?)One("classement")["tickets"]![0]!["cle"] == key && (double)One("classement")["tickets"]![0]!["score"]! == 3.25, "Le classement garde l’ordre et les notes.");
         var said = steps.Where(step => (string?)step["etape"] == "avis").ToList();
+        Require((string?)One("lecture")["genre"] == "incident" && ((string?)One("lecture")["recherche"])!.Contains("hotte", StringComparison.Ordinal), "Ce que les mots suffisent à comprendre est dit aussi : " + heard.Steps.ToJsonString());
         Require(said.Count == heard.Read && said.Any(step => (string?)step["cle"] == key && (string?)step["dit"] == "oui"), "Chaque avis du modèle est noté avec son ticket : " + Names());
         Require(steps.Count(step => (string?)step["etape"] == "modele") == heard.Read && (string?)One("modele")["consigne"] == "avis"
             && ((string?)One("modele")["texte"])!.Contains("hotte", StringComparison.Ordinal), "Ce que le modèle lit et répond est gardé.");
@@ -69,6 +70,15 @@ internal static class RelaisJournalChecks
 
         Require(steps.Where(step => (string?)step["etape"] == "modele").All(step => step.ContainsKey("duree")) && steps.Zip(steps.Skip(1)).All(pair => (long)pair.First["ms"]! <= (long)pair.Second["ms"]!),
             "L’heure d’une étape n’est pas remplacée par sa durée : " + heard.Steps.ToJsonString());
+        // Whatever the message, the journal says what it was taken for: here no model reads it.
+        async Task<string> Taken(string message)
+        {
+            var journal = new RelaisJournal();
+            using (RelaisJournal.Use(journal)) await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default);
+            return string.Join(",", journal.Steps().Select(step => step!.AsObject()).Where(step => (string?)step["etape"] == "lecture").Select(step => (string?)step["genre"]));
+        }
+        foreach (var (message, kind) in new[] { ("Bonjour", "conversation"), ("hotte aspirante éteinte", "recherche"), ("ça ne marche pas", "vague"), ("Y a-t-il un ticket sur la hotte ?", "incident") })
+            Require(await Taken(message) is var taken && taken == kind, "« " + message + " » est noté « " + taken + " » au lieu de « " + kind + " ».");
         // The engine tells how close the two answers were, and whether the model thought: the next opinion carries it, the one after does not.
         var measured = new RelaisJournal();
         using (RelaisJournal.Use(measured))

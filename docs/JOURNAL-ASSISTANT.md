@@ -50,7 +50,7 @@ Une **erreur** est une incohérence certaine. Une **attention** demande un coup 
 | `texte-sans-source` | erreur | Un texte présenté comme tiré des tickets n’en cite aucun. |
 | `question-en-erreur` | erreur | La question a échoué. |
 | `accepte-non-montre` | attention | Un ticket accepté par le modèle n’apparaît pas dans la réponse. |
-| `avis-contradictoire` | attention | Le modèle a dit oui puis non du même ticket. |
+| `avis-contradictoire` | attention | Le modèle a relu un ticket et changé d’avis. |
 | `hesitation` | attention | Les deux réponses du modèle sont restées proches : la décision a été prise de justesse. |
 | `non-verifie` | attention | Une valeur de la réponse ne figure pas dans les sources ; l’application l’a déjà signalée. |
 | `recherche-eloignee` | attention | Les mots cherchés n’ont rien de commun avec la question. |
@@ -105,7 +105,7 @@ Une ligne `question` porte le numéro, la source (`cache` pour la bibliothèque 
 
 | Étape | Contenu |
 | --- | --- |
-| `lecture` | Genre de la demande, mots de recherche, sujet, dossier nommé. |
+| `lecture` | Ce que l’assistant a compris : genre de la demande (`incident`, `recherche`, `suite`, `conversation` ou `vague`), mots de recherche, sujet, dossier nommé. Sans appel `modele` juste avant, les mots de la question ont suffi. |
 | `recherche` | Où (`solutions` ou `descriptions`), avec quels mots, tickets trouvés par les mots et par le sens. |
 | `classement` | Tickets du mieux au moins bien noté, avec leur note. |
 | `avis` | Réponse du modèle, ticket par ticket : même problème ou non, avec l’écart entre ses deux réponses (`ecart`) et s’il a réfléchi (`reflechi`). |

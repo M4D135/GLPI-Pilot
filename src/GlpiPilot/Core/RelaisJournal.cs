@@ -88,4 +88,14 @@ internal sealed class RelaisJournal
     /// <summary>What was read of the message.</summary>
     internal static void Understood(RelaisReading reading, string message) => Note("lecture", () => new
         { genre = reading.Kind, recherche = reading.Search, sujet = reading.Subject, dossier = reading.Ticket, echec = reading.Failed, redite = reading.Retold, mots = reading.Words(message) });
+
+    /// <summary>What the words of the message settled, where no model read it.</summary>
+    internal static void Settled(string kind, string searched = "") => Note("lecture", () => new
+    {
+        genre = kind switch
+        {
+            RelaisMessage.Search => RelaisReading.Question, RelaisMessage.Social => RelaisReading.Talk, RelaisMessage.FollowUp => RelaisReading.FollowUp, RelaisMessage.Describe => RelaisReading.Vague, _ => kind
+        },
+        recherche = searched
+    });
 }

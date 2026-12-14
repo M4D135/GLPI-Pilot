@@ -51,7 +51,7 @@ internal static class RelaisJournalRuntimeChecks
             var asked = lines.Where(line => line.GetProperty("type").GetString() == "question").ToList();
             string Steps(int at) => string.Join(",", asked[at].GetProperty("etapes").EnumerateArray().Select(step => step.GetProperty("etape").GetString()));
             Require(lines[0].GetProperty("type").GetString() == "debut" && lines[^1].GetProperty("type").GetString() == "fin" && asked.Count == 3 && asked[0].GetProperty("question").GetString() == Jam
-                && Steps(0).Contains("lecture", StringComparison.Ordinal) && Steps(0).Contains("recherche", StringComparison.Ordinal) && Steps(0).Contains("modele", StringComparison.Ordinal) && Steps(1).Contains("recherche", StringComparison.Ordinal)
+                && Steps(0).Contains("lecture", StringComparison.Ordinal) && Steps(0).Contains("recherche", StringComparison.Ordinal) && Steps(0).Contains("modele", StringComparison.Ordinal) && Steps(1).Contains("lecture", StringComparison.Ordinal) && Steps(1).Contains("recherche", StringComparison.Ordinal)
                 && asked[0].GetProperty("reponse").GetProperty("mode").GetString()!.Length > 0 && asked[2].GetProperty("reponse").GetProperty("mode").GetString() == "action", "The journal tells what each question went through: " + Steps(0) + " / " + Steps(1));
 
             // The same questions, with the tickets awaited, on this version or on the next one.
