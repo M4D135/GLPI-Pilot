@@ -353,5 +353,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [chatContexts.node, modelCard, graphics.node, cuda.node, meaningCard, rankingCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [chatContexts.node, modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }
