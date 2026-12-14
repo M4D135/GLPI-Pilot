@@ -76,12 +76,26 @@ class JournalJudge(unittest.TestCase):
         self.assertNotIn('QUESTION-AILLEURS', following)
         self.assertNotIn('PRÉCÉDENTE', next(prompt for prompt in prompts if 'QUESTION\nQUESTION-AILLEURS' in prompt))
         # Each candidate carries the text read for it, its mark, what the model said and whether it was shown.
-        candidates = following.split('CANDIDATS\n')[1].split('RÉPONSE\n')[0]
+        candidates = following.split('CANDIDATS EXAMINÉS, montrés ou non\n')[1].split('MONTRÉS\n')[0]
         self.assertRegex(candidates, r'48213 \| Imprimante Orion \| note 2\.5 \| avis du modèle oui \| MONTRÉ\nTEXTE-ORION')
         self.assertRegex(candidates, r'48214 \| Scanner Vega \| note -3 \| avis du modèle non\nTEXTE-VEGA')
         # What was understood is no search, and the ticket shown keeps its number.
         self.assertEqual(following.split('CHERCHÉ\n')[1].split('\n\n')[0], 'descriptions : imprimante hall')
         self.assertIn('48213 Imprimante Orion\nDescription PASSAGE', following.split('RÉPONSE\n')[1])
+
+    def test_the_judge_sees_what_was_shown_however_late_it_was_found(self):
+        late, nothing, named = asked(1, 'TARDIF'), asked(2, 'RIEN'), asked(3, 'NOMMÉ')
+        late['etapes'][2]['tickets'] = [dict(cle=KEY + str(50000 + i), titre='Autre %d' % i, score=9 - i) for i in range(12)]
+        late['etapes'].insert(3, dict(ms=3, etape='classement', ou='solutions', tickets=[dict(cle=KEY + str(60000 + i), titre='Encore %d' % i, score=1) for i in range(12)]))
+        nothing['reponse'] = dict(mode='advice', message='Rien trouvé.', sources=[], similar=[])
+        named['etapes'].append(dict(ms=8, etape='dossier', tickets=[dict(cle=KEY + '48213', titre='Imprimante Orion', etat='En cours', releve='03/03/2026')], absents=['48299']))
+        code, said = self.judge([self.START, late, nothing, named], '--votes', '1')
+        self.assertEqual(code, 0, said)
+        prompts = {text: next(body['messages'][1]['content'] for body in Judge.seen if 'QUESTION\n' + text in body['messages'][1]['content']) for text in ('TARDIF', 'RIEN', 'NOMMÉ')}
+        self.assertTrue(prompts['TARDIF'].split('CANDIDATS EXAMINÉS, montrés ou non\n')[1].startswith('48213 | Imprimante Orion'))
+        self.assertIn('MONTRÉS\n#48213\n', prompts['TARDIF'])
+        self.assertIn('MONTRÉS\naucun ticket', prompts['RIEN'])
+        self.assertIn('ticket nommé : #48213 trouvé, « En cours » au relevé du 03/03/2026\nticket nommé : #48299 absent de la bibliothèque', prompts['NOMMÉ'])
 
     def test_the_majority_decides_and_the_operator_is_compared(self):
         Judge.verdict = staticmethod(lambda body: 'QUESTION-UNE' in body['messages'][1]['content'] and body['seed'] != 1)
