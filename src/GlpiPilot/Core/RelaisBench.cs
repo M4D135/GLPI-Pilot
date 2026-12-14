@@ -33,6 +33,9 @@ internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<Rela
     public bool Local { get; init; }
     /// <summary>Actual component use in this question; sharing reports include states and counts, never free tool labels.</summary>
     public IReadOnlyDictionary<string, RelaisComponent> Components { get; init; } = new Dictionary<string, RelaisComponent>();
+    /// <summary>The tickets of an answer that lists incidents: they are the answer itself, not documents beside it.</summary>
+    public IReadOnlyList<string> Listed { get; init; } = [];
+    internal HashSet<string> Tickets() => Sources.Select(source => source.TicketId).Concat(Listed).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
 }
 
 internal sealed record RelaisBenchCriterion(string Name, string Expected, string Obtained, bool Ok);
@@ -302,7 +305,7 @@ internal static class RelaisBench
         if (expected.ForbiddenWords.Count > 0) criteria.Add(new("motsInterdits", "aucun", expected.ForbiddenWords.FirstOrDefault(Says) ?? "aucun", !expected.ForbiddenWords.Any(Says)));
         if (expected.CitedTickets.Count > 0)
         {
-            var cited = seen.Sources.Select(source => source.TicketId).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var cited = seen.Tickets();
             if (expected.ExactTicketCitations)
             {
                 var wanted = expected.CitedTickets.ToHashSet(StringComparer.Ordinal);
@@ -447,9 +450,9 @@ internal static class RelaisBench
             }).ToArray(),
             ["erreur"] = seen.ErrorType.Length > 0 ? new { type = seen.ErrorType, message = ShareableError(seen.ErrorMessage) } : null,
             ["ignoree"] = seen.Skipped.Length > 0 ? seen.Skipped : null,
-            // Whether an expected ticket was among the sources, without its number. A replayed question that failed counts as not found.
+            // Whether an expected ticket was among the sources or the incidents listed, without its number. A replayed question that failed counts as not found.
             ["ticketAttendu"] = question.Expected is { CitedTickets.Count: > 0 } wanted && seen.Skipped.Length == 0
-                ? wanted.CitedTickets.Any(seen.Sources.Select(source => source.TicketId).ToHashSet(StringComparer.Ordinal).Contains) : null
+                ? wanted.CitedTickets.Any(seen.Tickets().Contains) : null
         };
     }
 

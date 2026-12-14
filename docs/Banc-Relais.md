@@ -139,7 +139,7 @@ La case **Inclure le texte des réponses et des sources dans le rapport à trans
 | `tousLesMots` | la réponse contient chacun de ces mots ou expressions. |
 | `unDesMots` | la réponse contient au moins l’un d’eux. |
 | `motsInterdits` | la réponse n’en contient aucun. |
-| `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources. |
+| `ticketsCites` | l’un de ces numéros de ticket figure parmi les sources, ou parmi les tickets montrés quand la réponse est une liste de tickets. |
 | `citationsExactes` | avec `true`, les tickets distincts cités correspondent exactement à `ticketsCites`. Les passages du même ticket comptent une fois. Le rapport donne les nombres de tickets manquants et inattendus. |
 | `sourcesMin` | la réponse présente au moins ce nombre de sources. |
 | `solutionVerifiee` | `true` : au moins une source est une solution vérifiée. |
@@ -162,7 +162,7 @@ Pour chaque question, le rapport donne :
 - `arret`, dans `reponse` : pourquoi la boucle de l’agent s’est arrêtée. `done` pour une opération unique, `finish` quand le modèle a jugé ses preuves suffisantes, `steps` ou `time` quand un budget est atteint, `loop` quand le modèle a répété la même opération, `invalid-plan` après deux plans refusés. `reprisesPlan` et `reprisesSynthese` comptent les nouvelles demandes faites au modèle après un plan invalide ou une citation refusée ;
 - `sansSolutionDocumentee`, dans `reponse` : `true` quand la recherche de solutions a eu lieu sans trouver de solution documentée à citer. Cette réponse honnête est comptée à part ;
 - `generations` : une entrée par génération du moteur pendant la question (planification, synthèse, relecture), décrite plus bas ;
-- `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, sinon `false` ;
+- `ticketAttendu` : pour une question qui attend un ticket, `true` s’il figure parmi les sources, ou parmi les tickets montrés quand la réponse est une liste de tickets, sinon `false` ;
 - `parcours` : comment la réponse a été obtenue, décrit plus bas.
 
 Les totaux donnent le taux de réussite, les durées médiane et au 90ᵉ centile, le nombre de réponses sans solution documentée (`sansSolutionDocumentee`), le taux de tickets attendus trouvés, le parcours (`parcours`), le temps du moteur (`moteur`) et le détail par catégorie.

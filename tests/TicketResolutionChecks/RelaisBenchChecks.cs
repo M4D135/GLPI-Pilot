@@ -76,6 +76,11 @@ internal static class RelaisBenchChecks
             && !Cite(sources[0]).Ok && !Cite(sources[0], second, unrelated).Ok
             && !Cite(sources[0], unrelated).Ok && !Cite().Ok,
             "Les citations exactes doivent reconnaître deux tickets distincts et refuser tout ticket manquant ou en trop.");
+        // An answer that lists incidents cites them by showing them.
+        var listing = exact with { Expected = exact.Expected! with { ExactTicketCitations = false } };
+        var incidents = seen with { Mode = "incidents", Sources = [], Listed = ["10012", "999"] };
+        Require(RelaisBench.Evaluate(listing, incidents).Single().Ok && !RelaisBench.Evaluate(listing, incidents with { Listed = ["10012"] }).Single().Ok
+            && (bool)RelaisBench.ShareableRow(listing, incidents, [], false)["ticketAttendu"]!, "Un ticket attendu et montré dans une liste d’incidents est trouvé.");
         var observed = seen with { Sources = [sources[0], unrelated] };
         var share = JsonSerializer.Serialize(RelaisBench.ShareableRow(exact, observed, RelaisBench.Evaluate(exact, observed), false));
         Require(!share.Contains("10012", StringComparison.Ordinal) && !share.Contains("999", StringComparison.Ordinal)

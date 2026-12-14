@@ -253,7 +253,7 @@ public sealed partial class PilotApplication
         var measuring = RelaisLocalModel.Observe(measure => { lock (generations) generations.Add(measure); });
         var tuned = RelaisLocalModel.Tune(run.Tuning);
         var engine = RelaisLocalModel.UseShortProcess(run.ShortProcess);
-        string answer = "", mode = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>();
+        string answer = "", mode = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>(); IReadOnlyList<string> listed = [];
         bool draft = false, workspace = false, more = false;
         var requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture);
         IReadOnlyDictionary<string, RelaisComponent> components = new Dictionary<string, RelaisComponent>();
@@ -274,6 +274,7 @@ public sealed partial class PilotApplication
                     sources = found.Sources.Select(s => new RelaisAgentCitation(s.Key, RelaisTitle(s.Ticket.Id, s.Title), s.Excerpt, s.Ticket.Id, s.Ticket.Url, true))
                         .Concat(found.Points.Select(point => point.Document).OfType<RelaisDocumentSource>()
                             .Select(source => new RelaisAgentCitation(source.Key, source.Label, source.Excerpt, "", "") { Document = source })).ToList();
+                    if (mode == "incidents") listed = found.Similar.Select(mention => mention.Ticket.Id).ToArray();
                 }
                 else
                 {
@@ -289,6 +290,8 @@ public sealed partial class PilotApplication
                     mode = Said("mode") is { Length: > 0 } written ? written : Said("talk") is { Length: > 0 } talk ? talk == "describe" ? talk : "chat" : "";
                     if (result.TryGetProperty("sources", out var cited) && cited.ValueKind == JsonValueKind.Array)
                         sources = cited.Deserialize<List<RelaisAgentCitation>>(RelaisJson) ?? [];
+                    if (mode == "incidents" && result.TryGetProperty("similar", out var shown) && shown.ValueKind == JsonValueKind.Array)
+                        listed = shown.EnumerateArray().Select(item => item.TryGetProperty("ticket", out var ticket) && ticket.TryGetProperty("id", out var id) ? id.ToString() : "").Where(id => id.Length > 0).ToArray();
                     draft = Present(result, "ticketDraft"); workspace = Present(result, "workspace");
                     more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
                 }
@@ -308,6 +311,6 @@ public sealed partial class PilotApplication
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
             probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
             StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries)
-        { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components };
+        { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components, Listed = listed };
     }
 }
