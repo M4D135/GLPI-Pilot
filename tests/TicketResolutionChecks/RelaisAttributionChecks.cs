@@ -74,6 +74,10 @@ internal static class RelaisAttributionChecks
             "Et concernant Outlook, est-ce rétabli ?" })
             Require(!RelaisAttribution.StaysOn(leaves, asked4512) && RelaisReading.ContinuedTicket(leaves, thread4512) is null,
                 "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
+        Require(!RelaisAttribution.StaysOn("Le mot de passe est-il rétabli ?", asked4512), "Un mot de passe est un objet, lu en entier comme dans une question.");
+        const string phone = "Le dossier 4512 sur le téléphone a-t-il été traité ?";
+        Require(RelaisAttribution.StaysOn("Le téléphone est-il réparé ?", phone) && RelaisAttribution.StaysOn("Le te\u0301le\u0301phone est-il re\u0301pare\u0301 ?", phone)
+            && RelaisAttribution.StaysOn("Le téléphone est-il réparé ?", phone.Normalize(System.Text.NormalizationForm.FormD)), "Un accent saisi à part de sa lettre ne change pas le sujet.");
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {
             var denied = Choose("Pour le ticket #8811, le technicien confirme-t-il avoir remplacé le ventilateur ?", order);

@@ -151,7 +151,7 @@ internal static class RelaisAttribution
     private static readonly Regex Asking = new(
         @"^(?:(?:et|mais|alors|donc|puis|du coup)\s+)*(?:(?!(?:comment|pourquoi)\s+(?:est-ce\s+qu['’]\s*)?(?:(?:il|elle|ils|elles)\b|(?:[ns]['’]\s*)?\p{L}+(?:-t)?-(?:il|elle|ils|elles)\b))(?:comment|pourquoi|ou|que|quoi)\b|(?:(?:peut|doit|pouvait|devait)-on|peux-tu|pouvez-vous|pouvons-nous|dois-tu|devez-vous|devons-nous|faut-il|il faut|(?:on|tu|vous|nous)\s+(?:peut|peux|pouvez|pouvons|doit|dois|devez|devons))\b)|\b(?:je|j)\b",
         RegexOptions.CultureInvariant);
-    private static readonly Regex Tokens = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
+    private static readonly Regex Tokens = new(@"\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
     private static readonly Regex OwnSide = new(@"\b(?:de|du)\s+(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)\s+c[ôo]t[ée]\b|\bdu\s+c[ôo]t[ée]\s+de\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -163,7 +163,8 @@ internal static class RelaisAttribution
         question = Regex.Replace(question, @"^(?:(?:et|ou|mais|alors|donc|puis|du coup)\s+)+", "", RegexOptions.CultureInvariant);
         foreach (Match token in Tokens.Matches(question))
         {
-            var key = TicketLibraryResolutionService.RelaisCanonical(token.Value);
+            // Read as one word, as the terms of a question are.
+            var key = TicketLibraryResolutionService.RelaisCanonical(token.Value.Any(char.IsWhiteSpace) ? "mot-de-passe" : token.Value);
             if (foreign.Contains(key)
                 && (previous.Length == 0 || !char.IsLetter(previous[0]) || Introduces.Contains(previous))) return true;
             if (!Qualifies.Contains(key) || token.Value == "nouveau" && previous is "de" or "a" or "vers")
@@ -176,8 +177,9 @@ internal static class RelaisAttribution
     /// whether the matter is settled or comes from that question, so it stays on that ticket.</summary>
     internal static bool StaysOn(string question, string previous)
     {
-        var q = Normalize(question).Trim();
-        if (!q.EndsWith('?') || ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(q)) return false;
+        // An accent typed apart from its letter reads like the same letter.
+        (question, previous) = (question.Normalize(System.Text.NormalizationForm.FormC), previous.Normalize(System.Text.NormalizationForm.FormC));
+        if (!Normalize(question).Trim().EndsWith('?') || Leaves(question)) return false;
         // The possessif is taken for a word of its own: « de votre côté » and « du côté de » say whose side it is, not a thing.
         var asked = OwnSide.Replace(question, " ").Trim();
         var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
@@ -189,6 +191,9 @@ internal static class RelaisAttribution
         // Without its accent, « à Lyon » would read as « a régularisé ».
         return !BringsIn(Normalize(asked.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
     }
+
+    /// <summary>The message names a ticket, asks for others, or says that the answer did not help: it leaves the exchange before.</summary>
+    internal static bool Leaves(string question) => ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(Normalize(question).Trim());
 
     private static bool Shared(string a, string b)
     {
