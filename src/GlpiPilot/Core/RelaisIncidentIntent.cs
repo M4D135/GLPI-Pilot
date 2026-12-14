@@ -233,13 +233,15 @@ internal static class RelaisIncidentIntent
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
         if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
+        var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
         var message = found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
+                + (solved ? " Quand le ticket a une solution enregistrée, elle est reprise telle quelle." : "")
             : found.Topic.Unknown.Length > 0 ? "Aucun ticket de la bibliothèque ne mentionne « " + found.Topic.Unknown + " »."
             : "Je n’ai pas trouvé de description correspondante dans les résultats examinés.";
         return new("incidents",message,[])
         {
-            Similar=found.Kept.Take(5).ToList(),SimilarCount=found.Kept.Count,Examined=found.Examined,
+            Similar=shown,SimilarCount=found.Kept.Count,Examined=found.Examined,
             Thread=RelaisThread.After(null,request.Text,question,message,[])
         };
     }
@@ -252,10 +254,12 @@ internal static class RelaisIncidentIntent
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
         if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
-        const string message = "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
+        var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
+        var message = solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
+            : "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
         return new("incidents", message, [])
         {
-            Similar = found.Kept.Take(5).ToList(), SimilarCount = found.Kept.Count, Examined = found.Examined,
+            Similar = shown, SimilarCount = found.Kept.Count, Examined = found.Examined,
             Thread = RelaisThread.After(null, described, question, message, [])
         };
     }
@@ -307,7 +311,21 @@ internal static class RelaisIncidentIntent
         return new(rare.Select(x => x.Key).ToList(), named.FirstOrDefault().Key, unknown.Key is null ? "" : unknown.Text);
     }
 
-    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined);
+    // « Read »: the model itself recognised the tickets shown.
+    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false);
+    internal const string SolutionSection = "Rubrique Solution";
+
+    /// <summary>The tickets shown. A solved one that the model recognised as this problem also shows the solution recorded in it, word for
+    /// word; a formula of closure is no solution.</summary>
+    private static async Task<(List<RelaisTicketMention> Tickets, bool Solved)> ShownAsync(TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct)
+    {
+        var shown = found.Kept.Take(5).ToList();
+        if (!found.Read) return (shown, false);
+        var solutions = (await RelaisSearch.CasesAsync(store, installation, shown.Select(m => m.Key).ToList(), question, shown.Count, publicOnly: false, ct).ConfigureAwait(false))
+            .SelectMany(c => c.Also.Prepend(c.Ticket)).Where(t => t.Excerpt.Length > 0 && !RelaisAdministrativeClosure.Only(t.Best!))
+            .ToDictionary(t => t.Document.Key, t => t.Excerpt, StringComparer.Ordinal);
+        return (shown.Select(m => solutions.TryGetValue(m.Key, out var text) ? m with { Passages = [.. m.Passages, new(SolutionSection, text)] } : m).ToList(), solutions.Count > 0);
+    }
 
     /// <summary>Whether a ticket is a case of the problem asked about, as the model reads it; « again » for a second reading, worded otherwise.</summary>
     internal delegate Task<bool> Confirmation(string question, string ticket, bool again, CancellationToken ct);
@@ -358,7 +376,7 @@ internal static class RelaisIncidentIntent
                     read = await ConfirmedAsync(ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
                         .OrderByDescending(x => x.Score).Take(RelaisThresholds.ConfirmedRead)).ConfigureAwait(false);
                 }
-                return found with { Kept = read };
+                return found with { Kept = read, Read = true };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { }
@@ -436,7 +454,7 @@ internal static class RelaisIncidentIntent
                     if (await confirm(question, ticket.Text, false, ct).ConfigureAwait(false)) kept.Add(ticket.Mention);
                     else refused.Add(ticket.Mention.Key);
                 }
-                return refused.Count == 0 ? words : words with { Kept = kept };
+                return words with { Kept = refused.Count == 0 ? words.Kept : kept, Read = true };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { return words with { Kept = words.Kept.Where(m => !refused.Contains(m.Key)).ToList() }; }

@@ -58,9 +58,11 @@ public sealed partial class PilotApplication
                     if (hit is null) continue;
                     var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
                     BindRelaisScope(chat, detail.Scope);
+                    string Held(string section) => section == "Titre du ticket" ? hit.Title : section == RelaisIncidentIntent.SolutionSection
+                        ? string.Join('\n', detail.Evidence.Where(e => e.IsSolution).Select(e => e.Text)) : detail.Problem;
                     var passages = candidate.Passages.Select(part => part with
                     {
-                        Texte = TicketLibraryRelaisAssistant.ResolveQuote(part.Section == "Titre du ticket" ? hit.Title : detail.Problem, part.Texte) ?? ""
+                        Texte = TicketLibraryRelaisAssistant.ResolveQuote(Held(part.Section), part.Texte) ?? ""
                     }).Where(part => part.Texte.Length > 0).ToList();
                     if (passages.Count > 0)
                     {

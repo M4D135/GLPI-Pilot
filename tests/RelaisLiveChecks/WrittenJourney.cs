@@ -278,6 +278,8 @@ internal static class WrittenJourney
             static string[] Alike(JsonElement answer) => Mode(answer) == "incidents" ? answer.GetProperty("similar").EnumerateArray().Select(t => t.GetProperty("ticket").GetProperty("id").GetString()!).ToArray() : [];
             same = "oui"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");
             Ensure(Alike(reply).SequenceEqual(["71"]) && Kinds() == "same" && read.SequenceEqual(["71"]), "a ticket the model recognises", Trace(reply));
+            var held = reply.GetProperty("similar")[0].GetProperty("passages").EnumerateArray().Select(p => (p.GetProperty("section").GetString(), p.GetProperty("texte").GetString())).ToArray();
+            Ensure(held.Length == 2 && held[1] == ("Rubrique Solution", tickets[0].Solution), "its recorded solution, as GLPI shows it now", Trace(reply));
             same = "non"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
             Ensure(Mode(reply) != "incidents" && asked.Count(a => a.Kind == "same") == 1, "a ticket the model refuses", Trace(reply));
             same = ""; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");

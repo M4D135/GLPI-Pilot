@@ -125,11 +125,11 @@ internal static class RelaisIncidentIntentChecks
         var store=new TicketLibraryStore(Path.Combine(root,"recherche-incidents.db"));
         var site="https://atelier.example.test/glpi";
         var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
-        async Task Add(string host,string id,int code,string title,string description)
+        async Task Add(string host,string id,int code,string title,string description,string solution="")
         {
             var date=new DateTimeOffset(2026,1,1,9,0,0,TimeSpan.Zero);
             var seed=new TicketLibrarySeed{Ticket=new(id,host+"/front/ticket.form.php?id="+id),Title=title,StatusCode=code,Status=code==6?"Clos":"En attente",Category="Atelier",LastModifiedRaw="2026-01-01 09:00:00",LastModifiedAt=date,LastModifiedReliable=true,LastModifiedPrecision="seconds",ObservedAt=date.AddHours(1)};
-            await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""]],Complete=true}}]},new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
+            await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=solution.Length==0 ? [["Description initiale","","",description,"",""]] : [["Description initiale","","",description,"",""],["Solution","","",solution,"",""]],Complete=true}}]},new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
         }
         CheckDescriptionContext();
         CheckUnbrokenDescription();
@@ -442,6 +442,19 @@ internal static class RelaisIncidentIntentChecks
         Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 1","Une réponse autre que oui ou non rend la décision au reclasseur.");
         Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)=="9487 1",
             "Sans reclasseur, le modèle écarte un ticket retenu par les mots ; sans réponse de sa part, le ticket reste montré.");
+        // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
+        const string fuse="Le fusible de la commande du rideau a été remplacé, puis la course recalibrée.";
+        await Add(site,"9521",5,"Rideau de scène bloqué","Le rideau motorisé de la scène reste coincé à mi-hauteur.",fuse);
+        await Add(site,"9522",6,"Rideau de scène sans réponse","Le rideau motorisé de la scène ne répond plus à la télécommande.","Bonjour, suite à votre accord, nous clôturons votre ticket.");
+        Task<RelaisLocalAnswer> Curtain(RelaisTalk talk)=>TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le rideau motorisé de la scène ?","",default,talk:talk);
+        var curtain=await Curtain(new() { Write=Reader((_,_)=>"oui") });
+        var solved=curtain.Similar.ToDictionary(m=>m.Ticket.Id,m=>m.Passages);
+        Check(solved.Count==2 && solved["9521"].Count==2 && solved["9521"][0].Section=="Description du ticket" && solved["9521"][1]==new RelaisMentionPassage("Rubrique Solution",fuse)
+            && solved["9522"].Single().Section=="Description du ticket" && curtain.Sources.Count==0 && curtain.Message.Contains("solution enregistrée",StringComparison.Ordinal),
+            "Ticket résolu reconnu par le modèle : sa solution est citée mot pour mot, une formule de clôture ne l’est pas.");
+        var unread=await Curtain(forbid);
+        Check(unread.Similar.Count==2 && unread.Similar.All(m=>m.Passages.Single().Section=="Description du ticket") && !unread.Message.Contains("solution enregistrée",StringComparison.Ordinal),
+            "Sans lecture du modèle, un ticket retenu par les mots ne montre que sa description.");
         // None of the nearest is the problem asked about: the meaning then brings more.
         for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
         await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
