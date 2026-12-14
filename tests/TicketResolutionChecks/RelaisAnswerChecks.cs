@@ -664,11 +664,62 @@ internal static class RelaisAnswerChecks
         }
     }
 
+
+    private static async Task C4SelectionAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        string[] originals = ["Le câble a été remplacé.", "Le port a été réactivé.", "Le pilote a été réinstallé."];
+        foreach (var count in new[] { 2, 3 })
+        {
+            var pieces = originals.Take(count).ToArray();
+            var selected = Enumerable.Range(1, count).ToArray();
+            var header = "Utiles : " + string.Join(", ", selected) + "\n";
+            foreach (var body in new[] { originals[0] + " [1]", originals[0] + " [1]\nLe port a été", originals[0] + " [1]\nLe port a été [2]" })
+            {
+                var model = new Model { Answer = header + body };
+                var written = await RelaisAnswer.ComposeAsync(model.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+                Require(written.Text.Length == 0 && written.Cited.SequenceEqual(selected),
+                    "Un corps interrompu ne réduit jamais la sélection explicite de l’en-tête : " + string.Join(',', written.Cited));
+                var quoted = RelaisAnswer.QuoteRefused(new(), written,
+                    pieces.Select(piece => (RelaisPrompts.TicketTold("Maintenance"), (IReadOnlyList<string>)new[] { piece })).ToList(), true, new("Compare les solutions."));
+                Require(quoted is not null && quoted.Cited.SequenceEqual(selected) && pieces.All(piece => quoted.Text.Contains(piece, StringComparison.Ordinal)),
+                    "Le repli cite toutes les sources choisies, y compris au-delà de deux.");
+            }
+            var complete = new Model { Answer = header + string.Join('\n', pieces.Select((piece, i) => piece + " [" + (i + 1) + "]")) };
+            var full = await RelaisAnswer.ComposeAsync(complete.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+            Require(full.Text.Length > 0 && full.Cited.SequenceEqual(selected) && pieces.All(piece => full.Text.Contains(piece, StringComparison.Ordinal)),
+                "Une réponse complète conserve ses passages et ses références.");
+            var implicitChoice = new Model { Answer = originals[0] + " [1]" };
+            var single = await RelaisAnswer.ComposeAsync(implicitChoice.WriteAsync, pieces, false, true, false, new("Compare les solutions."), null, default);
+            Require(single.Text == originals[0] + " [1]" && single.Cited.SequenceEqual([1]),
+                "Sans en-tête, les pièces disponibles ne deviennent pas toutes des pièces sélectionnées.");
+        }
+
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, "c4-selection"), new([
+            new("6421", "réseau", "Connexion au réseau interrompue", "Réseau", "Le réseau ne répond plus.", [], originals[0], 2),
+            new("6422", "réseau", "Port réseau indisponible", "Réseau", "Le port ne transmet plus.", [], originals[1], 1)
+        ], []));
+        foreach (var complete in new[] { false, true })
+        {
+            RelaisWriter writer = (_, text, _, _) =>
+            {
+                var ordered = originals.Take(2).OrderBy(piece => text.IndexOf(piece, StringComparison.Ordinal)).ToArray();
+                Require(ordered.All(piece => text.Contains(piece, StringComparison.Ordinal)), "Le rédacteur reçoit bien les deux solutions.");
+                return Task.FromResult("Utiles : 1, 2\n" + ordered[0] + " [1]" + (complete ? "\n" + ordered[1] + " [2]" : ""));
+            };
+            var answer = await RelaisAnswer.AskAsync(store, installation, "Compare les solutions des tickets #6421 et #6422.", new() { Write = writer }, false, default, null);
+            Require(answer.Sources.Select(source => source.Ticket.Id).ToHashSet().SetEquals(["6421", "6422"])
+                && answer.Points.Count == 2 && originals.Take(2).All(piece => answer.Message.Contains(piece, StringComparison.Ordinal)),
+                "La réponse finale et ses cartes conservent les deux sources, interrompue ou complète : " + Show(answer));
+        }
+    }
+
     internal static async Task RunAsync(string root)
     {
         await C4PublicThreadAsync(root);
         await C4VerbatimAsync(root);
         await C4EmptyAsync(root);
+        await C4SelectionAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);

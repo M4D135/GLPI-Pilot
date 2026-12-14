@@ -540,7 +540,10 @@ internal static class RelaisAnswer
                 if (RelaisChatPolicy.StrictEvidence)
                 {
                     var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
-                    if (!RelaisEvidenceGate.Accept(cited, originals) || !RelaisAnswerText.Exact(cited, originals))
+                    var accepted = RelaisEvidenceGate.Accept(cited, originals) && RelaisAnswerText.Exact(cited, originals);
+                    // A partial body cannot narrow an explicit multi-source selection.
+                    if (output.StartsWith("Utiles", StringComparison.Ordinal) && useful.Count > 1 && (!accepted || useful.Except(numbers).Any())) return new("", useful);
+                    if (!accepted)
                     {
                         var matched = RelaisEvidenceGate.MatchingReferences(cited, originals);
                         if (matched.Count > 0) return new("", matched.Select(number => numbers[number - 1]).ToList());
@@ -561,9 +564,10 @@ internal static class RelaisAnswer
     /// <summary>The answer of a model that does not write: the steps of the first pieces, as they are written. None when no piece surely
     /// speaks of the message; then, where cards are wanted (no meaning to compare, a technician), only the cards of the first ones, as
     /// the application shows without a model.</summary>
-    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool cards, RelaisAsked asked)
+    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool cards, RelaisAsked asked,
+        int limit = RelaisThresholds.Continued)
     {
-        var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(RelaisThresholds.Continued).ToList();
+        var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(limit).ToList();
         if (told.Count == 0) return new("", []);
         if (!certain && (asked.Failed || asked.Thread is not { Cited.Count: > 0 })) return new("", cards ? told.Select(p => p.Number).ToList() : []);
         var text = RelaisPrompts.StepByStep(told.Select(p => p.Piece));
@@ -589,7 +593,7 @@ internal static class RelaisAnswer
     {
         if (talk.Quotes || !RelaisChatPolicy.StrictEvidence || written is not { Text.Length: 0, Cited.Count: > 0 }) return null;
         var chosen = pieces.Select((piece, i) => written.Cited.Contains(i + 1) ? piece : (piece.Source, (IReadOnlyList<string>)[]));
-        return Quote(chosen, certain, false, asked) is { Text.Length: > 0 } quoted ? quoted : null;
+        return Quote(chosen, certain, false, asked, written.Cited.Count) is { Text.Length: > 0 } quoted ? quoted : null;
     }
     private static readonly Regex ReportedStep = new(@"\b(?:quel(?:le)?s?\s+(?:gestes?|actions?|etapes?|manipulations?|consignes?|procedures?|interventions?))\s+(?:les?\s+|la\s+|l['’]|(?:est|sont|a|ont|avait|avaient|etait|etaient)[ -]|(?:indiqu|demand|prescri|preconi|conseill|recommand|consign|document|mention|rapport|decri|not|effectu|realis)\w*)", RegexOptions.CultureInvariant);
 
