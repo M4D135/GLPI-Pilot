@@ -23,6 +23,13 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CRIT
         "properties": {"ok": {"type": "boolean"}, "pourquoi": {"type": "string"}}} for c in CRITERES}}
 
 
+def lit_json(s):
+    valeur = json.loads(s)
+    # Escaped lone surrogates survive decoding but cannot be written to the report.
+    if "\\ud" in s or "\\uD" in s: json.dumps(valeur, ensure_ascii=False).encode("utf-8")
+    return valeur
+
+
 def texte(v, n=800):
     if isinstance(v, str): return v[:n]
     return next((v[k][:n] for k in ("answer", "message", "texte", "titre")
@@ -44,9 +51,9 @@ def cle_de(s):
 
 
 def dossier(q, precedent):
+    question = "QUESTION PRÉCÉDENTE\n" + precedent + "\n\n" if precedent else ""
+    question += "QUESTION\n" + texte(q.get("question"))
     p = []
-    if precedent: p.append("QUESTION PRÉCÉDENTE\n" + precedent)
-    p.append("QUESTION\n" + texte(q.get("question")))
     comp = ["%s | %s | %s" % (e.get("genre"), texte(e.get("recherche"), 200), texte(e.get("sujet"), 200)) for e in blocs(q, "lecture")]
     if comp: p.append("COMPRIS\n" + "\n".join(comp))
     cherche = []
@@ -86,9 +93,11 @@ def dossier(q, precedent):
         for s in rep.get("sources") or [] if isinstance(s, dict)]
     sim = ["%s %s\n%s" % (cle_de(s), texte(s.get("title"), 120), " ; ".join(texte(pg.get("section"), 60) + " " + texte(pg.get("texte"), 700)
         for pg in s.get("passages") or [] if isinstance(pg, dict))) for s in rep.get("similar") or [] if isinstance(s, dict)]
-    p.append("MONTRÉS\n" + (", ".join("#" + cle_de(s) for s in affiches if cle_de(s)) or "aucun ticket n'a été montré à l'opérateur"))
-    p.append("RÉPONSE\n" + texte(rep.get("answer") or rep.get("message"), 2000) + "\n" + "\n".join(src + sim))
-    return "\n\n".join(p)[:24000]
+    montres = "\n\nMONTRÉS\n" + (", ".join("#" + cle_de(s) for s in affiches if cle_de(s)) or "aucun ticket n'a été montré à l'opérateur")
+    reponse = "\n\nRÉPONSE\n" + texte(rep.get("answer") or rep.get("message"), 2000) + "\n"
+    place = 24000 - len(question)
+    fin = (montres[:place - len(reponse)] + reponse + "\n".join(src + sim))[:place]
+    return question + "".join("\n\n" + bloc for bloc in p)[:place - len(fin)] + fin
 
 
 def juge(url, modele, cle, d, vote):
@@ -103,37 +112,49 @@ def juge(url, modele, cle, d, vote):
             req = urllib.request.Request(url.rstrip("/") + "/chat/completions", data=corps, headers=tetes, method="POST")
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=600) as r:
                 brut = json.loads(r.read().decode("utf-8"))
-            j = json.loads(brut["choices"][0]["message"]["content"])
-            return {c: {"ok": j[c]["ok"], "pourquoi": texte(j[c].get("pourquoi"), 200)} for c in CRITERES
-                if isinstance(j.get(c), dict) and isinstance(j[c].get("ok"), bool)}
+            j = lit_json(brut["choices"][0]["message"]["content"])
+            if not isinstance(j, dict) or not all(isinstance(j.get(c), dict) and isinstance(j[c].get("ok"), bool)
+                    and isinstance(j[c].get("pourquoi"), str) for c in CRITERES): return None
+            return {c: {"ok": j[c]["ok"], "pourquoi": j[c]["pourquoi"][:200]} for c in CRITERES}
         except urllib.error.HTTPError as h:
             if h.code < 500: return None
         except OSError: pass
-        except (ValueError, KeyError, IndexError, TypeError): return None
+        except (ValueError, KeyError, IndexError, TypeError, RecursionError): return None
     return None
 
 
 def arbitre(votes):
     j = {}
     for c in CRITERES:
-        bons = [v[c] for v in votes if c in v]
+        bons = [v[c] for v in votes]
         if not bons: j[c] = {"ok": None, "hesitant": None, "pourquoi": "sans jugement"}; continue
-        pour = sum(1 for b in bons if b["ok"]); ok = pour * 2 > len(bons)
+        pour = sum(1 for b in bons if b["ok"])
+        if pour * 2 == len(bons): j[c] = {"ok": None, "hesitant": False, "pourquoi": "indéterminé"}; continue
+        ok = pour * 2 > len(bons)
         j[c] = {"ok": ok, "hesitant": 0 < pour < len(bons), "pourquoi": next((b["pourquoi"] for b in bons if b["ok"] is ok), "")}
     return j
 
 
 def lit_journal(chemin):
     debut, casses, questions, avis = None, 0, [], {}
-    with open(chemin, "r", encoding="utf-8", errors="replace") as f:
+    with open(chemin, "rb") as f:
         for ligne in f:
             if not ligne.strip(): continue
-            try: e = json.loads(ligne)
-            except ValueError: casses += 1; continue
+            try: e = lit_json(ligne.decode("utf-8"))
+            except (ValueError, RecursionError): casses += 1; continue
             if not isinstance(e, dict): casses += 1; continue
-            if debut is None and e.get("type") == "debut": debut = e
-            if e.get("type") == "question": questions.append(e)
-            if e.get("type") == "avis": avis[e.get("n")] = e.get("avis") or ""
+            genre = e.get("type")
+            if genre in ("question", "avis") and type(e.get("n")) is not int: casses += 1; continue
+            if genre == "debut":
+                if debut is not None: raise ValueError("Plusieurs débuts de journal.")
+                debut = e
+            elif genre == "question":
+                if not isinstance(e.get("etapes", []), list): casses += 1; continue
+                questions.append(e)
+            elif genre == "avis":
+                if e.get("avis") not in ("bonne", "incomplete", "fausse"): casses += 1; continue
+                avis[e["n"]] = e["avis"]
+            elif genre != "fin": casses += 1
     return debut, casses, questions, avis
 
 
@@ -151,6 +172,7 @@ def principal():
         print("Le juge lit des textes privés : il doit tourner sur cette machine.", file=sys.stderr); return 2
     try: debut, casses, toutes, avis = lit_journal(o.journal)
     except OSError: print("Journal absent ou illisible.", file=sys.stderr); return 2
+    except ValueError as erreur: print(erreur, file=sys.stderr); return 2
     if not debut or debut.get("format") != "glpi-aipilot-journal/1":
         print("Format refusé : glpi-aipilot-journal/1 attendu.", file=sys.stderr); return 2
     choisis = set(int(x) for x in re.findall(r"\d+", o.questions)) if o.questions.strip() else None
@@ -159,33 +181,41 @@ def principal():
         rep = q.get("reponse") if isinstance(q.get("reponse"), dict) else {}
         fil = q.get("conversation") or ""
         # Une suite se juge avec l’échange d’avant, dans la même conversation seulement.
-        prec = fils.get(fil, "") if fil else ""
+        try:
+            prec = fils.get(fil, "") if fil else ""
+            if not q.get("erreur") and rep.get("mode") not in {"chat", "memory", "changed", "action"} \
+                    and (not choisis or q["n"] in choisis): travaux.append((q, dossier(q, prec)))
+        except (TypeError, ValueError, RecursionError): casses += 1; continue
         fils[fil] = "QUESTION : " + texte(q.get("question")) + "\nRÉPONSE : " + texte(rep.get("answer") or rep.get("message"))
-        if isinstance(q.get("n"), int) and not q.get("erreur") and rep.get("mode") not in {"chat", "memory", "changed", "action"} \
-                and (not choisis or q["n"] in choisis): travaux.append((q, prec))
     nombre = max(1, o.votes)
-    dossiers = [dossier(q, prec) for q, prec in travaux]
     with ThreadPoolExecutor(max_workers=max(1, o.parallele)) as pool:
-        recus = list(pool.map(lambda t: juge(o.url, o.modele, cle, dossiers[t[0]], t[1]), [(i, vote) for i in range(len(travaux)) for vote in range(nombre)]))
+        recus = list(pool.map(lambda t: juge(o.url, o.modele, cle, *t), [(d, vote) for _, d in travaux for vote in range(nombre)]))
     jugements = []
     for i, (q, _) in enumerate(travaux):
         votes = [v for v in recus[i * nombre:(i + 1) * nombre] if v]
-        jugement = arbitre(votes); connus = [jugement[c]["ok"] for c in CRITERES if jugement[c]["ok"] is not None]
+        jugement = arbitre(votes); points = [jugement[c]["ok"] for c in CRITERES]
         jugements.append({"n": q["n"], "question": texte(q.get("question"), 300), "jugement": jugement, "votes": {"demandes": nombre, "valides": len(votes)},
-            "bonne": all(connus) if connus else None, "operateur": avis.get(q["n"], "")})
+            "bonne": None if None in points else all(points), "operateur": avis.get(q["n"], "")})
+    sans = sum(1 for j in jugements if not j["votes"]["valides"])
     totaux = {c: {"oui": sum(1 for j in jugements if j["jugement"][c]["ok"] is True),
         "non": sum(1 for j in jugements if j["jugement"][c]["ok"] is False), "hesitant": sum(1 for j in jugements
-        if j["jugement"][c]["hesitant"]), "sans_jugement": sum(1 for j in jugements if j["jugement"][c]["ok"] is None)} for c in CRITERES}
+        if j["jugement"][c]["hesitant"]), "sans_jugement": sans,
+        "indetermine": sum(1 for j in jugements if j["jugement"][c]["ok"] is None) - sans} for c in CRITERES}
     # L’opérateur a raison ; là où le juge dit autre chose, la question est à relire.
     ecarts = [j["n"] for j in jugements if j["operateur"] and j["bonne"] is not None and (j["operateur"] == "bonne") != j["bonne"]]
-    totaux["bonnes"] = sum(1 for j in jugements if j["bonne"]); totaux["jugees"] = len(jugements)
-    print("n°    " + "".join(c.ljust(9) for c in CRITERES))
+    totaux["bonnes"] = sum(1 for j in jugements if j["bonne"])
+    totaux["jugees"] = sum(1 for j in jugements if j["bonne"] is not None)
+    totaux["sans_jugement"] = sans
+    totaux["indeterminees"] = len(jugements) - totaux["jugees"] - sans
+    print("n°    " + "".join(c.ljust(13) for c in CRITERES))
     for j in jugements:
-        print(str(j["n"]).rjust(4) + "  " + "".join((("sans" if j["jugement"][c]["ok"] is None else
-            ("oui" if j["jugement"][c]["ok"] else "non") + (" ?" if j["jugement"][c]["hesitant"] else "")).ljust(9)) for c in CRITERES))
-    print("totaux " + "  ".join("%s oui=%d non=%d hesitant=%d sans=%d" % (c, totaux[c]["oui"], totaux[c]["non"],
-        totaux[c]["hesitant"], totaux[c]["sans_jugement"]) for c in CRITERES))
-    print("bonnes sur les cinq points : %d sur %d ; en désaccord avec l’opérateur : %s" % (totaux["bonnes"], len(jugements), ", ".join(map(str, ecarts)) or "aucune"))
+        inconnu = "indéterminé" if j["votes"]["valides"] else "sans"
+        print(str(j["n"]).rjust(4) + "  " + "".join(((inconnu if j["jugement"][c]["ok"] is None else
+            ("oui" if j["jugement"][c]["ok"] else "non") + (" ?" if j["jugement"][c]["hesitant"] else "")).ljust(13)) for c in CRITERES))
+    print("totaux " + "  ".join("%s oui=%d non=%d hésitant=%d indéterminé=%d sans=%d" % (c, totaux[c]["oui"], totaux[c]["non"],
+        totaux[c]["hesitant"], totaux[c]["indetermine"], sans) for c in CRITERES))
+    print("bonnes sur les cinq points : %d sur %d ; indéterminées : %d ; sans jugement : %d ; en désaccord avec l’opérateur : %s" % (
+        totaux["bonnes"], totaux["jugees"], totaux["indeterminees"], sans, ", ".join(map(str, ecarts)) or "aucune"))
     sortie = o.sortie or (os.path.dirname(os.path.abspath(o.journal)) or ".")
     os.makedirs(sortie, exist_ok=True)
     ecrit(os.path.join(sortie, "jugement-PRIVE.json"), {"journal": debut.get("nom"), "lignes_illisibles": casses, "desaccords": ecarts, "jugements": jugements})

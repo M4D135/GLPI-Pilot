@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 path = pathlib.Path(__file__).resolve().parents[2] / 'build-tools/relais_journal.py'
 spec = importlib.util.spec_from_file_location('relais_journal', path)
@@ -118,6 +119,135 @@ class JournalJudge(unittest.TestCase):
         code, said = self.judge([dict(type='debut', format='autre/1')])
         self.assertEqual(code, 2); self.assertIn('Format refusé', said)
         self.assertEqual(Judge.seen, [])
+
+
+class JournalRows(unittest.TestCase):
+    def vote(self, ok=True):
+        return {name: dict(ok=ok, pourquoi='Motif du vote') for name in tool.CRITERES}
+
+    def run_judge(self, lines, replies=None, votes=1):
+        self.prompts = []
+        answers = iter(replies) if replies is not None else None
+
+        def respond(request, timeout):
+            self.prompts.append(json.loads(request.data)['messages'][1]['content'])
+            content = json.dumps(next(answers) if answers is not None else self.vote())
+            return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=content))])).encode())
+
+        with tempfile.TemporaryDirectory(dir=path.parents[1]) as folder:
+            journal = pathlib.Path(folder) / 'journal.jsonl'
+            journal.write_bytes(b'\n'.join(line if isinstance(line, bytes) else json.dumps(line).encode()
+                                           for line in [JournalJudge.START, *lines]))
+            args = ['relais_journal.py', str(journal), '--url', 'http://127.0.0.1/v1', '--modele', 'fictif', '--votes', str(votes)]
+            out = io.StringIO()
+            with mock.patch.object(sys, 'argv', args), mock.patch.object(tool.urllib.request, 'build_opener') as opener, \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                opener.return_value.open.side_effect = respond
+                code = tool.principal()
+            self.output = out.getvalue()
+            if code != 2:
+                self.private = json.loads(journal.with_name('jugement-PRIVE.json').read_text(encoding='utf-8'))
+                self.shared = json.loads(journal.with_name('jugement-a-transmettre.json').read_text(encoding='utf-8'))
+            return code
+
+    def test_only_known_marks_are_shared(self):
+        lines = [asked(n, 'QUESTION') for n in range(1, 4)]
+        lines += [dict(type='avis', n=1, avis='texte privé'), dict(type='avis', n=2, avis='incomplete'),
+                  dict(type='avis', n=3, avis='fausse'), dict(type='avis', n=3, avis='texte privé')]
+        self.assertEqual(self.run_judge(lines), 0)
+        self.assertEqual([j['operateur'] for j in self.shared['jugements']], ['', 'incomplete', 'fausse'])
+        self.assertEqual(self.shared['desaccords'], [2, 3])
+        self.assertEqual(self.shared['lignes_illisibles'], 2)
+
+    def test_numbers_are_strict_integers(self):
+        lines = [asked(1, 'QUESTION'), dict(type='avis', n=1, avis='bonne')]
+        for n in ([], True, 1.0, '1', None):
+            lines.extend([dict(type='avis', n=n, avis='fausse'), dict(asked(2, 'INVALIDE'), n=n)])
+        self.assertEqual(self.run_judge(lines), 0)
+        self.assertEqual(self.shared['lignes_illisibles'], 10)
+        self.assertEqual([j['operateur'] for j in self.shared['jugements']], ['bonne'])
+
+    def test_bad_steps_do_not_break_later_questions_or_enter_their_context(self):
+        first = asked(1, 'DÉBUT')
+        del first['etapes']
+        bad = [dict(asked(2, 'INVALIDE'), etapes=value) for value in (1, None, {}, 'texte')]
+        bad.append(dict(asked(2, 'INVALIDE'), etapes=[dict(etape='pieces', pieces=1)]))
+        self.assertEqual(self.run_judge([first, *bad, dict(asked(3, 'SUITE'), etapes=[])]), 0)
+        self.assertEqual(self.shared['lignes_illisibles'], 5)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertIn('DÉBUT', self.prompts[1])
+        self.assertNotIn('INVALIDE', self.prompts[1])
+
+    def test_invalid_utf8_is_skipped_but_a_real_replacement_character_is_valid(self):
+        broken = json.dumps(asked(1, 'INVALID')).encode().replace(b'INVALID', b'\xff')
+        self.assertEqual(self.run_judge([broken, asked(2, '\ud800'), asked(3, 'ÉCRAN \ufffd \U0001f5a8')]), 0)
+        self.assertEqual(self.shared['lignes_illisibles'], 2)
+        self.assertEqual(len(self.prompts), 1)
+        self.assertIn('ÉCRAN \ufffd \U0001f5a8', self.prompts[0])
+
+    def test_second_start_refuses_the_whole_file_before_voting(self):
+        first = [asked(1, 'DÉBUT'), dict(type='fin')]
+        self.assertEqual(self.run_judge(first), 0)
+        self.assertEqual(self.run_judge([*first, JournalJudge.START, asked(1, 'SUITE')]), 2)
+        self.assertEqual(self.prompts, [])
+
+    def test_evidence_cannot_crowd_out_the_shown_tickets_and_answer(self):
+        for stage in ('pieces', 'classement'):
+            with self.subTest(stage=stage):
+                q = asked(1, 'QUESTION')
+                if stage == 'pieces':
+                    q['etapes'].append(dict(etape=stage, pieces=[dict(titre='Pièce', texte='x' * 1500)] * 16))
+                else:
+                    for i in range(16):
+                        q['etapes'].extend([dict(etape='modele', consigne='avis', texte='x' * 1400),
+                                            dict(etape='avis', cle=KEY + str(i), titre='y' * 120)])
+                q['reponse']['answer'] = 'z' * 2000
+                prompt = tool.dossier(q, '')
+                self.assertLessEqual(len(prompt), 24000)
+                self.assertIn('QUESTION\nQUESTION', prompt)
+                self.assertIn('MONTRÉS\n#48213\n\nRÉPONSE\n' + 'z' * 2000, prompt)
+                self.assertIn('Description PASSAGE', prompt)
+
+    def test_non_object_vote_does_not_interrupt_the_batch(self):
+        bad = dict(self.vote(), utile=dict(ok=True, pourquoi='\ud800'))
+        self.assertEqual(self.run_judge([asked(1, 'QUESTION')], [[], bad, self.vote()], 3), 0)
+        row = self.private['jugements'][0]
+        self.assertEqual(row['votes']['valides'], 1)
+        self.assertIs(row['bonne'], True)
+
+    def test_every_vote_needs_five_booleans_and_textual_reasons(self):
+        invalid = [dict(utile=self.vote()['utile']), dict(self.vote(), utile=dict(ok=True)),
+                   dict(self.vote(), utile=dict(ok=1, pourquoi='Motif')), dict(self.vote(), utile=dict(ok=True, pourquoi=1))]
+        self.assertEqual(self.run_judge([asked(1, 'QUESTION')], invalid, len(invalid)), 1)
+        self.assertEqual(self.private['jugements'][0]['votes']['valides'], 0)
+        self.assertEqual(self.run_judge([asked(1, 'QUESTION')], [self.vote(False)]), 0)
+        self.assertIs(self.shared['jugements'][0]['bonne'], False)
+
+    def test_tie_is_neither_a_rejection_nor_a_missing_vote(self):
+        split = dict(self.vote(), utile=dict(ok=False, pourquoi='Motif négatif'))
+        lines = [asked(1, 'QUESTION'), dict(type='avis', n=1, avis='bonne'), asked(2, 'SUITE')]
+        self.assertEqual(self.run_judge(lines, [self.vote(), split, {}, self.vote(), split, self.vote()], 3), 0)
+        tied, majority = self.private['jugements']
+        self.assertIsNone(tied['jugement']['utile']['ok'])
+        self.assertEqual(tied['jugement']['utile']['pourquoi'], 'indéterminé')
+        self.assertIsNone(tied['bonne'])
+        self.assertIs(majority['bonne'], True)
+        self.assertTrue(majority['jugement']['utile']['hesitant'])
+        self.assertEqual(self.shared['desaccords'], [])
+        totals = self.shared['totaux']
+        self.assertEqual(totals['utile']['indetermine'], 1)
+        self.assertEqual(totals['utile']['sans_jugement'], 0)
+        self.assertEqual(totals['indeterminees'], 1)
+        self.assertIn('indéterminé', self.output)
+
+    def test_missing_votes_do_not_lower_the_success_rate(self):
+        self.assertEqual(self.run_judge([asked(1, 'QUESTION'), asked(2, 'SUITE')], [self.vote(), {}]), 0)
+        totals = self.shared['totaux']
+        self.assertEqual((totals['bonnes'], totals['jugees']), (1, 1))
+        self.assertEqual(totals['sans_jugement'], 1)
+        self.assertEqual(totals['utile']['sans_jugement'], 1)
+        self.assertIn('1 sur 1', self.output)
+        self.assertIn('sans jugement : 1', self.output)
 
 
 if __name__ == '__main__':
