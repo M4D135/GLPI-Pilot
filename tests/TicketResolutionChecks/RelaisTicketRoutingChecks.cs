@@ -4,6 +4,22 @@ internal static class RelaisTicketRoutingChecks
 {
     internal static async Task RunAsync(string directory)
     {
+        var today = new DateTime(2026, 12, 14);
+        foreach (var (period, days) in new[] { ("trois derniers jours", 3), ("vingt-et-un derniers jours", 21),
+            ("quatre-vingt-dix derniers jours", 90), ("deux dernières journées", 2) })
+        {
+            var search = new RelaisAgentMove("search", StatusCode: 6,
+                DateFrom: today.AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), DateTo: "2026-12-14");
+            Check(RelaisAgentProtocol.NamedFilters(search, "Affiche les tickets clos créés au cours des " + period + ".", today) == search,
+                "Une durée écrite en lettres conserve les bornes du plan et son statut : " + period);
+        }
+        var dated = new RelaisAgentMove("search", StatusCode: 6, DateFrom: "2026-12-12", DateTo: "2026-12-14");
+        Check(RelaisAgentProtocol.NamedFilters(dated, "Affiche les tickets clos créés au cours des 3 derniers jours.", today) == dated,
+            "Une durée chiffrée conserve les mêmes bornes qu’avant.");
+        foreach (var question in new[] { "Affiche les trois tickets clos.", "Affiche les tickets clos dont le titre contient trois jours." })
+            Check(RelaisAgentProtocol.NamedFilters(dated, question, today) == (dated with { DateFrom = "", DateTo = "" }),
+                "Un nombre de tickets ou une durée dans le titre ne nomme pas une période de recherche.");
+
         var kiosk = new RelaisQualityChecks.Ticket("7741", "borne", "Écran de la borne", "Atelier",
             "La borne affiche un écran noir.", [], "Rebranchez le câble vidéo de la borne au répartiteur.", 1);
         var console = new RelaisQualityChecks.Ticket("7742", "console", "Console de régie", "Atelier",
