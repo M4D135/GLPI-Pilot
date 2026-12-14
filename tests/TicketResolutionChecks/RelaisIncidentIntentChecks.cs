@@ -14,6 +14,9 @@ internal static class RelaisIncidentIntentChecks
             var seed=new TicketLibrarySeed{Ticket=new(id,host+"/front/ticket.form.php?id="+id),Title=title,StatusCode=code,Status=code==6?"Clos":"En attente",Category="Atelier",LastModifiedRaw="2026-01-01 09:00:00",LastModifiedAt=date,LastModifiedReliable=true,LastModifiedPrecision="seconds",ObservedAt=date.AddHours(1)};
             await store.SaveDetailAsync(seed,new TicketDetailResult{Ticket=seed.Ticket,Title=title,ReadAt=date.AddHours(1),Tabs=[new(){Key="timeline",Name="Traitement",Loaded=true}],Sections=[new(){Name="Traitement",Kind="timeline",TabKey="timeline",Data=new(){Headers=["Type","Date","Auteur","Contenu","Informations","Visibilité"],Rows=[["Description initiale","","",description,"",""]],Complete=true}}]},new(){Complete=true,TabsLoaded=1,TabsDiscovered=1},"synthetique");
         }
+        CheckDescriptionContext();
+        CheckUnbrokenDescription();
+        CheckDescriptionPhrases();
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -299,5 +302,57 @@ internal static class RelaisIncidentIntentChecks
         using var policy=RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default,"user"));
         var limited=await TicketLibraryRelaisAssistant.AskAsync(store,installation,q,"",default,publicOnly:true);
         Check(limited.Sources.Count==0 && limited.Similar.Count==0,"La recherche de tickets internes reste inaccessible au profil utilisateur.");
+    }
+
+    private static void Require(bool ok,string message) { if (!ok) throw new InvalidOperationException(message); }
+
+    private static void CheckDescriptionContext()
+    {
+        const string description="Depuis plusieurs jours, lors des essais réalisés à différentes heures sur la connexion distante, le VPN reste inutilisable, même après vérification des câbles, de la liaison de secours, des identifiants saisis et du profil de connexion ; le même message s’affiche sur plusieurs postes et empêche tout accès aux applications internes après le redémarrage.";
+        var keys=new HashSet<string>(["vpn","redemarr"],StringComparer.Ordinal);
+        var body=RelaisIncidentDescriptions.Best(description,keys);
+        Require(body.Keys.SetEquals(keys) && body.Text.Length<=320 && description.Contains(body.Text,StringComparison.Ordinal)
+            && body.Text.Contains("VPN",StringComparison.Ordinal) && body.Text.Contains("redémarrage",StringComparison.Ordinal),
+            "23.1 : le contexte ne doit pas évincer des occurrences complètes qui tiennent ensemble dans 320 caractères.");
+        const string shortDescription="Le VPN reste indisponible après le redémarrage.";
+        var nearby=RelaisIncidentDescriptions.Best(shortDescription,keys);
+        Require(nearby.Text==shortDescription && nearby.Keys.SetEquals(keys),
+            "23.1 voisin : une description courte reste reproduite intégralement.");
+    }
+
+    private static void CheckUnbrokenDescription()
+    {
+        var keys=new HashSet<string>(["vpn"],StringComparer.Ordinal);
+        var description="VPN/"+new string('x',400);
+        var body=RelaisIncidentDescriptions.Best(description,keys);
+        Require(body.Keys.SetEquals(keys) && body.Text.StartsWith("VPN/",StringComparison.Ordinal)
+            && body.Text.Length is > 0 and <=320 && description.Contains(body.Text,StringComparison.Ordinal),
+            "23.3 : une chaîne sans espace ne doit pas effacer le mot trouvé.");
+        const string shortDescription="VPN/xxxxxxxx";
+        var nearby=RelaisIncidentDescriptions.Best(shortDescription,keys);
+        Require(nearby.Text==shortDescription && nearby.Keys.SetEquals(keys),
+            "23.3 voisin : un bloc court sans espace reste entier.");
+        var absent=RelaisIncidentDescriptions.Best(new string('x',400),keys);
+        Require(absent.Text.Length==0 && absent.Keys.Count==0,"23.3 voisin : un bloc sans occurrence reste sans extrait.");
+    }
+
+    private static void CheckDescriptionPhrases()
+    {
+        var keys=new HashSet<string>(["vpn","mot-de-passe"],StringComparer.Ordinal);
+        var description="VPN "+string.Concat(Enumerable.Repeat("en ",103))+"mot de passe expiré.";
+        var body=RelaisIncidentDescriptions.Best(description,keys);
+        var shown=TicketLibraryResolutionService.RelaisPositions(body.Text).Select(p=>RelaisIncidentDescriptions.Key(p.Key))
+            .Where(keys.Contains).ToHashSet(StringComparer.Ordinal);
+        Require(body.Keys.Count==1 && body.Keys.SetEquals(shown) && body.Text.Length<=320
+            && description.Contains(body.Text,StringComparison.Ordinal),
+            "23.4 : une expression partiellement affichée ne compte pas comme une occurrence complète.");
+        var shortDescription="VPN "+string.Concat(Enumerable.Repeat("en ",98))+"mot de passe expiré.";
+        var nearby=RelaisIncidentDescriptions.Best(shortDescription,keys);
+        Require(nearby.Text==shortDescription && nearby.Keys.SetEquals(keys),
+            "23.4 voisin : les deux occurrences complètes restent retenues lorsqu’elles tiennent ensemble.");
+        const string multiline="Le mot\nde\npasse est expiré.";
+        var split=RelaisIncidentDescriptions.Best(multiline,new HashSet<string>(["mot-de-passe"],StringComparer.Ordinal));
+        Require(split.Text==multiline && split.Keys.SetEquals(["mot-de-passe"]),
+            "23.4 voisin : les sauts de ligne internes à une expression ne la tronquent pas.");
     }
 }
