@@ -11,6 +11,7 @@ public sealed partial class PilotApplication
     private const double RelaisListingConfidence = .85;
     private const string RelaisNoSolution = "Aucune solution vérifiable trouvée pour ce problème. Vous pouvez compléter le brouillon pour le transmettre au service informatique.";
     private const string RelaisNoAccess = "GLPI n’a pas permis de vérifier une solution avec cette session. Vous pouvez transmettre le problème au service informatique.";
+    private const string RelaisIncomplete = "La recherche de solutions est incomplète : certaines fiches n’ont pas pu être vérifiées. Vous pouvez réessayer ou compléter le brouillon pour le transmettre au service informatique.";
 
     /// <summary>What the model reads of a source, the source, how close it is by its meaning where that is known, and whether it holds what
     /// the message names exactly. An article of the FAQ and a ticket the agent read are in no ranking: a message that continues reads
@@ -43,6 +44,7 @@ public sealed partial class PilotApplication
         public byte[]? Vector { get; set; }
         public RelaisRanking Ranking { get; set; } = new([], new Dictionary<string, double>(), []);
         public bool Refused { get; set; }
+        public bool SearchIncomplete { get; set; }
         public RelaisUserContext? UserContext { get; set; }
         public bool User => Chat.Audience == "user";
         public string ScopedQuestion => RelaisReading.ScopedTicketQuestion(Question, Asked.Thread);
@@ -119,9 +121,9 @@ public sealed partial class PilotApplication
         var draft = DraftFromRequest(chat.SupportIssue, "");
         if (continued is not null && turn.Request != chat.SupportIssue)
             draft = draft with { Description = draft.Description + "\n\nRetour après essai : " + turn.Request };
-        var answer = turn.Refused ? RelaisNoAccess : RelaisNoSolution;
+        var answer = turn.Refused ? RelaisNoAccess : turn.SearchIncomplete ? RelaisIncomplete : RelaisNoSolution;
         KeepRelaisTurn(chat, turn.Question, answer, [], continued: continued);
-        return new { conversationId = chat.Id, answer, ticketDraft = draft, steps = turn.Steps, sources = Array.Empty<RelaisAgentCitation>(), hasMore = false };
+        return new { conversationId = chat.Id, answer, ticketDraft = draft, steps = turn.Steps, sources = Array.Empty<RelaisAgentCitation>(), searchIncomplete = turn.SearchIncomplete, hasMore = false };
     }
 
     /// <summary>What GLPI and the kept tickets hold about a question, at most three pieces. What this workstation keeps is read only as far
@@ -159,8 +161,10 @@ public sealed partial class PilotApplication
             try { await read(); }
             catch (Exception error) when (error is not RelaisScopeChangedException && error is InvalidOperationException or InvalidDataException or TimeoutException)
             {
-                turn.Refused = user && chat.Scope.Length == 0;
-                if (!turn.Refused && !await RelaisTurnHoldsAsync(chat, ct)) throw;
+                ct.ThrowIfCancellationRequested();
+                turn.SearchIncomplete = true;
+                if (user && chat.Scope.Length == 0) turn.Refused = true;
+                else if (!await RelaisTurnHoldsAsync(chat, ct)) throw;
                 turn.Trace("solutions", "GLPI n’a pas permis cette lecture : " + ClipRelais(error.Message, 200));
             }
         }
@@ -179,9 +183,15 @@ public sealed partial class PilotApplication
                 .Select(m => TicketLibraryRelaisAssistant.Source(m.View, m.Group, user));
             await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key)), async source =>
             {
-                if (await CorroborateRelaisAsync(chat, source, ct) is not { } seen) return false;
-                pieces.Add(RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id, turn.Ranking.Closeness(source.Key)) with { Precise = cases[source.Group].Precise });
-                return true;
+                if (turn.Refused) return false;
+                var retained = false;
+                await Try(async () =>
+                {
+                    if (await CorroborateRelaisAsync(chat, source, ct) is not { } seen) return;
+                    pieces.Add(RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id, turn.Ranking.Closeness(source.Key)) with { Precise = cases[source.Group].Precise });
+                    retained = true;
+                });
+                return retained;
             }, RelaisThresholds.Tickets - pieces.Count);
         }
 
@@ -438,7 +448,7 @@ public sealed partial class PilotApplication
         return new
         {
             conversationId = chat.Id, mode = mode ?? (cited.Count > 0 ? "written" : "advice"), answer, points, sources, unverified = unverified ?? [], mark, similar = similar ?? [],
-            steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow
+            steps = turn.Steps, stopReason = "", searchIncomplete = turn.SearchIncomplete, hasMore = false, observedAt = DateTimeOffset.UtcNow
         };
     }
 

@@ -526,6 +526,7 @@ public sealed partial class PilotApplication
                     installation = chat.Installation, conversationId = chat.Id }), ct);
             }
             return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
+                searchIncomplete = turn?.SearchIncomplete ?? false,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };
         }
