@@ -56,6 +56,7 @@ internal static class RelaisAdministrativeClosure
         // Preserve numbers and codes everywhere except a ticket reference. They can be technical facts.
         normalized = Regex.Replace(normalized, @"\b(?:ticket|dossier|demande|reference|numero de (?:ce|cette|la|notre) \[?\p{L}+\]?)\s*#?\s*\d+\b", "ticket", RegexOptions.CultureInvariant);
         if (!Closed.IsMatch(normalized)) return false;
+        normalized = Regex.Replace(normalized, @"\baujourd['’]hui\b", "aujourdhui", RegexOptions.CultureInvariant);
         foreach (var clause in normalized.Split(['.', '!', '?', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var reopening = Reopen.IsMatch(clause);
