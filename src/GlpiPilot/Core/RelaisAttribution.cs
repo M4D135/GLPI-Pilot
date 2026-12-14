@@ -142,7 +142,7 @@ internal static class RelaisAttribution
         + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand dossier ticket probleme souci demande affaire intervention")
         .Split(' ').ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Tokens = new(@"\p{L}[\p{L}\p{N}]*|\p{N}+|[,;:.!?]", RegexOptions.CultureInvariant);
+    private static readonly Regex Tokens = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
     private static readonly Regex OwnSide = new(@"\b(?:de|du)\s+(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)\s+c[ôo]t[ée]\b|\bdu\s+c[ôo]t[ée]\s+de\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

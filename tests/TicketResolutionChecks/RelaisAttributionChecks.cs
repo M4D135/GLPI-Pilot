@@ -50,13 +50,15 @@ internal static class RelaisAttributionChecks
         foreach (var stays in new[] { "La personne a-t-elle pu se reconnecter ?", "L’agent a régularisé ?", "Est-ce que tout est désormais synchronisé correctement ?", "C’est donc débouché et reparti ?",
             "Et son casque, il est arrivé ?", "Est-ce que tout est bon de ton côté ?", "C’est bon de votre côté maintenant ?",
             "Tout est réglé de leur côté ?", "C’est bon du côté de l’agent ?",
-            "Et son écran, il est arrivé finalement ?" })
+            "Et son écran, il est arrivé finalement ?",
+            "Son micro-casque est-il arrivé ?" })
             Require(RelaisAttribution.StaysOn(stays, asked4512) && RelaisReading.ContinuedTicket(stays, thread4512) == "4512",
                 "Relance à garder sur le dossier nommé : " + stays);
         foreach (var leaves in new[] { "Le vidéoprojecteur est-il réparé ?", "Comment synchroniser Outlook ?", "Outlook est rétabli ?", "Et Outlook ?", "Est-ce que Teams remarche ?", "Tout est réglé à Lyon ?", "C’est bon sur Teams ?",
             "Mon casque est arrivé ?", "Je peux brancher un deuxième écran ?", "Le problème imprimante est résolu ?", "Un autre agent est-il touché ?",
             "Tout est bon du côté de l’imprimante ?", "Et côté imprimante ?", "L’imprimante de votre côté est-elle réparée ?",
-            "Et l’imprimante du hall, c’est réglé ?", "Et le scanner de l’accueil, c’est résolu ?" })
+            "Et l’imprimante du hall, c’est réglé ?", "Et le scanner de l’accueil, c’est résolu ?",
+            "Le Wi-Fi est-il rétabli ?", "Le pare-feu est-il rétabli ?" })
             Require(!RelaisAttribution.StaysOn(leaves, asked4512) && RelaisReading.ContinuedTicket(leaves, thread4512) is null,
                 "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
