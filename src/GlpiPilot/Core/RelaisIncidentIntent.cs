@@ -251,7 +251,7 @@ internal static class RelaisIncidentIntent
         if (rank is null || meaning is null) return await WordsAsync().ConfigureAwait(false);
         if (await MatchWordsAsync(store, installation, request, ct, inDescription, null).ConfigureAwait(false) is not { } found) return null;
         float[]? scores;
-        var pool = new List<(RelaisTicketMention Mention, string Text)>();
+        var pool = new List<(RelaisTicketMention Mention, string Text, string Description)>();
         try
         {
             if (await meaning(request.Text, ct).ConfigureAwait(false) is not { } vector) return await WordsAsync().ConfigureAwait(false);
@@ -271,7 +271,7 @@ internal static class RelaisIncidentIntent
                     mention = new RelaisTicketMention(doc.Key, doc.Seed.Ticket, doc.Seed.Title, doc.Seed.LastModifiedAt)
                         { Passages = [new RelaisMentionPassage("Description du ticket", body.Keys.Count > 0 ? body.Text : RelaisIncidentDescriptions.Start(description))] };
                 }
-                pool.Add((mention, RelaisVectors.Cut(doc.Seed.Title + "\n" + description, RelaisSearch.RankedCharacters)));
+                pool.Add((mention, RelaisVectors.Cut(doc.Seed.Title + "\n" + description, RelaisSearch.RankedCharacters), RelaisVectors.Flat(description)));
             }
             if (pool.Count == 0) return found;
             scores = await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), pool.Select(p => p.Text).ToList(), ct).ConfigureAwait(false);
@@ -285,8 +285,12 @@ internal static class RelaisIncidentIntent
         if (judged.Count == 0 && inDescription)
         {
             var order = Enumerable.Range(0, pool.Count).OrderByDescending(i => scores[i]).ToList();
-            if (scores[order[0]] >= RelaisThresholds.AgreedScore && (order.Count == 1 || scores[order[0]] - scores[order[1]] >= RelaisThresholds.AgreedAhead)
-                && found.Kept.Any(m => m.Key == pool[order[0]].Mention.Key)) judged.Add(pool[order[0]].Mention);
+            // Repeated descriptions do not compete with the same incident.
+            bool Same(int i) => string.Equals(pool[i].Description, pool[order[0]].Description, StringComparison.OrdinalIgnoreCase);
+            var other = order.FirstOrDefault(i => !Same(i), -1);
+            var agreed = order.FirstOrDefault(i => Same(i) && found.Kept.Any(m => m.Key == pool[i].Mention.Key), -1);
+            if (scores[order[0]] >= RelaisThresholds.AgreedScore && (other < 0 || scores[order[0]] - scores[other] >= RelaisThresholds.AgreedAhead)
+                && agreed >= 0) judged.Add(pool[agreed].Mention);
         }
         // Offered unasked, only what the reranker confirms is shown; a request for tickets keeps what its own words place, so long as
         // the reranker, having read it, still holds it up. One it never read is not kept.
