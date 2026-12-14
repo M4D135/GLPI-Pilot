@@ -123,7 +123,7 @@ internal static class RelaisAttribution
     // « Et l’accès a-t-il été rétabli ensuite ? », « Il a reçu son matériel finalement ? » : a question on what followed the exchange
     // before, naming no ticket. Another subject, other tickets or a failure leave that exchange.
     private static readonly Regex Following = new(@"^(?:et|mais|puis|ensuite|apres (?:ca|cela)|du coup|donc|finalement|au final|entre-temps)\b|\b(?:finalement|au final|du coup|entre-temps|depuis (?:ca|cela)|ensuite)\b|^(?:c['’]est|tout est|ca y est)\s+(?:bien\s+)?(?:regle|fait|bon|resolu|repare|termine|ok|fini|arrange)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Elsewhere = new(@"^(?:et|mais)\s+(?:pour|concernant|cote|quant|au sujet|en ce qui concerne|s.agissant|sinon|autrement)\b|\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Elsewhere = new(@"^(?:et|mais)\s+(?:sinon|autrement)\b|\b(?:autres?|ailleurs|nouveau ticket|nouvelle demande)\b|\bne (?:marche|fonctionne|passe)\w*\s+(?:toujours\s+)?(?:pas|plus)\b|\bn.a (?:pas|rien) (?:suffi|marche|fonctionne|change)\b|\b(?:toujours (?:pareil|le meme)|sans succes|pas mieux)\b", RegexOptions.CultureInvariant);
 
     // What a follow-up may ask about the same ticket without naming it: whether it is settled, for whom, since when.
     private static readonly HashSet<string> Settling = ("bon bonne ok regle reglee fait faite termine terminee fini finie resolu resolue repare reparee arrange arrangee "
@@ -140,7 +140,7 @@ internal static class RelaisAttribution
     // a new word says what became of the ticket (« est-elle désormais régularisée », « a-t-il pu se reconnecter »), and « son » is
     // said of the person of that ticket.
     private static readonly HashSet<string> Introduces = ("le la les l un une des du de d au aux en ce cet cette ces mon ma mes ton ta tes notre nos votre vos quel quelle quels quelles "
-        + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand dossier ticket probleme souci demande affaire intervention")
+        + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre cote concernant concerne que qu si quand dossier ticket probleme souci demande affaire intervention")
         .Split(' ').ToHashSet(StringComparer.Ordinal);
     // Filtered adjectives and numerals keep the determiner or possessive before them (« la nouvelle imprimante », « son nouveau casque »).
     private static readonly HashSet<string> Qualifies = ("nouveau nouvel nouvelle nouveaux nouvelles ancien ancienne anciens anciennes vieux vieil vieille "
