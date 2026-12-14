@@ -11,6 +11,9 @@ public static class TicketLibraryResolutionService
     public const int MaximumResults = 8;
     private const int MaximumRecheckedDocuments = 16;
     private const int MaximumTerms = 12;
+    private const string WordPattern = @"(?<![\p{L}\p{N}\p{M}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{L}\p{N}\p{M}]|\.\d)"
+        + @"|(?<![\p{L}\p{N}\p{M}.])(?:\p{L}\p{M}*\.)+\p{L}\p{M}*\.?(?![\p{L}\p{N}\p{M}])"
+        + @"|[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*";
     private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
     {
         "le", "la", "les", "de", "des", "du", "un", "une", "et", "ou", "pour", "avec", "sans", "sur", "dans", "par", "a", "au", "aux", "en", "est", "sont",
@@ -106,7 +109,7 @@ public static class TicketLibraryResolutionService
         ["connexion", "connexions", "connecter", "connecte"], ["réseau", "réseaux"], ["fichier", "fichiers"],
         ["dossier", "dossiers"], ["partage", "partagé", "partagée", "partages", "partagés", "partagées"],
         ["accès", "accéder"], ["synchroniser", "synchronisation"], ["serveur", "serveurs"],
-        ["clavier", "claviers"], ["ordinateur", "ordinateurs"],
+        ["clavier", "claviers"], ["ordinateur", "ordinateurs"], ["clé", "clés"],
         ["calendrier", "calendriers", "agenda"], ["licence", "licences", "license"], ["disque", "disques"],
         ["lecteur", "lecteurs"], ["carte", "cartes"], ["restaurer", "restauration", "récupérer", "récupération"],
         ["mot-de-passe", "mdp", "password"]
@@ -148,7 +151,7 @@ public static class TicketLibraryResolutionService
         {
             if (RelaisVariants.TryGetValue(Normalize(term), out var family))
             {
-                expressions.Add("(" + string.Join(" OR ", family.Select(TicketLibrarySearch.QuoteTerm)) + ")");
+                expressions.Add("(" + string.Join(" OR ", RelaisFamilyForms(family).Select(TicketLibrarySearch.QuoteTerm)) + ")");
                 hasFamily = true;
             }
             else expressions.Add(TicketLibrarySearch.QuoteTerm(term));
@@ -160,7 +163,8 @@ public static class TicketLibraryResolutionService
     {
         var words = RelaisWords(terms).ToArray();
         // Literal diagnostics take priority: synonyms can displace the very snippet containing the supplied error code.
-        if (words.Any(word => word.Code)) return TicketLibrarySearch.MatchQuery(terms);
+        if (words.Any(word => word.Code)) return string.Join(" OR ", words.Select(word => Numeric(word.Text)
+            ? TicketLibrarySearch.QuoteTerm(word.Text) : TicketLibrarySearch.MatchQuery(word.Text)));
         return string.Join(" OR ", words.SelectMany(RelaisFtsTerms).Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
@@ -168,9 +172,16 @@ public static class TicketLibraryResolutionService
     private static IEnumerable<string> RelaisFtsTerms(Word word)
     {
         var stem = RelaisCanonical(word.Key);
-        if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return forms.Select(form => "\"" + form + "\"");
-        return [stem.Length >= 4 ? "\"" + stem + "\"*" : "\"" + word.Text + "\""];
+        if (RelaisVariants.TryGetValue(Normalize(stem), out var forms)) return RelaisFamilyForms(forms).Select(TicketLibrarySearch.QuoteTerm);
+        return [stem.Length >= 4 && !Numeric(word.Text) ? "\"" + stem + "\"*" : TicketLibrarySearch.QuoteTerm(word.Text)];
     }
+
+    // Expand only plural endings that the same comparison key already accepts.
+    private static IEnumerable<string> RelaisFamilyForms(string[] forms) => forms.SelectMany(form => new[] { form, form + "s", form + "x" })
+        .Where(form => RelaisCanonical(Normalize(form)) == forms[0]).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    private static bool Numeric(string word) => word.Any(char.IsDigit) && !word.Any(char.IsLetter);
+    private static string WordText(string word) => word.Any(char.IsLetter) ? word.Replace(".", "", StringComparison.Ordinal) : word;
 
     private static readonly HashSet<string> RelaisSubjects = new(StringComparer.Ordinal) {
         "imprimer", "scanner", "mail", "écran", "wi-fi", "téléphone", "clavier", "ordinateur",
@@ -204,10 +215,12 @@ public static class TicketLibraryResolutionService
     /// names the terms of a question.</summary>
     internal static IEnumerable<(int Start, string Key)> RelaisPositions(string text)
     {
-        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, @"\bmots?\s+de\s+passe\b|" + WordPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
-            if (match.Length is < 2 or > 64) continue;
-            yield return (match.Index, RelaisCanonical(match.Value.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(match.Value)));
+            var raw = WordText(match.Value);
+            var word = raw.Any(char.IsWhiteSpace) ? "mot-de-passe" : Normalize(raw);
+            if (word.Length is < 2 or > 64) continue;
+            yield return (match.Index, RelaisCanonical(word));
         }
     }
 
@@ -233,13 +246,13 @@ public static class TicketLibraryResolutionService
     private static IEnumerable<Word> Words(string text)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Match match in Regex.Matches(text, @"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*", RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, WordPattern, RegexOptions.CultureInvariant))
         {
-            var raw = match.Value;
-            if (raw.Length is < 2 or > 64) continue;
+            var raw = WordText(match.Value);
             var word = Normalize(raw);
+            if (word.Length is < 2 or > 64) continue;
             if (StopWords.Contains(word) || !seen.Add(word)) continue;
-            yield return new(raw, word, raw.Any(char.IsLetter) && raw.Any(char.IsDigit));
+            yield return new(raw, word, raw.Any(char.IsDigit) && (raw.Any(char.IsLetter) || raw.Contains('.')));
         }
     }
 
