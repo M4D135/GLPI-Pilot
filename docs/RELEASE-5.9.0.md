@@ -26,6 +26,10 @@ Il reclasse les dix premiers candidats d'une recherche de tickets ou de document
 
 **Aucun gain de justesse n'est encore mesuré.** Le banc compare les réponses avec et sans reclassement ; l'activation par défaut attend cette mesure sur un vrai poste. Voir le [cahier du lot R](chantier-5.9/LOT-R-RECLASSEUR.md).
 
+## Puce graphique Intel
+
+Sur un poste Windows dont la puce graphique Intel a des cœurs matriciels, le modèle de chat, BGE-M3 et le reclasseur calculent sur cette puce. Sur un portable de 32 Go, Qwen4 y donne un avis sur un ticket en 1,6 s au lieu de 6,5 s, et les résultats sont les mêmes que sur le processeur. Le processeur reprend la demande si la puce échoue. Le réglage se trouve dans Réglages › Assistant › Puce graphique. Voir le [cahier de la puce graphique](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md).
+
 ## Réponses à preuve stricte
 
 - **Passages montrés pendant la rédaction.** Juste avant que le modèle rédige, l'application montre les étapes des passages trouvés, marquées « Passages trouvés · le modèle vérifie sa réponse ». La réponse finale les remplace. Avec un 9B, la personne attendait auparavant 39 à 49 s devant « J'écris ». Voir le [cahier du lot P](chantier-5.9/LOT-P-PASSAGES.md).
@@ -65,7 +69,7 @@ Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changement
 - **Non vérifié :**
   - les packs 5.9 avec le vrai noyau KBZA sous Windows (qualification privée) ;
   - le grand modèle, trop lourd pour un runner ;
-  - un vrai poste de 32 Go ;
+  - l'application ouverte sur un vrai poste de 32 Go : seuls le moteur, la recherche et les réponses y ont été mesurés, par un banc (voir le [cahier de la puce graphique](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md)) ;
   - une carte NVIDIA.
 
 ## Essais des vrais modèles sur un runner Windows
