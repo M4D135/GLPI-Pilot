@@ -78,9 +78,123 @@ internal static class RelaisQualityChecks
         Console.WriteLine("TRACE recherche · " + name + " · " + string.Join(" · ", Kinds.Select(k => $"{k} {Percent(recall[k].First)}/{Percent(recall[k].Three)}/{Percent(recall[k].Five)} %")));
     private static string Percent(int right) => (right * 100 / 48).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    private static Task<(TicketLibraryStore Store, string Installation)> WordFixtureAsync(string root, string description) =>
+        OpenAsync(root, new([new("9751", "matériel", "Périphérique indisponible", "Matériel", description, [], "Le câble a été remplacé.", 0)], []));
+
+    private static void RequireIncident(RelaisLocalAnswer answer, string description, string context) =>
+        Require(answer.Mode == "incidents" && answer.Similar.Count == 1 && answer.Similar[0].Ticket.Id == "9751"
+            && answer.Similar[0].Passages.Any(p => p.Section == "Description du ticket" && p.Texte.Length > 0
+                && description.Contains(p.Texte, StringComparison.Ordinal)),
+            context + " : " + answer.Mode + " · " + answer.Message);
+
+    private static async Task FamilyPluralsAsync(string root)
+    {
+        foreach (var (singular, plural) in new[] { ("scanner", "scanners"), ("moniteur", "moniteurs") })
+        {
+            Require(TicketLibraryResolutionService.RelaisQueryTerms(singular).Single().Key
+                == TicketLibraryResolutionService.RelaisQueryTerms(plural).Single().Key,
+                "Le singulier et le pluriel doivent appartenir à la même famille.");
+            foreach (var word in new[] { singular, plural })
+            {
+                var description = word == singular ? $"Le {word} est bloqué." : $"Les {word} sont bloqués.";
+                var (store, installation) = await WordFixtureAsync(Path.Combine(root, "c3-famille-" + word), description);
+                var counts = await store.IncidentTermCountsAsync(installation, [TicketLibraryResolutionService.RelaisFts(singular)], default);
+                Require(counts.Counts.SequenceEqual([1]), "Le plein texte doit retrouver la famille dans « " + description + " ».");
+                var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, $"Y a-t-il un ticket sur le {singular} ?", "", default);
+                RequireIncident(answer, description, "Le nom de l’appareil doit retrouver sa description au singulier comme au pluriel");
+            }
+        }
+    }
+
+    private static async Task ShortKeysAsync(string root)
+    {
+        const string description = "La clé USB est illisible.";
+        var (store, installation) = await WordFixtureAsync(Path.Combine(root, "c3-cles"), description);
+        var singular = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur la clé USB ?", "", default);
+        RequireIncident(singular, description, "Le singulier clé USB doit conserver son résultat");
+        Require(TicketLibraryResolutionService.RelaisQueryTerms("clés USB").Select(t => t.Key)
+            .SequenceEqual(TicketLibraryResolutionService.RelaisQueryTerms("clé USB").Select(t => t.Key)),
+            "Le pluriel court clés ne doit pas introduire un sujet absent.");
+        var plural = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur les clés USB ?", "", default);
+        RequireIncident(plural, description, "Le pluriel clés USB doit retrouver la même description");
+    }
+
+    private static async Task WordAccentsAsync(string root)
+    {
+        foreach (var single in new[] { "é", "e\u0301" })
+            Require(TicketLibraryResolutionService.RelaisContentWords(single).Length == 0
+                && !TicketLibraryResolutionService.RelaisPositions(single).Any(),
+                "Une seule lettre accentuée reste trop courte, quelle que soit sa décomposition Unicode.");
+        foreach (var (form, description, screen) in new[]
+        {
+            ("compose", "L’écran est noir.", "écran"),
+            ("decompose", "L’e\u0301cran est noir.", "e\u0301cran")
+        })
+        {
+            Require(TicketLibraryResolutionService.RelaisQueryTerms(description).Select(t => t.Key).SequenceEqual(["écran", "noir"])
+                && TicketLibraryResolutionService.RelaisContentWords(description).SequenceEqual(["écran", "noir"]),
+                "Une marque combinante ne doit pas couper le mot écran dans la question ou la description.");
+            var positions = TicketLibraryResolutionService.RelaisPositions(description).Where(p => p.Key is "écran" or "noir").ToArray();
+            Require(positions.SequenceEqual(new[] { (description.IndexOf(screen, StringComparison.Ordinal), "écran"), (description.IndexOf("noir", StringComparison.Ordinal), "noir") })
+                && TicketLibraryResolutionService.RelaisForms(description)["écran"] == screen,
+                "Les positions et la forme affichée doivent rester celles du texte original, y compris après un accent décomposé.");
+            var (store, installation) = await WordFixtureAsync(Path.Combine(root, "c3-accent-" + form), description);
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur l’écran noir ?", "", default);
+            RequireIncident(answer, description, "La recherche doit lire écran noir sans réécrire sa description");
+        }
+    }
+
+    private static async Task DottedAcronymsAsync(string root)
+    {
+        const string description = "Le VPN ne répond plus.";
+        var (store, installation) = await WordFixtureAsync(Path.Combine(root, "c3-sigle"), description);
+        var plain = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur le VPN ?", "", default);
+        RequireIncident(plain, description, "Le sigle VPN sans points doit conserver son résultat");
+        Require(TicketLibraryResolutionService.RelaisQueryTerms("V.P.N.").Select(t => t.Key).SequenceEqual(["vpn"])
+            && TicketLibraryResolutionService.RelaisContentWords("Le V.P.N. ne répond plus.")
+                .SequenceEqual(TicketLibraryResolutionService.RelaisContentWords(description)),
+            "Un sigle pointé doit rester un seul mot dans la question comme dans le passage.");
+        const string text = "État : V.P.N. indisponible.";
+        var positions = TicketLibraryResolutionService.RelaisPositions(text).ToArray();
+        Require(positions.Any(p => p.Key == "vpn" && p.Start == text.IndexOf("V.P.N.", StringComparison.Ordinal))
+            && positions.Any(p => p.Start == text.IndexOf("indisponible", StringComparison.Ordinal)
+                && p.Key == TicketLibraryResolutionService.RelaisQueryTerms("indisponible").Single().Key),
+            "Compacter le sigle pour le comparer ne doit pas déplacer les mots dans le texte original.");
+        var dotted = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur le V.P.N. ?", "", default);
+        RequireIncident(dotted, description, "La question avec V.P.N. doit retrouver la fiche VPN");
+    }
+
+    private static async Task IpAddressesAsync(string root)
+    {
+        const string question = "Y a-t-il un ticket sur l’adresse IP 10.1.2.3 ?";
+        foreach (var address in new[] { "10.1.2.3", "10.9.8.7", "10.1.2.30" })
+        {
+            var description = "L’adresse IP " + address + " ne répond plus.";
+            var (store, installation) = await WordFixtureAsync(Path.Combine(root, "c3-ip-" + address), description);
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default);
+            if (address == "10.1.2.3") RequireIncident(answer, description, "L’adresse IP exacte doit conserver son résultat");
+            else Require(answer.Mode == "incidents" && answer.Similar.Count == 0 && answer.Sources.Count == 0,
+                "Une adresse différente ne doit pas correspondre par ses premiers octets : " + address + " · " + answer.Message);
+            var terms = TicketLibraryResolutionService.RelaisQueryTerms(address);
+            Require(terms.Length == 1 && terms[0].Key == address && terms[0].Text == address && terms[0].Code
+                && TicketLibraryResolutionService.RelaisContentWords(address).SequenceEqual([address]),
+                "Une adresse IPv4 doit rester un seul mot comparé en entier.");
+        }
+        const string text = "Préfixe e\u0301 : 10.1.2.3, puis 10.9.8.7 et 10.1.2.30.";
+        var positions = TicketLibraryResolutionService.RelaisPositions(text).Where(p => p.Key.Contains('.')).ToArray();
+        Require(positions.SequenceEqual(new[] { "10.1.2.3", "10.9.8.7", "10.1.2.30" }
+            .Select(address => (text.IndexOf(address, StringComparison.Ordinal), address))),
+            "Les positions des adresses doivent désigner leur début exact dans le texte original.");
+    }
+
     /// <summary>Full text alone, as on a computer without the search by meaning.</summary>
     internal static async Task WordsAsync(string root)
     {
+        await FamilyPluralsAsync(root);
+        await ShortKeysAsync(root);
+        await WordAccentsAsync(root);
+        await DottedAcronymsAsync(root);
+        await IpAddressesAsync(root);
         var library = Shipped();
         var (store, installation) = await OpenAsync(root, library);
         var recall = await RecallAsync(library, async q => (await RelaisSearch.RankAsync(store, installation, q.Texte, null, false, default)).Keys.ToList());
