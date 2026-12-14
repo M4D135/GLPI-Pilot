@@ -15,6 +15,10 @@ internal static class RelaisAttribution
 {
     private static readonly Regex TicketIds = new(@"(?:\b(?:tickets?|dossiers?|incidents?)\s*(?:n[o°º]\s*)?\s*#?\s*|#)(?<id>[0-9]{1,20})\b(?:\s*(?:,|et|ou)\s*#?\s*(?<id>[0-9]{1,20})\b)*", RegexOptions.CultureInvariant);
     private static readonly Regex QualifiedCode = new(@"\b(?:codes?(?:\s+d['’]erreurs?)?|erreurs?)\s*(?:n[o°º]\s*)?[:=]?\s*$", RegexOptions.CultureInvariant);
+    private static readonly Regex ExcludedReference = new(@"\b(?:pas|ni|sauf|hormis|hors|except[ée]?|exclu(?:re|s|e|es|ant|ons|ez|ent)?)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
+    private const string Omission = @"(?:oubli\w*|ignor\w*|ecart\w*|exclu\w*|omet\w*)";
+    private static readonly Regex KeptReference = new(@"\b(?:" + Omission + @"\s+(?:surtout\s+)?pas|(?:pas|sans)\s+" + Omission
+        + @"|n['’]est-(?:ce|il|elle)\s+pas)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
     private static readonly Regex OtherNumbers = new(@"(?<![\p{L}\p{N}])(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{2,4}|[0-9]{4}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}|[0-9]{2}(?:[\s.-]+[0-9]{2}){4}|[0-9]{3}[\s.-]+[0-9]{3}[\s.-]+[0-9]{4})(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
     private static readonly Regex SameTicket = new(@"\b(?:(?:ce|cet)\s+(?:meme\s+)?(?:ticket|dossier|incident)\b|(?:du|le|au) meme (?:ticket|dossier|incident)|(?:ticket|dossier|incident)\s+(?:precedent|cite|mentionne|ci-dessus))", RegexOptions.CultureInvariant);
     private static readonly Regex Qualified = new(@"\b(?:apres|une fois|suite a|a la suite de|a l.issue de|lorsque|quand)\b", RegexOptions.CultureInvariant);
@@ -63,7 +67,7 @@ internal static class RelaisAttribution
         return question + " " + WithoutReferences(subject);
     }
 
-    private sealed record Reference(string Id, int Start, int Length);
+    private sealed record Reference(string Id, int Start, int Length, bool Excluded);
 
     private static List<Reference> References(string question)
     {
@@ -73,6 +77,9 @@ internal static class RelaisAttribution
         foreach (Match mention in TicketIds.Matches(text))
         {
             if (mention.Value[0] == '#' && QualifiedCode.IsMatch(text[..mention.Index])) continue;
+            var before = text[..mention.Index];
+            // Negating an omission keeps the reference positive.
+            var excluded = ExcludedReference.IsMatch(before) && !KeptReference.IsMatch(before);
             var start = mention.Index;
             foreach (Capture capture in mention.Groups["id"].Captures)
             {
@@ -80,7 +87,7 @@ internal static class RelaisAttribution
                 // A list separator does not turn the beginning of another numeric value into a ticket.
                 if (!numbers.Any(number => capture.Index < number.Index + number.Length && end > number.Index)
                     && capture.Value.TrimStart('0') is { Length: > 0 } id)
-                    references.Add(new(id, start, end - start));
+                    references.Add(new(id, start, end - start, excluded));
                 start = end;
             }
         }
@@ -94,8 +101,12 @@ internal static class RelaisAttribution
         return new(text);
     }
 
-    internal static IReadOnlyList<string> ReferencedIds(string question) => References(question)
-        .Select(r => r.Id).Distinct(StringComparer.Ordinal).ToList();
+    internal static IReadOnlyList<string> ReferencedIds(string question)
+    {
+        var references = References(question);
+        var excluded = references.Where(r => r.Excluded).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        return references.Where(r => !r.Excluded && !excluded.Contains(r.Id)).Select(r => r.Id).Distinct(StringComparer.Ordinal).ToList();
+    }
 
     internal static bool ContinuesTicket(string question) => SameTicket.IsMatch(Normalize(question));
 
@@ -314,6 +325,16 @@ internal static class RelaisAttribution
     }
 
     internal static RelaisAttributionChoice Choose(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, bool broad = false)
+    {
+        var excluded = References(question).Where(r => r.Excluded).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        if (excluded.Count == 0) return Select(question, previousTicketKeys, items, broad);
+        var indices = Enumerable.Range(0, items.Count).Where(i => !excluded.Contains(items[i].TicketId)).ToList();
+        var choice = Select(question, previousTicketKeys, indices.Select(i => items[i]).ToList(), broad);
+        // A scope restriction must survive the caller's free-form mode without promoting a passage to proof.
+        return choice with { Evidence = choice.Evidence.Select(i => indices[i]).ToList(), Nearby = choice.Nearby.Select(i => indices[i]).ToList(), Exclusive = true };
+    }
+
+    private static RelaisAttributionChoice Select(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, bool broad)
     {
         var normalized = Normalize(question);
         var ids = ReferencedIds(question);

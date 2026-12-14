@@ -8,6 +8,7 @@ internal static class RelaisAttributionChecks
     {
         ReferenceCodes();
         ReferenceValues();
+        await ExcludedTicketsAsync(root);
         await LongOperationAsync();
         ApostrophizedOperation();
         static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
@@ -224,6 +225,75 @@ internal static class RelaisAttributionChecks
             && RelaisAttribution.ReferencedIds("Lire le dossier 2026.").SequenceEqual(["2026"])
             && RelaisAttribution.ReferencedIds("Lire le ticket 0100000000.").SequenceEqual(["100000000"]),
             "Une liste réelle, un point final, un numéro d’année explicite et un identifiant long gardent leur sens de tickets.");
+    }
+
+    private static async Task ExcludedTicketsAsync(string root)
+    {
+        const string question = "Je ne parle pas du ticket 4101. Comment réinitialiser le scanner ?";
+        var excluded = new RelaisAttributionItem("key-4101", "4101", "Scanner bloqué", "Le scanner refuse la commande.", "Réinitialiser le scanner avec le bouton rouge.");
+        var wanted = new RelaisAttributionItem("key-4102", "4102", "Scanner bloqué", "Le scanner refuse la commande.", "Réinitialiser le scanner depuis son panneau de commande.");
+        Require(RelaisAttribution.ReferencedIds(question).Count == 0
+            && RelaisAttribution.ReferencedIds("Le ticket 4101 n’est pas résolu.").SequenceEqual(["4101"])
+            && RelaisAttribution.ReferencedIds("Pas le ticket 4101, mais le dossier 4102.").SequenceEqual(["4102"])
+            && RelaisAttribution.ReferencedIds("Le ticket 4101, mais pas le ticket 4101.").Count == 0,
+            "La négation de la référence se distingue de celle de l’état, et une exclusion explicite prime sur la mention positive.");
+        foreach (var order in new[] { new[] { excluded, wanted }, new[] { wanted, excluded } })
+        {
+            var choice = RelaisAttribution.Choose(question, [], order);
+            Require(choice.Exclusive && !choice.Grounded && choice.Unconfirmed.Length == 0
+                && choice.Evidence.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId])
+                && choice.Nearby.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),
+                "Le ticket exclu ne fournit ni preuve ni carte, sans transformer la sélection ordinaire en confirmation.");
+            foreach (var positive in new[] { "Que contient le ticket 4101 ?", "Le ticket 4101 n’est pas résolu. Quelle solution contient-il ?", "Lire exclusivement le ticket 4101.",
+                "N’oublie pas le ticket 4101.", "N’exclus pas le ticket 4101.", "Ne pas exclure le ticket 4101.", "N’est-ce pas le ticket 4101 ?" })
+            {
+                var kept = RelaisAttribution.Choose(positive, [], order);
+                Require(kept.Exclusive && kept.Evidence.Select(i => order[i].TicketId).SequenceEqual([excluded.TicketId]),
+                    "Une référence positive garde son périmètre, même lorsque son état est nié.");
+            }
+            var mixed = RelaisAttribution.Choose("Pas le ticket 4101. Décrivez le dossier 4102.", [], order);
+            Require(mixed.Evidence.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),
+                "La référence positive conserve son attribution en présence d’une autre référence exclue.");
+            var broad = RelaisAttribution.Choose(question, [], order, broad: true);
+            Require(broad.Exclusive && broad.Evidence.Concat(broad.Nearby).All(i => order[i] != excluded),
+                "Une demande large ne réintroduit pas le dossier explicitement exclu.");
+        }
+        Require(!RelaisChatPolicy.StrictEvidence, "Ce contrôle exerce le modèle sans citations seules ni politique de preuve stricte.");
+        var fixtures = new[] { excluded, wanted }.Select((item, i) => new RelaisQualityChecks.Ticket(item.TicketId, "scanner", item.Title, "matériel",
+            item.Problem, [], item.Solution, i + 1)).ToArray();
+        for (var order = 0; order < 2; order++)
+        {
+            var library = order == 0 ? fixtures : fixtures.Reverse().ToArray();
+            var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, "references-exclues-" + order), new(library, []));
+            async Task<(RelaisLocalAnswer Answer, List<string> Passages)> Ask(string message, string solution)
+            {
+                var passages = new List<string>();
+                var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, talk: new()
+                {
+                    Quotes = false,
+                    Vectors = (_, _) => Task.FromResult<byte[][]?>(null),
+                    Write = (writing, text, _, _) =>
+                    {
+                        if (writing.Instructions == RelaisPrompts.Understand.Instructions)
+                            return Task.FromResult("""{"objet":"scanner","genre":"recherche","recherche":"réinitialiser le scanner"}""");
+                        if (writing.Instructions == RelaisPrompts.General.Instructions) return Task.FromResult("Connu : non");
+                        passages.Add(text);
+                        return Task.FromResult("Utiles : 1\n" + solution + " [1]");
+                    }
+                });
+                return (answer, passages);
+            }
+            var denied = await Ask(question, wanted.Solution);
+            Require(denied.Passages.Count == 1 && denied.Passages[0].Contains(wanted.Solution, StringComparison.Ordinal)
+                && !denied.Passages[0].Contains(excluded.Solution, StringComparison.Ordinal)
+                && denied.Answer.Sources.Select(s => s.Ticket.Id).SequenceEqual([wanted.TicketId])
+                && denied.Answer.Similar.All(s => s.Ticket.Id != excluded.TicketId),
+                "Le modèle libre ne reçoit ni ne cite la solution du dossier exclu, quel que soit l’ordre des données.");
+            var kept = await Ask("Que contient le ticket 4101 ?", excluded.Solution);
+            Require(kept.Passages.Count == 1 && kept.Passages[0].Contains(excluded.Solution, StringComparison.Ordinal)
+                && kept.Answer.Sources.Select(s => s.Ticket.Id).SequenceEqual([excluded.TicketId]),
+                "Le même dossier reste lisible par le modèle quand sa référence est positive.");
+        }
     }
 
     private static async Task LibraryAsync(string root)
