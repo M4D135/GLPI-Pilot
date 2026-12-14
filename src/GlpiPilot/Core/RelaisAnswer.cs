@@ -999,8 +999,10 @@ internal static class RelaisAnswer
         var discarded = confirm is not null && !RelaisMessage.NamesTicket(message) ? new List<RelaisCase>() : null;
         var failed = asked.Failed ? asked.Thread!.Said : null;
         var search = message + " " + reading.Search;
+        // What is asked of each ticket: the message as it was typed, after the subject that it continues.
+        var question = reading.Kind == RelaisReading.FollowUp && reading.Search.Length > 0 ? reading.Search + "\n" + message : message;
         var cases = stateOnly ? await RelaisSearch.CasesAsync(store, installation, direct, message, direct.Count, false, ct, named: ids).ConfigureAwait(false)
-            : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded).ConfigureAwait(false);
+            : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded, discarded is null ? null : question).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
         var named = ids.Count == 0 ? null : await RelaisNamedTickets.ReadAsync(store, installation, ids, members, stateOnly, message, ct).ConfigureAwait(false);
@@ -1019,7 +1021,6 @@ internal static class RelaisAnswer
         }
         var attributed = members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
         var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, attributed, talk.Recall, broad);
-        var question = reading.Kind == RelaisReading.FollowUp && reading.Search.Length > 0 ? reading.Search + "\n" + message : message;
         var rejected = new HashSet<string>(StringComparer.Ordinal);
         List<RelaisCase>? confirmed = null;
         if (confirm is not null && discarded is not null && !choice.Exclusive && choice.Unconfirmed.Length == 0 && choice.Excluded.Count == 0)
