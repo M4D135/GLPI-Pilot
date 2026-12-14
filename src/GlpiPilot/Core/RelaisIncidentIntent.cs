@@ -8,7 +8,7 @@ internal static class RelaisIncidentIntent
 {
     internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes);
 
-    private const string State = @"resolus? (?:ou|et) (?:clos|clotures?)|(?:encore )?ouverts?|non resolus?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
+    private const string State = @"resolus? (?:ou|et) (?:clos|clotures?)|(?:encore )?ouverts?|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);
     // A group is a filter where a determiner names it (« du groupe réseau »), not in « un achat groupé ».
     private const string Assignment = @"technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?";
@@ -18,7 +18,7 @@ internal static class RelaisIncidentIntent
 
     private static readonly Regex Listing = new(
         @"^(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
-        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
+        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)\b(?:\s+(?:(?:qui\s+)?(?:sont|est)\s+)?(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?|retours?\s+(?:d['’]\s*|des\s+|de\s+l['’]\s*)?(?:utilisat(?:eur|rice)s?|agents?|collegues?|usagers?))";
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
@@ -45,7 +45,7 @@ internal static class RelaisIncidentIntent
     private static readonly Regex Procedure = new(@"\b(?:comment|que faire|quoi faire|que dois-je faire|que faut-il faire|marche a suivre|procedure|quelle solution|une solution|la solution|des solutions|pourquoi|resoudre|corriger|reparer|depanner|quelles?\s+(?:etapes?|manipulations?)\s+(?:suivre|effectuer|realiser|faire))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Quoted = new(@"«[^»]*»|“[^”]*”|""[^""]*""", RegexOptions.CultureInvariant);
     private static readonly Regex People = new(@"\b(?:technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|priorites?|categories?)\b", RegexOptions.CultureInvariant);
-    private static readonly Regex Settled = new(@"^(?:resolus?|clos|clotures?)(?:\s|$)", RegexOptions.CultureInvariant);
+    private static readonly Regex Settled = new(@"^resolus?(?:\s|$)", RegexOptions.CultureInvariant);
     // « Un agent signale que … », « Un collègue a un vieux téléphone … » name who reports or owns it, not what to search for.
     private static readonly Regex Reporter = new(@"^(?:(?:un|une|l['’]|le|la|mon|ma|notre|nos|les|des)\s*)?(?:nouv(?:eau|el|elle|eaux|elles)\s+)?(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?|arrivant\w*|stagiaires?)\b(?:\s+[\p{L}'’-]+){0,3}?\s+(?:(?:signal\w*|indiqu\w*|dit|disent|expliqu\w*|rapport\w*|ecri\w*|precis\w*)\s+(?:que\s+|qu['’]\s*)|(?:a|ont)\s+(?=(?:un|une|des|son|sa|ses|leur|leurs)\b))",
         RegexOptions.CultureInvariant);

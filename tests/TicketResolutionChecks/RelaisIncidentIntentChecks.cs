@@ -60,6 +60,25 @@ internal static class RelaisIncidentIntentChecks
         Check(Reads("Quelqu’un a déjà demandé comment fusionner deux fichiers PDF ?","comment fusionner deux fichiers pdf")
             && RelaisIncidentIntent.Query("Quelqu’un a déjà demandé comment réparer l’imprimante ?") is null,
             "03.3 voisin : la demande rapportée garde son exception, sans masquer le verbe réparer.");
+        Check(Reads("Liste les dossiers du projecteur qui ne sont pas résolus.","projecteur",1,2,3,4)
+            && Reads("Liste les tickets qui ne sont pas résolus sur le projecteur.","projecteur",1,2,3,4)
+            && Reads("Quel ticket du routeur n’est pas résolu ?","routeur",1,2,3,4),
+            "06.1 : la négation du statut résolu est lue en entier.");
+        Check(Reads("Liste les dossiers du projecteur qui sont résolus.","projecteur",5)
+            && Reads("Liste les dossiers du projecteur non résolus.","projecteur",1,2,3,4),
+            "06.1 voisin : les états résolu et non résolu déjà reconnus gardent leurs codes.");
+        Check(Reads("Quels tickets sont ouverts sur le projecteur ?","projecteur",1,2,3,4)
+            && Reads("Quels tickets qui sont en attente concernent le projecteur ?","projecteur",4),
+            "06.2 : la copule devant le statut ne supprime pas le filtre.");
+        Check(Reads("Quels tickets ouverts concernent le projecteur ?","projecteur",1,2,3,4)
+            && Reads("Quels tickets en attente concernent le projecteur ?","projecteur",4),
+            "06.2 voisin : les statuts sans copule restent identiques.");
+        Check(Reads("Y a-t-il un incident clôturé sur la borne ?","borne",6)
+            && Reads("Y a-t-il un ticket clos sur la borne ?","borne",6),
+            "06.3 : la recherche d’un ticket clos applique seulement le statut clos.");
+        Check(RelaisIncidentIntent.Query("Y a-t-il un incident résolu sur la borne ?") is null
+            && Reads("Liste les incidents résolus sur la borne.","borne",5),
+            "06.3 voisin : la demande de solution résolue et la liste explicite gardent leurs parcours.");
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 
