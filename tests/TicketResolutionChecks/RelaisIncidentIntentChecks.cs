@@ -79,6 +79,27 @@ internal static class RelaisIncidentIntentChecks
         Check(RelaisIncidentIntent.Query("Y a-t-il un incident résolu sur la borne ?") is null
             && Reads("Liste les incidents résolus sur la borne.","borne",5),
             "06.3 voisin : la demande de solution résolue et la liste explicite gardent leurs parcours.");
+        Check(RelaisIncidentIntent.Query("Liste les tickets ouverts créés ce matin sur l’imprimante.") is null
+            && RelaisIncidentIntent.Query("Liste les tickets ouverts créés ce soir sur le routeur.") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket créé au cours des trois derniers jours sur la borne ?") is null
+            && Reads("Y a-t-il un ticket sur l’imprimante qui est bloquée depuis hier ?","imprimante qui est bloquee depuis hier"),
+            "06.4 : une période portant sur le ticket est laissée au parcours qui sait la filtrer.");
+        Check(Reads("Liste les tickets ouverts sur le routeur.","routeur",1,2,3,4)
+            && Reads("Ce matin, l’imprimante est bloquée : y a-t-il un ticket ?","ce matin, l’imprimante est bloquee")
+            && Reads("Y a-t-il un ticket sur le routeur bloqué ce matin ?","routeur bloque ce matin")
+            && RelaisIncidentIntent.Query("Liste les tickets sur le routeur qui tombe en panne, créés hier.") is null
+            && RelaisIncidentIntent.Query("Quels incidents du terminal après le 12 janvier ?") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket sur l’imprimante depuis lundi ?") is null,
+            "06.4 voisin : la circonstance d’une panne n’est pas une période de ticket.");
+        Check(Reads("Y a-t-il un ticket sur l’erreur 2007 ?","erreur 2007")
+            && Reads("Y a-t-il un ticket sur la version 2024 du logiciel ?","version 2024 du logiciel"),
+            "27.3 : un code ou une version 20xx reste dans le sujet.");
+        Check(RelaisIncidentIntent.Query("Liste les tickets créés en 2007 sur le projecteur.") is null
+            && RelaisIncidentIntent.Query("Y a-t-il un ticket créé en 2007 sur la borne ?") is null
+            && RelaisIncidentIntent.Query("Liste les tickets créés le 14/12/2026 sur la borne.") is null
+            && RelaisIncidentIntent.Query("Liste les tickets créés le 14 décembre 2026 sur la borne.") is null
+            && Reads("Y a-t-il un ticket sur l’erreur 4097 ?","erreur 4097"),
+            "27.3 voisin : une année contextualisée reste temporelle et un autre code reste inchangé.");
         if (failures.Count>0) throw new InvalidOperationException(string.Join(Environment.NewLine,failures));
     }
 

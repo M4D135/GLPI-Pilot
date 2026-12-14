@@ -12,9 +12,14 @@ internal static class RelaisIncidentIntent
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);
     // A group is a filter where a determiner names it (« du groupe réseau »), not in « un achat groupé ».
     private const string Assignment = @"technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?";
-    private const string Period = @"dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|20\d{2}";
+    private const string CalendarDate = @"(?:le|du|au)\s+(?:\d{1,2}[/-]\d{1,2}(?:[/-](?:20)?\d{2})?|\d{1,2}\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)(?:\s+20\d{2})?)";
+    private const string Period = @"dates?|depuis|hier|aujourd['’]hui|semaine|mois|(?:ce|cet|cette)\s+(?:matin|soir|nuit|journee|apres-midi)|(?:ces|les|des)\s+(?:\d+|[\p{L}-]+)\s+(?:dernier(?:e)?s?\s+)?(?:jours?|heures?)|(?:avant|apres|entre) le (?:\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\w*|(?:en|annees?)\s+20\d{2}|" + CalendarDate;
     private static readonly Regex OtherFilters = new(@"\b(?:" + Assignment + "|" + Period + @")\b", RegexOptions.CultureInvariant);
     private static readonly Regex AssignmentFilters = new(@"\b(?:" + Assignment + @")\b", RegexOptions.CultureInvariant);
+    private static readonly Regex PeriodFilters = new(@"\b(?:" + Period + @")\b", RegexOptions.CultureInvariant);
+    private static readonly Regex DatedRecordClause = new(@"[,;]\s*(?:(?:qui )?(?:a|ont|est|sont)\s+(?:ete\s+)?)?(?:creee?s?|ouverte?s?|saisie?s?|enregistree?s?|cloturee?s?|fermee?s?|resolue?s?)\s+(?:(?:au cours|a partir)\s+(?:de\s+)?)?(?:" + Period + @")\b", RegexOptions.CultureInvariant);
+    // A relative needs its own antecedent; a record's creation still qualifies the ticket.
+    private static readonly Regex DescriptionClause = new(@"\S\s+(?<clause>(?:qui|que|dont|ou|est|sont|etait|etaient|reste|restent)\b)(?!\s+(?:(?:a|ont|est|sont)\s+)?(?:ete\s+)?(?:cree|ouvert|saisi|enregistre|cloture|ferme|resolu)\w*\b)", RegexOptions.CultureInvariant);
 
     private static readonly Regex Listing = new(
         @"^(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
@@ -104,16 +109,36 @@ internal static class RelaisIncidentIntent
                 : Build(question, description, narrated.Groups["etat"].Value, true);
         }
         var match = Listing.Match(whole);
-        if (match.Success) return OtherFilters.IsMatch(whole) || !Asks(whole, match.Groups[0]) ? null : Build(question, match.Groups["sujet"].Value, match.Groups["etat"].Value, false);
+        if (match.Success) return Asks(whole, match.Groups[0]) ? Read(question, whole, match, false) : null;
         var asked = Asked.Match(whole);
         if (!asked.Success || !Asks(whole, asked.Groups["ask"])) return null;
+        return Read(question, whole, asked, true);
+    }
+
+    private static Request? Read(string question, string whole, Match match, bool worded)
+    {
+        if (AssignmentFilters.IsMatch(whole)) return null;
+        var ask = match.Groups["ask"].Value;
+        var subject = match.Groups["sujet"];
         // Someone who reported, asked for or met the incident itself frames it: when it happened belongs to its description.
-        var ask = asked.Groups["ask"].Value;
-        if ((Witnessed.IsMatch(ask) && !Recorded.IsMatch(ask) ? AssignmentFilters : OtherFilters).IsMatch(whole)) return null;
+        if (!(Witnessed.IsMatch(ask) && !Recorded.IsMatch(ask)))
+        {
+            var unquoted = Quoted.Replace(whole, quoted => new string(' ', quoted.Length));
+            var tail = unquoted.Substring(subject.Index, subject.Length);
+            var clause = DescriptionClause.Match(tail);
+            var boundary = clause.Success ? clause.Groups["clause"].Index : tail.Length;
+            // A device's symptom also starts a description without a relative clause.
+            foreach (Match symptom in Regex.Matches(tail, @"[\p{L}\p{N}]+", RegexOptions.CultureInvariant))
+                if (Symptom.Contains(symptom.Value) && Terms(tail[..symptom.Index]).Any(term =>
+                    TicketLibraryResolutionService.RelaisNormalize(term.Text) is var word
+                    && !Vague.Contains(word) && !Symptom.Contains(word) && !Modifier.Contains(word)))
+                { boundary = Math.Min(boundary, symptom.Index); break; }
+            if (PeriodFilters.IsMatch(unquoted[..(subject.Index + boundary)]) || DatedRecordClause.IsMatch(unquoted)) return null;
+        }
         // « … ? Je cherche le ticket correspondant. » What follows the question frames the search, it does not describe the incident.
-        var subject = asked.Groups["sujet"].Value;
-        var end = subject.IndexOf('?');
-        return Build(question, end > 0 && subject[(end + 1)..].Trim().Length > 0 ? subject[..end] : subject, asked.Groups["etat"].Value, true);
+        var text = subject.Value;
+        var end = text.IndexOf('?');
+        return Build(question, worded && end > 0 && text[(end + 1)..].Trim().Length > 0 ? text[..end] : text, match.Groups["etat"].Value, worded);
     }
 
     private static readonly Regex Address = new(@"\badresses?\s+(?:e-?)?mails?\b", RegexOptions.CultureInvariant);
