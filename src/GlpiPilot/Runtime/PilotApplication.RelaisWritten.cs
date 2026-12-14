@@ -178,7 +178,7 @@ public sealed partial class PilotApplication
             // Select before the live-read budget. A more distant candidate may be the only one documenting the requested action.
             var members = cases.SelectMany((found, group) => found.Also.Prepend(found.Ticket).Select(view => (View: view, Group: group))).ToList();
             var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(turn.ScopedQuestion, turn.Asked.Thread), turn.Asked.Thread?.Cited ?? [],
-                members.Select(m => RelaisAttributionItem.Of(m.View, user)).ToList());
+                members.Select(m => RelaisAttributionItem.Of(m.View, user)).ToList(), turn.Talk.Recall);
             var sources = choice.Evidence.Concat(choice.Nearby).Distinct().Select(index => members[index])
                 .Select(m => TicketLibraryRelaisAssistant.Source(m.View, m.Group, user));
             await TicketLibraryRelaisAssistant.CorroborateAsync(sources.Where(s => !Known(s.Key)), async source =>
@@ -304,7 +304,7 @@ public sealed partial class PilotApplication
         var tickets = found.Where(p => p.Source.TicketId.Length > 0).ToList();
         var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(turn.ScopedQuestion, asked.Thread), asked.Thread?.Cited ?? [],
             tickets.Select(p => new RelaisAttributionItem(turn.User ? p.Source.Key : p.Key, turn.User ? "" : p.Source.TicketId,
-                turn.User ? "" : p.Title, turn.User ? "" : p.Problem, p.Source.VerifiedSolution ? p.Source.Text : "")).ToList());
+                turn.User ? "" : p.Title, turn.User ? "" : p.Problem, p.Source.VerifiedSolution ? p.Source.Text : "")).ToList(), talk.Recall);
         var admitted = attribution.Evidence.Select(index => tickets[index]).ToHashSet();
         var procedure = RelaisAdministrativeClosure.RequestsProcedure(turn.Question);
         var questionWords = TicketLibraryResolutionService.RelaisContentWords(turn.Question).ToHashSet(StringComparer.Ordinal);

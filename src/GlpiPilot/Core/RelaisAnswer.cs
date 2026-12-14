@@ -816,7 +816,7 @@ internal static class RelaisAnswer
         var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
-        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList(), broad);
+        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList(), talk.Recall, broad);
         var retainedMembers = !talk.Quotes && !RelaisChatPolicy.StrictEvidence && !choice.Exclusive && !choice.Grounded
             ? members.Where((_, i) => !choice.Excluded.Contains(i)).ToHashSet() : choice.Evidence.Select(i => members[i]).ToHashSet();
         var allowedNear = choice.Nearby.Select(i => members[i]).ToHashSet();

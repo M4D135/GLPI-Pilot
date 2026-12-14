@@ -343,6 +343,18 @@ internal static class RelaisAttribution
         return Duration.IsMatch(q) || QuantityAsked.IsMatch(q) || NextStep.IsMatch(q) && (Qualified.IsMatch(q) || Action.IsMatch(q));
     }
 
+    /// <summary>A word of the house and what it means ask for the same thing: what either wording supports is kept.</summary>
+    internal static RelaisAttributionChoice Choose(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, RelaisRecall? recall, bool broad = false)
+    {
+        var choice = Choose(question, previousTicketKeys, items, broad);
+        foreach (var other in (recall?.Rewordings(question) ?? []).Select(said => Choose(said, previousTicketKeys, items, broad)))
+            choice = choice with
+            {
+                Evidence = choice.Evidence.Union(other.Evidence).ToList(), Nearby = choice.Nearby.Union(other.Nearby).ToList(),
+                Unconfirmed = choice.Unconfirmed.Length == 0 || other.Unconfirmed.Length == 0 ? "" : choice.Unconfirmed, Grounded = choice.Grounded || other.Grounded
+            };
+        return choice;
+    }
     internal static RelaisAttributionChoice Choose(string question, IReadOnlyList<string> previousTicketKeys, IReadOnlyList<RelaisAttributionItem> items, bool broad = false)
     {
         var excluded = References(question).Where(r => r.Excluded).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);

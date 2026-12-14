@@ -13,6 +13,8 @@ internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictio
     /// <summary>The tickets that the memory leaves out of this question.</summary>
     internal IReadOnlyCollection<string> Left { get; init; } = [];
     internal string OperatorQuestion { get; init; } = "";
+    /// <summary>The memory that explains the words of the house in the question.</summary>
+    internal RelaisRecall? Recall { get; init; }
     internal double? Closeness(string key) => Meaning.TryGetValue(key, out var closeness) ? closeness : null;
     /// <summary>How close the closest ticket of all is.</summary>
     internal double Closest { get; } = Meaning.Values.DefaultIfEmpty().Max();
@@ -93,7 +95,7 @@ internal static class RelaisSearch
                 .Where(ticket => HoldsNumeric(ticket.Document, value, publicOnly)).Select(ticket => ticket.Document.Key));
         }
         var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
-            { OperatorQuestion = message };
+            { OperatorQuestion = message, Recall = recall };
         return recall is not { Failed.Count: > 0 } ? ranking : ranking with
         {
             Keys = keys.Where(key => !recall.Failed.Contains(key)).ToList(), Precise = ranking.Precise.Where(key => !recall.Failed.Contains(key)).ToList(), Left = recall.Failed.Where(RelaisAnswer.IsTicket).ToList()
@@ -123,7 +125,7 @@ internal static class RelaisSearch
             var pool = await CasesAsync(store, installation, left.Union(ranking.Precise).Union(ranking.Keys.Take(RelaisThresholds.Depth)).ToList(),
                 question, RelaisThresholds.RerankTickets * 2, publicOnly, ct, left, named).ConfigureAwait(false);
             var members = pool.SelectMany(c => c.Also.Prepend(c.Ticket)).Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
-            var choice = RelaisAttribution.Choose(ranking.OperatorQuestion, [], members);
+            var choice = RelaisAttribution.Choose(ranking.OperatorQuestion, [], members, ranking.Recall);
             if (choice.Grounded)
             {
                 var matching = choice.Evidence.Select(i => members[i].Key).Take(RelaisThresholds.Tickets).ToList();

@@ -64,7 +64,7 @@ internal static class RelaisHarnessAnswer
     internal sealed record Source(RelaisToolTicket? Ticket = null, RelaisDocumentSource? Document = null, RelaisConversationSource? Conversation = null, RelaisHelpSource? Help = null);
 
     internal static (string Text, List<Source> Cited, List<RelaisToolTicket> Others) Sourced(RelaisHarnessResult result, RelaisToolbox tools,
-        string question = "", RelaisThread? thread = null)
+        string question = "", RelaisThread? thread = null, RelaisRecall? recall = null)
     {
         IReadOnlyCollection<string> allowed = tools.SourceIds;
         var nearby = tools.Tickets.ToList();
@@ -73,7 +73,7 @@ internal static class RelaisHarnessAnswer
             var tickets = tools.Tickets;
             var attribution = RelaisAttribution.Choose(RelaisAttribution.ForThread(question, thread), thread?.Cited ?? [],
                 tickets.Select(t => new RelaisAttributionItem(TicketLibraryRules.Key(new(t.Id, t.Url)), t.Id, t.Title, t.Problem,
-                    t.IndexOnly ? "" : t.Solution)).ToList());
+                    t.IndexOnly ? "" : t.Solution)).ToList(), recall);
             if (thread is { Cited.Count: > 0 } && RelaisAttribution.ReferencedIds(question).Count == 0 &&
                 Regex.IsMatch(question, @"\b(?:lis|relis|ouvre|affiche|consulte)-le\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
             {
@@ -131,10 +131,10 @@ internal static class RelaisHarnessAnswer
         return thread is not null && Regex.IsMatch(text, filter, RegexOptions.CultureInvariant) && CountAnswers(thread.Question, null);
     }
 
-    internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps)
+    internal static RelaisLocalAnswer Local(RelaisHarnessResult result, RelaisToolbox tools, string question, RelaisThread? thread, IReadOnlyList<RelaisLocalStep> steps, RelaisRecall? recall = null)
     {
         static TicketReference Of(RelaisToolTicket ticket) => new(ticket.Id, ticket.Url);
-        var (text, cited, others) = Sourced(result, tools, question, thread);
+        var (text, cited, others) = Sourced(result, tools, question, thread, recall);
         // The passage of the library, whose content was checked again just before. A ticket without a solution shows its problem.
         var sources = new List<RelaisSolutionSource>();
         var points = new List<RelaisLocalPoint>();
