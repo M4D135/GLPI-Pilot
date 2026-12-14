@@ -226,13 +226,24 @@ public sealed partial class TicketLibraryStore
         return vocabulary;
     }, ct);
 
-    // Changes with any ticket of the installation saved, replaced, solved again or deleted.
+    // Changes with the complete, current solved tickets learnt by the caches.
     private static string RelaisStamp(SqliteConnection c, string installation)
     {
-        using var command = Command(c, null, "SELECT COUNT(*),TOTAL(local_revision),TOTAL(details_current),TOTAL(COALESCE(status_code,0)),COALESCE(MAX(rowid),0) FROM ticket_library_tickets WHERE installation=$installation", ("$installation", installation));
+        using var command = Command(c, null, "SELECT ticket_key,local_revision,status_code FROM ticket_library_tickets WHERE installation=$installation AND status_code IN (5,6) AND details_current=1 AND detail_complete=1 ORDER BY status_code,ticket_key", ("$installation", installation));
         using var reader = command.ExecuteReader();
-        reader.Read();
-        return string.Join('|', Enumerable.Range(0, 5).Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture)));
+        using var stamp = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        Span<byte> version = stackalloc byte[20];
+        while (reader.Read())
+        {
+            var key = Encoding.UTF8.GetBytes(reader.GetString(0));
+            // Length-prefixed identities distinguish simultaneous arrivals and departures.
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(version, key.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[4..], reader.GetInt64(1));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(version[12..], reader.GetInt64(2));
+            stamp.AppendData(version);
+            stamp.AppendData(key);
+        }
+        return Convert.ToHexString(stamp.GetHashAndReset());
     }
 
     // The first fragment of every solution row of the installation's solved tickets, with the ticket title.
