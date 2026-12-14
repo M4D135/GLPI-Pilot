@@ -90,6 +90,22 @@ internal static class RelaisQualityChecks
             "La suppression de la politesse doit conserver les positions et les caractères de la demande d’origine.");
     }
 
+    private static void ErrorNumbers()
+    {
+        foreach (var question in new[]
+        {
+            "Y a-t-il un ticket sur l’erreur #404 ?", "Y a-t-il un ticket sur le code #503 ?",
+            "Y a-t-il un ticket sur le code d’erreur : #502 ?"
+        })
+            Require(!RelaisMessage.NamesTicket(question), "Un code d’erreur est pris pour un numéro de ticket : " + question);
+        foreach (var question in new[] { "Ouvre le ticket #404.", "Ouvre le ticket 404.", "Pour l’erreur #404, lis la fiche #8501." })
+            Require(RelaisMessage.NamesTicket(question), "Une référence explicite au ticket a été perdue : " + question);
+        Require(RelaisMessage.Read("Pourquoi l’erreur #404 ?", "L’erreur #404 indique une page absente.").Kind == RelaisMessage.FollowUp,
+            "Un code d’erreur force la lecture d’un ticket au lieu de poursuivre l’explication.");
+        Require(RelaisMessage.Read("Pourquoi le ticket #404 ?", "Le ticket #404 indique une page absente.").Kind == RelaisMessage.Search,
+            "Un vrai numéro de ticket doit toujours déclencher sa lecture.");
+    }
+
     private static Task<(TicketLibraryStore Store, string Installation)> WordFixtureAsync(string root, string description) =>
         OpenAsync(root, new([new("9751", "matériel", "Périphérique indisponible", "Matériel", description, [], "Le câble a été remplacé.", 0)], []));
 
@@ -203,6 +219,7 @@ internal static class RelaisQualityChecks
     internal static async Task WordsAsync(string root)
     {
         MessageAccents();
+        ErrorNumbers();
         await FamilyPluralsAsync(root);
         await ShortKeysAsync(root);
         await WordAccentsAsync(root);
