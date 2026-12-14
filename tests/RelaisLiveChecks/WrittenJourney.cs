@@ -190,7 +190,7 @@ internal static class WrittenJourney
             chat = (await Ask(jam, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].")).GetProperty("conversationId").GetString()!;
             reply = await Ask("j’ai rien compris", Read("conversation", "rien", ""), "", chat);
             Ensure(Kinds() == "understand" && titles.Count == 0 && read.Count == 0 && Mode(reply) == "written" && reply.GetProperty("answer").GetString() == "Le ticket résolu « Kyocera FS-2100 : bourrage papier dans le bac 2 » dit [1] :\n"
-                + "1. Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\nDites-moi à quelle étape vous bloquez." && reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString() == ""
+                + "1. Le galet d’entraînement du bac 2 a été remplacé, puis le compteur remis à zéro.\n\nDites-moi si cela ne suffit pas." && reply.GetProperty("points").EnumerateArray().Single().GetProperty("quote").GetString() == ""
                 && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "71" && reply.GetProperty("mark").GetString() == "", "told again", Trace(reply));
             // A request for another solution retains the printer subject and its already-tried roller.
             reply = await Ask("une autre solution ?", Read("conversation", "rien", ""), queueAnswer, chat);

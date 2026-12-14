@@ -248,6 +248,7 @@ internal static class RelaisAnswerChecks
         Require(RelaisPrompts.StepByStep([(RelaisPrompts.TicketTold("Bourrage"), ["Ouvrez.", "Changez."]), (RelaisPrompts.SheetTold("Nettoyer"), ["Soufflez."]), (RelaisPrompts.TicketTold(""), ["Testez."]), (RelaisPrompts.ArticleTold("Bac"), ["Tirez."])])
             == "Le ticket résolu « Bourrage » dit [1] :\n1. Ouvrez.\n2. Changez.\n\nLa fiche générale « Nettoyer » dit [2] :\n1. Soufflez.\n\nLa solution publiée dit [3] :\n1. Testez.\n\nL’article de la FAQ « Bac » dit [4] :\n1. Tirez.\n\n"
             + "Dites-moi à quelle étape vous bloquez.", "Des sources dites pas à pas.");
+        Require(RelaisPrompts.StepByStep([("Le ticket", ["Testez."]), ("La fiche", ["Soufflez."])]).EndsWith("\n\nDites-moi si cela ne suffit pas.", StringComparison.Ordinal), "Sans étapes à suivre, rien ne demande où la personne bloque.");
         Require(RelaisAnswerText.WordsCiting("Videz le cache [1]. Changez le galet [2].", 2).SetEquals(TicketLibraryResolutionService.RelaisContentWords(". Changez le galet")), "Mots d’un renvoi.");
 
         // While it is written, nothing of the first line, no copied label, no half citation; and it ends as the answer does.
@@ -545,7 +546,7 @@ internal static class RelaisAnswerChecks
         Require(RelaisAnswerText.Steps("1. Ouvrez le capot\n2) Refermez le capot").SequenceEqual(["Ouvrez le capot", "Refermez le capot"]),
             "Le découpage ordinaire des étapes conserve son traitement des vrais numéros.");
         var simple = (await C4SheetQuoteAsync(Path.Combine(root, "c4-version-neighbour"), "Le service a été redémarré.", true)).Answer;
-        Require(simple.Message == "La fiche générale « Maintenance du service » dit [1] :\n1. Le service a été redémarré.\n\nDites-moi à quelle étape vous bloquez.",
+        Require(simple.Message == "La fiche générale « Maintenance du service » dit [1] :\n1. Le service a été redémarré.\n\nDites-moi si cela ne suffit pas.",
             "Une citation simple conserve sa présentation.");
     }
 
@@ -1089,7 +1090,7 @@ internal static class RelaisAnswerChecks
         model = new Model { Reading = Read("conversation", "rien", "") };
         answer = await Ask(model, "j’ai rien compris", paper);
         Require(model.Asked.Count == 1 && asked.Count == 0 && answer is { Mode: "written", Mark.Length: 0, Unverified.Count: 0, Examined: 1 } && answer.Message == "Le ticket résolu « Bourrage papier sur l’imprimante de l’accueil » dit [1] :\n"
-            + "1. Le galet d’entraînement usé a été remplacé.\n\nLa fiche générale « Cc et Cci » dit [2] :\n1. Cci cache les destinataires.\n\nDites-moi à quelle étape vous bloquez."
+            + "1. Le galet d’entraînement usé a été remplacé.\n\nLa fiche générale « Cc et Cci » dit [2] :\n1. Cci cache les destinataires.\n\nDites-moi si cela ne suffit pas."
             && answer.Points.Select(p => p.SourceKey).SequenceEqual(paper.Cited) && answer.Points[0].Quote.Length == 0 && answer.Points[1].Sheet is { Title: "Cc et Cci" } && answer.Sources.Single().Excerpt == "Le galet d’entraînement usé a été remplacé."
             && answer.Thread is { Subject: "Imprimante, bourrage papier (galet)", Question: "j’ai rien compris" } && answer.Thread.Cited.SequenceEqual(paper.Cited) && answer.Thread.Said.SequenceEqual(paper.Cited), "Redite : " + Show(answer));
         answer = await Ask(model = new() { Reading = Read("suite", "rien", "Imprimante", "oui") }, "c’est à dire ?", answer.Thread);
@@ -1231,7 +1232,7 @@ internal static class RelaisAnswerChecks
             Require(MayBeNone(model) == limited && about.Mode == "advice" && about.SimilarCount == (limited ? 0 : 1) && about.Similar.Count == about.SimilarCount, "Titre interne, audience limitée " + limited + " : " + Show(about));
         }
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "explique", "", default, publicOnly: true, talk: new(answer.Thread) { Write = new Model { Reading = Read("suite", "rien", "Imprimante", "non") }.WriteAsync });
-        Require(answer.Message == "La solution publiée dit [1] :\n1. La file de l’imprimante Atlas a été vidée, puis le service relancé.\n\nDites-moi à quelle étape vous bloquez." && answer.Sources.Single().Title == "Solution publiée", "Redite pour une audience limitée : " + Show(answer));
+        Require(answer.Message == "La solution publiée dit [1] :\n1. La file de l’imprimante Atlas a été vidée, puis le service relancé.\n\nDites-moi si cela ne suffit pas." && answer.Sources.Single().Title == "Solution publiée", "Redite pour une audience limitée : " + Show(answer));
 
         // Without a language model, the search by meaning ranks what the words find.
         var (library, home) = await RelaisAssistantChecks.LibraryAsync(Path.Combine(root, "answer-none"));

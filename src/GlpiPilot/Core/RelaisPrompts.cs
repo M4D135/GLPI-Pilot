@@ -258,10 +258,14 @@ internal static class RelaisPrompts
     internal static string SheetsMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus ; d’après une fiche générale :"
         : "Aucun ticket résolu ne correspond exactement ; d’après une fiche générale :";
 
-    /// <summary>Sources told step by step, each step as it is written.</summary>
-    internal static string StepByStep(IEnumerable<(string Source, IReadOnlyList<string> Steps)> told) => string.Join("\n\n", told.Select((source, i) =>
-        source.Source + " dit [" + (i + 1).ToString(CultureInfo.InvariantCulture) + "] :\n" + string.Join('\n', source.Steps.Select((step, k) => (k + 1).ToString(CultureInfo.InvariantCulture) + ". " + step)))
-        .Append("Dites-moi à quelle étape vous bloquez."));
+    /// <summary>Sources told step by step, each step as it is written. One entry alone is no procedure to be stuck in.</summary>
+    internal static string StepByStep(IEnumerable<(string Source, IReadOnlyList<string> Steps)> told)
+    {
+        var sources = told.ToList();
+        return string.Join("\n\n", sources.Select((source, i) =>
+            source.Source + " dit [" + (i + 1).ToString(CultureInfo.InvariantCulture) + "] :\n" + string.Join('\n', source.Steps.Select((step, k) => (k + 1).ToString(CultureInfo.InvariantCulture) + ". " + step)))
+            .Append(sources.Any(source => source.Steps.Count > 1) ? "Dites-moi à quelle étape vous bloquez." : "Dites-moi si cela ne suffit pas."));
+    }
     /// <summary>A source as these steps name it. The title of a ticket is not for an audience limited to published solutions.</summary>
     internal static string TicketTold(string title) => title.Length > 0 ? "Le ticket résolu « " + title + " »" : "La solution publiée";
     internal static string SheetTold(string title) => "La fiche générale « " + title + " »";
