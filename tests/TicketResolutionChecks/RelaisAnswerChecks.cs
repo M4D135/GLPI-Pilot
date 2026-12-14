@@ -402,6 +402,7 @@ internal static class RelaisAnswerChecks
             Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 70, 109 }).ToArray())
         });
         Require(answer.Mode == "changed" && answer.Similar.Count == 0 && answer.Sources.Count == 0, "Un passage de ticket proche modifié pendant la rédaction doit être retiré.");
+        C4RequireChanged(answer, "Aucun contenu de la réponse précédente ne survit au changement du ticket proche");
     }
 
 
@@ -754,6 +755,32 @@ internal static class RelaisAnswerChecks
             "Un jeton non annulé laisse terminer normalement la réponse.");
     }
 
+
+    private static void C4RequireChanged(RelaisLocalAnswer answer, string message) => Require(answer is
+        { Mode: "changed", Message: "Les tickets ont changé pendant la recherche. Posez de nouveau la question pour lire leur dernière version.",
+            Sources.Count: 0, Points.Count: 0, Similar.Count: 0, SimilarCount: 0, Thread: null, Unverified.Count: 0 }, message + " : " + Show(answer));
+
+    private static async Task C4ChangedAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        var folder = Path.Combine(root, "c4-changed");
+        var ticket = new RelaisQualityChecks.Ticket("6441", "réseau", "Connexion au réseau interrompue", "Réseau", "Le réseau ne répond plus.",
+            [], "Le câble réseau a été remplacé.", 1);
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(folder, new([ticket], []));
+        foreach (var changed in new[] { false, true })
+        {
+            var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Quelle solution figure dans le ticket #6441 ?", "", default,
+                talk: new() { Write = async (_, _, _, _) =>
+                {
+                    if (changed) await RelaisQualityChecks.OpenAsync(folder, new([ticket with { Solution = "Le port réseau a été réactivé.", Jour = 2 }], []));
+                    return "Utiles : 1\n" + ticket.Solution + " [1]";
+                } });
+            if (changed) C4RequireChanged(answer, "Une modification retire aussi le texte, les points et le fil de la réponse préparée");
+            else Require(answer.Message == ticket.Solution + " [1]" && answer.Mode == "written" && answer.Sources is [{ Ticket.Id: "6441" }]
+                && answer.Points.Count == 1 && answer.Thread is { Cited.Count: 1 }, "Une source inchangée conserve le texte, sa carte et son fil.");
+        }
+    }
+
     internal static async Task RunAsync(string root)
     {
         await C4PublicThreadAsync(root);
@@ -761,6 +788,7 @@ internal static class RelaisAnswerChecks
         await C4EmptyAsync(root);
         await C4SelectionAsync(root);
         await C4CancellationAsync(root);
+        await C4ChangedAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);
@@ -1145,6 +1173,7 @@ internal static class RelaisAnswerChecks
             }
         });
         Require(answer.Mode == "changed" && answer.Sources.Count == 0, "Ticket modifié pendant la réponse : " + Show(answer));
+        C4RequireChanged(answer, "Aucun contenu de la réponse préparée ne survit au changement du ticket cité");
     }
 
     /// <summary>An audience limited to published solutions, and the assistant without a language model.</summary>
