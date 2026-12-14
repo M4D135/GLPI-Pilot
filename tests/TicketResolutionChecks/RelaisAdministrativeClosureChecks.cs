@@ -11,6 +11,14 @@ internal static class RelaisAdministrativeClosureChecks
 
         Expect(RelaisAdministrativeClosure.RequestsProcedure(question) && RelaisAdministrativeClosure.Only(closing),
             "La clôture seule ne fournit pas de procédure.");
+        foreach (var today in new[] { "aujourd’hui", "aujourd'hui", "aujourdhui" })
+        {
+            var datedClosing = $"Le ticket est clos {today}.";
+            Expect(RelaisAdministrativeClosure.Only(datedClosing),
+                "La date du jour avec ou sans apostrophe conserve une simple clôture.");
+            Expect(!RelaisAdministrativeClosure.Only(datedClosing + " Le câble réseau a été remplacé."),
+                "Une action ajoutée à la clôture du jour reste une preuve technique.");
+        }
         Expect(!RelaisAdministrativeClosure.Only(closing + " " + action)
             && !RelaisAdministrativeClosure.Only("Le dossier est clos. Le seuil est 45.")
             && !RelaisAdministrativeClosure.Only(closing + " Ouvrir le client.")
