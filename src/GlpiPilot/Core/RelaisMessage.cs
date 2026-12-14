@@ -233,7 +233,7 @@ internal static class RelaisMessage
         var end = last == tokens.Count ? message.Length : tokens[last].Start;
         var query = Request(message, tokens, kinds, first, last, start, end);
         // A ticket named by its number is read or searched, never explained from memory.
-        if (TicketNumber.IsMatch(query)) return new(Search, query);
+        if (NamesTicket(query)) return new(Search, query);
         var asksMore = Tokens(query).Any(t => More.Contains(t.Key));
         // « La suite » or « autres » with nothing before them: the search says there is nothing to continue.
         if (thread.Length == 0) return Distinctive(query, common).Length > 0 || asksMore ? new(Search, query) : new(Describe, query);
@@ -251,7 +251,9 @@ internal static class RelaisMessage
     }
 
     /// <summary>The message names a ticket by its number.</summary>
-    internal static bool NamesTicket(string text) => TicketNumber.IsMatch(text);
+    internal static bool NamesTicket(string text) => TicketNumber.IsMatch(ErrorNumber.Replace(text, match => match.Value.Replace('#', ' ')));
+    // Hash-prefixed error codes are search values, not ticket references.
+    private static readonly Regex ErrorNumber = new(@"\b(?:code|erreur)s?\s*(?:n°|no\b|numéro|numero)?\s*[:=]?\s*#\s*\d+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex TicketNumber = new(@"#\s*\d|\b(?:ticket|incident|demande|fiche)s?\s*(?:n°|no\b|numéro|numero)?\s*\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Nature(string?[] kinds)
