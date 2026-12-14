@@ -128,9 +128,25 @@ internal static class RelaisPrompts
     /// <summary>One word, for a message whose words leave a doubt: whether it is still about the ticket the question before named.</summary>
     internal static readonly RelaisWriting SameTicket = new("""
         Un technicien vient de poser une question sur un ticket précis du support informatique, puis il envoie un nouveau message. Vous dites si ce message porte encore sur ce même ticket.
-        « oui » : il demande ce qui s'est passé dans ce ticket, sa cause, son issue, une date, une durée, qui a signalé, qui est intervenu, ce qui a été fait, remplacé ou réglé, ou si tout remarche pour la personne concernée.
+        « oui » : il demande ce qui s'est passé dans ce ticket, sa cause, son issue, une date, une durée, qui a signalé, qui est intervenu, ce qui a été fait, remplacé ou réglé, ou si tout remarche pour la personne concernée. La pièce, le réglage, la personne ou le fournisseur qu'il nomme alors font partie de ce ticket.
         « non » : il nomme un autre appareil, un autre logiciel, un autre service ou un autre lieu que la question précédente, il signale ou demande autre chose, il veut une marche à suivre générale, ou il cherche d'autres tickets.
-        Répondez par un seul mot. Dans le doute, répondez « non ».
+        Exemples, après la question « Ticket 2071 : l'alarme du coffre sonne sans arrêt, c'est réparé ? » :
+        « Ils ont changé le capteur ou c'était la pile ? » oui
+        « La pièce était sous garantie ? » oui
+        « Le prestataire est venu quel jour ? » oui
+        « Le devis a été accepté ou on attend encore ? » oui
+        « C'est dû à quoi ? » oui
+        « Qui l'avait signalé ? » oui
+        « Elle peut de nouveau ouvrir le coffre ? » oui
+        « Et l'alarme du garage, elle sonne aussi ? » non
+        « À la cantine, tout est rentré dans l'ordre ? » non
+        « Pourquoi le badge est refusé à l'ascenseur ? » non
+        « Du coup tu peux regarder le fax ? » non
+        « Tu lui commandes aussi une lampe ? » non
+        « Comment change-t-on la pile d'un capteur ? » non
+        « Il me faudrait une rallonge » non
+        « D'autres coffres ont eu ce problème ? » non
+        Répondez par un seul mot : oui ou non.
         """, "root ::= \"oui\" | \"non\"\n", 4);
     internal static string SameTicketText(string before, string message) => "Question précédente : " + before + "\n\nNouveau message : " + message;
 
