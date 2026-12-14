@@ -49,14 +49,23 @@ internal static class RelaisSearch
     }
 
     // A code, a file or its extension, a model, a version: neither an hour nor a rank.
-    private static readonly Regex Precise = new(@"(?<!\w)(?!\d{1,2}(?:h\d{0,2}|er|[eè]me|[eè]re|e)\b)(?:\.[a-z]{2,5}|0x[0-9a-f]{4,}|[\w-]*\d[\w.-]*|[a-z]{2,}[\w-]*_[\w-]+|\w+\.(?:msc|exe|xml|ini|dll|cpl))(?!\w)",
+    private static readonly Regex Precise = new(@"(?<!\w)(?!\d{1,2}(?:h\d{0,2}|er|[eè]me|[eè]re|e)\b)(?:\.[a-z]{2,5}|0x[0-9a-f]{4,}|-?\d+(?:[.,/_-]\d+)+[.-]*(?![\w.-]|[,/]\d)|[\w-]*\d[\w.-]*|[a-z]{2,}[\w-]*_[\w-]+|\w+\.(?:msc|exe|xml|ini|dll|cpl))(?!\w)",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>What a message names exactly, as the full text is asked for it: its parts in a row, the last one whole or begun, except an
-    /// extension.</summary>
-    internal static IReadOnlyList<string> PreciseQueries(string message) => Precise.Matches(message).Select(m => m.Value.TrimEnd('.', '-').ToLowerInvariant())
-        .Where(text => text.Length >= RelaisThresholds.PreciseCharacters).Distinct(StringComparer.Ordinal).Take(4)
-        .Select(text => "\"" + string.Join(' ', Regex.Matches(text, @"[\p{L}\p{N}]+").Select(m => m.Value)) + (text[0] == '.' ? "\"" : "\"*")).ToList();
+    /// extension or a numeric value.</summary>
+    internal static IReadOnlyList<string> PreciseQueries(string message) => PreciseValues(message).Distinct(StringComparer.Ordinal).Take(4).Select(PreciseQuery).ToList();
+
+    private static IEnumerable<string> PreciseValues(string text) => Precise.Matches(text).Select(m => m.Value.TrimEnd('.', '-').ToLowerInvariant())
+        .Where(value => value.Length >= RelaisThresholds.PreciseCharacters);
+
+    private static string PreciseQuery(string value) => "\"" + string.Join(' ', Regex.Matches(value, @"[\p{L}\p{N}]+").Select(m => m.Value))
+        + (value[0] == '.' || !value.Any(char.IsLetter) ? "\"" : "\"*");
+
+    // FTS splits punctuation: decimals, dates and addresses must match as complete original values.
+    private static bool HoldsNumeric(TicketLibraryDocument document, string value, bool publicOnly) => TicketLibrarySearch.Chunks(document)
+        .Where(part => !publicOnly || part.IsPublicSolution).GroupBy(part => (part.Section, part.SectionKey, part.Row, part.IsSolution))
+        .Any(parts => PreciseValues(string.Concat(parts.Select(part => part.Excerpt))).Contains(value, StringComparer.Ordinal));
 
     /// <summary>The solved tickets closest to a message: by the words searched, by its vector when there is one, and those that hold what
     /// the message names exactly. The memory widens, raises and leaves out.</summary>
@@ -75,10 +84,13 @@ internal static class RelaisSearch
             if (named.Count > 0)
                 precise.UnionWith((await store.RelaisTicketsAsync(installation, named, ct).ConfigureAwait(false)).Select(t => t.Document.Key));
         }
-        foreach (var query in PreciseQueries(message))
+        foreach (var value in PreciseValues(message).Distinct(StringComparer.Ordinal).Take(4))
         {
-            var holders = await store.RelaisCandidateKeysAsync(installation, query, ct, publicOnly, RelaisThresholds.PreciseTickets + 1).ConfigureAwait(false);
-            if (holders.Count <= RelaisThresholds.PreciseTickets) precise.UnionWith(holders);
+            var holders = await store.RelaisCandidateKeysAsync(installation, PreciseQuery(value), ct, publicOnly, RelaisThresholds.PreciseTickets + 1).ConfigureAwait(false);
+            if (holders.Count > RelaisThresholds.PreciseTickets) continue;
+            if (value.Any(char.IsLetter)) precise.UnionWith(holders);
+            else precise.UnionWith((await store.RelaisTicketsAsync(installation, holders, ct).ConfigureAwait(false))
+                .Where(ticket => HoldsNumeric(ticket.Document, value, publicOnly)).Select(ticket => ticket.Document.Key));
         }
         var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
             { OperatorQuestion = message };

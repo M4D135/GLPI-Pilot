@@ -75,10 +75,10 @@ internal static class RelaisVectorChecks
         bool Reads(double? closeness, bool failed, params double[] known) => new RelaisRanking([], known.Select((k, i) => (Key: "k" + i, k)).ToDictionary(x => x.Key, x => x.k), []).Reads(closeness, failed);
         Require(Reads(.42, false, .9) && !Reads(.41, false, .9) && Reads(null, false, .9) && Reads(null, true, .9) && Reads(.58, true, .6, .67) && !Reads(.57, true, .6) && Reads(.58, true)
             && !Reads(.69, true, .8, .5) && Reads(.71, true, .8, .5), "Ce qui est assez proche ou pas encore connu.");
-        // A code, an extension, a model, a version or a file: not an hour, a rank, a word or a short number.
+        // A code, an extension, a model, a version or a file: not an hour, a rank, a word or a short number. A numeric value is never asked for by its beginning.
         foreach (var (message, expected) in new[]
         {
-            ("erreur 0x80070BC9, puis 0X80070bc9 !", "\"0x80070bc9\"*"), ("mon fichier .pst est trop gros", "\"pst\""), ("Anyconnect 4.10.04059.", "\"4 10 04059\"*"),
+            ("erreur 0x80070BC9, puis 0X80070bc9 !", "\"0x80070bc9\"*"), ("mon fichier .pst est trop gros", "\"pst\""), ("Anyconnect 4.10.04059.", "\"4 10 04059\""),
             ("la HP4250 bourre", "\"hp4250\"*"), ("impossible d’ouvrir gpedit.msc", "\"gpedit msc\"*"), ("code ERR_CONNECTION_RESET", "\"err connection reset\"*"), ("KB-5034", "\"kb 5034\"*"),
             ("depuis 14h30, 8h, au 2ème et 1er étage, la 10e fois, 2 écrans", ""), ("mon vpn est coupé. Outlook aussi", "")
         }) Require(string.Join(" | ", RelaisSearch.PreciseQueries(message)) == expected, "Ce qu’un message nomme exactement dans « " + message + " » : " + string.Join(" | ", RelaisSearch.PreciseQueries(message)));

@@ -26,6 +26,7 @@ internal static class RelaisSearchChecks
     internal static async Task RankingAsync(string root)
     {
         await SolutionEqualityAsync(root);
+        await NumericPrecisionAsync(root);
         var store = new TicketLibraryStore(Path.Combine(root, "relais-ranking.db"));
         for (var i = 0; i < 40; i++) await Save(store, Seed((600 + i).ToString(), "Poste bureautique " + i), "Mise à jour du poste " + i + " appliquée.");
         for (var i = 0; i < 10; i++)
@@ -77,6 +78,55 @@ internal static class RelaisSearchChecks
         var longSolutions = await Pair(prefix + " Couper l’alimentation.", prefix + " Rétablir l’alimentation.");
         Require(longSolutions.Count == 2 && longSolutions.All(c => c.Ticket.Best!.Parts.Count == 64),
             "Une différence après les fragments lus empêche aussi la fusion des solutions complètes.");
+    }
+
+    internal static async Task NumericPrecisionAsync(string root)
+    {
+        Require(RelaisSearch.PreciseQueries("Adresse IP 10.1.2.3").SequenceEqual(["\"10 1 2 3\""])
+            && RelaisSearch.PreciseQueries("Erreur 404").SequenceEqual(["\"404\""]),
+            "Une adresse ou une valeur numérique ne doit pas être recherchée par préfixe.");
+        Require(RelaisSearch.PreciseQueries("Code E742 et fichier 123.log et extension .xml").SequenceEqual(["\"e742\"*", "\"123 log\"*", "\"xml\""]),
+            "Les codes alphanumériques, fichiers et extensions gardent leur requête habituelle.");
+        Require(RelaisSearch.PreciseQueries("Valeur 1234,5 et date 04/11/2047").SequenceEqual(["\"1234 5\"", "\"04 11 2047\""])
+            && RelaisSearch.PreciseQueries("Valeur 1234, puis vérifier.").SequenceEqual(["\"1234\""])
+            && RelaisSearch.PreciseQueries("Fichier 1234.5.log").SequenceEqual(["\"1234 5 log\"*"]),
+            "Les séparateurs internes restent dans la valeur numérique sans absorber la ponctuation ni couper les noms de fichier.");
+        var store = new TicketLibraryStore(Path.Combine(root, "relais-numeric-precision.db"));
+        var installation = ObjectIdentity.Installation(Seed("19000", "").Ticket.Url);
+        string Key(int id) => ObjectIdentity.Key(installation, "Ticket", id.ToString());
+        var addresses = new[] { "10.1.2.3", "10.1.2.30", "10.1.2.3.4", "10-1-2-3", "10 1 2 3" };
+        for (var i = 0; i < addresses.Length; i++)
+            await Save(store, Seed((19000 + i).ToString(), "Adresse IP " + addresses[i]), "Le raccordement réseau a été rétabli.");
+        const string question = "Comment dépanner l’adresse IP 10.1.2.3 ?";
+        var exact = await RelaisSearch.RankAsync(store, installation, question, null, false, default, message: question);
+        Require(exact.Precise.SequenceEqual([Key(19000)]), "Seule l’adresse entière doit rendre un ticket précis : " + string.Join(",", exact.Precise));
+        await Save(store, Seed("19010", "Erreur 404"), "Le raccordement réseau a été rétabli.");
+        await Save(store, Seed("19011", "Erreur 4040"), "Le raccordement réseau a été rétabli.");
+        var number = await RelaisSearch.RankAsync(store, installation, "erreur 404", null, false, default, message: "Comment corriger l’erreur 404 ?");
+        Require(number.Precise.SequenceEqual([Key(19010)]), "Un code numérique complet reste précis, jamais son prolongement.");
+        await Save(store, Seed("19100", "Mesure réseau"), "La valeur est 1234,5.");
+        await Save(store, Seed("19101", "Valeur 1234, puis vérifier."), "Le raccordement réseau a été rétabli.");
+        await Save(store, Seed("19102", "Valeur 1234,50"), "Le raccordement réseau a été rétabli.");
+        var integer = await RelaisSearch.RankAsync(store, installation, "valeur 1234", null, false, default, message: "Chercher la valeur 1234.");
+        Require(integer.Precise.SequenceEqual([Key(19101)]), "La partie entière d’un décimal n’est pas sa valeur complète, mais une virgule de ponctuation termine le nombre.");
+        var fraction = await RelaisSearch.RankAsync(store, installation, "valeur 1234,5", null, false, default, message: "Chercher la valeur 1234,5.");
+        Require(fraction.Precise.SequenceEqual([Key(19100)]), "Un décimal conserve toute sa partie fractionnaire, sans préfixe.");
+        await Save(store, Seed("19110", "Date 04/11/2047"), "Le raccordement réseau a été rétabli.");
+        await Save(store, Seed("19111", "Valeur 2047"), "Le raccordement réseau a été rétabli.");
+        var year = await RelaisSearch.RankAsync(store, installation, "valeur 2047", null, false, default, message: "Chercher la valeur 2047.");
+        Require(year.Precise.SequenceEqual([Key(19111)]), "Une composante de date ne remplace pas la date complète.");
+        var date = await RelaisSearch.RankAsync(store, installation, "date 04/11/2047", null, false, default, message: "Chercher la date 04/11/2047.");
+        Require(date.Precise.SequenceEqual([Key(19110)]), "Une date donnée en entier reste une correspondance précise.");
+        var seed = Seed("19020", "Adresse IP 10.1.2.3");
+        await store.SaveDetailAsync(seed, new TicketDetailResult
+        {
+            Ticket = seed.Ticket, Title = seed.Title, ReadAt = At(12), Tabs = [new() { Key = "timeline", Name = "Traitement", Loaded = true }],
+            Sections = [new() { Name = "Traitement recueilli", Kind = "timeline", TabKey = "timeline", Data = new()
+            { Headers = ["Type", "Date", "Auteur", "Contenu", "Informations", "Visibilité"],
+                Rows = [new[] { "Solution", "2026-10-20 09:00", "", "Contrôler les valeurs 10 1 2 3.", "", "Publique" }], Complete = true } }]
+        }, new() { Complete = true, TabsLoaded = 1, TabsDiscovered = 1 }, "fixture-v1");
+        var publicAnswer = await RelaisSearch.RankAsync(store, installation, question, null, true, default, message: question);
+        Require(publicAnswer.Precise.Count == 0, "Un titre interne exact ne rend pas précise une solution publique qui contient seulement des nombres séparés.");
     }
 
     // The live read keeps the first RelaisEvidenceCharacters of a solution. The cached
