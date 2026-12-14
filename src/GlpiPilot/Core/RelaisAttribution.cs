@@ -141,6 +141,12 @@ internal static class RelaisAttribution
     private static readonly HashSet<string> Introduces = ("le la les l un une des du de d au aux en ce cet cette ces mon ma mes ton ta tes notre nos votre vos quel quelle quels quelles "
         + "chaque plusieurs aucun aucune meme memes sur sous dans avec sans pour par chez vers entre contre que qu si quand dossier ticket probleme souci demande affaire intervention")
         .Split(' ').ToHashSet(StringComparer.Ordinal);
+    // Filtered adjectives and numerals keep the determiner or possessive before them (« la nouvelle imprimante », « son nouveau casque »).
+    private static readonly HashSet<string> Qualifies = ("nouveau nouvel nouvelle nouveaux nouvelles ancien ancienne anciens anciennes vieux vieil vieille "
+        + "petit petite petits petites grand grande grands grandes gros grosse bon bonne bons bonnes mauvais mauvaise seul seule seuls seules "
+        + "premier premiere premiers premieres deuxieme deuxiemes second seconde seconds secondes troisieme troisiemes dernier derniere derniers dernieres "
+        + "prochain prochaine prochains prochaines double doubles simple simples propre propres vrai vraie vrais vraies deux trois quatre cinq six sept huit neuf dix")
+        .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Tokens = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
@@ -154,9 +160,11 @@ internal static class RelaisAttribution
         question = Regex.Replace(question, @"^(?:(?:et|ou|mais|alors|donc|puis|du coup)\s+)+", "", RegexOptions.CultureInvariant);
         foreach (Match token in Tokens.Matches(question))
         {
-            if (foreign.Contains(TicketLibraryResolutionService.RelaisCanonical(token.Value))
+            var key = TicketLibraryResolutionService.RelaisCanonical(token.Value);
+            if (foreign.Contains(key)
                 && (previous.Length == 0 || !char.IsLetter(previous[0]) || Introduces.Contains(previous))) return true;
-            previous = token.Value;
+            if (!Qualifies.Contains(key) || token.Value == "nouveau" && previous is "de" or "a" or "vers")
+                previous = token.Value;
         }
         return false;
     }
