@@ -101,7 +101,10 @@ internal static class RelaisEngineMeasureChecks
     internal static async Task TuningAsync(string root)
     {
         static string N(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var threads = N(Math.Clamp(Environment.ProcessorCount / 2, 1, 6));
+        Require(RelaisEngineTuning.ThreadsFor(8, true) == 4 && RelaisEngineTuning.ThreadsFor(2, true) == 1 && RelaisEngineTuning.ThreadsFor(24, true) == 6
+            && RelaisEngineTuning.ThreadsFor(8, false) == 7 && RelaisEngineTuning.ThreadsFor(1, false) == 1 && RelaisEngineTuning.ThreadsFor(16, false) == 8,
+            "A processor without shared cores must use them all but one, and any other one thread per core.");
+        var threads = N(RelaisEngineTuning.ThreadsFor(Environment.ProcessorCount, RelaisDecisionHardware.SharedCores()));
         // The exact list of the engine before this setting existed.
         string[] before = ["-m", "poids.gguf", "--offline", "--conversation", "--single-turn", "--simple-io", "--no-display-prompt", "--no-escape", "--no-warmup",
             "-c", "4096", "-b", "256", "-ub", "128", "-n", "384", "--temp", "0", "-ngl", "0", "-t", threads, "-sys", "consigne", "-f", "/dev/stdin"];

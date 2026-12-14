@@ -36,6 +36,23 @@ internal static class RelaisDecisionHardware
         return (info.TotalAvailableMemoryBytes, Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes));
     }
 
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLogicalProcessorInformationEx(int relationship, byte[]? records, ref uint length);
+
+    /// <summary>Whether two threads share a core somewhere in this processor. Yes when the platform does not report it.</summary>
+    internal static bool SharedCores()
+    {
+        uint length = 0;
+        if (!OperatingSystem.IsWindows()) return true;
+        GetLogicalProcessorInformationEx(0, null, ref length); // RelationProcessorCore: one record per core
+        var records = new byte[length];
+        if (length == 0 || !GetLogicalProcessorInformationEx(0, records, ref length)) return true;
+        // A record starts with its kind and its size. LTP_PC_SMT, its ninth byte, marks a core with several threads.
+        for (int at = 0, size; at + 9 <= length; at += size)
+            if ((size = BitConverter.ToInt32(records, at + 4)) <= 0 || records[at + 8] != 0) return true;
+        return false;
+    }
+
     internal static (string Memory, List<string> Devices) Detect()
     {
         var devices = new List<string>();
