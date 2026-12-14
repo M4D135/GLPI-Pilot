@@ -16,7 +16,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ApprovedManifest = '438707af86f4005750b410a4b3a9bb573e89c1f3878857ff34a76e5aa257ef33'
-$ApprovedCommit = 'eb476750d385bd7911fe1b364b14ba60db80aec8'
+$ApprovedCommit = '0ea8984684a8e01d190b488a19c67bc6526ea99f'
 $ApprovedBge = '6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06'
 $Repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $Utf8 = [Text.UTF8Encoding]::new($false)

@@ -57,7 +57,7 @@ La vérification de signature d'une mise à jour dispose de 120 s par fichier, a
 
 ## KBZA embarqué
 
-Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changements concernent l'hôte Antigravity ; l'application ne change pas de comportement.
+Le noyau embarqué passe du commit `01dd068` au commit `0ea8984` (KBZA 2.36.11, 13 décembre 2026). Ce noyau seul ne change pas le comportement de l'application. La qualification Windows privée reste à rejouer avec lui. Voir [KBZA-INTEGRATION](KBZA-INTEGRATION.md).
 
 ## État de qualification
 
