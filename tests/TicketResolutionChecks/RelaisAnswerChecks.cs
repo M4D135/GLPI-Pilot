@@ -144,7 +144,11 @@ internal static class RelaisAnswerChecks
             && RelaisThread.After(RelaisThread.After(null, RelaisPrompts.VagueSubject, "ça marche pas", RelaisPrompts.Vague, []), "", "l’imprimante", "Essayez.", []).Root == "l’imprimante", "La question de départ du sujet.");
         Require(RelaisThread.After(null, "", "q", RelaisPrompts.Unknown, []).Answer.Length == 0 && RelaisThread.After(thread, "", "q", RelaisPrompts.UnknownAgain, []).Answer.Length == 0
             && RelaisThread.After(thread, "", "q", RelaisPrompts.SameAs("Changez le galet [1]."), ["k1"]).Answer == "changez le galet.", "Les phrases de l’application restent hors du fil.");
-        Require(thread.Repeats("Changez le galet [2].") && thread.Repeats(RelaisPrompts.SameAs("Le galet, changez le galet.")) && !thread.Repeats("Changez le galet, puis nettoyez le rouleau d’entraînement.")
+        var modules = RelaisThread.After(null, "", "q", "Activer la synchronisation puis désactiver la sauvegarde.", []);
+        Require(!modules.Repeats("Désactiver la synchronisation puis activer la sauvegarde. [1]")
+            && modules.Repeats("Activer la synchronisation puis désactiver la sauvegarde. [1]"), "L’ordre des actions compte dans une relance.");
+        Require(thread.Repeats("Changez le galet [2].") && thread.Repeats(RelaisPrompts.SameAs("Changez le galet."))
+            && !thread.Repeats(RelaisPrompts.SameAs("Le galet, changez le galet.")) && !thread.Repeats("Changez le galet, puis nettoyez le rouleau d’entraînement.")
             && !thread.Repeats("") && !RelaisThread.After(null, "", "q", RelaisPrompts.Unknown, []).Repeats(""), "Une réponse faite des mêmes mots.");
         Require(RelaisPrompts.SameAs("Changez le galet.") == "Avec cette précision, la piste reste la même : changez le galet." && RelaisPrompts.SameAs("VPN : relancez-le.").EndsWith(" : VPN : relancez-le.", StringComparison.Ordinal)
             && RelaisPrompts.SameAs("1. Ouvrez.").EndsWith(" :\n1. Ouvrez.", StringComparison.Ordinal), "La même piste, dite comme telle.");
@@ -244,7 +248,31 @@ internal static class RelaisAnswerChecks
             ("Puis 1. redémarrer 2. tester", ["Puis", "redémarrer", "tester"]), ("Le poste [2] a été remplacé ! OK.", ["Le poste (2) a été remplacé !", "OK."]), ("Attendre. « Valider » ensuite.", ["Attendre.", "« Valider » ensuite."]), ("", [])
         })
             Require(RelaisAnswerText.Steps(written).SequenceEqual(steps), "Étapes de « " + written + " » : " + string.Join(" | ", RelaisAnswerText.Steps(written)));
-        Require(RelaisAnswerText.Steps(string.Join(' ', Enumerable.Repeat("Redémarrez le poste.", 200))) is { Count: > 50 and < 90 } shortened && shortened[^1].EndsWith('…') && shortened[0] == "Redémarrez le poste.", "Une longue source est coupée, et le dit.");
+        const string notice = "La suite se lit dans la source.";
+        var before = new string('a', 1650);
+        var boundary = new string('b', 4000);
+        var shortened = RelaisAnswerText.Steps(string.Join(' ', Enumerable.Repeat("Redémarrez le poste.", 200)));
+        var problems = new List<string>();
+        void CheckSteps(string label, string source, params string[] expected)
+        {
+            if (!RelaisAnswerText.Steps(source).SequenceEqual(expected)) problems.Add(label);
+        }
+        CheckSteps("numéros de bac", "Choisir le bac 2. Relancer l’impression.\nChoisir le bac 30. Tester.", "Choisir le bac 2.", "Relancer l’impression.", "Choisir le bac 30.", "Tester.");
+        CheckSteps("numéros qui se suivent en fin de phrase", "Choisir le bac 1. Relancer. Choisir le bac 2. Tester.", "Choisir le bac 1.", "Relancer.", "Choisir le bac 2.", "Tester.");
+        CheckSteps("entrée en fin de phrase", "Repérer le câble, raccordé à HDMI 1. Sélectionner HDMI 1 avec la télécommande. Vérifier.", "Repérer le câble, raccordé à HDMI 1.", "Sélectionner HDMI 1 avec la télécommande.", "Vérifier.");
+        CheckSteps("liste après deux-points", "Dans l’ordre : 1. Ouvrir 2. Fermer", "Dans l’ordre :", "Ouvrir", "Fermer");
+        CheckSteps("liste continue", "1. Ouvrir 2) Fermer 3. Tester", "Ouvrir", "Fermer", "Tester");
+        CheckSteps("suite interrompue", "Du bac 1. au bac 3. puis imprimer", "Du bac 1. au bac 3. puis imprimer");
+        CheckSteps("numéros sur deux lignes", "Bac 1. Tester.\nBac 2. Tester.", "Bac 1.", "Tester.", "Bac 2.", "Tester.");
+        CheckSteps("marqueur dans une commande", "Puis 1. lancer `test 2. ok`", "Puis 1. lancer `test 2. ok`");
+        CheckSteps("code court", "Saisir le code suivant\r\n07\r\n\r\nValider.", "Saisir le code suivant", "07", "Valider.");
+        CheckSteps("lignes courtes", "1. A\n2) OK\n   \nFin", "A", "OK", "Fin");
+        CheckSteps("condition finale", before + "\nNe confirmer qu’après sauvegarde.", before, "Ne confirmer qu’après sauvegarde.");
+        CheckSteps("limite exacte", boundary, boundary);
+        CheckSteps("première étape trop longue", boundary + "x", notice);
+        CheckSteps("commande trop longue", "Lire. `" + boundary + ". Suite.`", "Lire.\n" + notice);
+        Require(problems.Count == 0, "Découpage des étapes à revoir pour " + string.Join(", ", problems));
+        Require(shortened.SequenceEqual(Enumerable.Repeat("Redémarrez le poste.", 189).Append("Redémarrez le poste.\n" + notice)), "Une longue source est coupée, et le dit.");
         Require(RelaisPrompts.StepByStep([(RelaisPrompts.TicketTold("Bourrage"), ["Ouvrez.", "Changez."]), (RelaisPrompts.SheetTold("Nettoyer"), ["Soufflez."]), (RelaisPrompts.TicketTold(""), ["Testez."]), (RelaisPrompts.ArticleTold("Bac"), ["Tirez."])])
             == "Le ticket résolu « Bourrage » dit [1] :\n1. Ouvrez.\n2. Changez.\n\nLa fiche générale « Nettoyer » dit [2] :\n1. Soufflez.\n\nLa solution publiée dit [3] :\n1. Testez.\n\nL’article de la FAQ « Bac » dit [4] :\n1. Tirez.\n\n"
             + "Dites-moi à quelle étape vous bloquez.", "Des sources dites pas à pas.");
@@ -512,6 +540,7 @@ internal static class RelaisAnswerChecks
     private static async Task C4VerbatimAsync(string root)
     {
         await C4VersionAsync(root);
+        await ClosureStepsAsync(root);
         await C4CommandAsync(root);
         await C4LabelsAsync(root);
     }
@@ -548,6 +577,23 @@ internal static class RelaisAnswerChecks
         var simple = (await C4SheetQuoteAsync(Path.Combine(root, "c4-version-neighbour"), "Le service a été redémarré.", true)).Answer;
         Require(simple.Message == "La fiche générale « Maintenance du service » dit [1] :\n1. Le service a été redémarré.\n\nDites-moi si cela ne suffit pas.",
             "Une citation simple conserve sa présentation.");
+    }
+
+    private static async Task ClosureStepsAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        const string action = "Rebrancher le câble.", closed = "Nous clôturons votre ticket.";
+        foreach (var quotes in new[] { true, false })
+        {
+            var folder = Path.Combine(root, "closure-steps");
+            var (answer, _) = await C4SheetQuoteAsync(folder, action + " " + closed + " Ticket résolu.", quotes);
+            Require(answer.Message.EndsWith("1. " + action + "\n\nDites-moi si cela ne suffit pas.", StringComparison.Ordinal),
+                "La clôture finale ne devient pas une étape de la procédure. " + Show(answer));
+            var (middle, _) = await C4SheetQuoteAsync(folder, closed + " " + action, quotes);
+            Require(middle.Message.Contains("1. " + closed + "\n2. " + action, StringComparison.Ordinal), "Une clôture non finale reste citée.");
+            var (alone, _) = await C4SheetQuoteAsync(folder, closed, quotes);
+            Require(alone.Message.Contains("1. " + closed, StringComparison.Ordinal), "La seule étape reste citée.");
+        }
     }
 
     private static async Task C4CommandAsync(string root)

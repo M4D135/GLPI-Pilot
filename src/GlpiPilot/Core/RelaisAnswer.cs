@@ -39,8 +39,9 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     /// <summary>Whether an answer is made of the words of the last one.</summary>
     internal bool Repeats(string answer)
     {
-        static HashSet<string> Words(string text) => TicketLibraryResolutionService.RelaisContentWords(text).ToHashSet(StringComparer.Ordinal);
-        return RelaisAnswerText.Alike(Words(Answer), Words(Kept(answer)), RelaisThresholds.SameAnswer);
+        static string Normalized(string text) => TicketLibraryResolutionService.RelaisNormalize(RelaisVectors.Flat(text.Replace('’', '\'')));
+        var offered = RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer));
+        return Answer.Length > 0 && offered.Length <= AnswerCharacters && Normalized(Answer) == Normalized(offered);
     }
     /// <summary>The exchange as the model reads it.</summary>
     internal string Text => (Subject.Length > 0 ? "Sujet : " + Subject + "\n" : "") + "Question : " + Question + "\nRéponse : " + Answer;
@@ -391,8 +392,9 @@ internal static class RelaisAnswerText
         return string.Join('\n', lines.Select(line => string.Join(' ', line.Select(Written))));
     }
 
-    private const int ToldCharacters = 1600;
-    private static readonly Regex StepBreak = new(@"(?<=[.!?])\s+(?=[A-ZÉÈÀ0-9«])|\n+|\s+(?=\d+[.)]\s)", Options);
+    private const int ToldCharacters = 4000;
+    private static readonly Regex StepBreak = new(@"(?<=[.!?])[^\S\r\n]+(?=[A-ZÉÈÀ0-9«`])|[\r\n]+", Options);
+    private static readonly Regex StepMarker = new(@"(?<!\S)(\d+)[.)](?=[^\S\r\n])", Options);
     private static readonly Regex StepNumber = new(@"^\d+[.)]\s+", Options);
     private static readonly Regex Bracketed = new(@"\[(\d{1,2})\]", Options);
     private static readonly Regex LiteralOrReference = new("""(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?:(?<!`)\k<ticks>(?!`)|\z)|(?<fence>~{3,})[\s\S]*?(?:\k<fence>|\z)|"(?:\\.|""|[^"\\\n])*"|(?<![\p{L}\d])'(?:\\.|''|[^'\\\n])*'|(?<![\p{L}\d_$\]\)])\[(?<number>\d{1,2})\]""", Options);
@@ -407,18 +409,46 @@ internal static class RelaisAnswerText
     /// is none.</summary>
     internal static List<string> Steps(string text)
     {
-        var told = RelaisVectors.Cut(text, ToldCharacters);
-        var literals = Literals(told);
-        var (parts, start) = (new List<string>(), 0);
-        foreach (Match cut in StepBreak.Matches(told))
+        var literals = Literals(text);
+        bool Outside(Match cut) => !literals.Any(literal => cut.Index > literal.Index && cut.Index < literal.Index + literal.Length);
+        var cuts = StepBreak.Matches(text).Where(Outside).ToList();
+        // Inline numbers are markers only when the whole line counts from one, and « le bac 1. Relancer » ends a sentence with its number.
+        foreach (var line in StepMarker.Matches(text).Where(Outside).GroupBy(m => text.LastIndexOfAny(['\r', '\n'], m.Index)))
         {
-            if (literals.Any(literal => cut.Index > literal.Index && cut.Index < literal.Index + literal.Length)) continue;
-            parts.Add(told[start..cut.Index]);
+            var before = text.AsSpan(line.Key + 1, line.First().Index - line.Key - 1).TrimEnd();
+            var after = text.AsSpan(line.First().Index + line.First().Length).TrimStart();
+            var opens = before.IsEmpty || !char.IsLetterOrDigit(before[^1]) || !after.IsEmpty && char.IsLower(after[0]);
+            if (opens && line.Count() > 1 && line.Select((m, i) => m.Groups[1].Value == (i + 1).ToString(CultureInfo.InvariantCulture)).All(ok => ok))
+                cuts.AddRange(line);
+            else if (before.IsEmpty)
+                cuts.Add(line.First());
+        }
+        var steps = new List<string>();
+        var start = 0;
+        foreach (var cut in cuts.OrderBy(m => m.Index))
+        {
+            if (!Add(cut.Index)) return steps;
             start = cut.Index + cut.Length;
         }
-        var steps = parts.Append(told[start..]).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(SourceText).ToList();
-        if (told.Length < text.Length && steps.Count > 0) steps[^1] += "…";
+        if (!Add(text.Length)) return steps;
+        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.Only(step));
+        if (last >= 0) steps.RemoveRange(last + 1, steps.Count - last - 1);
         return steps;
+
+        bool Add(int end)
+        {
+            var step = text.AsSpan(start, end - start).TrimEnd();
+            if (step.IsEmpty) return true;
+            if (start + step.Length > ToldCharacters)
+            {
+                const string notice = "La suite se lit dans la source.";
+                if (steps.Count == 0) steps.Add(notice);
+                else steps[^1] += "\n" + notice;
+                return false;
+            }
+            steps.Add(SourceText(step.TrimStart().ToString()));
+            return true;
+        }
     }
 
     /// <summary>A text without its citations.</summary>
