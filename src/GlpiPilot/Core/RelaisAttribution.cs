@@ -59,12 +59,18 @@ internal static class RelaisAttribution
 
     private static readonly Regex Elliptical = new(@"(?:^|\b)(?:le detail|les details|plus de details|toujours pareil|toujours le meme probleme|(?:ca|cela) n.a pas suffi|une autre (?:solution|piste)|une alternative|autre chose|ca ne marche (?:toujours )?pas|et maintenant|et ensuite)\s*[?.!]*$", RegexOptions.CultureInvariant);
 
+    private static readonly Regex Comparative = new(@"^(?:et\s+)?(?:lequel|laquelle|lesquels|lesquelles)\s+(?:des\s+(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|\d+)|de\s+ces\s+(?:tickets|dossiers|incidents|solutions))[ \t]*[?!]*[ \t]*(?:\r?\n|$)", RegexOptions.CultureInvariant);
+    private static bool ComparesCited(string question, IReadOnlyList<string> keys) =>
+        Comparative.IsMatch(Normalize(question)) && keys.Where(RelaisAnswer.IsTicket).Distinct(StringComparer.Ordinal).Take(2).Count() == 2;
+
     internal static string ForThread(string question, RelaisThread? thread)
     {
-        if (thread is null || thread.IsOpen || !Elliptical.IsMatch(Normalize(question)) || ReferencedIds(question).Count > 0) return question;
+        if (thread is null || thread.IsOpen || ReferencedIds(question).Count > 0) return question;
+        var comparison = ComparesCited(question, thread.Cited);
+        if (!comparison && !Elliptical.IsMatch(Normalize(question))) return question;
         // Only the operator's earlier issue supplies the missing subject. A previous model answer is never evidence.
         var subject = thread.Root.Length > 0 ? thread.Root : thread.Question;
-        return question + " " + WithoutReferences(subject);
+        return question + (comparison ? "\n" : " ") + WithoutReferences(subject);
     }
 
     private sealed record Reference(string Id, int Start, int Length, bool Excluded);
@@ -338,11 +344,13 @@ internal static class RelaisAttribution
     {
         var normalized = Normalize(question);
         var ids = ReferencedIds(question);
+        var comparison = ids.Count == 0 && ComparesCited(question, previousTicketKeys);
         // A parenthetical reference can be requested alongside a separately named subject.
-        var exclusive = ids.Count > 0 && !Regex.IsMatch(normalized, @"\(\s*(?:ticket|dossier|incident)\s") || ids.Count == 0 && ContinuesTicket(question);
+        var exclusive = comparison || ids.Count > 0 && !Regex.IsMatch(normalized, @"\(\s*(?:ticket|dossier|incident)\s") || ids.Count == 0 && ContinuesTicket(question);
         var inScope = Enumerable.Range(0, items.Count).Where(i => !exclusive || (ids.Count > 0
             ? ids.Contains(items[i].TicketId) : previousTicketKeys.Contains(items[i].Key))).ToList();
         var available = inScope.Where(i => !string.IsNullOrWhiteSpace(items[i].Solution)).ToList();
+        if (comparison) return new(available, inScope, true, available.Count == 0 ? "Je ne dispose pas de passage vérifié pour les tickets cités." : "", false);
         if ((broad || Alternatives.IsMatch(question)) && !exclusive) return new(available, inScope, false, "", false);
 
         if (exclusive)
