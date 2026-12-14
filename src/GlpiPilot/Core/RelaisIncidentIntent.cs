@@ -264,14 +264,15 @@ internal static class RelaisIncidentIntent
         };
     }
 
-    /// <summary>When no verified solution answers a question, the tickets that describe the same problem, whatever its wording.</summary>
+    /// <summary>When no verified solution answers a question, the tickets that describe the same problem, whatever its wording. « Leading »:
+    /// the solved tickets that the search of solutions placed first.</summary>
     internal static async Task<RelaisLocalAnswer?> ReportedAsync(TicketLibraryStore store, string installation, string question, CancellationToken ct,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
-        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null)
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, IReadOnlyCollection<string>? leading = null)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
-        if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
+        if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm, leading).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
         var message = solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
@@ -360,7 +361,7 @@ internal static class RelaisIncidentIntent
     // where there is one, reads the best of them and keeps the problem asked about. Without its answer the reranker alone decides.
     private static async Task<Found?> MatchAsync(TicketLibraryStore store, string installation, Request request, string question, CancellationToken ct,
         bool inDescription = false, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
-        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null)
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, IReadOnlyCollection<string>? leading = null)
     {
         var asked = Terms(request.Text);
         var keys = asked.Select(t => RelaisIncidentDescriptions.Key(t.Key)).ToHashSet(StringComparer.Ordinal);
@@ -389,10 +390,11 @@ internal static class RelaisIncidentIntent
         if (confirm is not null)
             try
             {
-                // The closest by meaning is read whatever the reranker thinks of it.
+                // The closest by meaning is read whatever the reranker thinks of it, and so is a solved ticket that both searches find.
                 var ordered = pool.Select((ticket, index) => (Ticket: ticket, Score: scores[index])).OrderByDescending(x => x.Score).ToList();
                 var several = !inDescription && Several.IsMatch(TicketLibraryResolutionService.RelaisNormalize(question));
-                var first = ordered.Where((x, place) => place < (several ? RelaisThresholds.ConfirmedList : RelaisThresholds.ConfirmedFirst) || x.Ticket.Mention.Key == near[0]).ToList();
+                var first = ordered.Where((x, place) => place < (several ? RelaisThresholds.ConfirmedList : RelaisThresholds.ConfirmedFirst) || x.Ticket.Mention.Key == near[0]
+                    || Leads(x.Ticket)).ToList();
                 var read = await ConfirmedAsync(first).ConfigureAwait(false);
                 if (read.Count == 0)
                 {
@@ -425,6 +427,8 @@ internal static class RelaisIncidentIntent
         if (judged.Count > 0 || inDescription) return found with { Kept = judged };
         var placed = pool.Select((p, index) => (p.Mention.Key, Score: scores[index])).ToDictionary(x => x.Item1, x => x.Score, StringComparer.Ordinal);
         return found with { Kept = found.Kept.Where(m => placed.TryGetValue(m.Key, out var score) && score >= RelaisThresholds.WordsScore && !refused.Contains(m.Key)).ToList() };
+
+        bool Leads(Candidate ticket) => leading?.Contains(ticket.Mention.Key) == true;
 
         async Task<List<Candidate>> CandidatesAsync(IEnumerable<string> tickets, Dictionary<string, RelaisTicketMention>? placed = null)
         {
@@ -478,7 +482,7 @@ internal static class RelaisIncidentIntent
             var best = 0f;
             foreach (var (ticket, score) in tickets)
             {
-                if (score < RelaisThresholds.ConfirmedScore && ticket.Mention.Key != near[0] || kept.Count > 0 && score < best - RelaisThresholds.ConfirmedBehind) continue;
+                if (!Leads(ticket) && (score < RelaisThresholds.ConfirmedScore && ticket.Mention.Key != near[0] || kept.Count > 0 && score < best - RelaisThresholds.ConfirmedBehind)) continue;
                 var said = await SaidAsync(ticket, false).ConfigureAwait(false);
                 if (!said && score >= RelaisThresholds.ConfirmedTwice) said = await SaidAsync(ticket, true).ConfigureAwait(false);
                 if (!said) { refused.Add(ticket.Mention.Key); continue; }

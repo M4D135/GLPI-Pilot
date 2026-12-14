@@ -12,6 +12,8 @@ internal sealed record RelaisRanking(IReadOnlyList<string> Keys, IReadOnlyDictio
 {
     /// <summary>The tickets that the memory leaves out of this question.</summary>
     internal IReadOnlyCollection<string> Left { get; init; } = [];
+    /// <summary>The tickets that the words, then the meaning, place first.</summary>
+    internal IReadOnlyList<string> Leading { get; init; } = [];
     internal string OperatorQuestion { get; init; } = "";
     /// <summary>The memory that explains the words of the house in the question.</summary>
     internal RelaisRecall? Recall { get; init; }
@@ -95,12 +97,13 @@ internal static class RelaisSearch
                 .Where(ticket => HoldsNumeric(ticket.Document, value, publicOnly)).Select(ticket => ticket.Document.Key));
         }
         var ranking = new RelaisRanking(keys, meaning.ToDictionary(m => m.Key, m => m.Closeness, StringComparer.Ordinal), keys.Where(precise.Contains).Union(precise).ToList())
-            { OperatorQuestion = message, Recall = recall };
+            { OperatorQuestion = message, Recall = recall, Leading = lexical.Take(1).Union(meaning.Take(1).Select(m => m.Key)).ToList() };
         RelaisJournal.Note("recherche", () => new { ou = "solutions", mots = words, parMots = lexical.Take(RelaisJournal.Listed),
             parSens = meaning.Take(RelaisJournal.Listed).Select(m => new { cle = m.Key, proximite = Math.Round(m.Closeness, 3) }), exacts = ranking.Precise });
         return recall is not { Failed.Count: > 0 } ? ranking : ranking with
         {
-            Keys = keys.Where(key => !recall.Failed.Contains(key)).ToList(), Precise = ranking.Precise.Where(key => !recall.Failed.Contains(key)).ToList(), Left = recall.Failed.Where(RelaisAnswer.IsTicket).ToList()
+            Keys = keys.Where(key => !recall.Failed.Contains(key)).ToList(), Precise = ranking.Precise.Where(key => !recall.Failed.Contains(key)).ToList(), Left = recall.Failed.Where(RelaisAnswer.IsTicket).ToList(),
+            Leading = ranking.Leading.Where(key => !recall.Failed.Contains(key)).ToList()
         };
     }
 

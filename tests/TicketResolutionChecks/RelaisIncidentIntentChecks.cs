@@ -502,6 +502,16 @@ internal static class RelaisIncidentIntentChecks
             && await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(false)) is null
             && await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage) is null,
             "Sans solution vérifiée, un ticket mal noté n’est proposé que si le modèle le confirme.");
+        // A solved ticket that the search of solutions places first is read whatever its place here, so long as this search finds it too.
+        Task<float[]?> Behind(string _,IReadOnlyList<string> passages,CancellationToken __)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains("pupitre",StringComparison.Ordinal) ? -6f : -1f).ToArray());
+        async Task<string> Led(string question,bool yes,params string[] leading)=>string.Join(",",(await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,Behind,Stage,
+            (_,ticket,_,_)=>Task.FromResult(yes || !ticket.Contains("pupitre",StringComparison.Ordinal)),leading))!.Similar.Select(m=>m.Ticket.Id));
+        const string desk="Le pupitre de la régie n’a plus de son, que faire ?";
+        var console=offered!.Similar[0].Key;
+        var unled=await Led(desk,true);
+        Check(unled.Split(',').Length==2 && !unled.Contains("9498",StringComparison.Ordinal) && await Led(desk,true,console)==unled+",9498" && await Led(desk,false,console)==unled
+            && await Led("La régie n’a plus de son, que faire ?",true,console)==unled,
+            "Un ticket réglé en tête des solutions est lu s’il est aussi parmi les descriptions trouvées, et montré seulement si le modèle le confirme : "+unled);
         using (var stopped=new CancellationTokenSource())
         {
             var cancelled=false;

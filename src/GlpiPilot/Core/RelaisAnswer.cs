@@ -972,7 +972,8 @@ internal static class RelaisAnswer
                 && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0)
             {
                 var confirm = Remembered(Confirmation(talk));
-                if (await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk), confirm).ConfigureAwait(false) is { } reported)
+                var leading = cases.Take(1).Select(c => c.Ticket.Document.Key).Union(ranking.Leading).ToList();
+                if (await RelaisIncidentIntent.ReportedAsync(store, installation, message, ct, talk.Rank, Meaning(talk), confirm, leading).ConfigureAwait(false) is { } reported)
                 {
                     steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                     return reported with { Steps = steps };
