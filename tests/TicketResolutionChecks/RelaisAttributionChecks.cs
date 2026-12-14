@@ -74,6 +74,9 @@ internal static class RelaisAttributionChecks
             "Et concernant Outlook, est-ce rétabli ?" })
             Require(!RelaisAttribution.StaysOn(leaves, asked4512) && RelaisReading.ContinuedTicket(leaves, thread4512) is null,
                 "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
+        Require(new[] { "Y a encore un souci, qu’est-ce que je dois faire ?", "Mais il y a toujours un problème, je fais quoi ?", "Non, y a encore une erreur. Que faire ?" }.All(RelaisAttribution.Leaves)
+            && new[] { "Y a-t-il encore un souci pour la personne ?", "Est-ce qu’il y a encore un problème ?", "Il y a encore un souci ?" }.All(q => !RelaisAttribution.Leaves(q) && RelaisAttribution.StaysOn(q, asked4512)),
+            "Constater que le problème dure quitte la réponse ; demander s’il dure reste sur le dossier.");
         Require(!RelaisAttribution.StaysOn("Le mot de passe est-il rétabli ?", asked4512), "Un mot de passe est un objet, lu en entier comme dans une question.");
         const string phone = "Le dossier 4512 sur le téléphone a-t-il été traité ?";
         Require(RelaisAttribution.StaysOn("Le téléphone est-il réparé ?", phone) && RelaisAttribution.StaysOn("Le te\u0301le\u0301phone est-il re\u0301pare\u0301 ?", phone)
