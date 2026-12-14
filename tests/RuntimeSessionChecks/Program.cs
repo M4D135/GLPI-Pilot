@@ -299,6 +299,7 @@ Add("Busy events finish one operation before announcing the next", async f =>
 tests.AddRange(RelaisActionChecks.Create());
 tests.AddRange(RelaisResponseTargetChecks.Create());
 tests.AddRange(RelaisResponseComposedChecks.Create());
+tests.AddRange(RelaisResponseDraftChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
 tests.AddRange(KbzaRankingChecks.Create());

@@ -113,10 +113,15 @@ public sealed partial class PilotApplication
         if (!turn.User) return await WriteRelaisAsync(turn, found, advise: !turn.Listing, ct, searched: true);
         // An end user is offered only what a published solution or a sheet of the application attests.
         if (await WriteRelaisAsync(turn, found, advise: false, ct) is { } written) return written;
-        chat.SupportIssue = turn.Request;
+        var continued = turn.Asked.Thread;
+        if (continued is null) chat.SupportIssue = turn.Request;
+        else if (chat.SupportIssue.Length == 0) chat.SupportIssue = continued.Root.Length > 0 ? continued.Root : continued.Question;
+        var draft = DraftFromRequest(chat.SupportIssue, "");
+        if (continued is not null && turn.Request != chat.SupportIssue)
+            draft = draft with { Description = draft.Description + "\n\nRetour après essai : " + turn.Request };
         var answer = turn.Refused ? RelaisNoAccess : RelaisNoSolution;
-        KeepRelaisTurn(chat, turn.Question, answer, []);
-        return new { conversationId = chat.Id, answer, ticketDraft = DraftFromRequest(turn.Request, ""), steps = turn.Steps, sources = Array.Empty<RelaisAgentCitation>(), hasMore = false };
+        KeepRelaisTurn(chat, turn.Question, answer, [], continued: continued);
+        return new { conversationId = chat.Id, answer, ticketDraft = draft, steps = turn.Steps, sources = Array.Empty<RelaisAgentCitation>(), hasMore = false };
     }
 
     /// <summary>What GLPI and the kept tickets hold about a question, at most three pieces. What this workstation keeps is read only as far
