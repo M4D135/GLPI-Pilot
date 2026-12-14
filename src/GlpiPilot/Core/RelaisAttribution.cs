@@ -147,7 +147,9 @@ internal static class RelaisAttribution
         + "premier premiere premiers premieres deuxieme deuxiemes second seconde seconds secondes troisieme troisiemes dernier derniere derniers dernieres "
         + "prochain prochaine prochains prochaines double doubles simple simples propre propres vrai vraie vrais vraies deux trois quatre cinq six sept huit neuf dix")
         .Split(' ').Select(TicketLibraryResolutionService.RelaisCanonical).ToHashSet(StringComparer.Ordinal);
-    private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Asking = new(
+        @"^(?:(?:et|mais|alors|donc|puis|du coup)\s+)*(?:(?:comment|pourquoi|ou|que|quoi)\b|(?:(?:peut|doit|pouvait|devait)-on|peux-tu|pouvez-vous|pouvons-nous|dois-tu|devez-vous|devons-nous|faut-il|il faut|(?:on|tu|vous|nous)\s+(?:peut|peux|pouvez|pouvons|doit|dois|devez|devons))\b)|\b(?:je|j)\b",
+        RegexOptions.CultureInvariant);
     private static readonly Regex Tokens = new(@"[\p{L}\p{N}]+(?:[-_][\p{L}\p{N}]+)*|[,;:.!?]", RegexOptions.CultureInvariant);
     // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
     private static readonly Regex OwnSide = new(@"\b(?:de|du)\s+(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)\s+c[ôo]t[ée]\b|\bdu\s+c[ôo]t[ée]\s+de\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
