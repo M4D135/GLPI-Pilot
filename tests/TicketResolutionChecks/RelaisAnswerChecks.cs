@@ -543,16 +543,18 @@ internal static class RelaisAnswerChecks
     private static async Task C4CommandAsync(string root)
     {
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
-        foreach (var (original, expected) in new (string, string)[]
+        foreach (var (original, steps) in new (string, string[])[]
         {
-            ("Exécuter la commande `Get-Item $chemins[0]` [2].", "Exécuter la commande `Get-Item $chemins[0]` (2)."),
-            ("Exécuter Write-Output \"[1]\" [2].", "Exécuter Write-Output \"[1]\" (2)."),
-            ("Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` [3].", "Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` (3)."),
+            ("Exécuter la commande `Get-Item $chemins[0]` [2].", ["Exécuter la commande `Get-Item $chemins[0]` (2)."]),
+            ("Exécuter Write-Output \"[1]\" [2].", ["Exécuter Write-Output \"[1]\" (2)."]),
+            ("Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` [3].", ["Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` (3)."]),
             ("Exécuter la commande :\n```powershell\nGet-Item $chemins[0]\nWrite-Output \"Fini. 2. Essai\"\n```\nPuis vérifier [2].",
-                "Exécuter la commande :\n```powershell\nGet-Item $chemins[0]\nWrite-Output \"Fini. 2. Essai\"\n```\nPuis vérifier (2)."),
-            ("Exécuter Get-Item $chemins[1]. Vérifier $tableau[12] [2].", "Exécuter Get-Item $chemins[1]. Vérifier $tableau[12] (2).")
+                ["Exécuter la commande :", "```powershell\nGet-Item $chemins[0]\nWrite-Output \"Fini. 2. Essai\"\n```", "Puis vérifier (2)."]),
+            ("Exécuter Get-Item $chemins[1]. Vérifier $tableau[12] [2].", ["Exécuter Get-Item $chemins[1].", "Vérifier $tableau[12] (2)."])
         })
         {
+            // The steps stay numbered, and none of them cuts a command.
+            var expected = " dit [1] :\n" + string.Join('\n', steps.Select((step, i) => (i + 1) + ". " + step)) + "\n\n";
             foreach (var quotes in new[] { true, false })
             {
                 var (answer, _) = await C4SheetQuoteAsync(Path.Combine(root, "c4-command"), original, quotes);

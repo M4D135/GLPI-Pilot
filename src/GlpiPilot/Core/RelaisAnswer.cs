@@ -374,18 +374,28 @@ internal static class RelaisAnswerText
     private static readonly Regex StepBreak = new(@"(?<=[.!?])\s+(?=[A-ZÉÈÀ0-9«])|\n+|\s+(?=\d+[.)]\s)", Options);
     private static readonly Regex StepNumber = new(@"^\d+[.)]\s+", Options);
     private static readonly Regex Bracketed = new(@"\[(\d{1,2})\]", Options);
-    private static readonly Regex LiteralOrReference = new("""(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?:(?<!`)\k<ticks>(?!`)|\z)|(?<fence>~{3,})[\s\S]*?(?:\k<fence>|\z)|"(?:\\.|""|[^"\\])*"|(?<![\p{L}\d])'(?:\\.|''|[^'\\])*'|(?<![\p{L}\d_$\]\)])\[(?<number>\d{1,2})\]""", Options);
+    private static readonly Regex LiteralOrReference = new("""(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?:(?<!`)\k<ticks>(?!`)|\z)|(?<fence>~{3,})[\s\S]*?(?:\k<fence>|\z)|"(?:\\.|""|[^"\\\n])*"|(?<![\p{L}\d])'(?:\\.|''|[^'\\\n])*'|(?<![\p{L}\d_$\]\)])\[(?<number>\d{1,2})\]""", Options);
 
     internal static string SourceLabel(string text) => Bracketed.Replace(text, "($1)");
     private static string SourceText(string text) => LiteralOrReference.Replace(text, match => match.Groups["number"].Success ? "(" + match.Groups["number"].Value + ")" : match.Value);
 
-    /// <summary>The steps of a text, each as it is written. What looks like a citation in it is none.</summary>
-    internal static List<string> Steps(string text, bool exact = false)
+    private static List<Match> Literals(string text) => LiteralOrReference.Matches(text).Where(match => !match.Groups["number"].Success).ToList();
+    internal static bool HasLiteral(string text) => Literals(text).Count > 0;
+
+    /// <summary>The steps of a text, each as it is written: a command or a quoted message is never cut. What looks like a citation in it
+    /// is none.</summary>
+    internal static List<string> Steps(string text)
     {
-        // A quotation keeps the entire passage, including its layout and command literals.
-        if (exact) return text.Length == 0 ? [] : [SourceText(text)];
         var told = RelaisVectors.Cut(text, ToldCharacters);
-        var steps = StepBreak.Split(told).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(SourceText).ToList();
+        var literals = Literals(told);
+        var (parts, start) = (new List<string>(), 0);
+        foreach (Match cut in StepBreak.Matches(told))
+        {
+            if (literals.Any(literal => cut.Index > literal.Index && cut.Index < literal.Index + literal.Length)) continue;
+            parts.Add(told[start..cut.Index]);
+            start = cut.Index + cut.Length;
+        }
+        var steps = parts.Append(told[start..]).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(SourceText).ToList();
         if (told.Length < text.Length && steps.Count > 0) steps[^1] += "…";
         return steps;
     }
@@ -540,7 +550,8 @@ internal static class RelaisAnswer
                 if (RelaisChatPolicy.StrictEvidence)
                 {
                     var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
-                    var accepted = RelaisEvidenceGate.Accept(cited, originals) && RelaisAnswerText.Exact(cited, originals);
+                    // A command is copied to the character; elsewhere a space or an apostrophe written otherwise changes nothing.
+                    var accepted = RelaisEvidenceGate.Accept(cited, originals) && (!originals.Any(RelaisAnswerText.HasLiteral) || RelaisAnswerText.Exact(cited, originals));
                     // A partial body cannot narrow an explicit multi-source selection.
                     if (output.StartsWith("Utiles", StringComparison.Ordinal) && useful.Count > 1 && (!accepted || useful.Except(numbers).Any())) return new("", useful);
                     if (!accepted)
@@ -949,7 +960,7 @@ internal static class RelaisAnswer
         var (source, text) = piece.Document is { } document ? (RelaisDocumentRecall.Told(document), document.Excerpt)
             : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), sheet.Answer)
             : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), piece.Case!.Ticket.Excerpt);
-        return (RelaisAnswerText.SourceLabel(source), RelaisAnswerText.Steps(text, exact: true));
+        return (RelaisAnswerText.SourceLabel(source), RelaisAnswerText.Steps(text));
     }
 
     /// <summary>One card per piece cited, in the order of the text: a ticket and those that record the same solution, or a sheet.</summary>
@@ -994,7 +1005,7 @@ internal static class RelaisAnswer
         var (sources, points) = Cards(pieces, (_, _) => "", publicOnly);
         if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly).ConfigureAwait(false)) return TicketLibraryRelaisAssistant.Changed();
         if (pieces.Any(piece => piece.Document is not null) && !await talk.Documents!.CurrentAsync(pieces.Select(piece => piece.Document).OfType<RelaisDocumentSource>(), ct).ConfigureAwait(false)) return RelaisDocumentRecall.Changed();
-        var answer = RelaisPrompts.StepByStep(pieces.Select(p => Told(p, publicOnly) with { Steps = RelaisAnswerText.Steps(p.Text, exact: true) }));
+        var answer = RelaisPrompts.StepByStep(pieces.Select(p => Told(p, publicOnly) with { Steps = RelaisAnswerText.Steps(p.Text) }));
         var tickets = pieces.Count(p => p.Case is not null);
         talk.Figures.Retold(tickets, pieces.Count(piece => piece.Sheet is not null), pieces.Count(piece => piece.Document is not null));
         return new("written", answer, sources)
