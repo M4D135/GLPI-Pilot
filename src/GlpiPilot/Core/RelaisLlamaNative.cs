@@ -389,13 +389,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     }
 
     // Room for the weights, the context and the calculation. The chip of a laptop takes its memory from the computer's, for good while
-    // the model is loaded: three gibibytes must then stay free for Windows and the other applications.
+    // the model is loaded.
     private bool FitsOnChip(string weights)
     {
         _deviceMemory!(_chip, out var free, out _);
         long size = new FileInfo(weights).Length;
         return (long)free >= size + (512L << 20)
-            && (!_sharedMemory || RelaisDecisionHardware.Memory().Available is var available && (available <= 0 || available >= size + (3L << 30)));
+            && (!_sharedMemory || RelaisDecisionHardware.Memory().Available is var available && (available <= 0 || available >= size + RelaisGraphicsRuntime.HostMargin));
     }
 
     // Every layer on the chip. The lookup tables of Qwen4, two thirds of its files, stay on the disk and are read as they are needed.

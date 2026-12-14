@@ -296,7 +296,7 @@ internal sealed class RelaisLocalModel
             var idle = TimeSpan.FromMilliseconds(Environment.TickCount64 - lastUse);
             if (idle < IdleLimit) { Idle.Change(IdleLimit - idle, Timeout.InfiniteTimeSpan); return; }
             // Loading on a graphics chip takes a quarter of a minute: kept longer, as long as the computer does not need the memory.
-            if (residentOnChip && idle < ChipIdleLimit && RelaisDecisionHardware.Memory().Available >= 6L << 30) { Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan); return; }
+            if (residentOnChip && idle < ChipIdleLimit && RelaisDecisionHardware.Memory().Available >= RelaisGraphicsRuntime.HostMargin) { Idle.Change(IdleLimit, Timeout.InfiniteTimeSpan); return; }
             IdleUnloads++;
             StopResident();
         }

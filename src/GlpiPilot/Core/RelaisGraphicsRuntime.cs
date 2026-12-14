@@ -9,6 +9,8 @@ internal static class RelaisGraphicsRuntime
 {
     internal const string Device = "Vulkan0", Library = "ggml-vulkan.dll";
     internal const int FailureLimit = 3;
+    /// <summary>The memory left to Windows and the other applications while the model stays on a chip that shares it.</summary>
+    internal const long HostMargin = 3L << 30;
     internal static TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(10);
     internal static string Folder(string packRoot) => Path.Combine(packRoot, "graphics");
     internal static bool Present(string packRoot) => File.Exists(Path.Combine(Folder(packRoot), Library));
@@ -62,9 +64,9 @@ internal static class RelaisGraphicsRuntime
         }, ct);
     }
 
-    /// <summary>What the library says of the chip when it loads. With matrix cores, the chip of a Core Ultra 5 325 read four times faster than
-    /// its processor and wrote a third faster. Without them, that of a Core i5-1335U read four times faster too, but wrote a quarter more
-    /// slowly: such a chip serves only when asked for.</summary>
+    /// <summary>What the library says of the chip when it loads. With matrix cores, the chip of a Core Ultra 5 325 reads a ticket four times
+    /// faster than its processor and writes faster too. Without them, that of a Core i5-1335U reads three times faster but writes more
+    /// slowly than its processor: such a chip serves only when asked for.</summary>
     internal sealed class Evidence
     {
         internal bool MatrixCores { get; private set; }
