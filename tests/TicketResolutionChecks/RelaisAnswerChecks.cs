@@ -497,9 +497,143 @@ internal static class RelaisAnswerChecks
         }
     }
 
+
+    private static async Task C4VerbatimAsync(string root)
+    {
+        await C4VersionAsync(root);
+        await C4CommandAsync(root);
+        await C4LabelsAsync(root);
+    }
+
+    private static async Task<(RelaisLocalAnswer Answer, Model Model)> C4SheetQuoteAsync(string root, string source, bool quotes,
+        RelaisThread? thread = null, string title = "Maintenance du service")
+    {
+        var folder = Directory.CreateDirectory(root).FullName;
+        var store = new TicketLibraryStore(Path.Combine(folder, "tickets.db"));
+        var model = new Model
+        {
+            Reading = thread is null ? Read("recherche", "maintenance", "Maintenance du service") : Read("suite", "rien", "", "non"),
+            Answer = "Utiles : 1\nUne formulation absente de la source. [1]"
+        };
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(store, "", thread is null ? "Comment effectuer la maintenance du service ?" : "j’ai rien compris",
+            "", default, talk: new(thread) { Write = model.WriteAsync, Quotes = quotes, Sheets = [new RelaisSheet(1, title, ["maintenance"], source)] });
+        return (answer, model);
+    }
+
+    private static async Task C4VersionAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        foreach (var original in new[] { "10.2 est la version minimale requise.", "2.5.1 est la version installée." })
+        {
+            foreach (var quotes in new[] { true, false })
+            {
+                var (answer, _) = await C4SheetQuoteAsync(Path.Combine(root, "c4-version"), original, quotes);
+                Require(answer.Mode == "written" && answer.Message.Contains(original, StringComparison.Ordinal) && answer.Unverified.Count == 0,
+                    "Une version n’est pas un numéro d’étape et doit être citée intégralement : " + Show(answer));
+            }
+        }
+        Require(RelaisAnswerText.Steps("1. Ouvrez le capot\n2) Refermez le capot").SequenceEqual(["Ouvrez le capot", "Refermez le capot"]),
+            "Le découpage ordinaire des étapes conserve son traitement des vrais numéros.");
+        var simple = (await C4SheetQuoteAsync(Path.Combine(root, "c4-version-neighbour"), "Le service a été redémarré.", true)).Answer;
+        Require(simple.Message == "La fiche générale « Maintenance du service » dit [1] :\n1. Le service a été redémarré.\n\nDites-moi à quelle étape vous bloquez.",
+            "Une citation simple conserve sa présentation.");
+    }
+
+    private static async Task C4CommandAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        foreach (var (original, expected) in new (string, string)[]
+        {
+            ("Exécuter la commande `Get-Item $chemins[0]` [2].", "Exécuter la commande `Get-Item $chemins[0]` (2)."),
+            ("Exécuter Write-Output \"[1]\" [2].", "Exécuter Write-Output \"[1]\" (2)."),
+            ("Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` [3].", "Exécuter ``Write-Output `x`; Get-Item $chemins[12]`` (3)."),
+            ("Exécuter la commande :\n```powershell\nGet-Item $chemins[0]\nWrite-Output \"Fini. 2. Essai\"\n```\nPuis vérifier [2].",
+                "Exécuter la commande :\n```powershell\nGet-Item $chemins[0]\nWrite-Output \"Fini. 2. Essai\"\n```\nPuis vérifier (2)."),
+            ("Exécuter Get-Item $chemins[1]. Vérifier $tableau[12] [2].", "Exécuter Get-Item $chemins[1]. Vérifier $tableau[12] (2).")
+        })
+        {
+            foreach (var quotes in new[] { true, false })
+            {
+                var (answer, _) = await C4SheetQuoteAsync(Path.Combine(root, "c4-command"), original, quotes);
+                Require(answer.Mode == "written" && answer.Message.Contains(expected, StringComparison.Ordinal) && answer.Unverified.Count == 0,
+                    "Une citation ne réécrit ni index, ni espace, ni ligne de commande : " + Show(answer));
+                var (retold, model) = await C4SheetQuoteAsync(Path.Combine(root, "c4-command"), original, quotes, answer.Thread);
+                Require(retold.Message.Contains(expected, StringComparison.Ordinal) && model.Asked.Count == 1,
+                    "La redite restitue également la commande exacte sans nouvelle rédaction.");
+            }
+        }
+        // Whitespace inside a command literal is evidence too; normalising it changes the command.
+        const string spaced = "Exécuter la commande `Write-Output \"A  B\"`.";
+        var compacted = spaced.Replace("A  B", "A B", StringComparison.Ordinal);
+        foreach (var exact in new[] { false, true })
+        {
+            var model = new Model { Answer = "Utiles : 1\n" + (exact ? spaced : compacted) + " [1]" };
+            var asked = new RelaisAsked("Comment effectuer la maintenance du service ?");
+            var written = await RelaisAnswer.ComposeAsync(model.WriteAsync, [spaced], true, true, false, asked, null, default);
+            if (exact) Require(written.Text == spaced + " [1]" && written.Cited.SequenceEqual([1]),
+                "Une copie exacte des espaces du littéral reste acceptée sans repli.");
+            else
+            {
+                Require(written.Text.Length == 0 && written.Cited.SequenceEqual([1]),
+                    "Une copie qui change les espaces d’une commande doit être refusée.");
+                var quoted = RelaisAnswer.QuoteRefused(new(), written,
+                    [(RelaisPrompts.SheetTold("Maintenance du service"), (IReadOnlyList<string>)new[] { spaced })], true, asked);
+                Require(quoted is not null && quoted.Text.Contains(spaced, StringComparison.Ordinal) && !quoted.Text.Contains(compacted, StringComparison.Ordinal),
+                    "Le repli restitue les deux espaces du littéral d’origine.");
+            }
+        }
+        var neighbour = (await C4SheetQuoteAsync(Path.Combine(root, "c4-reference"), "Le poste [2] a été remplacé.", true)).Answer;
+        Require(neighbour.Message.Contains("Le poste (2) a été remplacé.", StringComparison.Ordinal),
+            "Un renvoi hors commande reste neutralisé.");
+    }
+
+    private static async Task C4LabelsAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, "c4-label-tickets"), new([
+            new("6411", "imprimante", "Imprimante [2] bloquée", "Impression", "L’imprimante ne répond plus.", [], "Le câble réseau a été remplacé.", 2),
+            new("6412", "imprimante", "Imprimante réseau indisponible", "Impression", "L’imprimante ne reçoit plus de travaux.", [], "Le pilote a été réinstallé.", 1)
+        ], []));
+        var model = new Model();
+        var answer = await RelaisAnswer.AskAsync(store, installation, "Compare les solutions des tickets #6411 et #6412.",
+            new() { Write = model.WriteAsync, Quotes = true }, false, default, null);
+        void Labels(RelaisLocalAnswer shown)
+        {
+            Require(shown.Sources.Select(source => source.Ticket.Id).ToHashSet().SetEquals(["6411", "6412"]),
+                "Prémisse : les deux tickets distincts sont bien cités : " + Show(shown));
+            foreach (var source in shown.Sources)
+                Require(shown.Message.Contains(RelaisPrompts.TicketTold(source.Title.Replace("[2]", "(2)", StringComparison.Ordinal))
+                    + " dit [" + (source.Group + 1) + "] :", StringComparison.Ordinal),
+                    "Le titre ne crée pas un renvoi vers la carte d’un autre ticket : " + Show(shown));
+            Require(!shown.Message.Contains("Imprimante [2]", StringComparison.Ordinal), "Aucun faux renvoi ne subsiste dans le titre.");
+        }
+        Labels(answer);
+        model = new() { Reading = Read("suite", "rien", "", "non") };
+        Labels(await RelaisAnswer.AskAsync(store, installation, "j’ai rien compris", new(answer.Thread) { Write = model.WriteAsync }, false, default, null));
+        var sheet = (await C4SheetQuoteAsync(Path.Combine(root, "c4-label-sheet"), "Le service a été relancé.", true,
+            title: "Maintenance [2] du service")).Answer;
+        Require(sheet.Message.Contains("La fiche générale « Maintenance (2) du service » dit [1] :", StringComparison.Ordinal),
+            "Le libellé d’une fiche ne crée pas davantage de renvoi.");
+
+        var folder = Directory.CreateDirectory(Path.Combine(root, "c4-label-document")).FullName;
+        var documents = new RelaisDocumentStore(Path.Combine(folder, "documents.db"));
+        var file = Path.Combine(folder, "procedure-[2].txt");
+        const string passage = "Pour réinitialiser le service, maintenir le bouton rouge puis relancer le poste.";
+        await File.WriteAllTextAsync(file, passage);
+        var imported = (await documents.ImportAsync(file, default)).Item;
+        var recall = new RelaisDocumentRecall(documents, () => true);
+        model = new() { Reading = Read("recherche", "service", "Réinitialiser le service avec le bouton rouge") };
+        var document = await RelaisAnswer.AskAsync(new TicketLibraryStore(Path.Combine(folder, "tickets.db")), "",
+            "Comment réinitialiser le service avec le bouton rouge ?", new() { Write = model.WriteAsync, Quotes = true, Documents = recall }, false, default, null);
+        Require(document.Points is [{ Document: { Excerpt: passage } }] && document.Message.Contains("Le document « "
+            + imported.Name.Replace("[2]", "(2)", StringComparison.Ordinal) + " »", StringComparison.Ordinal)
+            && !document.Message.Contains(imported.Name, StringComparison.Ordinal), "Les noms de documents restent également des libellés, sans faux renvoi.");
+    }
+
     internal static async Task RunAsync(string root)
     {
         await C4PublicThreadAsync(root);
+        await C4VerbatimAsync(root);
         await NamedComponentAsync(root);
         await SharedSolutionAsync(root);
         await ChangedNearPassageAsync(root);
