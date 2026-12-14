@@ -508,6 +508,7 @@ internal static class RelaisAnswer
 {
     internal const int OthersCited = 2;
     private const int ProblemCharacters = 240, SolutionCharacters = 520;
+    private static readonly Regex CompleteSelection = new(@"\AUtiles[ \t]*:[ \t]*(?:aucun|[1-9]\d*(?:[ \t]*,[ \t]*[1-9]\d*)*)[ \t]*\z", RegexOptions.CultureInvariant);
 
     /// <summary>What the model may fail with: the solutions found are then quoted as they are.</summary>
     internal static bool Failed(Exception error) => error is IOException or InvalidOperationException or InvalidDataException or Win32Exception or TimeoutException;
@@ -529,6 +530,9 @@ internal static class RelaisAnswer
         {
             var output = await write(RelaisPrompts.Answer(pieces.Count, mayBeNone, documents), RelaisPrompts.AnswerText(pieces, sheets, asked, documents), ct,
                 RelaisChatPolicy.StrictEvidence ? null : Growing(soFar => RelaisAnswerText.Shown(soFar, pieces.Count))).ConfigureAwait(false);
+            var header = output.TrimStart().Split('\n', 2)[0].TrimEnd();
+            if (string.IsNullOrWhiteSpace(output) || ("Utiles".StartsWith(header, StringComparison.Ordinal) || header.StartsWith("Utiles", StringComparison.Ordinal))
+                && !CompleteSelection.IsMatch(header)) throw new InvalidDataException("Le modèle local a rendu une réponse vide ou une sélection de sources incomplète.");
             var (useful, text) = RelaisAnswerText.Split(output, pieces.Count);
             if (useful.Count > 0)
             {
