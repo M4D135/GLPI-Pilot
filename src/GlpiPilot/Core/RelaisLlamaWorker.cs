@@ -27,14 +27,15 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
     string[]? Choices = null);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
-/// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
+/// "context-full" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),
+/// "unsupported" for incompatible weights, or "cancelled" when the
 /// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
 /// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
     long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false,
-    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null);
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false);
 
 internal interface IRelaisLlamaEngine
 {
@@ -176,6 +177,11 @@ internal sealed class RelaisLlamaWorker : IDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { ct.ThrowIfCancellationRequested(); throw Failure(e); }
         finally { Array.Clear(payload); }
+        return await FinishAsync(answer, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<RelaisLlamaReply> FinishAsync(Task<byte[]> answer, CancellationToken ct)
+    {
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (ct.Register(() => cancelled.TrySetResult()))
             if (await Task.WhenAny(answer, cancelled.Task).ConfigureAwait(false) != answer)
@@ -186,8 +192,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
         try
         {
             var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.ConfigureAwait(false));
-            if (reply is null || reply.Status is not ("ok" or "declined" or "unsupported") || reply.Output is null)
+            if (reply is null || reply.Status is not ("ok" or "context-full" or "declined" or "unsupported") || reply.Output is null)
                 throw new InvalidDataException("Réponse du moteur résident invalide.");
+            ct.ThrowIfCancellationRequested();
             return reply;
         }
         catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { throw Failure(e); }
@@ -216,7 +223,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             await asked.WaitAsync(limit.Token).ConfigureAwait(false);
             var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.WaitAsync(limit.Token).ConfigureAwait(false));
             // A reply that crossed the cancellation leaves a healthy engine too.
-            if (reply?.Status is "cancelled" or "ok" or "declined" or "unsupported") { Stopped = reply.Status; return; }
+            if (reply?.Status is "cancelled" or "ok" or "context-full" or "declined" or "unsupported") { Stopped = reply.Status; return; }
         }
         // Anything but a valid reply in time: a live engine could still answer the cancelled request to the next one.
         catch (Exception) { }

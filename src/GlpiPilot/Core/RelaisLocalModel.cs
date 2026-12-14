@@ -165,6 +165,8 @@ internal sealed class RelaisLocalModel
     internal static bool ResidentOnChip => resident is not null && residentOnChip;
     /// <summary>For the checks: stops of the resident engine after <see cref="IdleLimit"/> without a generation.</summary>
     internal static int IdleUnloads { get; private set; }
+    // An allocation failure can outlive a worker, but does not disqualify the weights.
+    private static readonly Dictionary<string, long> RetryAllocation = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> ResidentRefused = new(StringComparer.OrdinalIgnoreCase);
     // Temporary ranking failures are retried only after the resident engine releases its memory.
     private static readonly HashSet<string> ResidentRankDeclined = new(StringComparer.OrdinalIgnoreCase);
@@ -193,7 +195,7 @@ internal sealed class RelaisLocalModel
         try
         {
             StopResident();
-            startResident = start; residentStops = 0; ResidentRefused.Clear();
+            startResident = start; residentStops = 0; ResidentRefused.Clear(); RetryAllocation.Clear();
             startGraphics = graphics ?? (start == RelaisLlamaWorker.ForPackAsync ? RelaisLlamaWorker.ForGraphicsAsync : null);
         }
         finally { Inference.Release(); }
@@ -404,6 +406,24 @@ internal sealed class RelaisLocalModel
                 _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
             {
                 var final = Written(Encoding.UTF8.GetString(reply.Output));
+                if (reply.ThoughtCut && !RelaisGenerationOutput.Complete(final, writing.Grammar))
+                {
+                    using var direct = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model)
+                        : RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("off", sampling?.Temperature));
+                    var retry = Plain(writing, prompt, weights, writing.Tokens, streamed: false);
+                    if (await AskResidentAsync(_packRoot, retry, _model.GenerationLimit, ct).ConfigureAwait(false) is { } next)
+                    {
+                        final = Written(Encoding.UTF8.GetString(next.Output));
+                        reply = next;
+                    }
+                    else
+                    {
+                        StopResident();
+                        final = Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false));
+                    }
+                    if (!RelaisGenerationOutput.Complete(final, writing.Grammar))
+                        throw new InvalidDataException("Le modèle local a rendu une réponse incomplète après la reprise sans réflexion.");
+                }
                 if (reviewing && final.Length > 0) written?.Invoke(final);
                 return (final, reply.Preference);
             }
@@ -482,10 +502,9 @@ internal sealed class RelaisLocalModel
     private static bool RetrievalFitsBesideHarness(string packRoot)
     {
         if (packRoot != RelaisModelCatalog.PackDirectory || !RelaisHarnessServer.CudaActive) return true;
-        var available = RelaisDecisionHardware.Memory().Available;
         long weights = RelaisModelCatalog.Meaning.Bytes;
         if (RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Ranking) is not null) weights += RelaisModelCatalog.Ranking.Bytes;
-        return available <= 0 || available >= weights + (1L << 30);
+        return RelaisDecisionHardware.HasMemory(RelaisDecisionHardware.Memory(), weights + (1L << 30));
     }
 
     private async Task<string> RunOnceAsync(string input, string? stable, string instructions, string? schema, int tokens, string weights, CancellationToken ct)
@@ -539,7 +558,7 @@ internal sealed class RelaisLocalModel
         {
             Unloads++; TakeBack(); StopResident();
             // New files may replace weights the engine refused: it is asked again.
-            if (packChanges) ResidentRefused.Clear();
+            if (packChanges) { ResidentRefused.Clear(); RetryAllocation.Clear(); }
         }
         finally { Inference.Release(); }
     }
@@ -563,7 +582,7 @@ internal sealed class RelaisLocalModel
             TakeBack();
             StopResident();
             change();
-            ResidentRefused.Clear();
+            ResidentRefused.Clear(); RetryAllocation.Clear();
             residentStops = 0;
         }
         finally { Inference.Release(); }
@@ -594,11 +613,16 @@ internal sealed class RelaisLocalModel
     // Under Inference. Null when the resident engine does not answer: not here, refused weights, a request it declines, or an
     // unexpected stop. The short process answers the request that met the stop; the next one starts the engine again, once: after a
     // second stop the short process answers until the application restarts.
-    private static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null)
+    internal static async Task<RelaisLlamaReply?> AskResidentAsync(string packRoot, RelaisLlamaRequest request, TimeSpan allowed, CancellationToken ct, Action<byte[]>? piece = null, bool processor = false)
     {
         if (startResident is null || residentStops >= ResidentStopLimit || PackWrites > 0 || TrialShortProcess.Value || ResidentRefused.Contains(request.Weights)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(allowed);
+        if (RetryAllocation.TryGetValue(request.Weights, out long retryAt))
+        {
+            if (Environment.TickCount64 < retryAt) return null;
+            RetryAllocation.Remove(request.Weights);
+        }
         // File integrity checks on a cold CUDA start count toward both its budget and its measured latency.
         bool generation = request.Texts is null && request.Passages is null;
         var observer = generation ? Observer.Value : null;
@@ -606,12 +630,21 @@ internal sealed class RelaisLocalModel
         double started = 0, sent = 0;
         string? cuda = null;
         bool graphics = false, streamed = false;
+        Task<RelaisLlamaReply?> OnProcessor()
+        {
+            // A text already begun on screen is given once, whole, at the end.
+            StopResident();
+            ct.ThrowIfCancellationRequested();
+            var remaining = allowed - clock.Elapsed;
+            if (remaining <= TimeSpan.Zero) throw new TimeoutException("Le temps de réponse du moteur a été dépassé.");
+            return AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, remaining, ct, streamed ? null : piece, processor: true);
+        }
         RelaisLlamaReply reply;
         try
         {
-            cuda = generation ? await RelaisCudaRuntime.SelectedAsync(packRoot, limit.Token, resident is { Alive: true } ? residentPack : null).ConfigureAwait(false) : null;
+            cuda = generation && !processor ? await RelaisCudaRuntime.SelectedAsync(packRoot, limit.Token, resident is { Alive: true } ? residentPack : null).ConfigureAwait(false) : null;
             // The chip holds the three models at once. Where an NVIDIA card was chosen, the rest stays on the processor as before.
-            graphics = cuda is null && startGraphics is not null && !RelaisCudaRuntime.Enabled && RelaisGraphicsRuntime.Selected(packRoot);
+            graphics = !processor && cuda is null && startGraphics is not null && !RelaisCudaRuntime.Enabled && RelaisGraphicsRuntime.Selected(packRoot);
             string engineRoot = cuda ?? (graphics ? RelaisGraphicsRuntime.Folder(packRoot) : packRoot);
             if (resident is null || residentPack != engineRoot)
             {
@@ -648,11 +681,9 @@ internal sealed class RelaisLocalModel
         {
             if (graphics)
             {
-                // The processor answers this very request. A text already begun on the screen is then given once, whole, at the end.
                 RelaisGraphicsRuntime.Failed("La puce graphique s’est arrêtée.", started: resident is not null);
                 ResidentFailure = error.Message;
-                StopResident();
-                return await AskResidentAsync(packRoot, streamed ? request with { Streamed = false } : request, allowed, ct, streamed ? null : piece).ConfigureAwait(false);
+                return await OnProcessor().ConfigureAwait(false);
             }
             // Any other stop of this optional engine: the short process answers this request.
             if (cuda is null) residentStops++;
@@ -663,12 +694,22 @@ internal sealed class RelaisLocalModel
         }
         if (reply.Status != "ok")
         {
-            if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
+            if (reply.Status == "context-full") throw new InvalidDataException("La réponse du moteur local est incomplète car la limite du contexte a été atteinte.");
+            if (reply.AllocationFailed)
+            {
+                if (graphics)
+                {
+                    RelaisGraphicsRuntime.Failed("Mémoire insuffisante pour la recherche sur la puce graphique.", started: true, allocation: true);
+                    return await OnProcessor().ConfigureAwait(false);
+                }
+                RetryAllocation[request.Weights] = Environment.TickCount64 + (long)RelaisGraphicsRuntime.RetryDelay.TotalMilliseconds;
+            }
+            else if (reply.Status == "unsupported") ResidentRefused.Add(request.Weights);
             else if (reply.Status == "declined" && request.Passages is not null) ResidentRankDeclined.Add(request.Weights);
             return null;
         }
-        if (graphics) RelaisGraphicsRuntime.Worked();
-        if (request.Texts is not null || request.Passages is not null) return reply;
+        if (!generation) return reply;
+        if (graphics && reply.Graphics && request.Tokens > 0) RelaisGraphicsRuntime.Worked();
         if (cuda != null && !reply.Cuda) throw new IOException("Le moteur résident n’a pas confirmé le calcul CUDA.");
         if (packRoot == RelaisModelCatalog.PackDirectory) RelaisCudaRuntime.Used(reply.Cuda, request.Tokens == 0 ? "préchauffage résident" : "génération résidente", reply.Graphics);
         ResidentAnswers++;

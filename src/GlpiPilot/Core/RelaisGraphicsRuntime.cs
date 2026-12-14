@@ -36,21 +36,21 @@ internal static class RelaisGraphicsRuntime
     internal static bool Selected(string packRoot)
     {
         if (!Present(packRoot) || Use == Never) return false;
-        lock (Gate) return failures == 0 || failures < FailureLimit && Environment.TickCount64 >= retryAt;
+        lock (Gate) return failures < FailureLimit && Environment.TickCount64 >= retryAt;
     }
 
     /// <summary>A stop while loading or calculating is tried again later, three times at most. A chip that cannot start is not.</summary>
-    internal static void Failed(string reason, bool started)
+    internal static void Failed(string reason, bool started, bool allocation = false)
     {
         lock (Gate)
         {
-            failures = started ? failures + 1 : FailureLimit;
+            if (!allocation) failures = started ? failures + 1 : FailureLimit;
             retryAt = Environment.TickCount64 + (long)RetryDelay.TotalMilliseconds;
             cause = reason;
         }
         AppPaths.AppendLog("Moteur de génération · " + reason + " Le processeur prend le relais.");
     }
-    internal static void Worked() { lock (Gate) { failures = 0; cause = ""; } }
+    internal static void Worked() { lock (Gate) { failures = 0; retryAt = 0; cause = ""; } }
 
     internal static Task SelectAsync(string use, CancellationToken ct)
     {

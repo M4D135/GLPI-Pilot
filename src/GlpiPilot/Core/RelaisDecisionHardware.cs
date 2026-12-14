@@ -36,6 +36,9 @@ internal static class RelaisDecisionHardware
         return (info.TotalAvailableMemoryBytes, Math.Max(0, info.TotalAvailableMemoryBytes - info.MemoryLoadBytes));
     }
 
+    internal static bool HasMemory((long Total, long Available) memory, long required) =>
+        memory.Total == 0 || memory.Available >= required;
+
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLogicalProcessorInformationEx(int relationship, byte[]? records, ref uint length);
 

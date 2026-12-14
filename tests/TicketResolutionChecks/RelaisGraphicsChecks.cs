@@ -16,12 +16,15 @@ internal static class RelaisGraphicsChecks
         await File.WriteAllTextAsync(RelaisModelCatalog.ExecutablePath(pack), "");
         var model = RelaisModelCatalog.Get(RelaisModelCatalog.DefaultId);
         RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", model.FileName), model);
+        RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", RelaisModelCatalog.Meaning.FileName), RelaisModelCatalog.Meaning);
+        var rank = Path.Combine(pack, "models", "classement.gguf");
+        await File.WriteAllBytesAsync(rank, []);
         var local = new RelaisLocalModel(pack, model.Id);
         int onChip = 0, onProcessor = 0;
-        void Use(string mode)
+        void Use(string mode, string processor = "works")
         {
             onChip = onProcessor = 0;
-            RelaisLocalModel.UseResident((_, ct) => { onProcessor++; return RelaisLlamaChecks.Fake("works", ct); },
+            RelaisLocalModel.UseResident((_, ct) => { onProcessor++; return RelaisLlamaChecks.Fake(processor, ct); },
                 (_, ct) => { onChip++; return mode == "absent" ? throw new IOException("démarrage refusé") : RelaisLlamaChecks.Fake(mode, ct); });
         }
         async Task<bool> Answers() => (await local.GenerateAsync("{\"question\":\"Aster\"}", default)).Contains("resident 40", StringComparison.Ordinal);
@@ -40,18 +43,22 @@ internal static class RelaisGraphicsChecks
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
             Use("exits");
             RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;
-            for (int i = 0; i < 5; i++) Require(await Answers(), "réponse du processeur après un arrêt de la puce");
+            foreach (int expected in new[] { 1, 2, 3, 3, 3 })
+                Require(await Answers() && onChip == expected, $"réponse du processeur après {expected} démarrages de la puce : {onChip}");
             Require(onChip == RelaisGraphicsRuntime.FailureLimit, $"trois essais au plus : {onChip}");
-            RelaisGraphicsRuntime.RetryDelay = TimeSpan.FromMinutes(10);
 
             // A chip that cannot start is not tried again; a new choice forgets it.
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+            RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;
             Use("absent");
             Require(await Answers() && await Answers() && onChip == 1 && onProcessor == 1, "une puce qui ne démarre pas n’est essayée qu’une fois");
 
+            RelaisGraphicsRuntime.RetryDelay = TimeSpan.FromMinutes(10);
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Never, default);
             Use("works");
             Require(RelaisGraphicsRuntime.Use == RelaisGraphicsRuntime.Never && await Answers() && onChip == 0 && onProcessor == 1, "jamais : le processeur seul");
+            var writing = new RelaisWriting("consigne", null, 64);
+            var processorOnly = await local.WriteAsync(writing, "Aster", default);
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Always, default);
             Require(RelaisGraphicsRuntime.Use == RelaisGraphicsRuntime.Always && await Answers() && onChip == 1, "toujours : la puce à la demande suivante");
 
@@ -59,9 +66,59 @@ internal static class RelaisGraphicsChecks
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
             Use("breaks");
             var shown = new List<string>();
-            var text = await local.WriteAsync(new RelaisWriting("consigne", null, 64), "Aster", default, shown.Add);
+            var text = await local.WriteAsync(writing, "Aster", default, shown.Add);
             Require(onChip == 1 && onProcessor == 1 && !text.Contains("perdu", StringComparison.Ordinal) && text.Contains("Aster", StringComparison.Ordinal)
-                && shown is ["Début perdu"], "texte repris en entier par le processeur : " + string.Join(" | ", shown));
+                && text == processorOnly && shown is ["Début perdu"], "texte repris en entier par le processeur : " + string.Join(" | ", shown));
+
+            await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+            RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;
+            Use("exits");
+            Require(await Answers() && await Answers() && onChip == 2, "deux arrêts avant la reprise");
+            Use("graphics");
+            Require(await Answers() && onChip == 1 && RelaisGraphicsRuntime.Cause.Length == 0, "une rédaction graphique réussie efface les arrêts");
+            Use("fails-writing");
+            foreach (int expected in new[] { 1, 2, 3, 3 })
+            {
+                Require(await RelaisLocalModel.VectorsAsync(pack, ["test"], default) is [[4, _, 7]], "vecteur sur le processeur");
+                Require(await Answers() && onChip == expected, "les vecteurs ne rétablissent pas la rédaction graphique");
+            }
+
+            foreach (bool vectors in new[] { true, false })
+            {
+                async Task<bool> Read() => vectors
+                    ? await RelaisLocalModel.VectorsAsync(pack, ["test"], default) is [[4, _, 7]]
+                    : await RelaisLocalModel.RankAsync(pack, rank, "Question", ["Passage"], default) is [.5f];
+                await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+                RelaisGraphicsRuntime.RetryDelay = TimeSpan.FromMinutes(10);
+                Use("allocation", "processor");
+                Require(await Read() && await Read() && onChip == 1 && onProcessor == 1, "allocation graphique refusée, reprise sur le processeur");
+                await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+                Use("allocation", "allocation");
+                Require(!await Read() && onChip == 1 && onProcessor == 1, "un seul essai sur le processeur");
+                await RelaisLocalModel.UnloadAsync();
+                Require(!await Read() && onProcessor == 1, "le délai survit au déchargement");
+                await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+                RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;
+                Use("allocation", "allocation");
+                Require(!await Read(), "allocation temporairement impossible");
+                await RelaisLocalModel.UnloadAsync();
+                Require(!await Read() && onProcessor == 2 && onChip == 2, "les allocations sont retentées après le délai");
+                await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Never, default);
+                Use("absent", "recovers");
+                Require(!await Read() && await Read() && onProcessor == 1 && onChip == 0, "reprise après le délai sans décharger le résident");
+            }
+
+            await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+            RelaisGraphicsRuntime.RetryDelay = TimeSpan.FromMinutes(10);
+            bool processorStarted = false;
+            RelaisLocalModel.UseResident(async (_, ct) => { processorStarted = true; await Task.Delay(750, ct); return null; },
+                async (_, ct) => { await Task.Delay(750, ct); throw new IOException(); });
+            try
+            {
+                await RelaisLocalModel.AskResidentAsync(pack, new("test", "", "", null, null, null, 1, 1, 1, 1, 1), TimeSpan.FromSeconds(1), default);
+                throw new InvalidOperationException("La reprise a dépassé le délai de la demande.");
+            }
+            catch (TimeoutException) { Require(processorStarted, "le processeur reçoit le temps restant"); }
         }
         finally
         {

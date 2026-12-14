@@ -5,6 +5,21 @@ namespace GlpiPilot.Core;
 /// <summary>Defence for a model that writes thought tags despite the final-answer suffix. A partial streamed tag is held back.</summary>
 internal static class RelaisGenerationOutput
 {
+    // A late closing tag can erase the selection that the grammar required.
+    internal static bool Complete(string text, string? grammar)
+    {
+        if (text.Length == 0) return false;
+        if (grammar == RelaisPrompts.General.Grammar) return text == "Connu : non" || text.StartsWith("Connu : oui\n", StringComparison.Ordinal);
+        if (grammar is null || !grammar.StartsWith("root ::= \"Utiles : \"", StringComparison.Ordinal)) return true;
+        if (text == "Utiles : aucun") return grammar.Contains("\"aucun\"", StringComparison.Ordinal);
+        const string prefix = "Utiles : ", range = "\nn ::= [1-";
+        int line = text.IndexOf('\n'), at = grammar.IndexOf(range, StringComparison.Ordinal);
+        if (line <= prefix.Length || !text.StartsWith(prefix, StringComparison.Ordinal) || at < 0) return false;
+        int pieces = grammar[at + range.Length] - '0';
+        var numbers = text[prefix.Length..line].Split(", ");
+        return numbers.Length <= pieces && numbers.All(n => n.Length == 1 && n[0] >= '1' && n[0] - '0' <= pieces);
+    }
+
     internal static string Visible(string text)
     {
         const string open = "<think>", close = "</think>";
