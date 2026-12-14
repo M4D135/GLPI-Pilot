@@ -54,9 +54,11 @@ internal static class RelaisGenerationSettings
     /// <summary>What the application decides on (what a message asks, « oui » or « non » for a ticket) is read the way it was measured: at once
     /// and greedily. The thinking and the temperature of the turn are for the text written: thought over first, each ticket read would cost a
     /// hundred tokens more for one word, and sampled, the same question could show other tickets.</summary>
-    internal static IDisposable Deciding(RelaisModelFile model) => Current.Value is { } turn
-        ? Open(turn with { Override = Resolve(model, Create("off"), turn.Reasoning) with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
+    internal static IDisposable Deciding(RelaisModelFile model, string effort = "off") => (Current.Value ?? (effort == "off" ? null : new(Create("off"), "fast", null))) is { } turn
+        ? Open(turn with { Override = Resolve(model, Create(effort), turn.Reasoning) with { Temperature = 0, PresencePenalty = 0, RepeatPenalty = 1 } })
         : new Restore(() => { });
+    /// <summary>Trial only: how much the model thinks about a ticket, and how near its yes and its no have to be for that.</summary>
+    internal static (string Effort, double Doubt) Tickets { get; set; } = ("off", 0);
 
     private static IDisposable Open(Turn turn)
     {

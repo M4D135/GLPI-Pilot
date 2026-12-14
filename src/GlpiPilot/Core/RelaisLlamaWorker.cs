@@ -14,13 +14,17 @@ namespace GlpiPilot.Core;
 /// Plain asks for what the model writes and nothing else, without the output of llama-completion to reproduce: the head is then read
 /// again from its exact length, and an empty Stable declares the instructions alone. No token to write reads that head and keeps it.
 /// Streamed sends each piece of the answer as soon as it is written.
+/// Thought lets the model write that many tokens of reflection first, in the block that the suffix opens. They stay private: no grammar
+/// holds them, none is sent or returned, and Close ends the block where the model did not.
+/// Choices are the two words between which the answer is one: the reply tells how much the model prefers the first.
 /// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
     int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null, bool Plain = false, bool Streamed = false,
     string[]? Texts = null, RelaisSamplingProfile? Sampling = null, string? ReasoningEffort = null,
     // Passages asks for the score of one question against each of them, with Weights as the reranker. Four bytes per score, in
     // the order of the passages: the reranker never writes.
-    string? Question = null, string[]? Passages = null);
+    string? Question = null, string[]? Passages = null, int Thought = 0, string Close = "",
+    string[]? Choices = null);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
 /// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
@@ -29,7 +33,8 @@ internal sealed record RelaisLlamaRequest(string Weights, string System, string 
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
-    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false);
+    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false,
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null);
 
 internal interface IRelaisLlamaEngine
 {

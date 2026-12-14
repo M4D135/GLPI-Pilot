@@ -108,10 +108,10 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
         "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
         "llama_sampler_init_greedy", "llama_sampler_init_top_p", "llama_sampler_init_min_p", "llama_sampler_init_temp", "llama_sampler_init_dist", "llama_sampler_init_penalties", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
-        "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
+        "llama_sampler_clone", "llama_vocab_eos", "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
         "llama_get_embeddings_seq", "llama_model_n_embd",
         // Bound with the reranker, on its first load only: a llama.dll that predates them must not stop the resident engine.
-        "llama_vocab_bos", "llama_vocab_eos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
+        "llama_vocab_bos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
         "llama_vocab_get_add_sep", "llama_model_n_cls_out"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
     private const int IntegratedChip = 2, LazyTables = 2; // GGML_BACKEND_DEVICE_TYPE_IGPU, LLAMA_LAZY_MODE_ON
@@ -150,7 +150,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly MemoryClear _clearMemory; private readonly AddToken _addToken; private readonly SetPosition _setPosition; private readonly SetOutput _setOutput;
     private readonly ProcessFn _process; private readonly Logits _logitsOf, _vectorOf; private readonly Perf _perf; private readonly Count _vectorSize;
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
-    private readonly Apply _apply; private readonly Accept _accept;
+    private readonly Apply _apply; private readonly Accept _accept; private readonly Handle _cloneSampler; private readonly Special _endToken;
+    // One token for each character that a fixed part of a grammar is made of, with a few others as witnesses, and the end of the text.
+    private (int Token, char Text)[] _probes = [];
     private readonly Probability _topP, _minP;
     private readonly Temperature _temperature; private readonly Distribution _distribution; private readonly Penalties _penalties;
     private int _legacyTopK = 40;
@@ -214,6 +216,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _temperature = Function<Temperature>("llama_sampler_init_temp"); _distribution = Function<Distribution>("llama_sampler_init_dist");
         _penalties = Function<Penalties>("llama_sampler_init_penalties");
         _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
+        _cloneSampler = Function<Handle>("llama_sampler_clone"); _endToken = Function<Special>("llama_vocab_eos");
         _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
         _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
         _setAbort = Function<AbortSet>("llama_set_abort_callback");
@@ -302,10 +305,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _clearMemory(_memoryOf(_context), true);
         _resetPerf(_context);
         var head = Resume(request, prompt, tokens);
-        var (output, first) = Complete(tokens, head.Start, request, clock, piece);
+        var said = Complete(tokens, head.Start, request, clock, piece);
         var perf = _perf(_context);
-        return new("ok", request.Plain ? output.ToArray() : Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
-            Math.Round(perf.EvalMs, 2), Math.Round(first, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1));
+        // What the grammar imposed is read several tokens at a time: the engine would count it with the prompt.
+        if (request.Plain) perf = perf with { PromptTokens = tokens.Length - head.Reused, PromptMs = said.ReadMs, EvalRuns = said.Tokens, EvalMs = said.WriteMs };
+        return new("ok", request.Plain ? said.Output.ToArray() : Printed(said.Output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
+            Math.Round(perf.EvalMs, 2), Math.Round(said.FirstMs, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1),
+            ThoughtTokens: said.Thought, ThoughtCut: said.Cut, Preference: said.Preference);
     }
 
     /// <summary>Forgets the request: working sequence, grammar state, batch, the logits of its last token and its pending counters.
@@ -492,6 +498,8 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _refusal = Sampling(out _legacyTopK);
         _suppressed(_vocab, out int suppressed);
         if (suppressed > 0) _refusal = "suppress";
+        _probes = Enumerable.Range(32, 95).Select(code => (char)code).Append('\n').Concat("éàç’«…").Select(text => (Tokens: Tokens(Encoding.UTF8.GetBytes(text.ToString()), special: false), Text: text))
+            .Where(probe => probe.Tokens.Length == 1).Select(probe => (probe.Tokens[0], probe.Text)).Append((_endToken(_vocab), '\0')).ToArray();
     }
 
     private void ConfigureSampling(RelaisSamplingProfile? profile)
@@ -600,12 +608,23 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return buffer[..Math.Max(length, 0)];
     }
 
+    private sealed record Completion(List<byte> Output, double FirstMs, int Tokens, double ReadMs, double WriteMs, int Thought, bool Cut, double? Preference);
+
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
-    private (List<byte> Output, double First) Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
+    // A reflection asked for comes before, in the same sequence: the prompt is read once, and the answer follows the closed block.
+    private Completion Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
     {
         var output = new List<byte>(4096);
-        double first = 0;
+        double first = 0, began = clock.Elapsed.TotalMilliseconds, read = 0;
+        int count = 0;
+        var close = request.Thought > 0 ? Tokens(Encoding.UTF8.GetBytes(request.Close), special: false) : [];
+        if (request.Thought > 0 && close.Length == 0) throw new InvalidDataException("La réflexion demandée n’a pas de fin.");
+        // The answer keeps its room in the context, whatever the reflection would take.
+        int thinking = close.Length == 0 ? 0 : Math.Max(0, Math.Min(request.Thought, _contextTokens - prompt.Length - request.Tokens - close.Length - 1)), thought = 0;
+        bool reflecting = close.Length > 0, cut = false;
+        double? preference = null;
+        var choices = request.Choices is [var one, var other] ? new[] { one, other }.Select(word => Tokens(Encoding.UTF8.GetBytes(word), special: false)[0]).ToArray() : null;
         var history = new List<int>(prompt.Length + request.Tokens);
         history.AddRange(prompt.AsSpan(0, start)); // already in the working sequence
         // The reused prefix was not decoded in this request, but it belongs to its penalty history too.
@@ -615,6 +634,29 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         var pending = new List<int>();
         int consumed = start, past = start, remaining = request.Tokens;
         bool reverse = false;
+        void Write(int token)
+        {
+            _accept(_chain, token);
+            if (_grammar != IntPtr.Zero) _accept(_grammar, token);
+            history.Add(token); pending.Add(token); remaining--;
+            // Printed with LOG("%s"): a piece ends at its first NUL byte.
+            var piece = PieceOf(token, special: false);
+            int end = Array.IndexOf(piece, (byte)0);
+            if (end >= 0) piece = piece[..end];
+            output.AddRange(piece); count++;
+            if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
+            if (request.Streamed) written(piece);
+        }
+        // What the grammar leaves no choice about is written without asking the model, and read with the token that follows it. True at its end.
+        bool Forced()
+        {
+            if (!request.Plain || stop is not null || _grammar == IntPtr.Zero) return false;
+            var text = Imposed(out bool ended);
+            // The last token stays with the model: it may write it together with what follows, as « [] » in one token. Cut after « [ », it is
+            // led to fill the list.
+            if (text.Length > 0) foreach (var token in Tokens(Encoding.UTF8.GetBytes(text), special: false).SkipLast(ended ? 0 : 1)) if (remaining > 0) Write(token);
+            return ended;
+        }
         while (remaining != 0 && !reverse)
         {
             _cancel.ThrowIfCancellationRequested();
@@ -626,27 +668,35 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             }
             pending.Clear();
             bool sampled = consumed >= prompt.Length;
+            if (sampled && reflecting)
+            {
+                // The first token of the closing is the mark itself. What follows it is written by the application, not by the model.
+                int token = thought < thinking ? Sample(free: true) : -1;
+                if (read == 0) read = clock.Elapsed.TotalMilliseconds;
+                cut = token < 0;
+                reflecting = token >= 0 && token != close[0] && !_isEog(_vocab, token);
+                foreach (var next in reflecting ? [token] : close) { history.Add(next); pending.Add(next); _accept(_chain, next); }
+                if (reflecting) thought++; else Forced();
+                continue;
+            }
             if (sampled)
             {
                 int token = Sample();
-                _accept(_chain, token);
-                if (_grammar != IntPtr.Zero) _accept(_grammar, token);
-                history.Add(token); pending.Add(token); remaining--;
-                // Printed with LOG("%s"): a piece ends at its first NUL byte.
-                var piece = PieceOf(token, special: false);
-                int end = Array.IndexOf(piece, (byte)0);
-                if (end >= 0) piece = piece[..end];
-                output.AddRange(piece);
-                if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
-                if (request.Streamed) written(piece);
+                if (read == 0) read = clock.Elapsed.TotalMilliseconds;
+                if (choices is not null && preference is null) preference = Math.Round(_logits[choices[0]] - _logits[choices[1]], 3);
+                Write(token);
+                if (remaining > 0 && !_isEog(_vocab, token) && Forced()) break;
             }
             else
+            {
                 while (consumed < prompt.Length)
                 {
                     pending.Add(prompt[consumed]); history.Add(prompt[consumed]); _accept(_chain, prompt[consumed]); consumed++;
                     // llama-completion cuts its prompt every -b tokens from the first one: a resumed prompt keeps those cuts.
                     if (consumed % request.Batch == 0) break;
                 }
+                if (consumed >= prompt.Length && !reflecting) Forced();
+            }
             if (consumed >= prompt.Length && stop is not null) reverse = Reverse(history, stop, stopToken);
             if (request.Plain)
             {
@@ -657,7 +707,34 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             else if (pending.Count > 0 && _isEog(_vocab, pending[^1])) { output.AddRange(" [end of text]\n"u8.ToArray()); break; }
         }
         if (!request.Plain) output.AddRange("\n\n"u8.ToArray());
-        return (output, first);
+        double ended = clock.Elapsed.TotalMilliseconds;
+        return new(output, first, count - (count > 0 && _isEog(_vocab, history[^1]) ? 1 : 0), (read == 0 ? ended : read) - began, read == 0 ? 0 : ended - read, thought, cut, preference);
+    }
+
+    // One character at a time, the grammar itself tells what may follow: a single possible one is part of the text, two end it.
+    private string Imposed(out bool ended)
+    {
+        ended = false;
+        var text = new StringBuilder();
+        var grammar = _cloneSampler(_grammar);
+        var probes = _probes.Select(probe => new TokenData { Id = probe.Token }).ToArray();
+        var handle = GCHandle.Alloc(probes, GCHandleType.Pinned);
+        try
+        {
+            while (text.Length < 64)
+            {
+                for (int i = 0; i < probes.Length; i++) probes[i].Logit = 1f;
+                var candidates = new TokenArray { Data = handle.AddrOfPinnedObject(), Size = (nuint)probes.Length, Selected = -1 };
+                _apply(grammar, ref candidates);
+                int only = Array.FindIndex(probes, probe => !float.IsNegativeInfinity(probe.Logit));
+                if (only < 0 || Array.FindIndex(probes, only + 1, probe => !float.IsNegativeInfinity(probe.Logit)) >= 0) break;
+                if (_probes[only].Text == '\0') { ended = true; break; }
+                text.Append(_probes[only].Text);
+                _accept(grammar, _probes[only].Token);
+            }
+        }
+        finally { handle.Free(); _freeSampler(grammar); }
+        return text.ToString();
     }
 
     // common_sampler_prev_str over the last 32 tokens, searched near its end, then the single-token form of the reverse prompt.
@@ -697,13 +774,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     // common_sampler_sample without reasoning budget: the greedy token stays when the grammar accepts it, otherwise the
     // grammar filters every candidate and the chain chooses again.
-    private int Sample()
+    private int Sample(bool free = false)
     {
         var logits = _logitsOf(_context, -1);
         if (logits == IntPtr.Zero) throw new InvalidOperationException("Le moteur local n’a pas rendu de logits.");
         Marshal.Copy(logits, _logits, 0, _vocabTokens);
         int token = Choose(filter: false);
-        if (_grammar == IntPtr.Zero) return token;
+        if (free || _grammar == IntPtr.Zero) return token;
         var single = new[] { new TokenData { Id = token, Logit = 1f } };
         var handle = GCHandle.Alloc(single, GCHandleType.Pinned);
         try

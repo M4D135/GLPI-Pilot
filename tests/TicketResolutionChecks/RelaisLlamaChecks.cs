@@ -43,14 +43,14 @@ internal static class RelaisLlamaChecks
             }
             if (mode == "unmarked-thought")
             {
-                const string draft = "Repère de préparation Aster.";
-                if (!request.Plain) return new("ok", Encoding.UTF8.GetBytes(draft));
-                if (!request.Prompt.Contains(draft, StringComparison.Ordinal)) return new("declined", []);
+                if (request.Thought == 0) return new("declined", []);
                 string[] chunks = ["Préfixe ambigu du test.", "</thi", "nk>Réponse", " publique."];
                 if (request.Streamed)
                     foreach (var chunk in chunks) piece(Encoding.UTF8.GetBytes(chunk));
                 return new("ok", Encoding.UTF8.GetBytes(string.Concat(chunks)), GeneratedTokens: chunks.Length);
             }
+            if (mode == "hesitates" && request.Choices is ["oui", "non"])
+                return request.Thought > 0 ? new("ok", "non"u8.ToArray(), Preference: -8) : new("ok", "oui"u8.ToArray(), Preference: request.Prompt.Contains("ambigu", StringComparison.Ordinal) ? 1.5 : 9);
             if (request.Plain) return Plain(request, piece, cancel);
             if (request.Prompt.Contains("attends", StringComparison.Ordinal)) { cancel.WaitHandle.WaitOne(); return new("cancelled", []); }
             if (request.Prompt.Contains("lent", StringComparison.Ordinal) && cancel.WaitHandle.WaitOne(800)) return new("cancelled", []);
@@ -67,7 +67,7 @@ internal static class RelaisLlamaChecks
         {
             if (request.Tokens == 0) return new("ok", [], PromptTokens: request.System.Length);
             var output = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new PlainSeen(request.System, request.Prompt, request.Suffix?.Length ?? 0, request.Grammar, request.Stop,
-                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›'), request.Sampling?.Temperature), AppJson) + "é‹fin>");
+                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›'), request.Sampling?.Temperature, request.Thought, request.Close.Length), AppJson) + "é‹fin>");
             // The first piece ends inside the first accent.
             int cut = Array.FindIndex(output, value => value >= 0xC0) + 1;
             foreach (var part in request.Streamed ? output[cut..].Chunk(200).Prepend(output[..cut]) : [])
@@ -89,7 +89,7 @@ internal static class RelaisLlamaChecks
     }
 
     /// <summary>What a plain request was when it reached the engine.</summary>
-    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed, double? Temperature = null);
+    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed, double? Temperature = null, int Thought = 0, int Close = 0);
 
     /// <summary>Served for "deaf": says it is ready, then never reads its pipe.</summary>
     internal static IRelaisLlamaEngine Deaf()
@@ -601,12 +601,33 @@ internal static class RelaisLlamaChecks
                         "A decision must take one greedy pass in a turn that thinks: " + read);
                 }
                 int written = RelaisLocalModel.ResidentAnswers;
-                await thoughtful.WriteAsync(RelaisPrompts.Talk, "Message : écran noir", default);
-                Require(RelaisLocalModel.ResidentAnswers == written + 2 && RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) is { Thinks: true, Temperature: .8 },
+                var shown = new List<string>();
+                var thought = Seen(await thoughtful.WriteAsync(RelaisPrompts.Talk, "Message : écran noir", default, shown.Add));
+                Require(thought is { Thought: 512, Close: 10, Prompt: "Message : écran noir" } && thought.System == RelaisPrompts.Talk.Instructions && shown.Count == 1,
+                    "The reflection must come in the same request as its answer, which is published once: " + thought);
+                Require(RelaisLocalModel.ResidentAnswers == written + 1 && RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) is { Thinks: true, Temperature: .8 },
                     "The text written keeps the private pass and the temperature of the turn.");
             }
 
-            // A second pass may emit an unmarked thought before the closing tag becomes recognizable.
+            // Where the yes and the no are close, the model thinks and says again; elsewhere its first word stands.
+            Use("hesitates");
+            try
+            {
+                foreach (var (tickets, text, expected, requests) in new[]
+                {
+                    (("off", 0d), "Ticket ambigu", "oui", 1), (("high", 3d), "Ticket ambigu", "non", 2), (("high", 3d), "Ticket clair", "oui", 1),
+                    (("high", 1d), "Ticket ambigu", "oui", 1), (("low", double.PositiveInfinity), "Ticket clair", "non", 1)
+                })
+                {
+                    RelaisGenerationSettings.Tickets = tickets;
+                    int before = RelaisLocalModel.ResidentAnswers;
+                    var said = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.SameProblem, text, default);
+                    Require(said == expected && RelaisLocalModel.ResidentAnswers == before + requests, $"A hesitation is thought over, and nothing else: {tickets} {text} → {said}");
+                }
+            }
+            finally { RelaisGenerationSettings.Tickets = ("off", 0); }
+
+            // A reflection stopped at its bound may go on in the answer, unmarked until its closing tag becomes recognizable.
             Use("unmarked-thought");
             using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("low")))
             {

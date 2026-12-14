@@ -18,7 +18,8 @@ namespace GlpiPilot.Core;
 /// snapshot of the constant head; Loaded tells whether this generation paid for loading the model, and LoadMs what that cost:
 /// the start, load and context of the resident engine, or the run of the short process besides its prompt read and generation.</summary>
 internal sealed record RelaisGenerationMeasure(double LoadMs, int PromptTokens, double PromptMs, int GeneratedTokens, double GenerationMs,
-    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0, bool Cuda = false, bool BackendUnconfirmed = false, bool Graphics = false)
+    double FirstOutputMs, double TotalMs, bool Resident = false, int ReusedTokens = 0, bool Loaded = false, long PeakMemoryBytes = 0, bool Cuda = false, bool BackendUnconfirmed = false, bool Graphics = false,
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null)
 {
     internal string BackendLabel() => BackendUnconfirmed ? "non confirmé" : Cuda ? RelaisCudaRuntime.Device : Graphics ? RelaisGraphicsRuntime.Device : "CPU";
     /// <summary>The fixed label of the engine that answered, for the bench report.</summary>
@@ -346,20 +347,33 @@ internal sealed class RelaisLocalModel
         note.Length == 0 ? sealedRequest : "Note de travail non vérifiée (JSON) : " + Sealed(JsonSerializer.Serialize(note, CompactJson))
             + "\n\nDemande originale et données à utiliser :\n" + sealedRequest;
 
-    // A request whose only constant head is its instructions, read again from its exact length.
-    private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed)
+    // A request whose only constant head is its instructions, read again from its exact length. With a reflection, the model writes it
+    // first, in its own format and within its bound, then the answer: the request is read once.
+    private RelaisLlamaRequest Plain(RelaisWriting writing, string prompt, string weights, int tokens, bool streamed, int thought = 0)
     {
         var tuning = Tuning ?? RelaisEngineTuning.Current;
-        return new(weights, writing.Instructions, prompt, Suffix(false), writing.Grammar, null,
+        return new(weights, writing.Instructions, prompt, Suffix(thought > 0), writing.Grammar, null,
             tokens, tuning.Threads, tuning.BatchThreads, tuning.Batch, tuning.MicroBatch, "", Plain: true, Streamed: streamed,
-            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(false));
+            Sampling: RelaisGenerationSettings.Capture(_model), ReasoningEffort: Effort(thought > 0),
+            Thought: thought, Close: thought == 0 ? "" : _model.Style == RelaisPromptStyle.Qwen4 ? "</think>" : "</think>\n\n",
+            Choices: writing.Grammar is not null && writing.Grammar == RelaisPrompts.SameProblem.Grammar ? ["oui", "non"] : null);
     }
 
     /// <summary>One text of the assistant, written under its constant instructions: freely, or under its own grammar. The resident
-    /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
+    /// engine gives the text so far each time it grows; the short process gives nothing before the end. Where the model hesitates about a
+    /// ticket, it thinks, then says again whether it is the problem asked about.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
-        using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model) : null;
+        var (effort, doubt) = RelaisPrompts.IsSameProblem(writing) ? RelaisGenerationSettings.Tickets : ("off", 0);
+        bool always = effort != "off" && double.IsPositiveInfinity(doubt);
+        var (said, preference) = await WriteOnceAsync(writing, text, always ? effort : "off", ct, written).ConfigureAwait(false);
+        if (effort == "off" || always || preference is not { } lean || Math.Abs(lean) >= doubt) return said;
+        return (await WriteOnceAsync(writing, text, effort, ct, written).ConfigureAwait(false)).Text;
+    }
+
+    private async Task<(string Text, double? Preference)> WriteOnceAsync(RelaisWriting writing, string text, string effort, CancellationToken ct, Action<string>? written)
+    {
+        using var deciding = RelaisPrompts.Decides(writing) ? RelaisGenerationSettings.Deciding(_model, effort) : null;
         writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
@@ -368,8 +382,8 @@ internal sealed class RelaisLocalModel
         var sampling = RelaisGenerationSettings.Capture(_model);
         bool reviewing = sampling is { Thinks: true };
         Action<byte[]>? piece = null;
-        // A reviewed answer may start with an unmarked private prefix that only a later closing
-        // tag identifies. Publish it once after cleaning. Direct answers can still stream.
+        // A reflection stopped at its bound may go on in the answer, unmarked, until a later closing tag tells. Such an answer is
+        // published once, after cleaning. Direct answers stream.
         if (written is not null && !reviewing)
         {
             // A piece may end inside a character.
@@ -386,27 +400,23 @@ internal sealed class RelaisLocalModel
         try
         {
             TakeBack();
-            if (sampling is { Thinks: true })
-            {
-                // A private bounded pass precedes the final answer. Its tokens never reach the streaming callback.
-                var review = writing.Instructions + " Pour cette préparation privée, relève les preuves pertinentes et leurs limites. Si plusieurs sources divergent, vérifie leur portée, leur date et si l’une remplace l’autre.";
-                var notes = await RunResidentAsync(prompt, null, review, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
-                if (notes is null)
-                {
-                    StopResident();
-                    notes = await RunProcessAsync(prompt, review, null, sampling.ThoughtTokens, weights, ct).ConfigureAwait(false);
-                }
-                prompt = ReviewedWritingPrompt(prompt, notes);
-                writing = new(writing.Instructions + " La note de travail est provisoire. Seules la demande originale et ses données établissent les faits. En cas de divergence, contrôle la portée et l’actualité des sources avant de conclure.", writing.Grammar, writing.Tokens);
-            }
-            if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, piece is not null), _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
+            if (_device is null && await AskResidentAsync(_packRoot, Plain(writing, prompt, weights, writing.Tokens, piece is not null, reviewing ? sampling!.ThoughtTokens : 0),
+                _model.GenerationLimit, ct, piece).ConfigureAwait(false) is { } reply)
             {
                 var final = Written(Encoding.UTF8.GetString(reply.Output));
                 if (reviewing && final.Length > 0) written?.Invoke(final);
-                return final;
+                return (final, reply.Preference);
             }
             StopResident();
-            return Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false));
+            if (reviewing)
+            {
+                // The short process cannot hold a grammar back until the reflection ends: a private bounded pass precedes the answer.
+                var review = writing.Instructions + " Pour cette préparation privée, relève les preuves pertinentes et leurs limites. Si plusieurs sources divergent, vérifie leur portée, leur date et si l’une remplace l’autre.";
+                var notes = await RunProcessAsync(prompt, review, null, sampling!.ThoughtTokens, weights, ct).ConfigureAwait(false);
+                prompt = ReviewedWritingPrompt(prompt, notes);
+                writing = new(writing.Instructions + " La note de travail est provisoire. Seules la demande originale et ses données établissent les faits. En cas de divergence, contrôle la portée et l’actualité des sources avant de conclure.", writing.Grammar, writing.Tokens);
+            }
+            return (Written(await RunProcessAsync(prompt, writing.Instructions, null, writing.Tokens, weights, ct, writing).ConfigureAwait(false)), null);
         }
         finally { Release(); }
     }
@@ -667,7 +677,7 @@ internal sealed class RelaisLocalModel
         double total = clock.Elapsed.TotalMilliseconds;
         observer?.Invoke(new(Math.Round(started + reply.LoadMs, 1), reply.PromptTokens, reply.PromptMs, reply.GeneratedTokens, reply.GenerationMs,
             Math.Round(reply.FirstOutputMs > 0 ? Math.Min(sent + reply.FirstOutputMs, total) : total, 1), Math.Round(total, 1),
-            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory, Cuda: reply.Cuda, Graphics: reply.Graphics));
+            true, reply.ReusedTokens, started > 0 || reply.Loaded, ResidentPeakMemory, Cuda: reply.Cuda, Graphics: reply.Graphics, ThoughtTokens: reply.ThoughtTokens, ThoughtCut: reply.ThoughtCut, Preference: reply.Preference));
         return reply;
     }
 

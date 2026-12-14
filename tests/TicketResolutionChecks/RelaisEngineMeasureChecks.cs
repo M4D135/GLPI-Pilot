@@ -45,7 +45,7 @@ internal static class RelaisEngineMeasureChecks
             && RelaisLocalModel.ShortProcessLoad(new(1532.1, 0, 0, 0, 0, 0, 0), 2000) == 0,
             "The load of a short process must be its run besides the prompt read and the generation.");
         // Only numbers and flags can come out of stderr: the measure type has no text field.
-        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(long) || p.PropertyType == typeof(bool)),
+        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(double?) || p.PropertyType == typeof(int) || p.PropertyType == typeof(long) || p.PropertyType == typeof(bool)),
             "A measure must carry numbers and flags only.");
         var measure = await Measure(Sample);
         Require(measure == new RelaisGenerationMeasure(1532.1, 171, 845.2, 41, 1203.55, 0, 0), "Measure lines misread: " + measure);
