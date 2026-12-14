@@ -183,9 +183,9 @@ internal static class RelaisAttribution
         var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
         var words = TicketLibraryResolutionService.RelaisQueryTerms(asked)
             .Where(t => !Inverted.IsMatch(Normalize(t.Text)) && !Elided.Contains(Normalize(t.Text))).Select(t => t.Key).ToList();
-        if (words.Count > 8) return false;
         var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
         if (foreign.Count == 0) return true;
+        if (words.Count > 8) return false;
         // Without its accent, « à Lyon » would read as « a régularisé ».
         return !BringsIn(Normalize(asked.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
     }
