@@ -206,6 +206,7 @@ internal sealed class RelaisLocalModel
     internal string Name => _model.Name;
     /// <summary>It reads the message and does not write the answer: the sources are quoted.</summary>
     internal bool Quotes => _model.Quotes;
+    internal bool Reads => _model.Reads;
 
     internal Task<string> GenerateAsync(string input, CancellationToken ct) => GenerateAsync(input, Instructions, Schema, 384, ct, "fast", null);
     // Schemas are application protocol constants. GLPI fields only travel through the process pipe. The system instructions and

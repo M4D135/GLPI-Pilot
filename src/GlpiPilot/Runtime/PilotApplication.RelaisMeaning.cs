@@ -98,10 +98,10 @@ public sealed partial class PilotApplication
         {
             try
             {
-                foreach (var head in model.Quotes ? RelaisPrompts.Heads.Take(2) : RelaisPrompts.Heads)
+                foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes))
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Heads[0] ? _lifetime.Token : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? _lifetime.Token : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.
@@ -133,7 +133,7 @@ public sealed partial class PilotApplication
         var talk = new RelaisTalk(RelaisThreadOf(args))
         {
             // A scripted model is not one of the catalog.
-            Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
+            Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Reads = RelaisTestModel is not null || model.Reads, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where),

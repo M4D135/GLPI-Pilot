@@ -676,7 +676,7 @@ internal static class RelaisAnswer
     /// <summary>The meaning of a request for tickets, or null where nothing can make it.</summary>
     internal static Func<string, CancellationToken, Task<byte[]?>>? Meaning(RelaisTalk talk) => talk.Vectors is null ? null : (text, ct) => VectorAsync(talk, text, ct);
     /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » is no answer, and the search decides without it.</summary>
-    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write ? null : async (question, ticket, again, ct) =>
+    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, again, ct) =>
         (await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem, RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false))
             .Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];

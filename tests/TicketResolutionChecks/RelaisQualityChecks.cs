@@ -321,7 +321,7 @@ internal static class RelaisQualityChecks
             clock.Restart(); shown = 0; read = pieces = "";
             talk = new RelaisTalk(thread)
             {
-                Sheets = RelaisSheets.All, Quotes = model.Quotes, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
+                Sheets = RelaisSheets.All, Quotes = model.Quotes, Reads = model.Reads, Written = _ => { if (shown == 0) shown = clock.ElapsedMilliseconds; },
                 Vectors = vectors.OfAsync,
                 Write = async (writing, asked, ct, written) =>
                 {
@@ -337,7 +337,7 @@ internal static class RelaisQualityChecks
         try
         {
             await vectors.IndexAsync(store);
-            foreach (var head in RelaisPrompts.Heads) await model.WarmAsync(head, default);
+            foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes)) await model.WarmAsync(head, default);
             await using var lines = output is null ? null : new StreamWriter(output, append: false);
             var wanted = only?.Split(',') ?? (output is null ? Dozen : null);
             foreach (var question in library.Questions)

@@ -87,6 +87,8 @@ internal sealed record RelaisTalk(RelaisThread? Thread = null)
     internal Action<string>? Early { get; init; }
     /// <summary>The model reads the message and does not write: the steps of the sources are shown as they are.</summary>
     internal bool Quotes { get; init; }
+    /// <summary>The model says whether each ticket found is the problem asked about; otherwise the search decides alone.</summary>
+    internal bool Reads { get; init; } = true;
     /// <summary>The person asked to search a message that the reading took for conversation: it is searched as a question.</summary>
     internal bool Search { get; init; }
     /// <summary>The vectors of texts, for the search by meaning; null where it is not possible.</summary>

@@ -21,6 +21,8 @@ internal sealed record RelaisModelFile(string Id, string Name, string Source, st
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,
     bool Quotes = false)
 {
+    /// <summary>Measured as a reader of tickets: whether a ticket found is the problem asked about. The search decides without the others.</summary>
+    internal bool Reads { get; init; }
     /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
     internal string? Release { get; init; }
     /// <summary>Companion GGUFs form one model. MetadataOnly distinguishes metadata-only exports from tensor-bearing first files.</summary>
@@ -61,7 +63,7 @@ internal static partial class RelaisModelCatalog
             "Gros modèle pour les postes de 32 Go, avec réglage de l’effort de réflexion et mémoire estimée à 16,5 Gio. Ses deux fichiers restent ensemble ; la table n-gram est lue sur le SSD, et les performances Windows restent à mesurer.",
             "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
         {
-            MetadataOnly = false,
+            MetadataOnly = false, Reads = true,
             AdditionalFiles =
             [
                 new(Qwen4Id, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5ad37d0645bfce69cab202c1077fad1243e25bed",

@@ -169,7 +169,10 @@ internal static class RelaisAnswerChecks
             && RelaisPrompts.Answer(3, false).Instructions == RelaisPrompts.Answer(4, true).Instructions, "La grammaire de la réponse suit les pièces du dossier.");
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("n (\", \" n){0,3} \"\\n\" txt )", StringComparison.Ordinal) && RelaisPrompts.Answer(1, true).Grammar!.Contains("| n \"\\n\" txt )", StringComparison.Ordinal), "Pas plus de numéros que de pièces : " + RelaisPrompts.Answer(4, true).Grammar);
         Require(RelaisPrompts.General.Grammar == "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", "Un conseil dit d’abord s’il connaît le sujet : " + RelaisPrompts.General.Grammar);
-        Require(RelaisPrompts.Heads.Select(h => h.Instructions).Distinct().Count() == 4, "Quatre têtes constantes.");
+        string Warmed(bool reads, bool quotes) => string.Join(',', RelaisPrompts.Heads(reads, quotes).Select(h => h == RelaisPrompts.Understand ? "lire" : h == RelaisPrompts.Talk ? "parler"
+            : h == RelaisPrompts.SameProblem ? "ticket" : h == RelaisPrompts.SameProblemAgain ? "ticket encore" : h == RelaisPrompts.General ? "conseil" : h.Instructions == RelaisPrompts.Answer(3, false).Instructions ? "répondre" : "?"));
+        Require(Warmed(true, false) == "lire,ticket,ticket encore,parler,répondre,conseil" && Warmed(false, false) == "lire,parler,répondre,conseil" && Warmed(false, true) == "lire,parler",
+            "Les têtes préparées suivent ce que le modèle fait : " + Warmed(true, false) + " | " + Warmed(false, false) + " | " + Warmed(false, true));
         return Task.CompletedTask;
     }
 

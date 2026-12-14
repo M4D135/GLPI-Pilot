@@ -232,8 +232,10 @@ internal static class RelaisPrompts
     /// <summary>Answers without any ticket, when none is useful and the model says that it knows the subject: marked as general advice.</summary>
     internal static readonly RelaisWriting General = new(GeneralInstructions, "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", 200);
 
-    /// <summary>The constant heads read in advance, the first needed first.</summary>
-    internal static IReadOnlyList<RelaisWriting> Heads => [Understand, Talk, Answer(1, true), General];
+    /// <summary>The constant heads read in advance, the first needed first: those of the tickets found only for a model that reads them,
+    /// and those of the written answers only for a model that writes them.</summary>
+    internal static IReadOnlyList<RelaisWriting> Heads(bool reads, bool quotes) =>
+        [Understand, .. reads ? [SameProblem, SameProblemAgain] : Array.Empty<RelaisWriting>(), Talk, .. quotes ? [] : new[] { Answer(1, true), General }];
 
     /// <summary>What the assistant says itself of a message that names nothing, and the subject of the exchange that follows.</summary>
     internal const string Vague = "De quoi s’agit-il ? Dites-moi l’appareil ou le logiciel, ce qui s’affiche et depuis quand, et je cherche dans les tickets résolus.";
