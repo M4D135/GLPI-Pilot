@@ -115,8 +115,8 @@ internal static class RelaisPrompts
         """;
     /// <summary>Reads the message: what it names, what kind of message it is, and the search it calls for. At the start of a conversation
     /// nothing is continued; later, nothing is vague.</summary>
-    internal static readonly RelaisWriting Understand = new(UnderstandInstructions, UnderstandGrammar + "\n", 120);
-    internal static readonly RelaisWriting UnderstandThread = new(UnderstandInstructions, UnderstandThreadGrammar + "\n", 120);
+    internal static readonly RelaisWriting UnderstandJson = new(UnderstandInstructions, UnderstandGrammar + "\n", 120);
+    internal static readonly RelaisWriting UnderstandJsonThread = new(UnderstandInstructions, UnderstandThreadGrammar + "\n", 120);
 
     private const string UnderstandDocumentInstructions = """
         Tu lis le message adressé à Relais, l'assistant du support informatique et des documents importés sur ce poste. Tu rends un seul objet JSON.
@@ -130,9 +130,53 @@ internal static class RelaisPrompts
         « quel montant pour la formation dans feuilleBudget ? » → {"objet":"formation feuilleBudget","genre":"recherche","recherche":"montant formation feuilleBudget"}
         « mon écran est noir » → {"objet":"écran noir","genre":"recherche","recherche":"Écran noir au démarrage du poste"}
         """;
-    internal static readonly RelaisWriting UnderstandDocuments = new(UnderstandDocumentInstructions, UnderstandGrammar + "\n", 120);
-    internal static readonly RelaisWriting UnderstandDocumentsThread = new(UnderstandDocumentInstructions, UnderstandThreadGrammar + "\n", 120);
-    internal static bool IsUnderstanding(RelaisWriting writing) => writing.Instructions == Understand.Instructions || writing.Instructions == UnderstandDocuments.Instructions;
+    internal static readonly RelaisWriting UnderstandJsonDocuments = new(UnderstandDocumentInstructions, UnderstandGrammar + "\n", 120);
+    internal static readonly RelaisWriting UnderstandJsonDocumentsThread = new(UnderstandDocumentInstructions, UnderstandThreadGrammar + "\n", 120);
+
+    private const string LineInstructions = """
+        Tu es le premier maillon d'un assistant de support informatique d'entreprise. Tu lis un message et tu rends une seule ligne : le genre, puis, sauf pour « conversation » et « vague », l'objet et un titre, séparés par « | ».
+        genre :
+        - conversation : salutation, remerciement, politesse, humeur, plaisanterie, question sur toi, sujet sans rapport avec l'informatique, le matériel ou les dossiers du support.
+        - recherche : panne, difficulté, demande, mode d'emploi ou question sur ce qui a déjà été fait, qui nomme son objet, même mal écrit, même familier.
+        - vague : sans fil, demande de l'aide ou signale un souci sans nommer d'objet.
+        - suite : il y a un fil et le message le continue : il précise l'appareil, le modèle ou les circonstances, ou demande un détail, même sur ce qui avait été essayé. S'il y a un fil, c'est « suite » sauf si le message passe clairement à un autre problème.
+        - échec : comme « suite », mais la personne dit que la solution n'a pas marché, ne suffit pas ou est déjà en place, ou demande quoi faire si le problème revient.
+        objet : l'appareil, le logiciel, le service, le compte ou le symptôme que le message nomme, en quelques mots ; « rien » s'il n'en nomme aucun.
+        titre : celui que donnerait un technicien au ticket de ce problème, compréhensible sans le fil : appareil ou logiciel, puis symptôme ou demande, huit mots au plus, sans cause supposée ni parenthèse.
+        Exemples sans fil :
+        « bonjour » → conversation
+        « ça marche pas » → vague
+        « j'ai un problème, aidez-moi » → vague
+        « mon écran est noir » → recherche | écran noir | Écran noir au démarrage du poste
+        « jarrive pu a me connecté » → recherche | connexion | Connexion impossible à la session
+        « comment imprimer recto verso ? » → recherche | impression recto verso | Imprimer en recto verso
+        « comment avaient-ils remis l'heure sur la badgeuse ? » → recherche | heure de la badgeuse | Badgeuse qui affiche une mauvaise heure
+        « tu retrouves un dossier encore ouvert où la trieuse avale les chèques ? » → recherche | trieuse de chèques | Trieuse qui avale les chèques
+        Exemples avec un fil sur une imprimante qui fait des traits noirs :
+        « et si ça revient après le nettoyage ? » → échec | traits noirs après nettoyage | Imprimante, traits noirs qui reviennent après nettoyage
+        « toujours pareil » → échec | rien | Imprimante, traits noirs qui persistent
+        « le tambour est déjà neuf » → échec | tambour | Imprimante, traits noirs malgré un tambour neuf
+        « c'est une Brother » → suite | Brother | Imprimante Brother, traits noirs
+        « et le nettoyage, ça avait suffi ? » → suite | nettoyage | Imprimante, traits noirs, effet du nettoyage
+        « où ça ? » → suite | rien | Imprimante, traits noirs, pièce à nettoyer
+        « merci » → conversation
+        « tant pis » → conversation
+        « et mon vpn coupe » → recherche | vpn | VPN qui se déconnecte
+        """;
+    private static readonly string DocumentLineInstructions = LineInstructions.Replace("objet :",
+        "Des documents importés complètent les tickets : une question précise sur une règle, une procédure, un montant, un tableau ou le contenu d'un fichier est une « recherche », même si elle n'est pas informatique.\nobjet :", StringComparison.Ordinal);
+    private const string LineCharacters = "[ -{}~À-ÿŒœ’€–]";
+    internal const string LineSubject = LineCharacters + "{2,40}", LineTitle = LineCharacters + "{3,80}";
+    private const string LineFields = " \" | \" o \" | \" s\no ::= " + LineSubject + "\ns ::= " + LineTitle + "\n";
+    private const string LineGrammar = "root ::= \"conversation\" | \"vague\" | \"recherche\"" + LineFields;
+    private const string ThreadLineGrammar = "root ::= \"conversation\" | ( \"recherche\" | \"suite\" | \"échec\" )" + LineFields;
+    internal static readonly RelaisWriting Understand = new(LineInstructions, LineGrammar, 48);
+    internal static readonly RelaisWriting UnderstandThread = new(LineInstructions, ThreadLineGrammar, 48);
+    internal static readonly RelaisWriting UnderstandDocuments = new(DocumentLineInstructions, LineGrammar, 48);
+    internal static readonly RelaisWriting UnderstandDocumentsThread = new(DocumentLineInstructions, ThreadLineGrammar, 48);
+
+    internal static bool IsUnderstanding(RelaisWriting writing) => writing.Instructions == UnderstandJson.Instructions || writing.Instructions == UnderstandJsonDocuments.Instructions
+        || writing.Instructions == Understand.Instructions || writing.Instructions == UnderstandDocuments.Instructions;
 
     /// <summary>What the application decides on and never shows: the reading of the message, and the answers of one word.</summary>
     internal static bool Decides(RelaisWriting writing) => writing.Tokens <= 4 || IsUnderstanding(writing);
@@ -235,7 +279,7 @@ internal static class RelaisPrompts
     /// <summary>The constant heads read in advance, the first needed first: those of the tickets found only for a model that reads them,
     /// and those of the written answers only for a model that writes them.</summary>
     internal static IReadOnlyList<RelaisWriting> Heads(bool reads, bool quotes) =>
-        [Understand, .. reads ? [SameProblem, SameProblemAgain] : Array.Empty<RelaisWriting>(), Talk, .. quotes ? [] : new[] { Answer(1, true), General }];
+        [reads ? Understand : UnderstandJson, .. reads ? [SameProblem, SameProblemAgain] : Array.Empty<RelaisWriting>(), Talk, .. quotes ? [] : new[] { Answer(1, true), General }];
 
     /// <summary>What the assistant says itself of a message that names nothing, and the subject of the exchange that follows.</summary>
     internal const string Vague = "De quoi s’agit-il ? Dites-moi l’appareil ou le logiciel, ce qui s’affiche et depuis quand, et je cherche dans les tickets résolus.";

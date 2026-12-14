@@ -71,7 +71,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
     internal string? Ticket { get; init; }
 
     internal static async Task<RelaisReading> ReadAsync(RelaisWriter write, string message, RelaisThread? thread, CancellationToken ct,
-        RelaisDocumentRecall? documents = null)
+        RelaisDocumentRecall? documents = null, bool reads = false)
     {
         // A source the operator explicitly names cannot turn into small talk or be replaced by a model rewrite.
         if (RelaisAttribution.ReferencedIds(message).Count > 0) return new(Question, "", message);
@@ -79,9 +79,14 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             && (thread.Cited.Any(RelaisAnswer.IsTicket) || LastRequestedId(thread) is not null))
             return new(FollowUp, "", ScopedTicketQuestion(message, thread));
         var available = documents is not null && await documents.AnyAsync(ct).ConfigureAwait(false);
-        var prompt = available ? thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread
-            : thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread;
-        var reading = From(await write(prompt, RelaisPrompts.UnderstandText(thread, message), ct, null).ConfigureAwait(false), message, thread);
+        var prompt = (reads, available) switch
+        {
+            (true, true) => thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread,
+            (true, false) => thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread,
+            (false, true) => thread is null ? RelaisPrompts.UnderstandJsonDocuments : RelaisPrompts.UnderstandJsonDocumentsThread,
+            _ => thread is null ? RelaisPrompts.UnderstandJson : RelaisPrompts.UnderstandJsonThread
+        };
+        var reading = From(await write(prompt, RelaisPrompts.UnderstandText(thread, message), ct, null).ConfigureAwait(false), message, thread, reads);
         // A small model may still call a question outside IT a conversation. An original passage that actually matches it
         // keeps that question on the retrieval path; courtesy alone never reads the document store.
         if (available && reading.Kind is Talk or Vague && RelaisMessage.Read(message).Kind != RelaisMessage.Social
@@ -128,11 +133,24 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
 
     /// <summary>At the start of a conversation, a message that names something is searched and nothing is continued. Later, nothing is
     /// vague, and words tell whether the subject changes. What cannot be read is searched as it was typed.</summary>
-    internal static RelaisReading From(string output, string message, RelaisThread? thread)
+    internal static RelaisReading From(string output, string message, RelaisThread? thread, bool reads = false)
     {
         string kind = "", subject = "", search = "", failed = "";
         int first = output.IndexOf('{'), last = output.LastIndexOf('}');
-        if (first >= 0 && last > first)
+        if (reads)
+        {
+            if (output == Talk || output == Vague && thread is null) kind = output;
+            else
+            {
+                const string pattern = @"\A(recherche|suite|échec) \| (" + RelaisPrompts.LineSubject + @") \| (" + RelaisPrompts.LineTitle + @")\z";
+                var line = Regex.Match(output, pattern);
+                if (!line.Success) return new(Question, "", message);
+                (kind, subject, search) = (line.Groups[1].Value, line.Groups[2].Value.Trim(), line.Groups[3].Value.Trim());
+                if (thread is null && kind != Question || subject.Length < 2 || search.Length < 3) return new(Question, "", message);
+                if (kind == "échec") (kind, failed) = (FollowUp, "oui");
+            }
+        }
+        else if (first >= 0 && last > first)
             try
             {
                 using var json = JsonDocument.Parse(output[first..(last + 1)], new() { MaxDepth = 2 });
@@ -898,7 +916,7 @@ internal static class RelaisAnswer
         // An abandoned public thread cannot resolve an unnamed ticket reference.
         var reading = publicOnly && talk.Thread is not null && thread is null && RelaisAttribution.ContinuesTicket(message)
             && RelaisAttribution.ReferencedIds(message).Count == 0 ? new RelaisReading(RelaisReading.Vague, "", "")
-            : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
+            : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents, talk.Reads).ConfigureAwait(false);
         reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
         if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
         RelaisJournal.Understood(reading, message);

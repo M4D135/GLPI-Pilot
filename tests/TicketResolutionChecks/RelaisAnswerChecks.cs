@@ -18,19 +18,27 @@ internal static class RelaisAnswerChecks
         internal static bool IsAnswer(RelaisWriting writing) => Is(writing, RelaisPrompts.Answer(1, false));
         internal (RelaisWriting Writing, string Text) Answered => Asked.Single(a => IsAnswer(a.Writing));
 
+        // The same reading, as the instructions that ask for it want it: one line, or a JSON object for a model that does not read tickets.
+        private string Heard(RelaisWriting writing)
+        {
+            if (Reading.StartsWith('{') || !Is(writing, RelaisPrompts.UnderstandJson) && !Is(writing, RelaisPrompts.UnderstandJsonDocuments)) return Reading;
+            var parts = Reading.Split(" | ");
+            return JsonSerializer.Serialize(new { objet = parts.ElementAtOrDefault(1) ?? "", genre = parts[0] == "échec" ? "suite" : parts[0], echec = parts[0] == "échec" ? "oui" : "non", recherche = parts.ElementAtOrDefault(2) ?? "" });
+        }
+
         internal Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written)
         {
             ct.ThrowIfCancellationRequested();
             Asked.Add((writing, text));
             if (Fails(writing) is { } error) return Task.FromException<string>(error);
-            var output = Same is not null && RelaisPrompts.IsSameProblem(writing) ? Same : Is(writing, RelaisPrompts.Understand) ? Reading : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
+            var output = Same is not null && RelaisPrompts.IsSameProblem(writing) ? Same : RelaisPrompts.IsUnderstanding(writing) ? Heard(writing) : Is(writing, RelaisPrompts.Talk) ? Talk : Is(writing, RelaisPrompts.General) ? General : Answer;
             if (written is not null) for (int i = 1; i <= output.Length; i++) written(output[..i]);
             return Task.FromResult(output);
         }
     }
 
-    private static string Read(string kind, string subject, string search, string failed = "") => "{\"objet\":\"" + subject + "\",\"genre\":\"" + kind + "\","
-        + (failed.Length > 0 ? "\"echec\":\"" + failed + "\"," : "") + "\"recherche\":\"" + search + "\"}";
+    private static string Read(string kind, string subject, string search, string failed = "") => kind is "conversation" or "vague" ? kind
+        : (failed == "oui" ? "échec" : kind) + " | " + subject + " | " + search;
     private static string Key(string id) => TicketLibraryRules.Key(new(id, "https://assistance.example/glpi/front/ticket.form.php?id=" + id));
     private static bool MayBeNone(Model model) => model.Answered.Writing.Grammar!.Contains("aucun", StringComparison.Ordinal);
 
@@ -43,8 +51,10 @@ internal static class RelaisAnswerChecks
     }
 
     /// <summary>What the model says of a message, made certain.</summary>
-    internal static Task Reading()
+    internal static async Task Reading()
     {
+        static string Read(string kind, string subject, string search, string failed = "") => "{\"objet\":\"" + subject + "\",\"genre\":\"" + kind + "\","
+            + (failed.Length > 0 ? "\"echec\":\"" + failed + "\"," : "") + "\"recherche\":\"" + search + "\"}";
         var open = RelaisThread.After(null, RelaisPrompts.VagueSubject, "ça marche pas", RelaisPrompts.Vague, []);
         void Expect(string output, bool later, string kind, string subject, string search, bool failed = false) => Continue(output, "le message", later ? open : null, kind, subject, search, failed);
         static void Continue(string output, string message, RelaisThread? about, string kind, string subject, string search, bool failed = false, bool retold = false)
@@ -165,20 +175,67 @@ internal static class RelaisAnswerChecks
         Require(bare.Words("et sinon ?") == "et sinon ?" && bare.Meaning("et sinon ?", thread) == "et sinon ?" && RelaisReading.From("", "mon vpn", null).Words("mon vpn") == "mon vpn", "Sans phrase, le message.");
 
         // Without a thread nothing is continued, with one nothing is vague: the grammar says so, after the same instructions.
-        Require(RelaisPrompts.Understand.Instructions == RelaisPrompts.UnderstandThread.Instructions && RelaisPrompts.Understand.Grammar!.Contains("vague", StringComparison.Ordinal)
-            && !RelaisPrompts.Understand.Grammar!.Contains("suite", StringComparison.Ordinal) && RelaisPrompts.UnderstandThread.Grammar!.Contains("suite", StringComparison.Ordinal)
-            && !RelaisPrompts.UnderstandThread.Grammar!.Contains("vague", StringComparison.Ordinal), "Deux grammaires, une tête.");
+        Require(RelaisPrompts.UnderstandJson.Instructions == RelaisPrompts.UnderstandJsonThread.Instructions && RelaisPrompts.UnderstandJson.Grammar!.Contains("vague", StringComparison.Ordinal)
+            && !RelaisPrompts.UnderstandJson.Grammar!.Contains("suite", StringComparison.Ordinal) && RelaisPrompts.UnderstandJsonThread.Grammar!.Contains("suite", StringComparison.Ordinal)
+            && !RelaisPrompts.UnderstandJsonThread.Grammar!.Contains("vague", StringComparison.Ordinal), "Deux grammaires, une tête.");
         // The grammar of an answer chooses among its pieces only.
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("\"aucun\" | n", StringComparison.Ordinal) && RelaisPrompts.Answer(4, true).Grammar!.Contains("n ::= [1-4]\n", StringComparison.Ordinal)
             && !RelaisPrompts.Answer(3, false).Grammar!.Contains("aucun", StringComparison.Ordinal) && RelaisPrompts.Answer(3, false).Grammar!.Contains("n ::= [1-3]\n", StringComparison.Ordinal)
             && RelaisPrompts.Answer(3, false).Instructions == RelaisPrompts.Answer(4, true).Instructions, "La grammaire de la réponse suit les pièces du dossier.");
         Require(RelaisPrompts.Answer(4, true).Grammar!.Contains("n (\", \" n){0,3} \"\\n\" txt )", StringComparison.Ordinal) && RelaisPrompts.Answer(1, true).Grammar!.Contains("| n \"\\n\" txt )", StringComparison.Ordinal), "Pas plus de numéros que de pièces : " + RelaisPrompts.Answer(4, true).Grammar);
         Require(RelaisPrompts.General.Grammar == "root ::= \"Connu : \" ( \"non\" | \"oui\\n\" txt )\ntxt ::= [^\\x00]+\n", "Un conseil dit d’abord s’il connaît le sujet : " + RelaisPrompts.General.Grammar);
-        string Warmed(bool reads, bool quotes) => string.Join(',', RelaisPrompts.Heads(reads, quotes).Select(h => h == RelaisPrompts.Understand ? "lire" : h == RelaisPrompts.Talk ? "parler"
+        string Warmed(bool reads, bool quotes) => string.Join(',', RelaisPrompts.Heads(reads, quotes).Select(h => h == RelaisPrompts.Understand ? "ligne" : h == RelaisPrompts.UnderstandJson ? "lire" : h == RelaisPrompts.Talk ? "parler"
             : h == RelaisPrompts.SameProblem ? "ticket" : h == RelaisPrompts.SameProblemAgain ? "ticket encore" : h == RelaisPrompts.General ? "conseil" : h.Instructions == RelaisPrompts.Answer(3, false).Instructions ? "répondre" : "?"));
-        Require(Warmed(true, false) == "lire,ticket,ticket encore,parler,répondre,conseil" && Warmed(false, false) == "lire,parler,répondre,conseil" && Warmed(false, true) == "lire,parler",
+        Require(Warmed(true, false) == "ligne,ticket,ticket encore,parler,répondre,conseil" && Warmed(true, true) == "ligne,ticket,ticket encore,parler" && Warmed(false, false) == "lire,parler,répondre,conseil" && Warmed(false, true) == "lire,parler",
             "Les têtes préparées suivent ce que le modèle fait : " + Warmed(true, false) + " | " + Warmed(false, false) + " | " + Warmed(false, true));
-        return Task.CompletedTask;
+        await ShortReadingAsync(printer);
+    }
+
+    private static async Task ShortReadingAsync(RelaisThread printer)
+    {
+        const string message = "Le clavier se bloque";
+        async Task Check(string output, RelaisThread? thread, RelaisReading expected, string text = message, bool reads = true)
+        {
+            var model = new Model { Reading = output };
+            var journal = new RelaisJournal();
+            using var scope = RelaisJournal.Use(journal);
+            var reading = await RelaisReading.ReadAsync(RelaisJournal.Heard(model.WriteAsync), text, thread, default, reads: reads);
+            var prompt = reads ? thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread
+                : thread is null ? RelaisPrompts.UnderstandJson : RelaisPrompts.UnderstandJsonThread;
+            Require(model.Asked.Single() == (prompt, RelaisPrompts.UnderstandText(thread, text)) && prompt.Tokens == (reads ? 48 : 120)
+                && RelaisPrompts.Decides(prompt) && journal.Steps().Single()!["consigne"]!.ToString() == "lecture" && reading == expected,
+                "Lecture de « " + output + " » avec le message « " + text + " » : " + reading);
+        }
+        const string json = """{"objet":"clavier","genre":"recherche","recherche":"Clavier bloqué"}""";
+        var fallback = new RelaisReading("recherche", "", message);
+        foreach (var thread in new[] { null, printer })
+        {
+            await Check("conversation", thread, new("conversation", "", ""), "Qui es-tu ?");
+            await Check("vague", thread, thread is null ? new("vague", "", "") : fallback);
+            await Check("recherche | clavier | Clavier (USB) bloqué", thread, new("recherche", "clavier", "Clavier (USB) bloqué"));
+            await Check("suite | rien | Imprimante, réglage", thread, thread is null ? fallback : new("suite", "", "Imprimante, réglage"));
+            await Check("échec | rien | Imprimante, traits persistants", thread, thread is null ? fallback : new("suite", "", "Imprimante, traits persistants", true));
+            await Check(json, thread, new("recherche", "clavier", "Clavier bloqué"), reads: false);
+            await Check("recherche | clavier | Clavier bloqué", thread, fallback, reads: false);
+        }
+        await Check("suite | tambour | Imprimante, réglage du tambour", printer, new("suite", "tambour", "Imprimante, réglage du tambour"), "Et le tambour, ça avait suffi ?");
+        await Check("suite | tambour | Imprimante, tambour neuf", printer, new("suite", "tambour", "Imprimante, tambour neuf", true), "Le tambour est déjà neuf");
+        await Check("échec | clavier | Clavier bloqué", printer, new("recherche", "clavier", "Clavier bloqué"));
+        await Check("conversation", printer, new("suite", "", printer.Subject, Retold: true), "Peux-tu résumer ?");
+        var subject = new string('é', 40);
+        var title = new string('œ', 80);
+        await Check("recherche | " + subject + " | " + title, null, new("recherche", subject, title));
+        await Check("recherche | PC | USB", null, new("recherche", "PC", "USB"));
+        foreach (var invalid in new[] { "recherche | clavier", "recherche clavier bloqué", "recherche | clavier | ", "recherche | clavier | Cla\nvier",
+            "recherche | clavier | Clav|ier", "recherche | clavier | 键盘 bloqué", "recherche | x | Titre", "recherche | objet | ab",
+            "recherche | " + new string('a', 41) + " | Titre", "recherche | objet | " + new string('a', 81), json })
+            await Check(invalid, null, fallback);
+        var first = RelaisPrompts.Understand;
+        var later = RelaisPrompts.UnderstandThread;
+        const string fields = " \" | \" o \" | \" s\no ::= [ -{}~À-ÿŒœ’€–]{2,40}\ns ::= [ -{}~À-ÿŒœ’€–]{3,80}\n";
+        Require(first.Instructions == later.Instructions && first.Grammar == "root ::= \"conversation\" | \"vague\" | \"recherche\"" + fields
+            && later.Grammar == "root ::= \"conversation\" | ( \"recherche\" | \"suite\" | \"échec\" )" + fields,
+            "Les deux grammaires bornent les champs et réservent les suites au fil.");
     }
 
     /// <summary>What the model writes, made into what is shown.</summary>
@@ -495,7 +552,7 @@ internal static class RelaisAnswerChecks
         }
         async Task<(RelaisLocalAnswer Answer, Model Model)> Ask(RelaisThread? thread, string scope, string message)
         {
-            var model = new Model { Reading = thread is null ? Read("recherche", "service", "Maintenance E4826") : Read("suite", "rien", "", "non") };
+            var model = new Model { Reading = thread is null ? Read("recherche", "service", "Maintenance E4826") : Read("suite", "rien", "Maintenance E4826", "non") };
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, scope, message, "", default, publicOnly: true,
                 talk: new(thread) { Write = model.WriteAsync, Quotes = true });
             return (answer, model);
@@ -540,7 +597,7 @@ internal static class RelaisAnswerChecks
             "Prémisse : une fiche publique forme également un fil vérifiable.");
         foreach (var unchanged in new[] { true, false })
         {
-            sheetModel = new() { Reading = Read("suite", "rien", "", "non") };
+            sheetModel = new() { Reading = Read("suite", "rien", "Capture d’écran", "non") };
             var next = await TicketLibraryRelaisAssistant.AskAsync(store, installation, follow, "", default, publicOnly: true,
                 talk: new(sheetAnswer.Thread) { Write = sheetModel.WriteAsync, Quotes = true,
                     Sheets = [unchanged ? sheet : new RelaisSheet(1, sheet.Title, ["capture"], "Utilisez la touche de capture du clavier.")] });
@@ -568,7 +625,7 @@ internal static class RelaisAnswerChecks
         var store = new TicketLibraryStore(Path.Combine(folder, "tickets.db"));
         var model = new Model
         {
-            Reading = thread is null ? Read("recherche", "maintenance", "Maintenance du service") : Read("suite", "rien", "", "non"),
+            Reading = thread is null ? Read("recherche", "maintenance", "Maintenance du service") : Read("suite", "rien", "Maintenance du service", "non"),
             Answer = "Utiles : 1\nUne formulation absente de la source. [1]"
         };
         var answer = await TicketLibraryRelaisAssistant.AskAsync(store, "", thread is null ? "Comment effectuer la maintenance du service ?" : "j’ai rien compris",
@@ -683,7 +740,7 @@ internal static class RelaisAnswerChecks
             Require(!shown.Message.Contains("Imprimante [2]", StringComparison.Ordinal), "Aucun faux renvoi ne subsiste dans le titre.");
         }
         Labels(answer);
-        model = new() { Reading = Read("suite", "rien", "", "non") };
+        model = new() { Reading = Read("suite", "rien", "Imprimante", "non") };
         Labels(await RelaisAnswer.AskAsync(store, installation, "j’ai rien compris", new(answer.Thread) { Write = model.WriteAsync }, false, default, null));
         var sheet = (await C4SheetQuoteAsync(Path.Combine(root, "c4-label-sheet"), "Le service a été relancé.", true,
             title: "Maintenance [2] du service")).Answer;
@@ -697,6 +754,21 @@ internal static class RelaisAnswerChecks
         await File.WriteAllTextAsync(file, passage);
         var imported = (await documents.ImportAsync(file, default)).Item;
         var recall = new RelaisDocumentRecall(documents, () => true);
+        const string rule = "Des documents importés complètent les tickets : une question précise sur une règle, une procédure, un montant, un tableau ou le contenu d'un fichier est une « recherche », même si elle n'est pas informatique.";
+        foreach (var thread in new[] { null, answer.Thread })
+        foreach (var reads in new[] { false, true })
+        {
+            const string question = "Quelle est la limite des frais ?";
+            var reader = new Model { Reading = reads ? "recherche | frais | Limite des frais" : """{"objet":"frais","genre":"recherche","recherche":"Limite des frais"}""" };
+            var reading = await RelaisReading.ReadAsync(reader.WriteAsync, question, thread, default, recall, reads);
+            var (prompt, text) = reader.Asked.Single();
+            var plain = thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread;
+            Require(text == RelaisPrompts.UnderstandText(thread, question) && reading == new RelaisReading("recherche", "frais", "Limite des frais")
+                && RelaisPrompts.Decides(prompt) && (reads ? prompt.Instructions == plain.Instructions.Replace("objet :", rule + "\nobjet :", StringComparison.Ordinal)
+                    && prompt.Grammar == plain.Grammar && prompt.Tokens == 48
+                    : prompt == (thread is null ? RelaisPrompts.UnderstandJsonDocuments : RelaisPrompts.UnderstandJsonDocumentsThread)),
+                "La mention des documents suit le format de lecture et conserve le fil.");
+        }
         model = new() { Reading = Read("recherche", "service", "Réinitialiser le service avec le bouton rouge") };
         var document = await RelaisAnswer.AskAsync(new TicketLibraryStore(Path.Combine(folder, "tickets.db")), "",
             "Comment réinitialiser le service avec le bouton rouge ?", new() { Write = model.WriteAsync, Quotes = true, Documents = recall }, false, default, null);
@@ -1006,11 +1078,11 @@ internal static class RelaisAnswerChecks
         var asked = new List<string>();
         var progress = new List<string>();
         var shown = new List<string>();
-        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false, Action<string>? early = null, bool search = false)
+        Task<RelaisLocalAnswer> Ask(Model model, string question, RelaisThread? thread = null, bool publicOnly = false, bool withSheets = true, Func<string, byte[]?>? embed = null, bool quotes = false, Action<string>? early = null, bool search = false, bool? reads = null)
         {
             asked.Clear(); progress.Clear(); shown.Clear();
             return TicketLibraryRelaisAssistant.AskAsync(store, installation, question, "", default, publicOnly, progress: progress.Add,
-                talk: new(thread) { Write = model.WriteAsync, Reads = model.Same is not null, Quotes = quotes, Written = shown.Add, Early = early, Search = search, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
+                talk: new(thread) { Write = model.WriteAsync, Reads = reads ?? model.Same is not null, Quotes = quotes, Written = shown.Add, Early = early, Search = search, Sheets = withSheets ? sheets : [], Vectors = (texts, _) => { asked.AddRange(texts); return Task.FromResult(embed == Words ? null : texts.Select(t => (embed ?? RelaisVectorChecks.Embed)(t)!).ToArray()); } });
         }
         // Without a vector, what is found shares words only. A meaning close to nothing finds no ticket.
         static byte[]? Words(string text) => null;
@@ -1021,7 +1093,7 @@ internal static class RelaisAnswerChecks
         var answer = await Ask(model, "mon vpn est refusé", embed: Words);
         Console.WriteLine("TRACE réponse : " + Show(answer));
         var pieces = model.Answered.Text;
-        Require(model.Asked.Count == 2 && Model.Is(model.Asked[0].Writing, RelaisPrompts.Understand) && model.Asked[0].Writing == RelaisPrompts.Understand && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "mon vpn est refusé"), "Deux générations : lire puis écrire.");
+        Require(model.Asked.Count == 2 && model.Asked[0].Writing == RelaisPrompts.UnderstandJson && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "mon vpn est refusé"), "Deux générations : lire puis écrire.");
         Require(pieces.StartsWith("Cas résolus et fiches générales :\n[1] ", StringComparison.Ordinal) && pieces.EndsWith("\n\nMessage : mon vpn est refusé", StringComparison.Ordinal)
             && pieces.Split("\n\n").Length == 5 && pieces.Contains("\n\n[4] Fiche générale · Se reconnecter au VPN\nCliquez sur Reconnecter", StringComparison.Ordinal) && !pieces.Contains("\n\n[5]", StringComparison.Ordinal)
             && !pieces.Contains("VPN très lent", StringComparison.Ordinal), "Trois tickets documentés, une fiche, le message : " + pieces);
@@ -1092,7 +1164,7 @@ internal static class RelaisAnswerChecks
             answer = await Ask(new() { Reading = earlyModel.Reading, Answer = earlyModel.Answer, General = earlyModel.General }, "mon vpn est refusé", embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true, early: earlySeen.Add);
             Require(earlySeen.Count == 0, "Un modèle qui cite montre sa réponse, rien d’avance : " + string.Join(" | ", earlySeen));
         }
-        answer = await Ask(model = new() { Reading = model.Reading.Replace("recherche\",\"recherche", "suite\",\"echec\":\"non\",\"recherche", StringComparison.Ordinal), Answer = model.Answer, General = model.General }, "et mon certificat ?", quotedOnce, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true);
+        answer = await Ask(model = new() { Reading = Read("suite", "vpn", "VPN refusé (certificat, client)", "non"), Answer = model.Answer, General = model.General }, "et mon certificat ?", quotedOnce, embed: _ => RelaisVectorChecks.Embed(sheets[0].VectorText), quotes: true);
         Require(!Show(answer).Contains("Inventé", StringComparison.Ordinal) && answer.Points.Count > 0, "Suite citée : " + Show(answer));
         // Nothing sure: the closest tickets, or that nothing is known. Without a meaning to compare, the cards.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nInventé [1].", General = "Connu : oui\nInventé." };
@@ -1155,6 +1227,7 @@ internal static class RelaisAnswerChecks
             model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
             Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.Unknown)
+                && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
                 && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer));
         }
         using (RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical")))
@@ -1211,13 +1284,13 @@ internal static class RelaisAnswerChecks
         answer = await Ask(model, "mon vpn", answer.Thread, embed: Words);
         Require(answer.Mode == "written" && answer.Thread is { Subject: "VPN refusé", Said.Count: > 0 } && !MayBeNone(model) && asked.SequenceEqual(["VPN refusé"]), "Suite d’un message vague : " + Show(answer));
         // A message that names something is searched, whatever the model took it for.
-        model = new Model { Reading = Read("conversation", "vpn", ""), Answer = "Utiles : 1\nRéinstallez le client [1]." };
-        Require((await Ask(model, "bonjour, vpn refusé")).Mode == "written", "Un objet nommé est cherché.");
+        model = new Model { Reading = """{"objet":"vpn","genre":"conversation","recherche":""}""", Answer = "Utiles : 1\nRéinstallez le client [1]." };
+        Require((await Ask(model, "bonjour, vpn refusé", reads: false)).Mode == "written", "Un objet nommé est cherché.");
 
         // A question that precises: its rewording is searched, what was cited counts for more, the exchange is read and something is useful.
         model = new Model { Reading = Read("suite", "rien", "Imprimante, bourrage papier, galet", "non"), Answer = "Utiles : 1\nLe galet d’entraînement se trouve dans l’imprimante [1]." };
         answer = await Ask(model, "c’est où ?", paper, embed: Words);
-        Require(asked.SequenceEqual(["Imprimante, bourrage papier, galet"]) && model.Asked[0].Writing == RelaisPrompts.UnderstandThread && model.Asked[0].Text == RelaisPrompts.UnderstandText(paper, "c’est où ?")
+        Require(asked.SequenceEqual(["Imprimante, bourrage papier, galet"]) && model.Asked[0].Writing == RelaisPrompts.UnderstandJsonThread && model.Asked[0].Text == RelaisPrompts.UnderstandText(paper, "c’est où ?")
             && model.Answered.Text.StartsWith("Cas résolus :\n[1] Bourrage papier", StringComparison.Ordinal) && !model.Answered.Text.Contains("Fiche générale", StringComparison.Ordinal)
             && model.Answered.Text.EndsWith("\n\nQuestion précédente : bourrage papier\nDéjà proposé : Remplacez le galet.\n\nMessage : c’est où ?\n(Le message précise la situation ou demande un détail.)", StringComparison.Ordinal)
             && !MayBeNone(model) && answer.Sources[0].Ticket.Id == "5501" && answer.Unverified.Count == 0, "Suite : " + model.Answered.Text + Show(answer));
@@ -1293,7 +1366,7 @@ internal static class RelaisAnswerChecks
         // The subject is closed and another is opened in one message: it is the whole question, and the thread is left.
         model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
         answer = await Ask(model, "c’est bon merci, par contre mon vpn est refusé", paper);
-        Require(model.Asked[0].Writing == RelaisPrompts.Understand && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "mon vpn est refusé") && asked.SequenceEqual(["mon vpn est refusé"])
+        Require(model.Asked[0].Writing == RelaisPrompts.UnderstandJson && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "mon vpn est refusé") && asked.SequenceEqual(["mon vpn est refusé"])
             && model.Answered.Text.EndsWith("\n\nMessage : mon vpn est refusé", StringComparison.Ordinal) && answer.Thread is { Question: "mon vpn est refusé" } && !answer.Thread.Said.Contains(Key("5501")), "Sujet clos puis autre sujet : " + Show(answer));
         await Ask(model = new() { Reading = model.Reading, Answer = model.Answer }, "c’est bon merci, par contre mon vpn est refusé");
         Require(model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "c’est bon merci, par contre mon vpn est refusé"), "Sans fil, le message entier.");
@@ -1360,7 +1433,7 @@ internal static class RelaisAnswerChecks
             && Beside([.5], false, .62, .9, 0, 0) == "fiches 1,2", "Une fiche nettement plus proche passe devant.");
 
         // The model absent, refused or stopped: what the library knows is quoted, and it is said.
-        foreach (var failing in new[] { RelaisPrompts.Understand, RelaisPrompts.Answer(1, true) })
+        foreach (var failing in new[] { RelaisPrompts.UnderstandJson, RelaisPrompts.Answer(1, true) })
         {
             model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1].", Fails = w => Model.Is(w, failing) ? new IOException("moteur") : null };
             answer = await Ask(model, "problème de vpn");
