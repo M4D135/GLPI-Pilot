@@ -78,6 +78,18 @@ internal static class RelaisQualityChecks
         Console.WriteLine("TRACE recherche · " + name + " · " + string.Join(" · ", Kinds.Select(k => $"{k} {Percent(recall[k].First)}/{Percent(recall[k].Three)}/{Percent(recall[k].Five)} %")));
     private static string Percent(int right) => (right * 100 / 48).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    private static void MessageAccents()
+    {
+        var decomposed = RelaisMessage.Read("ge\u0301nial");
+        Require(decomposed.Kind == RelaisMessage.Social && decomposed.Courtesy == "thanks" && decomposed.Query.Length == 0,
+            "Un accent décomposé coupe la formule de remerciement.");
+        Require(RelaisMessage.Read("génial") == decomposed, "La forme précomposée doit conserver le même classement.");
+        const string query = "L’e\u0301cran reste noir ?";
+        var mixed = RelaisMessage.Read("Ge\u0301nial ! " + query + ", merci.");
+        Require(mixed.Kind == RelaisMessage.Search && mixed.Query == query,
+            "La suppression de la politesse doit conserver les positions et les caractères de la demande d’origine.");
+    }
+
     private static Task<(TicketLibraryStore Store, string Installation)> WordFixtureAsync(string root, string description) =>
         OpenAsync(root, new([new("9751", "matériel", "Périphérique indisponible", "Matériel", description, [], "Le câble a été remplacé.", 0)], []));
 
@@ -190,6 +202,7 @@ internal static class RelaisQualityChecks
     /// <summary>Full text alone, as on a computer without the search by meaning.</summary>
     internal static async Task WordsAsync(string root)
     {
+        MessageAccents();
         await FamilyPluralsAsync(root);
         await ShortKeysAsync(root);
         await WordAccentsAsync(root);

@@ -111,7 +111,7 @@ internal static class RelaisMessage
     private static List<Token> Tokens(string text)
     {
         var tokens = new List<Token>();
-        foreach (Match match in Regex.Matches(text, @"[\p{L}\p{N}]+", RegexOptions.CultureInvariant))
+        foreach (Match match in Regex.Matches(text, @"[\p{L}\p{N}][\p{L}\p{N}\p{M}]*", RegexOptions.CultureInvariant))
             tokens.Add(new(match.Index, match.Index + match.Length, TicketLibraryResolutionService.RelaisNormalize(match.Value)));
         return tokens;
     }
