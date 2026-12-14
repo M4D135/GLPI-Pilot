@@ -291,6 +291,7 @@ internal static class RelaisVectorChecks
 
     internal static async Task ExecutionAsync(string root)
     {
+        await LearnedAsync(Path.Combine(root, "cache-solutions"));
         var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
         const string question = "le tunnel du télétravail lâche";
         var states = new List<RelaisComponent>();
@@ -348,6 +349,71 @@ internal static class RelaisVectorChecks
         quiet.Meaning.Changed = _ => throw new IOException("fenêtre fermée");
         Require(await RelaisAnswer.VectorAsync(quiet, question, default) is not null, "Une fenêtre fermée n’interrompt pas la recherche.");
         SqliteConnection.ClearAllPools();
+    }
+
+    private static async Task LearnedAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        var key = (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default))[0].Key;
+        using var direct = new SqliteConnection(store.ConnectionString);
+        direct.Open();
+        void Change(string assignments)
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "UPDATE ticket_library_tickets SET " + assignments + " WHERE ticket_key=$key";
+            command.Parameters.AddWithValue("$key", key);
+            Require(command.ExecuteNonQuery() == 1, "Le ticket témoin du cache doit exister.");
+        }
+        Change("status_code=1,local_revision=local_revision+1");
+        var closures = await store.RelaisClosuresAsync(installation, default);
+        var vocabulary = await store.RelaisVocabularyAsync(installation, default);
+        async Task Cached(bool changed, string message)
+        {
+            var nextClosures = await store.RelaisClosuresAsync(installation, default);
+            var nextVocabulary = await store.RelaisVocabularyAsync(installation, default);
+            Require(ReferenceEquals(closures, nextClosures) == !changed && ReferenceEquals(vocabulary, nextVocabulary) == !changed, message);
+            (closures, vocabulary) = (nextClosures, nextVocabulary);
+        }
+        Change("title='Impression toujours bloquée',local_revision=local_revision+1");
+        await Cached(false, "La révision d’un ticket ouvert ne doit pas réapprendre les solutions ni leur vocabulaire.");
+        foreach (var state in new[] { "status_code=5,detail_complete=0,details_current=1", "status_code=6,detail_complete=1,details_current=0" })
+        {
+            Change(state + ",local_revision=local_revision+1");
+            await Cached(false, "Un ticket incomplet ou périmé reste hors du cache appris.");
+        }
+        Change("status_code=5,detail_complete=1,details_current=1,local_revision=local_revision+1");
+        await Cached(true, "L’entrée d’un ticket résolu complet et courant doit invalider le cache.");
+        Change("title='Impression rétablie',local_revision=local_revision+1");
+        await Cached(true, "Une modification d’un ticket appris doit toujours invalider le cache.");
+        // Each eligibility boundary must invalidate on both departure and return.
+        foreach (var (outside, inside) in new[] { ("status_code=2", "status_code=6"), ("detail_complete=0", "detail_complete=1"), ("details_current=0", "details_current=1") })
+        {
+            Change(outside);
+            await Cached(true, "La sortie de l’ensemble appris doit invalider le cache : " + outside);
+            Change(inside);
+            await Cached(true, "Le retour dans l’ensemble appris doit invalider le cache : " + inside);
+        }
+        await Cached(false, "Sans changement, les deux caches doivent rester identiques.");
+        // A departure and an arrival can preserve every aggregate of the eligible rows.
+        using var swap = direct.CreateCommand();
+        swap.CommandText = "SELECT ticket_key FROM ticket_library_tickets ORDER BY rowid LIMIT 2";
+        var replacing = new List<string>();
+        using (var reader = swap.ExecuteReader()) while (reader.Read()) replacing.Add(reader.GetString(0));
+        swap.Parameters.AddWithValue("$left", replacing[0]);
+        swap.Parameters.AddWithValue("$right", replacing[1]);
+        swap.CommandText = """
+            UPDATE ticket_library_tickets SET status_code=6,local_revision=2 WHERE ticket_key=$left;
+            UPDATE ticket_library_tickets SET status_code=1,local_revision=1 WHERE ticket_key=$right;
+            """;
+        swap.ExecuteNonQuery();
+        closures = await store.RelaisClosuresAsync(installation, default);
+        vocabulary = await store.RelaisVocabularyAsync(installation, default);
+        swap.CommandText = """
+            UPDATE ticket_library_tickets SET status_code=1,local_revision=3 WHERE ticket_key=$left;
+            UPDATE ticket_library_tickets SET status_code=6,local_revision=2 WHERE ticket_key=$right;
+            """;
+        swap.ExecuteNonQuery();
+        await Cached(true, "Une entrée et une sortie simultanées doivent invalider le cache même si leurs totaux restent identiques.");
     }
 
     // What the reranker did for one question: working while a search waits for it, used once it ordered, a fallback that says why, and an
