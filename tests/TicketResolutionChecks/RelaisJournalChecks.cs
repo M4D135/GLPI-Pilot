@@ -338,6 +338,52 @@ internal static class RelaisJournalChecks
         var twice = Read(new Asked(), new Asked { Text = "Y a-t-il un ticket sur l'imprimante du HALL", Conversation = "c2", Similar = [Mention(Wrong)], Judged = [(Right, "non", 6), (Wrong, "oui", 6)] });
         Require(Codes(twice, 0).Length == 0 && Codes(twice, 1) == "instable", "La même question ne montre pas les mêmes tickets : « " + Codes(twice, 1) + " ».");
 
+        // Older or incomplete journals can omit fields or encode numbers as strings.
+        Finds("", "Deuxième numéro demandé", new() { Text = $"Tickets {Right} et {Lost} sur l’imprimante", Similar = [Mention(Right), Mention(Lost)] });
+        Finds("numero-inconnu", "Numéro court inventé", new() { Message = "Voir le ticket 42." });
+        Finds("numero-inconnu", "Numéro après une espace", new() { Message = "Voir # 789." });
+        Finds("", "Quantité sans référence", new() { Message = "Il reste 42 feuilles." });
+        var undecided = new { etape = "avis", cle = Key(Right), ecart = .2 };
+        Finds("", "Avis sans décision", new() { Judged = [], More = [undecided] });
+        var reread = Read(new Asked { More = [undecided] });
+        Require(Codes(reread) == "" && (int)RelaisJournalReview.Report(reread, false)["questions"]![0]!["avisOui"]! == 1, "Relecture sans verdict après un accord");
+        Finds("ticket-refuse-montre", "Relecture sans verdict après un refus", new() { Judged = [(Right, "non", 6)], More = [undecided] });
+        var requested = new { etape = "lecture", dossier = Lost.ToString() };
+        Finds("dossier-absent", "Lecture sans résultat", new() { Text = $"Ticket {Lost}", Mode = "advice", More = [requested, new { etape = "dossier", absents = new[] { Lost.ToString() } }] });
+        Finds("dossier-ignore", "Lecture suivie d’un résultat", new() { Text = $"Ticket {Lost}", Mode = "advice", More = [requested, new { etape = "dossier", tickets = new[] { new { cle = Key(Lost) } } }] });
+        var absent = Read(new Asked { More = [new { etape = "dossier", absents = new object[] { Lost, -1, 0, 1.5, "12x", "１２", "12345678901" } }] });
+        Require(Codes(absent) == "dossier-absent" && absent.Entries[0].Findings.Single().Detail == "#" + Lost, "Seul le numéro entier est absent");
+        static Asked Quote(string quote) => new()
+        {
+            Sources = [new { key = Key(Right), excerpt = "Couper le courant" }], Points = [new { sourceKey = Key(Right), quote }],
+            More = [new { etape = "pieces", pieces = new[] { new { cle = Key(Right), texte = "Brancher le câble" } } }]
+        };
+        Finds("citation-infidele", "Jointure de deux passages", Quote("courant Brancher"));
+        Finds("", "Deux passages cités séparément", Quote("le courant […] Brancher le câble"));
+        Finds("texte-sans-source", "Point vide", new() { Mode = "written", Points = [new { }, new { sourceKey = " " }] });
+        Finds("", "Point avec référence", new() { Mode = "written", Points = [new { sourceKey = Key(Right) }] });
+        Finds("question-en-erreur", "Délai dépassé", new() { Answered = false, Error = new { type = "TaskCanceledException", message = "Délai dépassé" } });
+        Finds("", "Arrêt après un accord", new() { Answered = false, Error = new { type = "OperationCanceledException", message = "Question arrêtée." } });
+        Finds("", "Arrêt explicite", new() { Answered = false, Error = new { type = "OperationCanceledException", arret = true } });
+        Finds("", "Réponse interrompue", new() { Text = $"Imprimante ticket {Right}", Similar = [], Error = new { type = "OperationCanceledException", arret = true } });
+        Finds("question-en-erreur", "Délai confirmé malgré le message générique", new() { Answered = false, Error = new { type = "TaskCanceledException", arret = false, message = "Question arrêtée." } });
+        Finds("", "Valeurs vides", new() { Unverified = [null!, "", "  "] });
+        Finds("recherche-eloignee", "Recherche différente de la lecture", new() { Words = "batterie", More = [new { etape = "lecture", genre = "recherche", mots = "imprimante" }] });
+        Finds("", "Lecture différente de la recherche", new() { More = [new { etape = "lecture", genre = "recherche", mots = "batterie" }] });
+        Finds("composant-absent", "Casse de l’état", new() { Components = new { search = new { state = "Unavailable" }, other = new { state = "Used" } } });
+        static Asked Cited(int id) => new() { Mode = "written", Mark = "Conseil", Similar = [], Judged = [], Message = $"Voir le ticket #{id}." };
+        Finds("", "Ticket classé cité sans carte", Cited(Right));
+        Finds("numero-inconnu,rien-montre", "Autre ticket cité", Cited(Lost));
+        var different = Read(new Asked { Text = "Imprimante ticket 4012", Mode = "chat" },
+            new Asked { Text = "Imprimante ticket 401 2", Mode = "chat", Similar = [Mention(Wrong)], Judged = [] });
+        Require(Codes(different, 1) == "", "Groupes de chiffres distincts");
+        static RelaisJournalReview.Review Measures(string ms, string omises) => RelaisJournalReview.Read([
+            JsonSerializer.Serialize(new { type = "debut", format = RelaisJournalReview.JournalFormat }),
+            JsonSerializer.Serialize(new { type = "question", n = 1, reponse = new { mode = "chat" }, ms, omises })]);
+        var measures = Measures("31000.5", "3");
+        Require(Codes(measures) == "lent,etapes-omises" && measures.Entries[0].Findings.Last().Detail == "3 étapes", "Durée et compteur en texte");
+        Require(Codes(Measures("Infinity", "2.5")) == "" && Codes(Measures("30000", "-1")) == "", "Durée non finie, seuil et compteurs invalides");
+
         // Where an answer judged wrong was lost.
         static void Breaks(string place, Asked asked) { var found = Read(asked).Entries[0].Place; Require(found == place, "Étape attendue « " + place + " », trouvée « " + found + " »."); }
         Breaks("", new() { Verdict = Verdict("bonne") });
@@ -365,6 +411,38 @@ internal static class RelaisJournalChecks
         var rows = report["questions"]!.AsArray();
         Require((string?)rows[0]!["montres"]![0] == (string?)rows[1]!["montres"]![0] && (string?)rows[0]!["attendu"] != (string?)rows[0]!["montres"]![0] && ((string)rows[0]!["attendu"]!).StartsWith('T'),
             "Un ticket garde son alias d’une question à l’autre : " + rows.ToJsonString());
+        var aliases = rows[1]!["montres"]!.AsArray().Select(alias => (string)alias!).ToList();
+        Require(aliases.Count == 2 && aliases.All(alias => alias.StartsWith('T')) && aliases.Append((string)rows[0]!["attendu"]!).Distinct().Count() == 3, "Trois tickets distincts exigent trois alias");
+        const string privateText = "contenu-prive";
+        var unusual = Read(new Asked { Source = privateText, Kind = privateText, Mode = privateText, Verdict = Verdict(privateText),
+            Components = new Dictionary<string, object> { [privateText] = new { state = "fallback" } },
+            More = [new { etape = "dossier", absents = new[] { "42 " + privateText, Lost.ToString() } }] },
+            new Asked { Answered = false, Judged = [], Error = new { type = privateText } });
+        unusual.Header["modele"] = @"C:\contenu-prive\modele.gguf";
+        unusual.Header["application"] = "5.9.0-" + privateText;
+        unusual.Header["commit"] = new string('a', 40) + privateText;
+        unusual.Header["debut"] = "2026-12-14T20:30:00+01:00" + privateText;
+        unusual.End!["fin"] = privateText;
+        unusual.Entries[0].Question["reglages"]!["reasoning"] = privateText;
+        var filtered = RelaisJournalReview.Report(unusual, false);
+        var first = filtered["questions"]![0]!;
+        Require(new[] { "modele", "application", "commit", "debut", "fin" }.All(name => (string?)filtered[name] == "autre")
+            && new[] { "source", "genre", "mode", "avis" }.All(name => (string?)first[name] == "autre")
+            && (string?)filtered["raisonnement"]![0] == "autre" && (string?)filtered["source"]![0] == "autre", "Métadonnées libres dans le rapport");
+        Require(unusual.Entries[0].Findings.Single(f => f.Code == "dossier-absent").Detail == "#" + Lost, "Numéro suivi de texte privé");
+        var findings = filtered["questions"]!.AsArray().SelectMany(row => row!["constats"]!.AsArray()).ToList();
+        Require(findings.Count(f => (string?)f!["code"] is ("question-en-erreur" or "composant-absent") && (string?)f!["detail"] == "") == 2
+            && RelaisJournalReview.Html(unusual).Contains(privateText, StringComparison.Ordinal), "Détails réservés à la page privée");
+        foreach (var shared in new[] { filtered.ToJsonString(), RelaisJournalReview.Markdown(filtered) })
+            Require(!shared.Contains(privateText, StringComparison.Ordinal), "Texte privé transmis");
+        var model = RelaisModelCatalog.Language(RelaisModelCatalog.Qwen4Id).Name;
+        review.Header["modele"] = model;
+        review.Header["commit"] = new string('a', 40);
+        var known = RelaisJournalReview.Report(review, false);
+        Require((string?)known["modele"] == model && (string?)known["commit"] == new string('a', 40) && (string?)known["application"] == "5.9.0"
+            && (string?)known["debut"] == "2026-12-14T20:30:00+01:00" && (string?)known["fin"] == "2026-12-14T21:00:00+01:00"
+            && (string?)known["source"]![0] == "cache" && (string?)known["raisonnement"]![0] == "fast" && (string?)rows[0]!["genre"] == "recherche"
+            && (string?)rows[0]!["mode"] == "incidents" && (string?)rows[0]!["avis"] == "fausse", "Métadonnées reconnues altérées");
         Require(RelaisJournalReview.Report(review, texts: true).ToJsonString(RelaisBench.Indented).Contains("imprimante", StringComparison.Ordinal), "Avec les textes, la question est lisible.");
         var page = RelaisJournalReview.Html(review);
         Require(!page.Contains("<script", StringComparison.OrdinalIgnoreCase) && page.Contains("&lt;script&gt;", StringComparison.Ordinal) && page.Contains("Orion", StringComparison.Ordinal) && page.Contains("Réponse privée attendue", StringComparison.Ordinal)
