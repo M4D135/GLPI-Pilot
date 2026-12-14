@@ -334,6 +334,9 @@ internal static class RelaisAttributionChecks
             && RelaisAttribution.ReferencedIds("Pas le ticket 4101, mais le dossier 4102.").SequenceEqual(["4102"])
             && RelaisAttribution.ReferencedIds("Le ticket 4101, mais pas le ticket 4101.").Count == 0,
             "La négation de la référence se distingue de celle de l’état, et une exclusion explicite prime sur la mention positive.");
+        foreach (var refused in new[] { "Ne me cite pas le ticket 4101.", "Ce n’est pas le ticket 4101.", "Il ne s’agit pas du ticket 4101.", "Je ne veux pas le ticket 4101.", "N’utilise surtout pas le ticket 4101.", "Le scanner est bloqué, pas le ticket 4101." })
+            Require(RelaisAttribution.ReferencedIds(refused).Count == 0, "Refuser l’usage d’un ticket l’écarte : " + refused);
+        Require(RelaisAttribution.ReferencedIds("Pourquoi ne fermes-tu pas le ticket 4101 ?").SequenceEqual(["4101"]), "Une action niée parle encore de son ticket.");
         foreach (var order in new[] { new[] { excluded, wanted }, new[] { wanted, excluded } })
         {
             var choice = RelaisAttribution.Choose(question, [], order);
@@ -342,11 +345,13 @@ internal static class RelaisAttributionChecks
                 && choice.Nearby.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),
                 "Le ticket exclu ne fournit ni preuve ni carte, sans transformer la sélection ordinaire en confirmation.");
             foreach (var positive in new[] { "Que contient le ticket 4101 ?", "Le ticket 4101 n’est pas résolu. Quelle solution contient-il ?", "Lire exclusivement le ticket 4101.",
-                "N’oublie pas le ticket 4101.", "N’exclus pas le ticket 4101.", "Ne pas exclure le ticket 4101.", "N’est-ce pas le ticket 4101 ?" })
+                "N’oublie pas le ticket 4101.", "N’exclus pas le ticket 4101.", "Ne pas exclure le ticket 4101.", "N’est-ce pas le ticket 4101 ?",
+                "Ne ferme surtout pas le ticket 4101, lis-le moi.", "Ne touche pas au ticket 4101, que contient-il ?", "Ferme pas le ticket 4101, montre-le.",
+                "Je ne trouve pas le ticket 4101, que contient-il ?" })
             {
                 var kept = RelaisAttribution.Choose(positive, [], order);
                 Require(kept.Exclusive && kept.Evidence.Select(i => order[i].TicketId).SequenceEqual([excluded.TicketId]),
-                    "Une référence positive garde son périmètre, même lorsque son état est nié.");
+                    "Une référence positive garde son périmètre, même lorsque son état est nié : " + positive);
             }
             var mixed = RelaisAttribution.Choose("Pas le ticket 4101. Décrivez le dossier 4102.", [], order);
             Require(mixed.Evidence.Select(i => order[i].TicketId).SequenceEqual([wanted.TicketId]),

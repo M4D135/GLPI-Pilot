@@ -21,8 +21,14 @@ internal static class RelaisAttribution
     private static readonly Regex QualifiedCode = new(@"\b(?:codes?(?:\s+d['’]erreurs?)?|erreurs?)\s*(?:n[o°º]\s*)?[:=]?\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex ExcludedReference = new(@"\b(?:pas|ni|sauf|hormis|hors|except[ée]?|exclu(?:re|s|e|es|ant|ons|ez|ent)?)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
     private const string Omission = @"(?:oubli\w*|ignor\w*|ecart\w*|exclu\w*|omet\w*)";
+    // Only a negation of the use of a ticket rules it out: « ne cite pas », « ce n’est pas », « je ne parle pas du ticket 42 ». « Ne ferme
+    // surtout pas le ticket 42 » forbids an action and « je ne trouve pas le ticket 42 » asks for it: both still speak of that ticket.
+    private const string Use = @"(?:(?:utilis|emplo|cit|mentionn|evoqu|parl|reparl|montr|affich|propos|donn|inclu|consider|reten|retien|repren|prend|pren|compt|demand|redemand|concern|pens|cherch|regard|souhait|voul|veu|ouvr|compar)\w*|sers|sert|servez|lis|lit|lisez|lire|est|etait|etaient|sont|sera|agit|agissait|vise)";
+    private const string Handling = @"(?:ferm|clos|clotur|rouvr|supprim|modifi|chang|touch|comment|affect|assign|attribu|valid|annul|archiv|trait|trouv|retrouv|vois|voit|voyez|compren|connai)\w*";
     private static readonly Regex KeptReference = new(@"\b(?:" + Omission + @"\s+(?:surtout\s+)?pas|(?:pas|sans)\s+" + Omission
-        + @"|n['’]est-(?:ce|il|elle)\s+pas)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
+        + @"|n['’]est-(?:ce|il|elle)\s+pas"
+        + @"|n(?:e\s+|['’])(?:(?:me|te|se|nous|vous|lui|leur|les?|la|y|en)\s+|[mtsl]['’])*(?!" + Use + @"\b)\p{L}+(?:-\p{L}+)*\s+(?:(?:surtout|donc|toujours)\s+)?pas"
+        + @"|" + Handling + @"\s+(?:surtout\s+)?pas)\s+(?:(?:de|du|des|le|la|les|ce|cet|ces|pour|au|aux)\s+)*$", RegexOptions.CultureInvariant);
     private static readonly Regex OtherNumbers = new(@"(?<![\p{L}\p{N}])(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{2,4}|[0-9]{4}(?:\s*[/.-]\s*)[0-9]{1,2}(?:\s*[/.-]\s*)[0-9]{1,2}|[0-9]{2}(?:[\s.-]+[0-9]{2}){4}|[0-9]{3}[\s.-]+[0-9]{3}[\s.-]+[0-9]{4})(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
     private static readonly Regex SameTicket = new(@"\b(?:(?:ce|cet)\s+(?:meme\s+)?(?:ticket|dossier|incident)\b|(?:du|le|au) meme (?:ticket|dossier|incident)|(?:ticket|dossier|incident)\s+(?:precedent|cite|mentionne|ci-dessus))", RegexOptions.CultureInvariant);
     private static readonly Regex Qualified = new(@"\b(?:apres|une fois|suite a|a la suite de|a l.issue de|lorsque|quand)\b", RegexOptions.CultureInvariant);
