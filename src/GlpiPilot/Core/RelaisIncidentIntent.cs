@@ -378,7 +378,8 @@ internal static class RelaisIncidentIntent
             near = await meaning(request.Text, ct).ConfigureAwait(false) is not { } vector ? []
                 : await store.RelaisClosestDescriptionsAsync(installation, RelaisVectors.Model, vector, request.StatusCodes,
                     confirm is null ? RelaisThresholds.MeantPool : RelaisThresholds.ConfirmedPool, ct).ConfigureAwait(false);
-            if (near.Count == 0) return await PlacedAsync(await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
+            // The reranker only helps where the words alone place nothing.
+            if (near.Count == 0) return await PlacedAsync(found.Kept.Count > 0 ? found : await WordsAsync(rank).ConfigureAwait(false)).ConfigureAwait(false);
             RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = request.Text, parSens = near.Select(key => new { cle = key }) });
             var kept = found.Kept.Take(RelaisThresholds.MeantPool).ToDictionary(m => m.Key, StringComparer.Ordinal);
             pool = await CandidatesAsync(near.Take(RelaisThresholds.MeantPool).Union(kept.Keys, StringComparer.Ordinal), kept).ConfigureAwait(false);
@@ -409,7 +410,9 @@ internal static class RelaisIncidentIntent
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { }
-        var floor = Math.Max(inDescription ? RelaisThresholds.DescribedScore : RelaisThresholds.MeantScore, scores.Max() - RelaisThresholds.MeantBehind);
+        // A ticket that the model refused sets no mark for the others.
+        var standing = pool.Select((ticket, index) => (ticket.Mention.Key, Score: scores[index])).Where(x => !refused.Contains(x.Key)).Select(x => x.Score).DefaultIfEmpty(float.MinValue).Max();
+        var floor = Math.Max(inDescription ? RelaisThresholds.DescribedScore : RelaisThresholds.MeantScore, standing - RelaisThresholds.MeantBehind);
         var judged = pool.Select((p, index) => (p.Mention, Score: scores[index], Order: index))
             .Where(x => x.Score >= floor && !refused.Contains(x.Mention.Key)).OrderByDescending(x => x.Score).ThenBy(x => x.Order).Select(x => x.Mention).ToList();
         if (judged.Count == 0 && inDescription)
@@ -483,9 +486,13 @@ internal static class RelaisIncidentIntent
             foreach (var (ticket, score) in tickets)
             {
                 if (!Leads(ticket) && (score < RelaisThresholds.ConfirmedScore && ticket.Mention.Key != near[0] || kept.Count > 0 && score < best - RelaisThresholds.ConfirmedBehind)) continue;
-                var said = await SaidAsync(ticket, false).ConfigureAwait(false);
-                if (!said && score >= RelaisThresholds.ConfirmedTwice) said = await SaidAsync(ticket, true).ConfigureAwait(false);
-                if (!said) { refused.Add(ticket.Mention.Key); continue; }
+                if (!await SaidAsync(ticket, false).ConfigureAwait(false))
+                {
+                    // Refused until a second reading says otherwise, even when that reading fails.
+                    refused.Add(ticket.Mention.Key);
+                    if (score < RelaisThresholds.ConfirmedTwice || !await SaidAsync(ticket, true).ConfigureAwait(false)) continue;
+                    refused.Remove(ticket.Mention.Key);
+                }
                 if (kept.Count == 0) best = score;
                 kept.Add(ticket.Mention);
             }

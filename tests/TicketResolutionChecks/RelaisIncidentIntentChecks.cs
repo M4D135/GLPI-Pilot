@@ -461,6 +461,12 @@ internal static class RelaisIncidentIntentChecks
         Check(!partial.Contains("9486",StringComparison.Ordinal) && partial.EndsWith(" 121",StringComparison.Ordinal) && partial.Length>5,
             "Le modèle s’arrête en route : un ticket déjà refusé ne revient pas, le reclasseur décide des autres : "+partial);
         Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 1","Une réponse autre que oui ou non rend la décision au reclasseur.");
+        var halted=await Read(beamer,(_,second)=>second ? throw new IOException("modèle arrêté") : "non",Judge(4f));
+        Check(!halted.Contains("9486",StringComparison.Ordinal) && halted.EndsWith(" 12",StringComparison.Ordinal),"Refusé, puis le modèle s’arrête à la seconde lecture : le ticket ne revient pas par le reclasseur : "+halted);
+        answered=0;
+        var lower=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
+            Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 1.5f).ToArray()));
+        Check(lower==partial,"Un ticket refusé ne fixe pas la note que les autres doivent approcher : "+lower);
         Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)=="9487 1",
             "Sans reclasseur, le modèle écarte un ticket retenu par les mots ; sans réponse de sa part, le ticket reste montré.");
         // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
@@ -476,6 +482,9 @@ internal static class RelaisIncidentIntentChecks
         var unread=await Curtain(forbid);
         Check(unread.Similar.Count==2 && unread.Similar.All(m=>m.Passages.Single().Section=="Description du ticket") && !unread.Message.Contains("solution enregistrée",StringComparison.Ordinal),
             "Sans lecture du modèle, un ticket retenu par les mots ne montre que sa description.");
+        foreach (var twin in new[]{"9531","9532"}) await Add(site,twin,2,"Store de la verrière cassé","Le store de la verrière est cassé et pend dans le vide.");
+        var twins=await Read("Y a-t-il un ticket sur le store cassé de la verrière ?",(_,_)=>"oui",null);
+        Check(twins is "9531,9532 1" or "9532,9531 1","Deux tickets au même texte sont tous deux montrés après une seule lecture : "+twins);
         // None of the nearest is the problem asked about: the meaning then brings more.
         for (var n=0;n<8;n++) await Add(site,"949"+n,2,"Clé de régie "+n,"Demande de clé pour la régie, armoire "+n+".");
         await Add(site,"9498",2,"Console muette","Le pupitre de la salle de spectacle ne sort plus aucun son.");
