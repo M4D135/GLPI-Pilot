@@ -53,7 +53,7 @@ namespace GlpiPilot.Runtime
                 {
                     if (writing == RelaisPrompts.SameTicket && same.Length > 0) { asked++; return Task.FromResult(same); }
                     if (!RelaisPrompts.IsUnderstanding(writing)) throw new InvalidOperationException("The quoted fixture unexpectedly asked the model for something else.");
-                    return Task.FromResult(JsonSerializer.Serialize(new { genre = conversation.Length > 0 ? "suite" : "recherche", objet = subject, echec = failed ? "oui" : "non", recherche = subject }));
+                    return Task.FromResult((failed ? "échec" : conversation.Length > 0 ? "suite" : "recherche") + " | " + subject + " | " + subject);
                 }
             };
             var turn = new RelaisTurn(chat, talk, question, question, false, [], (_, _) => { }, _ => { });

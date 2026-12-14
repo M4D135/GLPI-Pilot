@@ -83,7 +83,7 @@ namespace GlpiPilot.Runtime
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!RelaisPrompts.IsUnderstanding(writing)) throw new InvalidOperationException("The quoted fixture unexpectedly requested generated prose.");
-                    return Task.FromResult(JsonSerializer.Serialize(new { genre = kind, objet = subject, recherche = subject }));
+                    return Task.FromResult(kind == "conversation" ? kind : kind + " | " + subject + " | " + subject);
                 }
             };
             var steps = new List<RelaisAgentStep>();

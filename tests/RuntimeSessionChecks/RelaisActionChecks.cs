@@ -348,7 +348,7 @@ internal static class RelaisActionChecks
                 {
                     "understand" when failed => """{"objet":"imprimante Orion","genre":"suite","echec":"oui","recherche":"imprimante Orion bloquée"}""",
                     "understand" => """{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""",
-                    "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
+                    "same" => "oui", "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
                 });
             });
             // Since 5.8 (RelaisChatPolicy.StrictEvidence), a sentence written by the model is shown only when it repeats a whole
@@ -390,10 +390,11 @@ internal static class RelaisActionChecks
                 && rows[0].GetProperty("ignoree").GetString()!.StartsWith("Question posée à GLPI lui-même", StringComparison.Ordinal) && rows[4].GetProperty("ignoree").GetString()!.Contains("600 caractères", StringComparison.Ordinal)
                 && rows[5].GetProperty("ignoree").GetString()!.Contains("n’a pas laissé de conversation", StringComparison.Ordinal) && rows[6].GetProperty("ignoree").GetString()!.Contains("aucune écriture", StringComparison.Ordinal),
                 "Only what the kept tickets can answer is replayed: " + report.GetRawText());
-            Require(string.Join(",", asked) == "understand,write,understand" && Nature(1) == "modele" && Nature(2) == "aucune" && Nature(3) == "conversation"
+            // The ticket the model recognises is quoted whole: nothing is left to write.
+            Require(string.Join(",", asked) == "understand,same,understand" && Nature(1) == "modele" && Nature(2) == "aucune" && Nature(3) == "conversation"
                 && Reached(1, "genre") == "recherche" && Reached(1, "provenance") == "tickets" && Reached(1, "ticketsMontres") == "1" && Reached(1, "fichesMontrees") == "0" && Reached(1, "retenus") == "1"
                 && Reached(2, "genre") == "suite" && Reached(2, "echec") == "True" && Reached(2, "provenance") == "" && Reached(2, "ticketsMontres") == "0" && Reached(3, "mode") == "chat",
-                "A row must tell how its answer was reached: " + report.GetRawText());
+                "A row must tell how its answer was reached: " + string.Join(",", asked) + " " + report.GetRawText());
             Require(report.GetProperty("source").GetString() == "Bibliothèque locale" && !report.GetProperty("fichesIntegrees").GetBoolean() && rows[1].GetProperty("ticketAttendu").GetBoolean()
                 && rows[1].GetProperty("reponse").GetProperty("syntheseVerifiee").GetBoolean() && rows[2].GetProperty("reponse").GetProperty("sansSolutionDocumentee").GetBoolean()
                 && report.GetProperty("totaux").GetProperty("parcours").GetProperty("parProvenance").GetProperty("tickets").GetInt32() == 1, "The header and the totals of a local run are wrong: " + report.GetRawText());

@@ -91,7 +91,7 @@ public sealed partial class PilotApplication
         turn.Stage("Je lis votre message");
         var figures = turn.Talk.Figures;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        turn.Reading = await RelaisReading.ReadAsync(turn.Talk.Write!, turn.Question, chat.Thread, ct, turn.User ? null : turn.Talk.Documents);
+        turn.Reading = await RelaisReading.ReadAsync(turn.Talk.Write!, turn.Question, chat.Thread, ct, turn.User ? null : turn.Talk.Documents, turn.Talk.Reads);
         // An end user is never answered from a ticket by its number.
         if (!turn.User) turn.Reading = await turn.Reading.FollowAsync(turn.Talk.Write!, turn.Question, chat.Thread, publicOnly: false, ct);
         if (turn.Talk.Search && turn.Reading.Kind is RelaisReading.Talk or RelaisReading.Vague) turn.Reading = turn.Reading with { Kind = RelaisReading.Question };

@@ -148,6 +148,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
         int first = output.IndexOf('{'), last = output.LastIndexOf('}');
         if (reads)
         {
+            output = output.Trim();
             if (output == Talk || output == Vague && thread is null) kind = output;
             else
             {

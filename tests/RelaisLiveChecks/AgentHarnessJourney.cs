@@ -203,7 +203,7 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal void ScriptRelaisModelFixture(Func<string,string,CancellationToken,Task<string>>? model) => RelaisTestModel = model;
+        internal void ScriptRelaisModelFixture(Func<string,string,CancellationToken,Task<string>>? model) => RelaisTestModel = RelaisReadingFakes.Lines(model);
         internal void QuoteRelaisFixture(bool quotes) => RelaisTestQuotes = quotes;
         internal void ScriptRelaisVectorsFixture(Func<IReadOnlyList<string>,CancellationToken,Task<byte[][]?>>? vectors) => RelaisTestVectors = vectors;
         internal TicketLibraryStore RelaisLibraryFixture => TicketLibrary;
