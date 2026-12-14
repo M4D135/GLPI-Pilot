@@ -91,12 +91,12 @@ internal static class WrittenJourney
                 if (name == "relais.answer.text") shown.Add(json.GetProperty("text").GetString()!);
             }, settings, service);
             // What the model says: how it reads the message, then what it writes. The agent, when it is called, finds nothing.
-            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", planned = """{"tool":"finish"}""", advised = "Connu : oui\nVérifiez le câble, puis redémarrez."; Action? writing = null;
+            var asked = new List<(string Kind, string Text)>(); string understood = "", wrote = "", planned = """{"tool":"finish"}""", advised = "Connu : oui\nVérifiez le câble, puis redémarrez.", same = ""; Action? writing = null;
             app.ScriptRelaisModelFixture((kind, text, _) =>
             {
                 asked.Add((kind, text));
                 if (kind == "write") writing?.Invoke();
-                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => planned, _ => "" });
+                return Task.FromResult(kind switch { "understand" => understood, "write" => wrote, "general" => advised, "plan" => planned, "same" => same, _ => "" });
             });
             static void Ensure(bool condition, string label, string detail) { if (!condition) { Failures.Add(label); Console.WriteLine("FAIL Live answer · " + label + " · " + detail); } }
             // A group passes only when none of its expectations failed.
@@ -272,6 +272,17 @@ internal static class WrittenJourney
             Ensure(!asked.Any(a => a.Text.Contains("carte graphique de l’écran", StringComparison.Ordinal)) && Piece(1).Contains("Le câble vidéo a été changé.", StringComparison.Ordinal)
                 && reply.GetProperty("sources").EnumerateArray().All(s => s.GetProperty("label").GetString() == "Ticket #73 · Écran noir au démarrage"), "a kept solution GLPI no longer shows", Trace(reply));
             Pass("solution conservée : lue dans GLPI avant d’être utilisée, sinon écartée");
+
+            // A technician looks for tickets like this one: the model reads what the library proposes, then GLPI confirms it.
+            const string alike = "Y a-t-il déjà eu un ticket de bourrage papier sur une Kyocera ?";
+            static string[] Alike(JsonElement answer) => Mode(answer) == "incidents" ? answer.GetProperty("similar").EnumerateArray().Select(t => t.GetProperty("ticket").GetProperty("id").GetString()!).ToArray() : [];
+            same = "oui"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");
+            Ensure(Alike(reply).SequenceEqual(["71"]) && Kinds() == "same" && read.SequenceEqual(["71"]), "a ticket the model recognises", Trace(reply));
+            same = "non"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
+            Ensure(Mode(reply) != "incidents" && asked.Count(a => a.Kind == "same") == 1, "a ticket the model refuses", Trace(reply));
+            same = ""; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");
+            Ensure(Alike(reply).SequenceEqual(["71"]) && Kinds() == "same", "without an answer of the model, the words decide", Trace(reply));
+            Pass("recherche de tickets : relus par le modèle, puis confirmés dans GLPI");
 
             // The memory: a sentence kept under a ticket shows only while this session still finds that ticket, and what did not work is left out.
             app.SealRelaisMemoryFixture();

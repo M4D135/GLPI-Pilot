@@ -302,7 +302,7 @@ public sealed partial class PilotApplication
                     return DescribeRelais(chat, question, clarification.Message, steps, Trace);
                 // A follow-up on the ticket named just before stays on it, however it is worded.
                 if (audience != "user" && RelaisReading.ContinuedTicket(question, chat.Thread) is null && RelaisIncidentIntent.Query(question) is { } incidents &&
-                    await FindRelaisIncidentsAsync(chat, incidents, question, steps, Trace, ct) is { } records) return records;
+                    await FindRelaisIncidentsAsync(chat, RelaisTalkOf(args, "live", model, modelReady ? RelaisLiveWriterOf(model) : null), incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);

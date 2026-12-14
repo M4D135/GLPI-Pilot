@@ -59,7 +59,8 @@ public sealed partial class PilotApplication
     /// <summary>The local model, or what the runtime checks put in its place.</summary>
     private RelaisWriter RelaisWriterOf(RelaisLocalModel model) => RelaisTestModel is not { } scripted ? model.WriteAsync : async (writing, text, ct, written) =>
     {
-        var result = await scripted(RelaisPrompts.IsUnderstanding(writing) ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general" : "write", text, ct);
+        var result = await scripted(RelaisPrompts.IsUnderstanding(writing) ? "understand" : writing == RelaisPrompts.Talk ? "talk" : writing == RelaisPrompts.General ? "general"
+            : RelaisPrompts.IsSameProblem(writing) ? "same" : "write", text, ct);
         written?.Invoke(result);
         return result;
     };

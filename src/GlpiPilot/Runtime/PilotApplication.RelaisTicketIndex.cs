@@ -37,11 +37,11 @@ public sealed partial class PilotApplication
     }
 
     // A cached symptom is a lead. The live result uses the current status, title and description of a ticket the session can still read.
-    private async Task<object?> FindRelaisIncidentsAsync(RelaisConversation chat, RelaisIncidentIntent.Request request, string question,
+    private async Task<object?> FindRelaisIncidentsAsync(RelaisConversation chat, RelaisTalk talk, RelaisIncidentIntent.Request request, string question,
         List<RelaisAgentStep> steps, Action<string, string> trace, CancellationToken ct)
     {
         if (chat.Audience == "user") return null;
-        var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct);
+        var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk));
         if (local.Similar.Count == 0) return null;
         var settings = Settings.Copy();
         var found = new List<RelaisTicketMention>();
