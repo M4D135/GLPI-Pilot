@@ -6,6 +6,8 @@ internal static class RelaisAttributionChecks
 
     internal static async Task RunAsync(string root)
     {
+        await LongOperationAsync();
+        ApostrophizedOperation();
         static RelaisAttributionItem Item(string id, string title, string problem, string solution) => new("key-" + id, id, title, problem, solution);
         var pump = Item("8811", "Atelier de mesures", "Le ventilateur est bruyant.",
             "La pompe a été remplacée. Le ventilateur a été nettoyé.");
@@ -145,6 +147,30 @@ internal static class RelaisAttributionChecks
             && Choose("Combien de minutes pour l’annuaire ?", wait, delay).Evidence.Count == 0,
             "Une durée absente et un délai d’un autre objet ne deviennent pas celui de l’annuaire.");
         await LibraryAsync(root);
+    }
+
+    private static async Task LongOperationAsync()
+    {
+        Require(RelaisAttribution.RecordedOperation("Installation du logiciel terminée."),
+            "L’achèvement d’une installation ordinaire reste reconnu.");
+        var incomplete = "Installation de " + new string('x', 500);
+        Require(!await Task.Run(() => RelaisAttribution.RecordedOperation(incomplete)).WaitAsync(TimeSpan.FromSeconds(5)),
+            "Un objet long sans achèvement est rejeté sans bloquer la lecture.");
+    }
+
+    private static void ApostrophizedOperation()
+    {
+        foreach (var apostrophe in new[] { "’", "'" })
+        {
+            var solution = "Installation de l" + apostrophe + "application terminée.";
+            var item = new RelaisAttributionItem("key-4121", "4121", "Application indisponible", "L’application ne démarre plus.", solution);
+            var choice = RelaisAttribution.Choose("Quelle opération a été réalisée dans le ticket 4121 ?", [], [item]);
+            Require(RelaisAttribution.RecordedOperation(solution) && choice.Grounded && choice.Exclusive
+                && choice.Unconfirmed.Length == 0 && choice.Evidence.SequenceEqual([0]),
+                "Une opération achevée conserve l’objet introduit par une apostrophe : " + apostrophe);
+            Require(!RelaisAttribution.RecordedOperation("Installation de l" + apostrophe + "application prévue."),
+                "Une installation prévue ne devient pas une opération achevée.");
+        }
     }
 
     private static async Task LibraryAsync(string root)
