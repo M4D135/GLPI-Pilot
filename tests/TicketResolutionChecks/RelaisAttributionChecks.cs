@@ -41,10 +41,12 @@ internal static class RelaisAttributionChecks
             "Les adverbes, interjections et états ordinaires d’une relance restent sur le dossier nommé, sans absorber un nouvel objet ni un constat d’échec.");
         // By default the question stays on the ticket just named; only a thing it brings in, a procedure or a failure leaves it.
         foreach (var stays in new[] { "La personne a-t-elle pu se reconnecter ?", "L’agent a régularisé ?", "Est-ce que tout est désormais synchronisé correctement ?", "C’est donc débouché et reparti ?",
-            "Et son casque, il est arrivé ?" })
+            "Et son casque, il est arrivé ?", "Est-ce que tout est bon de ton côté ?", "C’est bon de votre côté maintenant ?",
+            "Tout est réglé de leur côté ?", "C’est bon du côté de l’agent ?" })
             Require(RelaisAttribution.StaysOn(stays, asked4512), "Relance à garder sur le dossier nommé : " + stays);
         foreach (var leaves in new[] { "Le vidéoprojecteur est-il réparé ?", "Comment synchroniser Outlook ?", "Outlook est rétabli ?", "Et Outlook ?", "Est-ce que Teams remarche ?", "Tout est réglé à Lyon ?", "C’est bon sur Teams ?",
-            "Mon casque est arrivé ?", "Je peux brancher un deuxième écran ?", "Le problème imprimante est résolu ?", "Un autre agent est-il touché ?" })
+            "Mon casque est arrivé ?", "Je peux brancher un deuxième écran ?", "Le problème imprimante est résolu ?", "Un autre agent est-il touché ?",
+            "Tout est bon du côté de l’imprimante ?", "Et côté imprimante ?", "L’imprimante de votre côté est-elle réparée ?" })
             Require(!RelaisAttribution.StaysOn(leaves, asked4512), "Autre sujet à ne pas rattacher au dossier nommé : " + leaves);
         foreach (var order in new[] { new[] { pump, fan }, new[] { fan, pump } })
         {

@@ -89,6 +89,8 @@ internal static class RelaisAttribution
         .Split(' ').ToHashSet(StringComparer.Ordinal);
     private static readonly Regex Asking = new(@"^(?:(?:et|mais|alors|donc|du coup)\s+)?(?:comment|pourquoi|ou|que|quoi)\b|\b(?:je|j)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Tokens = new(@"\p{L}[\p{L}\p{N}]*|\p{N}+|[,;:.!?]", RegexOptions.CultureInvariant);
+    // « De ton côté », « du côté de l’agent »: whose side it is, not a thing of its own, so the question stays on its ticket.
+    private static readonly Regex OwnSide = new(@"\b(?:de|du)\s+(?:mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs)\s+c[ôo]t[ée]\b|\bdu\s+c[ôo]t[ée]\s+de\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static bool BringsIn(string question, HashSet<string> foreign)
     {
@@ -111,13 +113,15 @@ internal static class RelaisAttribution
     {
         var q = Normalize(question).Trim();
         if (!q.EndsWith('?') || ReferencedIds(question).Count > 0 || Elsewhere.IsMatch(q)) return false;
+        // The possessif is taken for a word of its own: « de votre côté » and « du côté de » say whose side it is, not a thing.
+        var asked = OwnSide.Replace(question, " ").Trim();
         var before = TicketLibraryResolutionService.RelaisQueryTerms(previous).Select(t => t.Key).ToList();
-        var words = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
+        var words = TicketLibraryResolutionService.RelaisQueryTerms(asked).Where(t => !Inverted.IsMatch(Normalize(t.Text))).Select(t => t.Key).ToList();
         if (words.Count > 8) return false;
         var foreign = words.Where(word => !Settling.Contains(word) && !before.Any(b => Shared(b, word))).ToList();
         if (foreign.Count == 0) return true;
         // Without its accent, « à Lyon » would read as « a régularisé ».
-        return !BringsIn(Normalize(question.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
+        return !BringsIn(Normalize(asked.Replace("à ", "vers ", StringComparison.OrdinalIgnoreCase)).Trim(), foreign.ToHashSet(StringComparer.Ordinal));
     }
 
     private static bool Shared(string a, string b)
