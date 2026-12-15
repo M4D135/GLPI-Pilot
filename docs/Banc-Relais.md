@@ -233,6 +233,18 @@ python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json
 python build-tools/relais_bench.py resume rapport.json
 ```
 
+### Conserver chaque ticket déjà retrouvé
+
+Pour vérifier aussi les tickets des réponses qui avaient échoué sur un autre critère, utiliser la commande suivante.
+
+```sh
+python build-tools/relais_bench.py compare rapport-avant.json rapport-apres.json --strict-tickets
+```
+
+Cette option inclut les contrôles de `--strict`. Pour chaque identifiant de question comparable, un passage de `ticketAttendu` de `true` à `false` signale « TICKET PERDU ». La disparition d'une preuve positive (question ou champ absent, valeur `null`) signale « PREUVE TICKET PERDUE ». Dans les deux cas la commande rend 1, même si une autre question progresse. Un passage interrompu reste prioritaire et rend 2. Une référence sans aucune mesure de ticket ou une valeur autre qu'un booléen ou `null` rend également 2.
+
+Le rapport indique seulement si au moins un ticket attendu a été trouvé pour la question. Rejouer le même fichier d'attentes. Le contrôle ne vérifie ni l'identité de chaque ticket d'une liste ni la fidélité de la réponse.
+
 ### Comparaison stricte
 
 Pour vérifier que les réussites acquises sont toujours démontrées :

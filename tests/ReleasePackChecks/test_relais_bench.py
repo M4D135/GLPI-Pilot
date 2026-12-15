@@ -27,7 +27,7 @@ def report(questions, **header):
 
 
 class RelaisBenchReportChecks(unittest.TestCase):
-    def run_comparison(self, before, after, *, strict=True, expected_error=None):
+    def run_comparison(self, before, after, *, strict=True, tickets=False, expected_error=None):
         with tempfile.TemporaryDirectory() as folder:
             first, second = (pathlib.Path(folder) / name for name in ('avant.json', 'apres.json'))
             first.write_text(json.dumps(before), encoding='utf-8')
@@ -35,6 +35,8 @@ class RelaisBenchReportChecks(unittest.TestCase):
             command = [sys.executable, '-X', 'utf8', str(path), 'compare', str(first), str(second)]
             if strict:
                 command.append('--strict')
+            if tickets:
+                command.append('--strict-tickets')
             result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', check=False)
         if expected_error is None:
             self.assertEqual(result.stderr, '')
@@ -292,6 +294,42 @@ class RelaisBenchReportChecks(unittest.TestCase):
                     result = self.run_comparison(before, after, expected_error='complet doit être un booléen JSON')
                     self.assertEqual(result.returncode, 2)
                     self.assertNotIn('Traceback', result.stderr)
+
+    def test_ticket_check_detects_a_swap_even_when_the_verdict_and_total_are_unchanged(self):
+        a = question('a', 'echouee', 3, ticketAttendu=True, confidentielle=True, question='libellé privé')
+        b = question('b', 'echouee', 4, ticketAttendu=False)
+        before = report([a, b])
+        after = report([b | dict(ticketAttendu=True), a | dict(ticketAttendu=False)])
+        self.assertEqual(self.run_comparison(before, after).returncode, 0)
+        result = self.run_comparison(before, after, strict=False, tickets=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('TICKET PERDU a', result.stdout)
+        self.assertIn('TICKET RETROUVÉ b', result.stdout)
+        self.assertNotIn('libellé privé', result.stdout)
+
+    def test_ticket_check_rejects_missing_proof_and_keeps_strict_checks(self):
+        a = question('a', 'echouee', 3, ticketAttendu=True)
+        b = question('b', 'reussie', 1)
+        before = report([a, b])
+        for rows in ([b], [b, a | dict(ticketAttendu=None)], [b, question('a', 'echouee', 3)]):
+            result = self.run_comparison(before, report(rows), tickets=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('PREUVE TICKET PERDUE a', result.stdout)
+        self.assertEqual(self.run_comparison(before, before, tickets=True).returncode, 0)
+        self.assertEqual(self.run_comparison(before, report([a]), strict=False, tickets=True).returncode, 1)
+        self.assertEqual(self.run_comparison(before, report([b], complet=False), tickets=True).returncode, 2)
+
+    def test_ticket_check_rejects_invalid_values_and_an_empty_reference(self):
+        a = question('a', 'echouee', 3, ticketAttendu=True)
+        before = report([a])
+        for value in ('false', 0, 1):
+            invalid = report([a | dict(ticketAttendu=value)])
+            for x, y in ((before, invalid), (invalid, before)):
+                result = self.run_comparison(x, y, tickets=True, expected_error='ticketAttendu')
+                self.assertEqual(result.returncode, 2)
+        missing = report([a | dict(ticketAttendu=None)])
+        self.assertEqual(self.run_comparison(missing, before, tickets=True, expected_error='référence').returncode, 2)
+        self.assertEqual(self.run_comparison(report([a | dict(ticketAttendu=False)]), before, tickets=True).returncode, 0)
 
     def test_strict_cli_keeps_older_reports_without_completion_field_compatible(self):
         before = report([question('preuve', 'reussie', 1.0)])

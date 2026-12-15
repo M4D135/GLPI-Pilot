@@ -201,7 +201,7 @@ def definition_change(before, after):
     return None
 
 
-def compare(before, after):
+def compare(before, after, *, strict_tickets=False):
     """Compare equivalent question IDs and return differences that prevent strict acceptance."""
     old = {question['id']: question for question in before['questions']}
     new = {question['id']: question for question in after['questions']}
@@ -225,6 +225,14 @@ def compare(before, after):
             lines.append(line)
             continue
         shared.append(key)
+        if strict_tickets:
+            previous, current = old[key].get('ticketAttendu'), new[key].get('ticketAttendu')
+            if previous is True and current is not True:
+                loss = ('TICKET PERDU ' if current is False else 'PREUVE TICKET PERDUE ') + key
+                lines.append(loss)
+                differences.append(loss)
+            elif previous is False and current is True:
+                lines.append('TICKET RETROUVÉ ' + key)
         was, now = old[key]['verdict'], new[key]['verdict']
         if was == now:
             continue
@@ -241,6 +249,10 @@ def compare(before, after):
         else:
             lines.append('CHANGEMENT ' + line)
     for key in old:
+        if strict_tickets and key not in new and old[key].get('ticketAttendu') is True:
+            loss = 'PREUVE TICKET PERDUE ' + key
+            lines.append(loss)
+            differences.append(loss)
         if key not in new and old[key]['verdict'] == 'reussie':
             line = f'{key} : reussie → absente du rapport'
             differences.append(line)
@@ -286,6 +298,7 @@ def main(arguments=None):
     both.add_argument('before')
     both.add_argument('after')
     both.add_argument('--strict', action='store_true', help='code 1 si une réussite est perdue ou un identifiant non comparable, code 2 si un passage est interrompu')
+    both.add_argument('--strict-tickets', action='store_true', help='inclut --strict et vérifie aussi chaque ticket attendu précédemment trouvé')
     args = parser.parse_args(arguments)
     try:
         if args.command == 'resume':
@@ -294,9 +307,15 @@ def main(arguments=None):
         before, after = load(args.before), load(args.after)
     except ValueError as error:
         parser.error(str(error))
-    lines, differences = compare(before, after)
+    if args.strict_tickets:
+        flags = [q.get('ticketAttendu') for report in (before, after) for q in report['questions']]
+        if any(flag is not None and type(flag) is not bool for flag in flags):
+            parser.error('ticketAttendu doit être un booléen JSON ou null')
+        if not expected_tickets(before['questions']):
+            parser.error('aucune mesure de ticketAttendu dans le rapport de référence')
+    lines, differences = compare(before, after, strict_tickets=args.strict_tickets)
     print('\n'.join(lines))
-    if not args.strict:
+    if not (args.strict or args.strict_tickets):
         return 0
     # Older reports do not declare completeness. Explicit interruptions cannot pass a strict comparison,
     # even if every question written before the stop still succeeded. Keep the report and its losses visible.
