@@ -163,8 +163,8 @@ internal static class RelaisIncidentIntentChecks
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
-        // The routing asks the model nothing; it may only read the tickets found, and here it does not answer.
-        var forbid=new RelaisTalk { Write=(writing,_,_,_)=>throw (RelaisPrompts.IsSameProblem(writing) ? new IOException("modèle arrêté") : new Exception("Le routage déterministe a lancé un modèle.")) };
+        // Without a ticket reader, routing and selection must work without calling the writer.
+        var forbid=new RelaisTalk { Reads=false, Write=(_,_,_,_)=>throw new Exception("Le routage déterministe a lancé un modèle.") };
         const string q="Liste les dossiers encore ouverts sur la cartouche du traceur.";
         var open=await TicketLibraryRelaisAssistant.AskAsync(store,installation,q,"",default,talk:forbid);
         Check(open.Mode=="incidents" && open.Similar.Count==1 && open.Similar[0].Ticket.Id=="9201"
@@ -460,18 +460,17 @@ internal static class RelaisIncidentIntentChecks
         var answered=0;
         var partial=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
             Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 3.5f).ToArray()));
-        Check(!partial.Contains("9486",StringComparison.Ordinal) && partial.EndsWith(" 111",StringComparison.Ordinal) && partial.Length>5,
-            "Le modèle s’arrête en route : un ticket déjà refusé ne revient pas, le reclasseur décide des autres : "+partial);
-        Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))=="9486 1","Une réponse autre que oui ou non rend la décision au reclasseur.");
+        Check(partial==" 111","Après deux refus et une panne, aucun ticket n’est proposé.");
+        Check(await Read(beamer,(_,_)=>"peut-être",Judge(4f))==" 1","Une réponse invalide ne confirme aucun ticket.");
         answered=0;
         var halted=await Read(beamer,(_,_)=>answered++>0 ? throw new IOException("modèle arrêté") : "non",Judge(4f));
-        Check(!halted.Contains("9486",StringComparison.Ordinal) && halted.EndsWith(" 11",StringComparison.Ordinal),"Refusé, puis le modèle s’arrête à la seconde lecture : le ticket ne revient pas par le reclasseur : "+halted);
+        Check(halted==" 11","Un refus puis une panne ne rétablissent aucun ticket.");
         answered=0;
         var lower=await Read(beamer,(_,_)=>answered++<2 ? "non" : throw new IOException("modèle arrêté"),(_,passages,_)=>
             Task.FromResult<float[]?>(passages.Select(p=>p.Contains("amphithéâtre",StringComparison.Ordinal) ? 4f : 1.5f).ToArray()));
-        Check(lower==partial,"Un ticket refusé ne fixe pas la note que les autres doivent approcher : "+lower);
-        Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)=="9487 1",
-            "Sans reclasseur, le modèle écarte un ticket retenu par les mots ; sans réponse de sa part, le ticket reste montré.");
+        Check(lower==partial,"Une autre note ne remplace pas un oui.");
+        Check(await Read(hood,(_,_)=>"non",null)==" 1" && await Read(hood,(_,_)=>"oui",null)=="9487 1" && await Read(hood,(_,_)=>"",null)==" 1",
+            "Sans reclasseur, seul un oui valide confirme le ticket.");
         // A solved ticket that the model recognises also shows the solution recorded in it; a formula of closure is none.
         const string fuse="Le fusible de la commande du rideau a été remplacé, puis la course recalibrée.";
         await Add(site,"9521",5,"Rideau de scène bloqué","Le rideau motorisé de la scène reste coincé à mi-hauteur.",fuse);
@@ -664,6 +663,27 @@ internal static class RelaisIncidentIntentChecks
             && offered?.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7312"])==true,
             "Au second tour, les deux plus proches du titre sont lus au-delà du cinquième rang, le troisième est ignoré et seul le ticket reconnu est montré.");
 
+        var direct=0;
+        var thoughts=0;
+        var widened=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,(_,_,again,think,_)=>
+        {
+            if (think) thoughts++;
+            else if (!again) direct++;
+            var gap=think || again ? -8 : direct switch { 1=>.6, 4=>7, _=>-8 };
+            return Task.FromResult(new RelaisIncidentIntent.Opinion(gap>0,gap,think));
+        });
+        Require(direct==4 && thoughts==1 && widened?.Similar.Count==1,
+            "Un oui écarté par réflexion laisse lire le quatrième ticket.");
+        direct=thoughts=0;
+        var exhausted=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,(_,_,_,think,_)=>
+        {
+            if (think) thoughts++;
+            else direct++;
+            return Task.FromResult(think ? new RelaisIncidentIntent.Opinion(false,-8,true) : new(true,1));
+        });
+        Require(direct==8 && thoughts==2 && exhausted is null,
+            "Les deux tours partagent les deux réflexions sans rétablir les oui écartés.");
+
         // The fourth reading starts the second round. A list still needs the remaining tickets.
         RelaisIncidentIntent.Confirmation clear=(_,ticket,_,_,_)=>
         {
@@ -676,6 +696,23 @@ internal static class RelaisIncidentIntentChecks
         read.Clear();
         var listed=await RelaisIncidentIntent.FindAsync(store,installation,new("badge",[]),question,default,rank,Meaning,clear);
         Require(read.Count==8 && listed.Similar.Count==5,"Une liste poursuit les cinq lectures du second tour.");
+
+        foreach (var throws in new[]{false,true})
+        {
+            read.Clear();
+            var rankings=0;
+            Task<float[]?> Interrupted(string query,IReadOnlyList<string> texts,CancellationToken ct)=>
+                ++rankings==1 ? rank(query,texts,ct) : throws ? throw new IOException() : Task.FromResult<float[]?>(null);
+            var result=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,Interrupted,Meaning,confirm,title:_=>Task.FromResult(title));
+            Require(rankings==2 && read.Count==10 && read.ToHashSet().SetEquals([..cabinets,first.Seed.Title,second.Seed.Title])
+                && result?.Similar is [var kept] && kept.Key==second.Key,
+                "Les deux voisins du titre restent lus sans second classement.");
+        }
+        read.Clear();
+        await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm,
+            title:_=>Task.FromResult(title),excluded:new HashSet<string>{first.Key});
+        Require(read.Count==10 && read.ToHashSet().SetEquals([..cabinets,second.Seed.Title,third.Seed.Title]),
+            "Un dossier exclu ne prend pas la place d’un voisin du titre.");
 
         var calls=new List<RelaisWriting>();
         var talk=new RelaisTalk
@@ -727,6 +764,32 @@ internal static class RelaisIncidentIntentChecks
         Require((await Reported(6.5,6)).SequenceEqual(["7401"]),"Un problème décrit reconnu nettement dès le premier ticket ne fait pas lire le suivant.");
         Require((await Reported(null,null)).SequenceEqual(["7401","7402"]),"Sans écart mesuré, les deux tickets reconnus restent proposés.");
         Require((await Reported(5,null)).SequenceEqual(["7401"]),"Un avis sans marge ne rejoint pas un oui mesuré.");
+        foreach (var vectors in new[]{true,false})
+        {
+            var calls=0;
+            var firstTitle="";
+            var interrupted=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),question,default,RankOn("Borne"),vectors ? Meaning : null,
+                (_,ticket,_,_,_)=>
+                {
+                    if (++calls>1) throw new IOException();
+                    firstTitle=ticket.Split('\n')[0];
+                    return Task.FromResult(new RelaisIncidentIntent.Opinion(true,7));
+                });
+            Require(calls==2 && interrupted.SimilarCount==1 && interrupted.Similar is [var seen] && seen.Title==firstTitle,
+                "Seul le ticket reconnu avant la panne reste proposé.");
+        }
+        foreach (var accepted in new[]{false,true})
+        {
+            var reflections=0;
+            var unmeasured=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,(_,ticket,_,think,_)=>
+            {
+                if (think) reflections++;
+                return Task.FromResult(think ? new RelaisIncidentIntent.Opinion(accepted,null,true)
+                    : ticket.Contains("nord",StringComparison.Ordinal) ? new(true) : new(false,-.5));
+            });
+            Require(reflections==1 && unmeasured?.Similar.Count==(accepted ? 2 : 1) && unmeasured.Similar.Any(m=>m.Ticket.Id=="7401"),
+                "La réflexion sur un autre ticket préserve le oui sans écart.");
+        }
         var found=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6,1));
         Require(found.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401"]),
             "Une demande explicite de tickets suit la même règle : avec des écarts de 6 et 1, seul le premier reste.");
@@ -744,6 +807,11 @@ internal static class RelaisIncidentIntentChecks
             confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(true,++reads==8 ? 8 : 3)));
         Require(reads==8 && words.SimilarCount==1 && words.Similar.Count==1,
             "Par les mots seuls, les huit avis sont comparés avant de choisir les tickets.");
+        reads=0;
+        var described=await RelaisIncidentIntent.ReportedAsync(store,installation,"Le compteur clignote.",default,
+            confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(++reads==1,6)));
+        Require(reads==1 && described?.Similar.Count==1,
+            "Même sans vecteurs, un oui net arrête la lecture du problème décrit.");
     }
 
     private static async Task CheckMentionsAsync(string root,string site)

@@ -406,7 +406,7 @@ internal static class RelaisAnswerChecks
         {
             var model = new Model { Reading = Read("recherche", "scanner", "lignes verticales scanner"), Answer = "Utiles : 1, 2\nProposition non textuelle [1] [2]." };
             var passages = new List<string>();
-            var talk = new RelaisTalk { Write = model.WriteAsync, Early = passages.Add, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => vector).ToArray()) };
+            var talk = new RelaisTalk { Write = model.WriteAsync, Reads = false, Early = passages.Add, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => vector).ToArray()) };
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: broad, talk: talk);
             Require(talk.Figures.Tickets == 2, "Les deux tickets voisins ont bien été lus.");
             return (answer, passages.Single(), model.Answered.Text);
@@ -483,7 +483,7 @@ internal static class RelaisAnswerChecks
         foreach (var broad in new[] { false, true })
         {
             var model = new Model { Reading = Read("recherche", "service local", "service local") };
-            var talk = new RelaisTalk { Write = model.WriteAsync, Quotes = true, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => vector).ToArray()) };
+            var talk = new RelaisTalk { Write = model.WriteAsync, Reads = false, Quotes = true, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => vector).ToArray()) };
             var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Que faire pour le VPN ?", "", default, broad: broad, talk: talk);
             var point = answer.Points.Single();
             Require(answer.Sources.Select(s => s.Ticket.Id).ToHashSet().SetEquals(broad ? new[] { vpn, printer } : [vpn])
@@ -516,7 +516,7 @@ internal static class RelaisAnswerChecks
         var (store, installation) = await RelaisQualityChecks.OpenAsync(path, new([ticket], []));
         var document = (await store.GetAsync(Key(ticket.Id)))!;
         await store.RelaisSaveVectorsAsync(RelaisVectors.Model, [new(document.Key, false, document.ContentHash, [127, 0])], default);
-        var model = new Model { Reading = Read("recherche", "voyant", "voyant"), Answer = "Utiles : aucun" };
+        var model = new Model { Reading = Read("recherche", "voyant", "voyant"), Same = "oui", Answer = "Utiles : aucun" };
         var answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Le voyant clignote", "", default, talk: new()
         {
             Write = async (writing, text, ct, shown) =>
@@ -1063,6 +1063,12 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk with { Rank = null, Vectors = null });
         Require(model.Asked.Count == 2 && Readings().Single() == Prompt(5) && answer.Sources.Count == 0 && answer.Similar.Count == 0,
             "Même hors preuve stricte, aucun conseil général ne suit un refus sans autre source.");
+        Replies("1", "panne");
+        var interrupted = model.Fails;
+        model.Fails = writing => Model.IsAnswer(writing) ? new IOException("Rédaction indisponible") : interrupted(writing);
+        answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: true, talk: talk);
+        Require(model.Asked.Any(a => Model.IsAnswer(a.Writing)) && answer.Sources is [{ Ticket.Id: "9611" }],
+            "Une panne de rédaction après la lecture conserve la seule solution reconnue.");
 
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
         Replies("1.5", "3");
@@ -1132,17 +1138,18 @@ internal static class RelaisAnswerChecks
             Require(Readings().SequenceEqual(order) && thoughts.All(t => t == (mode != "off")) && answer.Sources.Single().Ticket.Id == "9614",
                 "Le réglage explicite décide dès la première lecture. " + mode);
         }
-        Replies("non", "panne");
+        Replies("non", "panne", "non");
         answer = await RelaisAnswer.AskAsync(store, installation, message, talk, false, default, null, broad: true);
-        Require(model.Asked.Count == 4 && Readings().SequenceEqual([Prompt(0), Prompt(3)]) && !model.Answered.Text.Contains("patins", StringComparison.Ordinal)
-            && answer.Sources.First().Ticket.Id == "9614" && shown.All(text => !text.Contains("patins", StringComparison.Ordinal))
-            && answer.Similar.All(m => m.Ticket.Id != "9611"), "Une panne à la lecture suivante ne rétablit pas un refus. " + Show(answer));
-        Replies("non", "panne");
-        var fail = model.Fails;
-        model.Fails = writing => Model.IsAnswer(writing) ? new IOException("Rédaction indisponible") : fail(writing);
+        Require(Readings().SequenceEqual([Prompt(0), Prompt(3), Prompt(5)]) && answer.Sources.Count == 0 && answer.Similar.Count == 0 && shown.Count == 0,
+            "Sans oui avant la panne, seules les descriptions restent à vérifier.");
+        Replies("non", "panne", "panne");
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: true, talk: talk);
-        Require(model.Asked.Count == 4 && !model.Answered.Text.Contains("patins", StringComparison.Ordinal) && answer.Sources.First().Ticket.Id == "9614"
-            && answer.Similar.All(m => m.Ticket.Id != "9611"), "Une panne persistante ne relance pas une recherche qui oublierait les refus. " + Show(answer));
+        Require(answer.Sources.Count == 0 && answer.Similar.Count == 0 && shown.Count == 0,
+            "Une panne persistante ne rétablit aucun ticket non reconnu.");
+        Replies("1", "panne");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order.Take(2)) && answer.Sources is [{ Ticket.Id: "9611" }] && answer.Similar.Count == 0,
+            "Seul le oui obtenu avant la panne autorise la citation.");
         using var stop = new CancellationTokenSource();
         Replies();
         model.Fails = writing => { if (RelaisPrompts.IsSameProblem(writing)) stop.Cancel(); return null; };
@@ -1208,11 +1215,24 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk with { Thread = thread }, follow);
         Require(model.Asked.Count == 3 && Readings().SequenceEqual([Prompt(4, question: message + "\n" + follow), Prompt(5, question: message + "\n" + follow)])
             && answer.Sources.All(s => s.Ticket.Id != "9614"), "La suite précise la recherche et écarte la solution déjà essayée. " + Show(answer));
-        Replies("non", "non", "oui");
-        answer = await Ask(talk with { Thread = thread with { Said = [Key("9614"), Key("9617")] } }, follow);
-        Require(Readings().Last() == Prompt(6, question: message + "\n" + follow) && answer.Similar.Count == 0 && answer.Sources.Count == 0,
-            "Le repli ne repropose pas un ticket déjà essayé, même reconnu dans les descriptions.");
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, [new(rows[2].Document.Key, false, rows[2].Document.ContentHash, [100, 60])], default);
+        Replies("non", "non", "7");
+        answer = await Ask(talk with { Thread = thread with { Said = [Key("9614"), Key("9617")] },
+            Rank = (query, texts, ct) => texts.Any(t => t.StartsWith("Papier", StringComparison.Ordinal))
+                ? Task.FromResult<float[]?>(texts.Select(t => t.StartsWith("Papier", StringComparison.Ordinal) ? 5f : 1f).ToArray())
+                : talk.Rank!(query, texts, ct) }, follow);
+        Require(Readings().SequenceEqual(new[] { 4, 5, 2 }.Select(i => Prompt(i, question: message + "\n" + follow)))
+            && answer.Similar is [{ Ticket.Id: "9613" }] && answer.Sources.Count == 0,
+            "Un dossier déjà essayé ne peut arrêter la lecture du suivant.");
         model.Reading = Read("recherche", "numériseur", message);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Take(4).Where((_, i) => i != 2).Select(row =>
+            new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, [127, 0])).ToList(), default);
+        Replies("1.5", "1", "0.5", "-8", "-8", "-8", "-8", "7");
+        answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 6
+            ? Task.FromResult<float[]?>(texts.Select(t => t.StartsWith("Moteur", StringComparison.Ordinal) || t.StartsWith("Papier", StringComparison.Ordinal) ? -6f : 4f).ToArray())
+            : talk.Rank!(query, texts, ct) });
+        Require(thoughts.Count(t => t) == 2 && Readings().Count() == 8 && answer.Similar is [{ Ticket.Id: "9613" }],
+            "Un oui écarté resté en cache ne masque pas un autre dossier.");
         Replies();
         answer = await Ask(words with { Reads = false });
         Require(model.Asked.Count == 2 && model.Answered.Text.Contains("Graisser", StringComparison.Ordinal), "Sans lecture des tickets, la rédaction reste inchangée.");
@@ -1448,8 +1468,8 @@ internal static class RelaisAnswerChecks
         Require(answer is { Message: RelaisPrompts.Near, SimilarCount: 1, Points.Count: 0, Sources.Count: 0 } &&
             answer.Similar.Single().Passages.Single() == new RelaisMentionPassage("Description du ticket", "Le papier se coince.") &&
             answer.Thread is { Answer.Length: 0, Cited.Count: 0, Said.Count: 0 }, "Le symptôme du ticket proche peut être lu, sans devenir une solution proposée : " + Show(answer));
-        // The model that reads tickets reads those offered as close too. Without a clear answer from it, they stay.
-        foreach (var (said, offered) in new[] { ("oui", true), ("non", false), ("peut-être", true) })
+        // Only a valid recognition lets a nearby ticket through.
+        foreach (var (said, offered) in new[] { ("oui", true), ("non", false), ("peut-être", false) })
         {
             model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
@@ -1670,12 +1690,12 @@ internal static class RelaisAnswerChecks
         try { await Ask(model, "problème de vpn"); throw new Exception("Un arrêt doit rester un arrêt."); }
         catch (OperationCanceledException) { }
         // The search by meaning refused: by words alone.
-        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Answer = "Utiles : 1\nRéinstallez [1]." };
+        model = new Model { Reading = Read("recherche", "vpn", "VPN refusé"), Same = "oui", Answer = "Utiles : 1\nRéinstallez [1]." };
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "problème de vpn", "", default, talk: new() { Write = model.WriteAsync, Vectors = (_, _) => throw new IOException("sens") });
         Require(answer.Mode == "written" && answer.Steps.Any(s => s.Label.EndsWith("par les mots.", StringComparison.Ordinal)), "Sans le sens : " + Show(answer));
 
         // A ticket that changes while the answer is written is not cited.
-        var changing = new Model { Reading = Read("recherche", "bourrage", "Bourrage papier"), Answer = "Utiles : 1\nRemplacez le galet [1]." };
+        var changing = new Model { Reading = Read("recherche", "bourrage", "Bourrage papier"), Same = "oui", Answer = "Utiles : 1\nRemplacez le galet [1]." };
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "bourrage papier accueil", "", default, talk: new()
         {
             Write = async (writing, text, ct, written) =>
@@ -1716,7 +1736,7 @@ internal static class RelaisAnswerChecks
         await RelaisVectorChecks.IndexedAsync(store);
         foreach (var limited in new[] { true, false })
         {
-            model = new Model { Reading = Read("recherche", "Neptune", "Titre interne Neptune"), Answer = "Utiles : aucun", General = "Connu : non" };
+            model = new Model { Reading = Read("recherche", "Neptune", "Titre interne Neptune"), Same = "oui", Answer = "Utiles : aucun", General = "Connu : non" };
             var near = limited ? "La file de l’imprimante Atlas a été vidée, puis le service relancé." : RelaisVectors.Text((await store.GetAsync(Key("6001")))!, (await store.RelaisTicketsAsync(installation, [Key("6001")], default))[0].Solutions, false);
             var about = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "titre Neptune", "", default, publicOnly: limited, talk: new() { Write = model.WriteAsync, Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => Near(near, .55)).ToArray()) });
             Require(MayBeNone(model) == limited && about.Mode == "advice" && about.SimilarCount == (limited ? 0 : 1) && about.Similar.Count == about.SimilarCount, "Titre interne, audience limitée " + limited + " : " + Show(about));

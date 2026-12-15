@@ -742,7 +742,7 @@ internal static class RelaisAnswer
     /// <summary>The title a technician would give the ticket of this request, as the model reads it. Null without a model that reads tickets.</summary>
     internal static Func<CancellationToken, Task<string>>? Title(RelaisTalk talk, string question) => talk.Write is not { } write || !talk.Reads ? null
         : async ct => (await RelaisReading.ReadAsync(write, question, null, ct, reads: true).ConfigureAwait(false)).Search;
-    /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » is no answer, and the search decides without it.</summary>
+    /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » interrupts the reading.</summary>
     internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, again, think, ct) =>
     {
         var (effort, doubt) = RelaisGenerationSettings.TicketRule();
@@ -769,11 +769,11 @@ internal static class RelaisAnswer
         };
     }
 
-    // A failed reading restores the ordinary selection, except for tickets already refused.
-    private static async Task<List<RelaisCase>?> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
+    private static async Task<List<RelaisCase>> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
         HashSet<string> refused, bool canReport, CancellationToken ct)
     {
         var read = new RelaisIncidentIntent.Readings<RelaisCase>(question, confirm, refused, ct);
+        List<(RelaisCase Item, double? Gap)> recognised;
         try
         {
             var clearRefusals = canReport;
@@ -787,11 +787,12 @@ internal static class RelaisAnswer
                 clearRefusals &= said is { Yes: false, Gap: <= -RelaisThresholds.RereadGap };
                 if (clearRefusals && i + 1 >= RelaisThresholds.SolutionRefusals) break;
             }
-            var kept = (await read.KeptAsync().ConfigureAwait(false)).Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
-            // A neighbour is proposed only if its own « oui » is sure and nearly as clear as the best one.
-            return kept.Where((r, i) => i == 0 || r.Gap >= RelaisThresholds.SureGap && kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
+            recognised = await read.KeptAsync().ConfigureAwait(false);
         }
-        catch (Exception) { ct.ThrowIfCancellationRequested(); return null; }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); recognised = read.Accepted(); }
+        var kept = recognised.Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
+        // A neighbour is proposed only if its own « oui » is sure and nearly as clear as the best one.
+        return kept.Where((r, i) => i == 0 || r.Gap >= RelaisThresholds.SureGap && kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
     }
 
     private static async Task<List<RelaisTicketMention>> SameProblemAsync(List<RelaisTicketMention> near, List<RelaisTicketView> close, string message,
@@ -1034,12 +1035,8 @@ internal static class RelaisAnswer
         {
             var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, search, failed, cases, discarded, ct).ConfigureAwait(false);
             confirmed = await ConfirmedAsync(candidates, question, confirm, rejected, !asked.Failed && asked.Thread is null, ct).ConfigureAwait(false);
-            if (confirmed is null) confirm = null;
-            else
-            {
-                cases = candidates;
-                members = candidates.Select(c => c.Ticket).ToList();
-            }
+            cases = candidates;
+            members = candidates.Select(c => c.Ticket).ToList();
         }
         var quoteConfirmed = confirmed is { Count: > 0 } && RelaisChatPolicy.StrictEvidence;
         List<RelaisCase> evidence;
@@ -1094,9 +1091,9 @@ internal static class RelaisAnswer
                 written = await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0,
                     pieces.Select(p => p.Document?.Excerpt ?? p.Sheet?.Answer ?? p.Case!.Ticket.Excerpt).ToList()).ConfigureAwait(false);
             }
-            catch (Exception error) when (rejected.Count > 0 && Failed(error))
+            catch (Exception error) when (confirmed is not null && cases.Count > 0 && Failed(error))
             {
-                // A fresh search without the model would lose the refusals.
+                // A fresh search without the model would lose the confirmation decisions.
                 ct.ThrowIfCancellationRequested();
                 talk.Written?.Invoke("");
                 written = Quote(pieces.Select(p => Told(p, false)), certain, vector is null, asked);
@@ -1169,15 +1166,16 @@ internal static class RelaisAnswer
                 && !asked.Failed && asked.Thread is null && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0)
             {
                 var leading = cases.Take(1).Select(c => c.Ticket.Document.Key).Union(ranking.Leading).ToList();
-                if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading,
-                    talk.Reads ? _ => Task.FromResult(reading.Search) : null).ConfigureAwait(false) is { } reported)
+                if (confirmed is not null)
                 {
-                    var shown = reported.Similar.Where(m => !rejected.Contains(m.Key) && (confirmed is null || !ranking.Left.Contains(m.Key) && failed?.Contains(m.Key) != true)).ToList();
-                    if (shown.Count > 0)
-                    {
-                        steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
-                        return reported with { Steps = steps, Similar = shown, SimilarCount = reported.SimilarCount - (reported.Similar.Count - shown.Count) };
-                    }
+                    rejected.UnionWith(ranking.Left);
+                    if (failed is not null) rejected.UnionWith(failed);
+                }
+                if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading,
+                    talk.Reads ? _ => Task.FromResult(reading.Search) : null, rejected).ConfigureAwait(false) is { } reported)
+                {
+                    steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
+                    return reported with { Steps = steps };
                 }
                 everywhere = confirm is not null;
                 // The model reads what is offered as close too: a ticket about something else is not close.

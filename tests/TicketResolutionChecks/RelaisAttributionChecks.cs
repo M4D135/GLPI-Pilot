@@ -430,7 +430,7 @@ internal static class RelaisAttributionChecks
         async Task<RelaisLocalAnswer> Ask(string message) => await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, talk: new()
         {
             Write = (writing, _, _, _) => Task.FromResult(writing.Instructions == RelaisPrompts.Understand.Instructions
-                ? """{"objet":"station","genre":"recherche","recherche":"station"}""" : "Utiles : aucun"),
+                ? """{"objet":"station","genre":"recherche","recherche":"station"}""" : RelaisPrompts.IsSameProblem(writing) ? "oui" : "Utiles : aucun"),
             Quotes = true
         });
         var technical = await Ask(question);

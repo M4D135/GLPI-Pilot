@@ -457,6 +457,7 @@ internal static class RelaisMemoryChecks
         internal Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written)
         {
             Read.Add(writing.Instructions + "\n" + writing.Grammar + "\n" + text);
+            if (RelaisPrompts.IsSameProblem(writing)) return Task.FromResult("oui");
             var reading = writing.Instructions == RelaisPrompts.Understand.Instructions || writing.Instructions == RelaisPrompts.UnderstandThread.Instructions;
             return Task.FromResult(reading ? "{\"objet\":\"vpn\",\"genre\":\"" + kind + "\",\"recherche\":\"" + search + "\"}" : Answer);
         }
