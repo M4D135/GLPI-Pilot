@@ -168,6 +168,8 @@ internal static class RelaisJournalChecks
         var tied = await Start("20261214-120000-000000", time.AddTicks(1));
         var older = await Start("20261214-120000-eeeeee", time);
         Require(RelaisJournalRun.Last(root).Folder == tied.Folder, "À début égal, l’ordre enregistré tranche. Une date antérieure reste antérieure.");
+        Require(RelaisJournalRun.Last(root, older.Id).Folder == older.Folder && RelaisJournalRun.Last(root, "../" + older.Id).Folder == "",
+            "L’essai affiché est retrouvé par son seul nom, même après un recul de l’horloge.");
         var note = Path.Combine(tied.Folder, "note.txt");
         await File.WriteAllTextAsync(note, "à conserver");
         RelaisJournalRun.Delete(RelaisJournalRun.Last(root).Folder);
@@ -175,6 +177,7 @@ internal static class RelaisJournalChecks
             "La suppression préserve les fichiers personnels et l’essai précédent.");
         RelaisJournalRun.Delete(older.Folder);
         Require(!Directory.Exists(older.Folder), "Le dossier vide est supprimé.");
+        Require(RelaisJournalRun.Last(root, older.Id).Folder == "", "Un essai disparu ne désigne jamais le dernier.");
 
         JsonObject answer = new() { ["state"] = "preview", ["preview"] = new JsonObject() };
         var summary = RelaisJournal.ActionSummary(answer);
@@ -194,6 +197,15 @@ internal static class RelaisJournalChecks
         File.Delete(FileOf(first));
         Require(await first.StopAsync() is null && notices.SequenceEqual(["", RelaisJournalRun.Failed]) && !File.Exists(FileOf(first)),
             "Un arrêt impossible signale la panne à la page sans recréer un journal sans en-tête.");
+
+        var closing = await Start("fermeture");
+        using var lifetime = new CancellationTokenSource();
+        closing.Arm(lifetime.Token);
+        closing.Question("", new() { ["type"] = "question" }, new());
+        lifetime.Cancel();
+        await closing.DrainAsync();
+        var recovered = RelaisJournalReview.Read(File.ReadLines(FileOf(closing)));
+        Require(recovered.Entries.Single().Number == 1 && recovered.End is null, "La fermeture conserve la dernière question sans simuler un arrêt demandé.");
 
         var expired = await Start("retard", DateTimeOffset.Now.AddHours(-13));
         JsonObject late = new();
@@ -292,6 +304,56 @@ internal static class RelaisJournalChecks
     }
     private static object Verdict(string avis, int? attendu = null, bool? connu = null, string commentaire = "") =>
         new { type = "avis", n = 0, avis, attendu = attendu?.ToString() ?? "", connu, commentaire, heure = "2026-12-14T20:32:00+01:00" };
+
+    internal static Task LongNumbers()
+    {
+        foreach (var length in new[] { 10, 11, 15, 20 })
+        {
+            var review = Read(new Asked { Message = "Voir le ticket " + new string('8', length) });
+            var report = RelaisJournalReview.Report(review, texts: false);
+            var finding = report["questions"]![0]!["constats"]![0]!;
+            Require((string?)finding["code"] == "numero-inconnu" && (string?)finding["detail"] == "T2"
+                && RelaisJournalReview.Markdown(report).Contains("numero-inconnu (T2)", StringComparison.Ordinal),
+                $"L’alias remplace les {length} chiffres du numéro inconnu.");
+        }
+        return Task.CompletedTask;
+    }
+
+    internal static Task ValidMarks()
+    {
+        var review = RelaisJournalReview.Read([
+            JsonSerializer.Serialize(new { type = "debut", format = RelaisJournalReview.JournalFormat }),
+            """{"type":"question","n":1,"question":"Panne ?"}""",
+            """{"type":"avis","n":1,"avis":"fausse"}""",
+            """{"type":"avis","n":1,"avis":"bonne"}""",
+            """{"type":"avis","n":1,"avis":"inconnu"}""",
+            """{"type":"question","n":2,"question":"Suite ?"}""",
+            """{"type":"avis","n":2,"avis":"inconnu"}""",
+            """{"type":"avis","n":"1","avis":"fausse"}""",
+            """{"type":"avis","n":0,"avis":"bonne"}""",
+            """{"type":"avis","avis":"bonne"}"""
+        ]);
+        var totals = RelaisJournalReview.Report(review, false)["totaux"]!;
+        Require((int)totals["jugees"]! == 1 && (int)totals["bonnes"]! == 1, "Le dernier avis valide reste compté.");
+        Require(review.Unreadable == 5 && review.Entries[1].Verdict is null, "Un numéro ou un verdict invalide compte pour une ligne illisible.");
+        return Task.CompletedTask;
+    }
+
+    internal static Task UnicodeLines()
+    {
+        var review = RelaisJournalReview.Read([
+            JsonSerializer.Serialize(new { type = "debut", format = RelaisJournalReview.JournalFormat }),
+            """{"type":"question","n":1,"question":"Avant"}""",
+            """{"type":"question","n":2,"question":"\uD800"}""",
+            """{"type":"question","n":3,"reponse":{"points":[{"quote":"\udfff"}]}}""",
+            """{"type":"question","n":4,"question":"Après \uD83D\uDE00"}""",
+            """{"type":"fin"}"""
+        ]);
+        Require(review.Unreadable == 2 && review.Entries.Select(entry => entry.Number).SequenceEqual([1, 4])
+            && review.End is not null, "Seules les lignes aux substituts isolés sont écartées.");
+        Require(RelaisJournalReview.Html(review).Contains("Après", StringComparison.Ordinal), "La page privée reste lisible après une ligne abîmée.");
+        return Task.CompletedTask;
+    }
 
     internal static Task Reviews()
     {
@@ -401,6 +463,8 @@ internal static class RelaisJournalChecks
             new Asked { Similar = [Mention(Right), Mention(Lost, Other)], Message = "Voir le ticket " + Right + " <script>alert(1)</script>", Verdict = Verdict("bonne") },
             new Asked { Text = "Et pour le bac ?", Kind = "suite", Words = "imprimante hall bac" });
         var report = RelaisJournalReview.Report(review, texts: false);
+        Require(!(bool)report["textesInclus"]! && report["questions"]!.AsArray().All(row =>
+            row!["question"] is null && row["reponse"] is null && row["commentaire"] is null), "Le rapport à transmettre exclut questions, réponses et commentaires.");
         foreach (var shared in new[] { report.ToJsonString(RelaisBench.Indented), RelaisJournalReview.Markdown(report) })
             foreach (var secret in new[] { Right.ToString(), Wrong.ToString(), Lost.ToString(), "Orion", "Vega", "imprimante", "bac ?", "Réponse privée", "Poste privé", "Voici", "Voir le", Home, "atelier.example" })
                 Require(!shared.Contains(secret, StringComparison.OrdinalIgnoreCase), "Le rapport à transmettre contient « " + secret + " ».");
@@ -414,10 +478,12 @@ internal static class RelaisJournalChecks
         var aliases = rows[1]!["montres"]!.AsArray().Select(alias => (string)alias!).ToList();
         Require(aliases.Count == 2 && aliases.All(alias => alias.StartsWith('T')) && aliases.Append((string)rows[0]!["attendu"]!).Distinct().Count() == 3, "Trois tickets distincts exigent trois alias");
         const string privateText = "contenu-prive";
-        var unusual = Read(new Asked { Source = privateText, Kind = privateText, Mode = privateText, Verdict = Verdict(privateText),
+        var unusual = Read(new Asked { Source = privateText, Kind = privateText, Mode = privateText, Verdict = Verdict("bonne"),
             Components = new Dictionary<string, object> { [privateText] = new { state = "fallback" } },
             More = [new { etape = "dossier", absents = new[] { "42 " + privateText, Lost.ToString() } }] },
             new Asked { Answered = false, Judged = [], Error = new { type = privateText } });
+        // Exercise the report filter independently of the reader's verdict validation.
+        unusual.Entries[0].Verdict!["avis"] = privateText;
         unusual.Header["modele"] = @"C:\contenu-prive\modele.gguf";
         unusual.Header["application"] = "5.9.0-" + privateText;
         unusual.Header["commit"] = new string('a', 40) + privateText;

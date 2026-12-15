@@ -408,6 +408,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
         // Receipts, partial reads and local saves finish their cancellation paths before
         // the authenticated browser and session resources are disposed.
         await Task.WhenAll(pending).ConfigureAwait(false);
+        if (_relaisJournal is { } journal) await journal.DrainAsync().ConfigureAwait(false);
         lock (_relaisBackground) _relaisIndex?.Close();
         await StopDocumentJobAsync().ConfigureAwait(false);
         await StopTicketSearchIndexAsync().ConfigureAwait(false);

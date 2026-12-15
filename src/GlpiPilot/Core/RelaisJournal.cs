@@ -105,7 +105,7 @@ internal sealed class RelaisJournal
     });
 }
 
-// Reserve the number and space together. Only marks and the final review wait for pending writes.
+// Reserve the number and space together. Marks, the final review and shutdown wait for pending writes.
 internal sealed class RelaisJournalRun(string folder, string name, DateTimeOffset started, Action<RelaisJournalRun, string> stopped,
     Func<string, Task<object?>> review, int maximumCharacters = 96 * 1024 * 1024)
 {
@@ -134,7 +134,7 @@ internal sealed class RelaisJournalRun(string folder, string name, DateTimeOffse
     internal int Judged { get { lock (_gate) return _judged.Count; } }
 
     // Only a complete header identifies a trial. The order stored with it breaks ties across restarts.
-    internal static (string Folder, long Order) Last(string root)
+    internal static (string Folder, long Order) Last(string root, string? id = null)
     {
         var last = "";
         var latest = DateTimeOffset.MinValue;
@@ -142,6 +142,7 @@ internal sealed class RelaisJournalRun(string folder, string name, DateTimeOffse
         if (!Directory.Exists(root)) return ("", 0);
         foreach (var path in Directory.EnumerateDirectories(root))
         {
+            if (id is not null && Path.GetFileName(path) != id) continue;
             var file = Path.Combine(path, FileName);
             if (!File.Exists(file)) continue;
             try
@@ -281,6 +282,11 @@ internal sealed class RelaisJournalRun(string folder, string name, DateTimeOffse
     }
 
     private static string End(string reason, DateTimeOffset time) => JsonSerializer.Serialize(new { type = "fin", fin = time, raison = reason }, RelaisBench.Compact) + "\n";
+
+    internal Task DrainAsync()
+    {
+        lock (_gate) return _ending ?? _pending;
+    }
 
     internal Task<object?> StopAsync(string reason = "arrêt demandé")
     {

@@ -51,15 +51,22 @@ internal static partial class RelaisJournalReview
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             JsonObject? line; string type;
-            try { line = JsonNode.Parse(raw) as JsonObject; type = Text(line, "type"); }
-            catch (Exception error) when (error is JsonException or ArgumentException) { (line, type) = (null, ""); }
+            try
+            {
+                line = JsonNode.Parse(raw) as JsonObject;
+                // JsonNode decodes escaped surrogate pairs only when a string is read.
+                if (raw.Contains(@"\uD", StringComparison.OrdinalIgnoreCase)) CheckStrings(line);
+                type = Text(line, "type");
+            }
+            catch (Exception error) when (error is JsonException or ArgumentException or InvalidOperationException) { (line, type) = (null, ""); }
             if (header is null)
             {
                 if (type != "debut" || Text(line, "format") != JournalFormat) throw new InvalidDataException("Ce fichier n’est pas un journal de l’assistant.");
                 header = line;
             }
             else if (type == "question") asked.Add(line!);
-            else if (type == "avis") verdicts[Whole(line, "n")] = line!;
+            else if (type == "avis" && line!["n"] is JsonValue value && value.TryGetValue(out int number) && number > 0
+                && Text(line, "avis") is "bonne" or "incomplete" or "fausse") verdicts[number] = line;
             else if (type == "fin") end = line;
             else unreadable++;
         }
@@ -70,6 +77,13 @@ internal static partial class RelaisJournalReview
             entries.Add(Checked(question, verdicts.GetValueOrDefault(Whole(question, "n")), entries));
         }
         return new(header, end, entries, unreadable);
+    }
+
+    private static void CheckStrings(JsonNode? node)
+    {
+        if (node is JsonObject fields) foreach (var field in fields) CheckStrings(field.Value);
+        else if (node is JsonArray items) foreach (var item in items) CheckStrings(item);
+        else if (node is JsonValue value) value.TryGetValue<string>(out _);
     }
 
     private static Entry Checked(JsonObject question, JsonObject? verdict, List<Entry> before)
@@ -370,7 +384,7 @@ internal static partial class RelaisJournalReview
     private static IEnumerable<string> Strings(JsonNode? node, string name) => ((node as JsonObject)?[name] as JsonArray)?.OfType<JsonValue>().Select(value => value.TryGetValue(out string? text) ? text ?? "" : "").Where(text => text.Length > 0) ?? [];
 
     [GeneratedRegex(@"(?:#\s+|\b(?:ticket|dossier|incident|fiche)s?\s+(?:n\s*[°ºo]\s*\.?\s*|num[ée]ro\s+)?(?:#\s*)?)(?=[0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex TicketPrefix();
-    [GeneratedRegex(@"#(\d{1,10})")] private static partial Regex Marked();
+    [GeneratedRegex(@"#([0-9]+)")] private static partial Regex Marked();
     [GeneratedRegex(@"\s+")] private static partial Regex Blanks();
     [GeneratedRegex(@"\[…\]|\[\.\.\.\]|…|\.\.\.")] private static partial Regex Cuts();
     [GeneratedRegex(@"[a-z0-9]{4,}")] private static partial Regex LongWords();

@@ -43,7 +43,7 @@ public sealed partial class PilotApplication
             }
         }
         return new { recording = run is not null, id = run?.Id ?? "", name = run?.Name ?? "", started = run?.Started, questions = run?.Questions ?? 0,
-            judged = run?.Judged ?? 0, last = last.Length == 0 ? null : new { folder = last, page = Path.Combine(last, RelaisJournalRun.Page) }, notice = _relaisJournalNotice };
+            judged = run?.Judged ?? 0, last = last.Length == 0 ? null : new { id = Path.GetFileName(last), folder = last, page = Path.Combine(last, RelaisJournalRun.Page) }, notice = _relaisJournalNotice };
     }
 
     // An error may have taken away even the right to list the directory.
@@ -60,12 +60,13 @@ public sealed partial class PilotApplication
         if (SessionLocked || IsTestMode) throw new InvalidOperationException("Déverrouillez le poste et fermez la simulation pour tenir un journal d’essai.");
         if (ConversationOnly) throw new InvalidOperationException("Le journal d’essai nécessite le profil Technicien ou Administrateur.");
     }
-    private string RequireRelaisLastJournal()
+    private string RequireRelaisTrial(JsonElement args)
     {
         RequireRelaisJournal();
         if (_relaisJournal is not null) throw new InvalidOperationException("Arrêtez d’abord l’enregistrement en cours.");
-        var folder = RelaisJournalRun.Last(RelaisJournalRoot).Folder;
-        if (folder.Length == 0) throw new InvalidOperationException("Aucun journal d’essai sur ce poste.");
+        var id = args.TryGetProperty("essai", out var trial) && trial.ValueKind == JsonValueKind.String ? trial.GetString() : null;
+        var folder = string.IsNullOrEmpty(id) ? "" : RelaisJournalRun.Last(RelaisJournalRoot, id).Folder;
+        if (folder.Length == 0) throw new InvalidOperationException("Aucun journal d’essai ne correspond à cette demande.");
         UpdateService.EnsureNoLinks(folder);
         return folder;
     }
@@ -127,26 +128,26 @@ public sealed partial class PilotApplication
             return await run.StopAsync();
         });
         // The review is made again from the journal: a newer application may see more in an older one.
-        Register("relais.journal.review", async (_, _) => await ReviewRelaisJournalAsync(RequireRelaisLastJournal()));
+        Register("relais.journal.review", async (a, _) => await ReviewRelaisJournalAsync(RequireRelaisTrial(a)));
         Register("relais.journal.save", async (a, ct) =>
         {
-            var review = RelaisJournalReview.Read(await File.ReadAllLinesAsync(Path.Combine(RequireRelaisLastJournal(), RelaisJournalRun.FileName), ct));
+            var review = RelaisJournalReview.Read(await File.ReadAllLinesAsync(Path.Combine(RequireRelaisTrial(a), RelaisJournalRun.FileName), ct));
             var path = await Host.SaveFileAsync("Enregistrer le rapport de l’essai", "Rapport de l’essai (*.json)|*.json", RelaisJournalRun.Report);
             if (path is null) return new { cancelled = true, path = "" };
-            await File.WriteAllTextAsync(path, RelaisJournalReview.Report(review, Flag(a, "texts")).ToJsonString(RelaisBench.Indented), new UTF8Encoding(false), ct);
+            await File.WriteAllTextAsync(path, RelaisJournalReview.Report(review, texts: false).ToJsonString(RelaisBench.Indented), new UTF8Encoding(false), ct);
             return new { cancelled = false, path };
         });
         // The same questions on another version, with the tickets the operator expects.
-        Register("relais.journal.replay", async (_, ct) =>
+        Register("relais.journal.replay", async (a, ct) =>
         {
-            var review = RelaisJournalReview.Read(await File.ReadAllLinesAsync(Path.Combine(RequireRelaisLastJournal(), RelaisJournalRun.FileName), ct));
+            var review = RelaisJournalReview.Read(await File.ReadAllLinesAsync(Path.Combine(RequireRelaisTrial(a), RelaisJournalRun.FileName), ct));
             _relaisBenchQuestions = RelaisBench.ParseQuestions(RelaisJournalReview.Questions(review));
             _relaisBenchSet = "Journal d’essai";
             return RelaisBenchSetView();
         });
-        Register("relais.journal.delete", (_, _) =>
+        Register("relais.journal.delete", (a, _) =>
         {
-            RelaisJournalRun.Delete(RequireRelaisLastJournal());
+            RelaisJournalRun.Delete(RequireRelaisTrial(a));
             _relaisJournalNotice = "";
             return Task.FromResult<object?>(RelaisJournalView(status: true));
         });
@@ -159,7 +160,7 @@ public sealed partial class PilotApplication
         var json = report.ToJsonString(RelaisBench.Indented); var markdown = RelaisJournalReview.Markdown(report);
         foreach (var (name, text) in new[] { (RelaisJournalRun.Report, json), (RelaisJournalRun.Markdown, markdown), (RelaisJournalRun.Page, RelaisJournalReview.Html(review)), (RelaisJournalRun.Replay, RelaisJournalReview.Questions(review)) })
             await File.WriteAllTextAsync(Path.Combine(folder, name), text, new UTF8Encoding(false));
-        return new { recording = false, folder, page = Path.Combine(folder, RelaisJournalRun.Page), report = json, markdown, totals = report["totaux"],
+        return new { recording = false, id = Path.GetFileName(folder), folder, page = Path.Combine(folder, RelaisJournalRun.Page), report = json, markdown, totals = report["totaux"],
             findings = review.Entries.Where(entry => entry.Findings.Count > 0 || entry.Place.Length > 0).Select(entry => new { number = entry.Number, place = entry.Place,
                 findings = entry.Findings.Select(finding => new { code = finding.Code, label = RelaisJournalReview.Label(finding.Code), gravity = finding.Gravity, detail = finding.Detail }) }) };
     }

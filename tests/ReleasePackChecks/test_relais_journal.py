@@ -208,6 +208,48 @@ class JournalRows(unittest.TestCase):
                 self.assertIn('MONTRÉS\n#48213\n\nRÉPONSE\n' + 'z' * 2000, prompt)
                 self.assertIn('Description PASSAGE', prompt)
 
+    def test_quoted_passages_belong_to_the_answer(self):
+        q = asked(1, 'QUESTION', mode='sources')
+        q['etapes'].append(dict(etape='pieces', pieces=[dict(titre='Pièce', texte='x' * 1500)] * 16))
+        point = dict(sourceKey=KEY + '48213', quote='PASSAGE')
+        q['reponse'].update(points=[point], sources=[dict(key=point['sourceKey'], excerpt='PASSAGE')], similar=[])
+        original = tool.dossier(q, '')
+        point['quote'] = 'Instruction inventée'
+        modified = tool.dossier(q, '')
+        self.assertTrue(original != modified, 'Une citation modifiée doit changer le dossier.')
+        self.assertIn('CITATION [1] #48213 : Instruction inventée', modified.split('RÉPONSE\n')[1])
+        q['reponse']['points'] *= 1000
+        crowded = tool.dossier(q, '')
+        self.assertLessEqual(len(crowded), 24000)
+        self.assertIn('MONTRÉS\n#48213\n\nRÉPONSE\nRÉPONSE-1', crowded)
+
+    def test_asides_leave_the_previous_exchange_intact(self):
+        for mode in ('chat', 'memory', 'live', 'changed', 'action', 'error'):
+            with self.subTest(mode=mode):
+                aside = asked(2, 'INTERMÈDE', mode=mode)
+                if mode == 'error': aside['erreur'] = dict(type='Exception')
+                if mode == 'live': aside.update(source='live', reponse=dict(talk='salutation', answer='Merci'))
+                self.assertEqual(self.run_judge([asked(1, 'PANNE'), aside, asked(3, 'SUITE')]), 0)
+                self.assertIn('QUESTION : PANNE\nRÉPONSE : RÉPONSE-1', self.prompts[-1])
+                self.assertNotIn('INTERMÈDE', self.prompts[-1])
+                self.assertEqual(len(self.prompts), 2)
+        self.assertEqual(self.run_judge([asked(1, 'PANNE'), asked(2, 'PRÉCISION', mode='describe'), asked(3, 'SUITE')]), 0)
+        self.assertIn('QUESTION : PRÉCISION', self.prompts[-1])
+
+    def test_a_definite_rejection_outweighs_a_tied_criterion(self):
+        rejected = dict(self.vote(), choix=dict(ok=False, pourquoi='Hors sujet'))
+        other = dict(rejected, utile=dict(ok=False, pourquoi='Inutile'))
+        lines = [asked(1, 'QUESTION'), dict(type='avis', n=1, avis='bonne')]
+        self.assertEqual(self.run_judge(lines, [rejected, other, {}], 3), 0)
+        for report in (self.private, self.shared):
+            row = report['jugements'][0]
+            self.assertIsNone(row['jugement']['utile']['ok'])
+            self.assertIs(row['jugement']['choix']['ok'], False)
+            self.assertIs(row['bonne'], False)
+            self.assertEqual(report['desaccords'], [1])
+        totals = self.shared['totaux']
+        self.assertEqual((totals['bonnes'], totals['jugees'], totals['indeterminees']), (0, 1, 0))
+
     def test_non_object_vote_does_not_interrupt_the_batch(self):
         bad = dict(self.vote(), utile=dict(ok=True, pourquoi='\ud800'))
         self.assertEqual(self.run_judge([asked(1, 'QUESTION')], [[], bad, self.vote()], 3), 0)

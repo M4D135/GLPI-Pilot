@@ -39,6 +39,7 @@ internal static class RelaisJournalRuntimeChecks
             Require((await f.Call("relais.journal.status")).GetProperty("judged").GetInt32() == 2, "Two answers are judged, whatever the number of times.");
 
             var ended = await f.Call("relais.journal.stop");
+            var target = new { essai = ended.GetProperty("id").GetString() };
             var folder = ended.GetProperty("folder").GetString()!; var report = ended.GetProperty("report").GetString()!;
             Require(folder.StartsWith(Path.Combine(f.Root, "Relais", "journaux"), StringComparison.Ordinal) && new[] { "LISEZ-MOI.txt", "journal-PRIVE.jsonl", "journal-PRIVE.html", "rapport-a-transmettre.json", "rapport-a-transmettre.md", "questions-PRIVE.json" }
                 .All(name => File.Exists(Path.Combine(folder, name))), "The trial stays in its own folder: " + string.Join(", ", Directory.EnumerateFiles(folder).Select(Path.GetFileName)));
@@ -55,13 +56,72 @@ internal static class RelaisJournalRuntimeChecks
                 && asked[0].GetProperty("reponse").GetProperty("mode").GetString()!.Length > 0 && asked[2].GetProperty("reponse").GetProperty("mode").GetString() == "action", "The journal tells what each question went through: " + Steps(0) + " / " + Steps(1));
 
             // The same questions, with the tickets awaited, on this version or on the next one.
-            Require((await f.Call("relais.journal.replay")).GetProperty("count").GetInt32() >= 2, "The trial becomes a set of questions for the bench.");
+            Require((await f.Call("relais.journal.replay", target)).GetProperty("count").GetInt32() >= 2, "The trial becomes a set of questions for the bench.");
             f.Host.SavePath = Path.Combine(f.Root, "rapport.json");
-            Require((await f.Call("relais.journal.save")).GetProperty("path").GetString() == f.Host.SavePath && await File.ReadAllTextAsync(f.Host.SavePath) == report, "The saved copy is the report read on the page.");
-            Require((await f.Call("relais.journal.review")).GetProperty("report").GetString() == report, "A trial reviewed again says the same.");
+            Require((await f.Call("relais.journal.save", target)).GetProperty("path").GetString() == f.Host.SavePath && await File.ReadAllTextAsync(f.Host.SavePath) == report, "The saved copy is the report read on the page.");
+            await f.Call("relais.journal.save", new { target.essai, texts = true });
+            Require(f.Host.SaveRequests[^1].SuggestedName == RelaisJournalRun.Report && await File.ReadAllTextAsync(f.Host.SavePath) == report,
+                "Le rapport à transmettre reste sans texte même si l’appel réclame les textes.");
+            Require((await f.Call("relais.journal.review", target)).GetProperty("report").GetString() == report, "A trial reviewed again says the same.");
             Require(!(await Ask(f, Jam)).TryGetProperty("journal", out _), "After the end, nothing more is kept.");
-            await f.Call("relais.journal.delete");
+            await Refuse(() => f.Call("relais.journal.delete"), "Aucun journal");
+            await f.Call("relais.journal.delete", target);
             Require(!Directory.Exists(folder) && (await f.Call("relais.journal.status")).GetProperty("last").ValueKind == JsonValueKind.Null, "An erased trial leaves nothing.");
+        }),
+        ("Relais journal: la fermeture attend la dernière réponse numérotée", async () =>
+        {
+            await using var f = await FixtureAsync();
+            await f.Call("relais.journal.start");
+            // Hold the write queue as a slow disk would, without delaying the answer.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var run = (RelaisJournalRun)typeof(PilotApplication).GetField("_relaisJournal", flags)!.GetValue(f.App)!;
+            var disk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var queue = typeof(RelaisJournalRun).GetField("_pending", flags)!;
+            queue.SetValue(run, disk.Task);
+            try
+            {
+                var answer = await Ask(f, Jam).WaitAsync(TimeSpan.FromSeconds(10));
+                Require(answer.GetProperty("journal").GetInt32() == 1, "La réponse arrive avant l’écriture.");
+                var closing = f.App.DisposeAsync().AsTask();
+                await Task.WhenAny(closing, Task.Delay(250));
+                Require(!closing.IsCompleted, "La fermeture attend l’écriture en cours.");
+            }
+            finally
+            {
+                disk.SetResult();
+                await f.App.DisposeAsync();
+                await (Task)queue.GetValue(run)!;
+            }
+            var review = RelaisJournalReview.Read(File.ReadLines(Path.Combine(run.Folder, RelaisJournalRun.FileName)));
+            Require(review.Entries.Single().Number == 1, "La dernière réponse reste lisible après fermeture.");
+        }),
+        ("Relais journal: l’essai affiché prime sur la date du poste", async () =>
+        {
+            await using var f = await FixtureAsync();
+            await f.Call("relais.journal.start");
+            await Ask(f, Jam);
+            await Ask(f, Listing);
+            var first = (await f.Call("relais.journal.stop")).GetProperty("folder").GetString()!;
+            var file = Path.Combine(first, RelaisJournalRun.FileName);
+            var lines = await File.ReadAllLinesAsync(file);
+            var header = System.Text.Json.Nodes.JsonNode.Parse(lines[0])!;
+            header["debut"] = DateTimeOffset.Now.AddDays(1);
+            lines[0] = header.ToJsonString();
+            await File.WriteAllLinesAsync(file, lines);
+
+            var trial = await f.Call("relais.journal.start");
+            await Ask(f, Listing);
+            var shown = await f.Call("relais.journal.stop");
+            var target = new { essai = trial.GetProperty("id").GetString() };
+            f.Host.SavePath = Path.Combine(f.Root, "copie.json");
+            await f.Call("relais.journal.save", target);
+            var replay = await f.Call("relais.journal.replay", target);
+            await f.Call("relais.journal.delete", target);
+            Require(File.Exists(file) && !Directory.Exists(shown.GetProperty("folder").GetString()), "Seul l’essai affiché est effacé.");
+            Require(await File.ReadAllTextAsync(f.Host.SavePath) == shown.GetProperty("report").GetString()
+                && replay.GetProperty("count").GetInt32() == 1, "La copie et le rejeu portent sur l’essai affiché.");
+            await Refuse(() => f.Call("relais.journal.delete", target), "Aucun journal");
+            Require(File.Exists(file), "Un essai disparu ne peut pas en désigner un autre.");
         }),
         ("Relais journal: an end user or a locked session records nothing, and a folder that can no longer be written ends the recording, not the answer", async () =>
         {

@@ -497,7 +497,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => {
       let recording = false, questions = 0, judged = 0, last = null, trialNumber = 0;
       const view = (notice = '') => ({ recording, id: 'essai-' + trialNumber, name: '', questions, judged, last, notice });
-      const review = () => ({ recording: false, folder: 'C:/essai', page: 'C:/essai/journal-PRIVE.html', report: '{"format":"essai"}', markdown: '',
+      const review = () => ({ recording: false, id: view().id, folder: 'C:/essai', page: 'C:/essai/journal-PRIVE.html', report: '{"format":"essai"}', markdown: '',
         totals: { questions, jugees: judged, bonnes: 0, erreurs: 1, attentions: 0, dureeMedianeS: 4.2 },
         findings: [{ number: 1, place: 'classement', findings: [{ code: 'numero-inconnu', gravity: 'erreur', label: 'Numéro de ticket inconnu', detail: '<b>1 numéro</b>' }] }] });
       H.trialBackend = async (op, args, options) => {
@@ -565,13 +565,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await trial.getByRole('button', { name: 'Copier le rapport sans texte', exact: true }).click();
     await trial.getByText('Rapport copié.', { exact: true }).waitFor();
     assert.deepEqual(await last('app.copy'), { text: '{"format":"essai"}' });
+    await trial.getByRole('button', { name: 'Enregistrer le rapport…', exact: true }).click();
+    assert.deepEqual(await last('relais.journal.save'), { essai: 'essai-1' });
     await trial.getByRole('button', { name: 'Recharger ces questions dans le banc', exact: true }).click();
+    assert.deepEqual(await last('relais.journal.replay'), { essai: 'essai-1' });
     await trial.getByText(/^1 question prête dans Réglages/).waitFor();
     // Judging after the end would speak of another trial: the host refuses it, the page keeps the answer readable.
     await trial.getByRole('button', { name: 'Effacer cet essai', exact: true }).click();
     const erase = page.getByRole('dialog');
     await erase.getByRole('button', { name: 'Effacer', exact: true }).click();
     await page.waitForFunction(() => H.calls('relais.journal.delete').length === 1);
+    assert.deepEqual(await last('relais.journal.delete'), { essai: 'essai-1' });
     assert.equal(await trial.locator('.assistant-journal-outcome > *').count(), 0);
     assert.deepEqual(await trial.getByRole('button').allTextContents(), ['Enregistrer un essai']);
     // Both trials have an answer 1. Only the current one can be judged, even after leaving the page.
@@ -636,6 +640,18 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await startTrial.waitFor();
     assert.equal((await ops('relais.journal.mark')).length, 7);
     assert.equal(await discarded.locator(':enabled').count(), 0);
+    // A new conversation removes the form, but not the draft for this trial.
+    await startTrial.click();
+    const hiddenMark = (await ask('Recherche')).locator('.assistant-journal-mark');
+    await hiddenMark.getByRole('button', { name: 'Fausse' }).click();
+    await hiddenMark.locator('textarea').fill('Mauvais passage');
+    await freshConversation();
+    await page.evaluate(() => H.mount(H.trialBackend));
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Enregistrer et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-4', number: 1, verdict: 'fausse', expected: '', comment: 'Mauvais passage' });
+    assert.equal((await ops('relais.journal.mark')).length, 8);
     await switcher.getByRole('button', { name: 'Hors connexion' }).click();
     await freshConversation();
 

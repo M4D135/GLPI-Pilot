@@ -163,6 +163,9 @@ try
     await Check("Assistant · un ticket nommé par son numéro, quel que soit son état", () => RelaisNamedTicketsChecks.RunAsync(Path.Combine(root, "tickets-nommes")));
     await Check("Assistant · passages du dossier nommé, cité ou montré", () => RelaisTicketRecordChecks.RunAsync(Path.Combine(root, "passages-ticket")));
     await Check("Journal d’essai · étapes notées sans changer la réponse, une question à la fois", () => RelaisJournalChecks.RecorderAsync(Path.Combine(root, "journal-essai")));
+    await Check("Journal d’essai · références longues entièrement masquées", RelaisJournalChecks.LongNumbers);
+    await Check("Journal d’essai · dernier avis valide conservé", RelaisJournalChecks.ValidMarks);
+    await Check("Journal d’essai · ligne Unicode illisible isolée", RelaisJournalChecks.UnicodeLines);
     await Check("Journal d’essai · constats, étape perdue, rapport sans texte ni numéro, questions à rejouer", RelaisJournalChecks.Reviews);
     await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));
     await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);

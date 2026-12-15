@@ -96,7 +96,18 @@ def dossier(q, precedent):
     montres = "\n\nMONTRÉS\n" + (", ".join("#" + cle_de(s) for s in affiches if cle_de(s)) or "aucun ticket n'a été montré à l'opérateur")
     reponse = "\n\nRÉPONSE\n" + texte(rep.get("answer") or rep.get("message"), 2000) + "\n"
     place = 24000 - len(question)
-    fin = (montres[:place - len(reponse)] + reponse + "\n".join(src + sim))[:place]
+    fin = montres[:place - len(reponse)] + reponse
+    for i, point in enumerate(rep.get("points") or [], 1):
+        if len(fin) >= place: break
+        if not isinstance(point, dict): continue
+        cle = point.get("sourceKey")
+        reference = "#" + numero(cle) if numero(cle) else texte(cle, 200)
+        citation = point.get("quote")
+        if not citation and isinstance(point.get("document"), dict): citation = point["document"].get("excerpt")
+        if not citation and isinstance(point.get("conversation"), dict): citation = point["conversation"].get("text")
+        if isinstance(citation, str) and citation:
+            fin += "CITATION [%d] %s : %s\n" % (i, reference, citation[:place - len(fin)])
+    fin = (fin + "\n".join(src + sim))[:place]
     return question + "".join("\n\n" + bloc for bloc in p)[:place - len(fin)] + fin
 
 
@@ -182,11 +193,13 @@ def principal():
         fil = q.get("conversation") or ""
         # Une suite se juge avec l’échange d’avant, dans la même conversation seulement.
         try:
+            if q.get("erreur") or rep.get("mode") in {"chat", "memory", "changed", "action"}: continue
+            if rep.get("talk") and rep["talk"] != "describe": continue
             prec = fils.get(fil, "") if fil else ""
-            if not q.get("erreur") and rep.get("mode") not in {"chat", "memory", "changed", "action"} \
-                    and (not choisis or q["n"] in choisis): travaux.append((q, dossier(q, prec)))
+            if not choisis or q["n"] in choisis: travaux.append((q, dossier(q, prec)))
+            if fil and rep:
+                fils[fil] = "QUESTION : " + texte(q.get("question")) + "\nRÉPONSE : " + texte(rep.get("answer") or rep.get("message"))
         except (TypeError, ValueError, RecursionError): casses += 1; continue
-        fils[fil] = "QUESTION : " + texte(q.get("question")) + "\nRÉPONSE : " + texte(rep.get("answer") or rep.get("message"))
     nombre = max(1, o.votes)
     with ThreadPoolExecutor(max_workers=max(1, o.parallele)) as pool:
         recus = list(pool.map(lambda t: juge(o.url, o.modele, cle, *t), [(d, vote) for _, d in travaux for vote in range(nombre)]))
@@ -195,7 +208,7 @@ def principal():
         votes = [v for v in recus[i * nombre:(i + 1) * nombre] if v]
         jugement = arbitre(votes); points = [jugement[c]["ok"] for c in CRITERES]
         jugements.append({"n": q["n"], "question": texte(q.get("question"), 300), "jugement": jugement, "votes": {"demandes": nombre, "valides": len(votes)},
-            "bonne": None if None in points else all(points), "operateur": avis.get(q["n"], "")})
+            "bonne": False if False in points else None if None in points else True, "operateur": avis.get(q["n"], "")})
     sans = sum(1 for j in jugements if not j["votes"]["valides"])
     totaux = {c: {"oui": sum(1 for j in jugements if j["jugement"][c]["ok"] is True),
         "non": sum(1 for j in jugements if j["jugement"][c]["ok"] is False), "hesitant": sum(1 for j in jugements
