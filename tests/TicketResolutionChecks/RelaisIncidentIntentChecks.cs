@@ -173,6 +173,11 @@ internal static class RelaisIncidentIntentChecks
         CheckDescriptionPhrases();
         await CheckRepeatedDescriptionsAsync(root,site);
         await CheckMentionsAsync(root,site);
+        Subject();
+        ShortProcedure();
+        await OpenEvidenceAsync(root);
+        await PendingAlternativeAsync(root);
+        await SecondReadingAsync(root);
         await CheckChangedAsync(root,site);
         await CheckActiveTicketsAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
@@ -642,6 +647,69 @@ internal static class RelaisIncidentIntentChecks
 
     private static Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> RankOn(string word,float hit=6f,float miss=-6f) =>
         (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains(word,StringComparison.Ordinal)?hit:miss).ToArray());
+
+    private static void Subject()
+    {
+        Require(RelaisIncidentIntent.Query("Quel dossier encore ouvert parle de pages blanches après impression ?") is { Text: "pages blanches apres impression" },
+            "Le verbe au singulier ne fait pas partie du symptôme.");
+    }
+
+    private static void ShortProcedure()
+    {
+        Require(RelaisAdministrativeClosure.RequestsProcedure("Quelle manip a permis de retrouver la barre de menu ?")
+            && !RelaisAdministrativeClosure.RequestsProcedure("Quel ticket signale une mauvaise manip ?"),
+            "Une manip demandée est une procédure, un ticket demandé reste un dossier.");
+    }
+
+    private const string Workshop="https://atelier.example.test/glpi";
+    private static async Task OpenEvidenceAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"preuves-ouvert.db"));
+        const string description="En lecture, le flux est continu. Le son saute si on reprend le flux enregistré. Le témoin reste bleu.";
+        const string first="Après inversion des canaux, le défaut est toujours présent.", last="Journal transmis au support.";
+        var doc=await SaveIncidentAsync(store,Workshop,"7811","Micro du pupitre",description,2,"En cours",
+            ["Suivi","02/01/2026 10:00","",last,"",""],["Suivi","01/01/2026 09:00","",first,"",""]);
+        var answer=await RelaisIncidentIntent.FindAsync(store,doc.Installation,new("témoin bleu",[]),"Le témoin est bleu ?",default,
+            confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(true,5)));
+        Require(answer.Similar.Single().Passages.SequenceEqual([new("Description du ticket",description),new("Suivi du 01/01/2026",first),
+            new("Suivi du 02/01/2026",last)]),"La carte conserve les deux aspects du symptôme, le constat daté et le dernier suivi.");
+    }
+
+    private static async Task PendingAlternativeAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"ecart-etat.db"));
+        var doc=await SaveIncidentAsync(store,Workshop,"7821","Molette bloquée","Le bouton ne tourne plus au froid.",4,"En attente");
+        await SaveIncidentAsync(store,Workshop,"7822","Verrou cassé","La porte n’ouvre plus.");
+        var gap=5d; var accepted="Molette";
+        Task<RelaisLocalAnswer> Ask(string question)=>RelaisIncidentIntent.FindAsync(store,doc.Installation,
+            RelaisIncidentIntent.Query(question)!,question,default,RankOn("Molette"),(_,_)=>Task.FromResult<byte[]?>([127,1]),
+            (_,text,_,_,_)=>Task.FromResult(text.Contains(accepted) ? new RelaisIncidentIntent.Opinion(true,gap) : new(false,-8)));
+        const string ask="Quel dossier en cours parle du bouton qui ne tourne plus au froid ?";
+        var alternate=await Ask(ask);
+        Require(alternate.Similar is [{Ticket.Id:"7821",State:"En attente"}] && alternate.Message.Contains("en cours")
+            && alternate.Message.Contains("En attente") && alternate.Message.Contains("Aucun") && alternate.Sources.Count==0,
+            "Si le seul dossier reconnu est en attente, indiquer clairement que rien ne correspond au statut demandé.");
+        Require((await Ask("Quels dossiers en cours parlent du bouton qui ne tourne plus au froid ?")).Similar.Count==0
+            && (await Ask("Quel dossier en cours uniquement parle du bouton qui ne tourne plus au froid ?")).Similar.Count==0,
+            "Une liste ou une contrainte explicite ne montre aucun dossier hors filtre.");
+        gap=1;
+        Require((await Ask(ask)).Similar.Count==0,"Une ressemblance incertaine ne justifie jamais un autre statut.");
+        gap=5; accepted="Verrou";
+        Require((await Ask(ask)).Similar is [{Ticket.Id:"7822"}],"Le statut demandé reste prioritaire.");
+    }
+
+    private static async Task SecondReadingAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"classement-suivis.db"));
+        for(int i=0;i<9;i++) await SaveIncidentAsync(store,Workshop,"783"+i,"Appareil "+i,"Un autre défaut.");
+        var doc=await SaveIncidentAsync(store,Workshop,"7840","Transport bloqué","Les rouleaux vibrent.",4,"En attente",
+            ["Suivi","03/01/2026 10:00","","L’essai sur les deux supports confirme une feuille froissée.","",""]);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[1,127])],default);
+        var answer=await RelaisIncidentIntent.FindAsync(store,doc.Installation,new("feuille froissée",[]),"Quel ticket parle de deux supports ?",default,
+            RankOn("deux supports"),(_,_)=>Task.FromResult<byte[]?>([127,1]),(_,text,_,_,_)=>Task.FromResult(
+                text.Contains("deux supports") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)));
+        Require(answer.Similar is [{Ticket.Id:"7840"}],"Le classement du second tour doit trouver le symptôme précisé dans un suivi.");
+    }
 
     private static async Task CheckActiveTicketsAsync(string root,string site)
     {

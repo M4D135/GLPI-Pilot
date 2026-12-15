@@ -6,7 +6,7 @@ namespace GlpiPilot.Core;
 /// <summary>A request to find incident records, including open ones, is answered from their symptoms.</summary>
 internal static class RelaisIncidentIntent
 {
-    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes, bool AsksRemedy = false, bool OneExample = false);
+    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes, bool AsksRemedy = false, bool OneExample = false, bool CheckPending = false);
     /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
     internal const string Incident = "incident";
 
@@ -75,7 +75,7 @@ internal static class RelaisIncidentIntent
     // « Un agent signale que … », « Un collègue a un vieux téléphone … » name who reports or owns it, not what to search for.
     private static readonly Regex Reporter = new(@"^(?:(?:un|une|l['’]|le|la|mon|ma|notre|nos|les|des)\s*)?(?:nouv(?:eau|el|elle|eaux|elles)\s+)?(?:agents?|utilisat(?:eur|rice)s?|collegues?|personnes?|usagers?|clients?|arrivant\w*|stagiaires?)\b(?:\s+[\p{L}'’-]+){0,3}?\s+(?:(?:signal\w*|indiqu\w*|dit|disent|expliqu\w*|rapport\w*|ecri\w*|precis\w*)\s+(?:que\s+|qu['’]\s*)|(?:a|ont)\s+(?=(?:un|une|des|son|sa|ses|leur|leurs)\b))",
         RegexOptions.CultureInvariant);
-    private static readonly Regex Lead = new(@"^(?:(?:qui|decrivent|mentionnent|concernent|parlent|portent|rapportent|ou|sur|relatifs?|lies?|concernant|portant|au sujet|le sujet|un probleme|le probleme|des problemes|d['’]un probleme|de la|de|du|des|une|un|les|le|la|au|aux|a)\b[\s'’:-]*)+",
+    private static readonly Regex Lead = new(@"^(?:(?:qui|decrivent|mentionnent|concernent|parle(?:nt)?|portent|rapportent|ou|sur|relatifs?|lies?|concernant|portant|au sujet|le sujet|un probleme|le probleme|des problemes|d['’]un probleme|de la|de|du|des|une|un|les|le|la|au|aux|a)\b[\s'’:-]*)+",
         RegexOptions.CultureInvariant);
     private static readonly HashSet<string> Vague = new(("""
         a aidez aide aider ai alors appareil au aujourd hui avez bloque bloquee bloques bloquent blocage bug ca ce cela cette ça
@@ -254,7 +254,11 @@ internal static class RelaisIncidentIntent
             _ when state.Contains(" ou ", StringComparison.Ordinal) || state.Contains(" et ", StringComparison.Ordinal) => [5,6],
             _ => [1,2,3,4]
         };
-        return new(subject, codes, OneExample: match.Groups["one"].Success);
+        // A single record identified by its symptoms can still be open but waiting.
+        // Never widen lists, explicit filters or the set of records returned as matching the status.
+        var checkPending = state == "en cours" && match.Groups["which"].Value is "quel" or "quelle"
+            && !Regex.IsMatch(match.Value, @"\b(?:uniquement|seulement|exclusivement|strictement|statut|sauf|hors|sans|pas|attente|suspens)\b");
+        return new(subject, codes, OneExample: match.Groups["one"].Success, CheckPending: checkPending);
     }
 
     internal static async Task<RelaisLocalAnswer> FindAsync(TicketLibraryStore store, string installation, Request request,
@@ -266,12 +270,27 @@ internal static class RelaisIncidentIntent
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
         if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm, title: title, excluded: excluded).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
+        var pending = false;
+        if (request.CheckPending && found is { Kept.Count: 0, Complete: true } && confirm is not null && rank is not null && meaning is not null)
+        {
+            // Compare the symptom alone. Never claim that this separate lead met the requested status.
+            var alternative = await MatchAsync(store, installation, new(request.Text, [4]), request.Text, ct,
+                inDescription: true, rank: rank, meaning: meaning, confirm: confirm, excluded: excluded).ConfigureAwait(false);
+            if (alternative is { Sure: true, Kept: [{ Open: true, Observed: not null } item] }
+                && LibraryCollectionScopePlanner.ParseStatusCode(item.State) == 4)
+            {
+                found = alternative with { Examined = found.Examined + alternative.Examined };
+                pending = true;
+            }
+        }
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         if (await ShownAsync(store, installation, found, question, ct, request.AsksRemedy).ConfigureAwait(false) is not (var shown, var solved, var answer))
             return TicketLibraryRelaisAssistant.Changed();
         if (answer is not null) return answer;
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
-        var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
+        var message = pending ? "Aucun des dossiers en cours examinés ne correspond. Un dossier décrit ce problème avec un autre statut. "
+            + "Au relevé du " + RelaisNamedTickets.Day(shown[0].Observed!.Value) + ", le ticket #" + shown[0].Ticket.Id + " est « " + shown[0].State + " »."
+            : shown.Count == 1 ? SingleTicket(shown[0], solved)
             : found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
                 + (solved ? " Quand le ticket a une solution enregistrée, elle est reprise telle quelle." : "")
             // Once the model has read the tickets found, a word that none holds no longer says that nothing describes the problem.
@@ -357,7 +376,7 @@ internal static class RelaisIncidentIntent
     }
 
     // « Read »: the model itself recognised the tickets shown.
-    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false, bool Sure = false);
+    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false, bool Sure = false, bool Complete = true);
     internal const string SolutionSection = "Rubrique Solution";
     private const int Shown = 5;
 
@@ -394,7 +413,7 @@ internal static class RelaisIncidentIntent
 
     private sealed record Candidate(RelaisTicketMention Mention, TicketLibraryDocument Document, string Description);
 
-    /// <summary>Only the title and description go to the reranker.</summary>
+    /// <summary>The first ranking compares the title and the description.</summary>
     internal static string ReadText(TicketLibraryDocument doc) => RelaisVectors.Cut(doc.Seed.Title + "\n" + RelaisTicketView.Description(doc), RelaisSearch.RankedCharacters);
 
     internal static string TicketText(TicketLibraryDocument doc)
@@ -521,7 +540,7 @@ internal static class RelaisIncidentIntent
         // A single example answers an existence question. Keep ties and never guess between unscored tickets.
         if (request.OneExample && best is not null) kept = kept.TakeWhile(r => r.Gap == best).ToList();
         return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && gap >= RelaisThresholds.SureGap && best.Value - gap < RelaisThresholds.SimilarGap)
-            .Select(r => r.Item).ToList(), Read = true, Sure = complete && best >= RelaisThresholds.SureGap };
+            .Select(r => r.Item).ToList(), Read = true, Complete = complete, Sure = complete && best >= RelaisThresholds.SureGap };
     }
 
     // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
@@ -578,7 +597,8 @@ internal static class RelaisIncidentIntent
                     var more = await CandidatesAsync(near.Skip(RelaisThresholds.MeantPool).Concat(titled)
                         .Except(pool.Select(p => p.Mention.Key), StringComparer.Ordinal)).ConfigureAwait(false);
                     float[]? others = null;
-                    try { others = await ScoresAsync(more).ConfigureAwait(false); }
+                    // A detail missing from the initial description can first appear in a follow-up or solution.
+                    try { others = await ScoresAsync(more, withHistory: true).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
                     var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
                     var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
@@ -661,9 +681,10 @@ internal static class RelaisIncidentIntent
             catch (Exception) when (!ct.IsCancellationRequested) { return []; }
         }
 
-        async Task<float[]?> ScoresAsync(List<Candidate> tickets)
+        async Task<float[]?> ScoresAsync(List<Candidate> tickets, bool withHistory = false)
         {
-            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
+            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => withHistory
+                ? RelaisVectors.Cut(p.Document.Seed.Category + "\n" + TicketText(p.Document), RelaisSearch.RankedCharacters) : ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
             RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)
                 .Select(x => new { cle = x.Mention.Key, titre = x.Mention.Title, score = Math.Round(x.Score, 2) }) });

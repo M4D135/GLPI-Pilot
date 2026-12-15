@@ -5,7 +5,7 @@ namespace GlpiPilot.Core;
 /// <summary>A completed ticket can identify an earlier incident without recording how to fix it.</summary>
 internal static class RelaisAdministrativeClosure
 {
-    private static readonly Regex Procedure = new(@"\b(comment|solution|procedure|remede|remplacer|remplace|reglage|corriger|correctif|manipulation|redemarr\w*|prescrit\w*|conseill\w*|quelle suite|quelle action|quelle intervention|quelle etape|quel geste)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Procedure = new(@"\b(comment|solution|procedure|remede|remplacer|remplace|reglage|corriger|correctif|manipulation|quelle manip|redemarr\w*|prescrit\w*|conseill\w*|quelle suite|quelle action|quelle intervention|quelle etape|quel geste)\b", RegexOptions.CultureInvariant);
     private static readonly Regex Record = new(@"\b(?:(?:retrouv\w*|je cherche)(?:-moi)? (?:un|le|les|des|ce|ces) (?:ticket|incident|dossier)s?|(?:quels?|quelles?) (?:ticket|incident|dossier)s?|(?:quel (?:est|etait) le |quel )statut|(?:est-il|a-t-il) (?:ete )?(?:clos|cloture|ferme|resolu)|(?:quand|pourquoi|qui)\b.{0,50}\b(?:clos|clotur\w*|ferm\w*))\b", RegexOptions.CultureInvariant);
     private static readonly Regex Token = new(@"[\p{L}\p{N}]+", RegexOptions.CultureInvariant);
     private static readonly Regex NamedTicket = new(@"\b(ticket|dossier) [\w@#.-]{1,32} (est (?:clos|cloture|ferme|resolu))\b", RegexOptions.CultureInvariant);

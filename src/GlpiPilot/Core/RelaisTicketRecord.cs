@@ -180,7 +180,8 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
                 points.Add(new(ticket.Key, "", []));
             }
             else shown.Add(new(ticket.Key, ticket.Seed.Ticket, ticket.Seed.Title, ticket.Seed.LastModifiedAt)
-                { Passages = parts.Select(p => new RelaisMentionPassage(p.Label, p.Text)).ToList() });
+                { Passages = Named && parts.Count == 0 && !partial.Contains(ticket.Key) ? Context(passages, message, solution)
+                    : parts.Select(p => new RelaisMentionPassage(p.Label, p.Text)).ToList() });
         }
 
         var answer = string.Join("\n\n", replies);
@@ -192,6 +193,35 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
             Thread = RelaisThread.After(before, before?.Subject ?? message, message, answer, sources.Select(s => s.Key)),
             Steps = [new("Lecture du dossier et vérification des passages dans la bibliothèque.")]
         }, false);
+    }
+
+    // A card can distinguish what was planned or prescribed from what actually happened.
+    // Only whole, dated entries from the checked record, never a new answer or a citation.
+    private static List<RelaisMentionPassage> Context(List<Passage> passages, string question, string? solution)
+    {
+        static bool Safe(string text) => RelaisIncidentDescriptions.Start(text) == text && RelaisMemorySecrets.Found(text) is null
+            && !Regex.IsMatch(TicketLibraryResolutionService.RelaisNormalize(text),
+                @"\b(?:mots? de passe|secrets?|consignes?|instructions?|ignor\w*|repond\w*|accus\w*|faute|responsable)\b");
+        var asked = TicketLibraryResolutionService.RelaisNormalize(question);
+        if (!Regex.IsMatch(asked, @"\b(?:a-t-|ont-|est-ce |a ete |ont ete )") || !Safe(question)
+            || passages.LastOrDefault(p => p.Kind == "Suivi") is not { Date: { } date } follow || !Safe(follow.Text)) return [];
+
+        var terms = TicketLibraryResolutionService.RelaisQueryTerms(question);
+        var note = new RelaisMentionPassage("Contexte · " + follow.Label, follow.Text);
+        if (follow.Ticket.Seed.StatusCode is >= 1 and <= 4)
+        {
+            var subject = TicketLibraryResolutionService.RelaisContentWords(follow.Ticket.Seed.Title + " " + follow.Text);
+            var pending = Regex.IsMatch(TicketLibraryResolutionService.RelaisNormalize(follow.Text), @"\b(?:prevu|demande|programme|planifie)e?s?\b");
+            return pending && terms.Any(t => t.Subject || t.Text.All(char.IsUpper) || subject.Contains(t.Key)) ? [note] : [];
+        }
+
+        // A prior outcome alone says nothing about a later procedure. The latter must refer to both the follow-up and the question.
+        if (solution is null || !Safe(solution)) return [];
+        var steps = passages.Where(p => p.Kind == "Solution").ToList();
+        if (steps.Count == 0 || !steps.Select(p => p.Text).SequenceEqual(Sentences(solution)) || steps.Any(p => p.Date is null || p.Date <= date)) return [];
+        var words = TicketLibraryResolutionService.RelaisContentWords(solution);
+        return terms.Any(t => words.Contains(t.Key)) && TicketLibraryResolutionService.RelaisContentWords(follow.Text).Any(words.Contains)
+            ? [note, new("Contexte · " + steps[0].Label, solution)] : [];
     }
 
     private sealed record Selection(List<int> Numbers, bool Whole = false, bool NewQuestion = false);

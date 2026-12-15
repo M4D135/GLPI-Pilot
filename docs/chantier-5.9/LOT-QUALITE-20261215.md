@@ -12,6 +12,8 @@ Une demande explicite de tickets reconnue à la formulation du message peut alle
 
 Quand la question demande des tickets ouverts, en cours, en attente ou en suspens, l’assistant conserve le statut demandé même si le titre proposé par le modèle l’omet. Il recherche directement les descriptions compatibles. Les tickets résolus ou clos ne sont pas lus comme solutions pour cette demande.
 
+Une question au singulier comme « Quel dossier en cours décrit ce problème ? » peut viser un incident dont le statut a changé. Si aucun dossier examiné ne correspond, l’assistant peut signaler à part un seul dossier en attente, reconnu avec assurance par ses symptômes. Il annonce d’abord l’absence de correspondance dans les résultats en cours, puis donne le véritable statut et la date du relevé. Cette piste ne s’applique ni aux listes ni aux demandes explicitement limitées à un statut.
+
 | Statut demandé | Dossiers admis |
 | --- | --- |
 | Ouvert | Nouveau, en cours ou en attente |
@@ -24,6 +26,7 @@ Quand la question demande des tickets ouverts, en cours, en attente ou en suspen
 - Pour une question de fond sur un ticket nommé, il présente au modèle des passages numérotés de la description, des suivis, des tâches et de la solution. Les passages portent leur date quand elle est connue. Si le dossier est long, la sélection privilégie les mots de la question et les passages récents.
 - Le modèle choisit les passages. L’application vérifie que les dossiers sont toujours à jour dans la bibliothèque et reprend les passages mot pour mot. La rubrique de la source rappelle le type et la date des passages choisis dans le dossier. L’assistant peut aussi reprendre la solution entière si son texte d’origine est disponible.
 - Si le modèle ne trouve aucun passage en lecture directe, il peut relire la sélection avec réflexion en mode automatique ou bas. Les modes élevé et très élevé évitent une seconde lecture identique. Quand la sélection est partielle, l’assistant limite son constat aux passages examinés, dossier par dossier.
+- Si le dossier nommé ne permet pas de confirmer un geste, la carte peut rappeler un contrôle prévu ou demandé. Elle peut aussi distinguer un fait antérieur de la procédure qui suit. Ces passages datés portent la mention « Contexte ». Ils ne prouvent pas que le geste a eu lieu. Une lecture partielle ne permet pas cet ajout.
 - Pour une suite sur le même sujet, l’assistant reprend les tickets cités ou, à défaut, ceux proposés dans le fil quand il y en a un ou deux. Une relance explicite sur le même dossier reste dans celui-ci quand il est identifié sans ambiguïté. Un nouveau numéro explicite prime. Si la personne signale l’échec d’une solution, les recherches suivantes écartent les solutions déjà essayées. L’assistant garde cette information et le sujet de départ même si sa dernière réponse ne montrait que des descriptions.
 
 ## Chercher et vérifier une solution
@@ -55,7 +58,7 @@ Quand la question demande des tickets ouverts, en cours, en attente ou en suspen
 
 **Premier tour.** L’assistant réunit les résultats par les mots et par le sens. Il sélectionne les trois premiers du reclasseur, le plus proche par le sens et les premières pistes de la recherche de solutions présentes dans ce groupe. Un même candidat ne compte qu’une fois.
 
-**Second tour, uniquement sans « oui » au premier.** La recherche va plus loin par le sens. Elle ajoute les voisins du titre proposé par le modèle si ce titre est disponible, différent de la question et utilisable pour la recherche. Parmi les candidats restants classés, elle sélectionne les cinq premiers du reclasseur et ceux qui figurent parmi les deux plus proches du titre, même au-delà de la cinquième place. La règle d’arrêt dépend toujours du type de demande.
+**Second tour, uniquement sans « oui » au premier.** La recherche va plus loin par le sens. Elle ajoute les voisins du titre proposé par le modèle si ce titre est disponible, différent de la question et utilisable pour la recherche. Pour les nouveaux candidats, le reclasseur peut aussi lire la catégorie, les suivis et la solution, dans la limite de place disponible. Le détail décisif peut n’apparaître qu’après la description initiale. Parmi les candidats restants classés, elle sélectionne les cinq premiers du reclasseur et ceux qui figurent parmi les deux plus proches du titre, même au-delà de la cinquième place. La règle d’arrêt dépend toujours du type de demande.
 
 Si la recherche par le sens ou le reclassement manque, la recherche par les mots peut encore fournir des tickets à vérifier. Les deux tours décrits ici supposent que les deux composants fonctionnent.
 
@@ -74,7 +77,7 @@ Le premier ticket retenu est celui dont le « oui » est le plus net. Pour une q
 
 Si aucun « oui » ne dispose d’un écart mesuré, la recherche des descriptions garde les tickets reconnus dans la limite d’affichage. La sélection des solutions garde alors seulement le premier.
 
-Dans les résultats par description, l’assistant montre jusqu’à cinq tickets avec leur état au relevé quand il est connu. Pour un ticket encore ouvert, il ajoute le dernier suivi ou la dernière tâche datée disponible. Quand un seul ticket est proposé, la phrase de présentation le nomme. Un ticket reconnu peut aussi montrer sa solution enregistrée, hors simple formule de clôture.
+Dans les résultats par description, l’assistant montre jusqu’à cinq tickets avec leur état au relevé quand il est connu. Pour un ticket encore ouvert, il garde le symptôme dans son contexte et ajoute le dernier suivi ou la dernière tâche datée disponible. Un constat antérieur daté peut aussi figurer sur la carte, par exemple si le dernier suivi indique seulement la transmission du dossier. Quand un seul ticket est proposé, la phrase de présentation le nomme. Un ticket reconnu peut aussi montrer sa solution enregistrée, hors simple formule de clôture.
 
 ### Citer une solution trouvée dans les descriptions
 
