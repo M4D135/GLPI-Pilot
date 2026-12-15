@@ -1094,6 +1094,28 @@ internal static class RelaisAnswerChecks
         Require(journal.Steps().TakeWhile(s => (string?)s!["etape"] != "choix").Count(s => (string?)s!["etape"] == "avis") == 3
             && answer.Sources.Count == 0 && answer.Similar.Count == 0,
             "Trois refus nets arrêtent les solutions sans en citer.");
+        async Task<RelaisLocalAnswer> Variant(string name, RelaisQualityChecks.Ticket[] sample, byte[][] positions)
+        {
+            var (library, site) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, name), new(sample, []));
+            var saved = await library.RelaisTicketsAsync(site, sample.Select(t => Key(t.Id)).ToList(), default);
+            await library.RelaisSaveVectorsAsync(RelaisVectors.Model, saved.Select((row, i) =>
+                new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, positions[i])).ToList(), default);
+            return await RelaisAnswer.AskAsync(library, site, message, talk, false, default, null);
+        }
+        Replies("-7", "4");
+        var copy = tickets[0] with { Solution = "Remplacer les patins du chargeur puis contrôler l’entraînement des feuilles." };
+        answer = await Variant("copies", [copy, copy with { Id = "9612" }, copy with { Id = "9613" }, tickets[4]],
+            [[127, 0], [127, 0], [127, 0], [127, 20]]);
+        Require(answer.Examined == 4 && Readings().First().Contains(copy.Solution, StringComparison.Ordinal),
+            "Les trois copies précèdent la solution distincte.");
+        Require(Readings().Count() == 2 && answer.Sources is [{ Ticket.Id: "9615" }],
+            "Trois dossiers identiques ne comptent que pour un refus.");
+        Replies("-6", "-7", "-8", "4");
+        var noDescription = tickets.ToArray();
+        noDescription[4] = tickets[4] with { Description = "", Suivis = [tickets[4].Description] };
+        answer = await Variant("follow-only", noDescription, vectors);
+        Require(Readings().Count() == 4 && answer.Sources is [{ Ticket.Id: "9615" }],
+            "Après trois refus, un dossier sans description reste à lire.");
         foreach (var uncertain in new[] { "-4.99", "non" })
         {
             Replies("-6", uncertain, "-8", "4");
@@ -1173,6 +1195,28 @@ internal static class RelaisAnswerChecks
             Sheets = [new(1, "Numériseur", ["numériseur"], "Vérifier le verrou de transport.")],
             Documents = new RelaisDocumentRecall(documents)
         };
+        Replies("-6", "-7", "-8", "4");
+        var withSheet = await Ask(talk with { Sheets = alternatives.Sheets });
+        Replies("-6", "-7", "-8", "4");
+        var withDocument = await Ask(talk with { Documents = alternatives.Documents });
+        Require(withSheet.Sources is [{ Ticket.Id: "9615" }], "Une fiche ne masque pas la quatrième solution.");
+        Require(withDocument.Sources is [{ Ticket.Id: "9615" }], "Un document ne masque pas la quatrième solution.");
+        Replies("-6", "-7", "-8", "4");
+        answer = await Ask(talk with { Documents = new RelaisDocumentRecall(documents, () => thoughts.Count == 3 ? throw new IOException() : true) });
+        Require(answer.Sources is [{ Ticket.Id: "9615" }], "Une panne de recherche documentaire laisse lire la solution suivante.");
+        Replies("-6", "-7", "-8", "-7", "-7");
+        answer = await Ask(talk with { Documents = new RelaisDocumentRecall(documents, () => thoughts.Count <= 3) });
+        Require(answer.Mode == "changed" && !model.Asked.Any(a => Model.IsAnswer(a.Writing)) && shown.Count == 0,
+            "Un document retiré pendant les lectures ne part pas en rédaction.");
+        Replies("-6", "-7", "-8", "4", "4");
+        journal = new RelaisJournal();
+        using (RelaisJournal.Use(journal)) await Ask(talk with
+        {
+            Sheets = [new(2, "Téléphone", ["téléphone"], "Changer la batterie.")],
+            Documents = new RelaisDocumentRecall(new RelaisDocumentStore(Path.Combine(root, "empty-documents.sqlite")))
+        });
+        Require(journal.Steps().TakeWhile(s => (string?)s!["etape"] != "choix").Count(s => (string?)s!["etape"] == "avis") == 3,
+            "Sans fiche ni document retenu, trois refus nets suffisent.");
         Replies("3");
         journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(alternatives);

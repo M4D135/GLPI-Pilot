@@ -770,13 +770,14 @@ internal static class RelaisAnswer
     }
 
     private static async Task<List<RelaisCase>> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
-        HashSet<string> refused, bool canReport, CancellationToken ct)
+        HashSet<string> refused, Func<int, Task<bool>> canReport, CancellationToken ct)
     {
         var read = new RelaisIncidentIntent.Readings<RelaisCase>(question, confirm, refused, ct);
         List<(RelaisCase Item, double? Gap)> recognised;
         try
         {
-            var clearRefusals = canReport;
+            var clearRefusals = 0;
+            var allClear = true;
             for (var i = 0; i < candidates.Count; i++)
             {
                 var candidate = candidates[i];
@@ -784,8 +785,13 @@ internal static class RelaisAnswer
                 // A sure « oui » ends the reading: the ones further down are not worth the wait. A narrower one is a doubt, and the reading goes on.
                 // A ticket whose solution is only an administrative closure ends it too: it is then shown as describing the problem.
                 if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap }) break;
-                clearRefusals &= said is { Yes: false, Gap: <= -RelaisThresholds.RereadGap };
-                if (clearRefusals && i + 1 >= RelaisThresholds.SolutionRefusals) break;
+                allClear &= said is { Yes: false, Gap: <= -RelaisThresholds.RereadGap };
+                if (allClear && !said.Cached && ++clearRefusals == RelaisThresholds.SolutionRefusals && i + 1 < candidates.Count)
+                {
+                    // A failed fallback check must not interrupt ticket reading.
+                    try { if (await canReport(i + 1).ConfigureAwait(false)) break; }
+                    catch (Exception) { ct.ThrowIfCancellationRequested(); }
+                }
             }
             recognised = await read.KeptAsync().ConfigureAwait(false);
         }
@@ -1030,11 +1036,24 @@ internal static class RelaisAnswer
         var attributed = members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
         var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, attributed, talk.Recall, broad);
         var rejected = new HashSet<string>(StringComparer.Ordinal);
+        List<(RelaisSheet Sheet, double? Closeness)>? rankedSheets = null;
+        List<RelaisDocumentMatch>? matches = null;
+        async Task<List<(RelaisSheet Sheet, double? Closeness)>> SheetsAsync() =>
+            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        async Task<List<RelaisDocumentMatch>> DocumentsAsync() => matches ??= !publicOnly && talk.Documents is { } library
+            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, words), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false))
+                .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
         List<RelaisCase>? confirmed = null;
         if (confirm is not null && discarded is not null && !choice.Exclusive && choice.Unconfirmed.Length == 0 && choice.Excluded.Count == 0)
         {
             var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, search, failed, cases, discarded, ct).ConfigureAwait(false);
-            confirmed = await ConfirmedAsync(candidates, question, confirm, rejected, !asked.Failed && asked.Thread is null, ct).ConfigureAwait(false);
+            // Only rely on the fallback if it can search every remaining ticket and no other source can answer first.
+            async Task<bool> CanReportAsync(int next) => !asked.Failed && asked.Thread is null && RelaisChatPolicy.Current?.Audience != "user"
+                && candidates.Skip(next).All(c => !ranking.Left.Contains(c.Ticket.Document.Key) && !rejected.Contains(c.Ticket.Document.Key)
+                    && RelaisTicketView.Description(c.Ticket.Document).Length > 0)
+                && Beside(asked, reading.Search, [], false, await SheetsAsync().ConfigureAwait(false), talk.Sheets).Sheets.Count == 0
+                && (await DocumentsAsync().ConfigureAwait(false)).Count == 0;
+            confirmed = await ConfirmedAsync(candidates, question, confirm, rejected, CanReportAsync, ct).ConfigureAwait(false);
             cases = candidates;
             members = candidates.Select(c => c.Ticket).ToList();
         }
@@ -1055,13 +1074,14 @@ internal static class RelaisAnswer
                 evidence = RelaisAdministrativeClosure.Evidence(evidence);
         }
         var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
-            choice.Exclusive || quoteConfirmed ? [] : await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
+            choice.Exclusive || quoteConfirmed ? [] : await SheetsAsync().ConfigureAwait(false), talk.Sheets);
         var tickets = evidence.Select(c => new Piece(
             TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
         var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
-        var documents = !quoteConfirmed && !choice.Exclusive && !publicOnly && talk.Documents is { } library
-            ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, words), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false))
-                .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
+        // A document found before the last ticket readings may have been withdrawn since.
+        if (!quoteConfirmed && matches is { Count: > 0 } && !await talk.Documents!.CurrentAsync(matches.Select(m => m.Source), ct).ConfigureAwait(false))
+            return RelaisDocumentRecall.Changed();
+        var documents = quoteConfirmed || choice.Exclusive ? [] : await DocumentsAsync().ConfigureAwait(false);
         var documentPieces = documents.Select(match => new Piece(RelaisDocumentRecall.Piece(match.Source), Document: match.Source));
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
         var certain = beside.Certain || choice.Grounded && evidence.Count > 0 || documents.Any(match => match.Certain);

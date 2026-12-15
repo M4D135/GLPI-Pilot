@@ -764,6 +764,13 @@ internal static class RelaisIncidentIntentChecks
         Require((await Reported(6.5,6)).SequenceEqual(["7401"]),"Un problème décrit reconnu nettement dès le premier ticket ne fait pas lire le suivant.");
         Require((await Reported(null,null)).SequenceEqual(["7401","7402"]),"Sans écart mesuré, les deux tickets reconnus restent proposés.");
         Require((await Reported(5,null)).SequenceEqual(["7401"]),"Un avis sans marge ne rejoint pas un oui mesuré.");
+        async Task<string[]> Requested(double north,double south)=>
+            (await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(north,south)))
+                .Similar.Select(m=>m.Ticket.Id).ToArray();
+        Require((await Reported(3,1.5)).SequenceEqual(["7401"]),"Le repli écarte le voisin incertain à 1,5 point.");
+        Require((await Reported(3,2)).SequenceEqual(["7401","7402"]),"Le repli garde le voisin dès deux points de marge.");
+        Require((await Requested(3,1.5)).SequenceEqual(["7401"]),"Une demande de tickets écarte le voisin incertain à 1,5 point.");
+        Require((await Requested(3,2)).SequenceEqual(["7401","7402"]),"Une demande de tickets garde le voisin dès deux points de marge.");
         foreach (var vectors in new[]{true,false})
         {
             var calls=0;
@@ -802,11 +809,16 @@ internal static class RelaisIncidentIntentChecks
             "Après lecture, un mot absent ne prouve pas l’absence du problème.");
 
         var reads=0;
+        var eighthTitle="";
         for (var n=0;n<9;n++) await SaveIncidentAsync(store,site,(7410+n).ToString(),"Compteur "+n,"Le compteur clignote dans la salle "+n+".");
         var words=await RelaisIncidentIntent.FindAsync(store,installation,new("compteur",[]),"Quels tickets parlent du compteur ?",default,
-            confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(true,++reads==8 ? 8 : 3)));
-        Require(reads==8 && words.SimilarCount==1 && words.Similar.Count==1,
-            "Par les mots seuls, les huit avis sont comparés avant de choisir les tickets.");
+            confirm:(_,ticket,_,_,_)=>
+            {
+                if (++reads==8) eighthTitle=ticket.Split('\n')[0];
+                return Task.FromResult(new RelaisIncidentIntent.Opinion(true,reads==8 ? 8 : 3));
+            });
+        Require(reads==8 && words.SimilarCount==1 && words.Similar is [var best] && best.Title==eighthTitle,
+            "Par les mots seuls, le huitième dossier, mieux reconnu, reste seul.");
         reads=0;
         var described=await RelaisIncidentIntent.ReportedAsync(store,installation,"Le compteur clignote.",default,
             confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(++reads==1,6)));
