@@ -1028,6 +1028,19 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order.Take(1)) && answer.Sources.Single().Ticket.Id == "9611" && answer.Similar.Count == 0
             && thoughts.All(t => !t), "Au seuil, le « oui » est assuré : la lecture s’arrête au premier, sans réflexion.");
+        Replies("-6", "-5", "-8", "-7", "-7");
+        journal = new RelaisJournal();
+        using (RelaisJournal.Use(journal)) answer = await Ask(talk);
+        Require(journal.Steps().TakeWhile(s => (string?)s!["etape"] != "choix").Count(s => (string?)s!["etape"] == "avis") == 3
+            && answer.Sources.Count == 0 && answer.Similar.Count == 0,
+            "Trois refus nets arrêtent les solutions sans en citer.");
+        foreach (var uncertain in new[] { "-4.99", "non" })
+        {
+            Replies("-6", uncertain, "-8", "4");
+            answer = await Ask(talk);
+            Require(Readings().SequenceEqual(order.Take(4)) && answer.Sources.Single().Ticket.Id == "9615",
+                "Un refus proche ou sans écart laisse lire la quatrième solution.");
+        }
         Replies("-2", "-3", "-0.5", "-4", "-5", "-1", "-6", "-6", "4");
         journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(talk);
@@ -1082,6 +1095,11 @@ internal static class RelaisAnswerChecks
             "Sans preuve, la recherche des descriptions réutilise le refus sans nouvelle lecture. " + Show(answer));
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Skip(5).Select(row =>
             new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, [127, 0])).ToList(), default);
+        Replies("-6", "-7", "-8", "7", "7");
+        answer = await Ask(talk);
+        Require(Readings().Take(3).SequenceEqual(order.Take(3)) && Readings().Skip(3).First() == Prompt(5)
+            && answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9616" && answer.Sources.Count == 0,
+            "Après trois refus nets, le repli vérifie aussi un dossier sauté.");
         Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "-3", "-0.5", "-2");
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3), Prompt(6), Prompt(6, true)])) && thoughts.Count(t => t) == 2

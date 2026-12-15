@@ -771,17 +771,21 @@ internal static class RelaisAnswer
 
     // A failed reading restores the ordinary selection, except for tickets already refused.
     private static async Task<List<RelaisCase>?> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
-        HashSet<string> refused, CancellationToken ct)
+        HashSet<string> refused, bool canReport, CancellationToken ct)
     {
         var read = new RelaisIncidentIntent.Readings<RelaisCase>(question, confirm, refused, ct);
         try
         {
-            foreach (var candidate in candidates)
+            var clearRefusals = canReport;
+            for (var i = 0; i < candidates.Count; i++)
             {
+                var candidate = candidates[i];
                 var said = await read.AddAsync(candidate, candidate.Ticket.Document).ConfigureAwait(false);
                 // A sure « oui » ends the reading: the ones further down are not worth the wait. A narrower one is a doubt, and the reading goes on.
                 // A ticket whose solution is only an administrative closure ends it too: it is then shown as describing the problem.
                 if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap }) break;
+                clearRefusals &= said is { Yes: false, Gap: <= -RelaisThresholds.RereadGap };
+                if (clearRefusals && i + 1 >= RelaisThresholds.SolutionRefusals) break;
             }
             var kept = (await read.KeptAsync().ConfigureAwait(false)).Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
             // A neighbour is proposed only if its own « oui » is sure and nearly as clear as the best one.
@@ -1029,7 +1033,7 @@ internal static class RelaisAnswer
         if (confirm is not null && discarded is not null && !choice.Exclusive && choice.Unconfirmed.Length == 0 && choice.Excluded.Count == 0)
         {
             var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, search, failed, cases, discarded, ct).ConfigureAwait(false);
-            confirmed = await ConfirmedAsync(candidates, question, confirm, rejected, ct).ConfigureAwait(false);
+            confirmed = await ConfirmedAsync(candidates, question, confirm, rejected, !asked.Failed && asked.Thread is null, ct).ConfigureAwait(false);
             if (confirmed is null) confirm = null;
             else
             {

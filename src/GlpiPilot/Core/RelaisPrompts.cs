@@ -27,6 +27,8 @@ internal static class RelaisThresholds
     // A « oui » no narrower than this ends the reading of solutions. On the real questions measured, the ticket expected came
     // before any other recognised; below it, the model may reflect, and the reading goes on.
     internal const double SureGap = 2;
+    // Three solutions refused clearly from the start send the search to the descriptions: on the questions measured, none read after them was recognised.
+    internal const int SolutionRefusals = 3;
     // Where none is recognised, the closest refusals read again with the other wording: how many, and how far from « oui ».
     internal const int Rereads = 3;
     internal const double RereadGap = 5;
