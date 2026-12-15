@@ -178,6 +178,8 @@ internal static class RelaisIncidentIntentChecks
         await OpenEvidenceAsync(root);
         await PendingAlternativeAsync(root);
         await SecondReadingAsync(root);
+        await OriginalDescriptionAsync(root);
+        await ProcedureTitleAsync(root);
         await CheckChangedAsync(root,site);
         await CheckActiveTicketsAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
@@ -696,6 +698,39 @@ internal static class RelaisIncidentIntentChecks
         Require((await Ask(ask)).Similar.Count==0,"Une ressemblance incertaine ne justifie jamais un autre statut.");
         gap=5; accepted="Verrou";
         Require((await Ask(ask)).Similar is [{Ticket.Id:"7822"}],"Le statut demandé reste prioritaire.");
+    }
+
+    private static async Task OriginalDescriptionAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"classement-initial.db"));
+        for(int i=0;i<9;i++) await SaveIncidentAsync(store,Workshop,"785"+i,"Appareil "+i,"Un autre défaut.");
+        var doc=await SaveIncidentAsync(store,Workshop,"7860","Lecteur figé","Très lent après validation.",2,"En cours",
+            ["Suivi","03/01/2026 10:00","","Transmission à l'équipe de garde.","",""]);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[1,127])],default);
+        var answer=await RelaisIncidentIntent.FindAsync(store,doc.Installation,new("blocage après le scan",[]),"Quel dossier parle d'un blocage après le scan ?",default,
+            (_,texts,_)=>Task.FromResult<float[]?>(texts.Select(t=>t==RelaisIncidentIntent.ReadText(doc)?6f:-6f).ToArray()),
+            (_,_)=>Task.FromResult<byte[]?>([127,1]),(_,text,_,_,_)=>Task.FromResult(
+                text.Contains("Lecteur figé") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)));
+        Require(answer.Similar is [{Ticket.Id:"7860"}],"Un transfert sans rapport ne doit pas diluer une description au second classement.");
+    }
+
+    private static async Task ProcedureTitleAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"procedure-titre.db"));
+        for(int i=0;i<10;i++) await SaveIncidentAsync(store,Workshop,"787"+i,"Armoire "+i,"Une autre panne.");
+        var doc=await SaveIncidentAsync(store,Workshop,"7880","Portillon","La gâche ne se déverrouille plus.",6,"Clos",
+            ["Solution","03/01/2026 10:00","","Réaligner le capteur du badge puis contrôler la fermeture.","",""]);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[1,127])],default);
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[127,1])],default);
+        const string question="Quelle manipulation a rétabli l'accès aux bureaux ?";
+        Task<RelaisLocalAnswer?> Ask(bool exclude) => RelaisIncidentIntent.ReportedAsync(store,doc.Installation,question,default,RankOn("Armoire"),
+            (_,_)=>Task.FromResult<byte[]?>([127,1]),(asked,text,_,_,_)=>Task.FromResult(
+                asked==question && text.Contains("Portillon") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)),
+            title:_=>Task.FromResult("Problème de badge d'accès"),excluded:exclude ? new HashSet<string>{doc.Key} : null,mayCite:true);
+        var answer=await Ask(false);
+        Require(answer is not null && (answer.Sources.Count>0 || answer.Similar is [{Ticket.Id:"7880"}]),
+            "Après refus, chercher aussi le titre du problème parmi les solutions et faire confirmer le dossier sur la question originale.");
+        Require(await Ask(true) is null,"Un ticket écarté ne réapparaît pas par le titre de sa solution.");
     }
 
     private static async Task SecondReadingAsync(string root)

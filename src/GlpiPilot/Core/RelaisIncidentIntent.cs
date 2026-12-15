@@ -312,9 +312,9 @@ internal static class RelaisIncidentIntent
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
-        if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm, leading, title, excluded).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
-        RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         var remedy = mayCite && continued is null && RelaisAdministrativeClosure.RequestsProcedure(question) && !RelaisAttribution.HasReference(question);
+        if (await MatchAsync(store, installation, new(described, [], AsksRemedy: remedy), question, ct, inDescription: true, rank, meaning, confirm, leading, title, excluded).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
+        RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
         if (await ShownAsync(store, installation, found, question, ct, remedy).ConfigureAwait(false) is not (var shown, var solved, var answer))
             return TicketLibraryRelaisAssistant.Changed();
         if (answer is not null) return answer;
@@ -674,6 +674,14 @@ internal static class RelaisIncidentIntent
                 if (text.Length == 0 || text == question || await meaning!(text, ct).ConfigureAwait(false) is not { } vector) return [];
                 var closest = await ClosestAsync(vector, RelaisThresholds.ConfirmedPool).ConfigureAwait(false);
                 RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = text, parSens = closest.Select(key => new { cle = key }) });
+                // For a procedure, use the same two priority places for solutions closest to
+                // the rewording. Only the original question can confirm a candidate.
+                if (inDescription && request.AsksRemedy)
+                {
+                    var solved = await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct).ConfigureAwait(false);
+                    return solved.Select(item => item.Key).Where(key => excluded?.Contains(key) != true)
+                        .Take(RelaisThresholds.TitledRead).Union(closest, StringComparer.Ordinal).ToList();
+                }
                 return closest;
             }
             // The title and the next readings use the same engine. Embeddings use another.
@@ -681,10 +689,21 @@ internal static class RelaisIncidentIntent
             catch (Exception) when (!ct.IsCancellationRequested) { return []; }
         }
 
+        string WithEvidence(TicketLibraryDocument doc)
+        {
+            var initial = ReadText(doc);
+            var history = RelaisVectors.Cut(doc.Seed.Category + "\n" + TicketText(doc), RelaisSearch.RankedCharacters);
+            // A transfer or a routine update should not drown out the initial symptom.
+            // Expand only if this supplies a term missing from the title and description.
+            static IEnumerable<string> Words(string text) => TicketLibraryResolutionService.RelaisContentWords(text)
+                .Select(RelaisIncidentDescriptions.Key);
+            return Words(history).Except(Words(initial)).Any(keys.Contains) ? history : initial;
+        }
+
         async Task<float[]?> ScoresAsync(List<Candidate> tickets, bool withHistory = false)
         {
-            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion), tickets.Select(p => withHistory
-                ? RelaisVectors.Cut(p.Document.Seed.Category + "\n" + TicketText(p.Document), RelaisSearch.RankedCharacters) : ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
+            if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
+                tickets.Select(p => withHistory ? WithEvidence(p.Document) : ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
             RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)
                 .Select(x => new { cle = x.Mention.Key, titre = x.Mention.Title, score = Math.Round(x.Score, 2) }) });
