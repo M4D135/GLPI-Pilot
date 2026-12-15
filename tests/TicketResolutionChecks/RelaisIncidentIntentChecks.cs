@@ -731,6 +731,20 @@ internal static class RelaisIncidentIntentChecks
         Require(answer is not null && (answer.Sources.Count>0 || answer.Similar is [{Ticket.Id:"7880"}]),
             "Après refus, chercher aussi le titre du problème parmi les solutions et faire confirmer le dossier sur la question originale.");
         Require(await Ask(true) is null,"Un ticket écarté ne réapparaît pas par le titre de sa solution.");
+
+        // The title can also match the description of the incident better than its solution.
+        for(int i=0;i<2;i++)
+        {
+            var other=await SaveIncidentAsync(store,Workshop,"789"+i,"Autre panne "+i,"Défaut indépendant.",6,"Clos",
+                ["Solution","03/01/2026 10:00","","Remplacer la lampe.","",""]);
+            await store.RelaisSaveVectorsAsync(RelaisVectors.Model,[new(other.Key,false,other.ContentHash,[1,127])],default);
+        }
+        var described=await RelaisIncidentIntent.ReportedAsync(store,doc.Installation,question,default,RankOn("Armoire"),
+            (text,_)=>Task.FromResult<byte[]?>(text=="Accès bloqué" ? [1,127] : [127,1]),
+            (_,text,_,_,_)=>Task.FromResult(text.Contains("Portillon") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)),
+            title:_=>Task.FromResult("Accès bloqué"),mayCite:true);
+        Require(described is not null && (described.Sources.Count>0 || described.Similar is [{Ticket.Id:"7880"}]),
+            "Une solution proche du titre ne doit pas évincer la description qui explique réellement le problème.");
     }
 
     private static async Task SecondReadingAsync(string root)

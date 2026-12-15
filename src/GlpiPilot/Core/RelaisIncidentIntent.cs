@@ -593,14 +593,13 @@ internal static class RelaisIncidentIntent
                 {
                     // None of the first is the problem asked about: the search widens, and also takes the title a technician would give it.
                     // The closest to that title are read whatever the reranker thinks of them, as the closest to the question are.
-                    var titled = await TitledAsync().ConfigureAwait(false);
+                    var (titled, closest) = await TitledAsync().ConfigureAwait(false);
                     var more = await CandidatesAsync(near.Skip(RelaisThresholds.MeantPool).Concat(titled)
                         .Except(pool.Select(p => p.Mention.Key), StringComparer.Ordinal)).ConfigureAwait(false);
                     float[]? others = null;
                     // A detail missing from the initial description can first appear in a follow-up or solution.
                     try { others = await ScoresAsync(more, withHistory: true).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
-                    var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
                     var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
                         .OrderByDescending(x => x.Score).Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
                     // The title has its own places even when the second ranking fails.
@@ -664,29 +663,34 @@ internal static class RelaisIncidentIntent
         }
 
         // The tickets closest to that title. Without it, the search widens with the words of the request alone.
-        async Task<IReadOnlyList<string>> TitledAsync()
+        async Task<(IReadOnlyList<string> Candidates, HashSet<string> Priority)> TitledAsync()
         {
-            if (title is null) return [];
+            if (title is null) return ([], []);
             string? text = null;
             try
             {
                 text = await title(ct).ConfigureAwait(false);
-                if (text.Length == 0 || text == question || await meaning!(text, ct).ConfigureAwait(false) is not { } vector) return [];
+                if (text.Length == 0 || text == question || await meaning!(text, ct).ConfigureAwait(false) is not { } vector) return ([], []);
                 var closest = await ClosestAsync(vector, RelaisThresholds.ConfirmedPool).ConfigureAwait(false);
                 RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = text, parSens = closest.Select(key => new { cle = key }) });
-                // For a procedure, use the same two priority places for solutions closest to
-                // the rewording. Only the original question can confirm a candidate.
+                var priority = closest.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
+                // A procedure may match either the initial symptom or the remedy. Preserve both
+                // shortlists in this same round. Only the original question can confirm a ticket.
                 if (inDescription && request.AsksRemedy)
                 {
-                    var solved = await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct).ConfigureAwait(false);
-                    return solved.Select(item => item.Key).Where(key => excluded?.Contains(key) != true)
-                        .Take(RelaisThresholds.TitledRead).Union(closest, StringComparer.Ordinal).ToList();
+                    try
+                    {
+                        var solved = await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct).ConfigureAwait(false);
+                        priority.UnionWith(solved.Select(item => item.Key).Where(key => excluded?.Contains(key) != true)
+                            .Take(RelaisThresholds.TitledRead));
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested) { } // Descriptions remain usable.
                 }
-                return closest;
+                return (closest.Union(priority, StringComparer.Ordinal).ToList(), priority);
             }
             // The title and the next readings use the same engine. Embeddings use another.
             catch (TimeoutException) when (text is null) { throw; }
-            catch (Exception) when (!ct.IsCancellationRequested) { return []; }
+            catch (Exception) when (!ct.IsCancellationRequested) { return ([], []); }
         }
 
         string WithEvidence(TicketLibraryDocument doc)
