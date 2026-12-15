@@ -507,7 +507,7 @@ internal static class RelaisIncidentIntentChecks
         var listed=await Read("Quels tickets parlent de la clé de la régie ?",(_,_)=>"oui",Doubt,Staged);
         Check(single.Split(',').Length==4 && single.EndsWith(",9486 1111",StringComparison.Ordinal) && listed==single,
             "Les trois premiers et le plus proche par le sens sont lus pour un problème et pour une liste : "+single+" | "+listed);
-        var gaps=new[]{3d,7d,4d,-6d};
+        var gaps=new[]{6d,7d,4d,-6d};
         var prompts=new List<string>();
         var ranked=await Read("Quels tickets parlent de la clé de la régie ?",(text,_)=>
         {
@@ -516,9 +516,9 @@ internal static class RelaisIncidentIntentChecks
             return gaps[prompts.Count-1]>0 ? "oui" : "non";
         },Doubt,Staged);
         var ids=listed.Split(' ')[0].Split(',');
-        Check(ranked==ids[1]+","+ids[2]+","+ids[0]+" 1111" && prompts.Count==4
+        Check(ranked==ids[1]+","+ids[0]+" 1111" && prompts.Count==4
             && prompts.All(text=>text.StartsWith("Ticket :\n",StringComparison.Ordinal) && text.EndsWith("\n\nQuestion : Quels tickets parlent de la clé de la régie ?",StringComparison.Ordinal)),
-            "Les trois tickets reconnus restent proposés, par marge décroissante : "+ranked);
+            "Le ticket le mieux reconnu et celui qui l’est presque autant restent proposés, par marge décroissante ; un « oui » plus étroit est écarté : "+ranked);
         Task<byte[]?> Stage(string text,CancellationToken _)=>Task.FromResult<byte[]?>([127,1]);
         RelaisIncidentIntent.Confirmation Say(bool yes)=>(_,ticket,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(yes && ticket.Contains("pupitre",StringComparison.Ordinal)));
         var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,"La régie n’a plus de son, que faire ?",default,Doubt,Stage,Say(true));

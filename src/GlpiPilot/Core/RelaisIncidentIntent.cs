@@ -458,6 +458,15 @@ internal static class RelaisIncidentIntent
         }
     }
 
+    // As for a solution, the tickets shown are the one the model recognised the most clearly and those nearly as clear:
+    // a narrower « oui » beside them is a doubt. Without a measured gap, all stay.
+    private static Found Recognised(Found found, List<(RelaisTicketMention Item, double? Gap)> kept)
+    {
+        var best = kept.Count > 0 ? kept[0].Gap : null;
+        return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && best.Value - gap < RelaisThresholds.SimilarGap)
+            .Select(r => r.Item).ToList(), Read = true };
+    }
+
     // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
     // Words place a ticket worded like the request; the meaning finds it however it is worded, and the reranker orders both. The model,
     // where there is one, reads the best of them and keeps the problem asked about. Without its answer the reranker alone decides.
@@ -509,14 +518,14 @@ internal static class RelaisIncidentIntent
                     float[]? others = null;
                     try { others = await ScoresAsync(more).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
+                    var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
                     var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
                         .OrderByDescending(x => x.Score).Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
                     foreach (var (ticket, _) in next) await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
                 }
-                return found with { Kept = (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList(), Read = true };
+                return Recognised(found, await read.KeptAsync().ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                    var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
             catch (Exception) { }
         // A ticket that the model refused sets no mark for the others.
         var standing = pool.Select((ticket, index) => (ticket.Mention.Key, Score: scores[index])).Where(x => !refused.Contains(x.Key)).Select(x => x.Score).DefaultIfEmpty(float.MinValue).Max();
@@ -603,7 +612,7 @@ internal static class RelaisIncidentIntent
                 var placed = words.Kept.Take(RelaisThresholds.ConfirmedPlaced).ToDictionary(m => m.Key, StringComparer.Ordinal);
                 foreach (var ticket in await CandidatesAsync(placed.Keys, placed).ConfigureAwait(false))
                     await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
-                return words with { Kept = (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList(), Read = true };
+                return Recognised(words, await read.KeptAsync().ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { return words with { Kept = words.Kept.Where(m => !refused.Contains(m.Key)).ToList() }; }
