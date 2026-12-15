@@ -19,6 +19,7 @@ internal sealed record RelaisBenchQuestion(string Id, string Question, string Ca
 
 internal sealed record RelaisBenchStep(string Tool, long Milliseconds);
 internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
+internal sealed record RelaisBenchCard(string Ticket, string Title, IReadOnlyList<RelaisMentionPassage> Passages);
 
 internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<RelaisBenchStep> Steps, IReadOnlyList<RelaisBenchPlan> Plans, string Answer,
     IReadOnlyList<RelaisAgentCitation> Sources, bool SynthesisTried, bool SynthesisVerified, bool Draft, bool Workspace, bool HasMore,
@@ -35,6 +36,8 @@ internal sealed record RelaisBenchObservation(double Seconds, IReadOnlyList<Rela
     public IReadOnlyDictionary<string, RelaisComponent> Components { get; init; } = new Dictionary<string, RelaisComponent>();
     /// <summary>The tickets of an answer that lists incidents: they are the answer itself, not documents beside it.</summary>
     public IReadOnlyList<string> Listed { get; init; } = [];
+    // Preserve the local cards for review without counting a near match as a citation.
+    public IReadOnlyList<RelaisBenchCard> SimilarCards { get; init; } = [];
     internal HashSet<string> Tickets() => Sources.Select(source => source.TicketId).Concat(Listed).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
 }
 
@@ -508,6 +511,10 @@ internal static class RelaisBench
         row["confidentielle"] = question.Confidential;
         row["reponseComplete"] = seen.Answer;
         row["sourcesCompletes"] = seen.Sources.Select(source => new { cle = source.Key, libelle = source.Label, texte = source.Text, ticket = source.TicketId, lien = source.Url, solution = source.VerifiedSolution }).ToArray();
+        row["listed"] = seen.Listed.ToArray();
+        if (seen.Local)
+            row["cartesProches"] = seen.SimilarCards.Select(card => new { ticket = card.Ticket, titre = card.Title,
+                passages = card.Passages.Select(p => new { section = p.Section, texte = p.Texte }).ToArray() }).ToArray();
         row["erreurComplete"] = seen.ErrorMessage;
         return row;
     }

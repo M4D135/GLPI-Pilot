@@ -81,6 +81,29 @@ internal static class RelaisBenchChecks
         var incidents = seen with { Mode = "incidents", Sources = [], Listed = ["10012", "999"] };
         Require(RelaisBench.Evaluate(listing, incidents).Single().Ok && !RelaisBench.Evaluate(listing, incidents with { Listed = ["10012"] }).Single().Ok
             && (bool)RelaisBench.ShareableRow(listing, incidents, [], false)["ticketAttendu"]!, "Un ticket attendu et montré dans une liste d’incidents est trouvé.");
+        var incidentCriteria = RelaisBench.Evaluate(listing, incidents);
+        var incidentJournal = JsonSerializer.SerializeToElement(RelaisBench.PrivateRow(listing, incidents, incidentCriteria), RelaisBench.Compact);
+        Require(incidentJournal.GetProperty("sourcesCompletes").GetArrayLength() == 0
+            && incidentJournal.GetProperty("listed").EnumerateArray().Select(x => x.GetString()).SequenceEqual(incidents.Listed)
+            && JsonSerializer.SerializeToElement(RelaisBench.PrivateRow(question, seen, criteria), RelaisBench.Compact).GetProperty("listed").GetArrayLength() == 0,
+            "Le journal privé doit conserver les incidents dans l’ordre affiché, indépendamment des sources, même si la liste est vide.");
+        var neighbour = seen with { Local = true, Mode = "written", Sources = [],
+            SimilarCards = [new("999", "Carte voisine", [new("Suivi", "Passage réservé au journal")])] };
+        var neighbourCriteria = RelaisBench.Evaluate(listing, neighbour);
+        var nearJournal = JsonSerializer.SerializeToElement(RelaisBench.PrivateRow(listing, neighbour, neighbourCriteria), RelaisBench.Compact);
+        var nearCard = nearJournal.GetProperty("cartesProches")[0];
+        Require(!neighbourCriteria.Single().Ok && nearCard.GetProperty("ticket").GetString() == "999"
+            && nearCard.GetProperty("passages")[0].GetProperty("texte").GetString() == "Passage réservé au journal",
+            "Une carte proche doit être relue dans le journal privé sans valider le critère de citation.");
+        foreach (var texts in new[] { false, true })
+        {
+            var incidentReport = JsonSerializer.Serialize(RelaisBench.ShareableRow(listing, incidents, incidentCriteria, texts), RelaisBench.Compact);
+            var nearReport = JsonSerializer.Serialize(RelaisBench.ShareableRow(listing, neighbour, neighbourCriteria, texts), RelaisBench.Compact);
+            Require(!nearReport.Contains("cartesProches", StringComparison.Ordinal) && !nearReport.Contains("999", StringComparison.Ordinal)
+                && !nearReport.Contains("Passage réservé", StringComparison.Ordinal), "Une carte proche a quitté le journal privé.");
+            Require(!incidentReport.Contains("\"listed\"", StringComparison.Ordinal) && !incidentReport.Contains("10012", StringComparison.Ordinal)
+                && !incidentReport.Contains("999", StringComparison.Ordinal), "Le rapport à transmettre ne doit pas inclure la liste privée des incidents.");
+        }
         var observed = seen with { Sources = [sources[0], unrelated] };
         var share = JsonSerializer.Serialize(RelaisBench.ShareableRow(exact, observed, RelaisBench.Evaluate(exact, observed), false));
         Require(!share.Contains("10012", StringComparison.Ordinal) && !share.Contains("999", StringComparison.Ordinal)

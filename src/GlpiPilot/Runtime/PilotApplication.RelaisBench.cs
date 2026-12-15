@@ -254,6 +254,7 @@ public sealed partial class PilotApplication
         var tuned = RelaisLocalModel.Tune(run.Tuning);
         var engine = RelaisLocalModel.UseShortProcess(run.ShortProcess);
         string answer = "", mode = "", errorType = "", errorMessage = ""; var sources = new List<RelaisAgentCitation>(); IReadOnlyList<string> listed = [];
+        IReadOnlyList<RelaisBenchCard> similarCards = [];
         bool draft = false, workspace = false, more = false;
         var requestId = "banc-" + run.Id[..8] + "-" + run.Next.ToString(CultureInfo.InvariantCulture);
         IReadOnlyDictionary<string, RelaisComponent> components = new Dictionary<string, RelaisComponent>();
@@ -275,6 +276,8 @@ public sealed partial class PilotApplication
                         .Concat(found.Points.Select(point => point.Document).OfType<RelaisDocumentSource>()
                             .Select(source => new RelaisAgentCitation(source.Key, source.Label, source.Excerpt, "", "") { Document = source })).ToList();
                     if (mode == "incidents") listed = found.Similar.Select(mention => mention.Ticket.Id).ToArray();
+                    if (mode is not ("chat" or "describe"))
+                        similarCards = found.Similar.Select(m => new RelaisBenchCard(m.Ticket.Id, m.Title, m.Passages)).ToArray();
                 }
                 else
                 {
@@ -311,6 +314,6 @@ public sealed partial class PilotApplication
         return new(total / 1000d, steps, probe.Plans.ToArray(), answer, sources, probe.SynthesisTried, probe.SynthesisVerified, draft, workspace, more,
             probe.Intent, probe.Confidence, probe.Backend, errorType, errorMessage, Generations: generations.ToArray(),
             StopReason: probe.StopReason, PlanRetries: probe.PlanRetries, AnswerRetries: probe.AnswerRetries)
-        { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components, Listed = listed };
+        { Mode = mode, Figures = probe.Figures, Local = run.Local, Components = components, Listed = listed, SimilarCards = similarCards };
     }
 }
