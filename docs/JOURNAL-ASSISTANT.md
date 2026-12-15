@@ -98,6 +98,8 @@ Pour une réponse jugée **Incomplète** ou **Fausse**, la relecture suit le tic
 | `affichage` | Dernier avis favorable, ticket absent des résultats montrés. |
 | `reponse` | Ticket attendu montré, réponse à examiner. |
 
+Pour une demande de procédure, la recherche des descriptions peut aboutir à une citation directe. Dans la page privée, vérifier l’avis sur le ticket et la pièce citée. Une étape `ecriture` avec `citation` à `true` peut correspondre à une reprise mot pour mot sans nouvel appel de rédaction. En cas de panne de lecture, seuls les avis déjà acquis peuvent justifier les tickets montrés.
+
 Sans ticket attendu, la relecture indique seulement `recherche` ou `reponse`. Comparer les sources à la demande avant de conclure.
 
 ## Rejouer dans le banc
