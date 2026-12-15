@@ -158,6 +158,8 @@ internal static class RelaisIncidentIntentChecks
         CheckDescriptionPhrases();
         await CheckRepeatedDescriptionsAsync(root,site);
         await CheckMentionsAsync(root,site);
+        await VerifierLecturesParTitreAsync(root,site);
+        await VerifierEcartsDesTicketsReconnusAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -280,8 +282,6 @@ internal static class RelaisIncidentIntentChecks
         var shredder=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Y a-t-il un ticket sur le broyeur de l’accueil qui se bloque ?","",default,talk:forbid);
         Check(shredder.Mode=="incidents" && shredder.Similar.Count==0 && shredder.Message.Contains("« broyeur »",StringComparison.Ordinal),
             "Un appareil absent de la bibliothèque n’emprunte pas un ticket qui ne partage qu’un mot distinctif : "+shredder.Message);
-        static Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> RankOn(string word,float hit=6f,float miss=-6f) =>
-            (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains(word,StringComparison.Ordinal)?hit:miss).ToArray());
         await Add(site,"9510",2,"Encarteuse du sous-sol","Livraison des cartons au sous-sol.");
         await Add(site,"9511",2,"Machine du courrier","La machine du service courrier déchire les enveloppes épaisses.");
         await Add(site,"9512",2,"Plieuse de la reprographie","La plieuse froisse les enveloppes fines au départ.");
@@ -621,6 +621,67 @@ internal static class RelaisIncidentIntentChecks
         var doc=await store.GetAsync(TicketLibraryRules.Key(seed.Ticket),default) ?? throw new InvalidOperationException("Ticket synthétique absent.");
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[127,1])],default);
         return doc;
+    }
+
+    private static Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> RankOn(string word,float hit=6f,float miss=-6f) =>
+        (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains(word,StringComparison.Ordinal)?hit:miss).ToArray());
+
+    private static async Task VerifierLecturesParTitreAsync(string root,string site)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"incidents-titre.db"));
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        const string question="La porte du local reste fermée malgré mon badge.",title="Lecteur de badges en panne";
+        // Three refusals, then five more, all ranked ahead of the three closest to the title.
+        var cabinets=Enumerable.Range(0,8).Select(n=>"Armoire "+n).ToList();
+        for (var i=0;i<cabinets.Count;i++)
+            await SaveIncidentAsync(store,site,"730"+i,cabinets[i],"La serrure de l’armoire "+i+" coince.");
+        var first=await SaveIncidentAsync(store,site,"7311","Lecteur éteint","Le voyant du lecteur ne s’allume plus.");
+        var second=await SaveIncidentAsync(store,site,"7312","Accès refusé","Le lecteur refuse les cartes du personnel.");
+        var third=await SaveIncidentAsync(store,site,"7313","Portillon bloqué","Le portillon ne pivote plus.");
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[
+            new(first.Key,false,first.ContentHash,[1,127]),
+            new(second.Key,false,second.ContentHash,[30,127]),
+            new(third.Key,false,third.ContentHash,[60,127])],default);
+        Task<byte[]?> Meaning(string text,CancellationToken _)=>Task.FromResult<byte[]?>(text==title ? [1,127] : [127,1]);
+        var read=new List<string>();
+        RelaisIncidentIntent.Confirmation confirm=(_,ticket,_,_,_)=>
+        {
+            var name=ticket.Split('\n')[0];
+            read.Add(name);
+            return Task.FromResult(new RelaisIncidentIntent.Opinion(name==second.Seed.Title));
+        };
+        var rank=RankOn("Armoire");
+        var without=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm);
+        Require(without is null && read.Count==8 && read.ToHashSet().SetEquals(cabinets),
+            "Sans titre, seuls les trois premiers tickets puis les cinq suivants sont lus.");
+        read.Clear();
+        var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm,title:_=>Task.FromResult(title));
+        Require(read.Count==10 && read.ToHashSet().SetEquals([..cabinets,first.Seed.Title,second.Seed.Title])
+            && offered?.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7312"])==true,
+            "Au second tour, les deux plus proches du titre sont lus au-delà du cinquième rang, le troisième est ignoré et seul le ticket reconnu est montré.");
+    }
+
+    private static async Task VerifierEcartsDesTicketsReconnusAsync(string root,string site)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"incidents-ecarts.db"));
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        await SaveIncidentAsync(store,site,"7401","Borne nord","La borne nord ne délivre plus de reçu.");
+        await SaveIncidentAsync(store,site,"7402","Borne sud","La borne sud imprime des reçus blancs.");
+        const string question="La borne n’imprime plus les reçus.";
+        var rank=RankOn("nord");
+        Task<byte[]?> Meaning(string text,CancellationToken _)=>Task.FromResult<byte[]?>([127,1]);
+        RelaisIncidentIntent.Confirmation Recognise(double? north,double? south)=>(_,ticket,_,_,_)=>
+            Task.FromResult(new RelaisIncidentIntent.Opinion(true,ticket.Contains("nord",StringComparison.Ordinal) ? north : south));
+        async Task<string[]> Reported(double? north,double? south)=>
+            (await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,Recognise(north,south)))!
+                .Similar.Select(m=>m.Ticket.Id).ToArray();
+        Require((await Reported(6,1)).SequenceEqual(["7401"]),"Pour un problème décrit, seul le premier ticket reste avec des écarts de 6 et 1.");
+        Require((await Reported(6,4)).SequenceEqual(["7401"]),"Une différence de deux points exclut déjà le second ticket.");
+        Require((await Reported(6,4.5)).SequenceEqual(["7401","7402"]),"À moins de deux points du premier, le second ticket reste proposé.");
+        Require((await Reported(null,null)).SequenceEqual(["7401","7402"]),"Sans écart mesuré, les deux tickets reconnus restent proposés.");
+        var found=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6,1));
+        Require(found.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401"]),
+            "Une demande explicite de tickets suit la même règle : avec des écarts de 6 et 1, seul le premier reste.");
     }
 
     private static async Task CheckMentionsAsync(string root,string site)
