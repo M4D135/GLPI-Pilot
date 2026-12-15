@@ -730,6 +730,16 @@ internal static class RelaisIncidentIntentChecks
                 text.Contains("Débit faible") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)),mayCite:true);
         Require(answer is not null && (answer.Sources.Count>0 || answer.Similar is [{Ticket.Id:"7910"}]),
             "En dépannage, une mention en passant dans un suivi ne doit pas déclasser le symptôme initial.");
+        var reads=new List<string>();
+        var incidents=await RelaisIncidentIntent.FindAsync(store,doc.Installation,new("routeur",[]),"Quel incident concerne le routeur ?",default,
+            (_,texts,_)=>Task.FromResult<float[]?>(texts.Select(t=>t.Contains("routeur") || t.Contains("Imprimante") ? 6f : t.Contains("Débit faible") ? 1f : -8f).ToArray()),
+            (_,_)=>Task.FromResult<byte[]?>([127,1]),(_,text,_,_,_)=>
+            {
+                reads.Add(text);
+                return Task.FromResult(text.Contains("Débit faible") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8));
+            });
+        Require(incidents.Similar is [{Ticket.Id:"7910"}] && !reads.Any(t=>t.Contains("Badge égaré")),
+            "Une mention incidente dans un suivi ne déplace aucun dossier et ne déclenche pas de lecture quand le symptôme a été reconnu.");
     }
 
     private static async Task ProcedureTitleAsync(string root)

@@ -598,11 +598,11 @@ internal static class RelaisIncidentIntent
                     var more = await CandidatesAsync(near.Skip(RelaisThresholds.MeantPool).Concat(titled)
                         .Except(pool.Select(p => p.Mention.Key), StringComparer.Ordinal)).ConfigureAwait(false);
                     float[]? others = null;
-                    // A detail missing from the initial description can first appear in a follow-up or solution.
-                    try { others = await ScoresAsync(more, withHistory: !inDescription).ConfigureAwait(false); }
+                    try { others = await ScoresAsync(more).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
-                    var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
-                        .OrderByDescending(x => x.Score).Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
+                    var ranked = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
+                        .OrderByDescending(x => x.Score).ToList();
+                    var next = ranked.Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
                     // The title has its own places even when the second ranking fails.
                     var descriptions = next.Select(x => x.Ticket).Concat(others is null ? more.Where(t => closest.Contains(t.Mention.Key)) : []).ToList();
                     // A remedy is another lead, not a competing description. Keep the symptom order
@@ -613,6 +613,23 @@ internal static class RelaisIncidentIntent
                     {
                         await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
                         if (inDescription && read.Clear) break;
+                    }
+                    // For a ticket search, an intervention can supply a missing detail. It must
+                    // never displace a description, and a recognised ticket ends this fallback.
+                    if (!inDescription && !read.Any && others is not null)
+                    {
+                        var extra = more.Except(descriptions).Select(t => (Ticket: t, Text: Evidence(t.Document)))
+                            .Where(x => x.Text is not null).ToList();
+                        float[]? marks = null;
+                        try { marks = await ScoresAsync(extra.Select(x => x.Ticket).ToList(), extra.Select(x => x.Text!).ToList()).ConfigureAwait(false); }
+                        catch (Exception) when (!ct.IsCancellationRequested) { }
+                        if (marks is not null)
+                        {
+                            var promoted = extra.Select((x, i) => (x.Ticket, Score: marks[i]));
+                            foreach (var (ticket, _) in ranked.Take(RelaisThresholds.ConfirmedMore).Concat(promoted)
+                                .OrderByDescending(x => x.Score).Take(RelaisThresholds.ConfirmedMore).Where(x => !descriptions.Contains(x.Ticket)))
+                                await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
+                        }
                     }
                     kept = await read.KeptAsync().ConfigureAwait(false);
                 }
@@ -698,7 +715,7 @@ internal static class RelaisIncidentIntent
             catch (Exception) when (!ct.IsCancellationRequested) { return ([], []); }
         }
 
-        string WithEvidence(TicketLibraryDocument doc)
+        string? Evidence(TicketLibraryDocument doc)
         {
             var initial = ReadText(doc);
             var history = RelaisVectors.Cut(doc.Seed.Category + "\n" + TicketText(doc), RelaisSearch.RankedCharacters);
@@ -706,13 +723,13 @@ internal static class RelaisIncidentIntent
             // Expand only if this supplies a term missing from the title and description.
             static IEnumerable<string> Words(string text) => TicketLibraryResolutionService.RelaisContentWords(text)
                 .Select(RelaisIncidentDescriptions.Key);
-            return Words(history).Except(Words(initial)).Any(keys.Contains) ? history : initial;
+            return Words(history).Except(Words(initial)).Any(keys.Contains) ? history : null;
         }
 
-        async Task<float[]?> ScoresAsync(List<Candidate> tickets, bool withHistory = false)
+        async Task<float[]?> ScoresAsync(List<Candidate> tickets, IReadOnlyList<string>? evidence = null)
         {
             if (tickets.Count == 0 || await rank(RelaisVectors.Cut(request.Text, RelaisSearch.RankedQuestion),
-                tickets.Select(p => withHistory ? WithEvidence(p.Document) : ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
+                evidence ?? tickets.Select(p => ReadText(p.Document)).ToList(), ct).ConfigureAwait(false) is not { } marks
                 || marks.Length != tickets.Count || !marks.All(float.IsFinite)) return null;
             RelaisJournal.Note("classement", () => new { ou = "descriptions", tickets = tickets.Select((ticket, index) => (ticket.Mention, Score: marks[index])).OrderByDescending(x => x.Score)
                 .Select(x => new { cle = x.Mention.Key, titre = x.Mention.Title, score = Math.Round(x.Score, 2) }) });
