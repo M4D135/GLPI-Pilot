@@ -122,7 +122,7 @@ internal static class HarnessJourney
                 asked.Add(kind);
                 // As a generation of the usual path does: the engine lent to the component is taken back first.
                 if (takes) await RelaisLocalModel.UnloadAsync(ct);
-                return kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", _ => "" };
+                return kind switch { "understand" => "{\"objet\":\"" + subject.Split(' ')[0] + "\",\"genre\":\"recherche\",\"recherche\":\"" + subject + "\"}", "write" => "Utiles : 1\nParcours habituel [1].", "general" => "Connu : non", "plan" => """{"tool":"finish"}""", "same" => "oui", _ => "" };
             });
             var starts = 0;
             RelaisHarnessLaunch Launch() { starts++; return new(RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.AcpSwitch, "journey"], RelaisHarnessFakes.Dotnet, [RelaisHarnessFakes.Assembly, RelaisHarnessFakes.EngineSwitch, "ok", engines], "poids", Path.Combine(scratch, "marche")) { Relay = [RelaisHarnessFakes.Dotnet, RelaisHarnessFakes.Assembly, RelaisMcpRelay.Switch] }; }
@@ -356,8 +356,9 @@ internal static class HarnessJourney
             Ensure(reply.GetProperty("message").GetString() == RelaisChatPolicy.Unknown && reply.GetProperty("sources").GetArrayLength() == 0
                 && Component(reply).GetProperty("calls").GetInt32() == 1, "a kept ticket nobody named is not used as evidence", Trace(reply));
             reply = await Kept("[[meurt]] mon VPN coupe");
-            Ensure(reply.GetProperty("notice").GetString()!.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString() == sourcesOnly && VpnCard(reply)
-                && asked.Contains("write") && State(reply) == "fallback", "the usual path over kept tickets", Trace(reply));
+            Ensure(reply.GetProperty("notice").GetString()!.StartsWith("OpenCode n’a pas abouti", StringComparison.Ordinal) && reply.GetProperty("message").GetString()!.Contains(vpnSolution, StringComparison.Ordinal) && VpnCard(reply)
+                // The model recognises the one kept ticket: its solution is quoted as it is, with nothing left to write.
+                && asked.Contains("same") && State(reply) == "fallback", "the usual path over kept tickets", Trace(reply));
             foreach (var mode in new[] { "balanced", "fast", "deep" })
             {
                 reply = await Kept("[[outil]] mon VPN coupe", reasoning: mode);

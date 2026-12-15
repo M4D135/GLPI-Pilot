@@ -364,7 +364,9 @@ internal static class RelaisMemoryRuntimeChecks
         return Task.FromResult(kind switch
         {
             "understand" => JsonSerializer.Serialize(new { objet = search, genre = "recherche", recherche = search }),
-            "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.", _ => ""
+            "write" => "Utiles : 1\nRemplacez le galet [1].", "general" => "Connu : oui\nEssayez un autre câble.",
+            // The model reads the tickets found: without its « oui », no solution of a ticket is quoted.
+            "same" => "oui", _ => ""
         });
     });
     private static Task<JsonElement> Ask(SessionFixture f, string question, bool memory = true, bool plain = false) => f.Call("library.relais.ask", new { question, installation = Site, useModel = true, sheets = false, memory, plain, conversationId = "c1" });

@@ -282,8 +282,9 @@ internal static class WrittenJourney
             Ensure(held.Length == 2 && held[1] == ("Rubrique Solution", tickets[0].Solution), "its recorded solution, as GLPI shows it now", Trace(reply));
             same = "non"; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : 1\nRemplacez le galet [1].");
             Ensure(Mode(reply) != "incidents" && asked.Count(a => a.Kind == "same") == 1, "a ticket the model refuses", Trace(reply));
-            same = ""; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "");
-            Ensure(Alike(reply).SequenceEqual(["71"]) && Kinds() == "same", "without an answer of the model, the words decide", Trace(reply));
+            same = ""; reply = await Ask(alike, Read("recherche", "Kyocera", jamSearch), "Utiles : aucun");
+            Ensure(Mode(reply) != "incidents" && reply.GetProperty("sources").EnumerateArray().All(s => !s.GetProperty("label").GetString()!.Contains("#71", StringComparison.Ordinal)),
+                "without an answer of the model, no ticket it did not recognise is shown", Trace(reply));
             Pass("recherche de tickets : relus par le modèle, puis confirmés dans GLPI");
 
             // The memory: a sentence kept under a ticket shows only while this session still finds that ticket, and what did not work is left out.

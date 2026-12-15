@@ -403,13 +403,14 @@ internal static class RelaisActionChecks
             Require(!shared.Contains("Texte privé", StringComparison.Ordinal) && !shared.Contains("Remplacez", StringComparison.Ordinal) && !shared.Contains("73101", StringComparison.Ordinal) && !shared.Contains("session-glpi", StringComparison.Ordinal)
                 && journal.Contains("Texte privé de la solution 73101.", StringComparison.Ordinal) && !journal.Contains("Remplacez le galet", StringComparison.Ordinal),
                 "The report of a local run must keep the answers and the tickets in the private journal, and the refused paraphrase nowhere.");
-            // The sheets complete the tickets unless they are refused, and a model that fails leaves the solutions quoted as they are.
+            // The sheets complete the tickets unless they are refused, and a model that fails to read the tickets leaves none of their solutions quoted.
             f.App.ScriptRelaisModelFixture((kind, _, _) => kind == "understand" ? Task.FromResult("""{"objet":"imprimante Orion","genre":"recherche","recherche":"imprimante Orion bloquée"}""") : throw new TimeoutException("Le temps de réponse du moteur a été dépassé."));
             (report, _) = await Run(new { source = "cache" });
             rows = report.GetProperty("questions").EnumerateArray().ToArray();
-            Require(report.GetProperty("fichesIntegrees").GetBoolean() && Reached(1, "fichesMontrees") != "0" && Reached(1, "mode") == "sources" && Reached(1, "retenus") == "0" && Nature(1) == "liste"
-                && rows[1].GetProperty("ticketAttendu").GetBoolean() && rows[1].GetProperty("reponse").GetProperty("syntheseTentee").GetBoolean() && !rows[1].GetProperty("reponse").GetProperty("syntheseVerifiee").GetBoolean(),
-                "Without the model the solutions are quoted, and the report says so: " + rows[1].GetRawText());
+            Require(report.GetProperty("fichesIntegrees").GetBoolean() && Reached(1, "fichesMontrees") != "0" && Reached(1, "mode") == "sources" && Reached(1, "provenance") == "fiche"
+                && !rows[1].GetProperty("ticketAttendu").GetBoolean() && rows[1].GetProperty("reponse").GetProperty("solutionsVerifiees").GetInt32() == 0
+                && rows[1].GetProperty("reponse").GetProperty("ticketsDistincts").GetInt32() == 0 && rows[1].GetProperty("reponse").GetProperty("sansSolutionDocumentee").GetBoolean(),
+                "Without the model's reading no ticket solution is quoted, and the report says so: " + rows[1].GetRawText());
         }),
         ("Relais actions: the test bench records the engine timings of each question while it replays it, and only then", async () =>
         {
