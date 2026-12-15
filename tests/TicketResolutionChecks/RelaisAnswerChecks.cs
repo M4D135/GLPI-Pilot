@@ -1004,7 +1004,7 @@ internal static class RelaisAnswerChecks
         Replies("1.5", "non", "3");
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order.Take(3)) && model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal)
-            && answer.Similar.Select(m => m.Ticket.Id).SequenceEqual(["9611"]), "À moins de deux points, la voisine reste proposée. " + Seen() + Show(answer));
+            && answer.Similar.Count == 0, "Un « oui » étroit à côté de la solution citée n’est pas proposé, même à moins de deux points. " + Seen() + Show(answer));
         Replies("non");
         answer = await Ask(talk with { Rank = null, Vectors = null });
         Require(model.Asked.Count == 2 && Readings().Single() == Prompt(5) && answer.Sources.Count == 0 && answer.Similar.Count == 0,
@@ -1017,8 +1017,8 @@ internal static class RelaisAnswerChecks
         Require(model.Asked.Count == 3 && Readings().SequenceEqual(order.Take(2)) && model.Asked.Skip(1).All(a => a.Writing == RelaisPrompts.SameProblem)
             && thoughts.All(t => !t) && journal.Steps().Count(s => (string?)s!["etape"] == "avis") == 2,
             "Ordre réuni, puis voisins par le sens et les mots. Un « oui » assuré arrête la lecture, une marge franche évite toute réflexion. " + Seen());
-        Require(shown.Count == 0 && answer.Sources.Single().Ticket.Id == "9614" && answer.Similar.Single().Ticket.Id == "9611"
-            && answer.SimilarCount == 1 && answer.Message.Contains("117. Rétablir le courant.", StringComparison.Ordinal) && !answer.Message.Contains("Nettoyer le rouleau.", StringComparison.Ordinal)
+        Require(shown.Count == 0 && answer.Sources.Single().Ticket.Id == "9614" && answer.Similar.Count == 0
+            && answer.SimilarCount == 0 && answer.Message.Contains("117. Rétablir le courant.", StringComparison.Ordinal) && !answer.Message.Contains("Nettoyer le rouleau.", StringComparison.Ordinal)
             && answer.Steps.Any(s => s.Label.Contains("reconnu", StringComparison.Ordinal)) && answer.Unverified.Count == 0, "La meilleure marge donne la seule solution intégrale. " + Show(answer));
 
         Replies("oui", "oui", "non", "non", "non");

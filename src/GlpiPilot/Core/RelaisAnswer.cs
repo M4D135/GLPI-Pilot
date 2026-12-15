@@ -784,7 +784,8 @@ internal static class RelaisAnswer
                 if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap }) break;
             }
             var kept = (await read.KeptAsync().ConfigureAwait(false)).Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
-            return kept.Where((r, i) => i == 0 || kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
+            // A neighbour is proposed only if its own « oui » is sure and nearly as clear as the best one.
+            return kept.Where((r, i) => i == 0 || r.Gap >= RelaisThresholds.SureGap && kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
         }
         catch (Exception) { ct.ThrowIfCancellationRequested(); return null; }
     }

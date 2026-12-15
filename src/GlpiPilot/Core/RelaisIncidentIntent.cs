@@ -460,12 +460,12 @@ internal static class RelaisIncidentIntent
         }
     }
 
-    // As for a solution, the tickets shown are the one the model recognised the most clearly and those nearly as clear:
-    // a narrower « oui » beside them is a doubt. Without a measured gap, all stay.
+    // As for a solution, the tickets shown are the one the model recognised the most clearly and those nearly as clear,
+    // each with a sure « oui » of its own: a narrower « oui » beside them is a doubt. Without a measured gap, all stay.
     private static Found Recognised(Found found, List<(RelaisTicketMention Item, double? Gap)> kept)
     {
         var best = kept.Count > 0 ? kept[0].Gap : null;
-        return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && best.Value - gap < RelaisThresholds.SimilarGap)
+        return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && gap >= RelaisThresholds.SureGap && best.Value - gap < RelaisThresholds.SimilarGap)
             .Select(r => r.Item).ToList(), Read = true };
     }
 
