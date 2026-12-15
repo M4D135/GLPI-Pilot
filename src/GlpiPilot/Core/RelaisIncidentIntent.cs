@@ -502,18 +502,21 @@ internal static class RelaisIncidentIntent
                 if (!read.Any)
                 {
                     // None of the first is the problem asked about: the search widens, and also takes the title a technician would give it.
-                    var more = await CandidatesAsync(near.Skip(RelaisThresholds.MeantPool).Concat(await TitledAsync().ConfigureAwait(false))
+                    // The closest to that title are read whatever the reranker thinks of them, as the closest to the question are.
+                    var titled = await TitledAsync().ConfigureAwait(false);
+                    var more = await CandidatesAsync(near.Skip(RelaisThresholds.MeantPool).Concat(titled)
                         .Except(pool.Select(p => p.Mention.Key), StringComparer.Ordinal)).ConfigureAwait(false);
                     float[]? others = null;
                     try { others = await ScoresAsync(more).ConfigureAwait(false); }
                     catch (Exception) when (!ct.IsCancellationRequested) { }
                     var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
-                        .OrderByDescending(x => x.Score).Take(RelaisThresholds.ConfirmedMore);
+                        .OrderByDescending(x => x.Score).Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
                     foreach (var (ticket, _) in next) await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
                 }
                 return found with { Kept = (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList(), Read = true };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                    var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
             catch (Exception) { }
         // A ticket that the model refused sets no mark for the others.
         var standing = pool.Select((ticket, index) => (ticket.Mention.Key, Score: scores[index])).Where(x => !refused.Contains(x.Key)).Select(x => x.Score).DefaultIfEmpty(float.MinValue).Max();

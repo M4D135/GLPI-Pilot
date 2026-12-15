@@ -43,8 +43,8 @@ internal static class RelaisThresholds
     internal const float WordsScore = -6.5f;
     // A ticket the words had placed stays when the reranker, confirming none, still puts it this far ahead of all others.
     internal const float AgreedScore = -4f, AgreedAhead = 2f;
-    // Read the best tickets first, then widen the search if none was recognised.
-    internal const int ConfirmedPool = 32, ConfirmedFirst = 3, ConfirmedMore = 5, ConfirmedPlaced = 8;
+    // Read the best tickets first, then widen the search if none was recognised; then the closest to the model's title are read too.
+    internal const int ConfirmedPool = 32, ConfirmedFirst = 3, ConfirmedMore = 5, ConfirmedPlaced = 8, TitledRead = 2;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
