@@ -780,7 +780,8 @@ internal static class RelaisAnswer
             {
                 var said = await read.AddAsync(candidate, candidate.Ticket.Document).ConfigureAwait(false);
                 // A sure « oui » ends the reading: the ones further down are not worth the wait. A narrower one is a doubt, and the reading goes on.
-                if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap } && !RelaisAdministrativeClosure.Only(candidate.Ticket.Best!)) break;
+                // A ticket whose solution is only an administrative closure ends it too: it is then shown as describing the problem.
+                if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap }) break;
             }
             var kept = (await read.KeptAsync().ConfigureAwait(false)).Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
             return kept.Where((r, i) => i == 0 || kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList();
