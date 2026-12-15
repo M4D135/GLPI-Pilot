@@ -6,7 +6,7 @@ namespace GlpiPilot.Core;
 /// <summary>A request to find incident records, including open ones, is answered from their symptoms.</summary>
 internal static class RelaisIncidentIntent
 {
-    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes, bool AsksRemedy = false);
+    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes, bool AsksRemedy = false, bool OneExample = false);
     /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
     internal const string Incident = "incident";
 
@@ -40,7 +40,7 @@ internal static class RelaisIncidentIntent
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
     private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
     private const string Asides = @"(?:\s+|(?:(?:\s*,\s*|\s+)" + Aside + @")+(?:\s*,\s*|\s+))";
-    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|avons[- ]nous|a[- ]t[- ]on|(?:est-ce que\s+)?vous avez|as-tu|(?:est-ce que\s+)?tu as|(?:est-ce qu['’]\s*)?on a|(?:est-ce que\s+)?quelqu['’]un a(?:[- ]t[- ]il)?|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:un|une|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
+    private const string Exists = @"(?:est-ce qu['’]il y a|est-ce qu['’]il existe|s['’]il y a|s['’]il existe|y a[- ]t[- ]il|y-a-t-il|il y a|existe[- ]t[- ]il|il existe|avez-vous|avons[- ]nous|a[- ]t[- ]on|(?:est-ce que\s+)?vous avez|as-tu|(?:est-ce que\s+)?tu as|(?:est-ce qu['’]\s*)?on a|(?:est-ce que\s+)?quelqu['’]un a(?:[- ]t[- ]il)?|connaissez-vous|connais-tu|trouvez-vous|voyez-vous)" + Asides + @"(?:eu" + Asides + @")?(?:(?<one>une?)|des|d['’]autres|plusieurs|quelques)\s+" + Noun;
     private const string Which = @"(?:(?:dans|sous|avec|pour|a)\s+)?(?:quel(?:le)?s?|lequel|laquelle|lesquel(?:le)?s)\s+(?:(?:de ces|des)\s+)?" + Noun;
     private const string Have = @"(?:a(?:[- ]t[- ](?:il|elle|on))?|ont(?:[- ](?:ils|elles))?)";
     private const string Opened = @"(?:est-ce qu['’]\s*)?(?:un|une|des)\s+" + Noun + @"\s+" + Have + @"\s+(?:deja\s+)?ete\s+(?:ouvert|cree|fait|saisi|enregistre|declare|depose|signale)\w*";
@@ -136,7 +136,7 @@ internal static class RelaisIncidentIntent
                 // A short description still needs an identifiable device or code.
                 if (description.Trim().Length < 8 && !Terms(description).Any(term => term.Subject)) return null;
                 return OtherFilters.IsMatch(narrated.Groups["ask"].Value) || People.IsMatch(description) ? null
-                    : Build(question, opening.Success ? opening.Groups["sujet"].Value : description, narrated.Groups["etat"].Value, true);
+                    : Build(question, opening.Success ? opening.Groups["sujet"].Value : description, narrated, true);
             }
         }
         var match = Listing.Match(whole);
@@ -172,7 +172,7 @@ internal static class RelaisIncidentIntent
                 { boundary = Math.Min(boundary, symptom.Index); break; }
             if (PeriodFilters.IsMatch(unquoted[..(subject.Index + boundary)]) || DatedRecordClause.IsMatch(unquoted)) return null;
         }
-        var request = Build(question, subject.Value, match.Groups["etat"].Value, worded);
+        var request = Build(question, subject.Value, match, worded);
         // Asking which intervention worked is different from asking which record describes it.
         if (request is not { StatusCodes.Count: 0 } || match.Groups["which"] is not { Index: 0, Value: "quel" }
             || AnyRecord.IsMatch(whole[..subject.Index])) return request;
@@ -205,8 +205,9 @@ internal static class RelaisIncidentIntent
         return !Procedure.IsMatch(unquoted) && (whole.EndsWith('?') || stop >= 0 && unquoted[stop] == '?' || !Statement.IsMatch(ask.Value));
     }
 
-    private static Request? Build(string question, string tail, string state, bool worded)
+    private static Request? Build(string question, string tail, Match match, bool worded)
     {
+        var state = match.Groups["etat"].Value;
         var unquoted = Quoted.Replace(tail, quoted => new string(' ', quoted.Length));
         if (AnotherSubject.IsMatch(unquoted)) return null;
         var end = unquoted.IndexOf('?');
@@ -253,7 +254,7 @@ internal static class RelaisIncidentIntent
             _ when state.Contains(" ou ", StringComparison.Ordinal) || state.Contains(" et ", StringComparison.Ordinal) => [5,6],
             _ => [1,2,3,4]
         };
-        return new(subject, codes);
+        return new(subject, codes, OneExample: match.Groups["one"].Success);
     }
 
     internal static async Task<RelaisLocalAnswer> FindAsync(TicketLibraryStore store, string installation, Request request,
@@ -514,9 +515,11 @@ internal static class RelaisIncidentIntent
 
     // As for a solution, the tickets shown are the one the model recognised the most clearly and those nearly as clear,
     // each with a sure « oui » of its own: a narrower « oui » beside them is a doubt. Without a measured gap, all stay.
-    private static Found Recognised(Found found, List<(RelaisTicketMention Item, double? Gap)> kept, bool complete = true)
+    private static Found Recognised(Request request, Found found, List<(RelaisTicketMention Item, double? Gap)> kept, bool complete = true)
     {
         var best = kept.Count > 0 ? kept[0].Gap : null;
+        // A single example answers an existence question. Keep ties and never guess between unscored tickets.
+        if (request.OneExample && best is not null) kept = kept.TakeWhile(r => r.Gap == best).ToList();
         return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && gap >= RelaisThresholds.SureGap && best.Value - gap < RelaisThresholds.SimilarGap)
             .Select(r => r.Item).ToList(), Read = true, Sure = complete && best >= RelaisThresholds.SureGap };
     }
@@ -588,9 +591,9 @@ internal static class RelaisIncidentIntent
                     }
                     kept = await read.KeptAsync().ConfigureAwait(false);
                 }
-                return Recognised(found, kept);
+                return Recognised(request, found, kept);
             }
-            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(found, read.Accepted(), complete: false); }
+            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(request, found, read.Accepted(), complete: false); }
         }
         var floor = Math.Max(inDescription ? RelaisThresholds.DescribedScore : RelaisThresholds.MeantScore, scores.Max() - RelaisThresholds.MeantBehind);
         var judged = pool.Select((p, index) => (p.Mention, Score: scores[index], Order: index))
@@ -689,9 +692,9 @@ internal static class RelaisIncidentIntent
                     await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
                     if (inDescription && read.Clear) break;
                 }
-                return Recognised(words, await read.KeptAsync().ConfigureAwait(false));
+                return Recognised(request, words, await read.KeptAsync().ConfigureAwait(false));
             }
-            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(words, read.Accepted(), complete: false); }
+            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(request, words, read.Accepted(), complete: false); }
         }
     }
 

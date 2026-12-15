@@ -856,6 +856,17 @@ internal static class RelaisIncidentIntentChecks
         Require((await Reported(3,2)).SequenceEqual(["7401","7402"]),"Le repli garde le voisin dès deux points de marge.");
         Require((await Requested(3,1.5)).SequenceEqual(["7401"]),"Une demande de tickets écarte le voisin incertain à 1,5 point.");
         Require((await Requested(3,2)).SequenceEqual(["7401","7402"]),"Une demande de tickets garde le voisin dès deux points de marge.");
+        Task<RelaisLocalAnswer> Exists(string text,double? north,double? south)=>
+            RelaisIncidentIntent.FindAsync(store,installation,RelaisIncidentIntent.Query(text)!,text,default,rank,Meaning,Recognise(north,south));
+        const string example="La borne ne donne plus de reçu, on a un cas ouvert ?";
+        var single=await Exists(example,3,2);
+        Require(single.Similar is [{ Ticket.Id:"7401" }] && single.SimilarCount==1 && single.Thread?.Shown.Count==1
+            && single.Sources.Count==0,"Pour un seul exemple, le ticket le mieux reconnu suffit sans son voisin.");
+        Require((await Exists("Y a-t-il un ticket en cours sur la borne ?",2,3)).Similar is [{ Ticket.Id:"7402" }],
+            "Le meilleur avis peut arriver après le premier dossier.");
+        Require((await Exists("La borne ne donne plus de reçu, on a des cas ouverts ?",3,2)).Similar.Count==2
+            && (await Exists(example,3,3)).Similar.Count==2 && (await Exists(example,null,null)).Similar.Count==2,
+            "Une liste, une égalité ou des avis sans écart ne départagent pas les tickets reconnus.");
         foreach (var vectors in new[]{true,false})
         {
             var calls=0;
