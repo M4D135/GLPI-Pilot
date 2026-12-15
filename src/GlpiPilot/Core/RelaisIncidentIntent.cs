@@ -408,6 +408,8 @@ internal static class RelaisIncidentIntent
     {
         private readonly List<(T Item, TicketLibraryDocument Document, Opinion Said)> _read = [];
         internal bool Any => _read.Any(r => r.Said.Yes);
+        // A ticket recognised so clearly that no ticket about another problem was seen to reach it.
+        internal bool Clear => _read.Any(r => r.Said is { Yes: true, Gap: >= RelaisThresholds.ClearGap });
 
         private async Task<Opinion> AskAsync(TicketLibraryDocument doc, bool again, bool think)
         {
@@ -507,7 +509,13 @@ internal static class RelaisIncidentIntent
                 var ordered = pool.Select((ticket, index) => (Ticket: ticket, Score: scores[index])).OrderByDescending(x => x.Score).ToList();
                 var first = ordered.Where((x, place) => place < RelaisThresholds.ConfirmedFirst || x.Ticket.Mention.Key == near[0] || Leads(x.Ticket)).ToList();
                 var read = new Readings<RelaisTicketMention>(question, confirm, refused, ct);
-                foreach (var (ticket, _) in first) await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
+                // A problem described is answered as a solution is: once a ticket is recognised clearly, the others are not read.
+                // A request for tickets reads them all.
+                foreach (var (ticket, _) in first)
+                {
+                    await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
+                    if (inDescription && read.Clear) break;
+                }
                 if (!read.Any)
                 {
                     // None of the first is the problem asked about: the search widens, and also takes the title a technician would give it.
@@ -521,7 +529,11 @@ internal static class RelaisIncidentIntent
                     var closest = titled.Take(RelaisThresholds.TitledRead).ToHashSet(StringComparer.Ordinal);
                     var next = ordered.Except(first).Concat(others is null ? [] : more.Select((ticket, index) => (Ticket: ticket, Score: others[index])))
                         .OrderByDescending(x => x.Score).Where((x, place) => place < RelaisThresholds.ConfirmedMore || closest.Contains(x.Ticket.Mention.Key));
-                    foreach (var (ticket, _) in next) await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
+                    foreach (var (ticket, _) in next)
+                    {
+                        await read.AddAsync(ticket.Mention, ticket.Document).ConfigureAwait(false);
+                        if (inDescription && read.Clear) break;
+                    }
                 }
                 return Recognised(found, await read.KeptAsync().ConfigureAwait(false));
             }

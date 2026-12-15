@@ -676,12 +676,16 @@ internal static class RelaisIncidentIntentChecks
             (await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,Recognise(north,south)))!
                 .Similar.Select(m=>m.Ticket.Id).ToArray();
         Require((await Reported(6,1)).SequenceEqual(["7401"]),"Pour un problème décrit, seul le premier ticket reste avec des écarts de 6 et 1.");
-        Require((await Reported(6,4)).SequenceEqual(["7401"]),"Une différence de deux points exclut déjà le second ticket.");
-        Require((await Reported(6,4.5)).SequenceEqual(["7401","7402"]),"À moins de deux points du premier, le second ticket reste proposé.");
+        Require((await Reported(5,3)).SequenceEqual(["7401"]),"Une différence de deux points exclut déjà le second ticket.");
+        Require((await Reported(5,3.5)).SequenceEqual(["7401","7402"]),"À moins de deux points du premier, le second ticket reste proposé.");
+        Require((await Reported(6.5,6)).SequenceEqual(["7401"]),"Un problème décrit reconnu nettement dès le premier ticket ne fait pas lire le suivant.");
         Require((await Reported(null,null)).SequenceEqual(["7401","7402"]),"Sans écart mesuré, les deux tickets reconnus restent proposés.");
         var found=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6,1));
         Require(found.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401"]),
             "Une demande explicite de tickets suit la même règle : avec des écarts de 6 et 1, seul le premier reste.");
+        var all=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6.5,6));
+        Require(all.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401","7402"]),
+            "Une demande explicite de tickets les lit tous, même après un ticket reconnu nettement.");
     }
 
     private static async Task CheckMentionsAsync(string root,string site)
