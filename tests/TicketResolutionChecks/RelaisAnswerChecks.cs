@@ -1136,9 +1136,65 @@ internal static class RelaisAnswerChecks
         Require(model.Asked.Count == 1 && model.Asked[0].Writing == RelaisPrompts.Understand, "Aucune lecture de ticket interne en mode public.");
     }
 
+    private static async Task ConfirmedClosureAsync(string root)
+    {
+        using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        const string message = "La plieuse grince";
+        const string closing = "Le dossier est clos avec votre accord.";
+        const string action = "Lubrifier les axes.";
+        RelaisQualityChecks.Ticket[] tickets = [
+            new("9621", "", "Plieuse", "Matériel", message, [], closing, 1),
+            new("9622", "", "Galets", "Matériel", "Les galets couinent au pliage.", [], action, 2),
+            new("9623", "", "Chargeur", "Matériel", "Les feuilles se froissent.", [], "Remplacer les patins.", 3)
+        ];
+        var (store, installation) = await RelaisQualityChecks.OpenAsync(Path.Combine(root, "confirmed-closure"), new(tickets, []));
+        var rows = await store.RelaisTicketsAsync(installation, tickets.Select(t => Key(t.Id)).ToList(), default);
+        // Only the first description matches by words. The fallback reuses its verdict.
+        byte[][] vectors = [[127, 0], [127, 20], [80, 90]];
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, rows.Select((row, i) =>
+            new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, vectors[i])).ToList(), default);
+        var model = new Model { Reading = Read("recherche", "plieuse", "plieuse") };
+        var talk = new RelaisTalk
+        {
+            Write = model.WriteAsync,
+            Vectors = (texts, _) => Task.FromResult<byte[][]?>(texts.Select(_ => new byte[] { 127, 0 }).ToArray()),
+            Rank = (_, texts, _) => Task.FromResult<float[]?>(texts.Select(text => 2f - Array.FindIndex(tickets, t => text.StartsWith(t.Titre + "\n", StringComparison.Ordinal))).ToArray())
+        };
+        void Replies(params double[] gaps)
+        {
+            model.Asked.Clear();
+            var next = 0;
+            model.Fails = writing =>
+            {
+                if (!RelaisPrompts.IsSameProblem(writing)) return null;
+                var reading = RelaisGenerationSettings.TicketReading.Current!;
+                reading.Preference = gaps[next++];
+                model.Same = "oui";
+                return null;
+            };
+        }
+        IEnumerable<string> Readings() => model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text);
+        string Prompt(int i) => RelaisPrompts.SameProblemText(message, RelaisIncidentIntent.TicketText(rows[i].Document), false);
+        Task<RelaisLocalAnswer> Ask() => RelaisAnswer.AskAsync(store, installation, message, talk, false, default, null);
+
+        Replies(3, 3);
+        var answer = await Ask();
+        Require(Readings().SequenceEqual([Prompt(0)]), "Un « oui » assuré sur une clôture arrête la lecture des solutions.");
+        Require(answer.Mode == "incidents" && answer.Similar is [{ Ticket.Id: "9621", Passages: [{ Section: "Description du ticket", Texte: message }] }],
+            "La clôture reconnue renvoie à la seule description du ticket.");
+        Require(answer.Sources.Count == 0 && !answer.Message.Contains(closing, StringComparison.Ordinal) && !answer.Message.Contains(action, StringComparison.Ordinal),
+            "Ni la clôture ni la solution suivante ne sont citées.");
+
+        Replies(1, 3);
+        answer = await Ask();
+        Require(Readings().SequenceEqual([Prompt(0), Prompt(1)]) && answer.Sources is [{ Ticket.Id: "9622" }] && answer.Message.Contains(action, StringComparison.Ordinal),
+            "Un « oui » étroit sur une clôture laisse lire et citer la solution suivante.");
+    }
+
     internal static async Task RunAsync(string root)
     {
         await ConfirmedSolutionsAsync(root);
+        await ConfirmedClosureAsync(root);
         await C4PublicThreadAsync(root);
         await C4VerbatimAsync(root);
         await C4EmptyAsync(root);
