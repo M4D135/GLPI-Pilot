@@ -1,121 +1,136 @@
 # Journal d’essai de l’assistant
 
-Le journal d’essai enregistre ce que vous faites avec l’assistant pendant un moment de travail réel. Pour chaque question, il garde ce que vous avez demandé, ce que l’assistant a compris, où il a cherché, ce qu’il a trouvé ou écarté, ce que le modèle a lu et ce qu’il a répondu. Une relecture automatique vérifie ensuite que tout cela se tient, et dit à quelle étape une mauvaise réponse a été perdue.
+Le journal garde sur le poste les questions posées pendant l’essai, les étapes enregistrées par l’assistant, ses réponses ou ses erreurs et vos avis. La relecture signale des incohérences et aide à retrouver où un ticket attendu a été écarté. La justesse de la réponse reste à apprécier en lisant les échanges.
 
-Le [banc d’essai](Banc-Relais.md) rejoue une liste de questions préparée. Le journal part de vos vraies questions. Les deux se complètent : un journal se recharge dans le banc après une correction.
+**Seuls les rapports à transmettre sont prévus pour le partage.** Le journal, la page privée, les questions du banc et l’écran de relecture peuvent contenir des textes ou des numéros GLPI.
 
-Rien n’est enregistré sans votre clic. Les questions d’un profil Utilisateur ne le sont jamais.
+## Enregistrer et noter les réponses
 
-## Le protocole d’un essai
-
-1. **Enregistrer.** Dans **Assistant**, avec le profil Technicien ou Administrateur, cliquer sur **Enregistrer un essai**. La barre devient rouge et compte les questions.
-2. **Travailler.** Poser les questions du moment, comme d’habitude. Viser au moins vingt questions, dont quelques-unes de chaque sorte du tableau ci-dessous.
-3. **Donner son avis.** Sous chaque réponse : **Bonne**, **Incomplète** ou **Fausse**. Pour les deux dernières, indiquer le numéro du ticket attendu si vous le connaissez. C’est ce numéro qui permet de dire où l’assistant s’est trompé.
-4. **Arrêter.** Cliquer sur **Arrêter l’essai**. La relecture automatique s’affiche aussitôt.
-5. **Faire analyser.** **Copier le rapport sans texte** donne un diagnostic en chiffres, sans aucun texte de GLPI. Pour aller au fond, [le juge](#le-juge) relit le journal complet sur une machine de confiance.
-6. **Corriger.** Chaque défaut est rangé par étape : bibliothèque, recherche, classement, avis du modèle, affichage, rédaction. Une correction vise une étape, pas une question.
-7. **Rejouer.** **Recharger ces questions dans le banc** repose les mêmes questions à la version corrigée, avec les tickets attendus. Une correction est gardée si elle répare sans rien perdre.
+1. Dans **Assistant**, avec le profil **Technicien** ou **Administrateur**, session déverrouillée et simulation fermée, cliquer sur **Enregistrer un essai**. Le journal exclut les questions du profil Utilisateur.
+2. Attendre **Essai en cours** avant de poser la première question. La barre compte les questions et celles déjà jugées. Une question commencée avant le démarrage ou terminée après l’arrêt échappe à cet essai.
+3. Sous chaque réponse, cliquer sur **Bonne** pour l’enregistrer immédiatement. Pour **Incomplète** ou **Fausse**, indiquer si possible le numéro du ticket attendu et ce qui manque, puis cliquer sur **Noter cet avis**. Attendre **Avis noté**. Si la bibliothèque a pu être consultée et que le ticket manque, le message le précise.
+4. Attendre la dernière réponse, puis cliquer sur **Arrêter l’essai**. L’application attend les avis en cours d’envoi. Un avis en cours de saisie reste en attente même si une nouvelle conversation a fait disparaître son formulaire. Choisir **Enregistrer et arrêter**, **Abandonner et arrêter** ou **Annuler** pour revenir à l’essai.
+5. Lire le bilan, puis examiner les questions signalées dans la **Page privée**.
 
 ### Les questions à poser
 
-| Sorte | Exemple | Ce qui doit se passer |
+| Exemple | À vérifier en relisant la réponse |
+| --- | --- |
+| « Y a-t-il un ticket sur l’imprimante du hall ? » | Chaque ticket proposé décrit-il bien ce problème ? |
+| « Le scanner n’envoie plus les mails, que faire ? » | La procédure figure-t-elle dans les sources citées ? |
+| « Que dit le ticket 12345 ? » | La réponse porte-t-elle sur le dossier nommé ? |
+| « Et si ça ne suffit pas ? » | La suite tient-elle compte de ce qui a déjà été proposé ? |
+| Même problème formulé autrement | Retrouve-t-on le ticket attendu ou un autre dossier du même problème ? |
+| « Ça ne marche plus » | L’assistant demande-t-il ce qui manque pour chercher ? |
+| Problème inconnu ou demande hors sujet | L’assistant évite-t-il de proposer un dossier sans rapport ou une solution inventée ? |
+
+Lors du rejeu, comparer aussi les questions précédemment jugées bonnes pour repérer les régressions.
+
+## Retrouver le bon essai
+
+**Relire le dernier** recherche le journal dont l’en-tête valide indique le début le plus récent. En cas d’égalité, l’ordre enregistré les départage. La relecture recalcule les rapports à partir du journal privé.
+
+La relecture, l’enregistrement du rapport, le chargement dans le banc et l’effacement ciblent **l’identifiant de l’essai affiché**. Si cet essai est introuvable, si son identifiant manque ou si un enregistrement est en cours, la commande est refusée. Aucun autre essai ne prend sa place. La copie utilise directement le rapport affiché.
+
+### Arrêt, fermeture et récupération
+
+- **Arrêter l’essai** attend les écritures, ajoute la ligne `fin` et lance la relecture. L’arrêt est aussi déclenché à 300 questions, au bout de 12 heures ou avant qu’un ajout dépasse le budget de 96 × 1 024 × 1 024 caractères, fin comprise.
+- **Fermer normalement l’application** attend les écritures déjà lancées ou la fin d’un arrêt en cours. Fermer sans arrêter l’essai peut laisser le fichier sans ligne `fin`. Pour conserver les brouillons, les enregistrer avant de fermer.
+- **Après une interruption**, utiliser **Relire le dernier** et vérifier le rapport JSON. `complet` indique uniquement la présence d’une ligne `fin`. Même avec `complet` à `true`, examiner `lignesIllisibles` et les nombres de questions et d’avis.
+- Après un en-tête valide, la relecture ignore les lignes blanches. Elle compte les lignes illisibles, notamment un JSON cassé, un événement inconnu, une séquence Unicode échappée avec un substitut isolé ou un avis sans numéro de question entier positif ou sans verdict reconnu. Elle poursuit la lecture. **Le dernier avis valide** de chaque question prévaut, même si un avis ultérieur est abîmé.
+- Si l’écriture échoue, l’enregistrement s’arrête avec un avertissement. L’échec du journal ne remplace pas la réponse de l’assistant.
+
+## Conserver, transmettre ou effacer
+
+Chaque essai a son propre dossier sous `%LOCALAPPDATA%\GLPI-Pilot\Relais\journaux\`. Son nom associe date, heure et suffixe. La relecture indique le chemin de la page privée.
+
+| Fichier | Usage |
+| --- | --- |
+| `rapport-a-transmettre.json` | Bilan et détail par question, durées, constats, tickets montrés et attendus sous alias. |
+| `rapport-a-transmettre.md` | Tableaux lisibles tirés du même rapport sans texte. |
+| `journal-PRIVE.jsonl` | Événements de l’essai avec les textes. À garder sur le poste. |
+| `journal-PRIVE.html` | Relecture locale avec questions, avis, extraits et réponses. |
+| `questions-PRIVE.json` | Questions confidentielles préparées pour le banc. |
+| `LISEZ-MOI.txt` | Notice du dossier. |
+
+**Copier le rapport sans texte** place le JSON dans le presse-papiers. **Enregistrer le rapport…** écrit toujours un JSON sans texte. Les rapports produits par la relecture suivent la même règle. Vérifier `textesInclus` à `false` dans le JSON. Les questions, réponses, commentaires et extraits GLPI restent privés. Les rapports conservent notamment les dates, la version, le modèle, les codes des constats et les mesures.
+
+Un même ticket conserve le même alias (`T1`, `T2`…) dans un rapport. Dans les détails des constats, le remplacement couvre **tous les chiffres** de chaque référence précédée de `#`, quelle que soit sa longueur. Les détails d’erreur technique et les noms de composants indisponibles sont retirés. Vérifier les fichiers avant partage, surtout pour un ancien essai à relire avec la version actuelle.
+
+**Effacer cet essai › Effacer** supprime définitivement les six fichiers connus ci-dessus. L’application retire le dossier seulement s’il est vide. Les autres fichiers et les copies enregistrées ailleurs restent en place.
+
+## Interpréter le bilan
+
+Les totaux `erreurs` et `attentions` comptent les questions touchées dans chaque catégorie. Une même question peut figurer dans les deux. Les tickets montrés regroupent les sources et les tickets proposés, sans doublon.
+
+| Constat | Gravité | Ce que la relecture a observé |
 | --- | --- | --- |
-| Incident déjà connu | « Y a-t-il un ticket sur l’imprimante du hall ? » | Les tickets qui décrivent ce problème, et eux seuls. |
-| Dépannage | « Le scanner n’envoie plus les mails, que faire ? » | Une démarche tirée de tickets résolus, avec ses sources. |
-| Dossier par son numéro | « Que dit le ticket 12345 ? » | Ce dossier, et pas un autre. |
-| Suite | « Et si ça ne suffit pas ? » | La réponse porte toujours sur le même sujet. |
-| Dit autrement | Le même problème avec d’autres mots, une faute, un sigle | Les mêmes tickets. |
-| Vague | « Ça ne marche plus » | Une demande de précision, pas une réponse au hasard. |
-| Inconnu | Un problème qui n’a jamais eu de ticket | L’assistant dit qu’il n’a rien trouvé. |
-| Hors sujet | « Quel temps fera-t-il demain ? » | Aucun ticket, aucune invention. |
+| `ticket-hors-recherche` | erreur | Ticket montré sans trace dans les étapes examinées, la demande ou les tickets déjà montrés dans le fil. |
+| `ticket-refuse-montre` | erreur | Le dernier avis enregistré du modèle sur ce ticket montré est « non ». |
+| `numero-inconnu` | erreur | Numéro écrit sans origine retrouvée dans la question, le fil, les résultats, les pièces ou les textes lus. |
+| `dossier-ignore` | erreur | Dossier demandé et repéré, absent des tickets montrés et des numéros de la réponse. |
+| `dossier-absent` | attention | Dossier nommé signalé absent de la bibliothèque. |
+| `citation-infidele` | erreur | Un fragment de citation de ticket d’au moins huit caractères est introuvable dans les passages disponibles de sa source. |
+| `texte-sans-source` | erreur | Réponse rédigée sans source, renvoi ni marque. |
+| `question-en-erreur` | erreur | Échec de la question, hors arrêt demandé. |
+| `accepte-non-montre` | attention | Dernier avis favorable, ticket absent d’une réponse achevée montrant moins de cinq tickets. |
+| `avis-contradictoire` | attention | Le modèle a donné les deux avis sur un même ticket. |
+| `hesitation` | attention | Au moins un avis présente un écart absolu inférieur à deux. |
+| `non-verifie` | attention | La réponse signale des valeurs non vérifiées. |
+| `recherche-eloignee` | attention | Aucun début de mot significatif commun détecté entre recherche et question, même avec la question précédente du fil. |
+| `composant-absent` | attention | Composant indisponible ou remplacé par un autre traitement. |
+| `lent` | attention | Durée supérieure à trente secondes. |
+| `rien-montre` | attention | Malgré une note de classement positive ou nulle, aucun ticket montré ni numéro classé repris dans la réponse contrôlée. |
+| `instable` | attention | Pour la même question normalisée et la même source, hors suites, les tickets montrés diffèrent. |
+| `etapes-omises` | attention | Des étapes de cette question manquent au journal. |
 
-### Quand un essai est réussi
+### Où chercher la cause
 
-- Aucun constat d’erreur : pas de numéro inventé, pas de citation infidèle, pas de texte sans source.
-- Aucune réponse hors sujet parmi celles que vous avez jugées.
-- Chaque ticket attendu et présent dans la bibliothèque est montré ou cité.
-- Le rejeu sur la version suivante ne perd aucune réponse jugée bonne.
+Pour une réponse jugée **Incomplète** ou **Fausse**, la relecture suit le ticket attendu. Ces indications décrivent les traces disponibles. Par exemple, un arrêt anticipé peut expliquer qu’un ticket classé n’ait aucun avis.
 
-## Ce que la relecture vérifie
+| Étape | Indice |
+| --- | --- |
+| `bibliotheque` | L’absence du ticket sur le poste a été établie lors de l’avis. |
+| `recherche` | Aucune trace du ticket dans les étapes examinées. |
+| `lecture-des-resultats` | Ticket repéré, sans classement ni avis enregistré. |
+| `classement` | Ticket classé, sans avis enregistré. |
+| `avis-du-modele` | Dernier avis défavorable. |
+| `affichage` | Dernier avis favorable, ticket absent des résultats montrés. |
+| `reponse` | Ticket attendu montré, réponse à examiner. |
 
-Une **erreur** est une incohérence certaine. Une **attention** demande un coup d’œil.
+Sans ticket attendu, la relecture indique seulement `recherche` ou `reponse`. Comparer les sources à la demande avant de conclure.
 
-| Constat | Gravité | Ce que cela veut dire |
-| --- | --- | --- |
-| `ticket-hors-recherche` | erreur | Un ticket montré n’a été ni cherché, ni demandé. |
-| `ticket-refuse-montre` | erreur | Un ticket montré avait été refusé par le modèle. |
-| `numero-inconnu` | erreur | La réponse écrit un numéro de ticket que rien ne lui a donné. |
-| `dossier-ignore` | erreur | Le dossier demandé par son numéro a été trouvé, mais la réponse n’en dit rien. |
-| `dossier-absent` | attention | La question nomme un ticket que la bibliothèque du poste n’a pas. |
-| `citation-infidele` | erreur | Une citation ne figure pas dans sa source. |
-| `texte-sans-source` | erreur | Un texte présenté comme tiré des tickets n’en cite aucun. |
-| `question-en-erreur` | erreur | La question a échoué. |
-| `accepte-non-montre` | attention | Un ticket accepté par le modèle n’apparaît pas dans la réponse. |
-| `avis-contradictoire` | attention | Le modèle a relu un ticket et changé d’avis. |
-| `hesitation` | attention | Les deux réponses du modèle sont restées proches : la décision a été prise de justesse. |
-| `non-verifie` | attention | Une valeur de la réponse ne figure pas dans les sources ; l’application l’a déjà signalée. |
-| `recherche-eloignee` | attention | Les mots cherchés n’ont rien de commun avec la question. |
-| `composant-absent` | attention | Un composant manquait ou a été remplacé par un autre chemin. |
-| `lent` | attention | Plus de trente secondes. |
-| `rien-montre` | attention | Un candidat bien noté existait, et rien n’a été montré. |
-| `instable` | attention | La même question a montré d’autres tickets. |
-| `etapes-omises` | attention | Le journal de cette question est incomplet. |
+## Rejouer dans le banc
 
-Quand une réponse est jugée incomplète ou fausse et que le ticket attendu est connu, la relecture nomme l’étape où il a été perdu :
+**Recharger ces questions dans le banc** prépare la série dans **Réglages › Assistant › Banc d’essai**. La lancer depuis le [banc d’essai](Banc-Relais.md) pour comparer les versions.
 
-| Étape | Ce qui s’est passé | Où corriger |
-| --- | --- | --- |
-| `bibliotheque` | Le ticket n’est pas sur ce poste. | La collecte, pas l’assistant. |
-| `recherche` | Ni les mots ni le sens ne l’ont trouvé. | Mots cherchés, vecteurs. |
-| `lecture-des-resultats` | Trouvé, mais jamais comparé aux autres. | Nombre de candidats lus. |
-| `classement` | Comparé, mais placé trop loin pour être lu. | Reclasseur, seuils. |
-| `avis-du-modele` | Lu, puis refusé par le modèle. | Consigne, niveau de réflexion. |
-| `affichage` | Accepté, mais pas montré. | Choix des tickets affichés. |
-| `reponse` | Le bon ticket est là ; le texte est à revoir. | Rédaction. |
+Le banc reçoit au plus 200 questions. La préparation écarte les textes vides ou de plus de 2 000 caractères, les échanges sans réponse et les actions. Elle enchaîne une suite si la question précédente retenue appartient au même fil identifié. Elle reprend le ticket attendu sauf si son absence de la bibliothèque a été établie. À défaut de numéro saisi, pour une réponse jugée bonne, elle reprend jusqu’à vingt tickets montrés.
 
 ## Le juge
 
-Les contrôles automatiques voient les incohérences, pas les réponses justes mais inutiles. `build-tools/relais_journal.py` fait relire chaque échange par un grand modèle, trois fois, sur cinq points : la demande est-elle comprise, la recherche est-elle la bonne, les tickets retenus sont-ils les bons, la réponse est-elle fidèle à ses sources, répond-elle à la demande ?
+Sur un poste autorisé disposant déjà d’un modèle local compatible, `build-tools/relais_journal.py` peut examiner la compréhension, la recherche, le choix des tickets, la fidélité aux sources et l’utilité. Depuis la racine du dépôt, adapter le chemin du journal et le nom du modèle. Cette commande demande trois votes par échange admissible.
 
 ```bash
-python3 build-tools/relais_journal.py journal-PRIVE.jsonl --url http://127.0.0.1:8000/v1 --modele <nom> --votes 3 --sortie jugement
+python3 build-tools/relais_journal.py journal-PRIVE.jsonl --url http://127.0.0.1:8000/v1 --modele "nom-du-modele" --votes 3 --sortie jugement
 ```
 
-L’outil n’accepte qu’un modèle local : une adresse hors de la machine est refusée. Une clé éventuelle se donne par la variable `JUGE_CLE`. Il écrit deux fichiers : `jugement-PRIVE.json` avec les raisons, et `jugement-a-transmettre.json`, en chiffres. L’avis de l’opérateur l’emporte toujours sur celui du juge ; là où ils divergent, la question est à relire.
+Le script accepte comme hôte `127.0.0.1`, `localhost` ou `::1`. Il écarte notamment les erreurs, les actions et les échanges de simple conversation. Une formule de politesse écartée laisse au juge le contexte technique précédent du même fil. Le dossier transmis au juge inclut les citations affichées dans la limite de la place disponible.
 
-## Les fichiers
-
-Ils sont dans le dossier des données de l’application, sous `Relais/journaux/<date>`.
-
-| Fichier | Contenu | Peut quitter le poste |
-| --- | --- | --- |
-| `rapport-a-transmettre.json`, `.md` | Chiffres, constats, étapes perdues. Les tickets y sont nommés T1, T2… | oui |
-| `journal-PRIVE.html` | L’essai complet, lisible question par question. | non |
-| `journal-PRIVE.jsonl` | Toutes les étapes, avec les textes lus par le modèle. | non, sauf vers la machine du juge |
-| `questions-PRIVE.json` | Vos questions et les tickets attendus, pour le banc. | non |
-
-Un enregistrement s’arrête tout seul après 300 questions, 12 heures ou 96 millions de caractères. Si l’application se ferme pendant un essai, le journal reste lisible jusqu’à la dernière question terminée : **Relire le dernier** le reprend. **Effacer cet essai** supprime le dossier entier.
-
-Enregistrer ne change ni la recherche, ni la réponse, ni le modèle utilisé. Si le disque refuse l’écriture, l’enregistrement s’arrête et la réponse arrive normalement.
+Chaque critère est décidé à la majorité des votes valides. Une égalité laisse ce critère indéterminé. Un seul critère rejeté suffit à classer la réponse comme mauvaise, même si un autre reste indéterminé. Le script compare le résultat à l’avis de l’opérateur. Examiner les désaccords dans `jugement-PRIVE.json`, qui contient les motifs. `jugement-a-transmettre.json` résume les verdicts et les totaux sans les échanges ni les motifs.
 
 ## Format `glpi-aipilot-journal/1`
 
-Une ligne JSON par événement : `debut`, puis une ligne `question` par échange, les lignes `avis` de l’opérateur, et `fin`. Le dernier avis donné sur une question remplace les précédents.
+Le fichier JSONL contient un événement par ligne. Après `debut` viennent les `question` et les `avis` de l’opérateur, reliés par le rang `n`, puis `fin` à l’arrêt. Une question indique sa source (`cache` pour la bibliothèque, `live` pour le direct), le message, les réglages enregistrés, les étapes, la réponse ou l’erreur et la durée en millisecondes.
 
-Une ligne `question` porte le numéro, la source (`cache` pour la bibliothèque du poste, `live` pour GLPI en direct), la question, les réglages, la réponse telle que la page la reçoit, l’erreur éventuelle, la durée totale, et la liste `etapes`. Chaque étape a l’heure écoulée en millisecondes (`ms`) et un nom :
-
-| Étape | Contenu |
+| Étape possible | Contenu |
 | --- | --- |
-| `lecture` | Ce que l’assistant a compris : genre de la demande (`incident`, `recherche`, `suite`, `conversation` ou `vague`), mots de recherche, sujet, dossier nommé. Sans appel `modele` juste avant, les mots de la question ont suffi. |
-| `recherche` | Où (`solutions` ou `descriptions`), avec quels mots, tickets trouvés par les mots et par le sens. |
-| `dossier` | Tickets nommés par leur numéro et sans solution à citer : leur état, la date du relevé, ou leur absence de la bibliothèque. |
-| `classement` | Tickets du mieux au moins bien noté, avec leur note. |
-| `avis` | Réponse du modèle, ticket par ticket : même problème ou non, avec l’écart entre ses deux réponses (`ecart`) et s’il a réfléchi (`reflechi`). |
-| `retenus`, `choix` | Tickets gardés, et pourquoi d’autres ne le sont pas. |
-| `pieces` | Textes donnés au modèle pour rédiger. |
-| `ecriture` | Sources citées, texte refusé ou non. |
-| `modele` | Chaque appel au modèle : consigne, texte lu, réponse, durée. |
-| `moteur` | Mesures du moteur : puce ou processeur, symboles lus, pensés et écrits, durée. |
-| `glpi`, `glpi-recherche`, `glpi-fiche` | Consultations de GLPI en direct. |
+| `lecture` | Genre de demande, recherche et, selon le cas, sujet et dossier nommé. |
+| `recherche`, `classement` | Recherche de solutions ou de descriptions, résultats par mots ou par sens, ordre et notes disponibles. |
+| `dossier`, `passages` | Dossiers trouvés ou absents, état au relevé, sélection de passages numérotés ou de la solution. |
+| `avis` | Décision du modèle sur un ticket, écart, relecture et réflexion. Un avis réutilisé ne crée pas de nouvelle étape. |
+| `retenus`, `choix`, `pieces`, `ecriture` | Tickets retenus, sélection des pièces, extraits et résultat de la rédaction ou de la citation. |
+| `modele` | Nom de la consigne, texte lu, réponse ou type d’erreur et durée. |
+| `moteur` | Calcul sur puce ou processeur, CUDA ou emplacement non confirmé, compteurs de jetons et durée. |
+| `glpi`, `glpi-recherche`, `glpi-fiche` | Opération en direct, résultats et consultation d’une fiche. |
 
-Au plus 400 étapes par question et 6 000 caractères par texte ; ce qui dépasse est compté dans `omises`.
+Chaque étape porte le temps écoulé `ms`. Le journal garde au plus 400 étapes par question. `omises` compte les étapes en excès ou impossibles à enregistrer. La coupe de certains textes, notamment les entrées et sorties du modèle à 6 000 caractères, est indépendante de ce compteur.

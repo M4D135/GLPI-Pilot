@@ -321,6 +321,8 @@ Le remplacement manuel reste possible : fermer l’application et extraire le no
 - [Guide de collecte](docs/Collecte-des-tickets.md)
 - [Notice du banc d’essai de l’assistant](docs/Banc-Relais.md)
 - [Journal d’essai de l’assistant et protocole d’analyse](docs/JOURNAL-ASSISTANT.md)
+- [Mise en service de l’assistant sur le portable Intel](docs/chantier-5.9/MISE-EN-SERVICE-PORTABLE.md)
+- [Assistant · Lot qualité du 15 décembre 2026](docs/chantier-5.9/LOT-QUALITE-20261215.md)
 - [Guide technicien 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-technicien.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-technicien.docx) : suivre ses tickets et préparer ses interventions au quotidien.
 - [Guide administrateur 3.13.6 (PDF)](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.pdf) · [Word](DOC/GLPI-Pilot-3.13.6-Guide-administrateur.docx) : installation, configuration d’équipe, collecte, partage, sécurité, mises à jour et diagnostic. Sources et méthode dans `guides/`.
 - [Guide utilisateur](docs/Guide-GLPI-Pilot.html)
