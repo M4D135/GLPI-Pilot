@@ -170,7 +170,10 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
 
             if (solved is not null && (whole || parts.Count > 0))
             {
-                sources.Add(TicketLibraryRelaisAssistant.Source(solved, points.Count, false));
+                var source = TicketLibraryRelaisAssistant.Source(solved, points.Count, false);
+                if (parts.Count > 0)
+                    source = source with { Section = source.Section + " · " + string.Join(" · ", parts.Select(p => p.Label).Distinct()) };
+                sources.Add(source);
                 points.Add(new(ticket.Key, "", []));
             }
             else shown.Add(new(ticket.Key, ticket.Seed.Ticket, ticket.Seed.Title, ticket.Seed.LastModifiedAt)

@@ -103,6 +103,13 @@ internal static class RelaisTicketRecordChecks
         Require(journal.Steps().Any(step => (string?)step!["etape"] == "passages" && (int?)step["passages"] == 5
             && step["numeros"]!.ToJsonString() == "[1,2]" && (string?)step["tickets"]![0] == Key("7201")), "Le journal garde les numéros retenus.");
 
+        Require(next.Sources.Single().Section.Contains("Description du 01/04/2026 · Suivi du 03/04/2026"),
+            "Les dates des passages cités restent visibles dans la source du ticket résolu.");
+        var dated = await Ask("Et les piles ?", "3", solved.Thread);
+        Require(dated.Message.Contains("Solution du 08/04/2026") && dated.Sources.Single().Section == "Traitement · Solution du 08/04/2026"
+            && dated.Sources.Single().Excerpt.Contains("Retirez les piles.") && solved.Sources.Single().Section == "Traitement",
+            "La source date le passage de solution, sans le confondre avec la modification du ticket ou son relevé.");
+
         var state = await Ask("Quel est le statut du ticket #7202 ?", "1");
         Require(calls.Count == 0 && state.Thread!.Shown.SequenceEqual([Key("7202")]) && state.Thread.Cited.Count == 0 && state.Message.Contains("21/04/2026"),
             "La demande d’état ne lit aucun passage avec le modèle.");
