@@ -196,6 +196,13 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
         {
             var choice = (await write(RelaisPrompts.TicketRecord(count, solution), text, ct, null).ConfigureAwait(false)).Trim();
             ct.ThrowIfCancellationRequested();
+            // « Ne le précise pas » speaks for the whole record: where the model may think, it reads it again before it says so.
+            if (choice == "aucun" && RelaisGenerationSettings.TicketRule().Effort != "off")
+            {
+                using var again = new RelaisGenerationSettings.TicketReading(true);
+                choice = (await write(RelaisPrompts.TicketRecord(count, solution), text, ct, null).ConfigureAwait(false)).Trim();
+                ct.ThrowIfCancellationRequested();
+            }
             if (solution && choice == "solution") return new([], Whole: true);
             if (choice == "aucun")
             {

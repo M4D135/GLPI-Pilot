@@ -42,7 +42,7 @@ public sealed partial class PilotApplication
     {
         if (chat.Audience == "user") return null;
         RelaisJournal.Settled(RelaisIncidentIntent.Incident, request.Text);
-        var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk));
+        var local = await RelaisIncidentIntent.FindAsync(TicketLibrary, chat.Installation, request, question, ct, talk.Rank, RelaisAnswer.Meaning(talk), RelaisAnswer.Confirmation(talk), RelaisAnswer.Title(talk, question));
         if (local.Similar.Count == 0) return null;
         var settings = Settings.Copy();
         var found = new List<RelaisTicketMention>();

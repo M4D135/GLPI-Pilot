@@ -70,7 +70,7 @@ internal static class RelaisJournalChecks
         Require((string?)One("lecture")["genre"] == "incident" && ((string?)One("lecture")["recherche"])!.Contains("hotte", StringComparison.Ordinal), "Ce que les mots suffisent à comprendre est dit aussi : " + heard.Steps.ToJsonString());
         Require(said.Count == heard.Read.Count && said.Any(step => (string?)step["cle"] == key && (string?)step["dit"] == "oui"), "Chaque avis du modèle est noté avec son ticket : " + Names());
         var calls = steps.Where(step => (string?)step["etape"] == "modele").ToList();
-        Require(calls.Count == heard.Read.Count && calls.Select(step => (string?)step["reponse"]).SequenceEqual(heard.Replies) && (string?)One("modele")["consigne"] == "avis-relu"
+        Require(calls.Count == heard.Read.Count && calls.Select(step => (string?)step["reponse"]).SequenceEqual(heard.Replies) && (string?)One("modele")["consigne"] == "avis"
             && ((string?)One("modele")["texte"])!.Contains("hotte", StringComparison.Ordinal), "Ce que le modèle lit et répond est gardé.");
         Require((string?)One("retenus")["cles"]![0] == key && steps.All(step => step.ContainsKey("ms")), "Les tickets retenus et l’heure de chaque étape sont notés.");
 
@@ -126,7 +126,7 @@ internal static class RelaisJournalChecks
             })!;
             foreach (var again in new[] { false, true, false })
             {
-                var accepted = await confirm(question, "Hotte", !again, again, default);
+                var accepted = await confirm(question, "Hotte", false, again, default);
                 Require(!accepted.Yes && accepted.Gap == (readings == 1 ? -1 : -3), "Le refus et sa marge sont conservés.");
                 RelaisJournal.Judged(key, "Hotte", !again, accepted);
             }

@@ -52,10 +52,10 @@ internal sealed class RelaisJournal
         : null;
 
     /// <summary>One opinion per actual reading, with the margin of that answer.</summary>
-    internal static void Judged(string key, string title, bool questionFirst, RelaisIncidentIntent.Opinion opinion)
+    internal static void Judged(string key, string title, bool again, RelaisIncidentIntent.Opinion opinion)
     {
         if (opinion.Cached) return;
-        Note("avis", () => new { cle = key, titre = title, relu = questionFirst, consigne = Named(questionFirst ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem),
+        Note("avis", () => new { cle = key, titre = title, relu = again, consigne = Named(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem),
             dit = opinion.Yes ? "oui" : "non", ecart = opinion.Gap, reflechi = opinion.Thought });
     }
 

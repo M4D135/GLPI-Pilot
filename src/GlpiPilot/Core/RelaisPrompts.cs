@@ -22,7 +22,11 @@ internal static class RelaisThresholds
 
     // What is read: the tickets close enough. After a failure they must be closer, and nearly as close as the closest of all.
     internal const int Tickets = 3, SolutionCandidates = 6, SolutionsCited = 1;
-    internal const double SimilarGap = 2;
+    // How close to the ticket cited another one is still offered, and the gap that no ticket about another problem reached: 480 read.
+    internal const double SimilarGap = 2, ClearGap = 6;
+    // Where none is recognised, the closest refusals read again with the other wording: how many, and how far from « oui ».
+    internal const int Rereads = 3;
+    internal const double RereadGap = 5;
     internal const double Ticket = .42, TicketAgain = .58, BehindClosest = .10;
     // What the reranker reads before it orders: a wider pool of tickets and of document passages, the number above kept afterwards.
     internal const int RerankTickets = 10, RerankPassages = 10;
@@ -40,7 +44,7 @@ internal static class RelaisThresholds
     // A ticket the words had placed stays when the reranker, confirming none, still puts it this far ahead of all others.
     internal const float AgreedScore = -4f, AgreedAhead = 2f;
     // Read the best tickets first, then widen the search if none was recognised.
-    internal const int ConfirmedPool = 24, ConfirmedFirst = 3, ConfirmedMore = 5, ConfirmedPlaced = 8;
+    internal const int ConfirmedPool = 32, ConfirmedFirst = 3, ConfirmedMore = 5, ConfirmedPlaced = 8;
     // What a message names exactly is worth reading whatever its meaning: a few characters at least, which few tickets hold.
     internal const int PreciseCharacters = 3, PreciseTickets = 5, PreciseRead = 2;
     // A sheet close enough is read too, and a second one that is closer still where no ticket is. A sheet clearly closer than the tickets
@@ -208,16 +212,17 @@ internal static class RelaisPrompts
         Passages 1 « Le voyant clignote. » et 4 « Le voyant reste fixe. » Comment le voyant a-t-il évolué ? → 1,4
         """;
     private const string RecordSolution = Record + "\nRépondez « solution » uniquement si la question demande comment le problème a été réglé. Exemple « Quelle était la marche à suivre pour le résoudre ? » → solution";
-    private static bool IsRecord(string instructions) => instructions is Record or RecordSolution;
+    internal static bool IsRecord(string instructions) => instructions is Record or RecordSolution;
     internal static RelaisWriting TicketRecord(int count, bool solution) => new(solution ? RecordSolution : Record,
         "root ::= \"aucun\" " + (solution ? "| \"solution\" " : "") + "| n (\",\" \" \"? n){0,3}\nn ::= "
         + string.Join(" | ", Enumerable.Range(1, count).Select(i => "\"" + i.ToString(CultureInfo.InvariantCulture) + "\"")) + "\n", 24);
 
-    /// <summary>Ticket first for solutions, question first for incident searches.</summary>
-    internal static readonly RelaisWriting SameProblem = new("Voici un ticket du support informatique, puis la question d'un technicien qui cherche si son problème a déjà été signalé. Vous dites si ce ticket est bien un cas de ce problème.\n"
-        + "« oui » seulement si le ticket décrit le même symptôme ou la même demande, sur le même appareil, le même logiciel ou le même service que la question. Si la question cherche les tickets d’un sujet sans décrire de symptôme ni de demande, « oui » dès que le ticket porte sur ce sujet. « non » si l’un des deux diffère, ou si vous hésitez.\n"
-        + "Exemple : pour « Quels tickets parlent du portail ? », « oui » pour tout ticket sur le portail, quelle que soit la panne ou la demande.\nRépondez par un seul mot.",
+    /// <summary>The whole record, then the question: whether the ticket is the one asked about, for a solution as for a search of tickets.</summary>
+    internal static readonly RelaisWriting SameProblem = new("Voici un ticket du support informatique, avec ses suivis et sa solution quand il en a, puis la question d'un technicien. Vous dites si ce ticket est celui qu'il cherche, ou un cas du même problème.\n"
+        + "« oui » si la situation est la même, même dite avec d'autres mots : le même objet (appareil, logiciel, service, accès, commande) et le même symptôme ou la même demande. Un synonyme, un autre nom du même objet ou un détail de plus ne change rien.\n"
+        + "« non » si l'objet, le symptôme ou la demande est différent, si un fait du ticket contredit la question, ou si vous hésitez.\nRépondez par un seul mot.",
         "root ::= \"oui\" | \"non\"\n", 4);
+    /// <summary>The question first: read again where the first reading recognised nothing.</summary>
     internal static readonly RelaisWriting SameProblemAgain = new("Un technicien du support informatique cherche tous les tickets d’un sujet. Voici sa question, puis un ticket. Vous dites si ce ticket fait partie de ceux qu’il cherche.\n"
         + "« oui » si le ticket porte sur l’appareil, le logiciel, le service ou la demande que la question nomme. Si la question précise aussi un symptôme ou une action, le ticket doit le montrer. « non » si le ticket parle d’autre chose, ou si vous hésitez.\nRépondez par un seul mot.", SameProblem.Grammar, 4);
     internal static bool IsSameProblem(RelaisWriting writing) => writing == SameProblem || writing == SameProblemAgain;
@@ -292,6 +297,8 @@ internal static class RelaisPrompts
     internal const string VagueSubject = "à préciser";
     /// <summary>What it says itself where nothing answers and the model does not know either: first, then once something was offered.</summary>
     internal const string Unknown = "Je n’ai trouvé ni ticket résolu ni fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";
+    /// <summary>The same once the descriptions of all the tickets were searched too, open ones included.</summary>
+    internal const string UnknownAnywhere = "Je n’ai trouvé aucun ticket, résolu ou non, ni aucune fiche sur ce sujet, et je préfère ne pas inventer. Notez le message exact, l’heure et le nom du poste ; si vous me donnez un autre mot ou le nom du produit, je cherche à nouveau.";
     internal const string UnknownAgain = "Je n’ai pas d’autre solution dans les tickets résolus ni dans les fiches. Notez ce qui a été essayé, le message exact et l’heure, puis passez la main avec ces éléments.";
     /// <summary>Said above the closest tickets when none is close enough to be quoted.</summary>
     internal const string Near = "J’ai trouvé des tickets proches. Vous pouvez les consulter ci-dessous. Je n’ai pas pu confirmer de solution pour cette demande.";
@@ -300,7 +307,7 @@ internal static class RelaisPrompts
     internal static string SameAs(string answer) => Same + (!char.IsLetter(answer[0]) ? "\n" + answer
         : " " + (answer.Length > 1 && char.IsUpper(answer[1]) ? answer : char.ToLower(answer[0], CultureInfo.InvariantCulture) + answer[1..]));
     /// <summary>What an answer offers, without what the application says in it itself.</summary>
-    internal static string Offered(string answer) => answer is Unknown or UnknownAgain or Near ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
+    internal static string Offered(string answer) => answer is Unknown or UnknownAnywhere or UnknownAgain or Near ? "" : answer.StartsWith(Same, StringComparison.Ordinal) ? answer[Same.Length..].TrimStart() : answer;
     /// <summary>What the application says before an advice no ticket supports, then before an answer drawn from its sheets alone. Once
     /// something was offered, it says that the tickets hold nothing else.</summary>
     internal static string GeneralMark(bool again) => again ? "Je n’ai pas trouvé d’autre solution dans les tickets résolus. Piste générale du modèle, à vérifier :"
@@ -317,7 +324,7 @@ internal static class RelaisPrompts
             .Append(sources.Any(source => source.Steps.Count > 1) ? "Dites-moi à quelle étape vous bloquez." : "Dites-moi si cela ne suffit pas."));
     }
     /// <summary>A source as these steps name it. The title of a ticket is not for an audience limited to published solutions.</summary>
-    internal static string TicketTold(string title) => title.Length > 0 ? "Le ticket résolu « " + title + " »" : "La solution publiée";
+    internal static string TicketTold(string title, bool closed = false) => title.Length > 0 ? (closed ? "Le ticket clos « " : "Le ticket résolu « ") + title + " »" : "La solution publiée";
     internal static string SheetTold(string title) => "La fiche générale « " + title + " »";
     internal static string ArticleTold(string title) => "L’article de la FAQ « " + title + " »";
 

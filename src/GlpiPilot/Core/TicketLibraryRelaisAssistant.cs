@@ -341,7 +341,7 @@ public static class TicketLibraryRelaisAssistant
         {
             RelaisJournal.Settled(RelaisIncidentIntent.Incident, incidents.Text);
             return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk),
-                RelaisAnswer.Remembered(RelaisAnswer.Confirmation(talk))).ConfigureAwait(false);
+                RelaisAnswer.Remembered(RelaisAnswer.Confirmation(talk)), RelaisAnswer.Title(talk, question)).ConfigureAwait(false);
         }
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)

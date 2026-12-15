@@ -75,6 +75,15 @@ internal static class RelaisAnswerChecks
             Continue(Read("conversation", "rien", ""), complaint, null, "vague", "", "");
         foreach (var chatter in new[] { "Pas de souci, merci !", "Raconte-moi une blague", "Tu es un robot ?" })
             Continue(Read("conversation", "rien", ""), chatter, null, "conversation", "", "");
+        // Small talk is short. A long question that the model takes for it is searched where only a source may answer, unless it is about the assistant.
+        foreach (var (asked, kind) in new[] { ("Comment ont-ils envoyé le son du film aux invités qui suivaient déjà la séance ?", "recherche"),
+            ("Comment est-ce que tu fais pour retrouver tout ça aussi vite ?", "conversation"),
+            ("On mange quoi à midi ?", "conversation") })
+        {
+            using var strict = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+            var heard = await RelaisReading.ReadAsync((_, _, _, _) => Task.FromResult("conversation"), asked, null, default, reads: true);
+            Require(heard.Kind == kind, "« " + asked + " » : " + heard);
+        }
         // Later, nothing is vague, and thanks that name the device are thanks.
         Expect(Read("vague", "rien", ""), true, "suite", "", "");
         Expect(Read("conversation", "imprimante", ""), true, "conversation", "imprimante", "");
@@ -736,7 +745,7 @@ internal static class RelaisAnswerChecks
             Require(shown.Sources.Select(source => source.Ticket.Id).ToHashSet().SetEquals(["6411", "6412"]),
                 "Prémisse : les deux tickets distincts sont bien cités : " + Show(shown));
             foreach (var source in shown.Sources)
-                Require(shown.Message.Contains(RelaisPrompts.TicketTold(source.Title.Replace("[2]", "(2)", StringComparison.Ordinal))
+                Require(shown.Message.Contains(RelaisPrompts.TicketTold(source.Title.Replace("[2]", "(2)", StringComparison.Ordinal), closed: true)
                     + " dit [" + (source.Group + 1) + "] :", StringComparison.Ordinal),
                     "Le titre ne crée pas un renvoi vers la carte d’un autre ticket : " + Show(shown));
             Require(!shown.Message.Contains("Imprimante [2]", StringComparison.Ordinal), "Aucun faux renvoi ne subsiste dans le titre.");
@@ -1014,14 +1023,17 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order) && answer.Sources.Single().Ticket.Id == "9611" && answer.Similar.Single().Ticket.Id == "9614"
             && thoughts.All(t => !t), "À égalité le premier décide, au seuil le oui est franc.");
-        Replies("-2", "-3", "-0.5", "-4", "-5", "4");
+        Replies("-2", "-3", "-0.5", "-4", "-5", "-1", "-6", "-6", "4");
         journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(talk);
         var opinions = journal.Steps().Where(s => (string?)s!["etape"] == "avis").ToList();
-        Require(Readings().SequenceEqual(order.Append(Prompt(1))) && thoughts.SequenceEqual([false,false,false,false,false,true])
-            && answer.Sources.Single().Ticket.Id == "9612" && answer.Similar.Count == 0 && opinions.Count == 6
-            && opinions.All(s => (string?)s!["consigne"] == "avis") && (double?)opinions[2]!["ecart"] == -.5 && (double?)opinions[^1]!["ecart"] == 4
-            && (bool)opinions[^1]!["reflechi"]!, "Seul le refus hésitant est relu avec réflexion après les autres. " + Seen());
+        // Nothing recognised: the three closest refusals are read again, the question first; then only the hesitant one, with a reflection.
+        Require(Readings().SequenceEqual(order.Concat([Prompt(1, true), Prompt(0, true), Prompt(3, true), Prompt(1)]))
+            && thoughts.SequenceEqual([false, false, false, false, false, false, false, false, true])
+            && answer.Sources.Single().Ticket.Id == "9612" && answer.Similar.Count == 0 && opinions.Count == 9
+            && opinions.Select(s => (string?)s!["consigne"]).SequenceEqual(["avis", "avis", "avis", "avis", "avis", "avis-relu", "avis-relu", "avis-relu", "avis"])
+            && (double?)opinions[2]!["ecart"] == -.5 && (double?)opinions[^1]!["ecart"] == 4
+            && (bool)opinions[^1]!["reflechi"]!, "Refus proches relus dans l’autre ordre, puis seul le refus hésitant relu avec réflexion. " + Seen());
         Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "4");
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3)])) && thoughts.Count(t => t) == 2
@@ -1065,14 +1077,14 @@ internal static class RelaisAnswerChecks
             "Sans preuve, la recherche des descriptions réutilise le refus sans nouvelle lecture. " + Show(answer));
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Skip(5).Select(row =>
             new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, [127, 0])).ToList(), default);
-        Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "-3", "-0.5");
+        Replies("-1", "0.5", "1.5", "-4", "-5", "-4", "-3", "-0.5", "-2");
         answer = await Ask(talk);
-        Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3), Prompt(6, true)])) && thoughts.Count(t => t) == 2
+        Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3), Prompt(6), Prompt(6, true)])) && thoughts.Count(t => t) == 2
             && answer.Sources.Count == 0 && answer.Similar.Count == 0, "Deux refus réfléchis épuisent les relectures de la question, recherche des descriptions comprise. " + Seen());
         Replies("non", "non", "non", "non", "non", "oui");
         answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 2 ? Task.FromResult<float[]?>([1, 1]) : talk.Rank!(query, texts, ct) });
         Require(answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9617" && model.Asked.Count == 7
-            && Readings().SequenceEqual(order.Append(Prompt(6, true))) && model.Asked[^1].Writing == RelaisPrompts.SameProblemAgain, "Seule la description encore inconnue est lue, même si les notes changent. " + Show(answer));
+            && Readings().SequenceEqual(order.Append(Prompt(6))) && model.Asked[^1].Writing == RelaisPrompts.SameProblem, "Seule la description encore inconnue est lue, même si les notes changent. " + Show(answer));
         Replies("non");
         answer = await Ask(words with { Sheets = [new(1, "Numériseur", ["numériseur"], "Vérifier le verrou de transport.")] });
         Require(model.Asked.Count == 3 && Readings().Single() == Prompt(5) && model.Answered.Text.Contains("verrou", StringComparison.Ordinal)
@@ -1271,7 +1283,7 @@ internal static class RelaisAnswerChecks
         {
             model = new Model { Reading = model.Reading, Answer = "Utiles : aucun", General = "Connu : non", Same = said };
             answer = await Ask(model, "le copieur coince", embed: _ => Near(jam, .51));
-            Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.Unknown)
+            Require(answer.Similar.Count == (offered ? 1 : 0) && answer.SimilarCount == answer.Similar.Count && answer.Message == (offered ? RelaisPrompts.Near : RelaisPrompts.UnknownAnywhere)
                 && model.Asked[0].Text == RelaisPrompts.UnderstandText(null, "le copieur coince")
                 && model.Asked.Count(a => RelaisPrompts.IsSameProblem(a.Writing)) == 1, "Ticket proche relu par le modèle, qui dit « " + said + " » : " + Show(answer));
         }
@@ -1397,15 +1409,15 @@ internal static class RelaisAnswerChecks
         // The same is asked for again: the application says the steps of the first two sources as they are written, without the model.
         model = new Model { Reading = Read("conversation", "rien", "") };
         answer = await Ask(model, "j’ai rien compris", paper);
-        Require(model.Asked.Count == 1 && asked.Count == 0 && answer is { Mode: "written", Mark.Length: 0, Unverified.Count: 0, Examined: 1 } && answer.Message == "Le ticket résolu « Bourrage papier sur l’imprimante de l’accueil » dit [1] :\n"
+        Require(model.Asked.Count == 1 && asked.Count == 0 && answer is { Mode: "written", Mark.Length: 0, Unverified.Count: 0, Examined: 1 } && answer.Message == "Le ticket clos « Bourrage papier sur l’imprimante de l’accueil » dit [1] :\n"
             + "1. Le galet d’entraînement usé a été remplacé.\n\nLa fiche générale « Cc et Cci » dit [2] :\n1. Cci cache les destinataires.\n\nDites-moi si cela ne suffit pas."
             && answer.Points.Select(p => p.SourceKey).SequenceEqual(paper.Cited) && answer.Points[0].Quote.Length == 0 && answer.Points[1].Sheet is { Title: "Cc et Cci" } && answer.Sources.Single().Excerpt == "Le galet d’entraînement usé a été remplacé."
             && answer.Thread is { Subject: "Imprimante, bourrage papier (galet)", Question: "j’ai rien compris" } && answer.Thread.Cited.SequenceEqual(paper.Cited) && answer.Thread.Said.SequenceEqual(paper.Cited), "Redite : " + Show(answer));
         answer = await Ask(model = new() { Reading = Read("suite", "rien", "Imprimante", "oui") }, "c’est à dire ?", answer.Thread);
-        Require(model.Asked.Count == 1 && answer.Message.StartsWith("Le ticket résolu « Bourrage papier", StringComparison.Ordinal), "Redite d’une redite : " + Show(answer));
+        Require(model.Asked.Count == 1 && answer.Message.StartsWith("Le ticket clos « Bourrage papier", StringComparison.Ordinal), "Redite d’une redite : " + Show(answer));
         // At most two sources, those still readable; none of them, and the model answers as it does elsewhere.
         answer = await Ask(new() { Reading = Read("suite", "rien", "VPN", "non") }, "explique", RelaisThread.After(null, "VPN", "vpn", "Oui.", ["inconnu", Key("5103"), Key("5501")]));
-        Require(answer.Points.Select(p => p.SourceKey).SequenceEqual([Key("5103")]) && answer.Message.StartsWith("Le ticket résolu « Accès VPN impossible depuis la maison » dit [1] :\n1. Le certificat VPN de l’utilisateur avait expiré", StringComparison.Ordinal), "Redite de ce qui reste : " + Show(answer));
+        Require(answer.Points.Select(p => p.SourceKey).SequenceEqual([Key("5103")]) && answer.Message.StartsWith("Le ticket clos « Accès VPN impossible depuis la maison » dit [1] :\n1. Le certificat VPN de l’utilisateur avait expiré", StringComparison.Ordinal), "Redite de ce qui reste : " + Show(answer));
         model = new Model { Reading = Read("suite", "rien", "VPN refusé", "non"), Answer = "Utiles : 1\nRéinstallez [1]." };
         Require((await Ask(model, "explique", RelaisThread.After(null, "VPN refusé", "vpn", "Oui.", ["inconnu"]))).Message == "Réinstallez [1].", "Sans source lisible, le modèle.");
         // The subject is closed and another is opened in one message: it is the whole question, and the thread is left.

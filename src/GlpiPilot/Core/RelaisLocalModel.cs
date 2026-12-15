@@ -365,7 +365,7 @@ internal sealed class RelaisLocalModel
     /// engine gives the text so far each time it grows; the short process gives nothing before the end.</summary>
     internal async Task<string> WriteAsync(RelaisWriting writing, string text, CancellationToken ct, Action<string>? written = null)
     {
-        var ticket = RelaisPrompts.IsSameProblem(writing);
+        var ticket = RelaisPrompts.IsSameProblem(writing) || RelaisPrompts.IsRecord(writing.Instructions);
         var reading = ticket ? RelaisGenerationSettings.TicketReading.Current : null;
         var (effort, doubt) = ticket ? RelaisGenerationSettings.Tickets(_model) : ("off", 0);
         var think = effort != "off" && (double.IsPositiveInfinity(doubt) || reading?.Think == true);

@@ -115,14 +115,15 @@ internal static class RelaisTicketRecordChecks
         var absent = await Ask("Le ticket #7299 mentionne-t-il un devis ?", "1");
         Require(calls.Count == 0 && absent.Message.Contains("n’est pas dans la bibliothèque"), "Un dossier absent n’est pas lu.");
         var missing = await Ask("A-t-on pesé le colis dans le ticket #7201 ?", "aucun", state.Thread);
-        Require(calls.Count == 1 && !calls[0].Text.Contains(delivery) && missing.Message == "Le ticket #7201 ne le précise pas." && missing.Sources.Count == 0,
+        // Before it says that a record holds nothing, the model reads it a second time, thinking where it may.
+        Require(calls.Count == 2 && calls[1] == calls[0] && !calls[0].Text.Contains(delivery) && missing.Message == "Le ticket #7201 ne le précise pas." && missing.Sources.Count == 0,
             "Un autre numéro change de dossier sans affirmer qu’un geste n’a pas eu lieu.");
         var unknown = await Ask("Et le montant ?", "aucun", received.Thread);
-        Require(calls.Count == 3 && calls[2].Writing == RelaisPrompts.SameTicket && calls[2].Text.Contains(received.Thread!.Question)
+        Require(calls.Count == 4 && calls[3].Writing == RelaisPrompts.SameTicket && calls[3].Text.Contains(received.Thread!.Question)
             && unknown.Message.StartsWith("Le ticket #7202 ne le précise pas. Au relevé du 21/04/2026") && unknown.Named, "L’absence de précision conserve l’état daté.");
         const string fresh = "Le boîtier chauffe, que faire ?";
         var changed = await Ask(fresh, "aucun", solved.Thread, same: "non");
-        Require(calls.Count == 3 && calls[2].Writing == RelaisPrompts.SameTicket && changed.Steps.Any(s => s.Label.StartsWith("Recherche"))
+        Require(calls.Count == 4 && calls[3].Writing == RelaisPrompts.SameTicket && changed.Steps.Any(s => s.Label.StartsWith("Recherche"))
             && changed.Thread?.Root == fresh, "Une fausse suite repart en recherche.");
         await Ask(fresh, "1", pair, other);
         var cost = reads.ToArray();
@@ -140,6 +141,18 @@ internal static class RelaisTicketRecordChecks
         Require(calls.Count == 2 && calls[1].Text.Contains(problem), "Une question reste lisible même si le modèle signale un échec.");
         await Ask("Cherche d’autres tickets.", "1", pair);
         Require(calls.All(c => !c.Text.Contains(problem)), "Chercher ailleurs ne relit pas les tickets cités.");
+        // A search for tickets keeps the one it shows too: what is asked next is read in its record.
+        var searched = await TicketLibraryRelaisAssistant.AskAsync(store, installation, "Y a-t-il un ticket sur le papier qui manque ?", "", default, talk: new()
+        {
+            Quotes = true, Reads = true, Write = (writing, _, _, _) => Task.FromResult(RelaisPrompts.IsSameProblem(writing) ? "oui" : follow)
+        });
+        Require(searched.Mode == "incidents" && searched.Similar.Single().Ticket.Id == "7202" && searched.Thread!.Shown.SequenceEqual([Key("7202")]),
+            "La recherche retient le ticket qu’elle montre. " + searched.Message);
+        var direction = await Ask("Et dans l’autre sens ?", "3", searched.Thread);
+        Require(calls.Count == 2 && direction.Message.Contains(delivery) && direction.Similar.Single().Ticket.Id == "7202",
+            "« L’autre sens » reste une question sur le ticket montré. " + direction.Message);
+        Require(new[] { "Et dans l’autre sens ?", "Et de l’autre côté ?" }.All(q => !RelaisAttribution.Leaves(q))
+            && new[] { "Et l’autre ticket ?", "Tu en as d’autres ?", "Une autre panne, côté serveur ?" }.All(RelaisAttribution.Leaves), "Seul un autre ticket quitte l’échange.");
         var retold = await Ask("Explique plus simplement.", "1", solved.Thread,
             "suite | rien | balance");
         Require(calls.Count == 1 && retold.Message.Contains("Retirez les piles."), "La redite reprend la réponse sans sélectionner de passages.");
