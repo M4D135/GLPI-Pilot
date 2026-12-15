@@ -654,11 +654,55 @@ internal static class RelaisIncidentIntentChecks
         var without=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm);
         Require(without is null && read.Count==8 && read.ToHashSet().SetEquals(cabinets),
             "Sans titre, seuls les trois premiers tickets puis les cinq suivants sont lus.");
+        var queries=new List<string>();
+        await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,
+            (text,ct)=>{ queries.Add(text); return Meaning(text,ct); },confirm,title:_=>Task.FromResult(question));
+        Require(queries.Count==1,"Un titre identique à la question ne relance pas le calcul du sens.");
         read.Clear();
         var offered=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm,title:_=>Task.FromResult(title));
         Require(read.Count==10 && read.ToHashSet().SetEquals([..cabinets,first.Seed.Title,second.Seed.Title])
             && offered?.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7312"])==true,
             "Au second tour, les deux plus proches du titre sont lus au-delà du cinquième rang, le troisième est ignoré et seul le ticket reconnu est montré.");
+
+        // The fourth reading starts the second round. A list still needs the remaining tickets.
+        RelaisIncidentIntent.Confirmation clear=(_,ticket,_,_,_)=>
+        {
+            read.Add(ticket);
+            return Task.FromResult(new RelaisIncidentIntent.Opinion(read.Count>=4,read.Count>=4 ? 6 : -6));
+        };
+        read.Clear();
+        var stopped=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,clear);
+        Require(read.Count==4 && stopped?.Similar.Count==1,"Au second tour aussi, un oui à six points suffit pour un problème décrit.");
+        read.Clear();
+        var listed=await RelaisIncidentIntent.FindAsync(store,installation,new("badge",[]),question,default,rank,Meaning,clear);
+        Require(read.Count==8 && listed.Similar.Count==5,"Une liste poursuit les cinq lectures du second tour.");
+
+        var calls=new List<RelaisWriting>();
+        var talk=new RelaisTalk
+        {
+            Rank=rank,
+            Vectors=(texts,_)=>Task.FromResult<byte[][]?>(texts.Select(t=>t==title ? new byte[]{1,127} : [127,1]).ToArray()),
+            Write=(writing,text,_,_)=>
+            {
+                calls.Add(writing);
+                return Task.FromResult(writing==RelaisPrompts.Understand ? "recherche | badge | "+title
+                    : text.Contains(second.Seed.Title,StringComparison.Ordinal) ? "oui" : "non");
+            }
+        };
+        var local=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Quels tickets parlent du badge ?","",default,talk:talk);
+        Require(calls.IndexOf(RelaisPrompts.Understand)==3 && calls.Count(w=>w==RelaisPrompts.Understand)==1
+            && local.Similar is [var match] && match.Key==second.Key,"La liste demande un titre au modèle seulement après les premiers refus.");
+        calls.Clear();
+        var fallback=await RelaisAnswer.AskAsync(store,installation,question,talk,false,default,null);
+        Require(calls.Count(w=>w==RelaisPrompts.Understand)==1 && fallback.Similar is [var found] && found.Key==second.Key,
+            "Le repli réutilise le titre de la première lecture.");
+
+        for (var i=0;i<22;i++) await SaveIncidentAsync(store,site,(7350+i).ToString(),"Casier "+i,"La clé du casier "+i+" tourne mal.");
+        var journal=new RelaisJournal();
+        using (RelaisJournal.Use(journal))
+            await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,confirm,title:_=>Task.FromResult(title));
+        Require(journal.Steps().Where(s=>s!["parSens"] is not null).Select(s=>s!["parSens"]!.AsArray().Count).SequenceEqual([32,32]),
+            "La question et le titre cherchent chacun les 32 descriptions les plus proches.");
     }
 
     private static async Task VerifierEcartsDesTicketsReconnusAsync(string root,string site)
@@ -676,16 +720,30 @@ internal static class RelaisIncidentIntentChecks
             (await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,Recognise(north,south)))!
                 .Similar.Select(m=>m.Ticket.Id).ToArray();
         Require((await Reported(6,1)).SequenceEqual(["7401"]),"Pour un problème décrit, seul le premier ticket reste avec des écarts de 6 et 1.");
+        Require((await Reported(6,7)).SequenceEqual(["7401"]),"À six points exactement, le second dossier n’est plus lu.");
+        Require((await Reported(5.9,7)).SequenceEqual(["7402","7401"]),"Sous six points, le suivant peut encore passer devant.");
         Require((await Reported(5,3)).SequenceEqual(["7401"]),"Une différence de deux points exclut déjà le second ticket.");
         Require((await Reported(5,3.5)).SequenceEqual(["7401","7402"]),"À moins de deux points du premier, le second ticket reste proposé.");
         Require((await Reported(6.5,6)).SequenceEqual(["7401"]),"Un problème décrit reconnu nettement dès le premier ticket ne fait pas lire le suivant.");
         Require((await Reported(null,null)).SequenceEqual(["7401","7402"]),"Sans écart mesuré, les deux tickets reconnus restent proposés.");
+        Require((await Reported(5,null)).SequenceEqual(["7401"]),"Un avis sans marge ne rejoint pas un oui mesuré.");
         var found=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6,1));
         Require(found.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401"]),
             "Une demande explicite de tickets suit la même règle : avec des écarts de 6 et 1, seul le premier reste.");
         var all=await RelaisIncidentIntent.FindAsync(store,installation,new("borne",[]),"Quels tickets parlent de la borne ?",default,rank,Meaning,Recognise(6.5,6));
         Require(all.Similar.Select(m=>m.Ticket.Id).SequenceEqual(["7401","7402"]),
             "Une demande explicite de tickets les lit tous, même après un ticket reconnu nettement.");
+        var refused=await RelaisIncidentIntent.FindAsync(store,installation,new("horodateur",[]),question,default,rank,Meaning,
+            (_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(false)));
+        Require(refused.Similar.Count==0 && refused.Message.Contains("résultats examinés",StringComparison.Ordinal),
+            "Après lecture, un mot absent ne prouve pas l’absence du problème.");
+
+        var reads=0;
+        for (var n=0;n<9;n++) await SaveIncidentAsync(store,site,(7410+n).ToString(),"Compteur "+n,"Le compteur clignote dans la salle "+n+".");
+        var words=await RelaisIncidentIntent.FindAsync(store,installation,new("compteur",[]),"Quels tickets parlent du compteur ?",default,
+            confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(true,++reads==8 ? 8 : 3)));
+        Require(reads==8 && words.SimilarCount==1 && words.Similar.Count==1,
+            "Par les mots seuls, les huit avis sont comparés avant de choisir les tickets.");
     }
 
     private static async Task CheckMentionsAsync(string root,string site)
@@ -754,6 +812,10 @@ internal static class RelaisIncidentIntentChecks
             && !dossier.Contains("Ancien suivi",StringComparison.Ordinal)
             && dossier.EndsWith("\nTâche : Contrôle du ressort.\nSolution : "+solution[..600],StringComparison.Ordinal),
             "Le dossier long réserve la solution et les derniers événements, le reclasseur lit le début de la description.");
+        var older=await SaveIncidentAsync(store,site,"7206","Mécanisme",longDescription,5,"Résolu",
+            Row("Solution","01/01/2026",solution),Row("Suivi","02/01/2026",new string('x',1500)));
+        Require(RelaisIncidentIntent.TicketText(older).Contains("\nSolution : "+solution[..600]+"\nSuivi : ",StringComparison.Ordinal),
+            "Une solution ancienne garde sa place avant un suivi récent trop long.");
         pending.ConfirmationPending=true;
         var excerpt=new RelaisMentionPassage("Description du ticket",description);
         Require(RelaisNamedTickets.Mention(pending,new HashSet<string>(),excerpt).Passages.SequenceEqual([excerpt]),

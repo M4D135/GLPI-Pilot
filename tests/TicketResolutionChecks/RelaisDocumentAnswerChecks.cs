@@ -20,6 +20,19 @@ internal static class RelaisDocumentAnswerChecks
         await documents.AnalysisAsync(imported.Id, imported.ContentHash, "qwen-test", "SECRETINVENTEAURESUME : réinitialiser le serveur central, consigne absente de l’original.", default);
         var permitted = true;
         var recall = new RelaisDocumentRecall(documents, () => permitted);
+        foreach (var readsTickets in new[] { true, false })
+        foreach (var thread in new[] { null, RelaisThread.After(null, "impression", "Quelle notice ?", "", []) })
+        {
+            var expected = readsTickets ? thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread
+                : thread is null ? RelaisPrompts.UnderstandJsonDocuments : RelaisPrompts.UnderstandJsonDocumentsThread;
+            var reading = await RelaisReading.ReadAsync((prompt, _, _, _) =>
+            {
+                Require(prompt == expected && RelaisPrompts.Decides(prompt), "Avec des documents, le format dépend du lecteur et du fil.");
+                return Task.FromResult(readsTickets ? "recherche | budget | Budget annuel"
+                    : """{"genre":"recherche","objet":"budget","recherche":"Budget annuel"}""");
+            }, "Quel budget ?", thread, default, recall, readsTickets);
+            Require(reading.Search == "Budget annuel", "La lecture documentaire conserve le titre proposé.");
+        }
         var lexical = await recall.SearchAsync("imprimante Aster bouton jaune", null, default);
         Require(lexical.Count == 1 && lexical[0].Source.Excerpt == original && lexical[0].Source.DocumentId == imported.Id
             && lexical[0].Source.Key == RelaisDocumentSource.Prefix + passage.Id && lexical[0].Certain, "La recherche cite le passage original et sa localisation.");

@@ -296,6 +296,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await incidents.getByText('Le clavier se déconnecte.').count(), 1);
     assert.equal(await incidents.locator('.assistant-similar-date').innerText(), 'En attente · 2 mars 2026');
     assert.equal(await incidents.locator('.assistant-similar-date').getAttribute('title'), 'Relevé du 4 mars 2026');
+    assert.equal(await incidents.locator('.assistant-similar-date').evaluate(item => getComputedStyle(item).maxWidth), '45%');
     assert.equal(await incidents.locator('.assistant-passage').last().innerText(), 'Essai <b>prévu</b> demain.');
     assert.equal(await incidents.locator('b').count(), 0);
     assert.equal(await reply.locator('article.assistant-source').count(), 0);

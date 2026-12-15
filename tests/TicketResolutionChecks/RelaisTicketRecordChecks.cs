@@ -83,6 +83,13 @@ internal static class RelaisTicketRecordChecks
         }
 
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
+        foreach (var solution in new[] { true, false })
+        {
+            var prompt = RelaisPrompts.TicketRecord(2, solution);
+            Require(RelaisChatPolicy.Instructions(prompt.Instructions) == prompt.Instructions && prompt.Tokens == 24
+                && prompt.Grammar == "root ::= \"aucun\" " + (solution ? "| \"solution\" " : "") + "| n (\",\" \" \"? n){0,3}\nn ::= \"1\" | \"2\"\n",
+                "La sélection reste bornée aux passages du dossier, sans consigne de rédaction.");
+        }
         var solved = await Ask(named, "solution");
         Require(calls.Count == 1 && calls[0].Writing.Grammar!.Contains("\"solution\"") && calls[0].Text.EndsWith(named)
             && solved.Thread!.Cited.SequenceEqual([Key("7201")]) && solved.Message.Contains("Retirez les piles.") && solved.Message.Contains("Relancez le calibrage."),
@@ -109,11 +116,28 @@ internal static class RelaisTicketRecordChecks
             "Un ordre du dossier n’est montré qu’entre guillemets.");
         var pair = RelaisThread.After(null, "matériel", "Que s’est-il passé ?", "", [Key("7201"), Key("7203")]) with { Shown = [Key("7202")] };
         var second = await Ask("Et le refroidissement ?", "7", pair);
+        Require(second.Similar.Count == 0 && !second.Message.Contains("#7201"),
+            "Un dossier sans passage retenu disparaît de la réponse.");
         Require(calls.Count == 2 && calls[1].Text.Contains("#7201") && calls[1].Text.Contains("#7203") && !calls[1].Text.Contains("#7202")
             && second.Sources.Single().Ticket.Id == "7203" && second.Message.Contains("ventilateur") && second.Thread!.Cited.Single() == Key("7203"),
             "Les deux tickets cités passent avant le ticket montré. Seul le second répond. " + second.Message);
         var absent = await Ask("Le ticket #7299 mentionne-t-il un devis ?", "1");
         Require(calls.Count == 0 && absent.Message.Contains("n’est pas dans la bibliothèque"), "Un dossier absent n’est pas lu.");
+        var duplicate = await Ask(named, "2, 1,2");
+        Require(duplicate.Message == next.Message, "Chaque passage choisi n’est cité qu’une fois.");
+        using (RelaisGenerationSettings.Use(new("off")))
+        {
+            var once = await Ask(named, "aucun");
+            Require(calls.Count == 1 && once.Message == "Le ticket #7201 ne le précise pas.",
+                "Réflexion désactivée, le dossier n’est lu qu’une fois.");
+        }
+        var recovered = await RelaisAnswer.AskAsync(store, installation, named, new()
+        {
+            Write = (_, _, _, _) => Task.FromResult(RelaisGenerationSettings.TicketReading.Current?.Think == true ? "2" : "aucun")
+        }, false, default, null);
+        Require(recovered.Message.Contains(attempt) && recovered.Sources.Single().Ticket.Id == "7201"
+            && RelaisGenerationSettings.TicketReading.Current is null,
+            "La relecture réfléchie peut retrouver un passage avant de conclure à son absence.");
         var missing = await Ask("A-t-on pesé le colis dans le ticket #7201 ?", "aucun", state.Thread);
         // Before it says that a record holds nothing, the model reads it a second time, thinking where it may.
         Require(calls.Count == 2 && calls[1] == calls[0] && !calls[0].Text.Contains(delivery) && missing.Message == "Le ticket #7201 ne le précise pas." && missing.Sources.Count == 0,
@@ -158,6 +182,11 @@ internal static class RelaisTicketRecordChecks
         Require(calls.Count == 1 && retold.Message.Contains("Retirez les piles."), "La redite reprend la réponse sans sélectionner de passages.");
         Require(RelaisThread.ShownKeys([Key("7201"), Key("7202"), Key("7203")]).Count == 0
             && RelaisThread.ShownKeys([Key("7201"), Key("7202")]).Count == 2, "Un troisième ticket montré écarte toute la liste.");
+        Require(RelaisThread.ShownKeys([Key("7201"), Key("7201"), RelaisSheet.Prefix + "1", Key("7202")])
+            .SequenceEqual([Key("7201"), Key("7202")]), "Le fil ne compte que les tickets distincts.");
+        var foreign = RelaisTicketRecord.For("https://elsewhere.invalid", again, pair)!;
+        var outside = await foreign.AnswerAsync(store, "https://elsewhere.invalid", again, new() { Write = (_, _, _, _) => Task.FromResult("1") }, false, default);
+        Require(outside.Answer is null, "Les dossiers du fil restent dans leur installation.");
 
         foreach (var size in new[] { 0, 180 })
         {
@@ -177,12 +206,15 @@ internal static class RelaisTicketRecordChecks
             Require(calls.Count == 1 && fallback.Steps.Any(s => s.Label.StartsWith("Recherche")), "Choix refusé, recherche reprise pour " + invalid);
         }
         using var stop = new CancellationTokenSource();
+        var beforeStop = journal.Steps().Count;
         try
         {
             await Ask(named, "1", during: () => { stop.Cancel(); return Task.CompletedTask; }, ct: stop.Token);
             throw new InvalidOperationException("L’arrêt n’a pas été respecté.");
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        Require(!journal.Steps().Skip(beforeStop).Any(s => (string?)s!["etape"] == "passages"),
+            "Une sélection annulée ne valide aucun passage.");
         async Task Modify(string id)
         {
             var seed = (await store.GetAsync(Key(id)))!.Seed;

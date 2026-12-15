@@ -5,6 +5,17 @@ using GlpiPilot.Runtime;
 internal static class RelaisFollowUpChecks
 {
     internal static IReadOnlyList<(string, Func<Task>)> Create() => [
+        ("Relais actions: le fil restauré conserve les tickets montrés et la recherche connectée utilise le titre", async () =>
+        {
+            await using var f = new SessionFixture();
+            var key = TicketLibraryRules.Key(new("405", RelaisResponseBrowser.TicketUrl("405")));
+            var thread = RelaisThread.After(null, "badge", "Quel ticket ?", "Voici le ticket.", []) with { Shown = [key] };
+            Require(f.App.RestoreRelaisThreadFixture(thread)?.Shown.SequenceEqual([key]) == true,
+                "Un ticket montré reste disponible après restauration du fil.");
+            await f.App.SeedRelaisComposedFixtureAsync("405", "Badge refusé", "Le badge a été remplacé.");
+            Require((await f.App.IncidentQueriesFixtureAsync(key)).SequenceEqual(["badge", "Lecteur de badges bloqué"]),
+                "Après un refus, la recherche connectée essaie le titre du modèle.");
+        }),
         ("Relais actions: live follow-ups stay on the one ticket named before, and another subject leaves it", async () =>
         {
             var browser = new RelaisResponseBrowser();
@@ -38,6 +49,27 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
+        internal RelaisThread? RestoreRelaisThreadFixture(RelaisThread thread) =>
+            RelaisThreadOf(JsonSerializer.SerializeToElement(new { thread }, Json));
+
+        internal async Task<List<string>> IncidentQueriesFixtureAsync(string key)
+        {
+            var ticket = (await TicketLibrary.GetAsync(key))!;
+            await TicketLibrary.RelaisSaveDescriptionsAsync(RelaisVectors.Model, [new(key, false, ticket.ContentHash, [127, 1])], default);
+            var chat = new RelaisConversation { Installation = ticket.Installation, Profile = Settings.ActiveSourceId, Audience = "tech" };
+            var queries = new List<string>();
+            var talk = new RelaisTalk
+            {
+                Rank = (_, texts, _) => Task.FromResult<float[]?>(new float[texts.Count]),
+                Vectors = (texts, _) => { queries.AddRange(texts); return Task.FromResult<byte[][]?>([[127, 1]]); },
+                Write = (prompt, _, _, _) => Task.FromResult(prompt == RelaisPrompts.Understand
+                    ? "recherche | badge | Lecteur de badges bloqué" : "non")
+            };
+            // Refuse every local candidate so no live ticket is opened.
+            await FindRelaisIncidentsAsync(chat, talk, new("badge", []), "Quels tickets parlent du badge ?", [], (_, _) => { }, default);
+            return queries;
+        }
+
         internal async Task<(string Conversation, string[] Ids, RelaisReading Reading, int Asked)> AnswerRelaisLiveFixtureAsync(string question, string conversation,
             string same = "", bool failed = false, string subject = "badge du gardien")
         {

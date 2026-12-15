@@ -692,6 +692,18 @@ internal static class RelaisLlamaChecks
             }
 
             // The caller decides when to think. Each call reports the margin of its own answer.
+            try
+            {
+                RelaisGenerationSettings.TicketTrial = ("high", 2);
+                var reader = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                foreach (var think in new[] { false, true })
+                {
+                    using var reading = new RelaisGenerationSettings.TicketReading(think);
+                    var recordRequest = Seen(await reader.WriteAsync(RelaisPrompts.TicketRecord(2, false), "Passages du dossier", default));
+                    Require((recordRequest.Thought > 0) == think, "Le moteur ne réfléchit au dossier que sur demande.");
+                }
+            }
+            finally { RelaisGenerationSettings.TicketTrial = null; }
             Use("hesitates");
             try
             {

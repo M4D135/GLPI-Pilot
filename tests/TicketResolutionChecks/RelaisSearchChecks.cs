@@ -100,10 +100,15 @@ internal static class RelaisSearchChecks
         var duplicates = same[0].Also.Prepend(same[0].Ticket).Select(t => t.Document.Key).ToList();
         Require((await RelaisSearch.CasesAsync(store, installation, duplicates, "Comment corriger l’imprimante ?", 8, false, default, [duplicates[0]])).Count == 0,
             "Les vrais doublons d’une solution écartée restent écartés.");
+        var empty = new RelaisRanking([], new Dictionary<string, double>(), []);
+        var separate = await RelaisSearch.CandidatesAsync(store, installation, empty, "Imprimante", null, same, [], default);
+        Require(separate.Select(c => c.Ticket.Document.Key).SequenceEqual(duplicates) && separate.All(c => c.Also.Count == 0),
+            "Deux tickets de même solution sont lus séparément.");
         var other = opposed[1].Ticket.Document.Key;
         var ranking = new RelaisRanking([], new Dictionary<string, double>(), []) { ToConfirm = [duplicates[1], other], Left = [duplicates[0]] };
         var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, "Imprimante", null, [], [], default);
         Require(candidates.Single().Ticket.Document.Key == other, "Le voisin par le sens ne réintroduit pas une solution écartée par la mémoire.");
+        var pool = new List<RelaisCase>();
         foreach (var (first, second) in new[]
         {
             ("Régler l’attente sur 5 secondes.", "Régler l’attente sur 8 secondes."),
@@ -111,7 +116,22 @@ internal static class RelaisSearchChecks
             ("Contrôler le réseau.", "Controler le réseau."),
             ("Ouvrir le menu; valider.", "Ouvrir le menu, valider.")
         })
-            Require((await Pair(first, second)).Count == 2, "Seuls les espaces et la casse peuvent être ignorés dans une solution : " + second);
+        {
+            var pair = await Pair(first, second);
+            Require(pair.Count == 2, "Seuls les espaces et la casse peuvent être ignorés dans une solution : " + second);
+            pool.AddRange(pair);
+        }
+        var keys = pool.Select(c => c.Ticket.Document.Key).ToList();
+        var full = await RelaisSearch.CandidatesAsync(store, installation, empty, "Imprimante", null, pool, [], default);
+        var extra = empty with { ToConfirm = [keys[0], keys[4], keys[5], keys[6]] };
+        var completed = await RelaisSearch.CandidatesAsync(store, installation, extra, "Imprimante", null, pool[..4], pool[4..], default);
+        Require(full.Select(c => c.Ticket.Document.Key).SequenceEqual(keys.Take(6))
+            && completed.Select(c => c.Ticket.Document.Key).SequenceEqual(keys.Take(6)),
+            "Six tickets distincts au plus, compléments compris.");
+        var filtered = await RelaisSearch.CandidatesAsync(store, installation, extra with { Left = [keys[4]] },
+            "Imprimante", [keys[5]], pool[..1], pool[1..], default);
+        Require(filtered.Select(c => c.Ticket.Document.Key).SequenceEqual([keys[0], keys[6]]),
+            "Un complément du reclasseur ne rétablit ni refus mémorisé ni solution déjà essayée.");
         var prefix = "Débrancher puis rebrancher le câble. " + new string('x', 64 * TicketLibrarySearch.ChunkCharacters);
         var longSolutions = await Pair(prefix + " Couper l’alimentation.", prefix + " Rétablir l’alimentation.");
         Require(longSolutions.Count == 2 && longSolutions.All(c => c.Ticket.Best!.Parts.Count == 64),
