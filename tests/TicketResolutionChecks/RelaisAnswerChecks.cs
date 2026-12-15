@@ -995,23 +995,28 @@ internal static class RelaisAnswerChecks
         IEnumerable<string> Readings() => model.Asked.Where(a => RelaisPrompts.IsSameProblem(a.Writing)).Select(a => a.Text);
         string Seen() => string.Join(", ", Readings().Select(text => text.Split('\n')[1]));
         var order = new[] { 0, 3, 1, 4, 5 }.Select(i => Prompt(i)).ToArray();
-        Replies("5", "non", "4", "3", "non");
+        Replies("1", "non", "3");
         var answer = await Ask(talk);
-        Require(model.Asked.Count == 7 && Readings().SequenceEqual(order) && model.Answered.Text.Contains("Remplacer les patins.", StringComparison.Ordinal)
-            && !model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal) && !model.Answered.Text.Contains("Nettoyer", StringComparison.Ordinal)
-            && answer.Similar.Select(m => m.Ticket.Id).SequenceEqual(["9612"]), "Seule la meilleure solution va en rédaction, à deux points la voisine disparaît. " + Seen() + Show(answer));
+        Require(model.Asked.Count == 5 && Readings().SequenceEqual(order.Take(3)) && model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal)
+            && !model.Answered.Text.Contains("Remplacer les patins.", StringComparison.Ordinal) && !model.Answered.Text.Contains("Nettoyer", StringComparison.Ordinal)
+            && answer.Similar.Count == 0 && thoughts.All(t => !t),
+            "Un « oui » étroit laisse lire la suite, le premier « oui » assuré l’arrête ; seule sa solution va en rédaction, à deux points la voisine disparaît. " + Seen() + Show(answer));
+        Replies("1.5", "non", "3");
+        answer = await Ask(talk);
+        Require(Readings().SequenceEqual(order.Take(3)) && model.Answered.Text.Contains("Changer la vitre.", StringComparison.Ordinal)
+            && answer.Similar.Select(m => m.Ticket.Id).SequenceEqual(["9611"]), "À moins de deux points, la voisine reste proposée. " + Seen() + Show(answer));
         Replies("non");
         answer = await Ask(talk with { Rank = null, Vectors = null });
         Require(model.Asked.Count == 2 && Readings().Single() == Prompt(5) && answer.Sources.Count == 0 && answer.Similar.Count == 0,
             "Même hors preuve stricte, aucun conseil général ne suit un refus sans autre source.");
 
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
-        Replies("3.5", "5", "-1", "2.9", "non");
+        Replies("1.5", "3");
         var journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(talk);
-        Require(model.Asked.Count == 6 && Readings().SequenceEqual(order) && model.Asked.Skip(1).All(a => a.Writing == RelaisPrompts.SameProblem)
-            && thoughts.All(t => !t) && journal.Steps().Count(s => (string?)s!["etape"] == "avis") == 5,
-            "Ordre réuni, puis voisins par le sens et les mots. Une marge franche évite toute réflexion. " + Seen());
+        Require(model.Asked.Count == 3 && Readings().SequenceEqual(order.Take(2)) && model.Asked.Skip(1).All(a => a.Writing == RelaisPrompts.SameProblem)
+            && thoughts.All(t => !t) && journal.Steps().Count(s => (string?)s!["etape"] == "avis") == 2,
+            "Ordre réuni, puis voisins par le sens et les mots. Un « oui » assuré arrête la lecture, une marge franche évite toute réflexion. " + Seen());
         Require(shown.Count == 0 && answer.Sources.Single().Ticket.Id == "9614" && answer.Similar.Single().Ticket.Id == "9611"
             && answer.SimilarCount == 1 && answer.Message.Contains("117. Rétablir le courant.", StringComparison.Ordinal) && !answer.Message.Contains("Nettoyer le rouleau.", StringComparison.Ordinal)
             && answer.Steps.Any(s => s.Label.Contains("reconnu", StringComparison.Ordinal)) && answer.Unverified.Count == 0, "La meilleure marge donne la seule solution intégrale. " + Show(answer));
@@ -1021,8 +1026,8 @@ internal static class RelaisAnswerChecks
         Require(Readings().SequenceEqual(order) && answer.Sources.Single().Ticket.Id == "9611" && thoughts.All(t => !t), "Sans marge, le premier reconnu décide. " + Show(answer));
         Replies("2", "2", "-1", "-3", "-4");
         answer = await Ask(talk);
-        Require(Readings().SequenceEqual(order) && answer.Sources.Single().Ticket.Id == "9611" && answer.Similar.Single().Ticket.Id == "9614"
-            && thoughts.All(t => !t), "À égalité le premier décide, au seuil le oui est franc.");
+        Require(Readings().SequenceEqual(order.Take(1)) && answer.Sources.Single().Ticket.Id == "9611" && answer.Similar.Count == 0
+            && thoughts.All(t => !t), "Au seuil, le « oui » est assuré : la lecture s’arrête au premier, sans réflexion.");
         Replies("-2", "-3", "-0.5", "-4", "-5", "-1", "-6", "-6", "4");
         journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(talk);

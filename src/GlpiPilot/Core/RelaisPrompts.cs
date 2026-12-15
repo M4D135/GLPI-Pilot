@@ -24,6 +24,9 @@ internal static class RelaisThresholds
     internal const int Tickets = 3, SolutionCandidates = 6, SolutionsCited = 1;
     // How close to the ticket cited another one is still offered, and the gap that no ticket about another problem reached: 480 read.
     internal const double SimilarGap = 2, ClearGap = 6;
+    // A « oui » no narrower than this ends the reading of solutions. On the real questions measured, the ticket expected came
+    // before any other recognised; below it, the model may reflect, and the reading goes on.
+    internal const double SureGap = 2;
     // Where none is recognised, the closest refusals read again with the other wording: how many, and how far from « oui ».
     internal const int Rereads = 3;
     internal const double RereadGap = 5;
