@@ -10,7 +10,9 @@ internal static class RelaisIncidentIntent
     /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
     internal const string Incident = "incident";
 
-    private const string State = @"resolus? (?:ou|et) (?:clos|clotures?)|(?:encore )?ouverts?|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
+    private const string Active = @"(?:encore )?ouverte?s?|en cours(?: \(?(?:attribues?|planifies?)\)?)?|en attente|en suspens";
+    private const string Copula = @"(?:(?:qui\s+)?(?:sont|est|reste|restent)\s+)?";
+    private const string State = Active + @"|resolus? (?:ou|et) (?:clos|clotures?)|(?:(?:qui )?(?:ne sont|n['’]est) pas|non|pas) resolus?|nouveaux?|nouveau|attribues?|planifies?|resolus?|clos|clotures?";
     private static readonly Regex TrailingState = new(@"(?:,?\s+(?:(?:qui sont|de statut|avec le statut|au statut|uniquement|seulement)\s+)?)(?<etat>" + State + @")\s*[?!.]*$", RegexOptions.CultureInvariant);
     // A group is a filter where a determiner names it (« du groupe réseau »), not in « un achat groupé ».
     private const string Assignment = @"technicien\w*|(?:du|au|aux|le|les|des|un|une|par|de|d['’]|mon|son|notre|votre|leur)\s+groupes?|assignes? (?:a|au)|attribues? (?:a|au)|demandeurs?|beneficiaires?|priorites?|categories?";
@@ -28,13 +30,13 @@ internal static class RelaisIncidentIntent
     private const string Regained = @"(?:tickets?|incidents?|signalements?)";
     private static readonly Regex Listing = new(
         @"^(?:(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
-        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)|" + Regain + @"(?:(?:les?|la|des|une?)\s+|l['’]\s*)" + Regained + @")\b(?:\s+(?:(?:qui\s+)?(?:sont|est)\s+)?(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
+        @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)|" + Regain + @"(?:(?:les?|la|des|une?)\s+|l['’]\s*)" + Regained + @")\b(?:\s+" + Copula + @"(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     // « … ou c’est nouveau ? », « … ou je suis le premier ? » is the other half of the question, not the state of the tickets wanted.
     private static readonly Regex Otherwise = new(@"[\s,]*\bou\s+(?:(?:bien|alors|sinon)\s+)?(?:(?:est-ce(?:\s+que\s+c['’]est)?|c['’]est|serait-ce|ce\s+serait)\s+(?:(?:quelque chose|un cas|un probleme|une panne|un souci)\s+(?:de\s+)?)?(?:tout\s+)?(?:nouve(?:au|lle)|inedit|(?:la|une)\s+premiere(?:\s+fois)?)|(?:est-ce\s+que\s+)?(?:je\s+suis|on\s+est|nous\s+sommes)\s+les?\s+(?:premiers?|seuls?)|pas(?:\s+(?:encore|du tout))?|non|jamais)(?=\s*(?:[?!.]|$))", RegexOptions.CultureInvariant);
     // « Je cherche ce ticket pour voir s’il y a une solution connue »: what the ticket is wanted for. Its recorded solution comes with it.
     private static readonly Regex Purpose = new(@"(?<=\b" + Regained + @"\b[^?!.;:]{0,60}?)[\s,]*\b(?:pour|afin\s+de)\s+(?:voir|savoir|verifier|regarder|connaitre|consulter|lire)\s+[^?!.;:]{0,50}\bsolutions?\b[^?!.;:]{0,30}(?=[?!.;:]|$)", RegexOptions.CultureInvariant);
-    private const string Noun = @"(?:tickets?|incidents?|dossiers?|demandes?|signalements?|retours?\s+(?:d['’]\s*|des\s+|de\s+l['’]\s*)?(?:utilisat(?:eur|rice)s?|agents?|collegues?|usagers?))";
+    private const string Noun = @"(?:cas(?=\s+" + Copula + @"(?:" + Active + @")\b)|tickets?|incidents?|dossiers?|demandes?|signalements?|retours?\s+(?:d['’]\s*|des\s+|de\s+l['’]\s*)?(?:utilisat(?:eur|rice)s?|agents?|collegues?|usagers?))";
     // Whether a ticket exists, which one it is, whether it was opened or reported, or a request to find it.
     private const string Aside = @"(?:par le passe|a (?:votre|ta|ma) connaissance|quelque part|recemment|dans (?:la base|la bibliotheque|glpi|l['’]historique|les tickets|nos tickets)|deja|encore|aussi|egalement|jamais)";
     private const string Asides = @"(?:\s+|(?:(?:\s*,\s*|\s+)" + Aside + @")+(?:\s*,\s*|\s+))";
@@ -45,15 +47,19 @@ internal static class RelaisIncidentIntent
     private const string Reported = @"(?:(?:est-ce (?:qu['’]\s*|que\s+))?(?:quelqu['’]un|un agent|un collegue|d['’]autres(?:\s+\p{L}+)?|on)\s+(?:l['’]\s*)?" + Have + @"\s+(?:deja\s+)?(?:(?:ouvert|cree|fait|saisi|depose|signale|remonte|declare|demande|rencontre|constate)\w*|eu|vu)\b(?:\s+(?:un|une|des|le|la|ce|cette)\s+" + Noun + @")?"
         + @"|(?:est-ce qu['’]\s*)?(?:(?:ca|cela|ce probleme|ce souci)\s+)?" + Have + @"\s+(?:deja\s+)?ete\s+(?:signale|remonte|declare)\w*)";
     private const string Find = @"(?:peux-tu\s+|pouvez-vous\s+|pourriez-vous\s+|merci de\s+)?(?:me\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|recherche[rz]?|donne[rz]?|indique[rz]?|montre[rz]?)(?:-le|-la|-les|-moi)?\s+(?:moi\s+)?(?:ce|cet|cette|ces|le|la|les|un|une|des)\s+(?:(?:numero|reference)\s+(?:du|de la|des)\s+)?" + Noun;
+    // A record qualified by its state can be a short request. A mention anywhere in a sentence could instead name a file folder.
+    private const string ActiveAsk = @"(?:" + Find + @"|(?<question>(?:(?:tu|vous|on)\s+\p{L}+\s+)?(?:(?:une?|des|les?|la)\s+|l['’]\s*)?)" + Noun
+        + @")\s+" + Copula + @"(?<etat>" + Active + @")(?=\W|$)";
+    private static readonly Regex ActiveRecord = new(@"^(?<ask>" + ActiveAsk + @")\s*(?<sujet>.*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline);
     // What may follow the request: the state asked for, and words pointing back to the description.
-    private const string After = @"(?:\s+(?<etat>" + State + @"))?(?:\s+(?:a ce sujet|la[- ]dessus|sur ce sujet|sur ce point|sur ce probleme|pour (?:ca|cela)|qui en parle\w*|qui (?:le|la|les|en) (?:mentionne|decri|parle|trait)\w*|correspondant\w*|qui (?:y )?correspond\w*|similaires?|semblables?|de ce (?:type|genre)|comme (?:ca|celui-ci|celle-ci)|en parle\w*|parle\w* de (?:ca|cela)|(?:le|la|les|en) (?:mentionne|decri|trait)\w*|mentionne\w*|correspond\w*|concerne\w* (?:ca|cela)|traite\w* de (?:ca|cela)|s['’]y rapporte\w*|y fait reference|fait reference a (?:ca|cela)|(?:est-ce|c['’]est)\s+(?:signale|decrit|mentionne|consigne)\w*|(?:est|a ete|ont ete|sont)\s+(?:deja\s+)?(?:ouvert|cree|signale|enregistre)\w*|deja|encore|actuellement|en ce moment|svp|s['’]il (?:te|vous) plait))*";
+    private const string After = @"(?:\s+" + Copula + @"(?<etat>" + State + @"))?(?:\s+(?:a ce sujet|la[- ]dessus|sur ce sujet|sur ce point|sur ce probleme|pour (?:ca|cela)|qui en parle\w*|qui (?:le|la|les|en) (?:mentionne|decri|parle|trait)\w*|correspondant\w*|qui (?:y )?correspond\w*|similaires?|semblables?|de ce (?:type|genre)|comme (?:ca|celui-ci|celle-ci)|en parle\w*|parle\w* de (?:ca|cela)|(?:le|la|les|en) (?:mentionne|decri|trait)\w*|mentionne\w*|correspond\w*|concerne\w* (?:ca|cela)|traite\w* de (?:ca|cela)|s['’]y rapporte\w*|y fait reference|fait reference a (?:ca|cela)|(?:est-ce|c['’]est)\s+(?:signale|decrit|mentionne|consigne)\w*|(?:est|a ete|ont ete|sont)\s+(?:deja\s+)?(?:ouvert|cree|signale|enregistre)\w*|deja|encore|actuellement|en ce moment|svp|s['’]il (?:te|vous) plait))*";
     private static readonly Regex AnotherSubject = new(@"\b(?:et|puis|ainsi que)\s+(?:(?:(?:un|une|des)\s+autres?(?:\s+" + Noun + @")?|(?:un|une|des)\s+" + Noun + @")\s+)?(?:sur|pour|concernant|au sujet d(?:e|u|es)|a propos d(?:e|u|es))\b", RegexOptions.CultureInvariant);
     private static readonly Regex SameSubject = new("^" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
     private const string Return = Regain + @"(?:(?:cet?|ces|les?|la|des|une?)\s+|l['’]\s*)";
     // Right after a request for tickets, « ce dossier » is one of them.
     private static readonly Regex RepeatedRequest = new("^(?:" + Find + "|" + Return + Noun + "|" + Exists + "|" + Which + ")" + After + @"\s*[?!.]*$", RegexOptions.CultureInvariant);
     private static readonly Regex AnyRecord = new(@"\b" + Noun + @"\b", RegexOptions.CultureInvariant);
-    private static readonly Regex RequestHead = new(@"\b(?:" + Exists + "|" + Opened + "|" + Reported + "|" + Return + Regained + ")" + After, RegexOptions.CultureInvariant);
+    private static readonly Regex RequestHead = new(@"\b(?:(?:" + Exists + "|" + Opened + "|" + Reported + "|" + Return + Regained + ")" + After + "|" + ActiveAsk + ")", RegexOptions.CultureInvariant);
     // « Un agent signale … : y a-t-il un ticket à ce sujet ? » The request closes the sentence; the subject precedes it.
     private static readonly Regex Narrated = new(@"^(?:(?:bonjour|bonsoir|salut)\b[\s,!.]*)?(?<sujet>.+?)\s*[:;,.?!]+\s*(?<ask>(?:" + Exists + "|" + Which + "|" + Opened + "|" + Reported + "|" + Find + "|" + Return + Regained + ")" + After + @")\s*[?!.]*$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
@@ -136,7 +142,13 @@ internal static class RelaisIncidentIntent
         var match = Listing.Match(whole);
         if (match.Success) return Asks(whole, match.Groups[0]) ? Read(question, whole, match, false) : null;
         var asked = Asked.Match(whole);
-        if (!asked.Success || !Asks(whole, asked.Groups["ask"])) return null;
+        if (!asked.Success)
+        {
+            asked = ActiveRecord.Match(whole);
+            if (!asked.Success || asked.Groups["question"].Length > 0 && !whole.EndsWith('?')
+                || RelaisAttribution.ContinuesTicket(question) || RelaisAttribution.ReferencedIds(question).Count > 0) return null;
+        }
+        if (!Asks(whole, asked.Groups["ask"])) return null;
         return Read(question, whole, asked, true);
     }
 
@@ -208,7 +220,7 @@ internal static class RelaisIncidentIntent
         {
             var suffix = trailing.Groups["etat"].Value;
             // "Le port ouvert" describes equipment. An isolated singular adjective needs an explicit status marker.
-            if (suffix is not ("ouvert" or "resolu" or "cloture") || trailing.Length > suffix.Length + 2)
+            if (suffix is not ("ouvert" or "ouverte" or "resolu" or "cloture") || tail[trailing.Index..trailing.Groups["etat"].Index].Trim().Length > 0)
             {
                 if (state.Length > 0 && state != suffix) return null;
                 state = suffix;
@@ -229,7 +241,7 @@ internal static class RelaisIncidentIntent
             || named.Count > 0 && named.All(t => Person.IsMatch(TicketLibraryResolutionService.RelaisNormalize(t.Text)))) return null;
         int[] codes = state switch
         {
-            "" => [], "en cours" => [2,3], "en attente" => [4], "clos" or "cloture" or "clotures" => [6],
+            "" => [], "en cours" => [2,3], "en attente" or "en suspens" => [4], "clos" or "cloture" or "clotures" => [6],
             "resolu" or "resolus" => [5], "nouveau" or "nouveaux" => [1],
             _ when state.Contains("attribue", StringComparison.Ordinal) => [2],
             _ when state.Contains("planifie", StringComparison.Ordinal) => [3],

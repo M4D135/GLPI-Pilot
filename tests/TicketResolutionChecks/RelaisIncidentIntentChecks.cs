@@ -73,6 +73,21 @@ internal static class RelaisIncidentIntentChecks
         Check(Reads("Quels tickets ouverts concernent le projecteur ?","projecteur",1,2,3,4)
             && Reads("Quels tickets en attente concernent le projecteur ?","projecteur",4),
             "06.2 voisin : les statuts sans copule restent identiques.");
+        Check(Reads("Des incidents en cours sur le projecteur ?","projecteur",2,3)
+            && Reads("Y a-t-il des demandes qui restent en suspens sur le projecteur ?","projecteur",4)
+            && Reads("Le projecteur est muet. Existe-t-il des cas ouverts ?","projecteur est muet",1,2,3,4)
+            && Reads("Donne-moi les tickets en attente sur le projecteur.","projecteur",4),
+            "Le statut du dossier reste un filtre quelle que soit la formulation.");
+        Check(RelaisIncidentIntent.Query("Que signifie « ticket en cours » ?") is null
+            && RelaisIncidentIntent.Query("Le travail en cours est perdu ?") is null
+            && RelaisIncidentIntent.Query("Mon dossier ouvert sur le partage ne répond plus ?") is null
+            && RelaisIncidentIntent.Query("Je peux supprimer un dossier ouvert dans un autre programme ?") is null
+            && RelaisIncidentIntent.Query("Dans ce même dossier ouvert, quel délai est indiqué ?") is null
+            && RelaisIncidentIntent.Query("Des incidents en cours comme le ticket #7245 ?") is null
+            && Reads("Quels tickets concernent la porte ouverte ?","porte ouverte")
+            && Reads("Quels tickets concernent le port ouvert ?","port ouvert")
+            && Reads("Quel ticket du projecteur, ouvert ?","projecteur",1,2,3,4),
+            "Un texte cité, un symptôme ou un numéro ne lance pas une liste par statut.");
         Check(Reads("Y a-t-il un incident clôturé sur la borne ?","borne",6)
             && Reads("Y a-t-il un ticket clos sur la borne ?","borne",6),
             "06.3 : la recherche d’un ticket clos applique seulement le statut clos.");
@@ -159,6 +174,7 @@ internal static class RelaisIncidentIntentChecks
         await CheckRepeatedDescriptionsAsync(root,site);
         await CheckMentionsAsync(root,site);
         await CheckChangedAsync(root,site);
+        await CheckActiveTicketsAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
         await VerifierEcartsDesTicketsReconnusAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
@@ -625,6 +641,53 @@ internal static class RelaisIncidentIntentChecks
 
     private static Func<string,IReadOnlyList<string>,CancellationToken,Task<float[]?>> RankOn(string word,float hit=6f,float miss=-6f) =>
         (_,passages,_)=>Task.FromResult<float[]?>(passages.Select(p=>p.Contains(word,StringComparison.Ordinal)?hit:miss).ToArray());
+
+    private static async Task CheckActiveTicketsAsync(string root,string site)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"incidents-statut.db"));
+        var active=await SaveIncidentAsync(store,site,"7602","Lecteur en panne","Le badge est rejeté.");
+        await SaveIncidentAsync(store,site,"7604","Lecteur en réparation","Le badge est rejeté.",4,"En attente");
+        foreach (var code in new[] {5,6})
+            await SaveIncidentAsync(store,site,"760"+code,"Lecteur réparé","Le badge est rejeté.",code,code==5 ? "Résolu" : "Clos",
+                ["Solution","","","Remplacez le lecteur de badge.","",""]);
+        foreach (var (question,expected) in new (string,string[])[]
+        {
+            ("Vous voyez des tickets en cours sur le lecteur de badge ?",["7602"]),
+            ("Un incident en attente concernant le lecteur de badge ?",["7604"]),
+            ("Quel signalement en suspens concerne le lecteur de badge ?",["7604"]),
+            ("Quelles demandes restent ouvertes sur le lecteur de badge ?",["7602","7604"])
+        })
+        {
+            var read=new List<string>();
+            var answer=await TicketLibraryRelaisAssistant.AskAsync(store,active.Installation,question,"",default,talk:new()
+            {
+                Write=(writing,text,_,_)=>
+                {
+                    if (RelaisPrompts.IsUnderstanding(writing)) return Task.FromResult("recherche | lecteur | Badge rejeté");
+                    if (RelaisPrompts.IsSameProblem(writing)) read.Add(text);
+                    return Task.FromResult("oui");
+                }
+            });
+            Require(read.Count==expected.Length && read.All(t=>!t.Contains("Lecteur réparé")) && answer.Sources.Count==0
+                && answer.Similar.Select(t=>t.Ticket.Id).ToHashSet().SetEquals(expected),
+                "Seuls les dossiers du statut demandé sont lus et montrés.");
+        }
+        var titles=0;
+        var readings=new List<string>();
+        var refused=await TicketLibraryRelaisAssistant.AskAsync(store,active.Installation,"Des tickets en cours sur le badge ?","",default,talk:new()
+        {
+            Rank=RankOn("Lecteur"),
+            Vectors=(texts,_)=>Task.FromResult<byte[][]?>(texts.Select(_=>new byte[]{127,1}).ToArray()),
+            Write=(writing,text,_,_)=>
+            {
+                if (RelaisPrompts.IsUnderstanding(writing)) { titles++; return Task.FromResult("recherche | lecteur | Badge rejeté"); }
+                if (RelaisPrompts.IsSameProblem(writing)) readings.Add(text);
+                return Task.FromResult("non");
+            }
+        });
+        Require(titles==1 && readings.Count>0 && readings.All(t=>t.Contains(active.Seed.Title)) && refused.Similar.Count==0,
+            "Un titre sans statut ne rouvre pas les autres dossiers après un refus.");
+    }
 
     private static async Task VerifierLecturesParTitreAsync(string root,string site)
     {

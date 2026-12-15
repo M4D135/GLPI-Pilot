@@ -138,6 +138,18 @@ internal static class RelaisTicketRecordChecks
             Require(calls.Count == 1 && once.Message == "Le ticket #7201 ne le précise pas.",
                 "Réflexion désactivée, le dossier n’est lu qu’une fois.");
         }
+        foreach (var effort in new[] { "high", "xhigh" })
+        {
+            using var thinking = RelaisGenerationSettings.Use(new(effort));
+            var once = await Ask(named, "aucun");
+            Require(calls.Count == 1 && once.Message == "Le ticket #7201 ne le précise pas.",
+                "Une sélection déjà réfléchie ne se répète pas en mode " + effort + ".");
+        }
+        using (RelaisGenerationSettings.Use(new("low")))
+        {
+            await Ask(named, "aucun");
+            Require(calls.Count == 2, "En mode bas, la première lecture directe peut encore être approfondie.");
+        }
         var recovered = await RelaisAnswer.AskAsync(store, installation, named, new()
         {
             Write = (_, _, _, _) => Task.FromResult(RelaisGenerationSettings.TicketReading.Current?.Think == true ? "2" : "aucun")
@@ -146,12 +158,22 @@ internal static class RelaisTicketRecordChecks
             && RelaisGenerationSettings.TicketReading.Current is null,
             "La relecture réfléchie peut retrouver un passage avant de conclure à son absence.");
         var missing = await Ask("A-t-on pesé le colis dans le ticket #7201 ?", "aucun", state.Thread);
-        // Before it says that a record holds nothing, the model reads it a second time, thinking where it may.
+        // Automatic mode retries a direct refusal with thinking.
         Require(calls.Count == 2 && calls[1] == calls[0] && !calls[0].Text.Contains(delivery) && missing.Message == "Le ticket #7201 ne le précise pas." && missing.Sources.Count == 0,
             "Un autre numéro change de dossier sans affirmer qu’un geste n’a pas eu lieu.");
         var unknown = await Ask("Et le montant ?", "aucun", received.Thread);
         Require(calls.Count == 4 && calls[3].Writing == RelaisPrompts.SameTicket && calls[3].Text.Contains(received.Thread!.Question)
             && unknown.Message.StartsWith("Le ticket #7202 ne le précise pas. Au relevé du 21/04/2026") && unknown.Named, "L’absence de précision conserve l’état daté.");
+        const string explicitFollow = "Dans ce même ticket, le fournisseur est-il intervenu ?";
+        foreach (var previous in new[] { solved.Thread, missing.Thread, state.Thread })
+        {
+            var stayed = await Ask(explicitFollow, "aucun", previous, same: "non");
+            Require(calls.All(c => c.Writing != RelaisPrompts.SameTicket) && stayed.Sources.Count == 0
+                && stayed.Similar.Single().Ticket.Id == (previous == state.Thread ? "7202" : "7201")
+                && stayed.Thread?.Root == previous!.Root, "Une relance explicite reste sur l’unique dossier cité ou montré.");
+        }
+        await Ask(explicitFollow, "aucun", pair, same: "non");
+        Require(calls.Any(c => c.Writing == RelaisPrompts.SameTicket), "Deux dossiers restent ambigus.");
         const string fresh = "Le boîtier chauffe, que faire ?";
         var changed = await Ask(fresh, "aucun", solved.Thread, same: "non");
         Require(calls.Count == 4 && calls[3].Writing == RelaisPrompts.SameTicket && changed.Steps.Any(s => s.Label.StartsWith("Recherche"))
@@ -206,7 +228,15 @@ internal static class RelaisTicketRecordChecks
             Require(body.Length <= 6000 && (size == 0 ? count == 40 : count < 40) && body.Contains("Observation numéro 50 ")
                 && !body.Contains("Observation numéro 1 ") && body.StartsWith("1. #") && longRecord.Similar.Single().Passages.Count == 4
                 && longRecord.Message.Contains("Le fusible est grillé."), "Les passages pertinents puis récents tiennent dans les deux limites.");
+            var partial = await Ask("Quelle était la première observation dans le ticket #" + id + " ?", "aucun");
+            Require(calls.All(c => !c.Text.Contains("Observation numéro 1 ")) && partial.Message.Contains("passages examinés")
+                && !partial.Message.Contains("Le ticket #" + id + " ne le précise pas") && partial.Message.Contains("21/04/2026")
+                && partial.Sources.Count == 0, "Une lecture partielle ne conclut que sur les passages examinés.");
         }
+        var mixed = pair with { Cited = [Key("7203"), Key("7204")] };
+        var limits = await Ask("Et le ventilateur du boîtier ?", "aucun", mixed);
+        Require(limits.Message.Contains("Le ticket #7203 ne le précise pas.") && limits.Message.Contains("passages examinés du ticket #7204"),
+            "La limite de lecture s’applique à chaque dossier séparément.");
         foreach (var invalid in new[] { "6", "1,2,3,4,5", "1 suivi", "erreur" })
         {
             var fallback = await Ask(named, invalid, during: invalid == "erreur" ? () => throw new IOException() : null);

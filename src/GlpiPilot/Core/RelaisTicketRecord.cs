@@ -79,13 +79,13 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
         }
     }
 
-    private static List<Passage> Select(List<TicketLibraryDocument> tickets, string message)
+    private static (List<Passage> Passages, HashSet<string> Partial) Select(List<TicketLibraryDocument> tickets, string message)
     {
         var ordered = tickets.SelectMany(ticket => Passages(ticket)
             .OrderBy(p => p.Date ?? (p.Kind == "Solution" ? DateTime.MaxValue : DateTime.MinValue))).ToList();
-        if (ordered.Count <= 40 && ordered.Sum(p => p.Line.Length + 5) <= 6000) return ordered;
+        if (ordered.Count <= 40 && ordered.Sum(p => p.Line.Length + 5) <= 6000) return (ordered, []);
         var terms = TicketLibraryResolutionService.RelaisContentWords(message).ToHashSet(StringComparer.Ordinal);
-        var selected = new List<int>();
+        var selected = new HashSet<int>();
         var remaining = 6000;
         foreach (var index in Enumerable.Range(0, ordered.Count).Reverse()
             .OrderByDescending(i => TicketLibraryResolutionService.RelaisContentWords(ordered[i].Text).Any(terms.Contains)).ThenByDescending(i => ordered[i].Date))
@@ -96,7 +96,8 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
             selected.Add(index);
             if (selected.Count == 40) break;
         }
-        return selected.Order().Select(i => ordered[i]).ToList();
+        var partial = ordered.Where((_, i) => !selected.Contains(i)).Select(p => p.Ticket.Key).ToHashSet();
+        return (selected.Order().Select(i => ordered[i]).ToList(), partial);
     }
 
     // The verified fragment identifies the original row, even when the solution spans several chunks.
@@ -121,7 +122,7 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
             if (ticket is { Conflicts: 0 } && ticket.Installation == installation && TicketLibraryRules.IsContentConfirmed(ticket)) tickets.Add(ticket);
         }
         if (tickets.Count == 0) return default;
-        var passages = Select(tickets, message);
+        var (passages, partial) = Select(tickets, message);
         if (passages.Count == 0) return default;
         var solution = tickets.Count == 1 && solutions.Count == 1 ? Solution(solutions.Values.Single()) : null;
         var text = string.Join('\n', passages.Select((p, i) => (i + 1).ToString(CultureInfo.InvariantCulture) + ". " + p.Line))
@@ -165,7 +166,9 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
                 replies.Add(title + " le dit :\n" + string.Join('\n', parts.Select(p => p.Label + " · « " + p.Text + " »")));
             else
             {
-                replies.Add(title + " ne le précise pas." + (states.TryGetValue(ticket.Key, out var state) ? " " + state : ""));
+                var missing = partial.Contains(ticket.Key) ? "Je n’ai pas trouvé cette précision dans les passages examinés du ticket #" + id + "."
+                    : title + " ne le précise pas.";
+                replies.Add(missing + (states.TryGetValue(ticket.Key, out var state) ? " " + state : ""));
             }
 
             if (solved is not null && (whole || parts.Count > 0))
@@ -199,8 +202,9 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
         {
             var choice = (await write(RelaisPrompts.TicketRecord(count, solution), text, ct, null).ConfigureAwait(false)).Trim();
             ct.ThrowIfCancellationRequested();
-            // « Ne le précise pas » speaks for the whole record: where the model may think, it reads it again before it says so.
-            if (choice == "aucun" && RelaisGenerationSettings.TicketRule().Effort != "off")
+            // Only a direct reading can benefit from a second pass with thinking.
+            var (effort, doubt) = RelaisGenerationSettings.TicketRule();
+            if (choice == "aucun" && effort != "off" && !double.IsPositiveInfinity(doubt))
             {
                 using var again = new RelaisGenerationSettings.TicketReading(true);
                 choice = (await write(RelaisPrompts.TicketRecord(count, solution), text, ct, null).ConfigureAwait(false)).Trim();
@@ -209,7 +213,7 @@ internal sealed class RelaisTicketRecord(IReadOnlyList<string> keys, RelaisThrea
             if (solution && choice == "solution") return new([], Whole: true);
             if (choice == "aucun")
             {
-                if (before is null || confirmed) return new([]);
+                if (before is null || confirmed || keys.Count == 1 && RelaisAttribution.ContinuesTicket(message)) return new([]);
                 var same = await write(RelaisPrompts.SameTicket, RelaisPrompts.SameTicketText(before.Question, message), ct, null).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 return same.Trim() switch { "oui" => new([]), "non" => new([], NewQuestion: true), _ => null };
