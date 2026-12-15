@@ -1210,6 +1210,7 @@ internal static class RelaisAnswer
                 if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading,
                     talk.Reads ? _ => Task.FromResult(reading.Search) : null, rejected, asked.Thread).ConfigureAwait(false) is { } reported)
                 {
+                    if (reported.Mode == "changed") return reported;
                     steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                     return reported with { Steps = steps };
                 }

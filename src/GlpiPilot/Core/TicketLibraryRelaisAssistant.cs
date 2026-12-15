@@ -30,6 +30,7 @@ public sealed record RelaisTicketMention(string Key, TicketReference Ticket, str
     public string State { get; init; } = "";
     public DateTimeOffset? Observed { get; init; }
     internal bool Open { get; init; }
+    internal string ContentHash { get; init; } = "";
     public IReadOnlyList<RelaisMentionPassage> Passages { get; init; } = [];
 
     // Excerpts for inspecting this ticket. They are never sources or steps of the answer.
@@ -471,8 +472,8 @@ public static class TicketLibraryRelaisAssistant
         var most = found.GroupBy(v => shown[v]).ToDictionary(group => group.Key, group => group.Max(v => v.Coverage));
         var tier = found.Where(v => v.Coverage >= (most[shown[v]] >= 3 ? most[shown[v]] - 1 : most[shown[v]])).ToList();
         var documented = tier.Where(v => v.Best is not null).OrderBy(v => vector is null ? 0 : keys.IndexOf(v.Document.Key)).ThenByDescending(v => v.Score)
-            .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.Date).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
-        var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.Date)
+            .ThenByDescending(v => Quality(v.Best!, shown[v].Primary)).ThenByDescending(v => v.RankingDate).ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
+        var undocumented = tier.Where(v => v.Best is null).OrderByDescending(v => v.Score).ThenByDescending(v => v.RankingDate)
             .ThenBy(v => v.Document.Key, StringComparer.Ordinal).ToList();
         steps.Add(new($"{Count(documented.Count, "ticket avec une solution documentée", "tickets avec une solution documentée")}, "
             + $"{Count(undocumented.Count, "ticket", "tickets")} sans solution documentée (clôture répétée ou sans action)"

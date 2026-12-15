@@ -700,11 +700,19 @@ internal sealed class RelaisLocalModel
         if (reply.Status != "ok")
         {
             if (reply.Status == "context-full") throw new InvalidDataException("La réponse du moteur local est incomplète car la limite du contexte a été atteinte.");
+            if (reply.Status == "token-limit")
+            {
+                // An unreadable first line searches the original question.
+                if (request.Plain && (request.Grammar == RelaisPrompts.Understand.Grammar || request.Grammar == RelaisPrompts.UnderstandThread.Grammar))
+                    return reply with { Output = [], Preference = null };
+                throw new InvalidDataException("La réponse du moteur local est incomplète car la limite de génération a été atteinte.");
+            }
             if (reply.AllocationFailed)
             {
                 if (graphics)
                 {
-                    RelaisGraphicsRuntime.Failed("Mémoire insuffisante pour la recherche sur la puce graphique.", started: true, allocation: true);
+                    RelaisGraphicsRuntime.Failed(generation ? "Mémoire insuffisante pour le modèle sur la puce graphique."
+                        : "Mémoire insuffisante pour la recherche sur la puce graphique.", started: true, allocation: true);
                     return await OnProcessor().ConfigureAwait(false);
                 }
                 RetryAllocation[request.Weights] = Environment.TickCount64 + (long)RelaisGraphicsRuntime.RetryDelay.TotalMilliseconds;

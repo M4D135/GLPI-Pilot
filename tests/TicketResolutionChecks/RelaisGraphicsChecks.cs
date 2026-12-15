@@ -47,6 +47,13 @@ internal static class RelaisGraphicsChecks
                 Require(await Answers() && onChip == expected, $"réponse du processeur après {expected} démarrages de la puce : {onChip}");
             Require(onChip == RelaisGraphicsRuntime.FailureLimit, $"trois essais au plus : {onChip}");
 
+            await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
+            Use("allocation");
+            for (int attempt = 1; attempt <= RelaisGraphicsRuntime.FailureLimit; attempt++)
+                Require(await Answers() && onChip == attempt && onProcessor == attempt, "Le processeur reprend chaque refus mémoire.");
+            Use("graphics");
+            Require(await Answers() && onChip == 1 && onProcessor == 0, "Trois refus mémoire ne désactivent pas la puce.");
+
             // A chip that cannot start is not tried again; a new choice forgets it.
             await RelaisGraphicsRuntime.SelectAsync(RelaisGraphicsRuntime.Automatic, default);
             RelaisGraphicsRuntime.RetryDelay = TimeSpan.Zero;

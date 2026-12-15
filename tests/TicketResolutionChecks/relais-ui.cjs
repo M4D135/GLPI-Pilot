@@ -94,7 +94,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.', thread: printerThread,
         sources: [source('k7', '7', '<b>Imprimante</b> bloquée', 'Diagnostic : galet bleu remplacé puis test d’impression réussi.'),
           source('k8', '8', 'Imprimante du deuxième étage', 'Galet bleu remplacé puis test d’impression réussi.'),
-          source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.')],
+          { ...source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.'), solvedAt: null, readAt: null }],
         points: [{ sourceKey: 'k7', quote: 'galet bleu remplacé puis test d’impression réussi', also: ['k8'] },
           { sourceKey: 'k9', quote: 'Pilote réinstallé depuis le portail logiciel.', also: [] }],
         similar: [{ key: 'k10', ticket: { id: '10', url: '' }, title: 'Imprimante lente', date: at }], similarCount: 1, suggestions: [],
@@ -255,6 +255,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1 · ticket 7', 'Source 2 · ticket 9']);
     assert.equal(await cards.first().locator('.assistant-source-title').innerText(), '#7 · <b>Imprimante</b> bloquée');
     assert.equal(await cards.first().locator('.assistant-meta').innerText(), '2 mars 2026 · Fiches conservées · Solution');
+    assert.equal(await cards.last().locator('.assistant-meta').innerText(), 'Fiches conservées · Solution');
     assert.equal(await cards.first().locator('mark').innerText(), 'galet bleu remplacé puis test d’impression réussi');
     assert.equal(await cards.first().locator('.assistant-source-also').innerText(), 'Même solution : #8');
     await points.nth(1).getByRole('button', { name: 'Source 2' }).click();

@@ -74,7 +74,7 @@ public sealed partial class PilotApplication
 
         // What the application has to say before the answer: what it could not use, and what kept tickets cannot tell.
         RelaisLocalAnswer Told(RelaisLocalAnswer said, string before) =>
-            string.Join(' ', new[] { before, said.Notice, RelaisPresent.Notice(Text(args, "question", 600), said) }.Where(part => part.Length > 0)) is { Length: > 0 } told ? said with { Notice = told } : said;
+            RelaisPresent.ForDisplay(Text(args, "question", 600), said, before);
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 

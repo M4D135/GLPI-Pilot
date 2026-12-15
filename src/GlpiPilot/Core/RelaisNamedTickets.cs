@@ -67,7 +67,7 @@ internal sealed record RelaisNamedTickets(string Said, IReadOnlyList<RelaisTicke
             var state = Name(ticket.Seed);
             mention = mention with
             {
-                State = state, Observed = state.Length > 0 ? ticket.Seed.ObservedAt : null, Passages = [excerpt],
+                State = state, Observed = state.Length > 0 ? ticket.Seed.ObservedAt : null, Passages = [excerpt], ContentHash = ticket.ContentHash,
                 Open = state.Length > 0 && ticket.Seed.StatusCode is not (5 or 6) && LibraryCollectionScopePlanner.ParseStatusCode(state) is not (5 or 6)
             };
             if (!mention.Open) return mention;

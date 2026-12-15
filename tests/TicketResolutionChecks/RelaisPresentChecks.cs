@@ -48,6 +48,24 @@ internal static class RelaisPresentChecks
         Require(Hits("carte mère", board).SetEquals(["carte", "mere"]), "Le composé accentué reste reconnu.");
         var source = new RelaisSolutionSource("t1", new("1", ""), "Panne", "Solution", new DateTimeOffset(2026, 6, 12, 9, 0, 0, TimeSpan.Zero), "", "", "");
         const string warning = "Les tickets disent ce qui a été noté, pas l’état actuel. ";
+        var view = new RelaisTicketView
+        {
+            Document = new() { ReadAt = source.ReadAt },
+            Cited = new() { ObservedAt = source.ReadAt, Excerpt = "Le serveur a redémarré." }
+        };
+        var converted = TicketLibraryRelaisAssistant.Source(view, 0, false);
+        Require(view.Date is null && view.RankingDate == source.ReadAt && converted.SolvedAt is null && TicketLibraryRelaisAssistant.Mention(view).Date is null
+            && RelaisPresent.Notice(asked, Shown() with { Sources = [converted] }) == warning + "Date du ticket inconnue (relevé du 12/06/2026).",
+            "Le relevé ne date ni la solution ni la mention.");
+        var card = RelaisPresent.ForDisplay(asked, Shown() with { Sources = [converted] }, "");
+        Require(card.Sources.Single() is { SolvedAt: null, ReadAt: null } && converted.ReadAt == source.ReadAt
+            && card.Notice == warning + "Date du ticket inconnue (relevé du 12/06/2026).",
+            "La réserve date le relevé sans l’afficher comme date du ticket sur la carte.");
+        view.Document.Seed.LastModifiedAt = old;
+        var dated = TicketLibraryRelaisAssistant.Source(view, 0, false);
+        Require(view.RankingDate == old && dated.SolvedAt == old && TicketLibraryRelaisAssistant.Mention(view).Date == old
+            && RelaisPresent.ForDisplay(asked, Shown() with { Sources = [converted, dated] }, "").Sources[1] == dated,
+            "Une date de ticket connue reste visible.");
         Require(RelaisPresent.Notice(asked, Shown() with { Sources = [source with { SolvedAt = old }] }) == warning + "Le plus récent montré ici remonte au 02/03/2026.",
             "Une date de ticket connue prime sur celle du relevé.");
 

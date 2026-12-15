@@ -158,6 +158,7 @@ internal static class RelaisIncidentIntentChecks
         CheckDescriptionPhrases();
         await CheckRepeatedDescriptionsAsync(root,site);
         await CheckMentionsAsync(root,site);
+        await CheckChangedAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
         await VerifierEcartsDesTicketsReconnusAsync(root,site);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
@@ -844,6 +845,37 @@ internal static class RelaisIncidentIntentChecks
             confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(++reads==1,6)));
         Require(reads==1 && described?.Similar.Count==1,
             "Même sans vecteurs, un oui net arrête la lecture du problème décrit.");
+    }
+
+    private static async Task CheckChangedAsync(string root,string site)
+    {
+        var installation=ObjectIdentity.Installation(site+"/front/ticket.form.php?id=1");
+        const string question="La trieuse froisse les feuilles.";
+        foreach (bool reported in new[]{false,true})
+        {
+            var store=new TicketLibraryStore(Path.Combine(root,"incident-modifie-"+reported+".db"));
+            var before=await SaveIncidentAsync(store,site,"7251","Trieuse bloquée",question,5,"Résolu",
+                [reported ? "Suivi" : "Solution","","","Le rouleau de la trieuse a été remplacé.","",""]);
+            bool changed=false;
+            async Task<string> Write(RelaisWriting writing,string text,CancellationToken ct,Action<string>? written)
+            {
+                if (RelaisPrompts.IsUnderstanding(writing)) return "recherche | trieuse | Trieuse bloquée";
+                if (!RelaisPrompts.IsSameProblem(writing)) throw new Exception("Lecture de ticket attendue.");
+                before.Seed.LastModifiedAt=before.Seed.LastModifiedAt?.AddMinutes(1);
+                before.Seed.LastModifiedRaw="2026-01-01 09:01:00";
+                before.Detail!.Sections[0].Data.Rows[1][0]="Solution";
+                before.Detail.Sections[0].Data.Rows[1][3]="Le câble vidéo du moniteur a été remplacé.";
+                await store.SaveDetailAsync(before.Seed,before.Detail,before.Coverage,before.ReaderSignature,ct:ct);
+                var after=await store.GetAsync(before.Key,ct);
+                changed=text.Contains(question,StringComparison.Ordinal) && after is { DetailsCurrent:true } && before.ContentHash!=after.ContentHash;
+                return "oui";
+            }
+            var answer=await TicketLibraryRelaisAssistant.AskAsync(store,installation,
+                reported ? question : "Y a-t-il un ticket sur la trieuse ?","",default,talk:new(){ Write=Write });
+            Require(changed,"Le dossier doit changer après sa lecture.");
+            Require(answer is { Mode:"changed", Similar.Count:0, Sources.Count:0 },
+                "Une solution remplacée après la lecture ne doit pas être montrée.");
+        }
     }
 
     private static async Task CheckMentionsAsync(string root,string site)

@@ -28,6 +28,7 @@ internal static class RelaisLlamaChecks
         {
             if (mode == "exits" || mode == "fails-writing" && request.Texts is null) Environment.Exit(3);
             if (mode == "full") return new("context-full", "Début"u8.ToArray());
+            if (mode == "token-limit") return new("token-limit", "recherche | réseau | Coupure du réseau"u8.ToArray());
             if (mode == "allocation" || mode == "recovers" && weights is null)
             {
                 weights = request.Weights;
@@ -266,6 +267,23 @@ internal static class RelaisLlamaChecks
             }
             Set("_contextTokens", 4096);
             Returns("_setOutput", true);
+            if (failure == "memory")
+            {
+                Set("_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
+                Set("_candidates", Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, 0));
+                Set("_logits", Array.Empty<float>());
+                static void NoMemory(IntPtr device, out nuint free, out nuint total) { free = 0; total = 1u << 30; }
+                Bind(engine, "_deviceMemory", (DeviceMemory)NoMemory);
+            }
+            if (failure == "writing")
+            {
+                Set("_weights", "test"); Set("_context", (IntPtr)1); Set("_settings", (2, 2, 256, 128));
+                Returns("_memoryOf", IntPtr.Zero); Returns("_positionMax", -1); Returns("_clearMemory");
+                Returns("_resetPerf"); Returns("_perf", Activator.CreateInstance(type.GetNestedType("PerfData", BindingFlags.NonPublic)!));
+                Returns("_chainInit", (IntPtr)1); Returns("_chainAdd"); Returns("_greedy", IntPtr.Zero); Returns("_topK", IntPtr.Zero);
+                Returns("_grammarInit", (IntPtr)2); Returns("_cloneSampler", (IntPtr)3); Returns("_freeSampler"); Returns("_accept");
+                Returns("_clearBatch"); Returns("_addToken", 0); Returns("_setPosition", true); Returns("_process", 0);
+            }
             Func<IntPtr, string, byte[], nuint, int> metadata = (_, key, buffer, _) =>
             {
                 var bytes = Encoding.UTF8.GetBytes(key == "general.architecture" ? "bert" : "1");
@@ -275,6 +293,70 @@ internal static class RelaisLlamaChecks
             Bind(engine, "_meta", metadata);
             return engine;
         }
+        // A loaded model with scripted samples. The grammar allows both a letter and the end of the line.
+        RelaisLlamaReply Generate(RelaisLlamaRequest task, string[] pieces, int[] samples, bool ends = false)
+        {
+            var engine = Engine("writing");
+            void Set(string name, object value) => type.GetField(name, fields)!.SetValue(engine, value);
+            var candidates = Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, pieces.Length);
+            var pinned = GCHandle.Alloc(candidates, GCHandleType.Pinned);
+            var logits = GCHandle.Alloc(Enumerable.Range(0, pieces.Length).Select(i => (float)i).ToArray(), GCHandleType.Pinned);
+            try
+            {
+                Set("_vocabTokens", pieces.Length); Set("_candidates", candidates); Set("_pinned", pinned);
+                Set("_logits", new float[pieces.Length]); Set("_probes", new[] { (1, 'a'), (0, '\0') });
+                Bind(engine, "_logitsOf", (IntPtr _, int _) => logits.AddrOfPinnedObject());
+                Bind(engine, "_isEog", (IntPtr _, int token) => token == 0);
+                Bind(engine, "_tokenize", (IntPtr _, byte[] text, int _, int[] tokens, int _, bool special, bool _) =>
+                {
+                    var word = Encoding.UTF8.GetString(text);
+                    if (!special && word == "oui" && pieces[1] == "o") { tokens[0] = 1; tokens[1] = 3; return 2; }
+                    tokens[0] = special ? 1 : Array.IndexOf(pieces, word);
+                    return 1;
+                });
+                Bind(engine, "_piece", (IntPtr _, int token, byte[] buffer, int _, int _, bool _) => Encoding.UTF8.GetBytes(pieces[token], buffer));
+                var apply = type.GetField("_apply", fields)!.FieldType;
+                var args = apply.GetMethod("Invoke")!.GetParameters().Select(p => Expression.Parameter(p.ParameterType)).ToArray();
+                int next = 0;
+                Func<long> choose = () =>
+                {
+                    if (ends && next == samples.Length - 1) Set("_probes", new[] { (0, '\0') });
+                    return samples[next++];
+                };
+                var select = Expression.Assign(Expression.Field(args[1], "Selected"), Expression.Invoke(Expression.Constant(choose)));
+                Set("_apply", Expression.Lambda(apply, Expression.IfThen(Expression.Equal(args[0], Expression.Constant((IntPtr)1)), select), args).Compile());
+                return engine.Generate(task, _ => { }, default);
+            }
+            finally { logits.Free(); pinned.Free(); }
+        }
+        var first = Request("test", "Le réseau tombe chaque matin") with
+        {
+            Plain = true, Suffix = "", Grammar = RelaisPrompts.Understand.Grammar, Tokens = RelaisPrompts.Understand.Tokens
+        };
+        string[] title = ["", "recherche | réseau | Coupure du réseau ", "a"];
+        int[] line = [1, .. Enumerable.Repeat(2, first.Tokens - 1)];
+        var natural = Generate(first, title, [.. line[..^1], 0]);
+        Require(natural.Status == "ok" && natural.Output.Length > 0, "La fin naturelle au dernier jeton reste valide.");
+        var truncated = Generate(first, title, line);
+        Require(truncated.Status == "token-limit" && truncated.Output.Length == 0 && truncated.GeneratedTokens == first.Tokens,
+            "Un titre coupé au plafond laisse la question originale.");
+        Require(Generate(first, title, line, ends: true).Status == "ok", "La grammaire peut finir au dernier jeton.");
+        Require(Generate(first with { Tokens = 0 }, title, []).Status == "ok", "Le préchauffage ne produit aucun texte.");
+
+        var writing = Request(typeof(RelaisLlamaChecks).Assembly.Location, "test");
+        Require(Engine("memory").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true },
+            "La mémoire insuffisante du modèle principal est un refus temporaire.");
+
+        var choice = Request("test", "test") with { Plain = true, Suffix = "", Grammar = RelaisPrompts.SameProblem.Grammar, Choices = ["oui", "non"] };
+        string[] words = ["", "oui", "non", "o", "ui"];
+        Require(Generate(choice, words, [2, 0]).Preference == -1, "Un choix direct garde son écart.");
+        var split = Generate(choice, words, [3, 4, 0]);
+        Require(Encoding.UTF8.GetString(split.Output) == "oui" && split.Preference is null,
+            "Un premier morceau hors de la paire ne donne aucun écart.");
+        Require(Generate(choice, ["", "o", "non", "ui"], [2, 0]).Preference is null
+            && Generate(choice with { Choices = ["oui", "oui"] }, words, [1, 0]).Preference is null,
+            "L’écart exige deux choix distincts d’un jeton chacun.");
+
         // Abort the chip's first vector check before the actual request.
         var verifying = Engine("pooling");
         type.GetField("_chip", fields)!.SetValue(verifying, (IntPtr)1);
@@ -734,6 +816,18 @@ internal static class RelaisLlamaChecks
                 Require(starts == 1 && final == "Réponse publique." && shown.SequenceEqual([final]),
                     "With a private preparation, only the complete cleaned answer may reach the callback.");
             }
+
+            Use("token-limit");
+            const string original = "Le réseau tombe chaque matin.";
+            var readingAtLimit = await RelaisReading.ReadAsync(local.WriteAsync, original, null, default, reads: true);
+            Require(readingAtLimit.Search == original && readingAtLimit.Subject.Length == 0 && starts == 1 && RelaisLocalModel.ResidentStops == 0,
+                "La première lecture coupée reprend la question sans relancer le moteur.");
+            try
+            {
+                await local.WriteAsync(RelaisPrompts.Talk, "Message", default);
+                throw new InvalidOperationException("Une rédaction coupée ne doit pas être acceptée.");
+            }
+            catch (InvalidDataException e) when (e.Message.Contains("génération", StringComparison.Ordinal)) { }
 
             Use("full");
             try

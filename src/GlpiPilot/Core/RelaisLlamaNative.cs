@@ -284,7 +284,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
         int leftover = _context == IntPtr.Zero ? 0 : _positionMax(_memoryOf(_context), 0) + 1;
         bool loaded = false, prepared = false;
-        if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal)) { Unload(); LoadModel(request.Weights); loaded = true; }
+        if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal))
+        {
+            Unload();
+            if (!TryLoadModel(request.Weights)) return new("declined", [], AllocationFailed: true);
+            loaded = true;
+        }
         if (_refusal is not null) { Unload(); return new("unsupported", []); }
         ConfigureSampling(request.Sampling);
         var settings = (request.Threads, request.BatchThreads, request.Batch, request.MicroBatch);
@@ -309,6 +314,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         var head = Resume(request, prompt, tokens);
         var said = Complete(tokens, head.Start, request, clock, piece);
         if (said.Full) return new("context-full", []);
+        if (said.Limited) return new("token-limit", [], GeneratedTokens: said.Tokens);
         var perf = _perf(_context);
         // What the grammar imposed is read several tokens at a time: the engine would count it with the prompt.
         if (request.Plain) perf = perf with { PromptTokens = tokens.Length - head.Reused, PromptMs = said.ReadMs, EvalRuns = said.Tokens, EvalMs = said.WriteMs };
@@ -450,7 +456,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     }
     private const string KnownQuestion = "L’imprimante n’imprime plus", KnownAnswer = "Imprimante bloquée : plus aucune impression ne sort", KnownOther = "Demande de congés pour le mois d’août";
 
-    private void LoadModel(string weights)
+    private bool TryLoadModel(string weights)
     {
         var parameters = _modelDefaults();
         parameters.NGpuLayers = 0;
@@ -458,7 +464,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         {
             // The small models give their place to this one, and come back where there is room left.
             if (!FitsOnChip(weights)) { UnloadVectors(); UnloadRank(); }
-            if (!FitsOnChip(weights)) throw new InvalidOperationException("Mémoire disponible insuffisante pour le modèle sur la puce graphique.");
+            if (!FitsOnChip(weights)) return false;
             _model = LoadOnChip(weights);
         }
         else if (_cudaDevice == IntPtr.Zero) _model = _loadModel(weights, parameters);
@@ -502,6 +508,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         if (suppressed > 0) _refusal = "suppress";
         _probes = Enumerable.Range(32, 95).Select(code => (char)code).Append('\n').Concat("éàç’«…").Select(text => (Tokens: Tokens(Encoding.UTF8.GetBytes(text.ToString()), special: false), Text: text))
             .Where(probe => probe.Tokens.Length == 1).Select(probe => (probe.Tokens[0], probe.Text)).Append((_endToken(_vocab), '\0')).ToArray();
+        return true;
     }
 
     private void ConfigureSampling(RelaisSamplingProfile? profile)
@@ -610,7 +617,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return buffer[..Math.Max(length, 0)];
     }
 
-    private sealed record Completion(List<byte> Output, double FirstMs, int Tokens, double ReadMs, double WriteMs, int Thought, bool Cut, double? Preference, bool Full);
+    private sealed record Completion(List<byte> Output, double FirstMs, int Tokens, double ReadMs, double WriteMs, int Thought, bool Cut, double? Preference, bool Full, bool Limited);
 
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
@@ -626,7 +633,6 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         int thinking = close.Length == 0 ? 0 : Math.Max(0, Math.Min(request.Thought, _contextTokens - prompt.Length - request.Tokens - close.Length - 1)), thought = 0;
         bool reflecting = close.Length > 0, cut = false;
         double? preference = null;
-        var choices = request.Choices is [var one, var other] ? new[] { one, other }.Select(word => Tokens(Encoding.UTF8.GetBytes(word), special: false)[0]).ToArray() : null;
         var history = new List<int>(prompt.Length + request.Tokens);
         history.AddRange(prompt.AsSpan(0, start)); // already in the working sequence
         // The reused prefix was not decoded in this request, but it belongs to its penalty history too.
@@ -635,7 +641,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         int stopToken = stop is null ? -1 : Tokens(stop, special: false) is [var single] ? single : -1;
         var pending = new List<int>();
         int consumed = start, past = start, remaining = request.Tokens;
-        bool reverse = false, full = false;
+        bool reverse = false, full = false, grammarEnded = false;
         void Write(int token)
         {
             _accept(_chain, token);
@@ -649,17 +655,22 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
             if (request.Streamed) written(piece);
         }
-        // What the grammar leaves no choice about is written without asking the model, and read with the token that follows it. True at its end.
-        bool Forced()
+        // What the grammar leaves no choice about is written without asking the model, and read with the token that follows it.
+        void Forced()
         {
-            if (!request.Plain || stop is not null || _grammar == IntPtr.Zero) return false;
+            if (!request.Plain || stop is not null || _grammar == IntPtr.Zero) return;
             var text = Imposed(out bool ended);
             // The last token stays with the model: it may write it together with what follows, as « [] » in one token. Cut after « [ », it is
             // led to fill the list.
-            if (text.Length > 0) foreach (var token in Tokens(Encoding.UTF8.GetBytes(text), special: false).SkipLast(ended ? 0 : 1)) if (remaining > 0) Write(token);
-            return ended;
+            if (text.Length > 0)
+                foreach (var token in Tokens(Encoding.UTF8.GetBytes(text), special: false).SkipLast(ended ? 0 : 1))
+                {
+                    if (remaining == 0) return;
+                    Write(token);
+                }
+            grammarEnded = ended;
         }
-        while (remaining != 0 && !reverse)
+        while (remaining != 0 && !reverse && !grammarEnded)
         {
             _cancel.ThrowIfCancellationRequested();
             if (pending.Count > 0)
@@ -684,9 +695,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             {
                 int token = Sample();
                 if (read == 0) read = clock.Elapsed.TotalMilliseconds;
-                if (choices is not null && preference is null) preference = Math.Round(_logits[choices[0]] - _logits[choices[1]], 3);
+                if (count == 0 && request.Choices is [var one, var other]
+                    && Tokens(Encoding.UTF8.GetBytes(one), special: false) is [var a]
+                    && Tokens(Encoding.UTF8.GetBytes(other), special: false) is [var b] && a != b && (token == a || token == b))
+                    preference = Math.Round(_logits[a] - _logits[b], 3);
                 Write(token);
-                if (remaining > 0 && !_isEog(_vocab, token) && Forced()) break;
+                if (!_isEog(_vocab, token)) Forced();
             }
             else
             {
@@ -709,7 +723,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         }
         if (!request.Plain) output.AddRange("\n\n"u8.ToArray());
         double ended = clock.Elapsed.TotalMilliseconds;
-        return new(output, first, count - (count > 0 && _isEog(_vocab, history[^1]) ? 1 : 0), (read == 0 ? ended : read) - began, read == 0 ? 0 : ended - read, thought, cut, preference, full);
+        bool natural = count > 0 && _isEog(_vocab, history[^1]);
+        bool limited = request.Plain && request.Tokens > 0 && remaining == 0 && !natural && !grammarEnded && !reverse;
+        return new(output, first, count - (natural ? 1 : 0), (read == 0 ? ended : read) - began, read == 0 ? 0 : ended - read, thought, cut, preference, full, limited);
     }
 
     // One character at a time, the grammar itself tells what may follow: a single possible one is part of the text, two end it.

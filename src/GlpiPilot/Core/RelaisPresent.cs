@@ -20,6 +20,15 @@ internal static class RelaisPresent
     internal static bool Asks(string question) => TicketLibraryResolutionService.RelaisNormalize(question) is var text
         && Asked.IsMatch(text) && !RelaisIncidentIntent.Procedure.IsMatch(text);
 
+    internal static RelaisLocalAnswer ForDisplay(string question, RelaisLocalAnswer answer, string before)
+    {
+        var notice = string.Join(' ', new[] { before, answer.Notice, Notice(question, answer) }.Where(part => part.Length > 0));
+        // The card falls back to ReadAt. Keep it for the notice above, never as the date of an undated ticket.
+        if (answer.Sources.Any(s => s.SolvedAt is null && s.ReadAt is not null))
+            answer = answer with { Sources = answer.Sources.Select(s => s.SolvedAt is null ? s with { ReadAt = null } : s).ToList() };
+        return notice.Length > 0 ? answer with { Notice = notice } : answer;
+    }
+
     internal static string Notice(string question, RelaisLocalAnswer answer)
     {
         if (!Asks(question)) return "";

@@ -248,7 +248,8 @@ internal static class RelaisIncidentIntent
         if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm, title: title).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
-        var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
+        if (await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false) is not (var shown, var solved))
+            return TicketLibraryRelaisAssistant.Changed();
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
         var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
             : found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
@@ -274,7 +275,8 @@ internal static class RelaisIncidentIntent
         var described = Described(question);
         if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm, leading, title, excluded).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
-        var (shown, solved) = await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false);
+        if (await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false) is not (var shown, var solved))
+            return TicketLibraryRelaisAssistant.Changed();
         var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
             : solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
             : "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
@@ -343,14 +345,21 @@ internal static class RelaisIncidentIntent
 
     /// <summary>The tickets shown. A solved one that the model recognised as this problem also shows the solution recorded in it, word for
     /// word; a formula of closure is no solution.</summary>
-    private static async Task<(List<RelaisTicketMention> Tickets, bool Solved)> ShownAsync(TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct)
+    private static async Task<(List<RelaisTicketMention> Tickets, bool Solved)?> ShownAsync(TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct)
     {
         var shown = found.Kept.Take(Shown).ToList();
         if (!found.Read) return (shown, false);
         var solutions = (await RelaisSearch.CasesAsync(store, installation, shown.Select(m => m.Key).ToList(), question, shown.Count, publicOnly: false, ct).ConfigureAwait(false))
             .SelectMany(c => c.Also.Prepend(c.Ticket)).Where(t => t.Excerpt.Length > 0 && !RelaisAdministrativeClosure.Only(t.Best!))
-            .ToDictionary(t => t.Document.Key, t => t.Excerpt, StringComparer.Ordinal);
-        return (shown.Select(m => solutions.TryGetValue(m.Key, out var text) ? m with { Passages = [.. m.Passages, new(SolutionSection, text)] } : m).ToList(), solutions.Count > 0);
+            .ToDictionary(t => t.Document.Key, StringComparer.Ordinal);
+        for (int i = 0; i < shown.Count; i++)
+        {
+            var mention = shown[i];
+            if (!solutions.TryGetValue(mention.Key, out var ticket)) continue;
+            if (ticket.Document.ContentHash != mention.ContentHash) return null;
+            shown[i] = mention with { Passages = [.. mention.Passages, new(SolutionSection, ticket.Excerpt)] };
+        }
+        return (shown, solutions.Count > 0);
     }
 
     internal readonly record struct Opinion(bool Yes, double? Gap = null, bool Thought = false, bool Cached = false, int Reflections = 0);
@@ -587,6 +596,7 @@ internal static class RelaisIncidentIntent
                 if (await store.GetAsync(key, ct).ConfigureAwait(false) is not { } doc) continue;
                 var description = RelaisTicketView.Description(doc);
                 var mention = placed?.GetValueOrDefault(key);
+                if (mention?.ContentHash != doc.ContentHash) mention = null;
                 if (description.Length == 0 && mention is null) continue;
                 if (mention is null)
                 {
