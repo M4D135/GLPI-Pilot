@@ -683,6 +683,15 @@ internal static class RelaisIncidentIntentChecks
         });
         Require(direct==8 && thoughts==2 && exhausted is null,
             "Les deux tours partagent les deux réflexions sans rétablir les oui écartés.");
+        direct=thoughts=0;
+        var interrupted=await RelaisIncidentIntent.ReportedAsync(store,installation,question,default,rank,Meaning,(_,_,_,think,_)=>
+        {
+            if (think) { thoughts++; return Task.FromResult(new RelaisIncidentIntent.Opinion(false,-8,true)); }
+            if (++direct==5) throw new IOException("Lecture interrompue");
+            return Task.FromResult(new RelaisIncidentIntent.Opinion(true,.5));
+        });
+        Require(direct==5 && thoughts==2 && interrupted is null,
+            "Budget épuisé, une panne ne valide pas un oui incertain.");
 
         // The fourth reading starts the second round. A list still needs the remaining tickets.
         RelaisIncidentIntent.Confirmation clear=(_,ticket,_,_,_)=>
@@ -729,6 +738,17 @@ internal static class RelaisIncidentIntentChecks
         var local=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Quels tickets parlent du badge ?","",default,talk:talk);
         Require(calls.IndexOf(RelaisPrompts.Understand)==3 && calls.Count(w=>w==RelaisPrompts.Understand)==1
             && local.Similar is [var match] && match.Key==second.Key,"La liste demande un titre au modèle seulement après les premiers refus.");
+        calls.Clear();
+        var expired=await TicketLibraryRelaisAssistant.AskAsync(store,installation,"Quels tickets parlent du badge ?","",default,talk:talk with
+        {
+            Write=(writing,_,_,_)=>
+            {
+                calls.Add(writing);
+                return writing==RelaisPrompts.Understand ? throw new TimeoutException() : Task.FromResult("non");
+            }
+        });
+        Require(calls.Count==4 && calls[^1]==RelaisPrompts.Understand && expired.Similar.Count==0,
+            "Après expiration du titre, le modèle ne lit plus de ticket.");
         calls.Clear();
         var fallback=await RelaisAnswer.AskAsync(store,installation,question,talk,false,default,null);
         Require(calls.Count(w=>w==RelaisPrompts.Understand)==1 && fallback.Similar is [var found] && found.Key==second.Key,

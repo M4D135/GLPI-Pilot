@@ -992,6 +992,7 @@ internal static class RelaisAnswerChecks
                     reply = gap > 0 ? "oui" : "non";
                 }
                 model.Same = reply;
+                if (reply == "délai") return new TimeoutException();
                 return reply == "panne" ? new IOException("Lecture interrompue") : null;
             };
         }
@@ -1021,6 +1022,10 @@ internal static class RelaisAnswerChecks
         for (var i = 0; i < 3; i++) await review.AddAsync(i, rows[i].Document);
         Require((await review.KeptAsync()).Count == 0 && reflections == 2 && refused.SetEquals(rows.Take(3).Select(r => r.Document.Key)),
             "Deux réflexions négatives écartent tous les oui incertains.");
+        Replies("1", "-7", "-7", "-7", "-7", "panne");
+        var doubtful = await Ask(talk);
+        Require(thoughts.Count(t => t) == 1 && doubtful.Sources.Count == 0 && doubtful.Similar.Count == 0,
+            "Une réflexion interrompue ne confirme pas le oui provisoire.");
         var calls = 0;
         var retry = new RelaisIncidentIntent.Readings<int>(message, (_, _, again, _, _) =>
         {
@@ -1069,6 +1074,10 @@ internal static class RelaisAnswerChecks
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: true, talk: talk);
         Require(model.Asked.Any(a => Model.IsAnswer(a.Writing)) && answer.Sources is [{ Ticket.Id: "9611" }],
             "Une panne de rédaction après la lecture conserve la seule solution reconnue.");
+        Replies("oui", "délai");
+        answer = await Ask(talk);
+        Require(model.Asked.Count == 3 && answer.Sources is [{ Ticket.Id: "9611" }] && answer.Similar.Count == 0,
+            "Après expiration, le oui acquis reste cité sans rédaction.");
 
         using var policy = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default, "technical"));
         Replies("1.5", "3");
@@ -1164,6 +1173,10 @@ internal static class RelaisAnswerChecks
         answer = await RelaisAnswer.AskAsync(store, installation, message, talk, false, default, null, broad: true);
         Require(Readings().SequenceEqual([Prompt(0), Prompt(3), Prompt(5)]) && answer.Sources.Count == 0 && answer.Similar.Count == 0 && shown.Count == 0,
             "Sans oui avant la panne, seules les descriptions restent à vérifier.");
+        Replies("non", "délai", "7");
+        answer = await Ask(talk);
+        Require(model.Asked.Count == 3 && answer.Sources.Count == 0 && answer.Similar.Count == 0,
+            "Après expiration, les descriptions ne rappellent pas le moteur.");
         Replies("non", "panne", "panne");
         answer = await TicketLibraryRelaisAssistant.AskAsync(store, installation, message, "", default, broad: true, talk: talk);
         Require(answer.Sources.Count == 0 && answer.Similar.Count == 0 && shown.Count == 0,
@@ -1223,6 +1236,10 @@ internal static class RelaisAnswerChecks
         var pieces = journal.Steps().Single(s => (string?)s!["etape"] == "pieces")!["pieces"]!.AsArray();
         Require(pieces.Count == 1 && (string?)pieces[0]!["cle"] == Key("9616") && answer.Sources.Single().Ticket.Id == "9616",
             "En preuve stricte, ni fiche ni document ne complète la solution reconnue.");
+        Replies("délai", "7");
+        answer = await Ask(alternatives);
+        Require(model.Asked.Count == 2 && answer.Sources.Count == 0,
+            "Après expiration, une fiche ou un document ne relance pas le moteur.");
         Replies("non");
         journal = new RelaisJournal();
         using (RelaisJournal.Use(journal)) answer = await Ask(words);
@@ -1242,6 +1259,11 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk);
         Require(Readings().SequenceEqual(order.Concat([Prompt(1), Prompt(3), Prompt(6), Prompt(6, true)])) && thoughts.Count(t => t) == 2
             && answer.Sources.Count == 0 && answer.Similar.Count == 0, "Deux refus réfléchis épuisent les relectures de la question, recherche des descriptions comprise. " + Seen());
+        Replies("-1", "-0.5", "-7", "-7", "-7", "-6", "-6", "-6", "panne", "-0.5", "-2", "7");
+        answer = await Ask(talk);
+        Require(thoughts.Count(t => t) == 2 && Readings().TakeLast(2).SequenceEqual([Prompt(6), Prompt(6, true)])
+            && answer.Sources.Count == 0 && answer.Similar.Count == 0,
+            "Une réflexion interrompue compte dans les deux essais de la question.");
         Replies("non", "non", "non", "non", "non", "oui");
         answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 2 ? Task.FromResult<float[]?>([1, 1]) : talk.Rank!(query, texts, ct) });
         Require(answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9617" && model.Asked.Count == 7
@@ -1268,6 +1290,12 @@ internal static class RelaisAnswerChecks
         Require(Readings().SequenceEqual(new[] { 4, 5, 2 }.Select(i => Prompt(i, question: message + "\n" + follow)))
             && answer.Similar is [{ Ticket.Id: "9613" }] && answer.Sources.Count == 0,
             "Un dossier déjà essayé ne peut arrêter la lecture du suivant.");
+        var reported = answer.Thread;
+        Replies("7");
+        answer = await Ask(talk with { Thread = reported }, follow);
+        Require(reported?.Root == thread.Root && reported.Said.SequenceEqual([Key("9614"), Key("9617")])
+            && answer.Sources is [{ Ticket.Id: "9615" }] && Readings().Single() == Prompt(4, question: message + "\n" + follow),
+            "Après les descriptions, la suite conserve le sujet et écarte les solutions essayées.");
         model.Reading = Read("recherche", "numériseur", message);
         await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows.Take(4).Where((_, i) => i != 2).Select(row =>
             new RelaisVectorRow(row.Document.Key, false, row.Document.ContentHash, [127, 0])).ToList(), default);
@@ -1277,6 +1305,10 @@ internal static class RelaisAnswerChecks
             : talk.Rank!(query, texts, ct) });
         Require(thoughts.Count(t => t) == 2 && Readings().Count() == 8 && answer.Similar is [{ Ticket.Id: "9613" }],
             "Un oui écarté resté en cache ne masque pas un autre dossier.");
+        Replies("1.5", "1", "0.5", "-8", "-8", "-8", "-8", "0.5", "panne");
+        answer = await Ask(talk);
+        Require(thoughts.Count(t => t) == 2 && Readings().Count() == 9 && answer.Similar.Count == 0,
+            "Budget épuisé sur les solutions, une panne dans les descriptions ne valide aucun doute.");
         Replies();
         answer = await Ask(words with { Reads = false });
         Require(model.Asked.Count == 2 && model.Answered.Text.Contains("Graisser", StringComparison.Ordinal), "Sans lecture des tickets, la rédaction reste inchangée.");
@@ -1289,6 +1321,21 @@ internal static class RelaisAnswerChecks
         Replies();
         await Ask(words, limited: true);
         Require(model.Asked.Count == 1 && model.Asked[0].Writing == RelaisPrompts.Understand, "Aucune lecture de ticket interne en mode public.");
+
+        // Descriptions read the roller first. The neighbours start with the belt.
+        const string excluded = "Courroie et rouleau du chargeur, sauf le ticket 9611";
+        model.Reading = Read("recherche", "courroie", "courroie");
+        model.Answer = "Utiles : aucun";
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, [new(rows[4].Document.Key, false, rows[4].Document.ContentHash, [127, 0])], default);
+        Replies("non", "panne", "panne");
+        answer = await RelaisAnswer.AskAsync(store, installation, excluded, talk with
+        {
+            Rank = (_, texts, _) => Task.FromResult<float[]?>(texts.Select(text =>
+                text.StartsWith("Rouleau", StringComparison.Ordinal) ? (text.Contains("Nettoyer", StringComparison.Ordinal) ? 3f : 5f) :
+                text.StartsWith("Courroie", StringComparison.Ordinal) ? 4f : text.StartsWith("Chargeur", StringComparison.Ordinal) ? 2f : -6f).ToArray())
+        }, false, default, null, broad: true);
+        Require(Readings().SequenceEqual(new[] { 4, 3, 3 }.Select(i => Prompt(i, question: excluded))) && answer.Similar.Count == 0,
+            "Une panne sur les voisins ne rétablit aucun refus. " + Seen());
     }
 
     private static async Task ConfirmedClosureAsync(string root)

@@ -758,14 +758,20 @@ internal static class RelaisAnswer
     {
         if (confirm is null) return null;
         var read = new Dictionary<(string Question, string Ticket, bool Again), RelaisIncidentIntent.Opinion>();
+        var reflections = new Dictionary<string, int>(StringComparer.Ordinal);
         return async (question, ticket, again, think, ct) =>
         {
             var key = (question, ticket, again);
-            if (read.TryGetValue(key, out var said) && (!think || said.Thought)) return said with { Cached = true };
-            // The incident fallback shares the question's two automatic reflections.
-            if (think && read.Count(r => r.Key.Question == question && r.Value.Thought) >= RelaisGenerationSettings.Reflections)
-                return read[key] = new(false, Cached: true);
-            return read[key] = await confirm(question, ticket, again, think, ct).ConfigureAwait(false);
+            var used = reflections.GetValueOrDefault(question);
+            if (read.TryGetValue(key, out var said) && (!think || said.Thought)) return said with { Cached = true, Reflections = used };
+            // A failed attempt also spends one of the question's automatic reflections.
+            if (think)
+            {
+                if (used >= RelaisGenerationSettings.Reflections) return read[key] = new(false, Cached: true, Reflections: used);
+                reflections[question] = ++used;
+            }
+            said = await confirm(question, ticket, again, think, ct).ConfigureAwait(false);
+            return read[key] = said with { Reflections = used };
         };
     }
 
@@ -804,15 +810,13 @@ internal static class RelaisAnswer
     private static async Task<List<RelaisTicketMention>> SameProblemAsync(List<RelaisTicketMention> near, List<RelaisTicketView> close, string message,
         RelaisIncidentIntent.Confirmation confirm, CancellationToken ct)
     {
-        var refused = new HashSet<string>(StringComparer.Ordinal);
-        var read = new RelaisIncidentIntent.Readings<RelaisTicketMention>(message, confirm, refused, ct);
+        var read = new RelaisIncidentIntent.Readings<RelaisTicketMention>(message, confirm, new(StringComparer.Ordinal), ct);
         try
         {
             for (var i = 0; i < near.Count; i++) await read.AddAsync(near[i], close[i].Document).ConfigureAwait(false);
             return (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList();
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception) { return near.Where(m => !refused.Contains(m.Key)).ToList(); }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); return read.Accepted().Select(r => r.Item).ToList(); }
     }
 
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
@@ -919,6 +923,18 @@ internal static class RelaisAnswer
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
         CancellationToken ct, Action<string>? progress, bool broad = false)
     {
+        // All readings and the answer share one engine for this question only.
+        if (talk.Write is { } write)
+        {
+            var timedOut = false;
+            talk = talk with { Write = async (writing, text, token, written) =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (timedOut) throw new TimeoutException();
+                try { return await write(writing, text, token, written).ConfigureAwait(false); }
+                catch (TimeoutException) { timedOut = true; throw; }
+            } };
+        }
         var answer = await AnswerAsync(store, installation, message, talk, publicOnly, ct, progress, broad).ConfigureAwait(false);
         if (publicOnly || !talk.Reads || answer.Thread is null || answer.Similar.Count == 0) return answer;
         return answer with { Thread = answer.Thread with { Shown = RelaisThread.ShownKeys(answer.Similar.Select(ticket => ticket.Key)) } };
@@ -1192,7 +1208,7 @@ internal static class RelaisAnswer
                     if (failed is not null) rejected.UnionWith(failed);
                 }
                 if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading,
-                    talk.Reads ? _ => Task.FromResult(reading.Search) : null, rejected).ConfigureAwait(false) is { } reported)
+                    talk.Reads ? _ => Task.FromResult(reading.Search) : null, rejected, asked.Thread).ConfigureAwait(false) is { } reported)
                 {
                     steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
                     return reported with { Steps = steps };

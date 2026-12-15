@@ -268,7 +268,7 @@ internal static class RelaisIncidentIntent
     internal static async Task<RelaisLocalAnswer?> ReportedAsync(TicketLibraryStore store, string installation, string question, CancellationToken ct,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
         Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, IReadOnlyCollection<string>? leading = null,
-        Func<CancellationToken, Task<string>>? title = null, IReadOnlySet<string>? excluded = null)
+        Func<CancellationToken, Task<string>>? title = null, IReadOnlySet<string>? excluded = null, RelaisThread? continued = null)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
@@ -281,7 +281,7 @@ internal static class RelaisIncidentIntent
         return new("incidents", message, [])
         {
             Similar = shown, SimilarCount = found.Kept.Count, Examined = found.Examined,
-            Thread = RelaisThread.After(null, described, question, message, [])
+            Thread = RelaisThread.After(continued, described, question, message, [])
         };
     }
 
@@ -353,7 +353,7 @@ internal static class RelaisIncidentIntent
         return (shown.Select(m => solutions.TryGetValue(m.Key, out var text) ? m with { Passages = [.. m.Passages, new(SolutionSection, text)] } : m).ToList(), solutions.Count > 0);
     }
 
-    internal readonly record struct Opinion(bool Yes, double? Gap = null, bool Thought = false, bool Cached = false);
+    internal readonly record struct Opinion(bool Yes, double? Gap = null, bool Thought = false, bool Cached = false, int Reflections = 0);
     /// <summary>« Again »: the second wording, the question first, for a ticket the first reading did not recognise.</summary>
     internal delegate Task<Opinion> Confirmation(string question, string ticket, bool again, bool think, CancellationToken ct);
 
@@ -416,6 +416,7 @@ internal static class RelaisIncidentIntent
         {
             var said = await confirm(question, TicketText(doc), again, think, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            _reflections = Math.Max(_reflections, said.Reflections);
             RelaisJournal.Judged(doc.Key, doc.Seed.Title, again, said);
             if (said.Yes) refused.Remove(doc.Key);
             else refused.Add(doc.Key);
@@ -429,8 +430,13 @@ internal static class RelaisIncidentIntent
             return said;
         }
 
-        internal List<(T Item, double? Gap)> Accepted() => _read.Where(r => r.Said.Yes && !refused.Contains(r.Document.Key))
-            .OrderByDescending(r => r.Said.Gap).Select(r => (r.Item, r.Said.Gap)).ToList();
+        internal List<(T Item, double? Gap)> Accepted()
+        {
+            // An interrupted second round cannot confirm a doubt once the budget is spent.
+            double? doubt = _reflections >= RelaisGenerationSettings.Reflections ? RelaisGenerationSettings.TicketRule().Doubt : null;
+            return _read.Where(r => r.Said.Yes && !refused.Contains(r.Document.Key) && !(r.Said.Gap < doubt && !r.Said.Thought))
+                .OrderByDescending(r => r.Said.Gap).Select(r => (r.Item, r.Said.Gap)).ToList();
+        }
 
         internal async Task<List<(T Item, double? Gap)>> KeptAsync()
         {
@@ -452,6 +458,8 @@ internal static class RelaisIncidentIntent
                 if (close.Count > 0)
                 {
                     (T Item, TicketLibraryDocument Document, Opinion Said)? confirmed = null;
+                    // Only a completed positive reflection can lift the refusal.
+                    foreach (var r in _read.Where(r => r.Said.Yes && r.Said.Gap < doubt)) refused.Add(r.Document.Key);
                     foreach (var (item, doc, _) in close)
                     {
                         if (_reflections >= RelaisGenerationSettings.Reflections) break;
@@ -461,7 +469,6 @@ internal static class RelaisIncidentIntent
                         confirmed = (item, doc, said);
                         break;
                     }
-                    foreach (var r in _read.Where(r => r.Said.Yes && r.Said.Gap < doubt && r.Document.Key != confirmed?.Document.Key)) refused.Add(r.Document.Key);
                     // A wider search must not reconsider the doubts settled in this round.
                     _read.RemoveAll(r => r.Said.Yes && refused.Contains(r.Document.Key) || close.Contains(r));
                     if (confirmed is { } kept) _read.Insert(0, kept);
@@ -602,14 +609,17 @@ internal static class RelaisIncidentIntent
         async Task<IReadOnlyList<string>> TitledAsync()
         {
             if (title is null) return [];
+            string? text = null;
             try
             {
-                var text = await title(ct).ConfigureAwait(false);
+                text = await title(ct).ConfigureAwait(false);
                 if (text.Length == 0 || text == question || await meaning!(text, ct).ConfigureAwait(false) is not { } vector) return [];
                 var closest = await ClosestAsync(vector, RelaisThresholds.ConfirmedPool).ConfigureAwait(false);
                 RelaisJournal.Note("recherche", () => new { ou = "descriptions", mots = text, parSens = closest.Select(key => new { cle = key }) });
                 return closest;
             }
+            // The title and the next readings use the same engine. Embeddings use another.
+            catch (TimeoutException) when (text is null) { throw; }
             catch (Exception) when (!ct.IsCancellationRequested) { return []; }
         }
 
