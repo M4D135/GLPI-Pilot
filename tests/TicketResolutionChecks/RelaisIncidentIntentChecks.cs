@@ -180,6 +180,7 @@ internal static class RelaisIncidentIntentChecks
         await SecondReadingAsync(root);
         await OriginalDescriptionAsync(root);
         await ProcedureTitleAsync(root);
+        await ProcedureSymptomAsync(root);
         await CheckChangedAsync(root,site);
         await CheckActiveTicketsAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
@@ -712,6 +713,23 @@ internal static class RelaisIncidentIntentChecks
             (_,_)=>Task.FromResult<byte[]?>([127,1]),(_,text,_,_,_)=>Task.FromResult(
                 text.Contains("Lecteur figé") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)));
         Require(answer.Similar is [{Ticket.Id:"7860"}],"Un transfert sans rapport ne doit pas diluer une description au second classement.");
+    }
+
+    private static async Task ProcedureSymptomAsync(string root)
+    {
+        var store=new TicketLibraryStore(Path.Combine(root,"procedure-symptome.db"));
+        for(int i=0;i<7;i++) await SaveIncidentAsync(store,Workshop,"790"+i,"Imprimante "+i,"Un autre défaut.");
+        var doc=await SaveIncidentAsync(store,Workshop,"7910","Débit faible","Le transfert ralentit.",6,"Clos",
+            ["Solution","03/01/2026 10:00","","Redémarrer le boîtier.","",""]);
+        var unrelated=await SaveIncidentAsync(store,Workshop,"7911","Badge égaré","Le badge a disparu.",2,"En cours",
+            ["Suivi","02/01/2026 12:00","","Bureau situé près du routeur.","",""]);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(unrelated.Key,false,unrelated.ContentHash,[1,127])],default);
+        var answer=await RelaisIncidentIntent.ReportedAsync(store,doc.Installation,"Comment réparer le routeur ?",default,
+            (_,texts,_)=>Task.FromResult<float[]?>(texts.Select(t=>t.Contains("routeur") || t.Contains("Imprimante") ? 6f : t.Contains("Débit faible") ? 1f : -8f).ToArray()),
+            (_,_)=>Task.FromResult<byte[]?>([127,1]),(_,text,_,_,_)=>Task.FromResult(
+                text.Contains("Débit faible") ? new RelaisIncidentIntent.Opinion(true,5) : new(false,-8)),mayCite:true);
+        Require(answer is not null && (answer.Sources.Count>0 || answer.Similar is [{Ticket.Id:"7910"}]),
+            "En dépannage, une mention en passant dans un suivi ne doit pas déclasser le symptôme initial.");
     }
 
     private static async Task ProcedureTitleAsync(string root)
