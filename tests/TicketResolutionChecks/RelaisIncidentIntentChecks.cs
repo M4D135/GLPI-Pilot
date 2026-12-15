@@ -177,6 +177,7 @@ internal static class RelaisIncidentIntentChecks
         await CheckActiveTicketsAsync(root,site);
         await VerifierLecturesParTitreAsync(root,site);
         await VerifierEcartsDesTicketsReconnusAsync(root,site);
+        await VerifierSolutionReconnueAsync(root);
         await Add(site,"9201",4,"Cartouche du traceur cassée","Le traceur signale une cartouche vide à chaque démarrage.");
         await Add(site,"9202",6,"Cartouche du traceur épuisée","Le traceur affiche le voyant de cartouche.");
         await Add("https://autre-atelier.example.test/glpi","9203",4,"Cartouche du traceur bloquée","Le traceur refuse sa cartouche.");
@@ -908,6 +909,98 @@ internal static class RelaisIncidentIntentChecks
             confirm:(_,_,_,_,_)=>Task.FromResult(new RelaisIncidentIntent.Opinion(++reads==1,6)));
         Require(reads==1 && described?.Similar.Count==1,
             "Même sans vecteurs, un oui net arrête la lecture du problème décrit.");
+    }
+
+    private static async Task VerifierSolutionReconnueAsync(string root)
+    {
+        using var policy=RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(RelaisChatPolicy.Default,"technical"));
+        using var setting=RelaisGenerationSettings.Use(new("off"));
+        var path=Path.Combine(root,"incidents-solution");
+        const string question="Quel dépannage a supprimé les vibrations de la trieuse à vide ?";
+        const string repair="Remplacer le ressort. Vérifier la trieuse à vide.";
+        const string other="Changer le rouleau.";
+        var target=new RelaisQualityChecks.Ticket("7602","","Trieuse","Atelier","La trieuse vibre à vide.",[],repair,1);
+        var neighbour=target with { Id="7601", Description="La trieuse vibre en charge.", Solution=other };
+        var (store,installation)=await RelaisQualityChecks.OpenAsync(path,new([neighbour,target],[]));
+        var solved=(await store.GetAsync(ObjectIdentity.Key(installation,"Ticket",target.Id)))!;
+        async Task Index()
+        {
+            foreach (var id in new[]{neighbour.Id,target.Id})
+            {
+                var doc=(await store.GetAsync(ObjectIdentity.Key(installation,"Ticket",id)))!;
+                await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model,[new(doc.Key,false,doc.ContentHash,[127,1])],default);
+            }
+        }
+        await Index();
+        var reads=0;
+        double? first=1,second=4;
+        var talk=new RelaisTalk
+        {
+            Rank=RankOn("en charge"), Vectors=(texts,_)=>Task.FromResult<byte[][]?>(texts.Select(_=>new byte[]{127,1}).ToArray()),
+            Write=(writing,text,_,_)=>
+            {
+                Require(RelaisPrompts.IsSameProblem(writing),"La citation ne demande aucune rédaction.");
+                reads++;
+                var gap=text.Contains(other) ? first : second;
+                RelaisGenerationSettings.TicketReading.Current!.Preference=gap;
+                return Task.FromResult(gap<0 ? "non" : "oui");
+            }
+        };
+        Task<RelaisLocalAnswer> Ask(string text)=>TicketLibraryRelaisAssistant.AskAsync(store,installation,text,"",default,talk:talk);
+        var answer=await Ask(question);
+        Require(reads==2 && answer.Mode=="written" && answer.Sources.Single().Key==solved.Key && answer.Points.Single().SourceKey==solved.Key
+            && answer.Message.Contains("[1]") && answer.Message.Contains("Remplacer le ressort.") && answer.Message.Contains("Vérifier la trieuse à vide.")
+            && !answer.Message.Contains(other) && answer.Similar.Count==0 && answer.Thread!.Cited.SequenceEqual([solved.Key]),
+            "Seul le dossier nettement reconnu fournit sa solution.");
+        foreach (var listing in new[]{"Quel dossier décrit les vibrations de la trieuse ?","Liste les dépannages sur la trieuse.","Quels dépannages sur la trieuse ?","Quels tickets clos parlent de la trieuse ?"})
+            Require(await Ask(listing) is { Mode:"incidents", Sources.Count:0, Similar.Count:1 },"Une recherche de dossiers reste une liste.");
+        Require(RelaisIncidentIntent.Query("Quel dépannage a été fait dans le dossier 7601 ?") is null
+            && RelaisIncidentIntent.Query("Quel dépannage a été fait dans ce dossier ?") is null,"Le dossier désigné reste prioritaire.");
+        first=3;
+        Require(await Ask(question) is { Sources.Count:0, Similar.Count:2 },"Deux dossiers proches empêchent la citation.");
+        first=-8;
+        foreach (var gap in new double?[]{null,1.9,-8})
+        {
+            second=gap;
+            Require((await Ask(question)).Sources.Count==0,"Un avis absent, faible ou négatif ne suffit pas.");
+        }
+        second=2;
+        Require((await Ask(question)).Sources.Single().Key==solved.Key,"Au seuil, la solution unique est citée.");
+        var request=RelaisIncidentIntent.Query(question)!;
+        Task<byte[]?> Meaning(string _,CancellationToken ct)=>Task.FromResult<byte[]?>([127,1]);
+        var unconfirmed=await RelaisIncidentIntent.FindAsync(store,installation,request,question,default,talk.Rank,Meaning);
+        Require(unconfirmed.Sources.Count==0,"Le reclassement seul ne permet aucune citation.");
+        var tried=RelaisThread.After(null,question,question,"Déjà essayé.",[solved.Key]);
+        var blocked=await TicketLibraryRelaisAssistant.AskAsync(store,installation,question,"",default,talk:talk with { Thread=tried });
+        Require(blocked.Sources.Count==0,"Une solution déjà essayée ne revient pas en citation.");
+        var failed=await RelaisIncidentIntent.FindAsync(store,installation,request,question,default,talk.Rank,Meaning,
+            (_,text,_,_,_)=>text.Contains(other) ? Task.FromResult(new RelaisIncidentIntent.Opinion(false,-8)) : throw new IOException("Lecture interrompue"));
+        Require(failed.Sources.Count==0 && failed.Similar.Count==0,"Un dossier non lu reste sans citation.");
+        var interrupted=await RelaisIncidentIntent.FindAsync(store,installation,request,question,default,RankOn("à vide"),Meaning,
+            (_,text,_,_,_)=>text.Contains(other) ? throw new IOException("Lecture interrompue") : Task.FromResult(new RelaisIncidentIntent.Opinion(true,5)));
+        Require(interrupted.Sources.Count==0 && interrupted.Similar is [var seen] && seen.Key==solved.Key,
+            "Une interruption empêche de conclure à un seul dossier reconnu.");
+        var excluded=await RelaisIncidentIntent.FindAsync(store,installation,request,question,default,talk.Rank,Meaning,
+            RelaisAnswer.Confirmation(talk),excluded:new HashSet<string>{solved.Key});
+        Require(excluded.Sources.Count==0 && excluded.Similar.Count==0,"Le reclassement ne reprend pas une solution exclue.");
+        const string remedy="Quelle intervention a marché pour les vibrations de la trieuse ?";
+        Task<RelaisLocalAnswer?> Report(string text)=>RelaisIncidentIntent.ReportedAsync(store,installation,text,default,
+            talk.Rank,Meaning,RelaisAnswer.Confirmation(talk),mayCite:true);
+        Require((await Report(remedy))?.Sources is [var source] && source.Key==solved.Key,
+            "Une demande d’intervention peut citer le dossier unique.");
+        foreach (var mention in new[]{"dans le dossier 7601","sauf le dossier 7602","sauf #7602"})
+            Require((await Report(remedy.TrimEnd('?',' ')+" "+mention+" ?"))?.Sources.Count==0,"Une référence explicite ou exclue garde la priorité.");
+        var changed=await RelaisIncidentIntent.FindAsync(store,installation,request,question,default,talk.Rank,Meaning,
+            async (_,text,_,_,_)=>
+            {
+                if (text.Contains(other)) return new(false,-8);
+                await RelaisQualityChecks.OpenAsync(path,new([target with { Jour=2, Solution="Remplacer le moteur." }],[]));
+                return new(true,5);
+            });
+        Require(changed is { Mode:"changed", Sources.Count:0 },"Une solution modifiée après lecture ne peut être citée.");
+        await RelaisQualityChecks.OpenAsync(path,new([target with { Jour=3, Solution="Nous clôturons votre ticket." }],[]));
+        await Index();
+        Require(await Ask(question) is { Sources.Count:0, Similar.Count:1 },"La clôture administrative reste sans citation.");
     }
 
     private static async Task CheckChangedAsync(string root,string site)

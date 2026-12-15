@@ -341,8 +341,11 @@ public static class TicketLibraryRelaisAssistant
             && RelaisIncidentIntent.Query(question) is { } incidents)
         {
             RelaisJournal.Settled(RelaisIncidentIntent.Incident, incidents.Text);
-            return await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk),
-                RelaisAnswer.Remembered(RelaisAnswer.Confirmation(talk)), RelaisAnswer.Title(talk, question)).ConfigureAwait(false);
+            var excluded = incidents.AsksRemedy ? (currentThread?.Said ?? []).Concat(talk.Recall?.Failed ?? Enumerable.Empty<string>()).ToHashSet(StringComparer.Ordinal) : null;
+            var answer = await RelaisIncidentIntent.FindAsync(store, installation, incidents, question, ct, talk.Rank, RelaisAnswer.Meaning(talk),
+                RelaisAnswer.Remembered(RelaisAnswer.Confirmation(talk)), RelaisAnswer.Title(talk, question), excluded).ConfigureAwait(false);
+            if (answer.Sources.Count > 0) talk.Figures.Retold(answer.Sources.Count, 0);
+            return answer;
         }
         var steps = new List<RelaisLocalStep>();
         if (talk.Write is not null)

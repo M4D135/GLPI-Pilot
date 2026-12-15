@@ -117,6 +117,9 @@ internal static class RelaisAttribution
         return new(text);
     }
 
+    // A reference can also say which ticket must be left out.
+    internal static bool HasReference(string question) => References(question).Count > 0;
+
     internal static IReadOnlyList<string> ReferencedIds(string question)
     {
         var references = References(question);

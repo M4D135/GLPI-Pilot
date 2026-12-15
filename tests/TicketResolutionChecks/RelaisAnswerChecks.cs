@@ -1268,6 +1268,16 @@ internal static class RelaisAnswerChecks
         answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 2 ? Task.FromResult<float[]?>([1, 1]) : talk.Rank!(query, texts, ct) });
         Require(answer.Mode == "incidents" && answer.Similar.Single().Ticket.Id == "9617" && model.Asked.Count == 7
             && Readings().SequenceEqual(order.Append(Prompt(6))) && model.Asked[^1].Writing == RelaisPrompts.SameProblem, "Seule la description encore inconnue est lue, même si les notes changent. " + Show(answer));
+        const string remedy = "Comment réparer le numériseur qui grince ?";
+        Replies("non", "non", "non", "non", "non", "3");
+        answer = await Ask(talk with { Rank = (query, texts, ct) => texts.Count == 2 ? Task.FromResult<float[]?>([1, 1]) : talk.Rank!(query, texts, ct) }, remedy);
+        Require(answer.Mode == "written" && answer.Sources.Single().Ticket.Id == "9617" && answer.Message.Contains("Replacer le bac.")
+            && answer.Similar.Count == 0 && answer.Thread!.Cited.SequenceEqual([Key("9617")]) && model.Asked.Count == 7
+            && Readings().Last() == Prompt(6, question: remedy), "Le repli cite la solution reconnue sans relire le dossier.");
+        Replies("panne", "6");
+        answer = await Ask(words, remedy);
+        Require(answer.Sources.Count == 0 && answer.Similar is [{ Ticket.Id: "9616" }],
+            "Après une panne de lecture des solutions, le repli garde ses cartes sans les citer. " + Show(answer));
         Replies("non");
         answer = await Ask(words with { Sheets = [new(1, "Numériseur", ["numériseur"], "Vérifier le verrou de transport.")] });
         Require(model.Asked.Count == 3 && Readings().Single() == Prompt(5) && model.Answered.Text.Contains("verrou", StringComparison.Ordinal)

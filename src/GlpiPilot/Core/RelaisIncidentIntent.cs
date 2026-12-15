@@ -6,7 +6,7 @@ namespace GlpiPilot.Core;
 /// <summary>A request to find incident records, including open ones, is answered from their symptoms.</summary>
 internal static class RelaisIncidentIntent
 {
-    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes);
+    internal sealed record Request(string Text, IReadOnlyList<int> StatusCodes, bool AsksRemedy = false);
     /// <summary>What the trial journal calls a message that describes a problem or asks for the tickets that do.</summary>
     internal const string Incident = "incident";
 
@@ -29,7 +29,7 @@ internal static class RelaisIncidentIntent
     private const string Regain = @"(?:je\s+(?:re)?cherche\s+(?:a\s+(?:(?:re)?trouver|(?:re)?mettre\s+la\s+main\s+sur)\s+)?|(?:je\s+(?:voudrais|veux|souhaite|souhaiterais|tente|dois|essa[iy]e|n['’]\s*arrive\s+(?:pas|plus))|j['’]\s*(?:aimerais|essa[iy]e)|impossible)\s+(?:(?:a|de)\s+)?(?:(?:re)?trouver|(?:re)?mettre\s+la\s+main\s+sur)\s+)";
     private const string Regained = @"(?:tickets?|incidents?|signalements?)";
     private static readonly Regex Listing = new(
-        @"^(?:(?:(?:dans\s+)?quel(?:le)?s?\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
+        @"^(?:(?:(?:dans\s+)?(?<which>quel(?:le)?s?)\s+|(?:(?:je\s+(?:cherche|recherche)|(?:peux-tu\s+|pouvez-vous\s+)?(?:retrouve[rz]?|trouve[rz]?|cherche[rz]?|liste[rz]?|montre[rz]?)(?:-moi)?|je\s+(?:veux|souhaite)\s+(?:retrouver|chercher|lister))\s+(?:(?:tous?\s+)?(?:les?|la|des|une?|d['’]anciens)\s+)))" +
         @"(?:tickets?|incidents?|dossiers?|depannages?|signalements?|demandes?)|" + Regain + @"(?:(?:les?|la|des|une?)\s+|l['’]\s*)" + Regained + @")\b(?:\s+" + Copula + @"(?<etat>" + State + @"))?\s*(?<sujet>.*)$",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);
     // « … ou c’est nouveau ? », « … ou je suis le premier ? » is the other half of the question, not the state of the tickets wanted.
@@ -172,7 +172,12 @@ internal static class RelaisIncidentIntent
                 { boundary = Math.Min(boundary, symptom.Index); break; }
             if (PeriodFilters.IsMatch(unquoted[..(subject.Index + boundary)]) || DatedRecordClause.IsMatch(unquoted)) return null;
         }
-        return Build(question, subject.Value, match.Groups["etat"].Value, worded);
+        var request = Build(question, subject.Value, match.Groups["etat"].Value, worded);
+        // Asking which intervention worked is different from asking which record describes it.
+        if (request is not { StatusCodes.Count: 0 } || match.Groups["which"] is not { Index: 0, Value: "quel" }
+            || AnyRecord.IsMatch(whole[..subject.Index])) return request;
+        if (RelaisAttribution.HasReference(question) || RelaisAttribution.ContinuesTicket(question)) return null;
+        return request with { AsksRemedy = true };
     }
 
     private static readonly Regex Address = new(@"\badresses?\s+(?:e-?)?mails?\b", RegexOptions.CultureInvariant);
@@ -253,15 +258,17 @@ internal static class RelaisIncidentIntent
 
     internal static async Task<RelaisLocalAnswer> FindAsync(TicketLibraryStore store, string installation, Request request,
         string question, CancellationToken ct, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
-        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, Func<CancellationToken, Task<string>>? title = null)
+        Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, Func<CancellationToken, Task<string>>? title = null,
+        IReadOnlySet<string>? excluded = null)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user")
             return new("empty", "Sélectionnez une bibliothèque technique autorisée pour rechercher des incidents.", []);
-        if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm, title: title).ConfigureAwait(false) is not { } found)
+        if (await MatchAsync(store, installation, request, question, ct, rank: rank, meaning: meaning, confirm: confirm, title: title, excluded: excluded).ConfigureAwait(false) is not { } found)
             return new("describe", "Quel symptôme, logiciel ou appareil souhaitez-vous rechercher dans les tickets ?", []);
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
-        if (await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false) is not (var shown, var solved))
+        if (await ShownAsync(store, installation, found, question, ct, request.AsksRemedy).ConfigureAwait(false) is not (var shown, var solved, var answer))
             return TicketLibraryRelaisAssistant.Changed();
+        if (answer is not null) return answer;
         // A word that no ticket contains settles it: the library holds nothing on that device or product.
         var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
             : found.Kept.Count > 0 ? "Voici les tickets retrouvés dans la bibliothèque. Les passages ci-dessous décrivent les incidents signalés."
@@ -281,14 +288,16 @@ internal static class RelaisIncidentIntent
     internal static async Task<RelaisLocalAnswer?> ReportedAsync(TicketLibraryStore store, string installation, string question, CancellationToken ct,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null,
         Func<string, CancellationToken, Task<byte[]?>>? meaning = null, Confirmation? confirm = null, IReadOnlyCollection<string>? leading = null,
-        Func<CancellationToken, Task<string>>? title = null, IReadOnlySet<string>? excluded = null, RelaisThread? continued = null)
+        Func<CancellationToken, Task<string>>? title = null, IReadOnlySet<string>? excluded = null, RelaisThread? continued = null, bool mayCite = false)
     {
         if (string.IsNullOrWhiteSpace(installation) || RelaisChatPolicy.Current?.Audience == "user") return null;
         var described = Described(question);
         if (await MatchAsync(store, installation, new(described, []), question, ct, inDescription: true, rank, meaning, confirm, leading, title, excluded).ConfigureAwait(false) is not { Kept.Count: > 0 } found) return null;
         RelaisJournal.Note("retenus", () => new { ou = "descriptions", cles = found.Kept.Select(m => m.Key).Take(RelaisJournal.Listed) });
-        if (await ShownAsync(store, installation, found, question, ct).ConfigureAwait(false) is not (var shown, var solved))
+        var remedy = mayCite && continued is null && RelaisAdministrativeClosure.RequestsProcedure(question) && !RelaisAttribution.HasReference(question);
+        if (await ShownAsync(store, installation, found, question, ct, remedy).ConfigureAwait(false) is not (var shown, var solved, var answer))
             return TicketLibraryRelaisAssistant.Changed();
+        if (answer is not null) return answer;
         var message = shown.Count == 1 ? SingleTicket(shown[0], solved)
             : solved ? "Voici les tickets qui décrivent ce problème. Quand le ticket a une solution enregistrée, elle est reprise telle quelle : vérifiez qu’elle convient à votre cas."
             : "Voici les tickets qui décrivent ce problème. Les passages ci-dessous viennent de leur description ; je n’ai pas pu confirmer de solution pour cette demande.";
@@ -347,7 +356,7 @@ internal static class RelaisIncidentIntent
     }
 
     // « Read »: the model itself recognised the tickets shown.
-    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false);
+    private sealed record Found(List<RelaisTicketMention> Kept, Topic Topic, int Examined, bool Read = false, bool Sure = false);
     internal const string SolutionSection = "Rubrique Solution";
     private const int Shown = 5;
 
@@ -357,10 +366,11 @@ internal static class RelaisIncidentIntent
 
     /// <summary>The tickets shown. A solved one that the model recognised as this problem also shows the solution recorded in it, word for
     /// word; a formula of closure is no solution.</summary>
-    private static async Task<(List<RelaisTicketMention> Tickets, bool Solved)?> ShownAsync(TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct)
+    private static async Task<(List<RelaisTicketMention> Tickets, bool Solved, RelaisLocalAnswer? Answer)?> ShownAsync(
+        TicketLibraryStore store, string installation, Found found, string question, CancellationToken ct, bool mayCite)
     {
         var shown = found.Kept.Take(Shown).ToList();
-        if (!found.Read) return (shown, false);
+        if (!found.Read) return (shown, false, null);
         var solutions = (await RelaisSearch.CasesAsync(store, installation, shown.Select(m => m.Key).ToList(), question, shown.Count, publicOnly: false, ct).ConfigureAwait(false))
             .SelectMany(c => c.Also.Prepend(c.Ticket)).Where(t => t.Excerpt.Length > 0 && !RelaisAdministrativeClosure.Only(t.Best!))
             .ToDictionary(t => t.Document.Key, StringComparer.Ordinal);
@@ -369,9 +379,12 @@ internal static class RelaisIncidentIntent
             var mention = shown[i];
             if (!solutions.TryGetValue(mention.Key, out var ticket)) continue;
             if (ticket.Document.ContentHash != mention.ContentHash) return null;
+            if (mayCite && found.Sure && shown.Count == 1 && RelaisChatPolicy.StrictEvidence && mention.ContentHash.Length > 0
+                && await RelaisAnswer.QuoteIncidentAsync(store, installation, question, ticket, ct).ConfigureAwait(false) is { } answer)
+                return ([], true, answer with { Examined = found.Examined });
             shown[i] = mention with { Passages = [.. mention.Passages, new(SolutionSection, ticket.Excerpt)] };
         }
-        return (shown, solutions.Count > 0);
+        return (shown, solutions.Count > 0, null);
     }
 
     internal readonly record struct Opinion(bool Yes, double? Gap = null, bool Thought = false, bool Cached = false, int Reflections = 0);
@@ -501,11 +514,11 @@ internal static class RelaisIncidentIntent
 
     // As for a solution, the tickets shown are the one the model recognised the most clearly and those nearly as clear,
     // each with a sure « oui » of its own: a narrower « oui » beside them is a doubt. Without a measured gap, all stay.
-    private static Found Recognised(Found found, List<(RelaisTicketMention Item, double? Gap)> kept)
+    private static Found Recognised(Found found, List<(RelaisTicketMention Item, double? Gap)> kept, bool complete = true)
     {
         var best = kept.Count > 0 ? kept[0].Gap : null;
         return found with { Kept = kept.Where((r, i) => i == 0 || best is null || r.Gap is { } gap && gap >= RelaisThresholds.SureGap && best.Value - gap < RelaisThresholds.SimilarGap)
-            .Select(r => r.Item).ToList(), Read = true };
+            .Select(r => r.Item).ToList(), Read = true, Sure = complete && best >= RelaisThresholds.SureGap };
     }
 
     // A ticket that only shares its title with a question does not describe its problem: the fallback reads descriptions alone.
@@ -577,7 +590,7 @@ internal static class RelaisIncidentIntent
                 }
                 return Recognised(found, kept);
             }
-            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(found, read.Accepted()); }
+            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(found, read.Accepted(), complete: false); }
         }
         var floor = Math.Max(inDescription ? RelaisThresholds.DescribedScore : RelaisThresholds.MeantScore, scores.Max() - RelaisThresholds.MeantBehind);
         var judged = pool.Select((p, index) => (p.Mention, Score: scores[index], Order: index))
@@ -678,7 +691,7 @@ internal static class RelaisIncidentIntent
                 }
                 return Recognised(words, await read.KeptAsync().ConfigureAwait(false));
             }
-            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(words, read.Accepted()); }
+            catch (Exception) { ct.ThrowIfCancellationRequested(); return Recognised(words, read.Accepted(), complete: false); }
         }
     }
 
