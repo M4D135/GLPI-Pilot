@@ -186,17 +186,27 @@ public sealed partial class PilotApplication
 
     private bool KbzaEmbeddings => RelaisTestVectors is not null || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true };
 
-    private bool KbzaRerankEnabled(bool requested)
+    private bool KbzaRerankEnabled(bool requested) => requested && RelaisRankingIssue() is null;
+
+    // OpenCode owns the chat model only. RankAsync and VectorsAsync can use their own smaller contexts
+    // without taking that model back. The resident still serializes access and checks memory under its gate.
+    private string? RelaisRankingIssue()
     {
-        if (!requested || RelaisLocalModel.ShortProcessOnly || RelaisLocalModel.HandedOver || RelaisLocalModel.PackWrites > 0
-            || RelaisLocalModel.ResidentStops >= RelaisLocalModel.ResidentStopLimit) return false;
-        if (RelaisTestRanking is not null) return true;
-        // The resident starts on demand, including after an idle unload. A warm
-        // process is not required; RankAsync remains the final availability check.
-        var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(RelaisModelCatalog.PackDirectory))!;
-        return !KbzaSimulation && OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
-            && RelaisModelCatalog.RankingOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true }
-            && File.Exists(Path.Combine(bin, "llama.dll")) && File.Exists(Path.Combine(bin, "ggml.dll"));
+        if (RelaisLocalModel.ShortProcessOnly) return "Le mode sans moteur résident ne permet pas le reclassement.";
+        if (RelaisLocalModel.PackWrites > 0) return "Le moteur est réservé à la mise à jour des modèles.";
+        if (RelaisLocalModel.ResidentStops >= RelaisLocalModel.ResidentStopLimit)
+            return "Le moteur résident est suspendu après plusieurs arrêts.";
+        if (RelaisTestRanking is not null) return null;
+        if (KbzaSimulation) return "Le reclassement est désactivé en simulation.";
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            return "Le reclassement nécessite la version Windows x64.";
+        var root = RelaisModelCatalog.PackDirectory;
+        var bin = Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(root))!;
+        if (!File.Exists(RelaisModelCatalog.ExecutablePath(root)) || !File.Exists(Path.Combine(bin, "llama.dll")) || !File.Exists(Path.Combine(bin, "ggml.dll")))
+            return "Le moteur local est incomplet. Vérifiez le dossier wad.";
+        if (RelaisModelCatalog.WeightsPath(root, RelaisModelCatalog.Ranking) is null)
+            return "Le fichier du reclasseur est absent ou invalide. Vérifiez-le dans Réglages → Assistant.";
+        return null;
     }
 
     private RelaisConversationArchive? KbzaArchive(JsonElement args, string where)
@@ -356,15 +366,16 @@ public sealed partial class PilotApplication
         return result;
     }
 
-    /// <summary>The reranker of one question, for the tickets and the documents it reads, or null: not asked for, or not possible here, which
-    /// the component of the question then says. What each search does with it is the component "rerank" of the question.</summary>
+    /// <summary>Check availability when a search has candidates, never when preparing a simple list or count.</summary>
     private Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? RelaisRankerOf(bool requested)
     {
         if (!requested) return null;
         var run = RelaisRankForTurn ?? new();
-        if (!KbzaRerankEnabled(true)) { run.Unavailable(); return null; }
         return async (question, passages, ct) =>
         {
+            ct.ThrowIfCancellationRequested();
+            if (passages.Count == 0) return null;
+            if (RelaisRankingIssue() is { } issue) { run.Unavailable(issue); return null; }
             run.Starting();
             // A stopping of the caller leaves the component working: the question marks it stopped.
             var (scores, kept) = await RelaisRankAsync(question, passages, ct).ConfigureAwait(false);
@@ -419,6 +430,8 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(KbzaRankingLimit);
+        var run = background ? null : RelaisRankForTurn;
+        run?.Starting();
         float[]? scores;
         try
         {
@@ -426,15 +439,22 @@ public sealed partial class PilotApplication
                 : RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, RelaisModelCatalog.Ranking) is { } weights
                     ? await RelaisLocalModel.RankAsync(RelaisModelCatalog.PackDirectory, weights, question, values, limit.Token, background).ConfigureAwait(false) : null;
             limit.Token.ThrowIfCancellationRequested();
+            current();
+            ct.ThrowIfCancellationRequested();
+            if (scores is null || scores.Length != values.Count || scores.Any(value => !float.IsFinite(value)))
+                throw new InvalidDataException("Le reclasseur n’a pas confirmé les scores de la mémoire.");
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
         {
+            run?.Kept("Le reclassement des souvenirs a atteint son délai.");
             throw new TimeoutException("Le reclassement KBZA a atteint son délai. L’ordre de recherche est conservé.");
         }
-        current();
-        ct.ThrowIfCancellationRequested();
-        if (scores is null || scores.Length != values.Count || scores.Any(value => !float.IsFinite(value)))
-            throw new InvalidDataException("Le reclasseur n’a pas confirmé les scores de la mémoire.");
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            run?.Kept("Le reclasseur n’a pas confirmé les scores des souvenirs.");
+            throw;
+        }
+        run?.Ranked(values.Count);
         return new { profile = RelaisKbza.RankingProfile, scores };
     }
 

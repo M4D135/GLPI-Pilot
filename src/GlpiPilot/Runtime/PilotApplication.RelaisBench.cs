@@ -296,7 +296,7 @@ public sealed partial class PilotApplication
                     more = result.TryGetProperty("hasMore", out var next) && next.ValueKind == JsonValueKind.True;
                 }
                 return true;
-            }, observed => components = observed).ConfigureAwait(false);
+            }, observed => components = observed, rerank: run.Rerank).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

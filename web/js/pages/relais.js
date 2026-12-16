@@ -55,7 +55,7 @@ function elapsed(ms) {
 // Only a search cut short by a budget or a repeated move deserves a visible line: the answer may be incomplete.
 function stopNote({ stopReason, toolsUsed, toolBudget }) {
   if (stopReason === 'steps') return `Recherche arrêtée après ${toolsUsed} opérations : limite de ${toolBudget} opérations de ce mode de raisonnement. La réponse peut être incomplète.`;
-  if (stopReason === 'time') return 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.';
+  if (stopReason === 'time') return 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.';
   if (stopReason === 'loop') return 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.';
   return '';
 }
@@ -95,6 +95,42 @@ function resetContext({ keepHistory = false } = {}) {
 function stopPending(reason) {
   if (!chat.pending) return;
   chat.pending.reason = reason; chat.pending.controller.abort();
+}
+// The page can disappear while a question is running. Only a change of access or data scope retires the thread.
+export function clearRelaisContext() {
+  if (!chat.thread) return;
+  stopPending('context'); resetContext(); chat.thread.replaceChildren();
+}
+function questionScope(session) {
+  const profile = session?.profile;
+  return JSON.stringify([session?.revision, profile?.active, profile?.assigned, !!profile?.canConfigure,
+    [...(profile?.choices || [])].sort(), !!session?.testMode]);
+}
+function watchQuestion(api, pending) {
+  // Subscribe once per question, including while its thread is detached. Never replay a question on return.
+  const receive = fn => event => {
+    if (chat.pending === pending && !pending.controller.signal.aborted && event?.requestId === pending.requestId) fn(event);
+  };
+  const off = [
+    api.on('relais.agent.progress', receive(event => { if (event.label) pending.step.textContent = event.label; })),
+    api.on('relais.answer.text', receive(event => pending.show(event.text || ''))),
+    api.on('relais.answer.early', receive(event => pending.early(event.text || ''))),
+    api.on('relais.components', receive(event => pending.components.update(event.components))),
+    api.on('session.changed', session => { if (questionScope(session) !== pending.scope) clearRelaisContext(); }),
+    api.on('relais.chat.changed', () => { if (!env.page) clearRelaisContext(); })
+  ];
+  const onClear = event => {
+    if (!env.page && event.detail?.source === chat.source && event.detail?.installation === place(chat.source).installation)
+      clearRelaisContext();
+  };
+  const onClose = () => stopPending('stop');
+  window.addEventListener('pilot:kbza-space-cleared', onClear);
+  window.addEventListener('pagehide', onClose);
+  return () => {
+    for (const unsubscribe of off) unsubscribe();
+    window.removeEventListener('pilot:kbza-space-cleared', onClear);
+    window.removeEventListener('pagehide', onClose);
+  };
 }
 function newConversation() {
   if (chat.sending) return;
@@ -165,19 +201,21 @@ async function run(request, reply) {
   const early = text => {
     if (!text) { earlyBlock.remove(); return; }
     earlyBlock.replaceChildren(earlyLabel, ...answerBlocks(text));
-    if (!earlyBlock.isConnected) reply.bubble.insertBefore(earlyBlock, writing.isConnected ? writing : progress);
+    if (!earlyBlock.parentNode) reply.bubble.insertBefore(earlyBlock, writing.parentNode ? writing : progress);
     env.page?.follow(reply.node);
   };
   const show = text => {
     if (!text) { writing.remove(); earlyBlock.remove(); return; }
     writing.replaceChildren(...answerBlocks(text));
-    if (!writing.isConnected) reply.bubble.insertBefore(writing, progress);
+    if (!writing.parentNode) reply.bubble.insertBefore(writing, progress);
     earlyBlock.remove();
     env.page?.follow(reply.node);
   };
-  chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(), reason: '' };
-  env.page?.paint();
   const { api, state } = env, signal = controller.signal;
+  chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(),
+    scope: questionScope(state.session), reason: '' };
+  const unwatch = watchQuestion(api, chat.pending);
+  env.page?.paint();
   // A message taken for a word to the memory may be asked as it is.
   const plain = { ...(request.plain ? { plain: true } : {}), ...(request.search ? { search: true } : {}) }, ask = () => send(request.text, { display: request.display, plain: true });
   try {
@@ -199,6 +237,7 @@ async function run(request, reply) {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
+      signal.throwIfAborted();
       let answer = null;
       if (action.state === 'search') {
         const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...readGenerationPreference(), ...plain, requestId };
@@ -217,16 +256,19 @@ async function run(request, reply) {
     reply.node.classList.add('is-error');
     const stopped = signal.aborted || error?.name === 'AbortError';
     const text = !stopped ? error?.message || 'La réponse n’a pas abouti.'
-      : chat.pending?.reason === 'leave' ? 'Réponse interrompue : la page Assistant a été quittée pendant la recherche.'
-        : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
+      : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
     components.update(null, true);
     reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
     if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
+    unwatch();
     if (chat.pending?.controller === controller) chat.pending = null;
+    // A background reply must never leave a newly prepared write ready for a later click.
+    if (!env.page) { invalidatePreview(); chat.draft?.pause?.(); }
     reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
     env.page?.paint(); env.page?.settle(reply.node);
     if (!env.user) void env.page?.refreshComponents();
+    env.page?.refreshAfterReturn?.();
     if (!signal.aborted && keepsHistory()) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
   }
 }
@@ -617,15 +659,23 @@ function actionCard(action, request) {
 export async function renderRelais(ctx) {
   const { root, api, state, signal } = ctx;
   chat.thread ??= el('div', { class: 'assistant-items' });
-  let agent = null, library = null, connecting = null, statusRead = 0, harnessRead = 0;
-  try { agent = await api.call('relais.agent.status', {}, { signal }); }
-  catch (error) {
-    if (signal.aborted) return;
-    if (state.session?.profile?.active === 'user') { root.append(el('p', { class: 'notice danger', role: 'alert', text: error?.message || 'L’assistance est indisponible.' })); return; }
+  // The host serializes operations. On return, render the thread and Stop immediately instead of queuing
+  // status calls behind the very answer the operator wants to see or interrupt.
+  if (chat.pending && chat.pending.scope !== questionScope(state.session)) clearRelaisContext();
+  const returning = chat.pending && !chat.pending.controller.signal.aborted;
+  let connecting = null, statusRead = 0, harnessRead = 0;
+  let agent = returning ? env.agent : null, library = returning ? env.library : null;
+  let harness = returning ? env.harness : null, documents = returning ? env.documents : null;
+  let contextStatus = returning ? env.contextStatus : null;
+  if (!returning) {
+    try { agent = await api.call('relais.agent.status', {}, { signal }); }
+    catch (error) {
+      if (signal.aborted) return;
+      if (state.session?.profile?.active === 'user') { root.append(el('p', { class: 'notice danger', role: 'alert', text: error?.message || 'L’assistance est indisponible.' })); return; }
+    }
   }
   const user = state.session?.profile?.active === 'user' || agent?.profile?.active === 'user';
-  let harness = null, documents = null;
-  if (!user) {
+  if (!returning && !user) {
     const reads = await Promise.allSettled([api.call('library.relais.status', {}, { signal }), api.call('relais.harness.status', {}, { signal }),
       api.call('relais.documents.status', {}, { signal })]);
     if (reads[0].status === 'fulfilled') library = reads[0].value;
@@ -633,11 +683,12 @@ export async function renderRelais(ctx) {
     if (reads[2].status === 'fulfilled' && Array.isArray(reads[2].value?.documents)) documents = reads[2].value;
   }
   if (signal.aborted) return;
-  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, documents, installations: library?.installations || [] });
-  let contextStatus = null;
-  try { contextStatus = await api.call('relais.chat.status', {}, { signal }); } catch { /* The host still checks the saved rules before every question. */ }
+  if (!returning) {
+    try { contextStatus = await api.call('relais.chat.status', {}, { signal }); } catch { /* The host still checks the saved rules before every question. */ }
+  }
   if (signal.aborted) return;
-  adoptSources();
+  Object.assign(env, { api, state, navigate: ctx.navigate || null, signal, user, agent, library, harness, documents, contextStatus, installations: library?.installations || [] });
+  if (!returning) adoptSources();
   const documentSources = value => [documentsEnabled(), ...(value?.documents || []).filter(item => item.enabled).map(item => item.id).sort()].join('|');
   let documentSourceKey = documentSources(documents);
   function acceptDocuments(value) {
@@ -815,7 +866,7 @@ export async function renderRelais(ctx) {
     sendButton.replaceChildren(icon(chat.pending ? 'close' : 'arrow'), el('span', { text: chat.pending ? 'Arrêter' : 'Envoyer' }));
     paintIntro(available); if (!available) paintGate();
     clearInterval(ticker);
-    if (chat.pending) ticker = setInterval(tick, 1000);
+    if (chat.pending) { tick(); ticker = setInterval(tick, 1000); }
   }
   function tick() {
     if (!chat.pending) return clearInterval(ticker);
@@ -931,19 +982,6 @@ export async function renderRelais(ctx) {
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
   env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
 
-  // The step in progress comes from the host; the elapsed time from this page.
-  const offProgress = api.on('relais.agent.progress', event => {
-    if (chat.pending && event?.requestId === chat.pending.requestId && event.label) chat.pending.step.textContent = event.label;
-  });
-  const offText = api.on('relais.answer.text', event => {
-    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.show(event.text || '');
-  });
-  const offEarly = api.on('relais.answer.early', event => {
-    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.early(event.text || '');
-  });
-  const offComponents = api.on('relais.components', event => {
-    if (chat.pending && event?.requestId === chat.pending.requestId) chat.pending.components.update(event.components);
-  });
   const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
     if (!event || !env.agent || signal.aborted) return;
     env.agent.vectors = event;
@@ -987,17 +1025,23 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza(); journal?.dispose();
+    clearInterval(ticker); clearTimeout(refresh); offSession(); offLibrary(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
-    stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
+    invalidatePreview(); chat.draft?.pause?.();
     history.dispose();
     if (env.page?.paint === paint) env.page = null;
     chat.thread.remove();
   };
   signal.addEventListener('abort', leave, { once: true });
+  if (returning) env.page.refreshAfterReturn = () => {
+    delete env.page.refreshAfterReturn;
+    reread(); void readGeneration();
+    if (!user) void journal.load();
+  };
   paintHint(); paint();
-  history.setSelected(chat.id); void history.refresh();
+  history.setSelected(chat.id); if (!returning) void history.refresh();
   if (chat.thread.lastElementChild) requestAnimationFrame(() => chat.thread.lastElementChild?.scrollIntoView({ block: 'end' }));
+  if (returning) return leave;
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();

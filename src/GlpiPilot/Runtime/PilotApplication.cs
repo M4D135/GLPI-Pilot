@@ -43,6 +43,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
     private readonly OperationJournal _journal;
     private readonly object _executionAdmission = new();
     private readonly Dictionary<Task, CancellationTokenSource> _pendingExecutions = new();
+    private readonly HashSet<CancellationTokenSource> _assistantQuestions = new();
     private AppSettings _savedSettings;
     private AppSettings? _resultContext;
     private sealed record LocalFileTestContext(ExtractionResult? Previous, CityEnrichmentResult? Locations, SnapshotDocument? Historical,
@@ -78,7 +79,12 @@ public sealed partial class PilotApplication : IAsyncDisposable
         get => _sessionLocked;
         set
         {
-            _sessionLocked = value;
+            lock (_executionAdmission)
+            {
+                _sessionLocked = value;
+                if (value)
+                    foreach (var question in _assistantQuestions.ToArray()) question.Cancel();
+            }
             ReconsiderRelaisDocumentWork();
             ReconsiderTicketSearchIndexWork();
             // The resident engine of the local model holds gigabytes nobody uses while the session is locked. It stops once no
@@ -156,7 +162,10 @@ public sealed partial class PilotApplication : IAsyncDisposable
             if (ownsCollection && (_collectionRequestReserved || IsBusy && IsCollectionRequest(CurrentOperation)))
                 throw new InvalidOperationException("Une collecte ou sa restauration est déjà en cours. Cette nouvelle demande n’est pas mise en attente.");
             var ownedArguments = arguments.Clone();
+            var question = operation is "relais.agent.ask" or "library.relais.ask" or "library.relais.action.prepare";
+            if (question && SessionLocked) throw new OperationCanceledException("La session est verrouillée.");
             var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
+            if (question) _assistantQuestions.Add(linked);
             var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingExecutions.Add(finished.Task, linked);
             if (ownsCollection) _collectionRequestReserved = true;
@@ -207,6 +216,7 @@ public sealed partial class PilotApplication : IAsyncDisposable
                 {
                     if (ReferenceEquals(_startupCollectionCancellation, cancellation)) _startupCollectionCancellation = null;
                     if (ownsCollection) _collectionRequestReserved = false;
+                    _assistantQuestions.Remove(cancellation);
                     _pendingExecutions.Remove(finished.Task); cancellation.Dispose(); finished.TrySetResult();
                 }
             }

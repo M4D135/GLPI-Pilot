@@ -140,7 +140,12 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         return null;
       });
       const state = { session: { revision: 1, connected: true } };
-      H.leave = await renderRelais({ root: H.root(), api, state, signal: new AbortController().signal, navigate() {} });
+      H.resume = async () => {
+        const controller = new AbortController();
+        const cleanup = await renderRelais({ root: H.root(), api, state, signal: controller.signal, navigate() {} });
+        H.leave = () => { controller.abort(); cleanup?.(); };
+      };
+      await H.resume();
     }, FAILED);
     const replies = page.locator('.assistant-msg.is-assistant');
     async function ask(text) {
@@ -198,7 +203,17 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const input = page.getByLabel('Question à l’assistant', { exact: true });
     await input.fill('attends avant de répondre'); await input.press('Enter');
     await page.waitForFunction(() => !!H.pendingAsk);
+    const liveCount = (await ops('relais.agent.ask')).length;
+    await page.evaluate(async () => {
+      H.leave();
+      H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: {
+        rerank: { state: 'skipped', detail: 'Aucune source à reclasser pour cette question.' }
+      } });
+      await H.resume();
+    });
+    assert.equal((await ops('relais.agent.ask')).length, liveCount);
     reply = replies.last();
+    assert.equal(await reply.locator('[data-component=rerank][data-state=skipped]').count(), 1);
     await page.evaluate(() => H.emit('relais.components', { requestId: 'another-question', components: { opencode: { state: 'used', detail: 'État périmé' } } }));
     assert.equal(await reply.getByText('État périmé').count(), 0);
     await page.evaluate(() => H.emit('relais.components', { requestId: H.pendingAsk.args.requestId, components: {

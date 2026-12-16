@@ -169,7 +169,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
             H.emit('relais.agent.progress', { requestId: 'autre', label: 'AUTRE DEMANDE' });
             H.emit('relais.agent.progress', { requestId: args.requestId, label: 'Je cherche' });
             H.emit('relais.answer.text', { requestId: args.requestId, text: 'Un début de réponse' });
-            return H.hold(signal);
+            H.waiting = { signal, requestId: args.requestId };
+            return Promise.race([H.hold(signal), new Promise(resolve => {
+              H.finishWaiting = () => resolve(structuredClone(answers['Imprimante bloquée']));
+            })]);
           }
           if (args.question === 'panne' && H.failOnce) { H.failOnce = false; throw new Error('La bibliothèque est occupée.'); }
           const answer = answers[args.question];
@@ -335,7 +338,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await page.locator('.assistant-written').count(), 0, 'A stopped answer is not kept as one');
     assert.equal(await sendButton.innerText(), 'Envoyer');
     await input.fill('');
-    // Réessayer asks again in the same place. Leaving the page meanwhile interrupts the reply, and the thread stays.
+    // Réessayer asks again in the same place. A page change must keep the original request, live progress and stop button.
     const stopped = replies.last();
     await stopped.getByRole('button', { name: 'Réessayer' }).click();
     await page.locator('.assistant-msg.is-pending').waitFor();
@@ -343,8 +346,29 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const messages = await page.locator('.assistant-msg').count();
     await page.evaluate(() => H.unmount());
     assert.equal(await page.locator('.assistant-items').count(), 0);
+    const turnId = await page.evaluate(() => {
+      if (H.waiting.signal.aborted) throw new Error('Un changement de rubrique a annulé la recherche.');
+      H.emit('relais.agent.progress', { requestId: H.waiting.requestId, label: 'Lecture en arrière-plan' });
+      H.emit('relais.answer.text', { requestId: H.waiting.requestId, text: 'Suite de la réponse' });
+      return H.waiting.requestId;
+    });
     await page.evaluate(() => H.mount(H.offline));
-    await page.getByText('Réponse interrompue : la page Assistant a été quittée pendant la recherche.', { exact: true }).waitFor();
+    await page.getByText('Lecture en arrière-plan', { exact: true }).waitFor();
+    assert.equal(await page.locator('.assistant-msg.is-pending .assistant-written').innerText(), 'Suite de la réponse');
+    assert.equal(await sendButton.innerText(), 'Arrêter');
+    assert.equal((await last('library.relais.ask')).requestId, turnId);
+    assert.equal((await ops('library.relais.ask')).length, asks + 2);
+    await sendButton.click();
+    await settled();
+    assert.equal(await page.evaluate(() => H.waiting.signal.aborted), true);
+    await stopped.getByRole('button', { name: 'Réessayer' }).click();
+    await page.locator('.assistant-msg.is-pending').waitFor();
+    await page.evaluate(async () => { H.unmount(); H.finishWaiting(); });
+    await page.waitForFunction(() => !H.listeners.get('relais.answer.text')?.size);
+    await page.evaluate(() => H.mount(H.offline));
+    assert.equal((await ops('library.relais.ask')).length, asks + 3);
+    assert.equal(await replies.last().locator('.assistant-error,.assistant-progress').count(), 0);
+    assert.equal(await sendButton.innerText(), 'Envoyer');
     assert.equal(await page.locator('.assistant-msg').count(), messages);
     assert.equal(await page.locator('.assistant-msg.is-operator').count(), 8);
     assert.equal(await page.locator('.assistant-msg.is-operator').first().innerText(), 'Imprimante bloquée');
@@ -1191,7 +1215,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S7' });
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
-      Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',
+      Temps: 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.',
       Boucle: 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.', Fini: null, Rapide: null };
     for (const [question, line] of Object.entries(notes)) {
       reply = await ask(question);

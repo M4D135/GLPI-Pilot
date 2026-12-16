@@ -126,7 +126,9 @@ internal sealed class RelaisAgentHarness
         var synthesize = Synthesize ?? throw new InvalidOperationException("Aucune synthèse n’est configurée.");
         SynthesisTried = true;
         var attempt = await synthesize("", ct);
-        if (attempt.Answer is null && attempt.Rejected && Reasoning != "fast" && !TimeUp)
+        // The tool budget limits exploration. Final verification keeps its one correction, with the original
+        // per-generation deadline and caller cancellation. This never launches another search.
+        if (attempt.Answer is null && attempt.Rejected && Reasoning != "fast")
         {
             ct.ThrowIfCancellationRequested();
             AnswerRetries++;

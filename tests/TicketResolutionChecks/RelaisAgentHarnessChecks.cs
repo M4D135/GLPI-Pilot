@@ -141,14 +141,15 @@ internal static class RelaisAgentHarnessChecks
         Same(await deep.Harness("deep").RunAsync(default), RelaisStop.Steps, "deep budget");
         Require(deep.Calls.Count(c => c.StartsWith("exec ", StringComparison.Ordinal)) == 6 && deep.Calls.Count(c => c == "plan") == 6 && deep.Plans.Count == 0, "Deep mode did not run six tools.");
 
-        // Time budget on the injected clock: the slow second tool ends the search, and the answer is not asked twice.
+        // Time budget on the injected clock: the slow second tool ends the search, but a rejected quote still gets its one correction.
         var slow = new Script(M("search", "a"), M("search", "b"), M("search", "c")) { RunSeconds = 40 };
         slow.Answers.Enqueue(new(null, true));
+        slow.Answers.Enqueue(new("Passage vérifié [S1]", false));
         harness = slow.Harness("balanced", 60);
         Same(await harness.RunAsync(default), RelaisStop.Time, "time stop");
-        Same(await harness.AnswerAsync(default), null, "late answer");
-        Calls(slow, "plan", "exec search:a ~", "plan", "exec search:b ~", "answer");
-        Require(harness.AnswerRetries == 0, "An answer was retried after the time budget.");
+        Same(await harness.AnswerAsync(default), "Passage vérifié [S1]", "late answer");
+        Calls(slow, "plan", "exec search:a ~", "plan", "exec search:b ~", "answer", "answer!");
+        Require(harness.AnswerRetries == 1, "The search budget must not suppress the one correction of a rejected citation.");
         // A slow planner uses up the time: its move is not started.
         var thinker = new Script(M("search", "a"), M("search", "b")) { PlanSeconds = 35 };
         Same(await thinker.Harness("deep", 60).RunAsync(default), RelaisStop.Time, "planner time stop");

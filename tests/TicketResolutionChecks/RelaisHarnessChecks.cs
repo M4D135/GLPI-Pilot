@@ -433,13 +433,18 @@ internal static class RelaisHarnessChecks
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
         // BGE has its own small vector context: foreground search and background indexing must not evict OpenCode's language model.
         RelaisModelChecks.WriteWeights(Path.Combine(pack, "models", RelaisModelCatalog.Meaning.FileName), RelaisModelCatalog.Meaning);
-        RelaisLocalModel.UseResident((_, ct) => RelaisLlamaChecks.Fake("works", ct));
+        RelaisLocalModel.UseResident((_, ct) => RelaisLlamaChecks.Fake("processor", ct));
         try
         {
             var held = bench.Engines[^1]; var before = bench.Engines.Length;
             var foreground = await RelaisLocalModel.VectorsAsync(pack, ["vpn", "imprimante"], default);
             var background = await RelaisLocalModel.VectorsAsync(pack, ["ticket indexé"], default, background: true);
             Require(foreground is { Length: 2 } && background is { Length: 1 } && RelaisLocalModel.HandedOver && Runs(held), "les vecteurs BGE n’arrêtent pas le modèle d’OpenCode");
+            var weights = Path.Combine(pack, "models", "reclassement-essai.gguf");
+            await File.WriteAllBytesAsync(weights, []);
+            var scores = await RelaisLocalModel.RankAsync(pack, weights, "VPN", ["câble", "client"], default);
+            Require(scores is [.5f, .5f] && RelaisLocalModel.HandedOver && Runs(held),
+                "le reclasseur peut noter les sources sans arrêter OpenCode");
             Require((await bench.AskAsync("outil")).Answered && bench.Engines.Length == before && Runs(held) && !bench.Stages.Contains(RelaisHarness.Preparing),
                 "la question suivante réutilise le moteur OpenCode après BGE");
         }

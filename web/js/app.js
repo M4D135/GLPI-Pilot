@@ -12,7 +12,7 @@ import {pages as library} from './pages/library.js';
 import {navigationModel,navigationLabel,navigationTarget,openNavigationEditor} from './navigation.js';
 import {pages as pilotWorkspace} from './pages/pilot-workspace.js';
 import {pages as dataWorkspace} from './pages/data-workspace.js';
-import {pages as relaisPages,renderRelais} from './pages/relais.js';
+import {pages as relaisPages,renderRelais,clearRelaisContext} from './pages/relais.js';
 import {agentProfileControls} from './agent-profile.js';
 import {initializeDomeniaMotion} from './domenia-motion.js';
 import {createCommandPalette} from './command-palette.js';
@@ -212,7 +212,7 @@ async function replaceContext(operation,args,options,prepared){
   // Readers and editors must finish against their original stores. File selection
   // is a separate preparation, so cancellation never disposes the current page.
   if(rendering)await rendering.catch(()=>{});
-  await flushCurrentPage();flushed=true;prepared?.(previous);controller?.abort();++navRequest;dirtyEditor=false;reportEditor();
+  await flushCurrentPage();flushed=true;clearRelaisContext();prepared?.(previous);controller?.abort();++navRequest;dirtyEditor=false;reportEditor();
   // The operation replaces its own page lifetime. Cancel old page reads, but
   // do not cancel the authorized transition with that same owned signal.
   const requestOptions=options.signal===ownedPageSignal?{...options,signal:undefined}:options;
@@ -347,7 +347,7 @@ function applySession(session){
  if(profileReloading)return;
  const previous=state.session?.profile;
  if(previous && session.profile && profileIdentity(previous)!==profileIdentity(session.profile)){
-  profileReloading=true;controller?.abort();
+  profileReloading=true;clearRelaisContext();controller?.abort();
   document.querySelectorAll('dialog[open]').forEach(node=>node.remove());
   document.querySelector('#notifications')?.replaceChildren();root?.replaceChildren();logs.length=0;
   location.reload();return;
@@ -394,7 +394,7 @@ async function start(){
 api.on('settings.changed',data=>{state.settings=data.settings;applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
-api.on('operation.state',data=>{if(!cancel)return;const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel'];const busy=data.busy&&!background.includes(data.operation);cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);if(busy)statusLabel.textContent='Traitement en cours…';else sessionChanged();});
+api.on('operation.state',data=>{if(!cancel)return;const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel'];const busy=data.busy&&!background.includes(data.operation);cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);if(busy)statusLabel.textContent=['relais.agent.ask','library.relais.ask'].includes(data.operation)?'Assistant · recherche en cours…':'Traitement en cours…';else sessionChanged();});
 api.on('operation.progress',data=>{if(statusLabel)statusLabel.textContent=data.message||`${data.rows||0} lignes collectées`;});
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});

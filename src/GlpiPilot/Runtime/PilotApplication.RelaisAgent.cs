@@ -298,7 +298,8 @@ public sealed partial class PilotApplication
             // answer read nothing in GLPI. With it, they only take its courtesy away: « Bonjour, mon VPN ne marche plus, merci » names
             // the VPN, and a ticket drafted from it keeps the request only. A change request always searches first.
             var request = original; var typed = question;
-            if (requestedAction.Length == 0)
+            var statusList = audience != "user" && requestedAction.Length == 0 ? RelaisAgentProtocol.StatusList(question) : null;
+            if (requestedAction.Length == 0 && statusList is null)
             {
                 // « C’est bon merci, par contre le wifi rame » closes the subject of the conversation and asks something else.
                 if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
@@ -327,11 +328,11 @@ public sealed partial class PilotApplication
             var strategy = new { intent = hint.Intent, confidence = hint.Confidence, backend = hint.Backend };
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
-            var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
+            var shortcut = audience == "user" ? null : statusList ?? DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
             var inventory = audience != "user" && Regex.IsMatch(DashboardService.Normalize(question),
                 @"^(?:(?:donne|montre|affiche)(?:[- ]moi)? (?:la )?liste des?|liste (?:les|des)) (?:imprimantes|ordinateurs|moniteurs|peripheriques|telephones|logiciels|equipements)(?: de (?:mon|notre) (?:entite|parc))?[ ?.! ]*$", RegexOptions.CultureInvariant);
-            var listed = inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
+            var listed = statusList is not null || inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
             // Once enabled, OpenCode orchestrates supported model answers in every reasoning mode. Deterministic lists and explicit
             // actions keep their own verified path. What the component leaves goes the usual way.
             if (audience != "user" && modelReady && requestedAction.Length == 0
@@ -391,7 +392,7 @@ public sealed partial class PilotApplication
             async Task<RelaisAgentDecision> PlanAsync(RelaisPlanContext context,CancellationToken token)
             {
                 RelaisAgentMove plan; var origin = "modele";
-                if (context.Turn == 0 && turn is null && (audience == "user" || silent || IsSupportQuestion(question)))
+                if (context.Turn == 0 && turn is null && statusList is null && (audience == "user" || silent || IsSupportQuestion(question)))
                 { plan = new("solutions",Text:question); origin = "assistance"; }
                 else if (context.Turn == 0 && turn is null && shortcut is not null) { plan = shortcut; origin = "direct"; }
                 else if (modelReady)
@@ -492,6 +493,13 @@ public sealed partial class PilotApplication
             if (answer is null && chat.Page is { } counted && sources.Count > 0 && DashboardService.Normalize(question).StartsWith("combien de tickets",StringComparison.Ordinal)
                 && steps.Any(s => s.Tool == "search") && !steps.Any(s => s.Tool is "read" or "solutions"))
                 answer = $"{counted.Total:N0} tickets correspondent à la recherche GLPI « {DescribeRelaisQuery(chat.Query!)} » [{(sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) ?? sources[0]).Key}].";
+            // The page and its action to fetch the next one are already verified. A synthesis of a single
+            // quotation would throw away the list, especially in strict-evidence mode.
+            if (answer is null && audience != "user" && requestedAction.Length == 0 && !searchedSolutions
+                && (statusList is not null || shortcut?.Tool == "next" || listed && stop == RelaisStop.Time)
+                && !steps.Any(s => s.Tool == "read")
+                && sources.LastOrDefault(s => chat.Searches.ContainsKey(s.Key)) is { } summary)
+                answer = RelaisAgentProtocol.TicketPage(summary, sources.SkipWhile(s => s.Key != summary.Key).Skip(1));
             if (answer is null && sources.Count > 0 && !searchedSolutions && reasoning == "fast" && steps.All(s => s.Tool != "plan")
                 && steps.Any(s => s.Tool is "read" or "search" or "objects" or "modules"))
                 answer = string.Join("\n",sources.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text,180) + " [" + s.Key + "]"));
@@ -717,16 +725,6 @@ public sealed partial class PilotApplication
                 return new("next");
             if (intent == "modules" && Regex.IsMatch(normalized, @"^(?:quels (?:sont les )?modules(?: glpi)?(?: sont disponibles| accessibles)?|(?:montre|affiche|liste)(?: moi)? les modules(?: disponibles| accessibles)?)$"))
                 return new("modules");
-            if (intent == "search")
-            {
-                var query = Regex.Match(normalized, @"^(?:combien de|liste les|affiche les|montre les) tickets(?: sont| sont ils)? (actifs|ouverts|clos|fermes|resolus|en attente)(?: (?:y a t il|dans glpi))?$");
-                if (query.Success) return query.Groups[1].Value switch
-                {
-                    "actifs" or "ouverts" => new("search",StatusGroup:"active"),
-                    "clos" or "fermes" => new("search",StatusCode:6),
-                    "resolus" => new("search",StatusCode:5), _ => new("search",StatusCode:4)
-                };
-            }
             if (intent == "solutions")
             {
                 var terms = Regex.Match(question.Trim(),@"^(?:recherche|cherche|trouve) (?:une|des) solutions? (?:pour|sur) ([^?!:;]{2,180})[?!]?$",RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);

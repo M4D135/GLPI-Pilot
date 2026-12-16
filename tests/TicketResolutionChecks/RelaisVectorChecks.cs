@@ -543,14 +543,14 @@ internal static class RelaisVectorChecks
         Require(published[^1] is { State: "working", Calls: 1 }, "Une recherche qui attend le reclasseur est en cours.");
         run.Ranked(10);
         Require(published[^1] is { State: "used", Calls: 1, Texts: 10 }, "Une recherche ordonnée compte ses sources.");
-        run.Unavailable();
+        run.Unavailable("Moteur occupé.");
         Require(run.View is { State: "used", Texts: 10 }, "Un reclasseur devenu indisponible n’efface pas ce qu’il a fait.");
         run.Starting();
         run.Kept("Le reclassement a atteint son délai de 30 secondes.");
         Require(run.View is { State: "fallback", Calls: 2, Texts: 10 } && run.View.Detail.Contains("sources qu’il n’a pas classées", StringComparison.Ordinal),
             "Un repli après un reclassement dit que l’ordre est conservé pour le reste.");
         var missing = new RelaisRankRun();
-        missing.Unavailable();
+        missing.Unavailable("Poids absents.");
         Require(missing.View is { State: "fallback", Calls: 0 } && missing.View.Detail.EndsWith("L’ordre de la recherche est conservé.", StringComparison.Ordinal),
             "Un reclasseur indisponible le dit.");
     }

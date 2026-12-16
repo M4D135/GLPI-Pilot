@@ -141,7 +141,7 @@ public sealed partial class PilotApplication
             Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where),
-            // The reranker of this question, only when it is asked for and possible here; every search keeps its order without it.
+            // The reranker of this question, only when it is requested; every search keeps its order without it.
             Rank = RelaisRankerOf(Flag(args, "rerank"))
         };
         if (_relaisProbe is { } probe) probe.Figures = talk.Figures;
