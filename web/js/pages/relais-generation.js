@@ -34,6 +34,8 @@ export function relaisGenerationControls({ choice = {}, description = null, onCh
       ? 'Profil du 2B retenu après les essais pour rechercher et citer : sans réflexion automatique, température recommandée 0,3. La rédaction libre n’est pas qualifiée ; l’application contrôle les sources et l’abstention.'
       : description?.defaultStatus === 'measured-synthetic'
       ? 'Profil recommandé du 9B retenu sur six cas synthétiques à froid et à chaud : réponse directe, température 0,3. La réflexion légère a demandé environ quatre fois plus de temps sans améliorer le score. La qualification Windows et des parcours complets reste distincte.'
+      : description?.defaultStatus === 'measured-private'
+      ? 'Profil de Qwen4 retenu après les essais sur le portable de production : il répond directement et ne réfléchit qu’aux tickets sur lesquels il hésite. « Désactivée » va au plus vite. « Approfondie » réfléchit à chaque ticket : moins de tickets hors sujet, mais une attente près de trois fois plus longue.'
       : description?.defaultStatus === 'official-provisional'
       ? 'Valeurs initiales de la carte officielle du modèle. Leur qualification sur le pack Windows est en cours ; elles ne sont pas encore présentées comme les meilleures valeurs mesurées.'
       : description?.defaultStatus === 'measured' ? 'Valeurs retenues après les essais de qualité et de vitesse du pack.' : '';
@@ -68,5 +70,6 @@ export function generationLabel(description) {
   const mode = LABELS[description.effectiveThinking] || LABELS.auto;
   const kind = description.nativeEffort ? 'effort natif' : 'budget de réflexion';
   const temperature = Number.isFinite(description.effectiveTemperature) ? number(description.effectiveTemperature) : 'automatique';
-  return `Réflexion : ${mode.toLowerCase()}${description.effectiveThinking === 'off' ? '' : ' · ' + kind}. Température : ${temperature}${description.recommendedTemperature ? ' · recommandée' : ' · personnalisée'}.`;
+  const tickets = { doubt: ' Tickets : réflexion en cas d’hésitation.', all: ' Tickets : réflexion sur chacun.' }[description.tickets] || '';
+  return `Réflexion : ${mode.toLowerCase()}${description.effectiveThinking === 'off' ? '' : ' · ' + kind}. Température : ${temperature}${description.recommendedTemperature ? ' · recommandée' : ' · personnalisée'}.${tickets}`;
 }

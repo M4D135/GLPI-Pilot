@@ -257,6 +257,35 @@ try
         Require(filtered.Total == 31 && filtered.Rows.Single().Ticket.Url == exact.Ticket.Url);
         Require((await store.SearchAsync(new() { Text = "42", ResolvedOnly = true })).Total == 0);
     });
+    await Check("A complete passage ranks before strong partial hits and remains visible on the first card", async () =>
+    {
+        var store = Store("all-terms");
+        var partial = Seed("71");
+        partial.Title = "Quartz quartz quartz";
+        await store.ObserveSeedAsync(partial);
+        var complete = Seed("72");
+        complete.Title = "Quartz";
+        var longPassage = string.Join(' ', Enumerable.Repeat("description détaillée", 85)) + " quartz ambre cobalt";
+        await store.SaveDetailAsync(complete, Detail(complete, longPassage), Coverage(), "reader-1");
+        var first = await store.SearchAsync(new() { Text = "quartz ambre cobalt", Limit = 1 });
+        Require(first.Total == 2 && first.Rows.Single().Ticket.Id == "72");
+        Require(first.Rows.Single().Citations.First().Excerpt.Contains("quartz ambre cobalt", StringComparison.Ordinal));
+        var next = await store.SearchAsync(new() { Text = "quartz ambre cobalt", Limit = 1, Offset = 1 });
+        Require(next.Total == 2 && next.Rows.Single().Ticket.Id == "71");
+    });
+    await Check("Literal coverage precedes an equivalent passage, which precedes a partial hit", async () =>
+    {
+        var store = Store("search-families");
+        foreach (var (id, title) in new[] { ("101", "Courriel agenda"), ("102", "Messagerie agenda"), ("103", "Agenda agenda agenda"), ("104", "Messagerie") })
+        {
+            var seed = Seed(id); seed.Title = title; seed.Category = "";
+            await store.ObserveSeedAsync(seed);
+        }
+        var result = await store.SearchAsync(new() { Text = "courriel agenda" });
+        Require(result.Rows.Select(row => row.Ticket.Id).SequenceEqual(["101", "102", "103"]));
+        Require(result.Rows[1].Citations.First().Excerpt.Contains("Messagerie agenda", StringComparison.Ordinal));
+        Require(TicketLibraryResolutionService.RelatedPassageQuery(["courriel", "E104"]).Length == 0);
+    });
     await Check("Global BM25 ranking selects the strongest match before limiting the first page", async () =>
     {
         var store = Store("ranking");

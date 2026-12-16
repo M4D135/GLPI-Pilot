@@ -10,6 +10,7 @@ namespace GlpiPilot.Core;
 internal static class RelaisMemorySecrets
 {
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled;
+    internal const string IncompleteCheck = "un texte que le contrôle des secrets ne peut pas lire";
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     private static Regex Form(string pattern) => new(pattern, Options, Limit);
 
@@ -74,7 +75,7 @@ internal static class RelaisMemorySecrets
         // Forms that look alike are one, and invisible characters hide nothing.
         var read = new string(text.Normalize(NormalizationForm.FormKC).Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.Format).ToArray());
         try { return FoundIn(read); }
-        catch (RegexMatchTimeoutException) { return "un texte que le contrôle des secrets ne peut pas lire"; }
+        catch (RegexMatchTimeoutException) { return IncompleteCheck; }
     }
 
     private static string? FoundIn(string read)

@@ -16,12 +16,16 @@ public static class TicketLibrarySearch
     }
 
     /// <summary>Only literal Unicode word tokens reach MATCH; caller text cannot become FTS syntax.</summary>
-    internal static string MatchQuery(string text)
+    internal static string MatchQuery(string text) => string.Join(" OR ", MatchTokens(text).Select(QuoteTerm));
+
+    internal static string[] MatchTokens(string text)
     {
         if (text.Length > 4000) throw new ArgumentException("La recherche est limitée à 4 000 caractères.");
-        return string.Join(" OR ", Regex.Matches(text.Normalize(NormalizationForm.FormC), @"[\p{L}\p{N}]{2,64}|\p{N}")
-            .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(24).Select(t => "\"" + t + "\""));
+        return Regex.Matches(text.Normalize(NormalizationForm.FormC), @"[\p{L}\p{N}]{2,64}|\p{N}")
+            .Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).Take(24).ToArray();
     }
+
+    internal static string QuoteTerm(string term) => "\"" + term.Replace("\"", "\"\"") + "\"";
 
     internal static IEnumerable<TicketLibraryCitation> Chunks(TicketLibraryDocument document)
     {

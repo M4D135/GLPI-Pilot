@@ -297,8 +297,14 @@ Add("Busy events finish one operation before announcing the next", async f =>
 });
 
 tests.AddRange(RelaisActionChecks.Create());
+tests.AddRange(RelaisResponseTargetChecks.Create());
+tests.AddRange(RelaisResponseComposedChecks.Create());
+tests.AddRange(RelaisResponseDraftChecks.Create());
+tests.AddRange(RelaisResponseFailureChecks.Create());
+tests.AddRange(RelaisFollowUpChecks.Create());
 tests.AddRange(RelaisDownloadChecks.Create());
 tests.AddRange(RelaisMemoryRuntimeChecks.Create());
+tests.AddRange(RelaisJournalRuntimeChecks.Create());
 tests.AddRange(KbzaRankingChecks.Create());
 if (args.Contains("--kbza-only", StringComparer.Ordinal) || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GLPI_KBZA_PACK")))
     tests.AddRange(KbzaRuntimeChecks.Create());
@@ -329,6 +335,7 @@ if (!string.IsNullOrWhiteSpace(chromium)) tests.AddRange(await SessionBrowserChe
 if (!string.IsNullOrWhiteSpace(chromium)) tests.AddRange(await LibraryCaptureRuntimeChecks.CreateBrowser(chromium));
 else Console.WriteLine("SKIP Chromium checks: set GLPI_TEST_CHROMIUM to a local test browser.");
 if (args.Contains("--simulation-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Simulation:", StringComparison.Ordinal)).ToList();
+if (args.Contains("--journal-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Relais journal:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--ticket-search-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Ticket search:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--ticket-cache-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Ticket cache:", StringComparison.Ordinal)).ToList();
 if (args.Contains("--column-preparation-only", StringComparer.Ordinal)) tests = tests.Where(test => test.Name.StartsWith("Column preparation:", StringComparison.Ordinal)).ToList();

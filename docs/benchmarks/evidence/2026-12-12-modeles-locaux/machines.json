@@ -1,0 +1,69 @@
+{
+  "catalogue_ref": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "runtime_ref": "9b2d8001a3c9a1451e5de7cc480833801b8f4b82",
+  "mac": {
+    "system": "27.2.1",
+    "architecture": "arm64",
+    "cpu": "Apple M5",
+    "cpu_cores": 10,
+    "gpu_cores": 10,
+    "ram_bytes": 25769803776,
+    "gpu_memory": "unifiée",
+    "archive": "llama-b13077-bin-macos-arm64.tar.gz",
+    "sha256": "c482ded2152632a99384d3e54e59fd961e4c70230b10ecad4bb4b2a5dc65d8a9",
+    "sdk": "10.0.401",
+    "contention": "Compilations Swift et .NET concurrentes. Charge moyenne à une minute observée à 404,10 lors des essais du 9B.",
+    "observedLoadLate": {
+      "source": "os.getloadavg()[0], moyenne de charge système sur une minute",
+      "samplingIntervalSeconds": 15,
+      "startUtc": "2026-12-12T10:25:01+00:00",
+      "endUtc": "2026-12-12T10:46:02+00:00",
+      "samples": 85,
+      "min": 177.55,
+      "median": 464.2,
+      "max": 801.27,
+      "scope": "de la fin du mode équilibré au contrôle BGE inversé"
+    }
+  },
+  "spark": {
+    "os": "Linux 7.0.0-1025-nvidia aarch64",
+    "system": "Ubuntu 24.04.5 LTS",
+    "architecture": "aarch64",
+    "cpu_cores": 20,
+    "gpu": "NVIDIA GB10",
+    "driver": "580.178.04",
+    "ram_kib": 127598700,
+    "gpu_memory": "unifiée, nvidia-smi memory.total N/A",
+    "archive": "llama-b13077-bin-ubuntu-arm64.tar.gz",
+    "sha256": "004a211a19f9e842c9c261759a8925417aa65024578f1adc6d5d6196f6399e96",
+    "contention": "Utilisation totale du GPU observée entre 90 et 96 %. Essai exécuté dans un groupe CPU isolé."
+  },
+  "requestedGpuLayers": 0,
+  "gpuProcessMemoryMeasured": false,
+  "measurementHosts": [
+    {
+      "machine": "mac",
+      "assembly": "Hote.dll",
+      "use": "mini et premier banc BGE",
+      "sha256": "9cf67c5399811e08b95dfef0b0826d5fe5280b24ddf48f3100b5bdc24c3d6c09"
+    },
+    {
+      "machine": "mac",
+      "assembly": "Catalogue.dll",
+      "use": "9B et parcours de résolution du mini",
+      "sha256": "d4a30c985d17d09de082be27b5406d590459418855f4e093b90195642f9f0be4"
+    },
+    {
+      "machine": "mac",
+      "assembly": "Mesures.dll",
+      "use": "contre-essai BGE depuis le protocole regroupé",
+      "sha256": "9dc0a052b599537a88afe87533950e2f7137d36c2c22c9d01dd3ea7fb6a5b43e"
+    },
+    {
+      "machine": "spark",
+      "assembly": "Catalogue.dll",
+      "use": "tentative CPU 35B",
+      "sha256": "e61dbe9d6ba926c565ef2eb3f8f4136cf18a330a82e025a0361e56c1f0dc2881"
+    }
+  ]
+}

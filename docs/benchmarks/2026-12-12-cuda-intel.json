@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-12",
+  "version": "5.9.0",
+  "commit": "84b2c649f21e1829563c47f7af2e26d0d6227791",
+  "machine": {
+    "systeme": "Microsoft Windows 11 Professionnel",
+    "version": "10.0.26300",
+    "build": "26300",
+    "architecture": "64 bits",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-1335U",
+    "coeursLogiques": 12,
+    "ramOctets": 16794292224,
+    "gpu": [
+      {
+        "nom": "Intel(R) UHD Graphics",
+        "pilote": "32.0.101.6651"
+      }
+    ]
+  },
+  "modele": {
+    "id": "qwen3.8-4b-distill",
+    "octets": 2783446304,
+    "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790"
+  },
+  "runtimeCpu": {
+    "version": "b13077",
+    "archiveSha256": "19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26",
+    "fichiersSha256Verifies": 26
+  },
+  "installationReparation": {
+    "commit": "28a8c8f",
+    "archiveBancSha256": "3799d4576d5ec70a05af8bb9c3d8c32c105f5a12be81921972be65a7fec2a84c",
+    "commande": "TicketResolutionChecks.exe --cuda-composant ARCHIVES --sans-carte",
+    "sortie": 0,
+    "controles": [
+      "profil neuf sur CPU",
+      "allocation seule ou sortie hors contrat refusée",
+      "couches positives et mémoire CUDA0 requises",
+      "installation volontaire des deux ZIP officiels, CPU conservé",
+      "panne du second ZIP, pointeur intact et premier téléchargement réutilisable",
+      "annulation sans publication partielle",
+      "réparation par nouvelle génération vérifiée",
+      "détection par le vrai llama-completion Windows : CUDA0 indisponible, sélection CPU conservée",
+      "aucune archive, génération ni réception partielle après le retrait",
+      "désinstallation limitée au moteur CUDA"
+    ]
+  },
+  "essaiCpu": {
+    "archiveBancSha256": "929ba281bbc0c2e254e0e0f41057c8801701b79a8730e09d518e93545a24f1e0",
+    "exeSha256": "2974083c3a377851bcef44a02f129e59f2d2e0d39da358c63d267203883bc0ab",
+    "assemblySha256": "9c4df96917d0247431b6f36523aefc1599287101a645f2345a4d5fc5c01a7a1a",
+    "commande": "TicketResolutionChecks.exe --cuda-reception --sans-carte qwen3.8-4b-distill",
+    "sortie": 0,
+    "stdoutSha256": "c48e00e8d4ea032aa21d1f1f4462f7efd8a301e550ee9044eb40949d63cad90f",
+    "octetsStderr": 0,
+    "controles": [
+      "réception HTTPS des deux archives officielles et installation vérifiée",
+      "modèle de chat absent après installation du composant",
+      "détection par le vrai llama-completion Windows : CUDA0 indisponible, sélection CPU conservée",
+      "poids sélectionnés et moteur CPU présents",
+      "réponse Paris produite sur CPU après refus de CUDA0",
+      "retrait du téléchargement réel"
+    ],
+    "mode": "rapide",
+    "demande": "Écris Paris.",
+    "reponse": "Paris",
+    "mesure": {
+      "LoadMs": 11566.6,
+      "PromptTokens": 30,
+      "PromptMs": 1455.82,
+      "GeneratedTokens": 1,
+      "GenerationMs": 177.28,
+      "FirstOutputMs": 13178.2,
+      "TotalMs": 14176.4,
+      "Resident": true,
+      "ReusedTokens": 0,
+      "Loaded": true,
+      "PeakMemoryBytes": 4748210176,
+      "Cuda": false,
+      "BackendUnconfirmed": false
+    }
+  },
+  "nvidiaWindowsQualifie": false
+}

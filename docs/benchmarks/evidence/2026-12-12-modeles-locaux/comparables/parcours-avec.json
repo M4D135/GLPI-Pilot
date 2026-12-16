@@ -1,0 +1,174 @@
+{
+  "format": "glpi-aipilot-banc/1",
+  "application": "Cœur TicketLibraryRelaisAssistant, macOS CPU, cas synthétiques",
+  "commit": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "modele": "qwen3.8-4b-distill",
+  "raisonnement": "fast",
+  "reglageMoteur": "avec",
+  "complet": true,
+  "questions": [
+    {
+      "id": "imprimante-file-1",
+      "question": "Comment vider la file d'attente bloquée sur le serveur d'impression ?",
+      "criteres": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10001,10003,10005",
+          "obtenu": "10001",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ],
+      "dureeS": 58.652551,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": true,
+          "chargementMs": 3453.4,
+          "tokensRepris": 0,
+          "tokensPrompt": 1412,
+          "lecturePromptMs": 23935.29,
+          "tokensGeneres": 40,
+          "generationMs": 2901.9,
+          "premiereSortieMs": 27516.6,
+          "totalMs": 30526.7
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 0,
+          "tokensPrompt": 1263,
+          "lecturePromptMs": 20524.86,
+          "tokensGeneres": 62,
+          "generationMs": 4620.28,
+          "premiereSortieMs": 20604.5,
+          "totalMs": 25380.5
+        }
+      ],
+      "parcours": {
+        "passagesMs": 33263
+      }
+    },
+    {
+      "id": "imprimante-file-5",
+      "question": "Et si le problème revient après la purge du cache ?",
+      "criteres": [],
+      "dureeS": 12.6210285,
+      "verdict": "observee",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 1375,
+          "tokensPrompt": 167,
+          "lecturePromptMs": 4978.79,
+          "tokensGeneres": 58,
+          "generationMs": 7167.55,
+          "premiereSortieMs": 5045.9,
+          "totalMs": 12379.3
+        }
+      ]
+    },
+    {
+      "id": "imprimante-traits-4",
+      "question": "Comment nettoyer le capteur CIS pour supprimer les lignes sur les scans ?",
+      "criteres": [
+        {
+          "nom": "citation exacte d’un ticket attendu",
+          "attendu": "10009",
+          "obtenu": "10009",
+          "ok": true
+        },
+        {
+          "nom": "chaque citation appartient à sa source",
+          "attendu": "toutes",
+          "obtenu": "toutes",
+          "ok": true
+        }
+      ],
+      "dureeS": 90.12890850000001,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 1375,
+          "tokensPrompt": 34,
+          "lecturePromptMs": 1555.49,
+          "tokensGeneres": 50,
+          "generationMs": 6284.31,
+          "premiereSortieMs": 1638.2,
+          "totalMs": 8062.4
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 940,
+          "tokensPrompt": 333,
+          "lecturePromptMs": 45843.9,
+          "tokensGeneres": 72,
+          "generationMs": 33655.8,
+          "premiereSortieMs": 46335.2,
+          "totalMs": 80267.4
+        }
+      ],
+      "parcours": {
+        "passagesMs": 9818
+      }
+    },
+    {
+      "id": "hors-1",
+      "question": "la webcam intégrée n'est plus détectée",
+      "criteres": [
+        {
+          "nom": "abstention explicite sans citation",
+          "attendu": "oui",
+          "obtenu": "oui",
+          "ok": true
+        }
+      ],
+      "dureeS": 20.1836648,
+      "verdict": "reussie",
+      "erreur": null,
+      "generations": [
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 1375,
+          "tokensPrompt": 30,
+          "lecturePromptMs": 2205.76,
+          "tokensGeneres": 30,
+          "generationMs": 3756.68,
+          "premiereSortieMs": 2341.8,
+          "totalMs": 6195.1
+        },
+        {
+          "moteur": "résident",
+          "chargementPaye": false,
+          "chargementMs": 0,
+          "tokensRepris": 940,
+          "tokensPrompt": 275,
+          "lecturePromptMs": 9281.94,
+          "tokensGeneres": 5,
+          "generationMs": 2584.74,
+          "premiereSortieMs": 9319.8,
+          "totalMs": 12027.6
+        }
+      ]
+    }
+  ]
+}

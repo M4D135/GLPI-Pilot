@@ -7,6 +7,7 @@ import { relaisMemory } from './relais-memory.js';
 import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
 import { openRelaisDocuments, openRelaisDocument } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard } from './relais-conversations.js';
+import { relaisJournal } from './relais-journal.js';
 
 // The Assistant page: one conversation thread over GLPI in real time or over the tickets kept on this workstation.
 // The page only shows and asks; the model, the source and the test bench are set in Réglages › Assistant.
@@ -193,7 +194,7 @@ async function run(request, reply) {
       if (result.thread) chat.exchange = result.thread;
       components.update(result.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(result.notice), ...failedNote(result.historyNotice), ...localReply(result, request, reply), ...generationNote(result),
-        ...[memory.learning?.(result.learning, place('cache'))].filter(Boolean));
+        ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
       let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
@@ -210,7 +211,7 @@ async function run(request, reply) {
       }
       components.update(answer?.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
-        ...[memory.learning?.(answer?.learning, place('live'))].filter(Boolean));
+        ...[memory.learning?.(answer?.learning, place('live')), judged(answer ?? action)].filter(Boolean));
     }
   } catch (error) {
     reply.node.classList.add('is-error');
@@ -235,6 +236,8 @@ function generationNote(answer) {
   return answer?.generation && readPreference('model') === 'on' && !['chat', 'describe', 'memory'].includes(answer.mode)
     ? [el('p', { class: 'assistant-note', text: 'Réglages du modèle : ' + generationLabel(answer.generation) })] : [];
 }
+// While a trial is recorded, the operator judges each answer where it is read.
+function judged(answer) { return answer?.journal > 0 && answer.essai ? env.page?.journal?.mark(answer.journal, answer.essai) : null; }
 function failedNote(text) { return text ? [el('p', { class: 'assistant-note', role: 'note', text })] : []; }
 function audience() {
   return env.user ? 'user' : (env.agent?.profile || env.state.session?.profile)?.active || 'tech';
@@ -379,7 +382,7 @@ function writtenReply(result, text, request, cardOf, open) {
   // Nothing was found, and the application says so itself.
   const unknown = result.mode === 'advice' && !result.mark;
   return [memory.notes(result.memory), result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
-    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock('Tickets proches, non retenus', result.similar, open) : null,
+    doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock(result.named ? result.similar.length > 1 ? 'Tickets demandés' : 'Ticket demandé' : 'Tickets proches, non retenus', result.similar, open) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
     suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, points)].filter(Boolean);
 }
@@ -465,7 +468,10 @@ function localReply(result, request, reply) {
       el('span', { class: 'assistant-point-from', text: '#' + source.ticket.id + ' · ' + source.title + (others ? ' · même solution dans ' + plural(others, 'autre ticket', 'autres tickets') : '') }));
   })));
   if (cards.length) parts.push(sourcesBlock(cards));
-  if (result.similar?.length) parts.push(similarBlock('Semblables, sans solution documentée', result.similar, item => openFiche(item.key), result.similarCount));
+  if (result.similar?.length) {
+    const label = result.mode === 'incidents' ? 'Tickets retrouvés' : 'Semblables, sans solution documentée';
+    parts.push(similarBlock(label, result.similar, item => openFiche(item.key), result.similarCount));
+  }
   if (result.sheet) parts.push(el('section', { class: 'assistant-sources-block', 'aria-label': 'Fiche intégrée proche de la question' },
     el('h4', { class: 'assistant-label', text: 'Peut aider' }), sheetCard(result.sheet)));
   const next = nextSteps(result.suggestions);
@@ -492,18 +498,25 @@ function localCard(point, number, sources) {
 }
 // Tickets that are listed, not cited.
 function similarBlock(label, tickets, open, total = 0) {
+  if (env.user) return null;
   const count = Math.max(total || 0, tickets.length);
   return el('section', { class: 'assistant-similar', 'aria-label': label },
     el('h4', { class: 'assistant-label', text: label + (count > tickets.length ? ` · ${tickets.length} sur ${count}` : ` · ${count}`) }),
     el('ul', {}, ...tickets.map(item => el('li', {},
-      control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
-      item.date ? el('span', { class: 'assistant-similar-date', text: shortDate(item.date) }) : null))));
+      el('div', {}, control('#' + item.ticket.id + ' · ' + item.title, () => open(item), { title: 'Lire ce ticket', attributes: { class: 'assistant-link' } }),
+        ...(item.passages || []).map(part => el('div', {}, el('span', { class: 'assistant-meta', text: part.section }), passage(part.texte)))),
+      item.state || item.date ? el('span', { class: 'assistant-similar-date',
+        text: [item.state, shortDate(item.date)].filter(Boolean).join(' · '),
+        title: item.observed ? 'Relevé du ' + shortDate(item.observed) : null }) : null))));
 }
 
 // GLPI in real time: the answer, the sources read and, for a technician, the write previews.
 function liveReply(answer, action, request, reply) {
   const parts = [];
-  if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
+  if (answer?.mode === 'incidents') {
+    parts.push(el('p', { class: 'assistant-lead', text: answer.answer }), similarBlock('Tickets retrouvés', answer.similar || [],
+      item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
+  } else if (isWritten(answer)) parts.push(...writtenReply(answer, answer.answer, request, (point, number, sources) =>
     liveCard(sources.get(point.sourceKey), number, answer.conversationId, answer.observedAt, point.quote),
     item => env.api.call('relais.agent.open', { conversationId: answer.conversationId, key: item.key })));
   else if (answer) {
@@ -702,13 +715,17 @@ export async function renderRelais(ctx) {
   const gate = el('div', { class: 'assistant-gate', role: 'status' });
   const input = el('textarea', { class: 'assistant-input', id: 'assistant-input', rows: 1, spellcheck: true, 'aria-describedby': 'assistant-hint' });
   const label = el('label', { class: 'assistant-sr', htmlFor: 'assistant-input', text: user ? 'Décrire le problème' : 'Question à l’assistant' });
-  const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: () => chat.pending ? stopPending('stop') : submit() });
+  const sendButton = el('button', { type: 'button', class: 'button primary assistant-send', onClick: event => {
+    if (!chat.pending) submit();
+    else if (event.detail <= 1) stopPending('stop');
+  } });
   // A refused question is announced; the keyboard hint is written again only after a warning, never at each key.
   const hint = el('p', { class: 'assistant-hint', id: 'assistant-hint', 'aria-live': 'polite' });
   const composer = el('form', { class: 'assistant-composer', onSubmit: event => { event.preventDefault(); submit(); } },
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
+  const journal = user ? null : relaisJournal({ api, signal, thread: chat.thread });
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, components?.node, preferences, documentScope, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, components?.node, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   const history = relaisConversations({ api, signal,
     getScope: () => ({ source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation }),
     onNew: newConversation,
@@ -912,7 +929,7 @@ export async function renderRelais(ctx) {
   }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, hint: hintWarning, focus: () => input.focus() };
+  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
 
   // The step in progress comes from the host; the elapsed time from this page.
   const offProgress = api.on('relais.agent.progress', event => {
@@ -970,7 +987,7 @@ export async function renderRelais(ctx) {
   let left = false;
   const leave = () => {
     if (left) return; left = true;
-    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza();
+    clearInterval(ticker); clearTimeout(refresh); offProgress(); offText(); offEarly(); offSession(); offLibrary(); offComponents(); offVectors(); offHarness(); offInstall(); offDocuments(); offChat(); offKbza(); journal?.dispose();
     window.removeEventListener('pilot:kbza-space-cleared', onSpaceCleared);
     stopPending('leave'); invalidatePreview(); chat.draft?.pause?.();
     history.dispose();
@@ -984,7 +1001,7 @@ export async function renderRelais(ctx) {
   if (!user) input.focus({ preventScroll: true });
   // The host reads in advance what never changes, so that a first answer starts at once. Nothing here waits for it.
   void readGeneration();
-  if (!user) void refreshComponents();
+  if (!user) { void refreshComponents(); void journal.load(); }
   void Promise.resolve(api.call('relais.warm', { useModel: readPreference('model') === 'on', ...reasoning(), ...readGenerationPreference() }, { signal })).catch(() => {});
   return leave;
 }

@@ -85,8 +85,12 @@ public sealed partial class BrowserService
         if (response is { Status: >= 400 }) throw new InvalidOperationException("GLPI a refusé la lecture ou la ressource est absente.");
     }
 
-    public Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct)
-        => SearchRelaisCoreAsync(settings, query, cursor, null, ct);
+    public async Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct)
+    {
+        var page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct);
+        RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
+        return page;
+    }
 
     public async Task ShowRelaisQueryAsync(AppSettings settings, RelaisLiveQuery query, string expectedScope, CancellationToken ct)
     {
@@ -246,6 +250,7 @@ public sealed partial class BrowserService
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
+            RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = evidence.Any(item => item.IsSolution) });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow) { Problem = problem };
         }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }

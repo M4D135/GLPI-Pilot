@@ -94,7 +94,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
       const printer = { mode: 'sources', message: '2 solutions documentées, tirées de 3 tickets résolus.', thread: printerThread,
         sources: [source('k7', '7', '<b>Imprimante</b> bloquée', 'Diagnostic : galet bleu remplacé puis test d’impression réussi.'),
           source('k8', '8', 'Imprimante du deuxième étage', 'Galet bleu remplacé puis test d’impression réussi.'),
-          source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.')],
+          { ...source('k9', '9', 'Bourrage papier', 'Pilote réinstallé depuis le portail logiciel.'), solvedAt: null, readAt: null }],
         points: [{ sourceKey: 'k7', quote: 'galet bleu remplacé puis test d’impression réussi', also: ['k8'] },
           { sourceKey: 'k9', quote: 'Pilote réinstallé depuis le portail logiciel.', also: [] }],
         similar: [{ key: 'k10', ticket: { id: '10', url: '' }, title: 'Imprimante lente', date: at }], similarCount: 1, suggestions: [],
@@ -120,7 +120,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         }),
         // Passages found before a model that writes: shown as they are, then replaced by the answer.
         'passages trouvés': args => new Promise(resolve => {
-          const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi à quelle étape vous bloquez.';
+          const passages = 'La fiche générale « Accès distant » dit [1] :\n1. Renouvelez le certificat du poste.\n\nDites-moi si cela ne suffit pas.';
           const text = value => H.emit('relais.answer.text', { requestId: args.requestId, text: value });
           H.drop = () => text('');
           H.again = () => H.emit('relais.answer.early', { requestId: args.requestId, text: passages });
@@ -131,6 +131,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
         }),
         'Ça n’a pas suffi.': { ...written, message: 'Réinstallez le pilote [1].', points: [printer.points[1]], unverified: [], thread: againThread },
         'ma webcam ne marche plus': advice,
+        'webcam bloquée': { ...advice, mark: '', message: 'J’ai trouvé des tickets proches.', similar: [{ ...advice.similar[0],
+          passages: [{ section: 'Description du ticket', texte: 'La webcam reste <i>figée</i>.' }] }] },
+        'et le ticket 12': { ...advice, mark: '', named: true, message: 'Au relevé du 02/03/2026, le ticket #12 n’est pas résolu : il est « En attente ».', similar: [{ key: 'k12', ticket: { id: '12', url: '' }, title: 'Scanner arrêté', date: at }] },
         'vider un cache': { ...written, mark: SHEET_ALONE, message: 'Essuyez le rouleau ; attendez [1].', sources: [], points: [written.points[2]], unverified: [] },
         'borne en erreur': { ...advice, mark: '', message: 'Je préfère ne pas inventer. Notez l’heure ; donnez un autre mot.', similar: [], similarCount: 0 },
         'sans modèle': { ...printer, sheet },
@@ -138,6 +141,9 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
           suggestions: [{ label: 'Accès distant · 3 tickets', question: 'Accès distant', broad: false }, { label: 'Messagerie · 2 tickets', question: 'Messagerie', broad: false },
             { label: 'Toutes les solutions', question: 'problème de vpn', broad: true }], steps, stopReason: 'Question à préciser.' },
         'Accès distant': vpn, 'scanner': vpn,
+        'tickets de clavier': { mode: 'incidents', message: 'Voici les tickets retrouvés.', sources: [], points: [], steps,
+          similar: [{ key: 'k9', ticket: { id: '9', url: '' }, title: 'Clavier', date: at, state: 'En attente', observed: '2026-03-04T10:00:00Z',
+            passages: [{ section: 'Description du ticket', texte: 'Le clavier se déconnecte.' }, { section: 'Suivi du 02/03/2026', texte: 'Essai <b>prévu</b> demain.' }] }] },
         'scanner réseau': { mode: 'undocumented', message: 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.', sources: [],
           similar: [11, 12, 13].map(id => ({ key: 'k' + id, ticket: { id: String(id), url: '' }, title: 'Scanner hors ligne ' + id, date: at })), similarCount: 7,
           suggestions: [{ label: 'Solutions documentées pour « scanner » · 2 tickets', question: 'scanner', broad: true }], steps, stopReason: 'Aucune solution documentée.' },
@@ -236,7 +242,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.match(asked.conversationId, /^[\w-]{36}$/);
     assert.equal(asked.historyConversationId, asked.conversationId);
     assert.deepEqual({ ...asked, conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Imprimante bloquée', previous: '', thread: null,
-      useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.getByRole('dialog').count(), 0, 'The conversation stays in the page');
     // The documented solutions quoted word for word, then their tickets.
     assert.equal(await reply.locator('.assistant-lead').innerText(), '2 solutions documentées, tirées de 3 tickets résolus.');
@@ -249,6 +255,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Source 1 · ticket 7', 'Source 2 · ticket 9']);
     assert.equal(await cards.first().locator('.assistant-source-title').innerText(), '#7 · <b>Imprimante</b> bloquée');
     assert.equal(await cards.first().locator('.assistant-meta').innerText(), '2 mars 2026 · Fiches conservées · Solution');
+    assert.equal(await cards.last().locator('.assistant-meta').innerText(), 'Fiches conservées · Solution');
     assert.equal(await cards.first().locator('mark').innerText(), 'galet bleu remplacé puis test d’impression réussi');
     assert.equal(await cards.first().locator('.assistant-source-also').innerText(), 'Même solution : #8');
     await points.nth(1).getByRole('button', { name: 'Source 2' }).click();
@@ -278,17 +285,28 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     let count = await replies.count();
     await topics.first().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Accès distant',
-      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\nproblème de vpn', thread: vagueThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Accès distant');
     count = await replies.count();
     await topics.last().click(); await replies.nth(count).waitFor(); await settled();
     assert.equal((await last('library.relais.ask')).broad, true);
     assert.equal((await last('library.relais.ask')).question, 'problème de vpn');
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Toutes les solutions');
+    reply = await ask('tickets de clavier');
+    const incidents = reply.getByRole('region', { name: 'Tickets retrouvés' });
+    assert.equal(await incidents.getByText('Le clavier se déconnecte.').count(), 1);
+    assert.equal(await incidents.locator('.assistant-similar-date').innerText(), 'En attente · 2 mars 2026');
+    assert.equal(await incidents.locator('.assistant-similar-date').getAttribute('title'), 'Relevé du 4 mars 2026');
+    assert.equal(await incidents.locator('.assistant-similar-date').evaluate(item => getComputedStyle(item).maxWidth), '45%');
+    assert.equal(await incidents.locator('.assistant-passage').last().innerText(), 'Essai <b>prévu</b> demain.');
+    assert.equal(await incidents.locator('b').count(), 0);
+    assert.equal(await reply.locator('article.assistant-source').count(), 0);
     // No documented solution: the tickets that speak of it, a broader search and the next steps.
     reply = await ask('scanner réseau');
     assert.equal(await reply.locator('.assistant-lead').innerText(), 'Aucune solution documentée : 7 tickets en parlent sans expliquer la résolution.');
     assert.equal(await reply.locator('.assistant-similar h4').innerText(), 'SEMBLABLES, SANS SOLUTION DOCUMENTÉE · 3 SUR 7');
+    assert.equal(await reply.locator('.assistant-similar-date').first().innerText(), '2 mars 2026');
+    assert.equal(await reply.locator('.assistant-similar-date').first().getAttribute('title'), null);
     assert.equal(await reply.locator('article.assistant-source').count(), 0);
     const next = reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button');
     assert.deepEqual(await next.allTextContents(), ['Solutions documentées pour « scanner » · 2 tickets', 'Chercher dans GLPI en direct', 'Reformuler']);
@@ -328,7 +346,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.mount(H.offline));
     await page.getByText('Réponse interrompue : la page Assistant a été quittée pendant la recherche.', { exact: true }).waitFor();
     assert.equal(await page.locator('.assistant-msg').count(), messages);
-    assert.equal(await page.locator('.assistant-msg.is-operator').count(), 7);
+    assert.equal(await page.locator('.assistant-msg.is-operator').count(), 8);
     assert.equal(await page.locator('.assistant-msg.is-operator').first().innerText(), 'Imprimante bloquée');
     assert.equal(await page.locator('.assistant-empty').isVisible(), false);
     assert.equal(await switcher.getByRole('button', { name: 'Hors connexion' }).getAttribute('aria-pressed'), 'true');
@@ -383,13 +401,13 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     // exchange as it was.
     reply = await ask('salut');
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'salut',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), spaced('Bonjour ! Dites-moi ce qui vous arrive, je cherche avec vous.'));
     assert.equal(await reply.locator('article.assistant-source, .assistant-similar, .assistant-suggestions, .assistant-advice-mark').count(), 0);
     count = await replies.count();
     await page.getByRole('button', { name: 'Ça n’a pas suffi' }).last().click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('library.relais.ask')), conversationId: '', historyConversationId: '', requestId: '' }, { installation: 'https://portail-a.exemple.test/', question: 'Ça n’a pas suffi.',
-      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
+      previous: 'Imprimante bloquée\ntraits noirs', thread: writtenThread, useModel: true, sheets: true, broad: false, memory: true, learn: true, history: true, documents: true, rerank: true, conversationId: '', historyConversationId: '', requestId: '', reasoning: 'balanced', thinking: 'auto', temperature: null });
     assert.equal(await replies.nth(count).locator('article.assistant-source').getAttribute('aria-label'), 'Source 1 · ticket 9');
     // No ticket speaks of it: general advice, said to be one, without any source. A sheet alone says where it comes from.
     reply = await ask('ma webcam ne marche plus');
@@ -405,6 +423,14 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.getByRole('dialog', { name: 'Ticket conservé' }).getByText('Fiche synthétique absente.').waitFor();
     assert.deepEqual(await last('library.ticket'), { key: 'k10' });
     await page.keyboard.press('Escape');
+    reply = await ask('webcam bloquée');
+    const nearby = reply.getByRole('region', { name: 'Tickets proches, non retenus' });
+    await nearby.getByText('Description du ticket', { exact: true }).waitFor();
+    assert.equal(await nearby.locator('.assistant-passage').innerText(), 'La webcam reste <i>figée</i>.');
+    assert.equal(await nearby.locator('i').count(), 0);
+    assert.equal(await reply.locator('article.assistant-source').count(), 0);
+    reply = await ask('et le ticket 12');
+    assert.deepEqual(await reply.getByRole('region', { name: 'Ticket demandé' }).locator('li').allTextContents(), ['#12 · Scanner arrêté2 mars 2026'], 'A ticket asked about by its number is not told as a close one');
     reply = await ask('vider un cache');
     assert.equal((await last('library.relais.ask')).thread.question, 'ma webcam ne marche plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(SHEET_ALONE));
@@ -456,6 +482,190 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.equal(await reply.getByText('Une solution documentée, tirée de 1 ticket résolu.', { exact: true }).count(), 1);
     await freshConversation();
     await page.getByRole('heading', { name: 'Poser une question', exact: true }).waitFor();
+
+    // The second click of a double click still belongs to Send. A separate click stops the reply.
+    const beforeDouble = (await ops('library.relais.ask')).length;
+    await input.fill('attente'); await sendButton.dblclick();
+    assert.equal((await ops('library.relais.ask')).length, beforeDouble + 1);
+    assert.equal(await sendButton.innerText(), 'Arrêter');
+    await sendButton.click(); await settled();
+    assert.equal(await replies.last().locator('.assistant-error').innerText(), 'Réponse arrêtée.');
+    await freshConversation();
+
+    // ----- The trial journal: recorded, judged under each answer, reviewed, erased -----
+    const trial = page.locator('.assistant-journal');
+    assert.equal(await trial.isVisible(), false, 'A host without a journal shows no bar');
+    await page.evaluate(() => {
+      let recording = false, questions = 0, judged = 0, last = null, trialNumber = 0;
+      const view = (notice = '') => ({ recording, id: 'essai-' + trialNumber, name: '', questions, judged, last, notice });
+      const review = () => ({ recording: false, id: view().id, folder: 'C:/essai', page: 'C:/essai/journal-PRIVE.html', report: '{"format":"essai"}', markdown: '',
+        totals: { questions, jugees: judged, bonnes: 0, erreurs: 1, attentions: 0, dureeMedianeS: 4.2 },
+        findings: [{ number: 1, place: 'classement', findings: [{ code: 'numero-inconnu', gravity: 'erreur', label: 'Numéro de ticket inconnu', detail: '<b>1 numéro</b>' }] }] });
+      H.trialBackend = async (op, args, options) => {
+        if (op === 'relais.journal.status') return view();
+        if (op === 'relais.journal.start') { recording = true; trialNumber++; questions = judged = 0; return view(); }
+        if (op === 'relais.journal.mark') {
+          options.signal.throwIfAborted();
+          if (H.waitMark) await new Promise(resolve => { H.releaseMark = resolve; });
+          judged = 1; H.emit('relais.journal.changed', view());
+          return { number: args.number, verdict: args.verdict, known: args.expected ? args.expected !== '99999' : null };
+        }
+        if (op === 'relais.journal.stop') { recording = false; last = { folder: 'C:/essai' }; return review(); }
+        if (op === 'relais.journal.review') return review();
+        if (op === 'relais.journal.replay') return { cancelled: false, name: 'Journal d’essai', count: questions, questions: [] };
+        if (op === 'relais.journal.save') return { cancelled: false, path: 'C:/Bureau/essai.json' };
+        if (op === 'relais.journal.delete') { last = null; return view(); }
+        if (op === 'app.copy') return { copied: true };
+        if (op === 'relais.agent.status' && recording) return { ...H.offline(op, args, options), available: true };
+        if (op === 'library.relais.action.prepare' && args.question === 'Recherche') return { state: 'search' };
+        const answer = op === 'library.relais.action.prepare' ? { state: 'clarify', message: 'Précisez le ticket.' }
+          : op === 'relais.agent.ask' ? { answer: 'Recherche terminée.', steps: [], sources: [] } : H.offline(op, args, options);
+        if (!recording || !['library.relais.ask', 'library.relais.action.prepare', 'relais.agent.ask'].includes(op)) return answer;
+        questions++; H.emit('relais.journal.changed', view());
+        return { ...answer, journal: questions, essai: view().id };
+      };
+      return H.mount(H.trialBackend);
+    });
+    await trial.getByRole('button', { name: 'Enregistrer un essai', exact: true }).waitFor();
+    assert.equal(await trial.getByRole('button').count(), 1, 'Nothing to review before the first trial');
+    reply = await ask('scanner');
+    assert.equal(await reply.locator('.assistant-journal-mark').count(), 0, 'Without a recording, an answer is not judged');
+    await trial.getByRole('button', { name: 'Enregistrer un essai', exact: true }).click();
+    await trial.getByRole('button', { name: 'Arrêter l’essai', exact: true }).waitFor();
+    assert.match(await trial.getAttribute('class'), /is-recording/);
+    reply = await ask('scanner');
+    assert.match(await trial.locator('.assistant-journal-state').innerText(), /^Essai en cours · 1 question/);
+    const judging = reply.getByRole('group', { name: 'Avis sur la réponse 1' });
+    await judging.getByRole('button', { name: 'Bonne', exact: true }).click();
+    await judging.getByText('Avis noté.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-1', number: 1, verdict: 'bonne' });
+    // A wrong answer asks which ticket was awaited; nothing is sent before the operator says so.
+    await judging.getByRole('button', { name: 'Fausse', exact: true }).click();
+    assert.deepEqual(await judging.getByRole('button', { pressed: true }).allTextContents(), ['Fausse']);
+    assert.equal((await ops('relais.journal.mark')).length, 1);
+    await judging.getByLabel('Ticket attendu, si vous le connaissez (numéro)').fill('99999');
+    await judging.getByLabel('Ce qui manque ou ce qui est faux').fill('Mauvais service');
+    await judging.getByRole('button', { name: 'Noter cet avis', exact: true }).click();
+    await judging.getByText('Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-1', number: 1, verdict: 'fausse', expected: '99999', comment: 'Mauvais service' });
+    const modified = 'Modifié, à noter de nouveau';
+    for (const control of [judging.locator('textarea'), judging.locator('input')]) {
+      const original = await control.inputValue();
+      await control.fill('123');
+      assert.equal(await judging.getByRole('status').innerText(), modified);
+      await control.fill(original);
+      assert.equal(await judging.getByRole('status').innerText(), 'Avis noté. Ce ticket n’est pas dans la bibliothèque du poste.');
+    }
+    await trial.getByRole('button', { name: 'Arrêter l’essai', exact: true }).click();
+    await trial.getByText(/^Essai relu : 1 question/).waitFor();
+    assert.equal(await judging.getByRole('status').innerText(), 'Essai terminé');
+    assert.equal(await judging.locator(':enabled').count(), 0);
+    assert.equal(await judging.locator('textarea').inputValue(), 'Mauvais service');
+    assert.equal(await trial.locator('.assistant-journal-findings li').innerText(), 'Question 1 · trouvé, mais classé trop loin pour être lu · Numéro de ticket inconnu (<b>1 numéro</b>)');
+    assert.equal(/is-recording/.test(await trial.getAttribute('class')), false);
+    await trial.getByRole('button', { name: 'Copier le rapport sans texte', exact: true }).click();
+    await trial.getByText('Rapport copié.', { exact: true }).waitFor();
+    assert.deepEqual(await last('app.copy'), { text: '{"format":"essai"}' });
+    await trial.getByRole('button', { name: 'Enregistrer le rapport…', exact: true }).click();
+    assert.deepEqual(await last('relais.journal.save'), { essai: 'essai-1' });
+    await trial.getByRole('button', { name: 'Recharger ces questions dans le banc', exact: true }).click();
+    assert.deepEqual(await last('relais.journal.replay'), { essai: 'essai-1' });
+    await trial.getByText(/^1 question prête dans Réglages/).waitFor();
+    // Judging after the end would speak of another trial: the host refuses it, the page keeps the answer readable.
+    await trial.getByRole('button', { name: 'Effacer cet essai', exact: true }).click();
+    const erase = page.getByRole('dialog');
+    await erase.getByRole('button', { name: 'Effacer', exact: true }).click();
+    await page.waitForFunction(() => H.calls('relais.journal.delete').length === 1);
+    assert.deepEqual(await last('relais.journal.delete'), { essai: 'essai-1' });
+    assert.equal(await trial.locator('.assistant-journal-outcome > *').count(), 0);
+    assert.deepEqual(await trial.getByRole('button').allTextContents(), ['Enregistrer un essai']);
+    // Both trials have an answer 1. Only the current one can be judged, even after leaving the page.
+    const startTrial = trial.getByRole('button', { name: 'Enregistrer un essai', exact: true });
+    const stopTrial = trial.getByRole('button', { name: 'Arrêter l’essai', exact: true });
+    await startTrial.click();
+    const currentMark = (await ask('scanner')).locator('.assistant-journal-mark');
+    await page.evaluate(() => H.mount(H.trialBackend));
+    await stopTrial.waitFor();
+    assert.equal(await judging.locator(':enabled').count(), 0);
+    await judging.getByRole('button', { name: 'Bonne' }).evaluate(node => node.click());
+    assert.equal((await ops('relais.journal.mark')).length, 2);
+    const good = currentMark.getByRole('button', { name: 'Bonne' });
+    await good.click();
+    await currentMark.getByText('Avis noté.', { exact: true }).waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-2', number: 1, verdict: 'bonne' });
+    // A slow ticket lookup locks the whole group. Its receipt applies only to the fields sent.
+    await currentMark.getByRole('button', { name: 'Fausse' }).click();
+    await currentMark.locator('input').fill('123');
+    await page.evaluate(() => { H.waitMark = true; });
+    await currentMark.getByRole('button', { name: 'Noter cet avis' }).click();
+    await page.waitForFunction(() => !!H.releaseMark);
+    assert.equal(await currentMark.locator(':enabled').count(), 0);
+    await good.evaluate(node => node.click());
+    assert.equal((await ops('relais.journal.mark')).length, 4);
+    await currentMark.locator('textarea').evaluate(node => { node.value = 'Précision'; node.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.evaluate(() => { H.waitMark = false; H.releaseMark(); });
+    await currentMark.getByText(modified, { exact: true }).waitFor();
+    await good.click();
+    await currentMark.getByText('Avis noté.', { exact: true }).waitFor();
+    assert.equal((await last('relais.journal.mark')).verdict, 'bonne');
+    // A prepared action and a live search each carry their own number.
+    await switcher.getByRole('button', { name: 'GLPI en direct' }).click();
+    const actionMark = (await ask('Modifier le ticket')).getByRole('group', { name: 'Avis sur la réponse 2' });
+    await actionMark.getByRole('button', { name: 'Incomplète' }).click();
+    await actionMark.locator('textarea').fill('Il manque une étape');
+    const searchMark = (await ask('Recherche')).locator('.assistant-journal-mark');
+    assert.equal(await searchMark.count(), 1);
+    assert.equal(await searchMark.getAttribute('aria-label'), 'Avis sur la réponse 3');
+    const pendingMarks = page.getByRole('dialog');
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Annuler' }).click();
+    assert.equal((await ops('relais.journal.stop')).length, 1);
+    assert.equal(await actionMark.locator('textarea').inputValue(), 'Il manque une étape');
+    await page.evaluate(() => { H.waitMark = true; H.releaseMark = null; });
+    await searchMark.getByRole('button', { name: 'Bonne' }).click();
+    await page.waitForFunction(() => !!H.releaseMark);
+    assert.equal(await actionMark.locator('textarea').isEnabled(), true, 'Other answers stay editable during a save');
+    await stopTrial.click();
+    assert.equal(await pendingMarks.count(), 0, 'Wait for the current save before checking the drafts');
+    assert.equal((await ops('relais.journal.stop')).length, 1);
+    await page.evaluate(() => { H.waitMark = false; H.releaseMark(); });
+    await pendingMarks.getByRole('button', { name: 'Enregistrer et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-2', number: 2, verdict: 'incomplete', expected: '', comment: 'Il manque une étape' });
+    assert.equal(await actionMark.getByRole('status').innerText(), 'Essai terminé');
+    await startTrial.click();
+    const discarded = (await ask('Recherche')).locator('.assistant-journal-mark');
+    await discarded.getByRole('button', { name: 'Incomplète' }).click();
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Abandonner et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.equal((await ops('relais.journal.mark')).length, 7);
+    assert.equal(await discarded.locator(':enabled').count(), 0);
+    // A new conversation removes the form, but not the draft for this trial.
+    await startTrial.click();
+    const hiddenMark = (await ask('Recherche')).locator('.assistant-journal-mark');
+    await hiddenMark.getByRole('button', { name: 'Fausse' }).click();
+    await hiddenMark.locator('textarea').fill('Mauvais passage');
+    await freshConversation();
+    await page.evaluate(() => H.mount(H.trialBackend));
+    await stopTrial.click();
+    await pendingMarks.getByRole('button', { name: 'Enregistrer et arrêter' }).click();
+    await startTrial.waitFor();
+    assert.deepEqual(await last('relais.journal.mark'), { essai: 'essai-4', number: 1, verdict: 'fausse', expected: '', comment: 'Mauvais passage' });
+    assert.equal((await ops('relais.journal.mark')).length, 8);
+    await switcher.getByRole('button', { name: 'Hors connexion' }).click();
+    await freshConversation();
+
+    // ----- What the model thinks about is told with its settings -----
+    const told = await page.evaluate(async () => {
+      const { generationLabel, relaisGenerationControls } = await import('/js/pages/relais-generation.js');
+      const described = (effectiveThinking, tickets) => ({ effectiveThinking, tickets, nativeEffort: true, effectiveTemperature: .7, recommendedTemperature: true, defaultStatus: 'measured-private' });
+      return { labels: [described('off', 'doubt'), described('off', 'none'), described('high', 'all')].map(generationLabel),
+        note: relaisGenerationControls({ description: described('off', 'doubt') }).node.textContent };
+    });
+    assert.match(told.labels[0], /réponse directe.*Tickets : réflexion en cas d’hésitation\.$/, 'An automatic Qwen4 tells which tickets it thinks about');
+    assert.ok(!told.labels[1].includes('Tickets') && /effort natif.*Tickets : réflexion sur chacun\.$/.test(told.labels[2]), 'Nothing is announced without a reflection: ' + told.labels.join(' / '));
+    assert.match(told.note, /essais sur le portable de production.*« Désactivée » va au plus vite/, 'The measured profile is told as measured');
 
     // ----- Réglages › Assistant -----
     await page.evaluate(async () => {
@@ -614,15 +824,15 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     const rankingCard = pane.locator('[data-setting=assistant-ranking]');
     await rankingCard.getByRole('heading', { name: 'Reclassement des résultats', exact: true }).waitFor();
     const rerank = rankingCard.getByLabel('Reclasser les souvenirs, tickets et documents', { exact: true });
-    assert.equal(await rerank.isChecked(), false);
-    await rankingCard.getByText(/Le gain de qualité n’est pas encore mesuré/).waitFor();
+    assert.equal(await rerank.isChecked(), true);
+    await rankingCard.getByText(/il retrouve aussi un incident décrit avec d’autres mots/).waitFor();
     await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Télécharger', exact: true }).click();
     assert.deepEqual(await last('relais.agent.install'), { modelId: 'bge-reranker-v2-m3' });
     await page.evaluate(() => H.reportInstall('installed', 635676416, '', 'bge-reranker-v2-m3'));
     await rankingCard.getByText(/^Le reclasseur est installé\./).waitFor();
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
-    assert.equal(await rerank.isChecked(), false, 'Installing the ranker must not opt in to an unmeasured setting.');
+    assert.equal(await rerank.isChecked(), true, 'Installing the ranker keeps the choice made.');
     assert.equal(await rankingCard.getByRole('button', { name: 'Utiliser Reclasseur BGE' }).count(), 0);
     await rankingCard.getByRole('button', { name: 'Vérifier ou réparer Reclasseur BGE' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Vérifier / réparer', exact: true }).click();
@@ -637,10 +847,10 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await last('relais.agent.remove'), { modelId: 'bge-reranker-v2-m3', confirmed: true });
     assert.deepEqual(await inUse.allTextContents(), ['9B']);
     await rankingCard.getByRole('button', { name: 'Télécharger Reclasseur BGE (0,6 Go)' }).waitFor();
-    await rerank.check();
-    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'on');
     await rerank.uncheck();
     assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'off');
+    await rerank.check();
+    assert.equal(await page.evaluate(() => localStorage.getItem('glpi-pilot:relais:rerank')), 'on');
     await page.getByRole('button', { name: 'Utiliser 4B' }).click();
     await model.getByText('4B sert aux prochaines questions.', { exact: true }).waitFor();
     assert.deepEqual(await last('relais.agent.select'), { modelId: '4b' });
@@ -678,7 +888,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await documentSearch.uncheck();
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée, 0 erreur sur 2 · durée médiane 3,2 s · 1 réponse sans solution documentée', { exact: true }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false, thinking: 'auto', temperature: null });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, sheets: false, documents: false, rerank: true, thinking: 'auto', temperature: null });
     await bench.getByText('outil : attendu modules, obtenu search', { exact: true }).waitFor();
     assert.deepEqual(await bench.locator('.relais-bench-row .badge').allTextContents(), ['Réussie', 'Échouée', 'Sans solution documentée']);
     await bench.getByRole('button', { name: 'Copier le rapport à transmettre' }).click();
@@ -691,7 +901,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await bench.getByRole('button', { name: 'Lancer le banc (2 questions)' }).click();
     await bench.getByText('1,4 s · réponse rédigée par le modèle (tickets)', { exact: true }).waitFor();
     await bench.getByText('Banc terminé · 1 réussie, 1 échouée', { exact: false }).waitFor();
-    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false, thinking: 'auto', temperature: null });
+    assert.deepEqual(await last('relais.bench.start'), { modelId: '4b', reasoning: 'deep', includeTexts: false, source: 'cache', sheets: false, documents: false, rerank: true, thinking: 'auto', temperature: null });
     await documentSearch.check();
     // The search of Réglages finds the assistant settings.
     await page.getByRole('combobox', { name: 'Rechercher un réglage', exact: true }).fill('banc essai');
@@ -859,7 +1069,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     await page.evaluate(() => H.finishRead()); await settled();
     reply = replies.last();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Tickets ouverts', audience: 'tech', conversationId: '', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await reply.locator('.assistant-answer').innerText(), 'Deux tickets ouverts 2. Le ticket 42 est clos.');
     assert.equal(await reply.locator('.assistant-quote q').innerText(), 'Galet remplacé, impression vérifiée');
     const live = reply.locator('article.assistant-source');
@@ -889,7 +1099,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('button', { name: 'Voir la suite' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Suite', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     assert.equal(await page.locator('.assistant-msg.is-operator').last().innerText(), 'Voir la suite');
     reply = replies.nth(count);
     assert.equal(await reply.locator('.assistant-note').innerText(), 'Recherche arrêtée après 6 opérations : limite de 6 opérations de ce mode de raisonnement. La réponse peut être incomplète.');
@@ -968,7 +1178,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     count = await replies.count();
     await reply.getByRole('group', { name: 'Suites possibles' }).getByRole('button', { name: 'Ça n’a pas suffi' }).click(); await replies.nth(count).waitFor(); await settled();
     assert.deepEqual({ ...(await last('relais.agent.ask')), historyConversationId: '', requestId: '' },
-      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
+      { question: 'Ça n’a pas suffi.', audience: 'tech', conversationId: 'conv', sheets: false, memory: true, learn: true, history: true, documents: true, rerank: true, useModel: false, historyConversationId: '', requestId: '', modelId: '4b', reasoning: 'deep', decisionMode: 'npu', thinking: 'auto', temperature: null });
     // Nothing found: general advice, said to be one, without any source, and what can be done next.
     reply = await ask('Mon traceur ne fonctionne plus');
     assert.equal(await reply.getByRole('note').innerText(), spaced(ALONE));

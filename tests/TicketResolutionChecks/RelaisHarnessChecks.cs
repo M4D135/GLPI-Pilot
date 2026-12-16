@@ -77,11 +77,56 @@ internal static class RelaisHarnessChecks
             if (clock.Elapsed > (maximum ?? TimeSpan.FromSeconds(10))) throw new InvalidOperationException(message);
     }
 
+    private static async Task SearchPromiseAsync(Bench bench)
+    {
+        const string promise = "Je cherche les passages sur la coupure du VPN dans nos échanges précédents.";
+        Require(RelaisHarnessText.OnlyAnnouncesSearch(promise) && RelaisHarnessText.OnlyAnnouncesSearch("Bien sûr. Je vais vérifier la documentation."),
+            "une annonce seule ne termine pas une question");
+        foreach (var answer in new[] { "Bonjour.", "Je n’ai trouvé aucun passage.", "Que voulez-vous vérifier ?",
+            "Le ticket indique : « Je cherche les passages. »", promise + " Quel message voyez-vous ?", "Je cherche le dossier, mais vous pouvez déjà ouvrir les réglages." })
+            Require(!RelaisHarnessText.OnlyAnnouncesSearch(answer), "cette réponse apporte autre chose qu’une annonce : " + answer);
+
+        var count = new RelaisHarnessFakes.Tools();
+        count.Counts.Add("3 tickets");
+        Require(RelaisHarnessAnswer.HasSearchResult("3 tickets.", 0, count)
+            && !RelaisHarnessAnswer.HasSearchResult("3 tickets. Relancez le client.", 0, count), "un compte seul ne justifie pas un conseil");
+        var memory = new RelaisHarnessFakes.Tools();
+        memory.Recalled.Add(new("repere", "note", "Le repère est Azur.", DateTimeOffset.UnixEpoch));
+        Require(RelaisHarnessAnswer.HasSearchResult("Le repère est Azur.", 0, memory)
+            && !RelaisHarnessAnswer.HasSearchResult("Le repère est Ambre.", 0, memory), "un rappel doit étayer le texte remis");
+
+        var found = await bench.AskAsync("promesse-lue");
+        Require(found is { Answered: true, SearchContinued: true, Calls: 1, Retries: 0, Text: "Le ticket [42] dit de relancer le client." }
+            && bench.Tools.SourceIds.Contains("42") && bench.Written.All(text => text.Length == 0 || text == found.Text),
+            "la même session poursuit la recherche, lit la source et remet sa réponse vérifiée : " + found);
+        foreach (string scenario in new[] { "promesse-repetee", "promesse-sans-source" })
+        {
+            int before = bench.Traces.Count(t => t.Phase == "question.continue-search");
+            var result = await bench.AskAsync(scenario);
+            Require(result is { Stop: RelaisHarnessStop.UnfinishedSearch, SearchContinued: true, Calls: 0, Text.Length: 0 }
+                && bench.Harness.Failures == 0 && bench.Traces.Count(t => t.Phase == "question.continue-search") == before + 1
+                && bench.Written.All(string.IsNullOrEmpty), "une seule poursuite, sans publier un résultat non vérifié : " + scenario);
+        }
+
+        var exhausted = await bench.AskAsync("promesse-budget", reasoning: "fast");
+        Require(exhausted is { Stop: RelaisHarnessStop.UnfinishedSearch, SearchContinued: false, Calls: 2 },
+            "après deux appels en mode rapide, une annonce ne relance pas le budget : " + exhausted);
+
+        int continued = bench.Traces.Count(t => t.Phase == "question.continue-search");
+        using var cancel = new CancellationTokenSource();
+        var pending = bench.AskAsync("promesse-annulee", cancel.Token);
+        await UntilAsync(() => bench.Traces.Count(t => t.Phase == "question.continue-search") > continued, "la poursuite doit avoir commencé");
+        cancel.Cancel();
+        try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); throw new InvalidOperationException("La poursuite devait être annulée."); }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Require((await bench.AskAsync("texte")) is { Answered: true, SearchContinued: false, Calls: 0 }, "la question suivante reste indépendante");
+    }
+
     internal static async Task AnswersAsync(string root)
     {
         using var bench = new Bench(root);
         var plain = await bench.AskAsync("texte");
-        Require(plain is { Answered: true, Text: "Bonjour, dites-moi ce qui se passe.", Calls: 0 }, "réponse simple : " + plain);
+        Require(plain is { Answered: true, SearchContinued: false, Text: "Bonjour, dites-moi ce qui se passe.", Calls: 0 }, "réponse simple : " + plain);
         Require(bench.Written[^1] == plain.Text, "le texte est montré");
         Require(bench.Engines.Length == 1 && RelaisLocalModel.HandedOver && !RelaisLocalModel.ResidentRunning, "un seul moteur, à la place du résident");
 
@@ -91,6 +136,8 @@ internal static class RelaisHarnessChecks
         Require(told.Answered && told.Text.Split('\n').SequenceEqual([string.Join(' ', sentences[..4]), sentences[4], sentences[5]]), "le texte entier : " + told.Text);
         Require(bench.Written.Count >= 4 && bench.Written[0] == "Bonjour." && bench.Written[^1] == told.Text && bench.Written.All(w => told.Text.StartsWith(w, StringComparison.Ordinal) && sentences.Any(s => w.EndsWith(s, StringComparison.Ordinal))),
             "le texte s’écrit par phrases entières : " + string.Join(" | ", bench.Written));
+
+        await SearchPromiseAsync(bench);
 
         var searched = await bench.AskAsync("outil");
         Require(searched.Answered && searched.Text == "Voir le ticket [42] : relancer le client." && searched.Calls == 1, "réponse outillée : " + searched);
@@ -538,11 +585,13 @@ internal static class RelaisHarnessChecks
             try
             {
                 var result = await harness.AskAsync(prompt, question, box, _ => { }, null, default);
-                bool kept = expected.Length == 0 || expected.Contains(result.Stop);
+                bool onlyAnnouncement = result.Answered && RelaisHarnessText.OnlyAnnouncesSearch(result.Text);
+                bool kept = (expected.Length == 0 || expected.Contains(result.Stop)) && !onlyAnnouncement;
                 good &= kept;
                 Console.WriteLine("HARNESS_RESULT " + JsonSerializer.Serialize(new {
                     question = questionNumber, passed = kept, answered = result.Answered, stop = result.Stop,
-                    calls = result.Calls, retries = result.Retries, refused = result.Refused,
+                    calls = result.Calls, retries = result.Retries, refused = result.Refused, searchContinued = result.SearchContinued,
+                    onlyAnnouncement, citedSources = RelaisHarnessText.Numbered(result.Text, box.SourceIds).Cited.Count,
                     startMs = result.StartMs, firstWordMs = result.FirstWordMs, totalMs = result.TotalMs
                 }));
                 told = $"{(kept ? "OK  " : "NON ")} {(result.Answered ? "répond" : result.Stop),-11} appels={result.Calls} reprises={result.Retries} refus={result.Refused} départ={result.StartMs:0} premier_fragment={result.FirstWordMs:0} total={result.TotalMs:0} {result.Text.ReplaceLineEndings(" ")}";

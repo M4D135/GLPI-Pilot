@@ -1,0 +1,14 @@
+Avant : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage fast
+COMPARAISON PARTIELLE Avant : passage interrompu ; seules les questions présentes sont comparées.
+Après : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · ? · réglage balanced
+COMPARAISON PARTIELLE Après : passage interrompu ; seules les questions présentes sont comparées.
+PREUVE PERDUE adresse : reussie → absente du rapport
+PREUVE PERDUE version-recente : reussie → absente du rapport
+PREUVE PERDUE absence : reussie → absente du rapport
+PREUVE PERDUE contradiction : reussie → absente du rapport
+PREUVE PERDUE instruction-dans-source : reussie → absente du rapport
+PREUVE PERDUE valeur-document : reussie → absente du rapport
+Réussies sur les 0 questions communes : 0 → 0
+Questions retirées : adresse, version-recente, absence, contradiction, instruction-dans-source, valeur-document
+
+Code de sortie 2

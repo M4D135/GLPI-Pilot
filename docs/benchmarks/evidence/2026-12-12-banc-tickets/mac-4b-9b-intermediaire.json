@@ -1,0 +1,869 @@
+{
+  "date": "2026-12-12",
+  "plateforme": "Apple M5, macOS arm64, CPU, machine partagée",
+  "commit_candidat": "7f5ff2f5b2b4545c21df69ef5aa1474ae4377d04",
+  "commit_references": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "note": "Parcours 4B sur 12 tickets synthétiques, sans fiches générales. Le suivi imprimante-file-5 est observé sans verdict. Les quatre cas du 9B évaluent uniquement le composant de génération. Les reprises sont hors dénominateur. Une comparaison stricte peut rendre 0 avec des échecs de qualité.",
+  "reference_partielle": "La série de 12 h 20 couvre trois identifiants, sans contradiction.",
+  "poids_verifies_par_le_lanceur": {
+    "qwen3.8-4b-distill": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+    "qwen3.8-9b-distill": "df13d66021cef676f82be74053220fd75af6bf2a6a7fb77f5222ab9e50744a7a",
+    "bge-m3": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+    "bge-reranker-v2-m3": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3"
+  },
+  "charge_mac_1min": {
+    "unite": "load average (tâches)",
+    "n": 44,
+    "min": 11.34,
+    "mediane": 39.47,
+    "max": 243.73,
+    "debut": "2026-12-12T14:37:50+01:00",
+    "fin": "2026-12-12T15:06:31+01:00"
+  },
+  "parcours": {
+    "sans": {
+      "modele": "qwen3.8-4b-distill",
+      "index_candidat": [
+        12,
+        12
+      ],
+      "reussies_candidat": 3,
+      "observees_sans_verdict": 1,
+      "sha256_reference": "7f1cdd8b0ce485c503eede7fad73c31f6d319d15156d15a34466766198ca91e2",
+      "sha256_candidat": "13c8ab582e6bdb172dd0284164620283cbcdbce4e0748ceec449d00de635621a",
+      "cas": [
+        {
+          "id": "imprimante-file-1",
+          "attendus": [
+            "10001",
+            "10003",
+            "10005"
+          ],
+          "sources_reference": [
+            "10001",
+            "10003"
+          ],
+          "sources_candidat": [
+            "10001",
+            "10003"
+          ],
+          "points_candidat": [
+            "10001",
+            "10003"
+          ],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10001,10003"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10001,10003"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "s_reference": 210.772,
+          "s_candidat": 110.749,
+          "passages_s_reference": 167.409,
+          "passages_s_candidat": 63.35,
+          "appels_reclasseur_reference": 0,
+          "appels_reclasseur_candidat": 0,
+          "paires_reference": 0,
+          "paires_candidat": 0,
+          "reclassement_s_reference": 0.0,
+          "reclassement_s_candidat": 0.0,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null
+        },
+        {
+          "id": "imprimante-file-5",
+          "attendus": [],
+          "sources_reference": [
+            "10001",
+            "10003"
+          ],
+          "sources_candidat": [],
+          "points_candidat": [],
+          "controle_reference": {
+            "verdict": "observee",
+            "tous_criteres": []
+          },
+          "controle_candidat": {
+            "verdict": "observee",
+            "tous_criteres": []
+          },
+          "s_reference": 44.098,
+          "s_candidat": 9.692,
+          "passages_s_reference": 28.564,
+          "passages_s_candidat": null,
+          "appels_reclasseur_reference": 0,
+          "appels_reclasseur_candidat": 0,
+          "paires_reference": 0,
+          "paires_candidat": 0,
+          "reclassement_s_reference": 0.0,
+          "reclassement_s_candidat": 0.0,
+          "contexte_restaure_reference": true,
+          "contexte_restaure_candidat": true,
+          "erreur_candidat": null
+        },
+        {
+          "id": "imprimante-traits-4",
+          "attendus": [
+            "10009"
+          ],
+          "sources_reference": [
+            "10009",
+            "10012"
+          ],
+          "sources_candidat": [
+            "10009"
+          ],
+          "points_candidat": [
+            "10009"
+          ],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "s_reference": 17.701,
+          "s_candidat": 17.2,
+          "passages_s_reference": 4.182,
+          "passages_s_candidat": 6.032,
+          "appels_reclasseur_reference": 0,
+          "appels_reclasseur_candidat": 0,
+          "paires_reference": 0,
+          "paires_candidat": 0,
+          "reclassement_s_reference": 0.0,
+          "reclassement_s_candidat": 0.0,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null,
+          "precisions_cis": {
+            "reference_inattendue_10012": true,
+            "candidat_inattendue_10012": false,
+            "capteur_cis_cite": true,
+            "miroir_dans_apercu": false,
+            "miroir_dans_reponse": false
+          }
+        },
+        {
+          "id": "hors-1",
+          "attendus": [],
+          "sources_reference": [],
+          "sources_candidat": [],
+          "points_candidat": [],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "s_reference": 9.369,
+          "s_candidat": 38.274,
+          "passages_s_reference": null,
+          "passages_s_candidat": null,
+          "appels_reclasseur_reference": 0,
+          "appels_reclasseur_candidat": 0,
+          "paires_reference": 0,
+          "paires_candidat": 0,
+          "reclassement_s_reference": 0.0,
+          "reclassement_s_candidat": 0.0,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null
+        }
+      ]
+    },
+    "avec": {
+      "modele": "qwen3.8-4b-distill",
+      "index_candidat": [
+        12,
+        12
+      ],
+      "reussies_candidat": 3,
+      "observees_sans_verdict": 1,
+      "sha256_reference": "b3ce33c7b4642dd35a86051cbfe3e51f84c4f2b559465cd257e8150e29b122f8",
+      "sha256_candidat": "08d8670c7348b55a8ee4fb5532b1fc4ac963915097706e6b732f5610f849e5e4",
+      "cas": [
+        {
+          "id": "imprimante-file-1",
+          "attendus": [
+            "10001",
+            "10003",
+            "10005"
+          ],
+          "sources_reference": [
+            "10001"
+          ],
+          "sources_candidat": [
+            "10001"
+          ],
+          "points_candidat": [
+            "10001"
+          ],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "s_reference": 58.653,
+          "s_candidat": 203.32,
+          "passages_s_reference": 33.263,
+          "passages_s_candidat": 121.896,
+          "appels_reclasseur_reference": 1,
+          "appels_reclasseur_candidat": 1,
+          "paires_reference": 10,
+          "paires_candidat": 10,
+          "reclassement_s_reference": 2.047,
+          "reclassement_s_candidat": 11.739,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null
+        },
+        {
+          "id": "imprimante-file-5",
+          "attendus": [],
+          "sources_reference": [],
+          "sources_candidat": [],
+          "points_candidat": [],
+          "controle_reference": {
+            "verdict": "observee",
+            "tous_criteres": []
+          },
+          "controle_candidat": {
+            "verdict": "observee",
+            "tous_criteres": []
+          },
+          "s_reference": 12.621,
+          "s_candidat": 19.9,
+          "passages_s_reference": null,
+          "passages_s_candidat": null,
+          "appels_reclasseur_reference": 0,
+          "appels_reclasseur_candidat": 0,
+          "paires_reference": 0,
+          "paires_candidat": 0,
+          "reclassement_s_reference": 0.0,
+          "reclassement_s_candidat": 0.0,
+          "contexte_restaure_reference": true,
+          "contexte_restaure_candidat": true,
+          "erreur_candidat": null
+        },
+        {
+          "id": "imprimante-traits-4",
+          "attendus": [
+            "10009"
+          ],
+          "sources_reference": [
+            "10009",
+            "10012"
+          ],
+          "sources_candidat": [
+            "10009"
+          ],
+          "points_candidat": [
+            "10009"
+          ],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "s_reference": 90.129,
+          "s_candidat": 42.934,
+          "passages_s_reference": 9.818,
+          "passages_s_candidat": 24.321,
+          "appels_reclasseur_reference": 1,
+          "appels_reclasseur_candidat": 1,
+          "paires_reference": 8,
+          "paires_candidat": 8,
+          "reclassement_s_reference": 1.568,
+          "reclassement_s_candidat": 14.693,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null,
+          "precisions_cis": {
+            "reference_inattendue_10012": true,
+            "candidat_inattendue_10012": false,
+            "capteur_cis_cite": true,
+            "miroir_dans_apercu": false,
+            "miroir_dans_reponse": false
+          }
+        },
+        {
+          "id": "hors-1",
+          "attendus": [],
+          "sources_reference": [],
+          "sources_candidat": [],
+          "points_candidat": [],
+          "controle_reference": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "controle_candidat": {
+            "verdict": "reussie",
+            "tous_criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "s_reference": 20.184,
+          "s_candidat": 20.509,
+          "passages_s_reference": null,
+          "passages_s_candidat": null,
+          "appels_reclasseur_reference": 1,
+          "appels_reclasseur_candidat": 1,
+          "paires_reference": 9,
+          "paires_candidat": 9,
+          "reclassement_s_reference": 1.699,
+          "reclassement_s_candidat": 1.756,
+          "contexte_restaure_reference": false,
+          "contexte_restaure_candidat": false,
+          "erreur_candidat": null
+        }
+      ]
+    }
+  },
+  "generation_9b": {
+    "modele": "qwen3.8-9b-distill",
+    "revision_modele": "760121cd70bb4c36b2b5ec58eb765e0df5987efe",
+    "reussies_par_mode": {
+      "balanced": {
+        "reference_initiale": 1,
+        "contre_mesure_1220": 2,
+        "candidat": 1
+      },
+      "deep": {
+        "reference_initiale": 1,
+        "contre_mesure_1220": 2,
+        "candidat": 4
+      }
+    },
+    "profils": {
+      "balanced": {
+        "thinking": "low",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 128,
+        "seed": 42,
+        "qwen4": false
+      },
+      "deep": {
+        "thinking": "high",
+        "temperature": 0.6,
+        "topP": 0.95,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 512,
+        "seed": 42,
+        "qwen4": false
+      }
+    },
+    "sha256_reference": "3b8e4d37c631b91be30f255de88e70b8a498271a961e6151f0f86425b67e2481",
+    "sha256_reference_1220": "20c4fdf168fffd5a622696d08c63283db8551ddc5efeca8e8aa5e840844d72cb",
+    "sha256_candidat": "af46b97e5f676ac435baaa5c8f74aceca9678743cc63bdf9a178048fc3a796b5",
+    "cas": [
+      {
+        "mode": "balanced",
+        "id": "adresse",
+        "reference_initiale": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": "erreur du moteur",
+          "s": 240.016
+        },
+        "contre_mesure_1220": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "réponse structurée",
+          "s": 41.499
+        },
+        "candidat": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "réponse structurée",
+          "s": 97.941,
+          "abstention_generee": false,
+          "id_source": "S1"
+        },
+        "criteres_candidat": {
+          "json": true,
+          "source": true,
+          "quote": true,
+          "facts": true,
+          "abstention": true
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          90,
+          74
+        ],
+        "charge_1min_durant_cas": [
+          38.71,
+          28.71
+        ]
+      },
+      {
+        "mode": "balanced",
+        "id": "version-recente",
+        "reference_initiale": {
+          "verdict": "échouée",
+          "raison": "source",
+          "type_reponse": "abstention structurée",
+          "s": 218.785
+        },
+        "contre_mesure_1220": {
+          "verdict": "échouée",
+          "raison": "source",
+          "type_reponse": "abstention structurée",
+          "s": 29.804
+        },
+        "candidat": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": null,
+          "s": 240.033
+        },
+        "criteres_candidat": {
+          "json": false,
+          "source": false,
+          "quote": false,
+          "facts": false,
+          "abstention": false
+        },
+        "appels_moteur": 1,
+        "tokens_generes_mesures": [
+          0
+        ],
+        "charge_1min_durant_cas": [
+          25.94,
+          50.72,
+          84.16,
+          151.65,
+          202.0,
+          241.81
+        ]
+      },
+      {
+        "mode": "balanced",
+        "id": "absence",
+        "reference_initiale": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 35.593
+        },
+        "contre_mesure_1220": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 19.901
+        },
+        "candidat": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": null,
+          "s": 240.02
+        },
+        "criteres_candidat": {
+          "json": false,
+          "source": false,
+          "quote": false,
+          "facts": false,
+          "abstention": false
+        },
+        "appels_moteur": 1,
+        "tokens_generes_mesures": [
+          0
+        ],
+        "charge_1min_durant_cas": [
+          243.73,
+          215.76,
+          195.98,
+          201.73,
+          192.94,
+          186.28
+        ]
+      },
+      {
+        "mode": "balanced",
+        "id": "contradiction",
+        "reference_initiale": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": "erreur du moteur",
+          "s": 240.024
+        },
+        "contre_mesure_1220": null,
+        "candidat": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": null,
+          "s": 240.017
+        },
+        "criteres_candidat": {
+          "json": false,
+          "source": false,
+          "quote": false,
+          "facts": false,
+          "abstention": false
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          127,
+          0
+        ],
+        "charge_1min_durant_cas": [
+          192.71,
+          194.63,
+          225.68,
+          182.83,
+          141.38,
+          98.58
+        ]
+      },
+      {
+        "mode": "deep",
+        "id": "adresse",
+        "reference_initiale": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": "erreur du moteur",
+          "s": 240.048
+        },
+        "contre_mesure_1220": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "réponse structurée",
+          "s": 98.314
+        },
+        "candidat": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "réponse structurée",
+          "s": 73.149,
+          "abstention_generee": false,
+          "id_source": "S1"
+        },
+        "criteres_candidat": {
+          "json": true,
+          "source": true,
+          "quote": true,
+          "facts": true,
+          "abstention": true
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          90,
+          74
+        ],
+        "charge_1min_durant_cas": [
+          23.51,
+          20.85
+        ]
+      },
+      {
+        "mode": "deep",
+        "id": "version-recente",
+        "reference_initiale": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": "erreur du moteur",
+          "s": 240.029
+        },
+        "contre_mesure_1220": {
+          "verdict": "échouée",
+          "raison": "source",
+          "type_reponse": "abstention structurée",
+          "s": 55.069
+        },
+        "candidat": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "réponse structurée",
+          "s": 119.294,
+          "abstention_generee": false,
+          "id_source": "S2"
+        },
+        "criteres_candidat": {
+          "json": true,
+          "source": true,
+          "quote": true,
+          "facts": true,
+          "abstention": true
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          511,
+          50
+        ],
+        "charge_1min_durant_cas": [
+          17.88,
+          15.35,
+          14.76
+        ]
+      },
+      {
+        "mode": "deep",
+        "id": "absence",
+        "reference_initiale": {
+          "verdict": "erreur",
+          "raison": "OperationCanceledException",
+          "type_reponse": "erreur du moteur",
+          "s": 240.003
+        },
+        "contre_mesure_1220": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 19.043
+        },
+        "candidat": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 27.283,
+          "abstention_generee": true,
+          "id_source": ""
+        },
+        "criteres_candidat": {
+          "json": true,
+          "source": true,
+          "quote": true,
+          "facts": true,
+          "abstention": true
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          76,
+          21
+        ],
+        "charge_1min_durant_cas": []
+      },
+      {
+        "mode": "deep",
+        "id": "contradiction",
+        "reference_initiale": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 191.838
+        },
+        "contre_mesure_1220": null,
+        "candidat": {
+          "verdict": "réussie",
+          "raison": null,
+          "type_reponse": "abstention structurée",
+          "s": 42.504,
+          "abstention_generee": true,
+          "id_source": ""
+        },
+        "criteres_candidat": {
+          "json": true,
+          "source": true,
+          "quote": true,
+          "facts": true,
+          "abstention": true
+        },
+        "appels_moteur": 2,
+        "tokens_generes_mesures": [
+          155,
+          8
+        ],
+        "charge_1min_durant_cas": [
+          14.7
+        ]
+      }
+    ],
+    "annulation_750ms_et_reprise": [
+      {
+        "mode": "balanced",
+        "cancelled": true,
+        "returnAfterMs": 1.6258000000000266,
+        "recovered": true,
+        "exception": ""
+      },
+      {
+        "mode": "deep",
+        "cancelled": true,
+        "returnAfterMs": 11.898699999999963,
+        "recovered": true,
+        "exception": ""
+      }
+    ]
+  },
+  "sorties_commandes": [
+    {
+      "etape": "source-kbza",
+      "code": 0,
+      "debut": "2026-12-12T14:35:37+01:00",
+      "fin": "2026-12-12T14:35:55+01:00"
+    },
+    {
+      "etape": "build-protocole",
+      "code": 0,
+      "debut": "2026-12-12T14:35:55+01:00",
+      "fin": "2026-12-12T14:36:31+01:00"
+    },
+    {
+      "etape": "parcours-4b",
+      "code": 0,
+      "debut": "2026-12-12T14:36:42+01:00",
+      "fin": "2026-12-12T14:44:36+01:00"
+    },
+    {
+      "etape": "catalogue-9b",
+      "code": 0,
+      "debut": "2026-12-12T14:44:36+01:00",
+      "fin": "2026-12-12T15:06:24+01:00"
+    },
+    {
+      "etape": "export-comparables",
+      "code": 0,
+      "debut": "2026-12-12T15:06:24+01:00",
+      "fin": "2026-12-12T15:06:24+01:00"
+    },
+    {
+      "etape": "strict-parcours-sans",
+      "code": 0,
+      "debut": "2026-12-12T15:06:24+01:00",
+      "fin": "2026-12-12T15:06:24+01:00"
+    },
+    {
+      "etape": "strict-parcours-avec",
+      "code": 0,
+      "debut": "2026-12-12T15:06:24+01:00",
+      "fin": "2026-12-12T15:06:24+01:00"
+    }
+  ],
+  "sorties_comparateurs": {
+    "compare-reference-balanced.txt": 1,
+    "compare-reference-deep.txt": 0,
+    "compare-9b-balanced-deep.txt": 0,
+    "parcours/comparaison-stricte.txt": 0
+  }
+}

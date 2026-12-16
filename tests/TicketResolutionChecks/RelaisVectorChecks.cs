@@ -75,10 +75,10 @@ internal static class RelaisVectorChecks
         bool Reads(double? closeness, bool failed, params double[] known) => new RelaisRanking([], known.Select((k, i) => (Key: "k" + i, k)).ToDictionary(x => x.Key, x => x.k), []).Reads(closeness, failed);
         Require(Reads(.42, false, .9) && !Reads(.41, false, .9) && Reads(null, false, .9) && Reads(null, true, .9) && Reads(.58, true, .6, .67) && !Reads(.57, true, .6) && Reads(.58, true)
             && !Reads(.69, true, .8, .5) && Reads(.71, true, .8, .5), "Ce qui est assez proche ou pas encore connu.");
-        // A code, an extension, a model, a version or a file: not an hour, a rank, a word or a short number.
+        // A code, an extension, a model, a version or a file: not an hour, a rank, a word or a short number. A numeric value is never asked for by its beginning.
         foreach (var (message, expected) in new[]
         {
-            ("erreur 0x80070BC9, puis 0X80070bc9 !", "\"0x80070bc9\"*"), ("mon fichier .pst est trop gros", "\"pst\""), ("Anyconnect 4.10.04059.", "\"4 10 04059\"*"),
+            ("erreur 0x80070BC9, puis 0X80070bc9 !", "\"0x80070bc9\"*"), ("mon fichier .pst est trop gros", "\"pst\""), ("Anyconnect 4.10.04059.", "\"4 10 04059\""),
             ("la HP4250 bourre", "\"hp4250\"*"), ("impossible d’ouvrir gpedit.msc", "\"gpedit msc\"*"), ("code ERR_CONNECTION_RESET", "\"err connection reset\"*"), ("KB-5034", "\"kb 5034\"*"),
             ("depuis 14h30, 8h, au 2ème et 1er étage, la 10e fois, 2 écrans", ""), ("mon vpn est coupé. Outlook aussi", "")
         }) Require(string.Join(" | ", RelaisSearch.PreciseQueries(message)) == expected, "Ce qu’un message nomme exactement dans « " + message + " » : " + string.Join(" | ", RelaisSearch.PreciseQueries(message)));
@@ -92,6 +92,7 @@ internal static class RelaisVectorChecks
 
     internal static async Task KeptAsync(string root)
     {
+        await DescriptionsAsync(Path.Combine(root, "index-descriptions"));
         var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
         // A library of an earlier version gets the table at its next opening, its tickets untouched.
         using (var old = new SqliteConnection("Data Source=" + store.DatabasePath + ";Pooling=False"))
@@ -187,8 +188,119 @@ internal static class RelaisVectorChecks
         SqliteConnection.ClearAllPools();
     }
 
+    private static async Task DescriptionsAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        var keys = (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default)).Take(8).Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+        var rows = new List<RelaisVectorRow>();
+        foreach (var key in keys) rows.Add(new(key, false, (await store.GetAsync(key))!.ContentHash, [127, 1]));
+        await store.RelaisSaveVectorsAsync(RelaisVectors.Model, rows, default);
+        await store.RelaisSaveDescriptionsAsync(RelaisVectors.Model, rows, default);
+        using var direct = new SqliteConnection(store.ConnectionString);
+        direct.Open();
+        string Snapshot(string table)
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "SELECT * FROM " + table + " ORDER BY 1,2";
+            using var reader = command.ExecuteReader();
+            var data = new List<object[]>();
+            while (reader.Read()) { var values = new object[reader.FieldCount]; reader.GetValues(values); data.Add(values); }
+            return JsonSerializer.Serialize(data);
+        }
+        string[] Columns()
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "SELECT name FROM pragma_index_info('ticket_library_relais_vectors_model') ORDER BY seqno";
+            using var reader = command.ExecuteReader();
+            var names = new List<string>();
+            while (reader.Read()) names.Add(reader.GetString(0));
+            return names.ToArray();
+        }
+        string[] columns = ["model", "published", "source", "content_hash"];
+        var created = Columns().SequenceEqual(columns);
+        var tickets = Snapshot("ticket_library_tickets");
+        var vectors = Snapshot("ticket_library_relais_vectors");
+        using (var drop = direct.CreateCommand())
+        {
+            drop.CommandText = "DROP INDEX IF EXISTS ticket_library_relais_vectors_model";
+            drop.ExecuteNonQuery();
+        }
+        store = new TicketLibraryStore(store.DatabasePath);
+        await store.InitializeAsync();
+        Require(Columns().SequenceEqual(columns), "Une base existante doit recevoir l’index des descriptions dans l’ordre modèle, audience, source, empreinte.");
+        Require(created, "Une base neuve doit recevoir le même index des descriptions.");
+        Require(Snapshot("ticket_library_tickets") == tickets && Snapshot("ticket_library_relais_vectors") == vectors,
+            "L’ajout de l’index doit conserver intégralement les tickets et leurs vecteurs.");
+        Task<List<string>> Closest(IReadOnlyList<int>? statuses = null) => store.RelaisClosestDescriptionsAsync(installation, RelaisVectors.Model, [127, 1], statuses ?? [], 100, default);
+        Require((await Closest()).SequenceEqual(keys), "Seules les descriptions prêtes du modèle sont comparées.");
+        // The faster path keeps every confirmation and audience boundary.
+        using (var change = direct.CreateCommand())
+        {
+            change.CommandText = """
+                UPDATE ticket_library_tickets SET document_json=json_remove(document_json,'$.confirmationId') WHERE ticket_key=$missing;
+                UPDATE ticket_library_tickets SET document_json=json_set(document_json,'$.confirmedContentHash','périmée') WHERE ticket_key=$hash;
+                UPDATE ticket_library_tickets SET document_json=json_set(document_json,'$.confirmationId','court') WHERE ticket_key=$id;
+                UPDATE ticket_library_tickets SET detail_complete=0 WHERE ticket_key=$incomplete;
+                UPDATE ticket_library_tickets SET details_current=0 WHERE ticket_key=$stale;
+                UPDATE ticket_library_relais_vectors SET model='autre' WHERE source=$model AND published=2;
+                DELETE FROM ticket_library_relais_vectors WHERE source=$solution AND published=2;
+                """;
+            foreach (var (parameter, key) in new[] { "$missing", "$hash", "$id", "$incomplete", "$stale", "$model", "$solution" }.Zip(keys)) change.Parameters.AddWithValue(parameter, key);
+            change.ExecuteNonQuery();
+        }
+        Require((await Closest()).SequenceEqual(keys.Skip(7)) && (await Closest([6])).SequenceEqual(keys.Skip(7)) && (await Closest([2])).Count == 0,
+            "Une description non confirmée, incomplète, périmée, d’un autre modèle ou remplacée par une solution doit rester exclue.");
+        Require((await store.RelaisClosestDescriptionsAsync(installation + "x", RelaisVectors.Model, [127, 1], [], 100, default)).Count == 0,
+            "L’index ne doit pas mélanger les installations.");
+        DescriptionPlan();
+    }
+
+    private static void DescriptionPlan()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using (var transaction = connection.BeginTransaction())
+        {
+            using var seed = connection.CreateCommand();
+            seed.Transaction = transaction;
+            seed.CommandText = TicketLibraryStore.SchemaSql;
+            seed.ExecuteNonQuery();
+            TicketLibraryStore.InitializeRelaisVectors(connection, transaction);
+            seed.CommandText = """
+                WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<50000)
+                INSERT INTO ticket_library_tickets(ticket_key,installation,title,status_code,document_json,seed_json,content_hash,local_revision,detail_complete,details_current,has_content)
+                SELECT 'description-'||n,'installation','',6,json_object('confirmedContentHash','empreinte-'||n,'confirmationId',printf('%032d',n)),
+                  '{}','empreinte-'||n,1,1,1,0 FROM numbers;
+                INSERT INTO ticket_library_relais_vectors SELECT ticket_key,0,content_hash,$model,X'7F01' FROM ticket_library_tickets;
+                INSERT INTO ticket_library_relais_vectors SELECT ticket_key,2,content_hash,$model,X'7F01' FROM ticket_library_tickets WHERE rowid<=8;
+                ANALYZE;
+                """;
+            seed.Parameters.AddWithValue("$model", RelaisVectors.Model);
+            seed.ExecuteNonQuery();
+            transaction.Commit();
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + TicketLibraryStore.RelaisClosestDescriptionsSql;
+        command.Parameters.AddWithValue("$model", RelaisVectors.Model);
+        command.Parameters.AddWithValue("$audience", 2);
+        command.Parameters.AddWithValue("$installation", "installation");
+        command.Parameters.AddWithValue("$statuses", 0);
+        var plan = new List<string>();
+        using (var reader = command.ExecuteReader()) while (reader.Read()) plan.Add(reader.GetString(3));
+        var reads = plan.Where(step => step.StartsWith("SEARCH ", StringComparison.Ordinal) || step.StartsWith("SCAN ", StringComparison.Ordinal)).ToList();
+        Require(reads.Count >= 2 && reads[0].Contains("SEARCH v ", StringComparison.Ordinal) && reads[0].Contains("ticket_library_relais_vectors_model", StringComparison.Ordinal)
+            && reads[1].Contains("SEARCH t ", StringComparison.Ordinal) && reads[1].Contains("ticket_key=?", StringComparison.Ordinal),
+            "Un index de descriptions presque vide doit partir des vecteurs disponibles : " + string.Join(" ; ", plan));
+        command.CommandText = TicketLibraryStore.RelaisClosestDescriptionsSql;
+        var found = new List<string>();
+        using (var reader = command.ExecuteReader()) while (reader.Read()) found.Add(reader.GetString(0));
+        Require(found.Order(StringComparer.Ordinal).SequenceEqual(Enumerable.Range(1, 8).Select(n => "description-" + n)),
+            "Les huit descriptions prêtes doivent rester les seuls résultats parmi 50 000 tickets.");
+    }
+
     internal static async Task BackgroundAsync(string root)
     {
+        await FailedPauseAsync(Path.Combine(root, "pause-refusee"));
         var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
         // A question stops the reading at once; it goes on after the answer, from where it was.
         var calls = 0; var stopped = 0; var held = new TaskCompletionSource();
@@ -198,7 +310,7 @@ internal static class RelaisVectorChecks
             {
                 held.SetResult();
                 try { await Task.Delay(Timeout.Infinite, ct); }
-                catch (OperationCanceledException) { stopped++; throw; }
+                catch (OperationCanceledException) { stopped++; return null; }
             }
             return texts.Select(Embed).ToArray();
         }) { Sheets = () => [] };
@@ -213,7 +325,12 @@ internal static class RelaisVectorChecks
         {
             await Settled(index);
             Require(stopped == 1 && index.Paused && index.Observed && index.Problem.Length == 0 && index.Ready == RelaisVectorIndex.Batch, $"Lecture interrompue inattendue : {index.Ready}.");
-            using (index.Pause()) index.Wake();
+            using (index.Pause(forPack: true))
+            {
+                Require(index.PausedForPack, "La pause du moteur doit être visible pendant une installation.");
+                index.Wake();
+            }
+            Require(!index.PausedForPack && index.Paused, "La question doit garder sa pause après l’installation.");
             await Task.Delay(200);
             Require(!index.Working && calls == 2, "La lecture ne reprend pas pendant une question.");
         }
@@ -249,8 +366,48 @@ internal static class RelaisVectorChecks
         SqliteConnection.ClearAllPools();
     }
 
+    private static async Task FailedPauseAsync(string root)
+    {
+        var (store, _) = await RelaisAssistantChecks.LibraryAsync(root);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var index = new RelaisVectorIndex(() => store, async (texts, ct) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                using var fault = ct.Register(() => throw new IOException("arrêt refusé"));
+                entered.SetResult();
+                await release.Task;
+                ct.ThrowIfCancellationRequested();
+            }
+            return texts.Select(Embed).ToArray();
+        }) { Sheets = () => [] };
+        try
+        {
+            index.Wake();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try { using var unused = index.Pause(); throw new InvalidOperationException("Échec d’annulation perdu."); }
+            catch (AggregateException error) { Require(error.InnerExceptions is [IOException], "L’échec du callback doit être conservé."); }
+            Require(!index.Paused, "Une pause refusée ne doit pas laisser un bail sans propriétaire.");
+            // Another caller's pause must still hold the pending wake.
+            var held = index.Pause();
+            using (index.Pause()) index.Wake();
+            release.TrySetResult();
+            await Settled(index);
+            Require(index.Paused && !index.Working && calls == 1, "Une autre pause doit toujours bloquer la reprise.");
+            held.Dispose();
+            held.Dispose();
+            await Settled(index);
+            Require(!index.Paused && calls > 1 && index.Ready == index.Total && index.Total > 0,
+                "Après l’échec du callback et la dernière pause, la lecture doit reprendre et finir.");
+        }
+        finally { index.Close(); release.TrySetResult(); await Settled(index); }
+    }
+
     internal static async Task ExecutionAsync(string root)
     {
+        await LearnedAsync(Path.Combine(root, "cache-solutions"));
         var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
         const string question = "le tunnel du télétravail lâche";
         var states = new List<RelaisComponent>();
@@ -308,6 +465,71 @@ internal static class RelaisVectorChecks
         quiet.Meaning.Changed = _ => throw new IOException("fenêtre fermée");
         Require(await RelaisAnswer.VectorAsync(quiet, question, default) is not null, "Une fenêtre fermée n’interrompt pas la recherche.");
         SqliteConnection.ClearAllPools();
+    }
+
+    private static async Task LearnedAsync(string root)
+    {
+        var (store, installation) = await RelaisAssistantChecks.LibraryAsync(root);
+        var key = (await store.RelaisVectorsWantedAsync(RelaisVectors.Model, default))[0].Key;
+        using var direct = new SqliteConnection(store.ConnectionString);
+        direct.Open();
+        void Change(string assignments)
+        {
+            using var command = direct.CreateCommand();
+            command.CommandText = "UPDATE ticket_library_tickets SET " + assignments + " WHERE ticket_key=$key";
+            command.Parameters.AddWithValue("$key", key);
+            Require(command.ExecuteNonQuery() == 1, "Le ticket témoin du cache doit exister.");
+        }
+        Change("status_code=1,local_revision=local_revision+1");
+        var closures = await store.RelaisClosuresAsync(installation, default);
+        var vocabulary = await store.RelaisVocabularyAsync(installation, default);
+        async Task Cached(bool changed, string message)
+        {
+            var nextClosures = await store.RelaisClosuresAsync(installation, default);
+            var nextVocabulary = await store.RelaisVocabularyAsync(installation, default);
+            Require(ReferenceEquals(closures, nextClosures) == !changed && ReferenceEquals(vocabulary, nextVocabulary) == !changed, message);
+            (closures, vocabulary) = (nextClosures, nextVocabulary);
+        }
+        Change("title='Impression toujours bloquée',local_revision=local_revision+1");
+        await Cached(false, "La révision d’un ticket ouvert ne doit pas réapprendre les solutions ni leur vocabulaire.");
+        foreach (var state in new[] { "status_code=5,detail_complete=0,details_current=1", "status_code=6,detail_complete=1,details_current=0" })
+        {
+            Change(state + ",local_revision=local_revision+1");
+            await Cached(false, "Un ticket incomplet ou périmé reste hors du cache appris.");
+        }
+        Change("status_code=5,detail_complete=1,details_current=1,local_revision=local_revision+1");
+        await Cached(true, "L’entrée d’un ticket résolu complet et courant doit invalider le cache.");
+        Change("title='Impression rétablie',local_revision=local_revision+1");
+        await Cached(true, "Une modification d’un ticket appris doit toujours invalider le cache.");
+        // Each eligibility boundary must invalidate on both departure and return.
+        foreach (var (outside, inside) in new[] { ("status_code=2", "status_code=6"), ("detail_complete=0", "detail_complete=1"), ("details_current=0", "details_current=1") })
+        {
+            Change(outside);
+            await Cached(true, "La sortie de l’ensemble appris doit invalider le cache : " + outside);
+            Change(inside);
+            await Cached(true, "Le retour dans l’ensemble appris doit invalider le cache : " + inside);
+        }
+        await Cached(false, "Sans changement, les deux caches doivent rester identiques.");
+        // A departure and an arrival can preserve every aggregate of the eligible rows.
+        using var swap = direct.CreateCommand();
+        swap.CommandText = "SELECT ticket_key FROM ticket_library_tickets ORDER BY rowid LIMIT 2";
+        var replacing = new List<string>();
+        using (var reader = swap.ExecuteReader()) while (reader.Read()) replacing.Add(reader.GetString(0));
+        swap.Parameters.AddWithValue("$left", replacing[0]);
+        swap.Parameters.AddWithValue("$right", replacing[1]);
+        swap.CommandText = """
+            UPDATE ticket_library_tickets SET status_code=6,local_revision=2 WHERE ticket_key=$left;
+            UPDATE ticket_library_tickets SET status_code=1,local_revision=1 WHERE ticket_key=$right;
+            """;
+        swap.ExecuteNonQuery();
+        closures = await store.RelaisClosuresAsync(installation, default);
+        vocabulary = await store.RelaisVocabularyAsync(installation, default);
+        swap.CommandText = """
+            UPDATE ticket_library_tickets SET status_code=1,local_revision=3 WHERE ticket_key=$left;
+            UPDATE ticket_library_tickets SET status_code=6,local_revision=2 WHERE ticket_key=$right;
+            """;
+        swap.ExecuteNonQuery();
+        await Cached(true, "Une entrée et une sortie simultanées doivent invalider le cache même si leurs totaux restent identiques.");
     }
 
     // What the reranker did for one question: working while a search waits for it, used once it ordered, a fallback that says why, and an

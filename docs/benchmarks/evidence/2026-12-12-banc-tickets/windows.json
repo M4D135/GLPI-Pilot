@@ -1,0 +1,128 @@
+{
+  "revision": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+  "arbre": "8c1056490dc4ed6c37267ab59c319ec238f618ba",
+  "archive": {
+    "PROD": {
+      "name": "GLPI-Pilot_5.9.0_PROD_Windows-x64.zip",
+      "executables": [
+        "c1d0d8cd7c3d436d12320927705007e693e5fa45752b7da94e23138bc687e8fd"
+      ],
+      "manifestFiles": 8358,
+      "bytes": 2006994809,
+      "sha256": "d1fde62953a8b2e18fa65d4cb10d69eaebdd541e780c722f109c7756376cb470"
+    },
+    "PROD-LIGHT": {
+      "name": "GLPI-Pilot_5.9.0_PROD-LIGHT_Windows-x64.zip",
+      "executables": [
+        "c1d0d8cd7c3d436d12320927705007e693e5fa45752b7da94e23138bc687e8fd"
+      ],
+      "manifestFiles": 8032,
+      "bytes": 1552233837,
+      "sha256": "642baecb3fec4bc8c20691b51d12161766e3d2e1f8473c9670912772bbc0db9f"
+    }
+  },
+  "verificationCanoniqueSha256": "a882844d60c3423eeee23997e906d19de1ef764dfae5db176c078a4894e4c286",
+  "qualificationKbzaSha256": "f7c1172e8662111afef461a5dce6cb89e8e9ceb5502eacad469fef52f5bda354",
+  "natif": {
+    "PROD": {
+      "assertions": 108,
+      "reussi": true,
+      "echecs": 0,
+      "kbzaPretMs": {
+        "cold": 30853,
+        "warm": 159538
+      },
+      "kbzaScenarioMs": {
+        "cold": 57425,
+        "warm": 179226
+      }
+    },
+    "PROD-LIGHT": {
+      "assertions": 108,
+      "reussi": true,
+      "echecs": 0,
+      "kbzaPretMs": {
+        "cold": 30915,
+        "warm": 161451
+      },
+      "kbzaScenarioMs": {
+        "cold": 57989,
+        "warm": 182446
+      }
+    }
+  },
+  "bilanNatif": true,
+  "opencode": {
+    "backend": "CPU",
+    "protocole": "acp",
+    "dureeSec": 113.581983,
+    "reussi": true,
+    "tours": [
+      {
+        "question": 1,
+        "passed": true,
+        "answered": true,
+        "stop": "",
+        "calls": 0,
+        "retries": 0,
+        "refused": 0,
+        "searchContinued": false,
+        "onlyAnnouncement": false,
+        "citedSources": 0
+      },
+      {
+        "question": 2,
+        "passed": true,
+        "answered": true,
+        "stop": "",
+        "calls": 1,
+        "retries": 0,
+        "refused": 0,
+        "searchContinued": false,
+        "onlyAnnouncement": false,
+        "citedSources": 1
+      },
+      {
+        "question": 3,
+        "passed": true,
+        "answered": true,
+        "stop": "",
+        "calls": 1,
+        "retries": 0,
+        "refused": 0,
+        "searchContinued": false,
+        "onlyAnnouncement": false,
+        "citedSources": 1
+      },
+      {
+        "question": 4,
+        "passed": true,
+        "answered": true,
+        "stop": "",
+        "calls": 0,
+        "retries": 0,
+        "refused": 0,
+        "searchContinued": false,
+        "onlyAnnouncement": false,
+        "citedSources": 0
+      }
+    ],
+    "restants": 0
+  },
+  "contreMesureSansInterface": {
+    "memeCopiePrivee": true,
+    "nouveauProcessus": true,
+    "candidatMs": [
+      65326,
+      28046,
+      8452
+    ],
+    "repriseReferenceMs": 6457,
+    "reference": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+    "retours": [
+      0,
+      0,
+      0
+    ]
+  }
+}

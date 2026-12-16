@@ -58,7 +58,7 @@ public sealed partial class PilotApplication
         {
             (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, reasoning, talk, progress, ct).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-            if (deep is not null) return deep;
+            if (deep is not null) return Told(deep, "");
         }
         else if (orchestrated && RelaisHarnessServes(componentModel) && RelaisMessage.Alone(Text(args, "question", 600)) is null)
         {
@@ -70,7 +70,11 @@ public sealed partial class PilotApplication
             Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,
             talk: talk).ConfigureAwait(false);
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
-        return notice.Length > 0 ? answer with { Notice = notice } : answer;
+        return Told(answer, notice);
+
+        // What the application has to say before the answer: what it could not use, and what kept tickets cannot tell.
+        RelaisLocalAnswer Told(RelaisLocalAnswer said, string before) =>
+            RelaisPresent.ForDisplay(Text(args, "question", 600), said, before);
     }
     private static RelaisLocalModel RelaisModel() => new(Path.Combine(AppContext.BaseDirectory, "wad", "relais"));
 

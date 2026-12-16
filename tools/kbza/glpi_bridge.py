@@ -20,8 +20,8 @@ import time
 import uuid
 
 SCHEMA = "glpi-kbza/1"
-UPSTREAM = "eb476750d385bd7911fe1b364b14ba60db80aec8"
-SOURCE_MANIFEST_SHA256 = "35df9cfa1dfa122e22699c93dbc3ffefbae4e855e16fa101f2f1ea8a96bea10f"
+UPSTREAM = "0ea8984684a8e01d190b488a19c67bc6526ea99f"
+SOURCE_MANIFEST_SHA256 = "30bbff2eaa26838cbb2f0185f6f6bfb48986ae05113f59612276fec2b8c02e49"
 VECTOR_PROFILE = "glpi-bge-m3-q4_k_m-int8-normalized/1"
 # The reranker GLPI serves beside BGE. Its scores only order one answer and are never stored.
 RERANK_PROFILE = "glpi-bge-reranker-v2-m3/1"

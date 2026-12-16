@@ -17,9 +17,19 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     // Server-restored provenance only. It is not accepted from or serialized to
     // the browser's conversation thread.
     internal IReadOnlyList<RelaisConversationSource> ConversationSources { get; init; } = [];
+    // Only an in-process public answer can attest its exact sources and thread text.
+    internal Provenance? PublicSources { get; init; }
+    internal sealed record Provenance(string Installation, RelaisThread Value, IReadOnlyList<RelaisSolutionSource> Tickets, IReadOnlyList<RelaisSheet> Sheets);
     internal const int SubjectCharacters = 140, QuestionCharacters = 200, AnswerCharacters = 600, Keys = 24;
     /// <summary>The question this subject started with: what worked is worth that one, not « toujours pareil ». No model reads it.</summary>
     public string Root { get; init; } = "";
+    public IReadOnlyList<string> Shown { get; init; } = [];
+
+    internal static IReadOnlyList<string> ShownKeys(IEnumerable<string> keys)
+    {
+        var tickets = keys.Where(RelaisAnswer.IsTicket).Distinct().Take(3).ToList();
+        return tickets.Count <= 2 ? tickets : [];
+    }
 
     /// <summary>The exchange after an answer. A new subject forgets what the one before was answered with.</summary>
     internal static RelaisThread After(RelaisThread? continued, string subject, string question, string answer, IEnumerable<string> cited)
@@ -36,8 +46,9 @@ public sealed record RelaisThread(string Subject, string Question, string Answer
     /// <summary>Whether an answer is made of the words of the last one.</summary>
     internal bool Repeats(string answer)
     {
-        static HashSet<string> Words(string text) => TicketLibraryResolutionService.RelaisContentWords(text).ToHashSet(StringComparer.Ordinal);
-        return RelaisAnswerText.Alike(Words(Answer), Words(Kept(answer)), RelaisThresholds.SameAnswer);
+        static string Normalized(string text) => TicketLibraryResolutionService.RelaisNormalize(RelaisVectors.Flat(text.Replace('’', '\'')));
+        var offered = RelaisAnswerText.Uncited(RelaisPrompts.Offered(answer));
+        return Answer.Length > 0 && offered.Length <= AnswerCharacters && Normalized(Answer) == Normalized(offered);
     }
     /// <summary>The exchange as the model reads it.</summary>
     internal string Text => (Subject.Length > 0 ? "Sujet : " + Subject + "\n" : "") + "Question : " + Question + "\nRéponse : " + Answer;
@@ -55,6 +66,7 @@ internal sealed record RelaisAsked(string Message, RelaisThread? Thread = null, 
     internal IReadOnlyList<string> Told => Thread is null || Asking.IsMatch(Message) ? [] : Thread.Said;
     /// <summary>What the application says where nothing answers: whether something was offered before changes it.</summary>
     internal string Unknown => Thread is { IsOpen: false, Answer.Length: > 0 } ? RelaisPrompts.UnknownAgain : RelaisPrompts.Unknown;
+    internal string WithoutProof(int nearCount) => nearCount > 0 ? RelaisPrompts.Near : Unknown;
 }
 
 /// <summary>What a message is, as the local model read it: its kind, what it names, the search it calls for, whether it says that the
@@ -62,29 +74,96 @@ internal sealed record RelaisAsked(string Message, RelaisThread? Thread = null, 
 internal sealed record RelaisReading(string Kind, string Subject, string Search, bool Failed = false, bool Retold = false)
 {
     internal const string Talk = "conversation", Question = "recherche", FollowUp = "suite", Vague = "vague";
+    /// <summary>The one ticket named just before that the message is still about.</summary>
+    internal string? Ticket { get; init; }
+    /// <summary>The model read a message that continues and asks something, before its words were compared with those of the exchange.</summary>
+    internal bool Continues { get; init; }
 
     internal static async Task<RelaisReading> ReadAsync(RelaisWriter write, string message, RelaisThread? thread, CancellationToken ct,
-        RelaisDocumentRecall? documents = null)
+        RelaisDocumentRecall? documents = null, bool reads = false)
     {
+        // A source the operator explicitly names cannot turn into small talk or be replaced by a model rewrite.
+        if (RelaisAttribution.ReferencedIds(message).Count > 0) return new(Question, "", message);
+        if (thread is { IsOpen: false } && RelaisAttribution.ContinuesTicket(message)
+            && (thread.Cited.Any(RelaisAnswer.IsTicket) || LastRequestedId(thread) is not null))
+            return new(FollowUp, "", ScopedTicketQuestion(message, thread));
         var available = documents is not null && await documents.AnyAsync(ct).ConfigureAwait(false);
-        var prompt = available ? thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread
-            : thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread;
-        var reading = From(await write(prompt, RelaisPrompts.UnderstandText(thread, message), ct, null).ConfigureAwait(false), message, thread);
+        var prompt = (reads, available) switch
+        {
+            (true, true) => thread is null ? RelaisPrompts.UnderstandDocuments : RelaisPrompts.UnderstandDocumentsThread,
+            (true, false) => thread is null ? RelaisPrompts.Understand : RelaisPrompts.UnderstandThread,
+            (false, true) => thread is null ? RelaisPrompts.UnderstandJsonDocuments : RelaisPrompts.UnderstandJsonDocumentsThread,
+            _ => thread is null ? RelaisPrompts.UnderstandJson : RelaisPrompts.UnderstandJsonThread
+        };
+        var reading = From(await write(prompt, RelaisPrompts.UnderstandText(thread, message), ct, null).ConfigureAwait(false), message, thread, reads);
         // A small model may still call a question outside IT a conversation. An original passage that actually matches it
         // keeps that question on the retrieval path; courtesy alone never reads the document store.
         if (available && reading.Kind is Talk or Vague && RelaisMessage.Read(message).Kind != RelaisMessage.Social
             && (await documents!.SearchAsync(message, null, ct).ConfigureAwait(false)).Any(match => match.Certain))
             return new(Question, "", message);
+        // Small talk is short. Where only a source may answer, a long question is searched before it is said to have no answer.
+        if (reading.Kind == Talk && reads && RelaisChatPolicy.StrictEvidence && message.TrimEnd().EndsWith('?') && !ToAssistant.IsMatch(message)
+            && message.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length > RelaisThresholds.ShortMessage) return new(Question, "", message);
         return reading;
     }
 
+    private static string? LastRequestedId(RelaisThread thread)
+    {
+        var ids = RelaisAttribution.ReferencedIds(thread.Question);
+        if (ids.Count == 0 && RelaisAttribution.ContinuesTicket(thread.Question)) ids = RelaisAttribution.ReferencedIds(thread.Root);
+        return ids is [var id] ? id : null;
+    }
+
+    /// <summary>« Et l’accès a-t-il été rétabli ensuite ? » asks about the one ticket the operator named just before, whatever the model read.</summary>
+    internal static string? ContinuedTicket(string message, RelaisThread? thread) =>
+        thread is { IsOpen: false } && (RelaisAttribution.FollowsOn(message) || RelaisAttribution.StaysOn(message, thread.Question)) ? LastRequestedId(thread) : null;
+
+    /// <summary>« Qui a validé le bon de commande ? » names something new that may belong to that ticket or leave it. The words decide where they
+    /// can; where they leave a doubt, the model is asked that alone. What is no question (« l’écran reste noir ») must first read as a continuation.</summary>
+    internal async Task<RelaisReading> FollowAsync(RelaisWriter write, string message, RelaisThread? thread, bool publicOnly, CancellationToken ct)
+    {
+        var ticket = ContinuedTicket(message, thread);
+        if (ticket is null && !publicOnly && thread is { IsOpen: false } && (message.TrimEnd().EndsWith('?') || this is { Kind: FollowUp, Failed: false })
+            && !RelaisAttribution.Leaves(message) && !RelaisAttribution.ContinuesTicket(message) && LastRequestedId(thread) is { } last)
+        {
+            // After « Et la cause ? », the question that named the ticket still says what it is about.
+            var before = thread.Root.Length > 0 && thread.Root != thread.Question && RelaisAttribution.ReferencedIds(thread.Root) is [var root] && root == last
+                ? thread.Root + "\n" + thread.Question : thread.Question;
+            if ((await write(RelaisPrompts.SameTicket, RelaisPrompts.SameTicketText(before, message), ct, null).ConfigureAwait(false)).Trim().StartsWith("oui", StringComparison.OrdinalIgnoreCase)) ticket = last;
+        }
+        // Neither a failure nor small talk that the model read takes a question off the ticket it follows.
+        return ticket is null ? this : this with { Ticket = ticket, Failed = false, Retold = false, Kind = Kind is Talk or Vague ? Question : Kind };
+    }
+    /// <summary>The question with the ticket it is about, as its passages are attributed.</summary>
+    internal string Scoped(string message, RelaisThread? thread) => Ticket is { } id ? "Ticket #" + id + ". " + message : ScopedTicketQuestion(message, thread);
+
+    // A refusal cites no source. The operator may still ask a different question about that same explicitly named ticket.
+    internal static string ScopedTicketQuestion(string message, RelaisThread? thread) =>
+        thread is { IsOpen: false, Cited.Count: 0 } && RelaisAttribution.ContinuesTicket(message)
+        && RelaisAttribution.ReferencedIds(message).Count == 0 && LastRequestedId(thread) is { } id
+            ? "Ticket #" + id + ". " + message : message;
+
     /// <summary>At the start of a conversation, a message that names something is searched and nothing is continued. Later, nothing is
     /// vague, and words tell whether the subject changes. What cannot be read is searched as it was typed.</summary>
-    internal static RelaisReading From(string output, string message, RelaisThread? thread)
+    internal static RelaisReading From(string output, string message, RelaisThread? thread, bool reads = false)
     {
         string kind = "", subject = "", search = "", failed = "";
         int first = output.IndexOf('{'), last = output.LastIndexOf('}');
-        if (first >= 0 && last > first)
+        if (reads)
+        {
+            output = output.Trim();
+            if (output == Talk || output == Vague && thread is null) kind = output;
+            else
+            {
+                const string pattern = @"\A(recherche|suite|échec) \| (" + RelaisPrompts.LineSubject + @") \| (" + RelaisPrompts.LineTitle + @")\z";
+                var line = Regex.Match(output, pattern);
+                if (!line.Success) return new(Question, "", message);
+                (kind, subject, search) = (line.Groups[1].Value, line.Groups[2].Value.Trim(), line.Groups[3].Value.Trim());
+                if (thread is null && kind != Question || subject.Length < 2 || search.Length < 3) return new(Question, "", message);
+                if (kind == "échec") (kind, failed) = (FollowUp, "oui");
+            }
+        }
+        else if (first >= 0 && last > first)
             try
             {
                 using var json = JsonDocument.Parse(output[first..(last + 1)], new() { MaxDepth = 2 });
@@ -93,9 +172,10 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             }
             catch (JsonException) { }
         var named = subject.Length > 0 && !subject.Equals("rien", StringComparison.OrdinalIgnoreCase);
+        var continues = kind == FollowUp && (failed != "oui" || message.TrimEnd().EndsWith('?'));
         if (kind is not (Talk or Question or FollowUp or Vague)) return new(Question, "", message);
         if (thread is null && named && kind is Talk or FollowUp) kind = Question;
-        else if (thread is null && kind == FollowUp) kind = Vague;
+        else if (thread is null && (kind == FollowUp || kind == Talk && RelaisIncidentIntent.Complains(message))) kind = Vague;
         else if (thread is not null && kind == Vague) kind = FollowUp;
         if (thread is { IsOpen: false } && kind is Question or FollowUp)
         {
@@ -116,7 +196,7 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
             retold = !other && thread.Cited.Count > 0 && Simpler.IsMatch(message);
             if (other || retold) (kind, failed, search) = (FollowUp, other ? "oui" : "", thread.Subject.Length > 0 ? thread.Subject : thread.Question);
         }
-        return new(kind, named ? subject : "", search, kind == FollowUp && failed == "oui", retold);
+        return new(kind, named ? subject : "", search, kind == FollowUp && failed == "oui", retold) { Continues = continues };
     }
 
     /// <summary>What a message goes on with once it closed the subject of the thread: « c’est bon merci, par contre le wifi rame ».</summary>
@@ -124,6 +204,8 @@ internal sealed record RelaisReading(string Kind, string Subject, string Search,
 
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled;
     private static readonly Regex Already = new(@"\bd[ée]j[àa]\b", Options);
+    // « comment tu fais pour trouver tout ça si vite ? » is about the assistant itself.
+    private static readonly Regex ToAssistant = new(@"\b(?:tu|toi|te|vous|votre|vos|ton|ta|tes)\b|\bt['’]", Options);
     // « une autre solution ? », « autrement », « autre chose ? ».
     private static readonly Regex Another = new(@"\bautrement\b|autre (?:solution|moyen|id[ée]e|piste|m[ée]thode|fa[çc]on)|rien d['’ ]?autre|quoi d['’ ]?autre|^\s*(?:et\s+)?autre chose\s*\?*\s*$", Options);
     // « explique », « y’a pas plus simple ? », « j’ai rien compris ».
@@ -344,18 +426,63 @@ internal static class RelaisAnswerText
         return string.Join('\n', lines.Select(line => string.Join(' ', line.Select(Written))));
     }
 
-    private const int ToldCharacters = 1600;
-    private static readonly Regex StepBreak = new(@"(?<=[.!?])\s+(?=[A-ZÉÈÀ0-9«])|\n+|\s+(?=\d+[.)]\s)", Options);
-    private static readonly Regex StepNumber = new(@"^\d+[.)]\s*", Options);
+    private const int ToldCharacters = 4000;
+    private static readonly Regex StepBreak = new(@"(?<=[.!?])[^\S\r\n]+(?=[A-ZÉÈÀ0-9«`])|[\r\n]+", Options);
+    private static readonly Regex StepMarker = new(@"(?<!\S)(\d+)[.)](?=[^\S\r\n])", Options);
+    private static readonly Regex StepNumber = new(@"^\d+[.)]\s+", Options);
     private static readonly Regex Bracketed = new(@"\[(\d{1,2})\]", Options);
+    private static readonly Regex LiteralOrReference = new("""(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?:(?<!`)\k<ticks>(?!`)|\z)|(?<fence>~{3,})[\s\S]*?(?:\k<fence>|\z)|"(?:\\.|""|[^"\\\n])*"|(?<![\p{L}\d])'(?:\\.|''|[^'\\\n])*'|(?<![\p{L}\d_$\]\)])\[(?<number>\d{1,2})\]""", Options);
 
-    /// <summary>The steps of a text, each as it is written. What looks like a citation in it is none.</summary>
-    internal static List<string> Steps(string text)
+    internal static string SourceLabel(string text) => Bracketed.Replace(text, "($1)");
+    private static string SourceText(string text) => LiteralOrReference.Replace(text, match => match.Groups["number"].Success ? "(" + match.Groups["number"].Value + ")" : match.Value);
+
+    private static List<Match> Literals(string text) => LiteralOrReference.Matches(text).Where(match => !match.Groups["number"].Success).ToList();
+    internal static bool HasLiteral(string text) => Literals(text).Count > 0;
+
+    /// <summary>The steps of a text, each as it is written: a command or a quoted message is never cut. What looks like a citation in it
+    /// is none.</summary>
+    internal static List<string> Steps(string text, int limit = ToldCharacters)
     {
-        var told = RelaisVectors.Cut(text, ToldCharacters);
-        var steps = StepBreak.Split(told).Select(step => StepNumber.Replace(step.Trim(), "")).Where(step => step.Length > 2).Select(step => Bracketed.Replace(step, "($1)")).ToList();
-        if (told.Length < text.Length && steps.Count > 0) steps[^1] += "…";
+        var literals = Literals(text);
+        bool Outside(Match cut) => !literals.Any(literal => cut.Index > literal.Index && cut.Index < literal.Index + literal.Length);
+        var cuts = StepBreak.Matches(text).Where(Outside).ToList();
+        // Inline numbers are markers only when the whole line counts from one, and « le bac 1. Relancer » ends a sentence with its number.
+        foreach (var line in StepMarker.Matches(text).Where(Outside).GroupBy(m => text.LastIndexOfAny(['\r', '\n'], m.Index)))
+        {
+            var before = text.AsSpan(line.Key + 1, line.First().Index - line.Key - 1).TrimEnd();
+            var after = text.AsSpan(line.First().Index + line.First().Length).TrimStart();
+            var opens = before.IsEmpty || !char.IsLetterOrDigit(before[^1]) || !after.IsEmpty && char.IsLower(after[0]);
+            if (opens && line.Count() > 1 && line.Select((m, i) => m.Groups[1].Value == (i + 1).ToString(CultureInfo.InvariantCulture)).All(ok => ok))
+                cuts.AddRange(line);
+            else if (before.IsEmpty)
+                cuts.Add(line.First());
+        }
+        var steps = new List<string>();
+        var start = 0;
+        foreach (var cut in cuts.OrderBy(m => m.Index))
+        {
+            if (!Add(cut.Index)) return steps;
+            start = cut.Index + cut.Length;
+        }
+        if (!Add(text.Length)) return steps;
+        var last = steps.FindLastIndex(step => !RelaisAdministrativeClosure.Only(step));
+        if (last >= 0) steps.RemoveRange(last + 1, steps.Count - last - 1);
         return steps;
+
+        bool Add(int end)
+        {
+            var step = text.AsSpan(start, end - start).TrimEnd();
+            if (step.IsEmpty) return true;
+            if (start + step.Length > limit)
+            {
+                const string notice = "La suite se lit dans la source.";
+                if (steps.Count == 0) steps.Add(notice);
+                else steps[^1] += "\n" + notice;
+                return false;
+            }
+            steps.Add(SourceText(step.TrimStart().ToString()));
+            return true;
+        }
     }
 
     /// <summary>A text without its citations.</summary>
@@ -377,6 +504,21 @@ internal static class RelaisAnswerText
         return (shown.Trim(), cited);
     }
 
+    /// <summary>A copied passage keeps every source character, including spaces inside command literals.</summary>
+    internal static bool Exact(string text, IReadOnlyList<string> sources)
+    {
+        var paragraphs = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return paragraphs.Length > 0 && (paragraphs.Length > 1 && Copy(text) || paragraphs.All(Copy));
+
+        bool Copy(string paragraph)
+        {
+            var cited = References.Matches(paragraph).SelectMany(run => Numbers(run.Value)).Distinct().ToList();
+            var plain = Uncited(paragraph).Trim();
+            return cited.Count > 0 && cited.All(number => number >= 1 && number <= sources.Count
+                && (plain == sources[number - 1] || StepNumber.Replace(plain, "") == sources[number - 1]));
+        }
+    }
+
     /// <summary>The words of what each citation supports: the text since the citation before it.</summary>
     internal static HashSet<string> WordsCiting(string text, int number)
     {
@@ -387,6 +529,9 @@ internal static class RelaisAnswerText
             if (Numbers(run.Value).Contains(number)) words.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text[from..run.Index]));
             from = run.Index + run.Length;
         }
+        // A single source can be named before the verbatim steps that follow its reference.
+        if (from > 0 && number == 1 && References.Matches(text).SelectMany(run => Numbers(run.Value)).All(n => n == number))
+            words.UnionWith(TicketLibraryResolutionService.RelaisContentWords(text[from..]));
         return words;
     }
 
@@ -458,6 +603,7 @@ internal static class RelaisAnswer
 {
     internal const int OthersCited = 2;
     private const int ProblemCharacters = 240, SolutionCharacters = 520;
+    private static readonly Regex CompleteSelection = new(@"\AUtiles[ \t]*:[ \t]*(?:aucun|[1-9]\d*(?:[ \t]*,[ \t]*[1-9]\d*)*)[ \t]*\z", RegexOptions.CultureInvariant);
 
     /// <summary>What the model may fail with: the solutions found are then quoted as they are.</summary>
     internal static bool Failed(Exception error) => error is IOException or InvalidOperationException or InvalidDataException or Win32Exception or TimeoutException;
@@ -465,7 +611,7 @@ internal static class RelaisAnswer
     /// <summary>Writes from numbered pieces the answer to a message; <paramref name="certain"/> tells that one of them speaks of its
     /// problem. When none is useful, general advice, unless it is not wanted.</summary>
     internal static async Task<RelaisWritten> ComposeAsync(RelaisWriter write, IReadOnlyList<string> pieces, bool sheets, bool certain, bool advise,
-        RelaisAsked asked, Action<string>? shown, CancellationToken ct, bool documents = false)
+        RelaisAsked asked, Action<string>? shown, CancellationToken ct, bool documents = false, IReadOnlyList<string>? excerpts = null)
     {
         // Something is always useful to a message that precises what was asked, unless general advice was all that answered it.
         var mayBeNone = asked.Failed || !(certain || asked.Thread is { IsOpen: true } or { Cited.Count: > 0 });
@@ -479,12 +625,30 @@ internal static class RelaisAnswer
         {
             var output = await write(RelaisPrompts.Answer(pieces.Count, mayBeNone, documents), RelaisPrompts.AnswerText(pieces, sheets, asked, documents), ct,
                 RelaisChatPolicy.StrictEvidence ? null : Growing(soFar => RelaisAnswerText.Shown(soFar, pieces.Count))).ConfigureAwait(false);
+            var header = output.TrimStart().Split('\n', 2)[0].TrimEnd();
+            if (string.IsNullOrWhiteSpace(output) || ("Utiles".StartsWith(header, StringComparison.Ordinal) || header.StartsWith("Utiles", StringComparison.Ordinal))
+                && !CompleteSelection.IsMatch(header)) throw new InvalidDataException("Le modèle local a rendu une réponse vide ou une sélection de sources incomplète.");
             var (useful, text) = RelaisAnswerText.Split(output, pieces.Count);
             if (useful.Count > 0)
             {
                 var (cited, numbers) = RelaisAnswerText.Cite(RelaisAnswerText.Uniform(text, pieces.Count), useful);
-                if (RelaisChatPolicy.StrictEvidence && !RelaisEvidenceGate.Accept(cited, numbers.Select(number => pieces[number - 1]).ToList()))
-                    return new("", useful.Take(2).ToList());
+                if (RelaisChatPolicy.StrictEvidence)
+                {
+                    var originals = numbers.Select(number => (excerpts ?? pieces)[number - 1]).ToList();
+                    // A command is copied to the character; elsewhere a space or an apostrophe written otherwise changes nothing.
+                    var accepted = RelaisEvidenceGate.Accept(cited, originals) && (!originals.Any(RelaisAnswerText.HasLiteral) || RelaisAnswerText.Exact(cited, originals));
+                    // The operator named several tickets: a partial body cannot drop one of those selected. Otherwise a source that the text
+                    // does not use stays out, selected or not.
+                    if (output.StartsWith("Utiles", StringComparison.Ordinal) && useful.Count > 1 && (!accepted || useful.Except(numbers).Any())
+                        && RelaisAttribution.ReferencedIds(asked.Message).Count > 1) return new("", useful);
+                    if (!accepted)
+                    {
+                        var matched = RelaisEvidenceGate.MatchingReferences(cited, originals);
+                        if (matched.Count > 0) return new("", matched.Select(number => numbers[number - 1]).ToList());
+                        // A missing selection header must never silently select every piece.
+                        return new("", output.TrimStart().StartsWith("Utiles :", StringComparison.OrdinalIgnoreCase) ? useful.Take(2).ToList() : []);
+                    }
+                }
                 return new(Said(cited), numbers.Count > 0 ? numbers : useful.Take(2).ToList());
             }
         }
@@ -498,9 +662,10 @@ internal static class RelaisAnswer
     /// <summary>The answer of a model that does not write: the steps of the first pieces, as they are written. None when no piece surely
     /// speaks of the message; then, where cards are wanted (no meaning to compare, a technician), only the cards of the first ones, as
     /// the application shows without a model.</summary>
-    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool cards, RelaisAsked asked)
+    internal static RelaisWritten Quote(IEnumerable<(string Source, IReadOnlyList<string> Steps)> pieces, bool certain, bool cards, RelaisAsked asked,
+        int limit = RelaisThresholds.Continued)
     {
-        var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(RelaisThresholds.Continued).ToList();
+        var told = pieces.Select((piece, i) => (Piece: piece, Number: i + 1)).Where(p => p.Piece.Steps.Count > 0).Take(limit).ToList();
         if (told.Count == 0) return new("", []);
         if (!certain && (asked.Failed || asked.Thread is not { Cited.Count: > 0 })) return new("", cards ? told.Select(p => p.Number).ToList() : []);
         var text = RelaisPrompts.StepByStep(told.Select(p => p.Piece));
@@ -526,8 +691,17 @@ internal static class RelaisAnswer
     {
         if (talk.Quotes || !RelaisChatPolicy.StrictEvidence || written is not { Text.Length: 0, Cited.Count: > 0 }) return null;
         var chosen = pieces.Select((piece, i) => written.Cited.Contains(i + 1) ? piece : (piece.Source, (IReadOnlyList<string>)[]));
-        return Quote(chosen, certain, false, asked) is { Text.Length: > 0 } quoted ? quoted : null;
+        return Quote(chosen, certain, false, asked, written.Cited.Count) is { Text.Length: > 0 } quoted ? quoted : null;
     }
+    private static readonly Regex ReportedStep = new(@"\b(?:quel(?:le)?s?\s+(?:gestes?|actions?|etapes?|manipulations?|consignes?|procedures?|interventions?))\s+(?:les?\s+|la\s+|l['’]|(?:est|sont|a|ont|avait|avaient|etait|etaient)[ -]|(?:indiqu|demand|prescri|preconi|conseill|recommand|consign|document|mention|rapport|decri|not|effectu|realis)\w*)", RegexOptions.CultureInvariant);
+
+    // In a request for the instructions a named record actually contains, the single verified Solution is
+    // itself the answer. A claim about a particular unsupported action still carries Unconfirmed.
+    internal static bool CanQuoteReportedStep(RelaisAsked asked, RelaisAttributionChoice choice, bool publicOnly, string? verifiedSolution) =>
+        !publicOnly && RelaisChatPolicy.StrictEvidence && choice.Exclusive && choice.Unconfirmed.Length == 0
+        && !string.IsNullOrWhiteSpace(verifiedSolution) && !RelaisAdministrativeClosure.Only(verifiedSolution)
+        && ReportedStep.IsMatch(TicketLibraryResolutionService.RelaisNormalize(asked.Message));
+
     internal const string Refused = "Rédaction du modèle écartée : elle ne reprenait pas les sources mot pour mot. Étapes citées telles qu’elles sont écrites.";
 
     /// <summary>Answers a message that asks for nothing to be searched.</summary>
@@ -563,14 +737,105 @@ internal static class RelaisAnswer
         }
         catch (Exception error) when (Failed(error)) { ct.ThrowIfCancellationRequested(); talk.Meaning.Unavailable("BGE n’a pas pu terminer cette recherche.", pending: true); return null; }
     }
+    /// <summary>The meaning of a request for tickets, or null where nothing can make it.</summary>
+    internal static Func<string, CancellationToken, Task<byte[]?>>? Meaning(RelaisTalk talk) => talk.Vectors is null ? null : (text, ct) => VectorAsync(talk, text, ct);
+    /// <summary>The title a technician would give the ticket of this request, as the model reads it. Null without a model that reads tickets.</summary>
+    internal static Func<CancellationToken, Task<string>>? Title(RelaisTalk talk, string question) => talk.Write is not { } write || !talk.Reads ? null
+        : async ct => (await RelaisReading.ReadAsync(write, question, null, ct, reads: true).ConfigureAwait(false)).Search;
+    /// <summary>The model as the reader of the tickets found. Anything but « oui » or « non » interrupts the reading.</summary>
+    internal static RelaisIncidentIntent.Confirmation? Confirmation(RelaisTalk talk) => talk.Write is not { } write || !talk.Reads ? null : async (question, ticket, again, think, ct) =>
+    {
+        var (effort, doubt) = RelaisGenerationSettings.TicketRule();
+        using var reading = new RelaisGenerationSettings.TicketReading(effort != "off" && (think || double.IsPositiveInfinity(doubt)));
+        var said = await write(again ? RelaisPrompts.SameProblemAgain : RelaisPrompts.SameProblem,
+            RelaisPrompts.SameProblemText(question, ticket, again), ct, null).ConfigureAwait(false);
+        var yes = said.Trim().ToLowerInvariant() switch { "oui" => true, "non" => false, _ => throw new InvalidDataException("Le modèle n’a pas dit si ce ticket décrit le problème.") };
+        return new(yes, reading.Preference, reading.Think);
+    };
+
+    // Changing the prompt for incident search cannot reopen a settled refusal.
+    internal static RelaisIncidentIntent.Confirmation? Remembered(RelaisIncidentIntent.Confirmation? confirm)
+    {
+        if (confirm is null) return null;
+        var read = new Dictionary<(string Question, string Ticket, bool Again), RelaisIncidentIntent.Opinion>();
+        var reflections = new Dictionary<string, int>(StringComparer.Ordinal);
+        return async (question, ticket, again, think, ct) =>
+        {
+            var key = (question, ticket, again);
+            var used = reflections.GetValueOrDefault(question);
+            if (read.TryGetValue(key, out var said) && (!think || said.Thought)) return said with { Cached = true, Reflections = used };
+            // A failed attempt also spends one of the question's automatic reflections.
+            if (think)
+            {
+                if (used >= RelaisGenerationSettings.Reflections) return read[key] = new(false, Cached: true, Reflections: used);
+                reflections[question] = ++used;
+            }
+            said = await confirm(question, ticket, again, think, ct).ConfigureAwait(false);
+            return read[key] = said with { Reflections = used };
+        };
+    }
+
+    private static async Task<(List<RelaisCase> Tickets, bool Complete)> ConfirmedAsync(List<RelaisCase> candidates, string question, RelaisIncidentIntent.Confirmation confirm,
+        HashSet<string> refused, Func<int, Task<bool>> canReport, CancellationToken ct)
+    {
+        var read = new RelaisIncidentIntent.Readings<RelaisCase>(question, confirm, refused, ct);
+        List<(RelaisCase Item, double? Gap)> recognised;
+        var complete = true;
+        try
+        {
+            var clearRefusals = 0;
+            var allClear = true;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var candidate = candidates[i];
+                var said = await read.AddAsync(candidate, candidate.Ticket.Document).ConfigureAwait(false);
+                // A sure « oui » ends the reading: the ones further down are not worth the wait. A narrower one is a doubt, and the reading goes on.
+                // A ticket whose solution is only an administrative closure ends it too: it is then shown as describing the problem.
+                if (said is { Yes: true, Gap: >= RelaisThresholds.SureGap }) break;
+                allClear &= said is { Yes: false, Gap: <= -RelaisThresholds.RereadGap };
+                if (allClear && !said.Cached && ++clearRefusals == RelaisThresholds.SolutionRefusals && i + 1 < candidates.Count)
+                {
+                    // A failed fallback check must not interrupt ticket reading.
+                    try { if (await canReport(i + 1).ConfigureAwait(false)) break; }
+                    catch (Exception) { ct.ThrowIfCancellationRequested(); }
+                }
+            }
+            recognised = await read.KeptAsync().ConfigureAwait(false);
+        }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); recognised = read.Accepted(); complete = false; }
+        var kept = recognised.Where(r => !RelaisAdministrativeClosure.Only(r.Item.Ticket.Best!)).ToList();
+        // A neighbour is proposed only if its own « oui » is sure and nearly as clear as the best one.
+        return (kept.Where((r, i) => i == 0 || r.Gap >= RelaisThresholds.SureGap && kept[0].Gap - r.Gap < RelaisThresholds.SimilarGap).Select(r => r.Item).ToList(), complete);
+    }
+
+    private static async Task<List<RelaisTicketMention>> SameProblemAsync(List<RelaisTicketMention> near, List<RelaisTicketView> close, string message,
+        RelaisIncidentIntent.Confirmation confirm, CancellationToken ct)
+    {
+        var read = new RelaisIncidentIntent.Readings<RelaisTicketMention>(message, confirm, new(StringComparer.Ordinal), ct);
+        try
+        {
+            for (var i = 0; i < near.Count; i++) await read.AddAsync(near[i], close[i].Document).ConfigureAwait(false);
+            return (await read.KeptAsync().ConfigureAwait(false)).Select(r => r.Item).ToList();
+        }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); return read.Accepted().Select(r => r.Item).ToList(); }
+    }
+
     internal static async Task<byte[]?> VectorAsync(RelaisTalk talk, string text, CancellationToken ct) => (await VectorsAsync(talk, [text], ct).ConfigureAwait(false))?[0];
 
     /// <summary>A part of a ticket, short and without the blank lines that separate the pieces.</summary>
     internal static string Part(string text, int characters) => Regex.Replace(RelaisVectors.Cut(text, characters), @"\s*\n\s*", "\n", RegexOptions.CultureInvariant).Trim();
+    private static string EvidenceForWriter(string original)
+    {
+        var preview = Part(original, SolutionCharacters);
+        if (!RelaisChatPolicy.StrictEvidence || original.Length <= SolutionCharacters) return preview;
+        // A clipped preview may omit a condition or the final outcome. The host can quote the original.
+        return "Aperçu incomplet. Si cette pièce répond à la question, indiquez son numéro et écrivez seulement [n] sur la ligne suivante pour demander le passage original.\n" + preview;
+    }
+
     internal static string TicketPiece(string title, string category, string problem, string solution, bool publicOnly) => publicOnly
-        ? RelaisPrompts.PublishedPiece(Part(solution, SolutionCharacters))
-        : RelaisPrompts.TicketPiece(RelaisVectors.Flat(title), RelaisVectors.Flat(category), Part(problem, ProblemCharacters), Part(solution, SolutionCharacters));
-    internal static string SheetPiece(string title, string answer) => RelaisPrompts.SheetPiece(title, Part(answer, SolutionCharacters));
+        ? RelaisPrompts.PublishedPiece(EvidenceForWriter(solution))
+        : RelaisPrompts.TicketPiece(RelaisVectors.Flat(title), RelaisVectors.Flat(category), Part(problem, ProblemCharacters), EvidenceForWriter(solution));
+    internal static string SheetPiece(string title, string answer) => RelaisPrompts.SheetPiece(title, EvidenceForWriter(answer));
 
     /// <summary>What is read beside the tickets found, from how close each one is: the closest sheet when it is close enough or when that
     /// is not known, and a second where no ticket is close. It comes first when it is clearly closer than they are, unless one holds what
@@ -597,9 +862,52 @@ internal static class RelaisAnswer
             ticketSure || sheetSure, precise, tickets.Max(), left.Count > 0 ? left[0].Closeness : null) { SheetSure = sheetSure && !ticketSure };
     }
 
-    // An acronym has its capitals in a title that is not written in capitals throughout.
-    private static bool Acronym(string word, string title) => word.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(word[0])
-        && word.All(c => char.IsUpper(c) || char.IsDigit(c)) && title.Any(char.IsLower);
+    // An acronym has its capitals in text that is not written in capitals throughout.
+    private static bool Acronym(string word, string text) => word.Length >= RelaisThresholds.AcronymCharacters && char.IsUpper(word[0])
+        && word.All(c => char.IsUpper(c) || char.IsDigit(c)) && text.Any(char.IsLower);
+
+    // A request for several subjects or alternatives must retain the separate procedures, even when
+    // their descriptions share the same words. Use the operator's message, never its model rewrite.
+    internal static List<RelaisCase> CitationCases(List<RelaisCase> cases, string question, bool publicOnly, IReadOnlyList<string> precise)
+    {
+        if (cases.Count == 0 || RelaisAttribution.Alternatives.IsMatch(question)) return cases;
+        var requested = TicketLibraryResolutionService.RelaisForms(question);
+        var subjects = TicketLibraryResolutionService.RelaisQueryTerms(question).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        CitationMember Match(RelaisTicketView ticket, bool preciseHead)
+        {
+            var visible = publicOnly ? ticket.Excerpt : ticket.Document.Seed.Title + "\n" + ticket.Excerpt;
+            var forms = TicketLibraryResolutionService.RelaisForms(visible);
+            var shared = forms.Keys.Where(requested.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            var named = shared.Any(key => Acronym(requested[key], question) || Acronym(forms[key], visible));
+            // Members of a group share the solution. Only the individual problem can distinguish their subjects.
+            var problem = new HashSet<string>(StringComparer.Ordinal);
+            if (!publicOnly) problem.UnionWith(ticket.Problem.Where(requested.ContainsKey));
+            var subject = problem.Overlaps(subjects) || problem.Any(key => Acronym(requested[key], question)
+                || ticket.TitleForms.TryGetValue(key, out var form) && Acronym(form, ticket.Document.Seed.Title));
+            var referenced = preciseHead || precise.Contains(ticket.Document.Key) || requested.ContainsKey(ticket.Document.Seed.Ticket.Id);
+            return new(ticket, shared, problem, subject, named, referenced);
+        }
+
+        var matches = cases.Select(found =>
+        {
+            var group = found.Also.Prepend(found.Ticket).Select(ticket => Match(ticket, found.Precise && ticket == found.Ticket)).ToList();
+            var references = group.Where(member => member.Referenced).ToList();
+            var subjectsHere = group.Where(member => member.Subject).ToList();
+            var kept = group.Where(member => member.Referenced || !references.Any(other => member.Problem.IsSubsetOf(other.Problem))
+                && (member.Subject || !subjectsHere.Any(other => member.Problem.IsSubsetOf(other.Problem))))
+                .OrderByDescending(member => member.Referenced).ThenByDescending(member => member.Subject).ToList();
+            var selected = new RelaisCase(kept[0].Ticket, kept.Skip(1).Select(member => member.Ticket).ToList(), references.Count > 0);
+            return (Case: selected, Words: kept.SelectMany(member => member.Words).ToHashSet(StringComparer.Ordinal),
+                Named: kept.Any(member => member.Named), Referenced: selected.Precise);
+        }).ToList();
+        var namedCases = matches.Where(match => match.Named || match.Referenced).ToList();
+        // A second source may substantiate the same component, or an additional detail the first did not cover.
+        // Discard only the neighbouring symptom whose entire overlap is already in one named source.
+        return matches.Where(match => match.Named || match.Referenced || !namedCases.Any(other => match.Words.IsSubsetOf(other.Words)))
+            .Select(match => match.Case).ToList();
+    }
+
+    private sealed record CitationMember(RelaisTicketView Ticket, HashSet<string> Words, HashSet<string> Problem, bool Subject, bool Named, bool Referenced);
 
     /// <summary>What was read, as a step of the answer counts it: « Lecture de 3 tickets résolus et de 1 fiche intégrée ».</summary>
     internal static string Counted(string start, string nothing, params (int Count, string One, string Many)[] parts) => parts.All(p => p.Count == 0) ? nothing
@@ -614,9 +922,37 @@ internal static class RelaisAnswer
     }
 
     internal static async Task<RelaisLocalAnswer> AskAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
-        CancellationToken ct, Action<string>? progress)
+        CancellationToken ct, Action<string>? progress, bool broad = false)
+    {
+        // All readings and the answer share one engine for this question only.
+        if (talk.Write is { } write)
+        {
+            var timedOut = false;
+            talk = talk with { Write = async (writing, text, token, written) =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (timedOut) throw new TimeoutException();
+                try { return await write(writing, text, token, written).ConfigureAwait(false); }
+                catch (TimeoutException) { timedOut = true; throw; }
+            } };
+        }
+        var answer = await AnswerAsync(store, installation, message, talk, publicOnly, ct, progress, broad).ConfigureAwait(false);
+        if (publicOnly || !talk.Reads || answer.Thread is null || answer.Similar.Count == 0) return answer;
+        return answer with { Thread = answer.Thread with { Shown = RelaisThread.ShownKeys(answer.Similar.Select(ticket => ticket.Key)) } };
+    }
+
+    private static async Task<RelaisLocalAnswer> AnswerAsync(TicketLibraryStore store, string installation, string message, RelaisTalk talk, bool publicOnly,
+        CancellationToken ct, Action<string>? progress, bool broad)
     {
         var thread = await RelaisDocumentRecall.CurrentThreadAsync(talk, talk.Thread, publicOnly, ct).ConfigureAwait(false);
+        if (publicOnly && thread is not null)
+        {
+            var proof = thread.PublicSources;
+            if (proof is null || proof.Installation != installation || (thread with { PublicSources = null }) != proof.Value
+                || thread.Cited.Concat(thread.Said).Any(key => !proof.Tickets.Any(source => source.Key == key) && !proof.Sheets.Any(sheet => sheet.Key == key))
+                || proof.Sheets.Any(sheet => !talk.Sheets.Any(current => current.Key == sheet.Key && current.Title == sheet.Title && current.Answer == sheet.Answer))
+                || !await store.RelaisSourcesCurrentAsync(installation, proof.Tickets, ct, publicOnly: true).ConfigureAwait(false)) thread = null;
+        }
         if (thread is not null && RelaisReading.Next(message) is { } next) (message, thread) = (next, null);
         // A greeting or thanks alone need no model.
         if (RelaisMessage.Alone(message) is { } courtesy)
@@ -626,8 +962,32 @@ internal static class RelaisAnswer
         var steps = new List<RelaisLocalStep>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         progress?.Invoke("Je lis votre message");
-        var reading = await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents).ConfigureAwait(false);
+        var record = !publicOnly && talk.Reads ? RelaisTicketRecord.For(installation, message, thread) : null;
+        // An abandoned public thread cannot resolve an unnamed ticket reference.
+        var reading = publicOnly && talk.Thread is not null && thread is null && RelaisAttribution.ContinuesTicket(message)
+            && RelaisAttribution.ReferencedIds(message).Count == 0 ? new RelaisReading(RelaisReading.Vague, "", "")
+            : await RelaisReading.ReadAsync(write, message, thread, ct, publicOnly ? null : talk.Documents, talk.Reads).ConfigureAwait(false);
+        var follows = record is not null && record.Applies(reading, message);
+        if (!follows && (record is null || !reading.Retold))
+            reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        var fresh = false;
+        if (record is not null && (follows || reading.Ticket is not null))
+        {
+            var result = await record.AnswerAsync(store, installation, message, talk, reading.Ticket is not null, ct).ConfigureAwait(false);
+            if (result.Answer is { } answerFromRecord)
+            {
+                if (!record.Named) reading = reading with { Kind = RelaisReading.FollowUp };
+                RelaisJournal.Understood(reading, message);
+                figures.Kind = reading.Kind;
+                figures.ReadMs = clock.ElapsedMilliseconds;
+                return answerFromRecord;
+            }
+            fresh = result.NewQuestion;
+            if (fresh) (thread, reading) = (null, new(RelaisReading.Question, "", message));
+            else if (follows) reading = await reading.FollowAsync(write, message, thread, publicOnly, ct).ConfigureAwait(false);
+        }
         if (talk.Search && reading.Kind is RelaisReading.Talk or RelaisReading.Vague) reading = reading with { Kind = RelaisReading.Question };
+        RelaisJournal.Understood(reading, message);
         (figures.Kind, figures.Failed, figures.UnderstandMs) = (reading.Kind, reading.Failed, clock.ElapsedMilliseconds);
         if (reading.Kind == RelaisReading.Vague)
             return new("describe", RelaisPrompts.Vague, [])
@@ -645,75 +1005,261 @@ internal static class RelaisAnswer
         progress?.Invoke("Je cherche");
         var part = System.Diagnostics.Stopwatch.StartNew();
         var asked = reading.Kind == RelaisReading.FollowUp ? new RelaisAsked(message, thread, reading.Failed) : new RelaisAsked(message);
-        if (reading.Retold && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
+        var sameTicket = !fresh && (RelaisAttribution.ContinuesTicket(message) || reading.Ticket is not null);
+        if (reading.Retold && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0
+            && await RetellAsync(store, installation, talk, asked, publicOnly, ct).ConfigureAwait(false) is { } told) return told;
         var words = reading.Words(message);
-        var vector = await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
         // What the previous answer was drawn from counts for more in what precises it. What did not help is left out.
         var cited = asked.Failed ? [] : asked.Thread?.Cited ?? [];
-        var ranking = await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), message, talk.Recall, talk.Meaning).ConfigureAwait(false);
-        steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
+        var scopedQuestion = reading.Scoped(message, asked.Thread);
+        var ids = publicOnly ? [] : RelaisAttribution.ReferencedIds(scopedQuestion);
+        var stateOnly = ids.Count > 0 && RelaisNamedTickets.AsksState(message);
+        // A state request reads the named tickets directly, outside the usual limit on ranked solutions.
+        var direct = stateOnly || ids.Count > RelaisNamedTickets.Listed
+            ? ids.Take(RelaisNamedTickets.Listed).Select(id => ObjectIdentity.Key(installation, "Ticket", id)).ToList() : [];
+        var vector = direct.Count > 0 ? null : await RelaisRecall.VectorAsync(talk, installation, publicOnly, words, reading.Meaning(message, thread), ct).ConfigureAwait(false);
+        var ranking = direct.Count > 0 ? new RelaisRanking(direct, new Dictionary<string, double>(), direct) { OperatorQuestion = scopedQuestion }
+            : await RelaisSearch.RankAsync(store, installation, words, vector, publicOnly, ct, cited.Where(IsTicket).ToList(), scopedQuestion, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        var previousTickets = thread?.Cited.Where(IsTicket).ToList() ?? [];
+        if (direct.Count == 0 && sameTicket && !asked.Failed) ranking = ranking with { Precise = previousTickets.Union(ranking.Precise).ToList() };
+        if (direct.Count > 0) steps.Add(new("Lecture des tickets demandés par leur numéro."));
+        else steps.Add(new($"Recherche « {RelaisVectors.Flat(words)} » : {Count(ranking.Keys.Count, "ticket résolu", "tickets résolus")} {(ranking.Meaning.Count == 0 ? "par les mots" : "par les mots et par le sens")}."));
         figures.SearchMs = part.ElapsedMilliseconds;
         part.Restart();
-        var cases = await RelaisSearch.ReadAsync(store, installation, ranking, message + " " + reading.Search, asked.Failed ? asked.Thread!.Said : null, publicOnly, ct, talk.Rank).ConfigureAwait(false);
+        var confirm = !publicOnly && !sameTicket && ids.Count == 0 ? Remembered(Confirmation(talk)) : null;
+        var discarded = confirm is not null && !RelaisMessage.NamesTicket(message) ? new List<RelaisCase>() : null;
+        var failed = asked.Failed ? asked.Thread!.Said : null;
+        var search = message + " " + reading.Search;
+        // What is asked of each ticket: the message as it was typed, after the subject that it continues.
+        var question = reading.Kind == RelaisReading.FollowUp && reading.Search.Length > 0 ? reading.Search + "\n" + message : message;
+        var cases = stateOnly ? await RelaisSearch.CasesAsync(store, installation, direct, message, direct.Count, false, ct, named: ids).ConfigureAwait(false)
+            : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded, discarded is null ? null : question).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
-        var beside = Beside(asked, reading.Search, cases.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), cases.Any(c => c.Precise),
-            await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false), talk.Sheets);
-        var tickets = cases.Select(c => new Piece(
-            TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
-        var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
-        var documents = !publicOnly && talk.Documents is { } library
+        var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
+        var named = ids.Count == 0 ? null : await RelaisNamedTickets.ReadAsync(store, installation, ids, members, stateOnly, message, ct).ConfigureAwait(false);
+        if (named is not null && (stateOnly || named.OnlyMissing))
+        {
+            var (cards, links) = Cards(stateOnly ? members.Select(view => new Piece("", new(view, []))) : [], (excerpt, _) => excerpt, false);
+            if (cards.Count > 0 && !await store.RelaisSourcesCurrentAsync(installation, cards, ct).ConfigureAwait(false))
+                return TicketLibraryRelaisAssistant.Changed();
+            figures.ReadMs = part.ElapsedMilliseconds;
+            figures.Retold(cards.Count, 0, 0);
+            return new(cards.Count > 0 ? "sources" : "advice", named.Said, cards)
+            {
+                Points = links, Similar = named.Shown, SimilarCount = named.Shown.Count, Named = named.Shown.Count > 0, Steps = steps, Examined = cases.Count,
+                Thread = RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, scopedQuestion, named.Said, links.Select(p => p.SourceKey))
+            };
+        }
+        var attributed = members.Select(t => RelaisAttributionItem.Of(t, publicOnly)).ToList();
+        var choice = RelaisAttribution.Choose(RelaisAttribution.ForThread(scopedQuestion, asked.Thread), previousTickets, attributed, talk.Recall, broad);
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
+        List<(RelaisSheet Sheet, double? Closeness)>? rankedSheets = null;
+        List<RelaisDocumentMatch>? matches = null;
+        async Task<List<(RelaisSheet Sheet, double? Closeness)>> SheetsAsync() =>
+            rankedSheets ??= await RelaisSheets.RankAsync(store, talk.Sheets, words, vector, ct, talk.Recall, talk.Meaning).ConfigureAwait(false);
+        async Task<List<RelaisDocumentMatch>> DocumentsAsync() => matches ??= !publicOnly && talk.Documents is { } library
             ? (await library.SearchAsync(RelaisRecall.Words(talk.Recall, words), vector, ct, talk.Meaning, 3, talk.Rank).ConfigureAwait(false))
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
+        List<RelaisCase>? confirmed = null;
+        var completed = false;
+        if (confirm is not null && discarded is not null && !choice.Exclusive && choice.Unconfirmed.Length == 0 && choice.Excluded.Count == 0)
+        {
+            var candidates = await RelaisSearch.CandidatesAsync(store, installation, ranking, search, failed, cases, discarded, ct).ConfigureAwait(false);
+            // Only rely on the fallback if it can search every remaining ticket and no other source can answer first.
+            async Task<bool> CanReportAsync(int next) => !asked.Failed && asked.Thread is null && RelaisChatPolicy.Current?.Audience != "user"
+                && candidates.Skip(next).All(c => !ranking.Left.Contains(c.Ticket.Document.Key) && !rejected.Contains(c.Ticket.Document.Key)
+                    && RelaisTicketView.Description(c.Ticket.Document).Length > 0)
+                && Beside(asked, reading.Search, [], false, await SheetsAsync().ConfigureAwait(false), talk.Sheets).Sheets.Count == 0
+                && (await DocumentsAsync().ConfigureAwait(false)).Count == 0;
+            (confirmed, completed) = await ConfirmedAsync(candidates, question, confirm, rejected, CanReportAsync, ct).ConfigureAwait(false);
+            cases = candidates;
+            members = candidates.Select(c => c.Ticket).ToList();
+        }
+        var quoteConfirmed = confirmed is { Count: > 0 } && RelaisChatPolicy.StrictEvidence;
+        List<RelaisCase> evidence;
+        if (confirmed is not null) evidence = RelaisSearch.Group(confirmed.Take(RelaisThresholds.SolutionsCited));
+        else
+        {
+            var retainedMembers = !talk.Quotes && !RelaisChatPolicy.StrictEvidence && !choice.Exclusive && !choice.Grounded
+                ? members.Where((_, i) => !choice.Excluded.Contains(i)).ToHashSet() : choice.Evidence.Select(i => members[i]).ToHashSet();
+            retainedMembers.RemoveWhere(ticket => rejected.Contains(ticket.Document.Key));
+            evidence = cases.Select(c => (Case: c, Members: c.Also.Prepend(c.Ticket).Where(retainedMembers.Contains).ToList()))
+                .Where(x => x.Members.Count > 0).Select(x => new RelaisCase(x.Members[0], x.Members.Skip(1).ToList(), x.Case.Precise && x.Members[0] == x.Case.Ticket)).ToList();
+            if (!broad && (talk.Quotes || RelaisChatPolicy.StrictEvidence)) evidence = CitationCases(evidence, message, publicOnly, ranking.Precise);
+            // A closure remains searchable as an incident. It cannot supply a procedure absent from the ticket, and only a question
+            // on that ticket's own record reads it: « nous clôturons votre ticket » says nothing of another incident.
+            if (!choice.Exclusive || RelaisAdministrativeClosure.RequestsProcedure(message))
+                evidence = RelaisAdministrativeClosure.Evidence(evidence);
+        }
+        var beside = Beside(asked, reading.Search, evidence.Select(c => (publicOnly ? "" : c.Ticket.Document.Seed.Title, Closeness(c))).ToList(), evidence.Any(c => c.Precise),
+            choice.Exclusive || quoteConfirmed ? [] : await SheetsAsync().ConfigureAwait(false), talk.Sheets);
+        var tickets = evidence.Select(c => new Piece(
+            TicketPiece(c.Ticket.Document.Seed.Title, c.Ticket.Document.Seed.Category, RelaisTicketView.Description(c.Ticket.Document), c.Ticket.Excerpt, publicOnly), c));
+        var sheets = beside.Sheets.Select(s => new Piece(SheetPiece(s.Title, s.Answer), Sheet: s));
+        // A document found before the last ticket readings may have been withdrawn since.
+        if (!quoteConfirmed && matches is { Count: > 0 } && !await talk.Documents!.CurrentAsync(matches.Select(m => m.Source), ct).ConfigureAwait(false))
+            return RelaisDocumentRecall.Changed();
+        var documents = quoteConfirmed || choice.Exclusive ? [] : await DocumentsAsync().ConfigureAwait(false);
         var documentPieces = documents.Select(match => new Piece(RelaisDocumentRecall.Piece(match.Source), Document: match.Source));
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(tickets) : tickets.Concat(sheets)).ToList();
-        var certain = beside.Certain || documents.Any(match => match.Certain);
+        var certain = beside.Certain || choice.Grounded && evidence.Count > 0 || documents.Any(match => match.Certain);
         steps.Add(new(Counted("Lecture de ", "Rien d’assez proche à lire", (cases.Count, "ticket résolu", "tickets résolus"), (beside.Sheets.Count, "fiche intégrée", "fiches intégrées"), (documents.Count, "passage de document", "passages de documents")) + "."));
         figures.Found(vector is not null, ranking, cases.Count, beside);
         figures.Documents = documents.Count;
         figures.ReadMs = part.ElapsedMilliseconds;
+        RelaisJournal.Note("choix", () => new { exclusif = choice.Exclusive, atteste = choice.Grounded, nonConfirme = choice.Unconfirmed,
+            lus = members.Select(t => t.Document.Key), retenus = evidence.SelectMany(c => c.Also.Prepend(c.Ticket)).Select(t => t.Document.Key) });
+        RelaisJournal.Note("pieces", () => new { pieces = pieces.Select((p, i) => new { n = i + 1, genre = p.Document is not null ? "document" : p.Sheet is not null ? "fiche" : "ticket",
+            cle = p.Document?.Key ?? p.Sheet?.Key ?? p.Case!.Ticket.Document.Key, titre = p.Document?.Label ?? p.Sheet?.Title ?? p.Case!.Ticket.Document.Seed.Title, texte = RelaisJournal.Cut(p.Text) }) });
         part.Restart();
 
-        progress?.Invoke("J’écris");
+        var reportOnly = confirmed is { Count: 0 } && pieces.Count == 0;
+        if (!reportOnly && !quoteConfirmed) progress?.Invoke("J’écris");
         // A model that writes would show nothing while it writes under strict evidence: the passages found are shown first.
-        ShowEarly(talk, pieces.Select(p => Told(p, publicOnly)), certain, asked);
-        var written = talk.Quotes ? Quote(pieces.Select(p => Told(p, publicOnly)), certain, vector is null && !publicOnly, asked)
-            : await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0).ConfigureAwait(false);
+        if (!quoteConfirmed && !publicOnly && choice.Unconfirmed.Length == 0) ShowEarly(talk, pieces.Select(p => Told(p, publicOnly)), certain, asked);
+        var writerFailed = false;
+        RelaisWritten written;
+        if (choice.Unconfirmed.Length > 0 || reportOnly) written = new("", []);
+        else if (quoteConfirmed) written = Quote(pieces.Select(p => Told(p, false, complete: true)), true, false, asked, RelaisThresholds.SolutionsCited);
+        else if (talk.Quotes) written = Quote(pieces.Select(p => Told(p, publicOnly)), certain, vector is null && !publicOnly, asked);
+        else
+        {
+            try
+            {
+                written = await ComposeAsync(write, pieces.Select(p => p.Text).ToList(), beside.Sheets.Count > 0, certain, !publicOnly, asked, talk.Written, ct, documents.Count > 0,
+                    pieces.Select(p => p.Document?.Excerpt ?? p.Sheet?.Answer ?? p.Case!.Ticket.Excerpt).ToList()).ConfigureAwait(false);
+            }
+            catch (Exception error) when (confirmed is not null && cases.Count > 0 && Failed(error))
+            {
+                // A fresh search without the model would lose the confirmation decisions.
+                ct.ThrowIfCancellationRequested();
+                talk.Written?.Invoke("");
+                written = Quote(pieces.Select(p => Told(p, false)), certain, vector is null, asked);
+                writerFailed = true;
+            }
+        }
         if (documents.Count > 0 && !await talk.Documents!.CurrentAsync(documents.Select(match => match.Source), ct).ConfigureAwait(false))
         {
             talk.Written?.Invoke("");
             return RelaisDocumentRecall.Changed();
         }
+        var groundedQuote = false;
+        if (written.Cited.Count == 0 && written.Text.Length == 0 && !asked.Failed && evidence.Count > 0
+            && (choice.Grounded || CanQuoteReportedStep(asked, choice, publicOnly, evidence.Count == 1 ? evidence[0].Ticket.Excerpt : null)))
+        {
+            written = Quote(pieces.Select(p => p.Case is null ? ("", (IReadOnlyList<string>)[]) : Told(p, publicOnly)), true, false, asked);
+            groundedQuote = written.Cited.Count > 0;
+        }
         var refused = QuoteRefused(talk, written, pieces.Select(p => Told(p, publicOnly)).ToList(), certain, asked);
         if (refused is not null) written = refused;
-        steps.Add(new(talk.Quotes ? Quoted : refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
+        RelaisJournal.Note("ecriture", () => new { cites = written.Cited, caracteres = written.Text.Length, refusee = refused is not null, citation = quoteConfirmed || talk.Quotes || groundedQuote || writerFailed });
+        if (quoteConfirmed) steps.Add(new("Le modèle a reconnu le ticket. Sa solution est citée telle quelle."));
+        else if (writerFailed) steps.Add(new("Le modèle n’a pas pu rédiger la réponse. Seules les sources retenues sont proposées."));
+        else if (!reportOnly) steps.Add(new(talk.Quotes ? Quoted : groundedQuote || refused is not null ? Refused : $"Réponse écrite en {RelaisMessage.Seconds(clock.Elapsed)}."));
         figures.WriteMs = part.ElapsedMilliseconds;
         var fromSheets = written.Cited.Count(number => pieces[number - 1].Sheet is not null);
         var fromDocuments = written.Cited.Count(number => pieces[number - 1].Document is not null);
         figures.Wrote(written.Cited.Count - fromSheets - fromDocuments, fromSheets, written.Text.Length > 0, fromDocuments);
-        RelaisThread After(string answer, IEnumerable<string> cited) => RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, message, answer, cited);
+        RelaisThread After(string answer, IEnumerable<string> cited) => PublicThread(
+            RelaisThread.After(asked.Thread, reading.Search.Length > 0 ? reading.Search : message, reading.Ticket is null ? message : scopedQuestion, answer, cited),
+            asked.Thread, installation, publicOnly, cases.Concat(evidence).SelectMany(c => c.Also.Prepend(c.Ticket))
+                .Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)), beside.Sheets);
         if (written.Cited.Count == 0)
         {
             // The model may be wrong about what it left out: the person decides.
-            var near = publicOnly ? [] : cases.Where(c => Closeness(c) >= RelaisThresholds.TicketNear).Select(c => TicketLibraryRelaisAssistant.Mention(c.Ticket)).ToList();
-            var none = written.Text.Length > 0 ? written.Text : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : talk.Quotes && near.Count > 0 ? RelaisPrompts.Near : asked.Unknown;
+            var retained = evidence.Select(c => c.Ticket).ToHashSet();
+            // A ticket left out as a solution may still document the symptom. Prefer the retained member of each group.
+            var allowedNear = confirmed is null ? choice.Nearby.Select(i => members[i]).Where(t => !rejected.Contains(t.Document.Key)).ToHashSet() : [];
+            var close = confirmed is not null ? confirmed.Select(c => c.Ticket).ToList() : publicOnly ? [] : cases.Select(c => c.Also.Prepend(c.Ticket).Where(allowedNear.Contains)
+                    .OrderByDescending(retained.Contains).FirstOrDefault()).OfType<RelaisTicketView>()
+                .Where(ticket => choice.Exclusive || ranking.Closeness(ticket.Document.Key) >= RelaisThresholds.TicketNear).ToList();
+            // Near in meaning is not enough: a ticket shown as close shares at least one distinctive word with the question.
+            if (confirmed is null && close.Count > 0 && !choice.Exclusive && choice.Unconfirmed.Length == 0)
+            {
+                var topic = await RelaisIncidentIntent.TopicAsync(store, installation, message, ct).ConfigureAwait(false);
+                close = close.Where(ticket => topic.Touches(TicketLibraryResolutionService.RelaisContentWords(ticket.Document.Seed.Title + " "
+                    + RelaisTicketView.Description(ticket.Document) + " " + ticket.Excerpt).Select(RelaisIncidentDescriptions.Key).ToHashSet(StringComparer.Ordinal))).ToList();
+            }
+            var terms = TicketLibraryResolutionService.RelaisQueryTerms(message).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            var near = close.Select(ticket =>
+            {
+                var mention = TicketLibraryRelaisAssistant.Mention(ticket);
+                if (written.Text.Length > 0) return mention;
+                var inspected = mention.WithPassages(terms, retained.Contains(ticket) ? ticket.Excerpt : "",
+                    RelaisTicketView.Description(ticket.Document), "Description du ticket");
+                // For an unsupported action in a specifically requested ticket, the operator can still inspect its actual entry.
+                if (choice.Unconfirmed.Length > 0 && choice.Exclusive && !RelaisAdministrativeClosure.Only(ticket.Excerpt)
+                    && inspected.Passages.All(p => p.Section != "Rubrique Solution"))
+                    inspected = inspected with { Passages = inspected.Passages.Prepend(new RelaisMentionPassage("Rubrique Solution",
+                        TicketLibraryRelaisAssistant.Passage(ticket.Excerpt, terms))).ToList() };
+                return inspected;
+            }).ToList();
+            // The confirmed content hash covers both the solution and the description read from this ticket.
+            if (near.Any(m => m.Passages.Count > 0) && !await store.RelaisSourcesCurrentAsync(installation,
+                close.Select((ticket, i) => TicketLibraryRelaisAssistant.Source(ticket, i, publicOnly)).ToList(), ct, publicOnly).ConfigureAwait(false))
+                return TicketLibraryRelaisAssistant.Changed();
+            var everywhere = false;
+            // Without a verified solution, the tickets that describe the same problem answer the question, open ones included, however it is worded.
+            if (reportOnly || confirmed is not { Count: > 0 } && !publicOnly && written.Text.Length == 0 && choice.Unconfirmed.Length == 0 && !choice.Exclusive
+                && !asked.Failed && asked.Thread is null && !sameTicket && RelaisAttribution.ReferencedIds(message).Count == 0)
+            {
+                var leading = cases.Take(1).Select(c => c.Ticket.Document.Key).Union(ranking.Leading).ToList();
+                if (confirmed is not null)
+                {
+                    rejected.UnionWith(ranking.Left);
+                    if (failed is not null) rejected.UnionWith(failed);
+                }
+                if (await RelaisIncidentIntent.ReportedAsync(store, installation, reportOnly ? question : message, ct, talk.Rank, Meaning(talk), confirm, leading,
+                    talk.Reads ? _ => Task.FromResult(reading.Search) : null, rejected, asked.Thread,
+                    mayCite: reportOnly && completed && asked.Thread is null && !asked.Failed).ConfigureAwait(false) is { } reported)
+                {
+                    if (reported.Mode == "changed") return reported;
+                    if (reported.Sources.Count > 0)
+                    {
+                        figures.Retold(reported.Sources.Count, 0);
+                        return reported with { Steps = [.. steps, .. reported.Steps] };
+                    }
+                    steps.Add(new("Aucune solution vérifiée : tickets qui décrivent le même problème, quel que soit leur statut."));
+                    return reported with { Steps = steps };
+                }
+                everywhere = confirm is not null;
+                // The model reads what is offered as close too: a ticket about something else is not close.
+                if (confirm is not null && near.Count > 0) near = await SameProblemAsync(near, close, message, confirm, ct).ConfigureAwait(false);
+            }
+            var none = choice.Unconfirmed.Length > 0 && (!publicOnly || RelaisAttribution.ReferencedIds(scopedQuestion).Count == 0) ? choice.Unconfirmed
+                : written.Text.Length > 0 ? written.Text
+                : publicOnly ? "Aucune solution publiée ne correspond à cette demande." : everywhere && near.Count == 0 ? RelaisPrompts.UnknownAnywhere : asked.WithoutProof(near.Count);
+            // A ticket asked about by its number is answered for whatever its state, and even when this library does not hold it.
+            if (named is { Said.Length: > 0 })
+            {
+                none += " " + named.Said;
+                near = named.Shown.Concat(near.Where(mention => named.Shown.All(shown => shown.Key != mention.Key))).ToList();
+                steps.Add(new("Ticket nommé, sans solution à citer : son état et ses propres textes sont montrés."));
+            }
             return new("advice", none, [])
             {
-                Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Steps = steps, Examined = cases.Count, Thread = After(none, [])
+                Mark = written.Text.Length > 0 ? RelaisPrompts.GeneralMark(asked.Again) : "", Similar = near, SimilarCount = near.Count, Named = choice.Exclusive && near.Count > 0, Steps = steps, Examined = cases.Count,
+                Thread = After(choice.Unconfirmed.Length > 0 ? "" : none, [])
             };
         }
 
         var (sources, points) = Cards(written.Cited.Select(number => pieces[number - 1]),
-            (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt, Supported(written.Text, number, message + " " + reading.Search)), publicOnly);
+            (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt, Supported(written.Text, number, message + " " + reading.Search), coverAnswer: true), publicOnly);
         // Whatever the model read must still be what the library holds, cited or not.
-        var read = cases.Select((c, index) => TicketLibraryRelaisAssistant.Source(c.Ticket, index, publicOnly)).Concat(sources).ToList();
+        var read = cases.Concat(evidence).DistinctBy(c => c.Ticket.Document.Key)
+            .Select((c, index) => TicketLibraryRelaisAssistant.Source(c.Ticket, index, publicOnly)).Concat(sources).ToList();
         if (!await store.RelaisSourcesCurrentAsync(installation, read, ct, publicOnly).ConfigureAwait(false)) return TicketLibraryRelaisAssistant.Changed();
         steps.Add(new("Sources revérifiées dans la bibliothèque juste avant la réponse."));
         // Without a text, the solutions chosen speak for themselves.
         var known = string.Join('\n', pieces.Select(p => p.Text)) + "\n" + message + "\n" + asked.Thread?.Text;
         var answer = written.Text.Length > 0 ? written.Text : "Voici les passages vérifiés des sources trouvées.";
+        if (named is { Said.Length: > 0 }) answer += " " + named.Said;
+        var similar = confirmed is null ? named?.Shown ?? [] : confirmed.Where(c => sources.All(s => s.Key != c.Ticket.Document.Key))
+            .Select(c => TicketLibraryRelaisAssistant.Mention(c.Ticket)).ToList();
         return new(written.Text.Length > 0 ? "written" : "sources", answer, sources)
         {
-            Points = points, Unverified = talk.Quotes || refused is not null ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
+            Similar = similar, SimilarCount = similar.Count, Named = named is { Shown.Count: > 0 },
+            Points = points, Unverified = quoteConfirmed || talk.Quotes || writerFailed || refused is not null ? [] : RelaisAnswerText.Unverified(written.Text, known), Thread = After(answer, points.Select(p => p.SourceKey)),
             Mark = sources.Count == 0 && fromDocuments == 0 ? RelaisPrompts.SheetsMark(asked.Failed && asked.Again) : "", Steps = steps, Examined = cases.Count + documents.Count
         };
     }
@@ -722,9 +1268,46 @@ internal static class RelaisAnswer
     internal const string Quoted = "Étapes citées telles qu’elles sont écrites : le modèle choisi ne rédige pas.";
     private sealed record Piece(string Text, RelaisCase? Case = null, RelaisSheet? Sheet = null, RelaisDocumentSource? Document = null);
 
-    private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly) => piece.Document is { } document ? (RelaisDocumentRecall.Told(document), RelaisAnswerText.Steps(document.Excerpt))
-        : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), RelaisAnswerText.Steps(sheet.Answer))
-        : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title)), RelaisAnswerText.Steps(piece.Case!.Ticket.Excerpt));
+    // A single solved incident recognised by the same reader can supply its own solution, without another model call.
+    internal static async Task<RelaisLocalAnswer?> QuoteIncidentAsync(TicketLibraryStore store, string installation, string question,
+        RelaisTicketView ticket, CancellationToken ct)
+    {
+        var piece = new Piece(ticket.Excerpt, new(ticket, []));
+        var written = Quote([Told(piece, false, complete: true)], true, false, new(question), RelaisThresholds.SolutionsCited);
+        if (written.Cited.Count == 0) return null;
+        var (sources, points) = Cards([piece], (excerpt, number) => TicketLibraryRelaisAssistant.Passage(excerpt,
+            Supported(written.Text, number, question), coverAnswer: true), false);
+        if (!await store.RelaisSourcesCurrentAsync(installation, sources, ct, publicOnly: false).ConfigureAwait(false))
+            return TicketLibraryRelaisAssistant.Changed();
+        RelaisJournal.Note("pieces", () => new { pieces = new[] { new { n = 1, genre = "ticket", cle = ticket.Document.Key,
+            titre = ticket.Document.Seed.Title, texte = RelaisJournal.Cut(piece.Text) } } });
+        RelaisJournal.Note("ecriture", () => new { cites = written.Cited, caracteres = written.Text.Length, refusee = false, citation = true });
+        return new("written", written.Text, sources)
+        {
+            Points = points, Thread = RelaisThread.After(null, question, question, written.Text, [ticket.Document.Key]),
+            Steps = [new("Un seul ticket retenu après lecture des dossiers. Sa solution a été revérifiée et citée telle quelle.")]
+        };
+    }
+
+    private static RelaisThread PublicThread(RelaisThread thread, RelaisThread? before, string installation, bool publicOnly,
+        IEnumerable<RelaisSolutionSource> tickets, IEnumerable<RelaisSheet> sheets)
+    {
+        if (!publicOnly) return thread;
+        // The continued subject and root can still depend on earlier sources.
+        return thread with { PublicSources = new(installation, thread,
+            (before?.PublicSources?.Tickets ?? []).Concat(tickets).DistinctBy(source => (source.Key, source.ContentHash, source.ChunkKey, source.Excerpt)).ToList(),
+            (before?.PublicSources?.Sheets ?? []).Concat(sheets).DistinctBy(sheet => (sheet.Key, sheet.Title, sheet.Answer)).ToList()) };
+    }
+
+    private static (string Source, IReadOnlyList<string> Steps) Told(Piece piece, bool publicOnly, bool complete = false)
+    {
+        var (source, text) = piece.Document is { } document ? (RelaisDocumentRecall.Told(document), document.Excerpt)
+            : piece.Sheet is { } sheet ? (RelaisPrompts.SheetTold(sheet.Title), sheet.Answer)
+            : (RelaisPrompts.TicketTold(publicOnly ? "" : RelaisVectors.Flat(piece.Case!.Ticket.Document.Seed.Title), piece.Case!.Ticket.Document.Seed.StatusCode == 6),
+                piece.Case!.Ticket.Excerpt);
+        return (RelaisAnswerText.SourceLabel(source), complete && piece.Case is { } found
+            ? RelaisAnswerText.Steps(RelaisSearch.SolutionText(found.Ticket) ?? text, int.MaxValue) : RelaisAnswerText.Steps(text));
+    }
 
     /// <summary>One card per piece cited, in the order of the text: a ticket and those that record the same solution, or a sheet.</summary>
     private static (List<RelaisSolutionSource> Sources, List<RelaisLocalPoint> Points) Cards(IEnumerable<Piece> cited, Func<string, int, string> quote, bool publicOnly)
@@ -756,6 +1339,8 @@ internal static class RelaisAnswer
         var thread = asked.Thread!;
         var keys = thread.Cited.Take(RelaisThresholds.Continued).ToList();
         var cases = await RelaisSearch.CasesAsync(store, installation, keys.Where(IsTicket).ToList(), thread.Question + " " + thread.Subject, keys.Count, publicOnly, ct).ConfigureAwait(false);
+        if (RelaisAdministrativeClosure.RequestsProcedure(asked.Message))
+            cases = RelaisAdministrativeClosure.Evidence(cases);
         var pieces = new List<Piece>();
         foreach (var key in keys)
             if (cases.FirstOrDefault(c => c.Ticket.Document.Key == key) is { } found) pieces.Add(new(found.Ticket.Best!.Citation.Excerpt, found));
@@ -771,7 +1356,8 @@ internal static class RelaisAnswer
         talk.Figures.Retold(tickets, pieces.Count(piece => piece.Sheet is not null), pieces.Count(piece => piece.Document is not null));
         return new("written", answer, sources)
         {
-            Points = points, Thread = RelaisThread.After(thread, thread.Subject, asked.Message, answer, points.Select(p => p.SourceKey)), Examined = cases.Count,
+            Points = points, Thread = PublicThread(RelaisThread.After(thread, thread.Subject, asked.Message, answer, points.Select(p => p.SourceKey)),
+                thread, installation, publicOnly, sources, pieces.Select(p => p.Sheet).OfType<RelaisSheet>()), Examined = cases.Count,
             Steps = [new("Étapes reprises telles qu’elles sont écrites dans les sources de la réponse précédente, sans le modèle local."), new("Sources revérifiées dans la bibliothèque juste avant la réponse.")]
         };
     }

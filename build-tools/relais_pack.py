@@ -15,6 +15,9 @@ RESOURCES = HERE / "relais"
 ASSETS = {
     "llama": ("llama-b13077-bin-win-cpu-x64.zip", "https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-win-cpu-x64.zip",
               "19dacdc381efc6791e5100e12ffa7708591a4c2ef22fac3149d135e0e036df26"),
+    # Read for one library only: the graphics chip, beside the CPU engine of the same release.
+    "graphics": ("llama-b13077-bin-win-vulkan-x64.zip", "https://github.com/ggml-org/llama.cpp/releases/download/b13077/llama-b13077-bin-win-vulkan-x64.zip",
+                 "fa068c7ffe6c52a3f4b1ecc91e169078f4790a0b171666e8f9990bd6078386ee"),
     "openvino": ("openvino-windows.whl", "https://files.pythonhosted.org/packages/59/c0/0321a5bc8179b589a6f9fe401d72ec9e95912cdf62dec3a2e7b6f9f4d807/openvino-2026.3.0-22451-cp312-cp312-win_amd64.whl",
                  "865d2e7e947e544d67117cf79dc160241584ce2138dd5a878e91053ba4f50bf0"),
     "model": ("qwen3.5-2b-q4_k_m.gguf", "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
@@ -27,6 +30,7 @@ MODEL_MEMBER = "wad/relais/models/" + ASSETS["model"][0]
 LLAMA_FILES = ["ggml-base.dll", "ggml.dll", "llama.dll", "llama-common.dll", "llama-completion.exe", "llama-completion-impl.dll",
                # The engine of the optional component of the assistant: the same library, behind 127.0.0.1 and a key of one run.
                "llama-server.exe", "llama-server-impl.dll", "mtmd.dll", "libomp.dll", "LICENSE-LLVM-OpenMP", "ggml-rpc.dll"]
+GRAPHICS_FILE = "ggml-vulkan.dll"
 LLAMA_CPUS = "alderlake cannonlake cascadelake cooperlake haswell icelake ivybridge piledriver sandybridge sapphirerapids skylakex sse42 x64 zen4".split()
 
 
@@ -110,6 +114,7 @@ def runtime(args):
             verify_runtime(stage)
         else:
             llama = pinned("llama", args.llama, args.cache, args.download)
+            graphics = pinned("graphics", args.graphics, args.cache, args.download)
             wheel = pinned("openvino", args.wheel, args.cache, args.download)
             binary = stage / "bin"
             binary.mkdir(parents=True)
@@ -117,6 +122,9 @@ def runtime(args):
                 for name in LLAMA_FILES + ["ggml-cpu-" + cpu + ".dll" for cpu in LLAMA_CPUS]:
                     with z.open(name) as src, (binary / name).open("wb") as dst:
                         shutil.copyfileobj(src, dst)
+            (stage / "graphics").mkdir()
+            with zipfile.ZipFile(graphics) as z, z.open(GRAPHICS_FILE) as src, (stage / "graphics" / GRAPHICS_FILE).open("wb") as dst:
+                shutil.copyfileobj(src, dst)
             (stage / "licenses").mkdir()
             shutil.copyfile(RESOURCES / "llama.cpp-MIT.txt", stage / "licenses/llama.cpp-MIT.txt")
             subprocess.run([sys.executable, str(HERE / "decision/prepare.py"), "--wheel", str(wheel), "--output", str(stage / "decision")], check=True)
@@ -199,6 +207,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     application = sub.add_parser("runtime")
     application.add_argument("--llama", type=Path)
+    application.add_argument("--graphics", type=Path)
     application.add_argument("--wheel", type=Path)
     reuse = application.add_mutually_exclusive_group()
     reuse.add_argument("--from-pack", type=Path, help="Reuse the embedded runtime from a DEV archive offline")

@@ -14,22 +14,28 @@ namespace GlpiPilot.Core;
 /// Plain asks for what the model writes and nothing else, without the output of llama-completion to reproduce: the head is then read
 /// again from its exact length, and an empty Stable declares the instructions alone. No token to write reads that head and keeps it.
 /// Streamed sends each piece of the answer as soon as it is written.
+/// Thought lets the model write that many tokens of reflection first, in the block that the suffix opens. They stay private: no grammar
+/// holds them, none is sent or returned, and Close ends the block where the model did not.
+/// Choices are the two words between which the answer is one: the reply tells how much the model prefers the first.
 /// Texts asks for their vectors instead, with Weights as the model of the search by meaning: one vector of signed bytes per text.</summary>
 internal sealed record RelaisLlamaRequest(string Weights, string System, string Prompt, string? Suffix, string? Grammar, string? Stop,
     int Tokens, int Threads, int BatchThreads, int Batch, int MicroBatch, string? Stable = null, bool Plain = false, bool Streamed = false,
     string[]? Texts = null, RelaisSamplingProfile? Sampling = null, string? ReasoningEffort = null,
     // Passages asks for the score of one question against each of them, with Weights as the reranker. Four bytes per score, in
     // the order of the passages: the reranker never writes.
-    string? Question = null, string[]? Passages = null);
+    string? Question = null, string[]? Passages = null, int Thought = 0, string Close = "",
+    string[]? Choices = null);
 
 /// <summary>"ok" with the bytes llama-completion would print, those the model wrote for a plain request, the vectors asked for or the scores of a reranking,
-/// "declined" for a request the short process must answer, "unsupported" for weights it must always answer, or "cancelled" when the
+/// "context-full" or "token-limit" for an incomplete answer, "declined" for a refusal (AllocationFailed when memory may return),
+/// "unsupported" for incompatible weights, or "cancelled" when the
 /// parent asked the engine to stop. Besides the output, numbers only: ReusedTokens came from a snapshot of the constant head,
 /// SnapshotBytes and SnapshotHash describe that snapshot, and Leftover counts the tokens found in the working sequence when the
 /// request arrived.</summary>
 internal sealed record RelaisLlamaReply(string Status, byte[] Output, bool Loaded = false, double LoadMs = 0, int PromptTokens = 0,
     double PromptMs = 0, int GeneratedTokens = 0, double GenerationMs = 0, double FirstOutputMs = 0, int ReusedTokens = 0,
-    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0);
+    long SnapshotBytes = 0, long SnapshotHash = 0, int Leftover = 0, double CacheMs = 0, bool Cuda = false, bool Graphics = false,
+    int ThoughtTokens = 0, bool ThoughtCut = false, double? Preference = null, bool AllocationFailed = false);
 
 internal interface IRelaisLlamaEngine
 {
@@ -55,6 +61,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromSeconds(30);
     /// <summary>How long a cancelled engine has to answer before it is killed.</summary>
     internal static readonly TimeSpan CancelLimit = TimeSpan.FromMilliseconds(500);
+    // A graphics chip stops between two groups of tokens only. Loading its model again would take far longer than this.
+    private static readonly TimeSpan ChipCancelLimit = TimeSpan.FromSeconds(4);
+    private TimeSpan cancelLimit = CancelLimit;
     private static bool hostReady;
     private readonly Process process;
     private bool disposed;
@@ -83,8 +92,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
     {
         hostReady = true;
         exitCode = 0;
-        if (args.Length != 2 || args[0] != Switch) return false;
-        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1]));
+        bool chip = args.Length is 4 or 5 && args[2] == RelaisGraphicsRuntime.Device;
+        if (args.Length is not (2 or 3) && !chip || args[0] != Switch || args.Length == 3 && args[2] != RelaisCudaRuntime.Device) return false;
+        exitCode = ServeOwned(() => new RelaisLlamaNative(args[1], cuda: args.Length == 3, graphics: chip ? args[3] : null, anyChip: args.Length == 5));
         return true;
     }
 
@@ -93,13 +103,20 @@ internal sealed class RelaisLlamaWorker : IDisposable
 
     /// <summary>The checks pass their error stream, for synthetic requests only, to show why an engine stopped, and may name another
     /// host executable: the application as the pack publishes it.</summary>
-    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null)
+    internal static async Task<RelaisLlamaWorker?> ForPackAsync(string packRoot, Stream diagnostics, CancellationToken ct, string? host = null, bool cuda = false, bool graphics = false)
     {
         string bin = Path.GetFullPath(Path.GetDirectoryName(RelaisModelCatalog.ExecutablePath(packRoot))!);
         if (!(hostReady || host is not null) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
             || !File.Exists(Path.Combine(bin, "llama.dll")) || !File.Exists(Path.Combine(bin, "ggml.dll"))) return null;
-        return await StartAsync([Switch, bin], bin, ct, diagnostics, host).ConfigureAwait(false);
+        string[] device = cuda ? [RelaisCudaRuntime.Device] : graphics ? [RelaisGraphicsRuntime.Device, Path.GetFullPath(RelaisGraphicsRuntime.Folder(packRoot)),
+            .. RelaisGraphicsRuntime.Use == RelaisGraphicsRuntime.Always ? new[] { RelaisGraphicsRuntime.Always } : []] : [];
+        var worker = await StartAsync([Switch, bin, .. device], bin, ct, diagnostics, host).ConfigureAwait(false);
+        if (graphics) worker.cancelLimit = ChipCancelLimit;
+        return worker;
     }
+
+    /// <summary>The same engine on the graphics chip of this computer.</summary>
+    internal static Task<RelaisLlamaWorker?> ForGraphicsAsync(string packRoot, CancellationToken ct) => ForPackAsync(packRoot, Stream.Null, ct, graphics: true);
 
     internal static async Task<RelaisLlamaWorker> StartAsync(string[] arguments, string workingDirectory, CancellationToken ct, Stream? diagnostics = null, string? host = null)
     {
@@ -117,6 +134,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
         // As for the short process, no LLAMA_* or GGML_* variable of the session changes the engine.
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("LLAMA_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("GGML_", StringComparison.OrdinalIgnoreCase)).ToArray())
             start.Environment.Remove(key);
+        if (arguments.Length == 3 && arguments[0] == Switch && arguments[2] == RelaisCudaRuntime.Device) RelaisCudaRuntime.Isolate(start);
         using (var owner = Process.GetCurrentProcess())
             start.Environment[ParentLifetime] = FormattableString.Invariant($"{owner.Id}/{RelaisWorkerLifetime.Stamp(owner)}");
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
@@ -138,7 +156,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             { ct.ThrowIfCancellationRequested(); throw worker.Failure(e); }
             return worker;
         }
-        catch { worker.Dispose(); throw; }
+        catch { worker.Close(AbortGraceMs); throw; }
     }
 
     /// <summary>Cancellation returns at once. The engine is asked to stop its generation and keeps its model if it answers within
@@ -159,6 +177,11 @@ internal sealed class RelaisLlamaWorker : IDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { ct.ThrowIfCancellationRequested(); throw Failure(e); }
         finally { Array.Clear(payload); }
+        return await FinishAsync(answer, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<RelaisLlamaReply> FinishAsync(Task<byte[]> answer, CancellationToken ct)
+    {
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (ct.Register(() => cancelled.TrySetResult()))
             if (await Task.WhenAny(answer, cancelled.Task).ConfigureAwait(false) != answer)
@@ -169,8 +192,9 @@ internal sealed class RelaisLlamaWorker : IDisposable
         try
         {
             var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.ConfigureAwait(false));
-            if (reply is null || reply.Status is not ("ok" or "declined" or "unsupported") || reply.Output is null)
+            if (reply is null || reply.Status is not ("ok" or "context-full" or "token-limit" or "declined" or "unsupported") || reply.Output is null)
                 throw new InvalidDataException("Réponse du moteur résident invalide.");
+            ct.ThrowIfCancellationRequested();
             return reply;
         }
         catch (Exception e) when (e is IOException or JsonException or InvalidDataException) { throw Failure(e); }
@@ -191,7 +215,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
     // The engine stops at its next step and answers; without that answer in time it is killed as before.
     private async Task StopAsync(Task<byte[]> answer)
     {
-        using var limit = new CancellationTokenSource(CancelLimit);
+        using var limit = new CancellationTokenSource(cancelLimit);
         Task asked = Task.CompletedTask;
         try
         {
@@ -199,7 +223,7 @@ internal sealed class RelaisLlamaWorker : IDisposable
             await asked.WaitAsync(limit.Token).ConfigureAwait(false);
             var reply = JsonSerializer.Deserialize<RelaisLlamaReply>(await answer.WaitAsync(limit.Token).ConfigureAwait(false));
             // A reply that crossed the cancellation leaves a healthy engine too.
-            if (reply?.Status is "cancelled" or "ok" or "declined" or "unsupported") { Stopped = reply.Status; return; }
+            if (reply?.Status is "cancelled" or "ok" or "context-full" or "token-limit" or "declined" or "unsupported") { Stopped = reply.Status; return; }
         }
         // Anything but a valid reply in time: a live engine could still answer the cancelled request to the next one.
         catch (Exception) { }
@@ -331,14 +355,20 @@ internal sealed class RelaisLlamaWorker : IDisposable
         output.Write(length); output.Write(payload); output.Flush();
     }
 
-    public void Dispose()
+    private const int AbortGraceMs = 300;
+    // The mini took 548 ms to unload and exit on the Intel Windows pack. Leave scheduling margin on a normal stop.
+    private const int UnloadGraceMs = 1500;
+
+    public void Dispose() => Close(killed ? AbortGraceMs : UnloadGraceMs);
+
+    private void Close(int graceMs)
     {
         if (disposed) return;
         disposed = true;
         try
         {
             try { process.StandardInput.Close(); } catch (IOException) { }
-            if (!process.WaitForExit(300)) { Kill(); process.WaitForExit(1000); }
+            if (!process.WaitForExit(graceMs)) { Kill(); process.WaitForExit(1000); }
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or Win32Exception) { }
         finally { process.Dispose(); }

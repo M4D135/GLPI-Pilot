@@ -1,0 +1,12 @@
+Avant : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · deep · réglage deep
+Après : application Composant de génération, macOS CPU 335bb72 · qwen3.8-9b-distill · deep · réglage deep
+PROGRÈS adresse : erreur → reussie
+CHANGEMENT version-recente : erreur → echouee (GenerationSweep.Assess attendu conforme, obtenu source)
+PROGRÈS absence : erreur → reussie
+Réussies sur les 3 questions communes : 0 → 2
+Moteurs : résident 4 → résident 6 · chargements payés 1 → 1 · tokens repris du cache 0 → 238
+Débit du moteur, lecture du prompt : 4,8 → 21,1 tokens/s
+Débit du moteur, génération : 0,4 → 6,0 tokens/s
+Temps du moteur : chargement 0,0 s → 11,2 s, lecture du prompt 36,7 s → 74,4 s, génération 187,3 s → 85,1 s
+
+Code de sortie 0

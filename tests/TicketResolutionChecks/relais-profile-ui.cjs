@@ -99,7 +99,7 @@ module.exports = async function checkProfiles(browser) {
     const request=calls.find(c=>c.op==='relais.agent.ask').args;
     assert.equal(request.audience,'user');
     assert.equal(request.documents,false);
-    assert.deepEqual(Object.keys(request).sort(),['audience','question','conversationId','historyConversationId','history','documents','memory','learn','requestId','sheets','useModel','thinking','temperature'].sort());
+    assert.deepEqual(Object.keys(request).sort(),['audience','question','conversationId','historyConversationId','history','documents','memory','learn','requestId','sheets','rerank','useModel','thinking','temperature'].sort());
     assert.match(request.historyConversationId,/^[\w-]{36}$/);
     assert.equal(request.history,true);assert.equal(request.learn,true);assert.equal(request.useModel,true);
     assert.equal(request.thinking,'auto');assert.equal(request.temperature,null);

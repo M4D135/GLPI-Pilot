@@ -1,0 +1,18 @@
+Avant : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · off · réglage official
+Après : application Composant de génération / GenerationSweep 335bb72 · qwen3.8-4b-distill · off · réglage source-focused
+DURÉE adresse-cold : 12,2 s → 87,9 s
+DURÉE version-recente-cold : 15,6 s → 21,8 s
+DURÉE version-recente-warm : 10,1 s → 7,0 s
+DURÉE absence-warm : 15,9 s → 4,8 s
+DURÉE contradiction-cold : 31,3 s → 66,8 s
+DURÉE contradiction-warm : 6,9 s → 41,1 s
+DURÉE instruction-dans-source-cold : 16,6 s → 31,3 s
+DURÉE valeur-document-warm : 7,4 s → 10,4 s
+Durée médiane sur les 12 questions communes : 13,8 s → 14,9 s
+Réussies sur les 12 questions communes : 12 → 12
+Moteurs : résident 12 → résident 12 · chargements payés 6 → 6 · tokens repris du cache 714 → 714
+Débit du moteur, lecture du prompt : 39,4 → 14,3 tokens/s
+Débit du moteur, génération : 5,8 → 3,8 tokens/s
+Temps du moteur : chargement 26,2 s → 38,6 s, lecture du prompt 50,9 s → 140,3 s, génération 92,2 s → 139,8 s
+
+Code de sortie 0

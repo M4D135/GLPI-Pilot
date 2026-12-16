@@ -9,6 +9,18 @@ if (args is [RelaisLlamaChecks.FakeSwitch, var fakeMode])
     Environment.ExitCode = RelaisLlamaWorker.ServeOwned(() => fakeMode == "deaf" ? RelaisLlamaChecks.Deaf() : new RelaisLlamaChecks.FakeEngine(fakeMode));
     return;
 }
+if (args is ["--cuda-reception", .. var options])
+{
+    if (options is not [] and not ["--sans-carte", _]) throw new ArgumentException("Option de réception CUDA inconnue.");
+    await RelaisCudaChecks.DownloadAsync(options is ["--sans-carte", var cpuId] ? cpuId : null);
+    return;
+}
+if (args is ["--cuda-composant", var archives, .. var mode])
+{
+    if (mode.Length > 0 && mode is not ["--sans-carte"] and not ["--modele", _]) throw new ArgumentException("Option de qualification CUDA inconnue.");
+    await RelaisCudaChecks.RunAsync(archives, mode is ["--sans-carte"], mode is ["--modele", var id] ? id : null);
+    return;
+}
 if (RelaisHarnessFakes.TryRun(args, out var harnessCode)) { Environment.ExitCode = harnessCode; return; }
 if (args is ["--harnais-reel", var harnessFolder, var harnessTools, var harnessEngine, var harnessWeights, var harnessComponent, .. var harnessArguments])
 {
@@ -28,6 +40,14 @@ Directory.CreateDirectory(root);
 var passed = 0; var total = 0;
 try
 {
+    if (args is ["--attribution-seule"])
+    {
+        await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
+        await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
+        await Check("Attribution · régressions du parcours de réponse, des citations et des cartes", () => RelaisAnswerChecks.RunAsync(root));
+        await Check("Attribution · audience publique et assistant sans modèle", () => RelaisAnswerChecks.OtherwiseAsync(Path.Combine(root, "audiences")));
+        return;
+    }
     if (args is ["--documents-real", var documentsPack, var documentsModel])
     {
         using var generation = RelaisGenerationSettings.Use(RelaisGenerationSettings.Create(), "balanced");
@@ -138,8 +158,20 @@ try
     await Check("Relais local · progression du téléchargement, connexion figée reprenable et annulation", () => RelaisModelChecks.DownloadFeedbackAsync(root));
     await Check("Banc d’essai · format des questions, jugement des réponses et rapport sans texte lu dans GLPI", RelaisBenchChecks.Run);
     await Check("Banc d’essai · questions tirées de l’historique : éligibilité, répartition, déterminisme et rapport sans titre ni numéro", () => RelaisBenchChecks.HistoryAsync(root));
+    await Check("Assistant · demandes vagues et recherches d’incidents ouverts", () => RelaisIncidentIntentChecks.RunAsync(root));
+    await Check("Assistant · mots joints et état présent", () => RelaisPresentChecks.RunAsync(root));
+    await Check("Assistant · un ticket nommé par son numéro, quel que soit son état", () => RelaisNamedTicketsChecks.RunAsync(Path.Combine(root, "tickets-nommes")));
+    await Check("Assistant · passages du dossier nommé, cité ou montré", () => RelaisTicketRecordChecks.RunAsync(Path.Combine(root, "passages-ticket")));
+    await Check("Journal d’essai · étapes notées sans changer la réponse, une question à la fois", () => RelaisJournalChecks.RecorderAsync(Path.Combine(root, "journal-essai")));
+    await Check("Journal d’essai · références longues entièrement masquées", RelaisJournalChecks.LongNumbers);
+    await Check("Journal d’essai · dernier avis valide conservé", RelaisJournalChecks.ValidMarks);
+    await Check("Journal d’essai · ligne Unicode illisible isolée", RelaisJournalChecks.UnicodeLines);
+    await Check("Journal d’essai · constats, étape perdue, rapport sans texte ni numéro, questions à rejouer", RelaisJournalChecks.Reviews);
+    await Check("Assistant · clôture administrative et procédure documentée", () => RelaisAdministrativeClosureChecks.RunAsync(Path.Combine(root, "clotures-administratives")));
     await Check("Assistant · lecture du message : genres rectifiés, suites, textes illisibles", RelaisAnswerChecks.Reading);
     await Check("Assistant · texte de la réponse : tri consommé, renvois renumérotés, texte qui s’écrit, valeurs à vérifier", RelaisAnswerChecks.Text);
+    await Check("Assistant · dossier nommé, abstention du rédacteur et reprise après refus", () => RelaisTicketRoutingChecks.RunAsync(Path.Combine(root, "dossier-nomme")));
+    await Check("Attribution · objet, geste, référence et passage au-delà des premiers rangs", () => RelaisAttributionChecks.RunAsync(Path.Combine(root, "attribution")));
     await Check("Assistant · réponse rédigée : dossier, sources exactes, fiches, conseil général, suites, pannes et tickets modifiés", () => RelaisAnswerChecks.RunAsync(root));
     await Check("Assistant · solutions publiées seules, et sans modèle de langage", () => RelaisAnswerChecks.OtherwiseAsync(root));
     await Check("Mémoire · secrets refusés, phrases qui en parlent acceptées", RelaisMemoryChecks.Secrets);
@@ -231,8 +263,10 @@ try
     await Check("Moteur Relais · le banc lit seulement les nombres des lignes de mesure de llama.cpp, et seulement pendant sa question", () => RelaisEngineMeasureChecks.RunAsync(root));
     await Check("Moteur Relais · réglage d’essai -t, -tb, -b, -ub borné, limité au passage du banc, ligne de commande inchangée sans lui", () => RelaisEngineMeasureChecks.TuningAsync(root));
     await Check("Moteur résident · grammaires synchronisées avec les schémas, suffixes des gabarits et structures llama.cpp", () => { RelaisLlamaChecks.Static(); return Task.CompletedTask; });
+    await Check("Moteur résident · le processus termine un déchargement normal de 600 ms", () => RelaisLlamaChecks.UnloadAsync(root));
     await Check("Moteur résident · processus privé, modèle gardé, rien d’une demande dans la suivante, canaux réservés au compte, demande jamais lue arrêtée par l’annulation", RelaisLlamaChecks.ProtocolAsync);
     await Check("Moteur résident · réponses et mesures, annulation coopérative ou arrêt forcé, arrêt après inactivité, une seule relance, repli sur le processus court", () => RelaisLlamaChecks.ResidentAsync(root));
+    await Check("Puce graphique · le processeur reprend la même demande, un texte commencé n’est donné qu’une fois, trois essais au plus, réglages toujours et jamais", () => RelaisGraphicsChecks.RunAsync(root));
     await Check("Moteur résident · textes de l’assistant : texte qui s’écrit, annulation en cours, données sans jeton spécial, tête lue d’avance, vecteurs, repli sur le processus court", () => RelaisLlamaChecks.WritingAsync(root));
     await Check("Relais local · retrait des preuves devenues obsolètes pendant la recherche", async () =>
     {

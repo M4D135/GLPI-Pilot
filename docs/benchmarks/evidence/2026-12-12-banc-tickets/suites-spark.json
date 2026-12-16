@@ -1,0 +1,91 @@
+{
+  "revision": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+  "plateforme": "Linux arm64, Spark",
+  "suites": {
+    "tests-TicketResolutionChecks": {
+      "reussis": 80,
+      "total": 80,
+      "sortie": 0
+    },
+    "tests-ComponentChecks": {
+      "reussis": 17,
+      "total": 17,
+      "sortie": 0
+    },
+    "tests-RelaisGenerationChecks": {
+      "assertions": 172,
+      "sortie": 0
+    },
+    "tests-ChatbotMasterChecks": {
+      "reussis": 82,
+      "total": 82,
+      "sortie": 0
+    },
+    "runtime-memoire": {
+      "reussis": 16,
+      "total": 16,
+      "sortie": 0
+    },
+    "runtime-kbza": {
+      "reussis": 5,
+      "total": 5,
+      "sortie": 0
+    },
+    "harnais-utilisateur": {
+      "reussis": 3,
+      "total": 3,
+      "sortie": 0
+    },
+    "python-packs": {
+      "tests": 101,
+      "ok": true,
+      "sortie": 0
+    },
+    "python-cygwin": {
+      "tests": 12,
+      "ok": true,
+      "sortie": 0
+    },
+    "python-windows": {
+      "tests": 16,
+      "ok": true,
+      "sortie": 0
+    },
+    "tests-TicketLibraryChecks": {
+      "reussis": 53,
+      "total": 53,
+      "sortie": 0
+    },
+    "harnais": {
+      "reussis": 21,
+      "total": 21,
+      "sortie": 0
+    }
+  },
+  "commandes": {
+    "restore-TicketResolutionChecks": 0,
+    "build-TicketResolutionChecks": 0,
+    "tests-TicketResolutionChecks": 0,
+    "harnais": 0,
+    "harnais-utilisateur": 0,
+    "restore-ComponentChecks": 0,
+    "build-ComponentChecks": 0,
+    "tests-ComponentChecks": 0,
+    "restore-RelaisGenerationChecks": 0,
+    "build-RelaisGenerationChecks": 0,
+    "tests-RelaisGenerationChecks": 0,
+    "restore-RuntimeSessionChecks": 0,
+    "build-RuntimeSessionChecks": 0,
+    "runtime-memoire": 0,
+    "runtime-kbza": 0,
+    "restore-ChatbotMasterChecks": 0,
+    "build-ChatbotMasterChecks": 0,
+    "tests-ChatbotMasterChecks": 0,
+    "restore-TicketLibraryChecks": 0,
+    "build-TicketLibraryChecks": 0,
+    "tests-TicketLibraryChecks": 0,
+    "python-packs": 0,
+    "python-cygwin": 0,
+    "python-windows": 0
+  }
+}

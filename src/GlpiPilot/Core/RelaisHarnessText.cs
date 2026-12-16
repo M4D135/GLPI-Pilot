@@ -14,6 +14,28 @@ internal static class RelaisHarnessText
 
     private static string Plain(string text) => Thought.Replace(RelaisLocalModel.Unsealed(text), "").Trim();
 
+    // First-person announcements, checked on whole sentences only. A question, a quotation or an explanation alongside
+    // an announcement can be a useful answer in its own right.
+    private static readonly Regex SearchIntent = new(
+        @"^(?:(?:bonjour|bien sûr|d['’]accord|un instant)[,!]?\s+)?je\s+(?:(?:vais\s+|suis\s+en\s+train\s+de\s+)(?:(?:d['’]abord|maintenant)\s+)?(?:chercher|rechercher|vérifier|consulter|regarder|relire|examiner|lire)|cherche|recherche|vérifie|consulte|regarde|relis|examine|lance\s+une\s+recherche)\b",
+        Options);
+    private static readonly Regex Courtesy = new(@"^(?:bonjour|bien sûr|d['’]accord|un instant|merci de patienter)[.!…\s]*$", Options);
+    private static readonly Regex MoreThanIntent = new(@"[?;:]|\b(?:mais|car|voici|voilà|vous pouvez|vous devez|je constate|je vous conseille)\b", Options);
+
+    internal static bool OnlyAnnouncesSearch(string plain)
+    {
+        bool announced = false;
+        for (int at = 0, end; at < plain.Length; at = end)
+        {
+            end = RelaisHarnessClaims.SentenceEnd(plain, at);
+            var sentence = plain[at..end].Trim();
+            if (sentence.Length == 0 || Courtesy.IsMatch(sentence)) continue;
+            if (!SearchIntent.IsMatch(sentence) || MoreThanIntent.IsMatch(sentence)) return false;
+            announced = true;
+        }
+        return announced;
+    }
+
     /// <summary>States are written by the application: what says something was sent, recorded or changed is left out.</summary>
     internal static (string Text, bool Claimed) Clean(string text, IReadOnlyCollection<RelaisToolTicket>? tickets = null) => RelaisHarnessClaims.Without(Plain(text), tickets ?? []);
 

@@ -72,7 +72,7 @@ public sealed partial class PilotApplication
         return RelaisGenerationSettings.Create(Text(args, "thinking", 16, "auto"), temperature);
     }
 
-    private async Task<object?> AskWithChatPolicyAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
+    private async Task<object?> AnswerWithChatPolicyAsync(JsonElement args, bool live, Func<JsonElement, CancellationToken, Task<object?>> ask, CancellationToken ct)
     {
         if (SessionLocked) throw new InvalidOperationException("Déverrouillez le poste pour utiliser le chat.");
         var snapshot = CurrentRelaisChat();
