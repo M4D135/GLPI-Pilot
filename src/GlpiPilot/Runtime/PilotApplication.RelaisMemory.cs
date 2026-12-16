@@ -64,6 +64,8 @@ public sealed partial class PilotApplication
     private void CloseRelaisMemory()
     {
         CloseKbza();
+        _lastInterrupted = null;
+        lock (_relaisDocumentsGate) { _documentScan = null; _relaisSelection = null; }
         _relaisMemory?.Close();
         _relaisSeen.Clear(); _relaisErasures.Clear(); _relaisShown.Clear();
     }
@@ -107,7 +109,12 @@ public sealed partial class PilotApplication
         var recall = RelaisRecallOf(live, owner, sight, Flag(args, "rerank"), Text(args, "omitMemory", 200));
         object? result;
         _relaisRecall.Value = recall;
-        try { result = await ask(args, ct).ConfigureAwait(false); }
+        using var postponed = new DeferredRelaisRecall(this, recall, live, args, ct);
+        try
+        {
+            result = await ask(args, ct).ConfigureAwait(false);
+            await postponed.CompleteAsync(result, ct).ConfigureAwait(false);
+        }
         finally { _relaisRecall.Value = null; }
         ShownRelais(result, live);
         var steps = sight.Skipped == 0 ? recall.Steps : [.. recall.Steps, $"Mémoire : {(sight.Skipped == 1 ? "un souvenir lié à un ticket n’a pas été vérifié" : sight.Skipped + " souvenirs liés à un ticket n’ont pas été vérifiés")} dans GLPI, et n’a pas servi."];

@@ -17,7 +17,13 @@ try
         await Reject(() => store.AppendSearchIndexPageAsync(state.RunId, Page(1000, 1000, 180000) with { Scope = "other-account" }), "foreign account/profile/entity cannot append");
         await Reject(() => store.AppendSearchIndexPageAsync(state.RunId, Page(0, 1000, 180000)), "wrong checkpoint rejected");
         var duplicate = Page(1000, 1000, 180000); duplicate = duplicate with { Rows = duplicate.Rows.Take(1).Concat(new[] { duplicate.Rows[0] }).Concat(duplicate.Rows.Skip(2)).ToArray() };
-        await Reject(() => store.AppendSearchIndexPageAsync(state.RunId, duplicate), "non-monotonic identities roll back the entire page");
+        int duplicatePagesRejected = 0, rolledBack = 0;
+        async Task RejectDuplicate(TicketSearchIndexPage page)
+        {
+            await Reject(() => store.AppendSearchIndexPageAsync(state.RunId, page), "duplicate title identities roll back the entire page");
+            duplicatePagesRejected++;
+        }
+        await RejectDuplicate(duplicate);
         state = await store.GetSearchIndexRunAsync(state.RunId);
         Check(state.Indexed == 1000 && (await store.SearchTicketIndexAsync(state.RunId, state.Scope, "1001")).Total == 0, "no partial page is committed after a failed append");
         for (int start = 1000; start < 70000; start += 1000) state = await store.AppendSearchIndexPageAsync(state.RunId, Page(start, 1000, 180000));
@@ -29,6 +35,24 @@ try
         var resumedAt = state.Pages;
         for (int start = 70000; start < 180000; start += 1000)
         {
+            if (start == 120000)
+            {
+                var current = state;
+                using var interruption = new CancellationTokenSource();
+                interruption.Cancel();
+                try
+                {
+                    await store.AppendSearchIndexPageAsync(state.RunId, Page(start, 1000, 180000), interruption.Token);
+                    throw new Exception("A cancelled index page was written.");
+                }
+                catch (OperationCanceledException) { rolledBack++; }
+                store = new TicketLibraryStore(path);
+                state = await store.ReadSearchIndexStateAsync("source");
+                Check(state.Pages == current.Pages && state.Indexed == current.Indexed && state.NextStart == start,
+                    "an interrupted page is resumed at the same offset");
+                var repeat = Page(start, 1000, 180000);
+                await RejectDuplicate(repeat with { Rows = [repeat.Rows[0], .. repeat.Rows.Take(999)] });
+            }
             var append = store.AppendSearchIndexPageAsync(state.RunId, Page(start, 1000, 180000));
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var active = await store.SearchTicketIndexAsync(state.RunId, state.Scope, "1001");
@@ -39,7 +63,7 @@ try
         timings.Sort();
         double Quantile(double q) => Math.Round(timings[(int)Math.Ceiling(q * timings.Count) - 1], 2);
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { titles = state.Indexed, resumedPages = state.Pages - resumedAt,
-            requests = timings.Count, p50Ms = Quantile(.50), p95Ms = Quantile(.95), duplicatePagesRejected = 1 }));
+            requests = timings.Count, p50Ms = Quantile(.50), p95Ms = Quantile(.95), duplicatePagesRejected, interruptedPages = rolledBack }));
         state = await store.SetSearchIndexStateAsync(state.RunId, "completed", "exact fixture");
         Check(state.Complete && state.Indexed == 180000 && state.Pages == 180 && state.NextStart == 180000, "180000 active/resolved/closed titles completed without a hidden row ceiling");
         var last = await store.SearchTicketIndexAsync(state.RunId, state.Scope, "180000");

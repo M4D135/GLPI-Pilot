@@ -47,6 +47,7 @@ function renderHandover(ctx, body, revision) {
             } finally { owner.value = i.waitingFor; owner.disabled = false; }
           });
           return el('article', {}, el('strong', { text: 'Nº ' + i.id + ' · ' + i.title }), summary,
+            note(i.basis + (i.at ? ' · ' + date(i.at) : '') + (i.waitingFor ? ' · correction locale' : '')),
             toolbar(include.element, commit.element, field('Attente locale', owner)));
         }), items.length ? pager(page, 25, items.length, n => { page = n; drawRows(); }) : note('Aucun dossier correspondant.'));
       compose();
@@ -65,6 +66,11 @@ async function possibleOutages(ctx, body, revision) {
   body.replaceChildren(note('Hypothèses du ' + data.day + ' · trois demandes ou plus sur un même service, sur 60 minutes lorsque les heures sont lisibles. Tickets non résolus identifiables du relevé, y compris les statuts inconnus. ' + (data.complete ? '' : 'Couverture partielle.')),
     ...data.groups.map(group => el('details', {},
       el('summary', { text: 'Hypothèse · ' + group.service + ' · ' + (group.site || 'Site inconnu') + ' · ' + group.range + ' · ' + group.tickets.length + ' dossiers' }),
+      ...group.symptoms.map(s => el('details', {},
+        el('summary', { text: 'Symptôme possible · ' + s.label + ' · ' + s.ids.length + ' dossiers' }),
+        note('Rapprochement par vocabulaire du titre et de la description. Vérifier les fiches.'),
+        ...group.tickets.filter(t => s.ids.includes(t.id)).map(t => toolbar(ticketButton(t.id,
+          () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision })), el('span', { text: t.time + ' · ' + t.title }))))),
       note(group.terms.length ? 'Mots communs dans au moins trois titres · ' + group.terms.join(', ') : 'Pas de symptôme commun confirmé par les titres. Vérifiez le lien entre ces demandes.'),
       !group.site || !group.timed ? note('Rapprochement moins précis. Le lieu ou le créneau exact reste à vérifier.') : null,
       ...group.tickets.map(t => toolbar(ticketButton(t.id, () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision })),

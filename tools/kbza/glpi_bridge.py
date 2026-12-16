@@ -709,26 +709,80 @@ class Bridge:
         # lookup details must never leave the host callback through UI results.
         return [{key: value for key, value in source.items() if key != "help"} for source in sources]
 
+    @staticmethod
+    def _latest_correction(ids, relations, visible):
+        """Follow registered replacement links only. The last human declaration wins over earlier versions."""
+        targets = set(ids)
+        latest = None
+        visited = set()
+        while targets:
+            links = [link for link in relations if link["target"]["id"] in targets and link["relation"] == "replaces"]
+            if not links:
+                break
+            latest = max(links, key=lambda link: link["sequence"])
+            key = latest["source"]["id"]
+            if key in visited or key not in visible or latest["target"]["id"] not in visible:
+                return False
+            visited.add(key)
+            targets = {key}
+        return latest
+
+    @staticmethod
+    def _correction_label(relation, replacement):
+        return ("Correction déclarée le " + relation["recorded_at"][:10] + " · " + replacement["text"][:1200]
+                + ("…" if len(replacement["text"]) > 1200 else "") + " · À vérifier dans le passage " + replacement["id"] + ".")
+
     def recall(self, args):
         self.configure()
         self.adapter.last_search = {}
         query = text(args.get("query"), 2000)
-        packet = self._engine().context(query, max_chars=8000, limit=6)
-        candidates, records = [], []
-        for source in packet.get("sources", []):
-            record = self.journal.read_record(source["record_type"], source["id"], source["revision"], source["sha256"])
-            refs = self._sources_of(record)
-            if refs is None:
+        from kbza_core.conversation_revisions import ConversationRevisions
+        alternatives = args.get("aliases", [])
+        if type(alternatives) is not list or len(alternatives) > 3:
+            raise ValueError("invalid_local_vocabulary")
+        engine = self._engine()
+        packet = engine.context(query, max_chars=16000, limit=12)
+        comparisons = set(self.adapter.last_search.get("comparedIds", []))
+        compared = self.adapter.last_search.get("embeddingCompleted", False) and self.adapter.last_search.get("vectorsScanned", 0) > 0
+        # FTS can require every query word. Search the validated alternative separately so the
+        # original spelling is not mandatory in a passage that uses only the local abbreviation.
+        results = list(packet.get("sources", []))
+        for alias in dict.fromkeys(text(item, 80) for item in alternatives):
+            if any(re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", source["text"], flags=re.IGNORECASE) for source in results):
                 continue
-            candidates.append({"id": source["id"], "sources": refs})
+            alternate = engine.context(alias, max_chars=6000, limit=4)
+            if alternate["revision_graph"] != packet["revision_graph"]:
+                raise ValueError("conversation_revision_graph_changed")
+            results.extend(alternate.get("sources", []))
+            comparisons.update(self.adapter.last_search.get("comparedIds", []))
+            compared |= self.adapter.last_search.get("embeddingCompleted", False) and self.adapter.last_search.get("vectorsScanned", 0) > 0
+        originals, records = {}, []
+        for source in results:
+            record = self.journal.read_record(source["record_type"], source["id"], source["revision"], source["sha256"])
+            originals[record["id"]] = record
             records.append(source)
-        visible = self.adapter.wire.request("visible", {"candidates": candidates}) if candidates else []
-        if type(visible) is not list or any(type(value) is not str for value in visible):
-            raise ValueError("visibility_reply_invalid")
-        allowed = set(visible)
+        # Native GLPI capture gives the question and its answer the same turn prefix.
+        # A neighbour from a different turn, even in the same session, is never attached as its answer.
+        partners = {}
+        for record in list(originals.values()):
+            if record["record_type"] != "event" or not re.fullmatch(r"glpi:[a-f0-9]{64}:(?:user|assistant)", record["id"]):
+                continue
+            role = "assistant" if record["role"] == "user" else "user"
+            other = record["id"].rsplit(":", 1)[0] + ":" + role
+            try:
+                peer = originals.get(other) or self.journal.read_record("event", other)
+            except ValueError:
+                continue
+            if peer["session_id"] == record["session_id"] and peer["role"] == role and peer["text"] != "[oublié]":
+                partners[record["id"]] = other
+                originals[other] = peer
+        context = ConversationRevisions(self.journal).context(list(originals.values()), limit=16)
+        if context["revision"] != packet["revision_graph"]:
+            raise ValueError("conversation_revision_graph_changed")
+        allowed = self._visible_records(context["records"])
         kept = [source for source in records if source["id"] in allowed]
         notices = {}
-        for relation in packet.get("correction_relations", []):
+        for relation in context["relations"]:
             target, replacement = relation["target"]["id"], relation["source"]["id"]
             if target not in allowed or replacement not in allowed:
                 kept = [source for source in kept if source["id"] not in {target, replacement}]
@@ -736,18 +790,43 @@ class Bridge:
             notices.setdefault(target, []).append("Déclaration " + ("remplacée" if relation["relation"] == "replaces" else "contestée")
                 + " par le passage " + replacement + ". Ne pas la présenter comme actuelle sans cette correction.")
             notices.setdefault(replacement, []).append("Correction déclarée du passage " + target + ", sans validation automatique de vérité.")
+        verified = {row["id"]: row for row in context["records"] if row["id"] in allowed}
+        revised = []
         for source in kept:
             source["correctionNotice"] = " ".join(notices.get(source["id"], []))
             record = self.journal.read_record(source["record_type"], source["id"], source["revision"], source["sha256"])
             events = [record] if record["record_type"] == "event" else [self.journal.read_record("event", item["event_id"]) for item in record["sources"]]
+            source["conversation"] = events[0]["session_id"] if events else ""
+            targets = [source["id"], *(event["id"] for event in events)]
+            peer = verified.get(partners.get(source["id"]))
+            if peer:
+                targets.append(peer["id"])
+            latest = self._latest_correction(targets, context["relations"], verified)
+            if latest is False or context["warnings"] or source.get("correction_links_complete") is False:
+                continue
+            if latest:
+                ref = latest["source"]
+                replacement = self.journal.read_record(ref["record_type"], ref["id"], ref["revision"], ref["sha256"])
+                if replacement["record_type"] != "event" or replacement["role"] != "user":
+                    continue
+                source["currentCorrection"] = self._correction_label(latest, replacement)
+                source["correctionNotice"] = "Conseil remplacé. " + source["currentCorrection"]
+                source["correctedAt"] = latest["recorded_at"]
+                events.append(replacement)
+            elif peer and not source["correctionNotice"] and peer["id"] not in notices:
+                source["turnPeer"] = {"role": peer["role"], "text": peer["text"][:600] + ("…" if len(peer["text"]) > 600 else "")}
+                events.append(peer)
+            revised.append(source)
             source["references"] = [{"conversation": event["session_id"], "id": event["id"], "revision": event["revision"],
-                "sha256": event["sha256"], "graph": packet.get("revision_graph", self._revision_graph())} for event in events]
+                "sha256": event["sha256"], "graph": context["revision"]} for event in events]
+        if context["revision"] != self._revision_graph():
+            raise ValueError("conversation_revision_graph_changed")
+        kept = sorted(revised, key=lambda source: not source.get("currentCorrection"))
         # Never pass the original packet text: it can contain a withheld source.
         return {"schema": SCHEMA, "sources": kept, "withheld": len(records) - len(kept),
                 "backend": packet.get("backend"), "warnings": packet.get("warnings", []),
-                "revisionGraph": packet.get("revision_graph", self._revision_graph()),
-                "vectorComparison": self.adapter.last_search.get("embeddingCompleted", False) and self.adapter.last_search.get("vectorsScanned", 0) > 0,
-                "comparedIds": [row["id"] for row in kept if row["id"] in self.adapter.last_search.get("comparedIds", [])],
+                "revisionGraph": context["revision"], "vectorComparison": bool(compared),
+                "comparedIds": list(dict.fromkeys(row["id"] for row in kept if row["id"] in comparisons)),
                 "rerank": self.adapter.last_search.get("rerank", ""),
                 "truth": "not_assessed", "network": "not_used"}
 
@@ -769,7 +848,22 @@ class Bridge:
 
     def _history_visibility(self, records):
         from kbza_core.conversation_revisions import ConversationRevisions
-        context = ConversationRevisions(self.journal).context(records, limit=16)
+        # A window can start at the assistant reply. Inspect its paired premise even then,
+        # without disclosing any additional content to the caller.
+        originals = {row["id"]: row for row in records}
+        previous = {}
+        for record in records:
+            if not re.fullmatch(r"glpi:[a-f0-9]{64}:assistant", record["id"]):
+                continue
+            key = record["id"].rsplit(":", 1)[0] + ":user"
+            try:
+                parent = originals.get(key) or self.journal.read_record("event", key)
+            except ValueError:
+                continue
+            if parent["session_id"] == record["session_id"] and parent["text"] != "[oublié]":
+                previous[record["id"]] = key
+                originals[key] = parent
+        context = ConversationRevisions(self.journal).context(list(originals.values()), limit=16)
         visible = self._visible_records(context["records"])
         notices = {}
         for relation in context["relations"]:
@@ -780,6 +874,14 @@ class Bridge:
             notices.setdefault(target, []).append("Déclaration " + ("remplacée" if relation["relation"] == "replaces" else "contestée")
                 + " par le passage " + replacement + ". Consulter cette correction avant de présenter la déclaration comme actuelle.")
             notices.setdefault(replacement, []).append("Correction déclarée du passage " + target + ", sans validation automatique de vérité.")
+        by_id = {row["id"]: row for row in context["records"]}
+        for record in records:
+            latest = self._latest_correction([record["id"], previous.get(record["id"])], context["relations"], visible)
+            if latest is False:
+                visible.pop(record["id"], None)
+            elif latest:
+                replacement = by_id[latest["source"]["id"]]
+                notices[record["id"]] = ["Conseil remplacé. " + self._correction_label(latest, replacement)]
         if context["warnings"]:
             for record in records:
                 notices.setdefault(record["id"], []).append("Liens de correction partiellement examinés ; ne pas déduire l’état actuel du seul passage.")
@@ -833,6 +935,30 @@ class Bridge:
         references = [self._record_references(row) for row in rows]
         visible = self._visible_references(set().union(*references))
         kept = [row for row, refs in zip(rows, references) if refs and refs <= visible]
+        if action in {"memory-views", "learn-review"} and kept:
+            from kbza_core.conversation_revisions import ConversationRevisions
+            revisions = ConversationRevisions(self.journal)
+            if revisions.status()["relation_count"]:
+                reviewed = []
+                for item in kept:
+                    refs = self._record_references(item)
+                    originals = [self.journal.read_record(kind, key) for kind, key in refs]
+                    context = revisions.context(originals, limit=16)
+                    # Preserve the signed quote. Rebuild only its current display, with rights verified again.
+                    if context["warnings"]:
+                        continue
+                    if context["relations"]:
+                        permitted = self._visible_records(context["records"])
+                        ids = {key for kind, key in refs}
+                        ids.update(ref["event_id"] for row in originals if row["record_type"] == "learning" for ref in row["sources"])
+                        latest = self._latest_correction(ids, context["relations"], permitted)
+                        if latest is False:
+                            continue
+                        if latest:
+                            replacement = next(row for row in context["records"] if row["id"] == latest["source"]["id"])
+                            item = {**item, "correctionNotice": "Conseil remplacé. " + self._correction_label(latest, replacement)}
+                    reviewed.append(item)
+                kept = reviewed
         return {**value, field: kept, "withheld": len(rows) - len(kept), "visibility": "source_rights_revalidated"}
 
     def _title(self, conversation):
@@ -857,7 +983,7 @@ class Bridge:
                     continue
             items.append({"id": row["session_id"], "title": row["title"] or "Conversation sans titre",
                 "startedAt": row["started_at"], "updatedAt": row["ended_at"], "messages": row["counts"]["events"],
-                "retained": True, "learning": "per_message"})
+                "retained": True, "learning": "per_message", "deletePreview": True})
         return {"sessions": items, "after": page["next_before"], "hasMore": page["next_before"] is not None}
 
     def conversation_read(self, args):
@@ -949,9 +1075,9 @@ class Bridge:
             "truth": "not_assessed", "ordering": "declared_sequence", "sequenceGaps": page["sequence_gaps"]}
 
     def conversation_search(self, args):
-        if set(args) - {"query", "limit"}:
+        if set(args) - {"query", "limit", "aliases"}:
             raise ValueError("invalid_conversation_search")
-        found = self.recall({"query": args.get("query")})
+        found = self.recall({"query": args.get("query"), "aliases": args.get("aliases", [])})
         limit = min(12, max(1, args.get("limit", 12)))
         matches, seen = [], set()
         for source in found["sources"]:
@@ -1040,8 +1166,8 @@ class Bridge:
             db.execute("UPDATE conversation_session_meta SET title=?,details=? WHERE session_id=?", (title, canonical(details), conversation))
         return {"id": conversation, "title": title}
 
-    def conversation_delete(self, args):
-        if set(args) != {"conversation", "mode"} or args["mode"] != "all":
+    def conversation_delete(self, args, preview=False):
+        if set(args) - {"revision"} != {"conversation", "mode"} or args["mode"] != "all":
             raise ValueError("invalid_conversation_delete")
         conversation = identifier(args["conversation"])
         with self.journal._connection() as db:
@@ -1052,6 +1178,11 @@ class Bridge:
             "targets": [{"record_type": "event", "id": row["event_id"]} for row in rows[:50]], "mode": "record",
             "actor": "glpi-user", "reason": "Suppression complète de cette conversation GLPI"}
         plan = self.forgetting("forget-plan", {"payload": payload}, whole_session=conversation)
+        if preview:
+            return {"id": conversation, "revision": plan["revision"], "state": plan["state"],
+                "impact": plan["impact"], "managed_backups_affected": plan["managed_backups_affected"]}
+        if "revision" in args and args["revision"] != plan["revision"]:
+            raise ValueError("conversation_deletion_preview_changed")
         if plan["state"] == "blocked":
             return {"deleted": False, "id": conversation, "state": "blocked", "blocking": plan.get("blocked", []),
                 "nextAction": "glpi-space-clear-plan", "scopeWideActionRequiresSeparateConfirmation": True,
@@ -1061,7 +1192,7 @@ class Bridge:
             db.execute("CREATE TABLE IF NOT EXISTS glpi_deleted_conversations(session_id TEXT PRIMARY KEY)")
             db.execute("INSERT OR IGNORE INTO glpi_deleted_conversations VALUES (?)", (conversation,))
             db.execute("UPDATE conversation_session_meta SET origin='excluded',title='Conversation oubliée' WHERE session_id=?", (conversation,))
-        return {"deleted": True, "id": conversation, "events": len(rows),
+        return {"deleted": True, "id": conversation, "events": len(rows), "impact": plan["impact"], "receipt": payload["id"],
             "derived": sum(row["record_type"] == "learning" for row in result["records"]),
             "nativePurged": result["native_purge"]["state"] == "done"}
 
@@ -1178,7 +1309,26 @@ class Bridge:
                             seen.add(key)
                 return original
 
+            def _view(self, payload, order, blocked):
+                view = super()._view(payload, order, blocked)
+                # Same database snapshot as the forget plan. A consolidated card has exactly one learning id.
+                events = [row for row in order if row["record_type"] == "event"]
+                proposals = {row["id"] for row in order if row["record_type"] == "learning"}
+                cards = self._summary_count
+                sessions = {row["row"]["session_id"] for row in events}
+                view["impact"] = {"messages": len(events), "conversations": len(sessions),
+                    "derivedMessages": sum(bool(row["cascade"]) for row in events),
+                    "proposals": len(proposals) - cards, "summaries": cards,
+                    "corrections": sum(item["table"] == "conversation_revisions" for item in blocked),
+                    "protected": bool(blocked)}
+                return view
+
             def _blocking(self, db, order):
+                # The KBZA view signature omits db. Count cards here on the same connection and transaction.
+                proposals = {row["id"] for row in order if row["record_type"] == "learning"}
+                self._summary_count = 0
+                if proposals and db.execute("SELECT 1 FROM sqlite_master WHERE name='conversation_consolidation_cards'").fetchone():
+                    self._summary_count = len(proposals.intersection(row[0] for row in db.execute("SELECT learning_id FROM conversation_consolidation_cards")))
                 # This adapter-owned table contains ticket/document references,
                 # never original conversation text. Its entries are removed
                 # below. All canonical KBZA relationship guards stay in force.
@@ -1269,7 +1419,9 @@ class Bridge:
             return self.correct(args)
         custom = {"glpi-conversations": self.conversations, "glpi-conversation-read": self.conversation_read,
             "glpi-conversation-search": self.conversation_search, "glpi-conversation-rename": self.conversation_rename,
-            "glpi-conversation-delete": self.conversation_delete, "glpi-consolidation-draft": self.consolidation_draft,
+            "glpi-conversation-delete": self.conversation_delete,
+            "glpi-conversation-delete-plan": lambda value: self.conversation_delete(value, preview=True),
+            "glpi-consolidation-draft": self.consolidation_draft,
             "glpi-rebuild": self.rebuild, "glpi-purge-derived": self.purge_derived, "glpi-conversation-window": self.conversation_window,
             "glpi-conversation-current": self.conversation_current,
             "glpi-space-clear-plan": self.space_clear_plan, "glpi-space-clear-apply": self.space_clear_apply}

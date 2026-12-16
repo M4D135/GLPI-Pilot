@@ -78,6 +78,7 @@ public sealed partial class TeamWorkspaceStore
             next.CreatedAt = old?.CreatedAt ?? DateTimeOffset.UtcNow; next.UpdatedAt = DateTimeOffset.UtcNow;
             next.CentralRevision = old?.CentralRevision ?? 0; next.Revision = (old?.Revision ?? 0) + 1; next.Pending = true; next.Conflicts = old?.Conflicts ?? 0;
             if (old is not null && TeamWorkspaceCodec.ContentHash(old) == TeamWorkspaceCodec.ContentHash(next)) { saved.Add(old); continue; }
+            CalendarWorkspaceDocuments.RecordBase(next, old);
             await Put(db, tx, next, ct); await Queue(db, tx, next, ct); saved.Add(next); writtenIds.Add(next.Id);
         }
         if (writtenIds.Count > 0) await QueueCalendarBatchAsync(db, tx, writtenIds, ct);

@@ -376,3 +376,54 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant-send { min-width: 38px; min-height: 38px; }
   .assistant-status-fold[open] { max-height: 35dvh; overflow-y: auto; }
 }
+
+.assistant-ocr-preview { max-height: 55vh; overflow: auto; }
+.assistant-ocr-preview img { display: block; max-width: 100%; height: auto; }
+.assistant-ocr-preview.is-zoomed img { max-width: none; }
+.assistant-queue, .assistant-engine-summary, .assistant-shortcuts { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.assistant-queue[hidden] { display: none; }
+.assistant-queue { padding: 8px 12px; background: var(--surface-2); border-inline-start: 3px solid var(--accent); }
+.assistant-queue ul { padding-inline-start: 18px; margin-block-end: 0; }
+.assistant-queue li + li { margin-block-start: 6px; }
+.assistant :is(.assistant-queue,.assistant-engine-summary,.assistant-shortcuts) > summary { cursor: pointer; color: var(--muted); font-weight: 650; }
+.assistant :is(.assistant-queue,.assistant-engine-summary,.assistant-shortcuts)[open] > summary { margin-block-end: 7px; }
+.assistant-estimate, .assistant-evidence-row small { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.assistant-evidence .button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 -3px var(--accent); background: var(--accent-soft); }
+.assistant-evidence > .assistant-row { margin-block: 8px; }
+.assistant-evidence-row { margin-block-start: 10px; }
+.assistant-evidence-row p { line-height: 1.55; }
+.assistant .assistant-source:focus, .assistant .assistant-ref:focus, .assistant .assistant-msg:focus,
+.assistant .assistant-source button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.assistant :is(button,summary,.assistant-msg,.assistant-source) { scroll-margin-block: 12px max(120px, 26dvh); }
+.assistant-msg.is-assistant .assistant-bubble, .assistant-composer { grid-template-columns: minmax(0, 1fr); }
+.assistant .assistant-input { width: 0; min-width: 0; flex: 1 1 0; }
+.assistant-compose-box { min-width: 0; max-width: 100%; }
+.assistant-workspace { container-type: inline-size; }
+@container (max-width: 670px) {
+  .assistant { gap: 8px; }
+  .assistant .assistant-avatar, .assistant .assistant-bar-gap { display: none; }
+  .assistant .assistant-switch { flex-wrap: wrap; max-width: 100%; }
+  .assistant .assistant-bar, .assistant .assistant-row, .assistant .assistant-compose-box { gap: 6px; }
+  .assistant .assistant-msg.is-assistant .assistant-bubble, .assistant .assistant-source { padding: 10px; }
+  .assistant .assistant-conversation-preferences { padding: 8px; }
+  .assistant .assistant-components-used { grid-template-columns: minmax(0,1fr); }
+  .assistant .assistant-input { max-height: 22dvh; }
+  .assistant .assistant-evidence-row { padding-inline: 5px; }
+  .assistant .assistant-hint:not(.is-warning) { display: none; }
+  .assistant .assistant-hint.is-warning { display: block; }
+  .assistant .assistant-source-head, .assistant .assistant-progress { flex-wrap: wrap; }
+  .assistant-workspace :is(details,fieldset,select,button,.button,label,pre,.assistant-row > *) {
+    min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  }
+  .assistant-workspace :is(.assistant-bubble,.assistant-sources,.assistant-source,.assistant-meta,.assistant-components,.assistant-conversation-preferences) {
+    max-width: 100%; min-width: 0; overflow-wrap: anywhere;
+  }
+  .assistant-workspace :is(.assistant-action,.assistant-bubble,.assistant-source) pre { white-space: pre-wrap; }
+  .assistant .assistant-send { min-width: 40px; min-height: 40px; padding-inline: 10px; }
+}
+@media (max-height: 580px) {
+  .assistant .assistant-input { max-height: 20dvh; }
+  .assistant .assistant-composer { padding-block: 3px; }
+  .assistant .assistant-hint:not(.is-warning) { display: none; }
+  .assistant .assistant-status-fold[open] { max-height: 30dvh; overflow-y: auto; }
+}

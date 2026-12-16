@@ -12,7 +12,7 @@ public sealed partial class PilotApplication
         WorkRegister("workplace.enrichment.get", a => WorkEnrichmentView());
         WorkRegister("workplace.enrichment.prepare", WorkPrepareEnrichment);
         WorkRegister("workplace.enrichment.update", WorkUpdateEnrichment);
-        WorkRegister("workplace.enrichment.open", a => { var q = WorkEnrichment(); var key = Text(a, "ticketKey", 64); var ticket = q.Tickets.SingleOrDefault(t => WorkplaceStore.TicketKey(t) == key) ?? throw new InvalidOperationException("Référence absente de la file."); var doc = WorkDocument().Copy(); var p = WorkplaceStore.Remember(doc, WorkValidateReference(ticket), "Ticket " + ticket.Id); WorkSave(doc); return new { ticketKey = p.Key }; });
+        WorkRegister("workplace.enrichment.open", a => { var q = WorkEnrichment(); var key = Text(a, "ticketKey", 64); var ticket = q.Tickets.SingleOrDefault(t => WorkplaceStore.TicketKey(t) == key) ?? throw new InvalidOperationException("Référence absente de la file."); var doc = WorkDocument().Copy(); var p = WorkplaceStore.Remember(doc, WorkValidateReference(ticket), "Ticket " + ticket.Id, open: false); WorkSave(doc); return new { ticketKey = p.Key }; });
         Register("workplace.enrichment.run", WorkRunEnrichmentAsync);
     }
     private TicketEnrichmentQueue WorkEnrichment() => _workplaceEnrichment ??= TicketEnrichmentService.Load(DataPath("ticket-enrichment.json"));

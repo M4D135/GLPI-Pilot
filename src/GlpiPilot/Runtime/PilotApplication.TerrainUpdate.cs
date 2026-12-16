@@ -41,7 +41,11 @@ public sealed partial class PilotApplication
         token = value.Id, version = value.Package.Version, edition = value.Package.Edition, commit = value.Package.SourceCommit,
         archiveSha256 = value.ArchiveSha256, files = value.Files.Count, value.IsRollback,
         signature = new { value.Signature.Status, value.Signature.Publisher, value.Signature.CertificateSha256, value.Signature.Description },
-        backup = value.BackupRoot
+        backup = value.BackupRoot,
+        impact = UpdateService.InspectImpact(value),
+        preservedModels = RelaisModelCatalog.ChatIds.Append(RelaisModelCatalog.MeaningId).Append(RelaisModelCatalog.RankingId)
+            .Select(RelaisModelCatalog.Get).Where(model => RelaisModelCatalog.WeightsPath(RelaisModelCatalog.PackDirectory, model) is { } path
+                && !UpdateService.Within(path, value.InstallRoot)).Select(model => model.Name).ToArray()
     };
     private async Task<object?> TerrainSelectUpdateAsync(JsonElement args, CancellationToken ct)
     {
@@ -77,6 +81,8 @@ public sealed partial class PilotApplication
             throw new InvalidOperationException("La politique de confiance a changé. Vérifiez de nouveau le pack avant installation.");
         if (_terrainTourDirty || _terrainCityDraft is not null && TerrainDigest(_terrainCityDraft) != _terrainCityBaseline)
             throw new InvalidOperationException("Enregistrer ou abandonner les brouillons de référentiel et de tournée avant de fermer l’application pour sa mise à jour.");
+        var impact = await Task.Run(() => UpdateService.InspectImpact(prepared), ct);
+        if (impact.Insufficient) throw new InvalidOperationException("Espace insuffisant pour le remplacement et sa sauvegarde. Libérez de la place puis vérifiez de nouveau le pack.");
         ct.ThrowIfCancellationRequested(); SaveSettings();
         // The updater replaces this executable and the pack, both held by the resident engine of the local model and by the component.
         await StopRelaisHarnessAsync(ct);

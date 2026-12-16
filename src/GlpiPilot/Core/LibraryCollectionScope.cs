@@ -214,6 +214,7 @@ public static class LibraryCollectionScopePlanner
         // The inventory may have hundreds of columns. A durable worklist needs only selection evidence;
         // the subsequent targeted GLPI index supplies the actual acquisition metadata.
         var auditColumns = fields.Select(field => field.Index).Concat(dateIndex is { } auditDate ? new[] { auditDate } : Array.Empty<int>())
+            .Concat(roles.Values.Where(c => c.Role is "priority" or "entity" && c.Index.HasValue).Select(c => c.Index!.Value))
             .Distinct().Order().ToArray();
         var auditHeaders = auditColumns.Select(index => data.Headers[index]).ToList();
         var plan = new LibraryCollectionPlan

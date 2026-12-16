@@ -38,6 +38,56 @@ public static class CalendarWorkspaceDocuments
         if (item.Kind != ResourceKind || item.Payload is null) throw new InvalidDataException("Ressource de calendrier introuvable.");
         return item.Payload.Value.Deserialize<CalendarResource>(TeamWorkspaceCodec.Json) ?? throw new InvalidDataException("Ressource illisible.");
     }
+    private static Dictionary<string, string> FieldDigests(CalendarIntervention item)
+    {
+        static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, TeamWorkspaceCodec.Json)));
+        return new(StringComparer.Ordinal)
+        {
+            ["schedule"] = Hash(new { item.StartLocal, item.EndLocal, item.TimeZoneId, item.StartOffsetMinutes, item.EndOffsetMinutes, item.AllDay }),
+            ["place"] = Hash(new { item.SiteId, item.Location, item.Address, item.Remote }),
+            ["participants"] = Hash(item.ParticipantKeys.Order(StringComparer.Ordinal).ToArray()),
+            ["notes"] = Hash(item.Notes),
+            ["details"] = Hash(new { item.Title, item.Kind, item.State, item.Tickets, item.Contact, item.Equipment,
+                item.RequiredSkills, item.TravelBeforeMinutes, item.TravelAfterMinutes, item.ReminderMinutes })
+        };
+    }
+
+    // Only the durable previous item can establish the base, never a submitted editor payload.
+    internal static void RecordBase(TeamWorkspaceItem next, TeamWorkspaceItem? previous)
+    {
+        if (next.Kind != InterventionKind || next.Deleted) return;
+        var value = ReadIntervention(next);
+        value.MergeBase = null;
+        if (previous is { Deleted: false, CentralRevision: > 0 } && value.Recurrence is null)
+        {
+            var old = ReadIntervention(previous);
+            if (old.Recurrence is null && old.SeriesId == value.SeriesId)
+                value.MergeBase = previous.Pending
+                    ? old.MergeBase?.Revision == previous.CentralRevision ? old.MergeBase : null
+                    : new(previous.CentralRevision, FieldDigests(old));
+        }
+        next.Payload = JsonSerializer.SerializeToElement(value, TeamWorkspaceCodec.Json);
+    }
+
+    internal static Dictionary<string, string>? SuggestFields(TeamWorkspaceItem current, TeamWorkspaceItem incoming)
+    {
+        if (current.Deleted || incoming.Deleted || current.Id != incoming.Id || current.Kind != InterventionKind || incoming.Kind != InterventionKind) return null;
+        var left = ReadIntervention(current); var right = ReadIntervention(incoming);
+        if (left.Recurrence is not null || right.Recurrence is not null || left.SeriesId != right.SeriesId
+            || left.MergeBase is not { Revision: > 0, Fields: { Count: 5 } } x || right.MergeBase is not { Fields: { Count: 5 } } y
+            || x.Revision != y.Revision) return null;
+        var a = FieldDigests(left); var b = FieldDigests(right);
+        var choices = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, digest) in a)
+        {
+            if (!x.Fields.TryGetValue(key, out var baseline) || baseline is not { Length: 64 } || y.Fields.GetValueOrDefault(key) != baseline) return null;
+            if (digest == b[key] || b[key] == baseline) choices[key] = "current";
+            else if (digest == baseline) choices[key] = "incoming";
+            // Both changed independently to different values: leave the field undecided.
+        }
+        return choices;
+    }
+
     public static TeamWorkspaceItem ForIntervention(CalendarIntervention value, string author) => new()
     {
         Id = value.Id, Kind = InterventionKind, Title = value.Title, Author = author,

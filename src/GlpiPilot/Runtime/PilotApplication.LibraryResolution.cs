@@ -33,10 +33,10 @@ public sealed partial class PilotApplication
     }
 
     // The kept tickets answer the Assistant page, and the test bench with the model it names.
-    private async Task<RelaisLocalAnswer> AskRelaisLibraryAsync(JsonElement args, CancellationToken ct)
+    private async Task<RelaisLocalAnswer> AskRelaisLibraryAsync(JsonElement args, CancellationToken ct, TicketLibraryStore? fixture = null)
     {
         var installation = Text(args, "installation", 3000);
-        var allowed = await RelaisInstallationsAsync(ct).ConfigureAwait(false);
+        var allowed = fixture is not null ? await fixture.ReadSourcesAsync(ct) : await RelaisInstallationsAsync(ct).ConfigureAwait(false);
         var documents = RelaisDocumentsForTalk(args, "cache");
         if (installation.Length > 0 && !allowed.Contains(installation, StringComparer.Ordinal))
             throw new InvalidOperationException("Cette installation GLPI n’est pas disponible dans la bibliothèque du poste.");
@@ -56,7 +56,7 @@ public sealed partial class PilotApplication
         using var again = orchestrated ? RelaisDeepAgain(componentModel, ct) : null;
         if (orchestrated && RelaisHarnessReady(componentModel))
         {
-            (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, reasoning, talk, progress, ct).ConfigureAwait(false);
+            (var deep, notice) = await AnswerRelaisLibraryDeepAsync(installation, Text(args, "question", 600), componentModel, reasoning, talk, progress, ct, fixture).ConfigureAwait(false);
             if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");
             if (deep is not null) return Told(deep, "");
         }
@@ -66,7 +66,7 @@ public sealed partial class PilotApplication
             ReportRelaisComponent("opencode", "fallback", notice);
         }
         // The thread is the end of this page's conversation: it goes to the local model only and is never kept.
-        var answer = await TicketLibraryRelaisAssistant.AskAsync(TicketLibrary, installation, Text(args, "question", 600),
+        var answer = await TicketLibraryRelaisAssistant.AskAsync(fixture ?? TicketLibrary, installation, Text(args, "question", 600),
             Text(args, "previous", 600), ct, broad: Flag(args, "broad"), progress: progress,
             talk: talk).ConfigureAwait(false);
         if (SessionLocked) throw new InvalidOperationException("La session est verrouillée.");

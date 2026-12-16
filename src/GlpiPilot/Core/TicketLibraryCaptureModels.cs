@@ -1,5 +1,7 @@
 namespace GlpiPilot.Core;
 
+internal sealed class TicketReadDeniedException() : InvalidOperationException("Lecture refusée par le serveur GLPI.") { }
+
 /// <summary>Local acquisition journal only; never part of the shared GLPI document protocol.</summary>
 public sealed class TicketLibraryCaptureReport
 {
@@ -123,6 +125,7 @@ public static class TicketLibraryCaptureMessages
         "incomplete-content" => "Certaines sections n’ont pas été lues complètement. Les contenus déjà enregistrés restent consultables. Une ancienne copie complète peut avoir été conservée.",
         "read-timeout" => "Le délai de lecture a été dépassé. La fiche pourra être relue.",
         "browser-unavailable" => "La lecture du navigateur n’a pas abouti. Vérifiez la session GLPI avant de reprendre.",
+        "access-denied" => "Lecture refusée par le serveur. Seule une nouvelle lecture explicite peut lever cette exclusion.",
         "invalid-content" => "La fiche reçue n’a pas satisfait les contrôles de structure ou d’identité.",
         "local-changed" => "La copie locale a changé pendant cet essai. Une nouvelle lecture est nécessaire.",
         "local-storage" => "L’enregistrement local n’a pas abouti. Vérifiez le dossier et l’espace disponibles.",
@@ -139,7 +142,7 @@ public static class TicketLibraryCaptureMessages
     };
 
     internal static bool IsKnown(string value) => value is "pending" or "reading" or "cache-reused" or "confirmed"
-        or "awaiting-final-check" or "incomplete-content" or "read-timeout" or "browser-unavailable" or "invalid-content"
+        or "awaiting-final-check" or "incomplete-content" or "read-timeout" or "browser-unavailable" or "invalid-content" or "access-denied"
         or "local-changed" or "local-storage" or "final-check-failed" or "scope-not-confirmed" or "changed-during-capture"
         or "missing-last-modified" or "no-longer-visible" or "interrupted" or "conflicting-version" or "read-near-modification" or "stored-preserved";
 }

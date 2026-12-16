@@ -1,23 +1,42 @@
 using System.Globalization;
 using System.IO;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace GlpiPilot.Core;
 
 public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, string TicketId = "", string DateFrom = "",
-    string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false);
-public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url);
+    string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false,
+    string Location = "", string Equipment = "");
+public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url)
+{
+    public string Location { get; init; } = "";
+    public string Equipment { get; init; } = "";
+    public string Created { get; init; } = "";
+}
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
     string Scope, string SourceUrl, DateTimeOffset ObservedAt)
 {
     public int? PreviousTotal { get; init; }
     public int AlreadyShown { get; init; }
 }
-public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false);
+public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false)
+{
+    public string Event { get; init; } = "";
+    public string Date { get; init; } = "";
+    public string Author { get; init; } = "";
+    public string Body { get; init; } = "";
+    public string Visibility { get; init; } = "";
+    public string Reserve { get; init; } = "";
+}
 public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt)
 {
     /// <summary>The problem as its requester described it, empty when the ticket shows no description.</summary>
     public string Problem { get; init; } = "";
+    public string Location { get; init; } = "";
+    public string Equipment { get; init; } = "";
+    public string Environment { get; init; } = "";
+    public string Reserve { get; init; } = "";
 }
 
 public sealed partial class BrowserService
@@ -42,7 +61,7 @@ public sealed partial class BrowserService
     {
         var id = LiveInput(q.TicketId, 20);
         var normalized = q with { Text = LiveInput(q.Text, 200), TicketId = id.Length == 0 ? "" : TicketReferenceResolver.NormalizeId(id),
-            Group = LiveInput(q.Group, 200), Entity = LiveInput(q.Entity, 200), Category = LiveInput(q.Category, 200), Technician = LiveInput(q.Technician, 200),
+            Location = LiveInput(q.Location, 100), Equipment = LiveInput(q.Equipment, 100), Group = LiveInput(q.Group, 200), Entity = LiveInput(q.Entity, 200), Category = LiveInput(q.Category, 200), Technician = LiveInput(q.Technician, 200),
             StatusGroup = LiveInput(q.StatusGroup, 16), DateFrom = LiveInput(q.DateFrom, 10), DateTo = LiveInput(q.DateTo, 10) };
         if (normalized.Priority is < 1 or > 6 || normalized.StatusCode is < 1 or > 6 || normalized.StatusGroup is not ("" or "active" or "closed")
             || normalized.StatusGroup.Length != 0 && normalized.StatusCode.HasValue)
@@ -99,6 +118,7 @@ public sealed partial class BrowserService
             throw;
         }
         RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total);
+        if (query.TicketId.Length == 0) RelaisTurnFacts.Current?.CandidateTickets(page.Rows.Take(10).Select(row => row.Id));
         RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
     }
@@ -231,6 +251,109 @@ public sealed partial class BrowserService
         }
     }
 
+    // Whitespace may change across inline tags. Keep a character-to-node map for a native Range.
+    // Require one original block, in one frame of this ticket, then recheck it immediately before selection.
+    internal static async Task<bool> HighlightRelaisAsync(IPage page, RelaisAgentCitation source, string passage, CancellationToken ct)
+    {
+        const string script = """
+            ({id,kind,author,date,anchor,quote,paint}) => {
+              const ids = new URL(location.href).searchParams.getAll('id');
+              if (ids.length!==1 || ids[0]!==id) return 0;
+              const flat = x => x.replace(/\s+/g,' ').trim();
+              const item = '.h_item,.timeline-item,[data-timeline-item]';
+              const roots = [...document.querySelectorAll(item)].filter(e=>!e.parentElement.closest(item));
+              const candidates = [];
+              for (const root of roots) {
+                const container=root.querySelector('.h_content,.timeline-content,.timeline-item-content')||root;
+                const signature=[container.className,root.className,root.dataset.itemtype,root.dataset.type].join(' ');
+                if (kind==='Solution'&&!/solution/i.test(signature) || kind==='Suivi'&&!/followup/i.test(signature) ||
+                    kind==='Tâche'&&!/task/i.test(signature) || kind==='Description initiale'&&!/ITILContent|original-description/i.test(signature)) continue;
+                if (date && flat(root.querySelector('.h_date,time,.timeline-date,[data-timeline-date]')?.innerText||'')!==flat(date)) continue;
+                if (author && flat((root.querySelector('.h_user_name,.timeline-author,[data-timeline-author]')||root.querySelector('.h_user'))?.innerText||'').replace(/^Picture\s*/i,'')!==flat(author)) continue;
+                candidates.push(container.querySelector('.rich_text_container,.timeline-item-content,.item_content,.timeline-content-body')||container);
+              }
+              if (!kind) candidates.push(...document.querySelectorAll('h1,td:not(.h_content),.form-field'));
+              let chosen=null;
+              for (const root of candidates) {
+                if (!root.getClientRects().length || (!kind && root.closest(item) && !root.matches('.rich_text_container,.timeline-item-content,.item_content,.timeline-content-body'))) continue;
+                let text='', pending=false;
+                const map=[];
+                function walk(n) {
+                  if(n.nodeType===3){
+                    for(let i=0;i<n.data.length;i++){
+                      if(/\s/.test(n.data[i])) { pending=true; continue; }
+                      if(pending&&text){text+=' ';map.push(null);}
+                      pending=false; text+=n.data[i];map.push([n,i]);
+                    }
+                    return;
+                  }
+                  if(n.nodeType!==1||n.matches('script,style,input,select,textarea,button,[contenteditable=true],[hidden],[aria-hidden=true],.h_controls,.read_more,.edit_item_content,.timeline_form'))return;
+                  const style=getComputedStyle(n);
+                  if(style.display==='none'||style.visibility==='hidden')return;
+                  const block=/^(?:BR|P|DIV|SECTION|ARTICLE|LI|DT|DD|TR|H[1-6])$/.test(n.tagName);
+                  if(block)pending=true;
+                  for(const child of n.childNodes)walk(child);
+                  if(block)pending=true;
+                }
+                walk(root);
+                const full=flat(anchor), wanted=flat(quote), at=text.indexOf(wanted);
+                if(!wanted||!full||!text.includes(full)||at<0||!full.includes(wanted))continue;
+                if(kind&&text!==full&&!(anchor.length>=800&&text.startsWith(full)))continue;
+                if(chosen||text.indexOf(wanted,at+1)>=0)return 2;
+                const start=map[at],end=map[at+wanted.length-1];
+                if(!start||!end)return 0;
+                chosen=document.createRange();
+                chosen.setStart(start[0],start[1]);chosen.setEnd(end[0],end[1]+1);
+              }
+              if(!chosen||!chosen.getClientRects().length)return 0;
+              if(paint){
+                const selection=window.getSelection();
+                selection.removeAllRanges();selection.addRange(chosen);
+                chosen.startContainer.parentElement.scrollIntoView({block:'center'});
+                const rect=chosen.getBoundingClientRect();
+                if(rect.top<0||rect.top>innerHeight)window.scrollBy(0,rect.top-innerHeight/3);
+              }
+              return 1;
+            }
+            """;
+        var snapshot = source.Context;
+        var anchor = snapshot is { Anchor.Length: > 0 } ? snapshot.Anchor : source.Text;
+        if (!anchor.Contains(passage, StringComparison.Ordinal)) return false;
+        Task<int> Find(IFrame frame, bool paint) => frame.EvaluateAsync<int>(script, new
+        {
+            id = source.TicketId, kind = snapshot?.Event ?? (source.VerifiedSolution ? "Solution" : ""),
+            author = snapshot?.Author ?? "", date = snapshot?.Date ?? "", anchor, quote = passage, paint
+        }).WaitAsync(ct);
+        IFrame? selected = null;
+        try
+        {
+            foreach (var frame in page.Frames.Where(frame => TargetUrlPolicy.IncludesSearch(frame.Url, source.Url)))
+            {
+                var count = await Find(frame, false);
+                if (count > 1 || count > 0 && selected is not null) return false;
+                if (count == 1) selected = frame;
+            }
+            return selected is not null && TargetUrlPolicy.IncludesSearch(selected.Url, source.Url) && await Find(selected, true) == 1;
+        }
+        catch (PlaywrightException) { return false; }
+    }
+
+    private static string Dispute(string kind, string text, string info)
+    {
+        if (kind is not ("Solution" or "Suivi" or "Validation" or "Événement" or "Tâche")) return "";
+        // The text of a solution can itself describe the original fault. Use its explicit
+        // rejection or status, not generic failure words from the incident description.
+        var normalized = DashboardService.Normalize(text + " " + info);
+        if (kind == "Solution" && !Regex.IsMatch(normalized, @"(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution)"))
+            normalized = DashboardService.Normalize(info);
+        if (Regex.IsMatch(normalized, @"\b(?:(?:ticket |incident )(?:reouvert|rouvert)|reouverture|reouvrir le ticket|rouvrir le ticket|reopened)\b"))
+            return "Réouverture signalée";
+        if (Regex.IsMatch(normalized, @"\b(?:solution (?:refusee|rejetee|invalidee|inefficace)|(?:refus|rejet) de la solution|(?:probleme|incident) (?:non resolu|persiste|revient)|(?:toujours|encore) (?:en panne|bloque|la meme erreur)|(?:ne )?(?:fonctionne|marche) (?:toujours )?(?:pas|plus)|aucune amelioration|recidive|rechute|non corrige|echec du correctif|not resolved|still fails)\b")
+            || kind == "Solution" && Regex.IsMatch(DashboardService.Normalize(info), @"\b(?:refusee?|rejetee?|rejected|refused)\b"))
+            return "Résolution contestée";
+        return "";
+    }
+
     private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct)
     {
         id = TicketReferenceResolver.NormalizeId(id);
@@ -257,32 +380,80 @@ public sealed partial class BrowserService
             {
                 if (item.Inspection.Title.Length > 0 && evidence.Count == 0) evidence.Add(new("Titre", item.Inspection.Title));
                 foreach (var sec in item.Inspection.Sections.Take(10 - read.Sections.Count))
-                    await AddTicketSectionAsync(loaded.Page, ticket, read, item.Frame, new() { Name = sec.Name, Selector = sec.Selector, Kind = sec.Kind }, 12, null, ct);
+                    await AddTicketSectionAsync(loaded.Page, ticket, read, item.Frame, new() { Name = sec.Name, Selector = sec.Selector, Kind = sec.Kind }, sec.Kind == "timeline" ? 160 : sec.Kind == "fields" ? 64 : 12, null, ct);
             }
+            if (read.Sections.All(section => section.Kind != "timeline") &&
+                (await DiscoverTicketTabsAsync(loaded.Page, ticket, ct)).FirstOrDefault(tab => tab.Category == "treatment") is { } tab)
+                await ReadDiscoveredTicketTabAsync(loaded.Page, ticket, new TicketDetailSettings { MaxRowsPerSection = 160 }, read, tab, null, ct);
+            // Look at every visible event before bounding the extracts. A rejection can precede
+            // the fix in DOM order or sit beyond the first twelve rows. Never infer time from position.
+            var timeline = new List<RelaisLiveEvidence>();
+            string location = "", equipment = "", environment = "";
             foreach (var section in read.Sections)
             foreach (var row in section.Data.Rows)
             {
                 if (problem.Length == 0) problem = RelaisTicketView.Described(section.Kind, row);
-                var headers = section.Data.Headers;
-                var type = headers.IndexOf("Type"); var body = headers.IndexOf("Contenu");
-                var solution = section.Kind == "timeline" && type >= 0 && type < row.Length && DashboardService.Normalize(row[type]) == "solution"
-                    && body >= 0 && body < row.Length;
-                var text = solution ? row[body] : string.Join(" · ", row.Where(v => !string.IsNullOrWhiteSpace(v)));
-                if (text.Length != 0 && evidence.Count < 40)
-                    evidence.Add(new(solution ? "Solution" : section.Name, text[..Math.Min(text.Length, RelaisEvidenceCharacters)],solution,
-                        solution && TicketLibrarySearch.IsExplicitlyPublicSolution(headers,row)));
+                string Get(string name) => section.Data.Headers.IndexOf(name) is var i && i >= 0 && i < row.Length ? row[i].Trim() : "";
+                var kind = section.Kind == "timeline" ? Get("Type") : "";
+                var solution = kind == "Solution";
+                var body = Get("Contenu");
+                var text = solution ? body : string.Join(" · ", row.Where(v => !string.IsNullOrWhiteSpace(v)));
+                if (text.Length == 0) continue;
+                if (section.Kind == "fields" && row.Length >= 2 && row[1].Length is > 0 and <= 100)
+                {
+                    switch (DashboardService.Normalize(row[0]))
+                    {
+                        case "lieu": case "localisation": case "site": case "location": location = row[1]; break;
+                        case "materiel": case "element associe": case "equipement": equipment = row[1]; break;
+                        case "environnement": case "version": case "systeme d exploitation": environment = row[1]; break;
+                    }
+                }
+                var item = new RelaisLiveEvidence(solution ? "Solution" : section.Name,
+                    text[..Math.Min(text.Length, RelaisEvidenceCharacters)], solution,
+                    solution && TicketLibrarySearch.IsExplicitlyPublicSolution(section.Data.Headers, row))
+                {
+                    Event = kind, Date = Get("Date"), Author = Get("Auteur"), Visibility = Get("Visibilité"),
+                    Body = body[..Math.Min(body.Length, RelaisEvidenceCharacters)],
+                    Reserve = Dispute(kind, body, Get("Informations"))
+                };
+                if (kind.Length > 0) timeline.Add(item);
+                else if (evidence.Count < 40) evidence.Add(item);
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
+            var partial = read.Sections.Any(s => s.Kind == "timeline" && (!s.Data.Complete || s.Data.Warnings.Any(w =>
+                w.Contains("masqu", StringComparison.OrdinalIgnoreCase) || w.Contains("limite", StringComparison.OrdinalIgnoreCase))));
+            var objections = timeline.Where(e => e.Reserve.Length > 0 && !e.IsSolution).ToList();
+            for (var i = 0; i < timeline.Count; i++)
+            {
+                var fix = timeline[i];
+                if (!fix.IsSolution) continue;
+                var reason = fix.Reserve;
+                foreach (var other in objections)
+                {
+                    var dated = TicketReadingService.TryDate(fix.Date, out var done);
+                    var compared = TicketReadingService.TryDate(other.Date, out var reported);
+                    if (dated && compared && reported < done) continue;
+                    reason = other.Reserve + (dated && compared && reported > done
+                        ? " · suivi du " + other.Date + " après la solution du " + fix.Date
+                        : " · ordre des événements incertain");
+                    break;
+                }
+                if (partial && reason.Length == 0) reason = "Chronologie tronquée · issue à vérifier";
+                if (reason.Length > 0) timeline[i] = fix with
+                {
+                    Label = "Solution contestée · " + reason, Reserve = reason, IsSolution = false, PublicSolution = false
+                };
+            }
+            // Prefer a new uncontested solution. An invalidated one remains labelled for inspection.
+            var ordered = timeline.OrderByDescending(e => e.IsSolution).ThenByDescending(e => e.Event == "Solution")
+                .ThenByDescending(e => e.Reserve.Length > 0).ThenByDescending(e => TicketReadingService.TryDate(e.Date, out var d) ? d : DateTime.MinValue);
+            evidence = evidence.Where(e => e.Label == "Titre").Concat(ordered).Concat(evidence.Where(e => e.Label != "Titre")).Take(40).ToList();
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
-            // A reopened case is useful context but cannot certify success on its own.
-            var disputed = evidence.Any(e => !e.IsSolution && System.Text.RegularExpressions.Regex.IsMatch(
-                DashboardService.Normalize(e.Text), @"\b(?:ticket rouvert|ticket reouvert|solution refusee|solution rejetee|reouverture du ticket|probleme non resolu)\b"));
-            if (disputed)
-                for (int i = 0; i < evidence.Count; i++)
-                    if (evidence[i].IsSolution) evidence[i] = evidence[i] with { Label = "Solution contestée · issue à vérifier", IsSolution = false, PublicSolution = false };
+            var reserve = timeline.Any(e => e.IsSolution) ? "" : timeline.FirstOrDefault(e => e.Event == "Solution" && e.Reserve.Length > 0)?.Reserve ?? "";
             RelaisTurnFacts.Current?.Read(id);
             RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = evidence.Any(item => item.IsSolution) });
-            return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow) { Problem = problem };
+            return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow)
+            { Problem = problem, Location = location, Equipment = equipment, Environment = environment, Reserve = reserve };
         }
         finally { try { if (page != null) await CloseTicketFamilyAsync(page); } finally { _ticketReadGate.Release(); } }
     }

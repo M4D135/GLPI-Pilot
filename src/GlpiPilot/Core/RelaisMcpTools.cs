@@ -277,6 +277,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
         {
             case RelaisTools.SearchHelp:
                 var assistance = (await SearchHelpAsync(call.Text, ct).ConfigureAwait(false)).Take(call.Limit).Select(ShowHelp).ToList();
+                RelaisTurnFacts.Current?.Instrument("help", assistance.Count);
                 return new(assistance.Count == 0 ? "Aucun passage d’aide autorisé ne correspond à cette recherche."
                     : string.Join("\n", assistance.Select(help => "[" + help.Id + "] " + RelaisTools.Line(help.Source.Label, 200) + " — utilisez lire_aide pour lire et citer le passage.")));
             case RelaisTools.ReadHelp:
@@ -290,6 +291,7 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
             case RelaisTools.SearchConversations:
                 if (talk?.Conversations is not { } conversations) return new("L’historique autorisé n’est pas disponible pour ce chat.", Failed: true);
                 var remembered = await conversations.Search(call.Text, ct).ConfigureAwait(false);
+                RelaisTurnFacts.Current?.Instrument("memory", remembered.Count);
                 return ConversationText(remembered);
             case RelaisTools.ReadConversation:
                 if (talk?.Conversations is not { } history || Conversations.FirstOrDefault(item => item.Id == call.Conversation) is not { } selected)

@@ -193,8 +193,10 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
       result.replaceChildren();
       const { left, right } = await call(ctx, 'workplace.ticket.compare', { ticketKey: ticket.personal.key, otherKey: selected.value });
       if (right.id !== state.openTickets.find(t => t.key === selected.value)?.id) return;
-      const labels = { title: 'Incident', product: 'Produit et version', symptoms: 'Symptômes', actions: 'Actions récentes', result: 'Résultat', updated: 'Mise à jour GLPI', documents: 'Pièces observées', readAt: 'Dernière lecture' };
-      result.replaceChildren(dataTable(Object.entries(labels).map(([key, label]) => ({ key, label })), [{ key: 'label', label: 'Champ' },
+      const labels = { title: 'Incident', product: 'Produit et version', versions: 'Versions citées dans les champs ou le texte', symptoms: 'Symptômes', actions: 'Actions récentes', result: 'Résultat', updated: 'Mise à jour GLPI', documents: 'Pièces observées', readAt: 'Dernière lecture' };
+      result.replaceChildren(...(left.versions && right.versions && left.versions.toLocaleLowerCase() !== right.versions.toLocaleLowerCase()
+        ? [el('p', { class: 'notice warning', text: 'Les versions citées diffèrent. Vérifiez la compatibilité de la résolution et ses justificatifs.' })] : []),
+        dataTable(Object.entries(labels).map(([key, label]) => ({ key, label })), [{ key: 'label', label: 'Champ' },
         ...[left, right].map(side => ({ label: '#' + side.id, render: row => pre(row.key === 'readAt' ? date(side.readAt) : side[row.key] || 'Non observé') }))]));
     });
     dialog('Comparer deux incidents', el('div', {}, field('Autre onglet lu', selected), note('Rubriques disponibles et quatre dernières actions par dossier. Les pièces ne sont pas téléchargées.'), result));

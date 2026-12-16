@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using GlpiPilot.Core;
 
 namespace GlpiPilot.Runtime;
@@ -31,10 +32,13 @@ public sealed partial class PilotApplication
         internal readonly List<object> Issues = [];
     }
 
-    private sealed record DocumentSelection(string Id, long Revision, DateTimeOffset Expires, string[] Paths);
+    private const int DocumentsPerBatch = 40;
+    private sealed record DocumentCandidate(string Path, string Hash, long Bytes, int Passages);
+    private sealed record DocumentSelection(string Id, long Revision, DateTimeOffset Expires, DocumentCandidate[] Files);
     private DocumentSelection? _relaisSelection;
     private void RegisterRelaisDocumentOperations()
     {
+        RegisterDocumentOcr();
         Register("relais.documents.status", async (_, ct) =>
         {
             RequireRelaisDocuments();
@@ -43,6 +47,7 @@ public sealed partial class PilotApplication
             {
                 formats = new[] { "pdf", "docx", "md", "txt", "xlsx" },
                 documents = items.Select(DocumentView).ToArray(), job = RelaisDocumentProgress(),
+                usage = await RelaisDocuments.UsageAsync(ct),
                 modelAvailable = RelaisDocumentTestAnalysis is not null || RelaisModel().Installed,
                 meaningAvailable = RelaisTestVectors is not null || RelaisModelCatalog.MeaningOption(RelaisModelCatalog.PackDirectory) is { Installed: true, EngineInstalled: true }
             };
@@ -50,38 +55,51 @@ public sealed partial class PilotApplication
         Register("relais.documents.import", async (_, ct) =>
         {
             RequireRelaisDocuments(); EnsureNoDocumentJob();
+            var revision = Revision;
             var paths = await Host.OpenFilesAsync("Ajouter des documents à l’assistant", "Documents (*.pdf;*.docx;*.md;*.txt;*.xlsx)|*.pdf;*.docx;*.md;*.markdown;*.txt;*.xlsx");
             ct.ThrowIfCancellationRequested();
             if (paths.Length == 0) return new { started = false, cancelled = true };
+            void CheckSelection()
+            {
+                ct.ThrowIfCancellationRequested();
+                RequireRelaisDocuments();
+                if (revision != Revision) throw new InvalidOperationException("La session a changé. Sélectionnez de nouveau les fichiers.");
+            }
+            CheckSelection();
             var existing = await RelaisDocuments.ListAsync(ct);
             var known = existing.Select(item => item.ContentHash + item.Format).ToHashSet(StringComparer.Ordinal);
             var remaining = RelaisDocumentLimits.StoredBytes - existing.Sum(item => item.Bytes);
             var slots = RelaisDocumentLimits.Documents - existing.Count;
-            var files = new List<string>();
+            var passages = RelaisDocumentLimits.TotalPassages - existing.Sum(item => item.PassageCount);
+            var files = new List<DocumentCandidate>();
             var failures = new List<string>();
             foreach (var path in paths.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
             {
-                ct.ThrowIfCancellationRequested();
+                CheckSelection();
                 var name = Path.GetFileName(path);
                 try
                 {
-                    var format = Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
-                    if (format == "markdown") format = "md";
-                    if (format is not ("pdf" or "md" or "txt" or "xlsx" or "docx")) { failures.Add(name + " · format inconnu"); continue; }
-                    await using var file = File.OpenRead(path);
-                    if (file.Length is 0 or > RelaisDocumentLimits.FileBytes) { failures.Add(name + " · vide ou plus de 50 Mio"); continue; }
-                    if (file.Length > remaining || slots <= 0) { failures.Add(name + " · capacité insuffisante"); continue; }
-                    var digest = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file, ct)).ToLowerInvariant();
-                    if (!known.Add(digest + format)) { failures.Add(name + " · doublon"); continue; }
-                    files.Add(path); slots--; remaining -= file.Length;
+                    var source = await RelaisDocumentStore.ReadSourceAsync(path, ct);
+                    if (!known.Add(source.Hash + source.Format)) { failures.Add(name + " · doublon"); continue; }
+                    if (source.Bytes.LongLength > remaining || slots <= 0) { failures.Add(name + " · capacité insuffisante"); continue; }
+                    var extracted = await Task.Run(() => RelaisDocumentTextReader.Extract(source.Bytes, name, ct), ct);
+                    if (extracted.Passages.Count > passages) { failures.Add(name + " · quota de passages dépassé"); continue; }
+                    files.Add(new(path, source.Hash, source.Bytes.LongLength, extracted.Passages.Count));
+                    slots--; remaining -= source.Bytes.LongLength; passages -= extracted.Passages.Count;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures.Add(name + " · fichier illisible"); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or TimeoutException)
+                { failures.Add(name + " · " + DocumentError(ex)); }
             }
-            RequireRelaisDocuments();
-            var selection = new DocumentSelection(Guid.NewGuid().ToString("N"), Revision, DateTimeOffset.UtcNow.AddMinutes(5), files.ToArray());
+            CheckSelection();
+            var selection = new DocumentSelection(Guid.NewGuid().ToString("N"), revision, DateTimeOffset.UtcNow.AddMinutes(5), files.ToArray());
             lock (_relaisDocumentsGate) _relaisSelection = selection;
             return new { started = false, cancelled = false, selection = selection.Id, eligible = files.Count, remaining, slots,
-                passages = RelaisDocumentLimits.TotalPassages - existing.Sum(item => item.PassageCount), rejected = failures.Take(12), refused = failures.Count };
+                passages, rejected = failures, refused = failures.Count,
+                batches = files.Chunk(DocumentsPerBatch).Select((batch, index) => new
+                {
+                    number = index + 1, bytes = batch.Sum(row => row.Bytes), passages = batch.Sum(row => row.Passages),
+                    files = batch.Select(row => new { name = Path.GetFileName(row.Path), bytes = row.Bytes, passages = row.Passages }).ToArray()
+                }).ToArray() };
         });
         Register("relais.documents.commit", (args, ct) =>
         {
@@ -91,7 +109,7 @@ public sealed partial class PilotApplication
                 if (_relaisSelection is not { } batch || batch.Expires < DateTimeOffset.UtcNow || batch.Revision != Revision
                     || batch.Id != Text(args, "selection", 32)) throw new InvalidOperationException("Sélection expirée. Choisissez à nouveau les fichiers.");
                 _relaisSelection = null;
-                if (Flag(args, "confirmed") && batch.Paths.Length > 0) StartDocumentJob(batch.Paths, []);
+                if (Flag(args, "confirmed") && batch.Files.Length > 0) StartDocumentJob(batch.Files, []);
             }
             return Task.FromResult<object?>(new { started = Flag(args, "confirmed") });
         });
@@ -179,6 +197,7 @@ public sealed partial class PilotApplication
             var sources = hits.Select(h => h.Source).ToArray();
             RequireRelaisDocuments();
             if (!await lookup.CurrentAsync(sources, ct)) throw new InvalidOperationException("Documents modifiés. Relancez la recherche.");
+            await TrackGuidesAsync(words, sources.Select(s => s.DocumentId).ToArray(), sources.Length == 0, ct);
             return new { sources };
         });
         Register("relais.documents.read", async (args, ct) =>
@@ -202,6 +221,28 @@ public sealed partial class PilotApplication
                 total = passages.Count, offset, more = passageId.Length == 0 && offset + selection.Count < passages.Count
             };
         });
+    }
+
+    private async Task TrackAnswerGuidesAsync(JsonElement args, JsonObject answer, CancellationToken ct)
+    {
+        if (ConversationOnly || SessionLocked || IsTestMode || IsSimulationInstance || !Flag(args, "documents")
+            || answer["mode"]?.GetValue<string>() is "memory" or "chat" or "describe" || answer["talk"]?.ToString() is { Length: > 0 } and not "false"
+            || answer["ticketDraft"] is JsonObject || answer["action"] is JsonObject) return;
+        var evidence = (answer["sources"] as JsonArray ?? []).Concat(answer["points"] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        var documents = evidence.Select(row => (row["document"] as JsonObject)?["documentId"]?.GetValue<string>() ?? "")
+            .Where(id => id.Length > 0).ToArray();
+        var proof = documents.Length > 0 || answer["sheet"] is JsonObject || evidence.Any(row =>
+            row["sheet"] is JsonObject || row["help"] is JsonObject || row["verifiedSolution"]?.GetValueKind() == JsonValueKind.True
+            || row["ticket"] is JsonObject && row["excerpt"]?.ToString() is { Length: > 0 }
+            || row["quote"]?.ToString() is { Length: > 0 } && row["conversation"] is null);
+        await TrackGuidesAsync(RelaisVectors.Cut(Text(args, "question", 128 * 1024), 2000), documents, !proof, ct);
+    }
+
+    private async Task TrackGuidesAsync(string question, string[] ids, bool missing, CancellationToken ct)
+    {
+        if (ConversationOnly || SessionLocked || IsTestMode || IsSimulationInstance || !missing && ids.Length == 0) return;
+        try { await RelaisDocuments.CountUsageAsync(question, ids, missing, ct).ConfigureAwait(false); }
+        catch (Exception error) when (RelaisRecall.Unreadable(error)) { ct.ThrowIfCancellationRequested(); }
     }
 
     private void RequireRelaisDocuments()
@@ -251,7 +292,7 @@ public sealed partial class PilotApplication
                 throw new InvalidOperationException("Une préparation de documents est déjà en cours. Attendez sa fin ou arrêtez-la.");
     }
 
-    private void StartDocumentJob(string[] files, string[] ids)
+    private void StartDocumentJob(DocumentCandidate[] files, string[] ids)
     {
         lock (_relaisDocumentsGate)
         {
@@ -263,7 +304,7 @@ public sealed partial class PilotApplication
         PublishDocumentProgress();
     }
 
-    private async Task PrepareDocumentsAsync(RelaisDocumentJob job, string[] files, string[] ids)
+    private async Task PrepareDocumentsAsync(RelaisDocumentJob job, DocumentCandidate[] files, string[] ids)
     {
         var ct = job.Cancellation.Token;
         var selected = ids.ToList();
@@ -271,11 +312,13 @@ public sealed partial class PilotApplication
         {
             for (int i = 0; i < files.Length; i++)
             {
-                var name = Path.GetFileName(files[i]);
+                var name = Path.GetFileName(files[i].Path);
                 try
                 {
-                    DocumentProgress(job, "working", "import", "", i, files.Length, "Lecture de « " + name + " ».");
-                    var imported = await DocumentStepAsync(job, step => RelaisDocuments.ImportAsync(files[i], step));
+                    var number = i / DocumentsPerBatch + 1;
+                    var batches = (files.Length + DocumentsPerBatch - 1) / DocumentsPerBatch;
+                    DocumentProgress(job, "working", "import", "", i, files.Length, $"Lot {number}/{batches} · Lecture de « {name} ».");
+                    var imported = await DocumentStepAsync(job, step => RelaisDocuments.ImportAsync(files[i].Path, step, files[i].Hash));
                     if (imported.Item.Enabled && !selected.Contains(imported.Item.Id, StringComparer.Ordinal)) selected.Add(imported.Item.Id);
                     DocumentProgress(job, "working", "import", imported.Item.Id, i + 1, files.Length,
                         imported.AlreadyKnown ? "Document déjà présent ; sa préparation sera reprise si nécessaire." : "Texte original importé et disponible pour la recherche.");

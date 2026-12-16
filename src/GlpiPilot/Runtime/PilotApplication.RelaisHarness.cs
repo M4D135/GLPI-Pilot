@@ -179,11 +179,13 @@ public sealed partial class PilotApplication
         ReportRelaisComponent("opencode", "working", "OpenCode prépare la recherche avec le modèle local.");
         if (_relaisProbe is { } asking) asking.SynthesisTried = true;
         RelaisHarnessResult result;
+        var preparing = false;
         try
         {
             await VerifyRelaisHarnessAsync(modelId, ct).ConfigureAwait(false);
             result = await harness.AskAsync(prompt, known, tools, label =>
             {
+                preparing |= label == RelaisHarness.Preparing;
                 ReportRelaisComponent("opencode", "working", label, tools.Calls);
                 stage(label);
             }, RelaisChatPolicy.StrictEvidence ? null : written, ct, reasoning).ConfigureAwait(false);
@@ -191,6 +193,7 @@ public sealed partial class PilotApplication
         // It counts as a failure too: a component that changed is not read again at every question.
         catch (Exception error) when (error is not RelaisScopeChangedException && !ct.IsCancellationRequested)
         { result = await harness.FailAsync(RelaisHarnessStop.Component, ct).ConfigureAwait(false); }
+        if (result.Answered && result.TotalMs > 0) _relaisTiming.Value?.Record("OpenCode", preparing, result.StartMs, result.TotalMs);
         if (!result.Answered) ReportRelaisComponent("opencode", "fallback", RelaisHarnessAnswer.Failed(result.Stop), result.Calls);
         return result;
     }
@@ -284,13 +287,20 @@ public sealed partial class PilotApplication
         var pieces = used.Select(source => source.Conversation is { } conversation ? new RelaisPiece(conversation.EvidenceText,
                 new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }
             : source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
+        if (tools.Action is null && pieces.Any(p => p.IsDocument || p.Source.VerifiedSolution))
+        {
+            var alternatives = ConflictingRelaisProcedures(pieces.Concat(tools.Documents.Select(d => RelaisDocumentPiece(d.Source))));
+            if (alternatives.Count > 0)
+                return AnsweredRelais(turn, alternatives, RelaisAlternatives, turn.Question, (body, _) => body);
+        }
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
         KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread, turn.KeptQuestion);
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
             sources = pieces.Select(piece => piece.Source).ToList(), unverified = RelaisChatPolicy.StrictEvidence ? Array.Empty<string>() : result.Unverified, mark = RelaisHarnessAnswer.Mark(tools, used.Count, result),
-            similar = others.Select(ticket => new RelaisTicketMention(RelaisTicketKey(ticket.Id, ticket.Url), new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
+            similar = others.Where(ticket => tools.Pieces.ContainsKey(ticket.Id)).Select(ticket =>
+                new RelaisTicketMention(tools.Pieces[ticket.Id].Source.Key, new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
     }
@@ -345,13 +355,16 @@ public sealed partial class PilotApplication
             _otherOperation = true;
             var detail = await HeldAsync(() => app.Browser.ReadRelaisLiveTicketAsync(app.Settings.Copy(), ticket, chat.Scope, ct), ct);
             BindRelaisScope(chat, detail.Scope);
-            string Of(bool solution) => string.Join(" / ", detail.Evidence.Where(e => e.IsSolution == solution).Select(e => e.Text.Trim()).Where(text => text.Length > 0));
+            // Attribute the most recent admissible block on its own. Joining different solutions
+            // creates a passage that does not exist in GLPI and cannot be highlighted reliably.
+            var fix = detail.Evidence.FirstOrDefault(e => e.IsSolution && !RelaisAdministrativeClosure.Only(e.Text));
+            var notes = detail.Evidence.Where(e => !e.IsSolution && e.Event != "Solution").Select(e => e.Text.Trim()).Where(text => text.Length > 0);
             var title = Tickets.FirstOrDefault(t => t.Id == ticket)?.Title ?? "";
-            string written = Of(true), others = Of(false);
+            string written = fix?.Text ?? "", others = string.Join(" · ", new[] { detail.Reserve }.Concat(notes).Where(s => s.Length > 0));
             var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;
-            if (!Pieces.ContainsKey(ticket))
-                Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
-                    written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url, verifiedSolution: written.Length > 0 && !RelaisAdministrativeClosure.Only(written)), Unranked: true) { Title = RelaisVectors.Flat(title) };
+            // Supersede an earlier hit when re-reading reveals a later rejection.
+            Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
+                    written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url, verifiedSolution: fix != null, detail: detail, block: fix), Unranked: true) { Title = RelaisVectors.Flat(title) };
             return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Solution: written, Problem: problem);
         }
 
@@ -404,7 +417,7 @@ public sealed partial class PilotApplication
     // ---- Over the kept tickets -----------------------------------------------------------------------------------------------------------
 
     /// <summary>The answer of the component from the kept tickets, or why there is none.</summary>
-    private async Task<(RelaisLocalAnswer? Answer, string Notice)> AnswerRelaisLibraryDeepAsync(string installation, string question, string modelId, string reasoning, RelaisTalk talk, Action<string>? progress, CancellationToken ct)
+    private async Task<(RelaisLocalAnswer? Answer, string Notice)> AnswerRelaisLibraryDeepAsync(string installation, string question, string modelId, string reasoning, RelaisTalk talk, Action<string>? progress, CancellationToken ct, TicketLibraryStore? fixture = null)
     {
         // Courtesy alone needs no model, and the usual path knows its words.
         if (RelaisMessage.Alone(question) is not null) return (null, "");
@@ -415,7 +428,7 @@ public sealed partial class PilotApplication
         await RelaisRecall.SettleAsync(talk, installation, publicOnly: false, question, ct).ConfigureAwait(false);
         var kept = talk.Recall?.Lines ?? [];
         var named = string.Join('\n', kept.Prepend(talk.Thread?.Question ?? "").Prepend(question));
-        var tools = new RelaisLibraryTools(TicketLibrary, installation, talk, new(named, cited));
+        var tools = new RelaisLibraryTools(fixture ?? TicketLibrary, installation, talk, new(named, cited));
         var result = await AskRelaisHarnessAsync(modelId, reasoning, RelaisHarnessConfig.Prompt(question, talk.Thread?.Question ?? "", previous, kept), named + "\n" + previous, tools, label =>
         {
             progress?.Invoke(label);

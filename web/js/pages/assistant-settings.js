@@ -173,7 +173,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
     if (status?.version) {
-      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (status.version.startsWith('5.9.4') ? 'Essai privé Windows x64' : 'Windows x64')
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (['5.9.4','5.9.5'].some(v => status.version.startsWith(v)) ? 'Essai privé Windows x64' : 'Windows x64')
         + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
         + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
       modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),
@@ -373,6 +373,13 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       }).catch(() => { if (!signal.aborted) { kbzaStatus = { unreadable: true }; drawComponents(); } });
       benchHost.replaceChildren(relaisBenchPanel({ api, signal, model: () => status?.modelId || status?.selectedId || '', reasoning: () => readPreference('reasoning'),
         generation: readGenerationPreference,
+        applyProfile(next) {
+          reasoning.value = next.reasoning;
+          savePreference('reasoning', next.reasoning);
+          const choice = { thinking:next.thinking, temperature:next.temperature ?? null };
+          saveGenerationPreference(choice); generation.update({choice}); void readGeneration();
+          saved.textContent = 'Réglages mis à jour sur ce poste. Le modèle sélectionné reste le même.';
+        },
         sheets: () => readPreference('sheets') === 'on', documents: () => readPreference('documents') === 'on', rerank: () => readPreference('rerank') === 'on' }));
       if (!status) return;
       // The tickets still to read are counted, and read, from now on.

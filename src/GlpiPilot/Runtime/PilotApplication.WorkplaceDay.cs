@@ -14,7 +14,7 @@ public sealed partial class PilotApplication
     private void RegisterWorkplaceDay()
     {
         Register("workplace.day.get", (a, ct) => Task.FromResult<object?>(WorkDay(a, ct)));
-        Register("workplace.day.handover", (a, ct) => Task.FromResult<object?>(WorkHandover(a, ct)));
+        Register("workplace.day.handover", WorkHandover);
         Register("workplace.day.outages", (a, ct) => Task.FromResult<object?>(WorkPossibleOutages(a, ct)));
         Register("workplace.overview", (a, ct) => Task.FromResult<object?>(WorkOverview(a, ct)));
         Register("workplace.overview.rows", (a, ct) => Task.FromResult<object?>(WorkOverviewRows(a)));
@@ -77,7 +77,29 @@ public sealed partial class PilotApplication
         if (serviceCol is null || report?.Column("created")?.Index is not int created)
             return new { message = "Un service explicite et une date d’ouverture identifiables sont nécessaires. Aucun regroupement déduit des seuls titres." };
         var day = source.ExtractedAt.Date;
-        var entries = new List<(DispatchTicket Ticket, DateTime At, bool Timed, string Service, string Site)>();
+        var descriptionCol = report?.Column("description")?.Index;
+        var entries = new List<(DispatchTicket Ticket, DateTime At, bool Timed, string Service, string Site, string[] Symptoms)>();
+        static string[] Symptoms(string text)
+        {
+            var words = DashboardService.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var clues = new HashSet<string>();
+            foreach (var word in words)
+            {
+                var symptom = word switch
+                {
+                    "lent" or "lente" or "lenteurs" or "lenteur" or "ralenti" or "ralentissement" or "ralentissements" or "rame" => "Lenteurs",
+                    "inaccessible" or "indisponible" or "panne" or "coupe" or "coupure" or "coupures" or "injoignable" or "indisponibilite" => "Indisponibilité",
+                    "deconnexion" or "deconnecte" or "deconnexions" or "instable" or "intermittent" => "Déconnexions",
+                    "authentification" or "login" or "identification" or "identifiants" or "password" => "Authentification",
+                    "impression" or "imprime" or "imprimer" => "Impression",
+                    "plantage" or "plante" or "crash" or "fige" or "freeze" => "Blocage de l’application",
+                    "403" or "404" or "500" or "502" or "503" or "504" => "Erreur " + word,
+                    _ => ""
+                };
+                if (symptom.Length > 0) clues.Add(symptom);
+            }
+            return clues.ToArray();
+        }
         static bool Missing(string text) => DashboardService.Normalize(text) is "" or "0" or "aucun" or "aucune" or "none" or "null" or "inconnu" or "non renseigne" or "n a" or "n d";
         foreach (var ticket in projection.Dispatch)
         {
@@ -87,7 +109,7 @@ public sealed partial class PilotApplication
             var raw = Cell(created); var service = Cell(serviceCol); var site = Cell(siteCol);
             if (Missing(service) || !DashboardService.TrySourceDate(raw, settings, source.ExtractedAt.Offset, out var at) || at.Date != day) continue;
             var timed = System.Text.RegularExpressions.Regex.IsMatch(raw, @"\d{1,2}:\d{2}");
-            entries.Add((ticket, at, timed, service, Missing(site) ? "" : site));
+            entries.Add((ticket, at, timed, service, Missing(site) ? "" : site, Symptoms(ticket.Title + " " + WorkClip(Cell(descriptionCol), 2000))));
         }
         var groups = new List<object>();
         foreach (var cluster in entries.GroupBy(x => (DashboardService.Normalize(x.Service), DashboardService.Normalize(x.Site), x.Timed)))
@@ -102,7 +124,10 @@ public sealed partial class PilotApplication
                 var terms = related.SelectMany(x => DashboardService.Normalize(x.Ticket.Title).Split(' ')
                     .Where(w => w.Length >= 4 && w is not ("avec" or "dans" or "pour" or "plus" or "depuis" or "probleme" or "demande" or "ticket")).Distinct())
                     .GroupBy(word => word).Where(g => g.Count() >= 3).OrderByDescending(g => g.Count()).Take(6).Select(g => g.Key).ToArray();
-                groups.Add(new { first.Service, first.Site, first.Timed, terms,
+                var symptoms = related.SelectMany(x => x.Symptoms.Select(s => (Symptom: s, x.Ticket.Id)))
+                    .GroupBy(x => x.Symptom).Where(g => g.Count() >= 3).OrderByDescending(g => g.Count())
+                    .Select(g => new { label = g.Key, ids = g.Select(x => x.Id).ToArray() }).ToArray();
+                groups.Add(new { first.Service, first.Site, first.Timed, terms, symptoms,
                     range = first.Timed ? first.At.ToString("HH:mm") + " – " + related[^1].At.ToString("HH:mm") : "Heure non renseignée, journée entière",
                     tickets = related.Select(x => new { x.Ticket.Id, title = WorkClip(x.Ticket.Title, 220), rowIndex = x.Ticket.SourceIndex,
                         time = x.Timed ? x.At.ToString("HH:mm") : "" }).ToArray() });
@@ -112,7 +137,44 @@ public sealed partial class PilotApplication
         return new { groups, revision = Revision, day = day.ToString("dd/MM/yyyy"), source.Complete };
     }
 
-    private object WorkHandover(JsonElement a, CancellationToken ct)
+    private static string WaitingAuthor(string value)
+    {
+        var normalized = DashboardService.Normalize(value);
+        return normalized.Length == 0 ? "" : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)));
+    }
+
+    private static WaitingEvidence? LastWaitingAction(TicketDetailResult detail)
+    {
+        var timeline = detail.Sections.Where(s => s.Kind == "timeline").ToArray();
+        if (timeline.Any(s => !s.Data.Complete)) return null;
+        var events = timeline.SelectMany(s => s.Data.Rows).Where(r => r.Length >= 4)
+            .Select(r => (Row: r, Dated: TicketReadingService.TryDate(r[1], out var d), Date: d)).OrderByDescending(e => e.Date).ToArray();
+        if (events.Any(e => !e.Dated) || events.Length > 1 && events[0].Date == events[1].Date) return null;
+        var observed = detail.ObservedItems.Where(i => i.Kind is "followup" or "task" or "solution")
+            .Select(i => (Item: i, Dated: TicketReadingService.TryDate(i.Date, out var d), Date: d)).OrderByDescending(e => e.Date).ToArray();
+        if (observed.Any(e => !e.Dated) || observed.Length > 1 && observed[0].Date == observed[1].Date) return null;
+        if (observed.Length == 0 && events.Length == 0) return null;
+        var useNative = observed.Length > 0 && (events.Length == 0 || observed[0].Date >= events[0].Date);
+        var useRow = events.Length > 0 && (!useNative || observed[0].Date == events[0].Date);
+        if (useNative && observed[0].Item.Kind != "followup"
+            || useRow && !TicketReadingService.Contains(events[0].Row[0], "suivi") && !TicketReadingService.Contains(events[0].Row[0], "followup")) return null;
+        var native = useNative ? observed[0].Item : null;
+        var role = DashboardService.Normalize(native?.AuthorRole ?? "") switch
+        {
+            "requester" or "demandeur" => "requester", "technician" or "technicien" => "team",
+            "supplier" or "fournisseur" => "supplier", _ => ""
+        };
+        var author = WaitingAuthor(native?.Author ?? "");
+        var other = useRow ? WaitingAuthor(events[0].Row[2]) : "";
+        if (other.Length > 0 && author.Length > 0 && other != author) return null;
+        var text = DashboardService.Normalize(useRow ? events[0].Row[3] : native?.Title ?? "");
+        var action = text.Contains("attente du fournisseur") || text.Contains("attente de la reponse du fournisseur") || text.Contains("attente retour fournisseur") ? "supplier"
+            : text.Contains("attente du demandeur") || text.Contains("attente de votre reponse") || text.Contains("attente retour demandeur") ? "requester"
+            : text.Contains("a traiter en interne") || text.Contains("attente de notre equipe") ? "team" : "unknown";
+        return new(useNative ? observed[0].Date : events[0].Date, role, author.Length > 0 ? author : other, action);
+    }
+
+    private async Task<object?> WorkHandover(JsonElement a, CancellationToken ct)
     {
         CheckRevision(a);
         var source = RequireResult(); var projection = WorkBuildProjection(ct);
@@ -125,30 +187,53 @@ public sealed partial class PilotApplication
             var key = Text(a, "ticketKey", 2048);
             var ticket = rows.SingleOrDefault(r => r.Personal.Key == key)?.Personal ?? throw new InvalidOperationException("Ticket absent de la relève.");
             var doc = WorkDocument().Copy();
-            WorkplaceStore.Remember(doc, new(ticket.Id, ticket.Url), ticket.Title, open: false).WaitingFor = value;
+            var saved = WorkplaceStore.Remember(doc, new(ticket.Id, ticket.Url), ticket.Title, open: false);
+            saved.WaitingFor = value; saved.WaitingCorrectedAt = value.Length == 0 ? null : DateTime.Now;
             WorkSave(doc);
             return new { saved = true };
         }
         var requester = projection.Workload?.Global.Column("requester")?.Index;
         var assignee = projection.Workload?.Global.Column("assignee")?.Index;
-        string Infer(WorkDayRow row)
+        var updated = projection.Workload?.Global.Column("updated")?.Index;
+        var actions = new Dictionary<string, (DateTimeOffset Read, WaitingEvidence? Action)>();
+        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!IsFileSource && !IsSimulationInstance && !IsHistorical)
         {
-            if (row.RowIndex is not int index || !_workplaceDetails.TryGetValue(row.Personal.Key, out var detail)) return "unknown";
-            var events = detail.Sections.Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows)
-                .Where(r => r.Length >= 4).Select(r => (Row: r, Dated: TicketReadingService.TryDate(r[1], out var d), Date: d))
-                .OrderByDescending(e => e.Date).ToArray();
-            if (events.Length == 0 || events.Any(e => !e.Dated) || events.Length > 1 && events[0].Date == events[1].Date) return "unknown";
-            var last = events[0].Row;
-            if (!TicketReadingService.Contains(last[0], "suivi") && !TicketReadingService.Contains(last[0], "followup")) return "unknown";
-            var author = DashboardService.Normalize(last[2]);
-            if (author.Length == 0) return "unknown";
-            bool Matches(int? column) => column is int c && source.Rows[index].Length > c && DashboardService.Normalize(source.Rows[index][c]) == author;
-            if (Matches(requester) && !Matches(assignee)) return "team";
-            if (!Matches(assignee) || Matches(requester)) return "unknown";
-            var text = DashboardService.Normalize(last[3]);
-            if (text.Contains("attente du fournisseur") || text.Contains("attente de la reponse du fournisseur")) return "supplier";
-            if (text.Contains("attente du demandeur") || text.Contains("attente de votre reponse")) return "requester";
-            return "unknown";
+            foreach (var row in rows)
+            {
+                var p = row.Personal;
+                try { keys[p.Key] = TicketLibraryRules.Key(new(p.Id, p.Url)); }
+                catch (InvalidDataException) { }
+            }
+            try
+            {
+                if (keys.Count > 0 && WorkExistingLibrary() is { } library)
+                    actions = await library.LastWaitingActionsAsync(keys.Values.Distinct().ToArray(), LastWaitingAction, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WorkCacheUnavailable(ex)) { /* Personal evidence stays usable. */ }
+            CheckRevision(a);
+        }
+        (string Owner, DateTime? At, string Basis) Infer(WorkDayRow row)
+        {
+            var p = row.Personal;
+            if (row.RowIndex is not int index) return ("unknown", null, "");
+            var read = p.LastReadAt;
+            var evidence = p.LatestAction;
+            if (_workplaceDetails.TryGetValue(p.Key, out var detail) && !_workplaceLibraryReads.ContainsKey(p.Key)
+                && (!read.HasValue || detail.ReadAt >= read.Value))
+            { evidence = LastWaitingAction(detail); read = detail.ReadAt; }
+            if (keys.TryGetValue(p.Key, out var key) && actions.TryGetValue(key, out var local) && (!read.HasValue || local.Read >= read.Value))
+            { evidence = local.Action; read = local.Read; }
+            if (evidence is null || read is null) return ("unknown", null, "Dernière action non établie");
+            if (updated is int u && u < source.Rows[index].Length && DashboardService.TrySourceDate(source.Rows[index][u],
+                EffectiveSettings.Dashboard, source.ExtractedAt.Offset, out var modified) && modified > read.Value.ToOffset(source.ExtractedAt.Offset).DateTime)
+                return ("unknown", null, "Fiche modifiée depuis la dernière lecture");
+            bool Matches(int? column) => evidence.AuthorFingerprint.Length > 0 && column is int c && source.Rows[index].Length > c
+                && WaitingAuthor(source.Rows[index][c]) == evidence.AuthorFingerprint;
+            var role = evidence.Role;
+            if (role.Length == 0 && Matches(requester) != Matches(assignee)) role = Matches(requester) ? "requester" : "team";
+            var basis = evidence.Role.Length > 0 ? "Rôle du dernier suivi" : role.Length > 0 ? "Auteur rapproché du relevé" : "Auteur non identifié";
+            return (role is "requester" or "supplier" ? "team" : role == "team" ? evidence.Action : "unknown", evidence.At, basis);
         }
         var items = rows.Select(r => {
             var p = r.Personal;
@@ -156,7 +241,10 @@ public sealed partial class PilotApplication
                 && parsed <= end ? parsed : null;
             var waiting = DashboardService.Status(r.Status) == 4;
             var noNext = !p.Checklist.Any(i => !i.Done) && !(p.ReminderAt >= now) && !(p.SnoozedUntil > now);
-            return new { ticketKey = p.Key, p.Id, p.Title, due, waiting, noNext, inferred = Infer(r), p.WaitingFor };
+            var inferred = Infer(r);
+            var newer = p.WaitingCorrectedAt.HasValue && inferred.At > p.WaitingCorrectedAt;
+            return new { ticketKey = p.Key, p.Id, p.Title, due, waiting, noNext, inferred = inferred.Owner,
+                inferred.At, inferred.Basis, WaitingFor = newer ? "" : p.WaitingFor };
         }).OrderByDescending(r => (r.WaitingFor.Length > 0 ? r.WaitingFor : r.inferred) == "team")
             .ThenBy(r => r.due ?? DateTimeOffset.MaxValue).ToArray();
         return new { items, end, now, source.ExtractedAt };

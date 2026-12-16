@@ -507,7 +507,10 @@ public sealed class QueryComputedField
 }
 
 public sealed record QueryGroupResult(string Label, string[] Path, int Count, double? Value, string Unit,
-    int Sample, int[] Rows, int[] ContributionRows, int Denominator);
+    int Sample, int[] Rows, int[] ContributionRows, int Denominator)
+{
+    public int MissingSample { get; init; }
+}
 public sealed record QueryConditionExplanation(int Number, string Field, string Operator, string Value,
     string Comparison, string Decision, string Explanation);
 public sealed class QueryRowExplanation

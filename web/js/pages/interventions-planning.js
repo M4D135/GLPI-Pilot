@@ -328,11 +328,26 @@ export async function renderInterventionsWorkspace(ctx){
    function page(offset){replaceChildren(report,...rejected.slice(offset,offset+20).map(slot=>el('p',{},el('strong',{text:label(slot)}),el('span',{text:' · '+slot.reasons.join(' · ')}),
     slot.alternative?button('Essayer '+slot.room+' au même horaire',()=>choose(slot)):null)),
     toolbar(button('Précédent',()=>page(offset-20),{disabled:offset===0}),button('Suivant',()=>page(offset+20),{disabled:offset+20>=rejected.length})));}page(0);
-   const alternative=rejected.filter(s=>s.alternative).sort((a,b)=>Math.abs(Date.parse(a.startLocal)-Date.parse(value.startLocal))-Math.abs(Date.parse(b.startLocal)-Date.parse(value.startLocal)))[0];
+   const delta=slot=>Math.abs(Date.parse(slot.startLocal+'Z')-Date.parse(value.startLocal+'Z'))/60000;
+   const byDistance=(x,y)=>delta(x)-delta(y);
+   const alternative=rejected.filter(s=>s.alternative).sort(byDistance)[0];
+   const options=[...slots,...rejected.filter(s=>s.alternative)];
+   const fieldsChanged=s=>Number(!!s.alternative)+Number(s.startLocal!==value.startLocal);
+   const nearest=options.sort((x,y)=>fieldsChanged(x)-fieldsChanged(y)||byDistance(x,y))[0];
+   const obstacles=slot=>slot.constraints?.reduce((sum,c)=>sum+c.count,0)||slot.reasons.length;
+   const closest=[...rejected].sort((a,b)=>obstacles(a)-obstacles(b)||byDistance(a,b))[0];
+   const recommendation=nearest
+    ?el('div',{class:'calendar-message info'},el('strong',{text:'Changement minimal proposé · '+(nearest.alternative?'salle '+nearest.room+' · ':'')+label(nearest)}),
+      el('p',{text:(delta(nearest)?'Décalage de '+delta(nearest)+' min. ':'Horaire conservé. ')+'Durée et participants conservés. Priorité au nombre de champs modifiés puis au décalage. Aucun enregistrement automatique.'}),
+      button('Essayer dans le brouillon',()=>choose(nearest)))
+    :closest?el('div',{class:'calendar-message warning'},el('strong',{text:'À examiner en premier · '+label(closest)}),
+      el('p',{text:'Le moins de contraintes à lever ('+obstacles(closest)+'), puis le plus proche de la demande. '+closest.reasons.join(' · ')}),
+      button('Examiner ce créneau dans le brouillon',()=>choose(closest))):null;
    replaceChildren(suggestions,el('h3',{text:'Créneaux communs pour cette occurrence'}),el('p',{class:'help',text:result.note}),
+    recommendation,
     ...slots.map(slot=>button(label(slot)+' · '+[...slot.reasons,...slot.warnings].join(' · '),()=>choose(slot),{attributes:{class:'button calendar-suggestion'}})),
     !slots.length?el('p',{class:'help',text:'Aucun créneau compatible trouvé sur 14 jours. Examinez les contraintes ci-dessous.'}):null,
-    alternative?button('Changer uniquement la salle pour le '+label(alternative)+' · '+alternative.room,()=>choose(alternative)):null,
+    alternative&&nearest!==alternative?button('Essayer une autre salle pour le '+label(alternative)+' · '+alternative.room,()=>choose(alternative)):null,
     rejected.length?detail:null);suggestions.scrollIntoView({block:'nearest'});
   }
   const actions=[button('Enregistrer',action(()=>save()),{primary:true,icon:'check',attributes:{dataset:{calendarAction:'save'}}}),button('Vérifier',action(preview),{icon:'shield'}),button('Proposer un créneau',action(suggest),{icon:'spark'})];
@@ -442,13 +457,13 @@ export async function renderInterventionsWorkspace(ctx){
   if(left&&right&&!item.current.deleted&&!item.incoming.deleted&&!left.recurrence&&!right.recurrence&&left.seriesId===right.seriesId){
    const parts={"schedule": ["startLocal", "endLocal", "timeZoneId", "startOffsetMinutes", "endOffsetMinutes", "allDay"], "place": ["siteId", "location", "address", "remote"], "participants": ["participantKeys"], "notes": ["notes"], "details": ["title", "kind", "state", "tickets", "contact", "equipment", "requiredSkills", "travelBeforeMinutes", "travelAfterMinutes", "reminderMinutes"]};
    const labels={schedule:'Horaire et fuseau',place:'Lieu et adresse',participants:'Participants',notes:'Consignes',details:'Objet, état, contact, matériel, compétences, tickets et trajets'};
-   const panel=el('section',{class:'calendar-version-item'},el('h3',{text:'Combiner les versions'}),el('p',{class:'help',text:'Pour conserver une note et un horaire modifiés séparément, choisissez leur version respective. Aucun horaire divergent n’est choisi par défaut.'}));
+   const panel=el('section',{class:'calendar-version-item'},el('h3',{text:'Combiner les versions'}),el('p',{class:'help',text:item.suggestions?'Les changements isolés depuis la même révision partagée sont présélectionnés. Arbitrez les divergences et vérifiez la combinaison avant de valider.':'Aucune révision de départ commune vérifiable. Arbitrez chaque différence avant de valider.'}));
    for(const [key,properties] of Object.entries(parts)){
     if(properties.every(name=>JSON.stringify(left[name])===JSON.stringify(right[name]))){fields[key]='current';continue;}
-    fields[key]='';
-    const picker=select([{value:'',label:'À arbitrer'},{value:'current',label:'Version actuelle'},{value:'incoming',label:'Proposition'}],'');
+    fields[key]=item.suggestions?.[key]||'';
+    const picker=select([{value:'',label:'À arbitrer'},{value:'current',label:'Version actuelle'},{value:'incoming',label:'Proposition'}],fields[key]);
     picker.onchange=()=>{fields[key]=picker.value;feedback.replaceChildren();};
-    panel.append(field(labels[key],picker));
+    panel.append(field(labels[key]+(fields[key]?' · suggestion':' · décision nécessaire'),picker));
    }
    panel.append(button('Valider la combinaison',action(async()=>{
     if(Object.values(fields).some(v=>!v))throw new Error('Choisissez une version pour chaque différence.');

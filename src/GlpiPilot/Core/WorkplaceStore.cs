@@ -49,6 +49,7 @@ public sealed class TicketReadSourceVersion
         && (!Reliable || ModifiedRaw.Length > 0 && ModifiedAt.HasValue && Precision != "unknown");
 }
 
+public sealed record WaitingEvidence(DateTime At, string Role, string AuthorFingerprint, string Action);
 public sealed class PersonalTicket
 {
     public string Key { get; set; } = "";
@@ -61,6 +62,8 @@ public sealed class PersonalTicket
     public string Notes { get; set; } = "";
     public string FollowupDraft { get; set; } = "";
     public string WaitingFor { get; set; } = "";
+    public DateTime? WaitingCorrectedAt { get; set; }
+    public WaitingEvidence? LatestAction { get; set; }
     public string ReminderContact { get; set; } = "";
     public string ReminderZone { get; set; } = "";
     public string LastActionReceipt { get; set; } = "";
@@ -80,7 +83,7 @@ public sealed class PersonalTicket
     public PersonalTicket Copy() => new()
     {
         Key = Key, Id = Id, Url = Url, Title = Title, Pinned = Pinned, Offline = Offline,
-        WaitingFor = WaitingFor, ReminderContact = ReminderContact, ReminderZone = ReminderZone,
+        WaitingFor = WaitingFor, WaitingCorrectedAt = WaitingCorrectedAt, LatestAction = LatestAction, ReminderContact = ReminderContact, ReminderZone = ReminderZone,
         QueueOrder = QueueOrder, Notes = Notes, FollowupDraft = FollowupDraft, LastActionReceipt = LastActionReceipt, ReminderAt = ReminderAt,
         ReminderAcknowledgedAt = ReminderAcknowledgedAt, SnoozedUntil = SnoozedUntil, SnoozeReason = SnoozeReason,
         LastOpenedAt = LastOpenedAt, LastReadAt = LastReadAt, LastReadSource = LastReadSource?.Copy(), PreferredSection = PreferredSection,
@@ -219,6 +222,9 @@ public static class WorkplaceStore
             copy.Url = Clean(ticket.Url, 8192); copy.Title = Clean(ticket.Title, 2000);
             copy.Notes = Clean(ticket.Notes, MaximumNotes, multiline: true);
             copy.FollowupDraft = Clean(ticket.FollowupDraft, 20000, multiline: true);
+            if (copy.LatestAction is { } evidence && (evidence.Role is not ("requester" or "supplier" or "team" or "")
+                || evidence.Action is not ("team" or "requester" or "supplier" or "unknown")
+                || evidence.AuthorFingerprint is not { Length: 0 or 64 })) copy.LatestAction = null;
             copy.WaitingFor = ticket.WaitingFor is "team" or "requester" or "supplier" or "unknown" ? ticket.WaitingFor : "";
             copy.ReminderContact = Clean(ticket.ReminderContact, 150);
             copy.ReminderZone = Clean(ticket.ReminderZone, 100);
@@ -241,7 +247,7 @@ public static class WorkplaceStore
         return result;
     }
 
-    public static PersonalTicket Remember(WorkplaceDocument document, TicketReference reference, string title, bool open = true)
+    public static PersonalTicket Remember(WorkplaceDocument document, TicketReference reference, string title, bool open = true, bool previewReplacement = false)
     {
         var key = TicketKey(reference);
         var ticket = document.Tickets.FirstOrDefault(item => item.Key == key);
@@ -269,6 +275,7 @@ public static class WorkplaceStore
                     var oldest = document.Tickets.Where(t => document.OpenTicketKeys.Contains(t.Key) && !t.Pinned
                         && string.IsNullOrWhiteSpace(t.FollowupDraft)).OrderBy(t => t.LastOpenedAt).FirstOrDefault();
                     if (oldest is null) throw new InvalidOperationException("Les douze onglets sont épinglés ou contiennent un brouillon. Fermez vous-même un onglet.");
+                    if (!previewReplacement) throw new InvalidOperationException("Choisissez l’onglet à remplacer avant de continuer.");
                     document.OpenTicketKeys.Remove(oldest.Key);
                 }
                 document.OpenTicketKeys.Add(key);

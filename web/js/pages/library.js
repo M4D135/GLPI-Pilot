@@ -103,7 +103,20 @@ export async function renderLibrary(ctx) {
     if (offline) captureSummary.append(el('p', { class: 'help', text: 'Consultation hors connexion : les contenus déjà recueillis restent lisibles. Vérifier leur présence ne relance pas la collecte GLPI.' }));
     if (canRetry) captureSummary.append(el('p', { class: 'help', text: 'La reprise réactualise la liste GLPI et relit les tickets encore accessibles dans le même contexte.' }));
   }
-  function retryCapture(run) {
+  async function retryCapture(run) {
+    if (!simulation) {
+      try {
+        const check = await call('library.collection.resumePreview', { runId: run.runId });
+        if (disposed) return;
+        if (!check.known || !check.matches) throw new Error('Profil ou entités du passage initial non confirmés. Reprise suspendue avant lecture.');
+        const filter = check.scope ? (check.scope.fields || []).map(f => f.column + ' (' + f.values.join(', ') + ')').join(' · ') : '';
+        const details = [check.installation + ' · profil et entités de la session GLPI identiques au passage enregistré.',
+          check.scope ? 'Sélection ciblée · ' + (filter || 'aucune colonne filtrée') + ' · ' + (check.scope.fromDate || 'début libre') + ' → ' + (check.scope.toDate || 'fin libre') : 'Index global.',
+          check.inventory?.contextMatches === false ? 'Le relevé chargé a changé. La reprise reste limitée aux références initiales.' : '',
+          run.retryCount + ' fiches à vérifier · dernier succès ' + formatDate(check.lastSuccess)].filter(Boolean).join('\n');
+        if (!await confirm('Reprendre les erreurs de cette collecte ?',details,'Reprendre') || disposed) return;
+      } catch (error) { if (!disposed) showError(storage, error); return; }
+    }
     return perform('Reprise des tickets à relire…', 'library.capture', { mode: 'retry', runId: run.runId });
   }
   async function showCapture(run) {
@@ -243,10 +256,10 @@ export async function renderLibrary(ctx) {
       ...(shared&&settings.autoSync?[el('p',{class:'help',text:`Synchronisation automatique toutes les ${settings.intervalMinutes||5} minute(s)${model.sync?.nextSync?' · Prochain passage : '+formatDate(model.sync.nextSync):''}`})]:[]));
     if (shared && !simulation) {
       const { lastTicketPublication, lastTicketImport, importDelayGrowing } = model.sync || {};
-      const behind = lastTicketPublication && (!lastTicketImport || Date.parse(lastTicketPublication) > Date.parse(lastTicketImport));
-      storageDetails.append(el('p', { class: 'help', text: `Dernière diffusion de tickets connue · ${formatDate(lastTicketPublication)} (${syncMode === 'folder' ? 'horodatage du journal partagé' : 'journal PostgreSQL'}) · Dernier import sur ce poste · ${formatDate(lastTicketImport)}` }));
+      const behind = model.sync?.importBehind;
+      storageDetails.append(el('p', { class: 'help', text: `Dernière diffusion confirmée du collecteur pour cette installation · ${formatDate(lastTicketPublication)} (${syncMode === 'folder' ? 'reçu du dossier partagé' : 'journal PostgreSQL'}) · Dernier import sur ce poste · ${formatDate(lastTicketImport)}` }));
       if (behind || importDelayGrowing) storageDetails.append(el('p', { class: 'notice warning',
-        text: (behind ? 'Une diffusion plus récente que le dernier import est connue.' : 'Le délai entre la diffusion et l’import a augmenté de plus d’une minute.') + ' Vérifiez la synchronisation et les horloges. La copie locale reste disponible.' }));
+        text: (behind ? 'Une diffusion plus récente que le dernier import est connue.' : 'Le délai entre la diffusion et l’import a augmenté.') + ' Vérifiez la synchronisation et les horloges. La copie locale reste disponible.' }));
     }
     syncError.textContent=model.sync?.lastError||'';syncError.hidden=!model.sync?.lastError;
     if (busy) lock(true);

@@ -70,7 +70,7 @@ public sealed partial class PilotApplication
         if (item.RelatedType == "ticket")
         {
             var reference = WorkValidateReference(new(item.Identity, target.AbsoluteUri)); var doc = WorkDocument().Copy();
-            var record = WorkplaceStore.Remember(doc, reference, item.Title); WorkSave(doc);
+            var record = WorkplaceStore.Remember(doc, reference, item.Title, open: false); WorkSave(doc);
             return new { ticketKey = record.Key, external = false };
         }
         await Browser.OpenRelatedObjectAsync(detail.Ticket, item, Settings.Copy(), ct); return new { external = true };

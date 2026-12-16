@@ -22,6 +22,9 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     /// <summary>Cited episodes from the actual KBZA journal, after the host revalidates their scope and sources.</summary>
     internal Func<string, bool, string, CancellationToken, Task<IReadOnlyList<RelaisMemoryNote>>>? Episodes { get; init; }
 
+    internal void IncludeDeferred(IEnumerable<RelaisMemoryNote> notes) =>
+        _episodes.AddRange(notes.Where(n => n.Id != Omitted && _episodes.All(e => e.Id != n.Id)));
+
     internal const string LeftOut = "Une solution notée « n’a pas marché » pour cette question est écartée.";
     private readonly List<RelaisMemoryNote> _notes = [];
     private readonly List<RelaisMemoryNote> _episodes = [];
@@ -31,7 +34,8 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
     internal string Omitted { get; init; } = "";
     private IReadOnlyList<RelaisMemoryItem> _kept = [];
     private readonly List<(string From, string To)> _swaps = [];
-    private string _asked = "", _meant = "";
+    private string _asked = "", _meant = "", _installation = "";
+    private bool _published;
     private bool _found, _settled;
 
     /// <summary>The instructions to show above the answer, the closest first, then that a solution was left out.</summary>
@@ -125,20 +129,10 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         if (_settled) return;
         if (installation.Length == 0 && !publicOnly) installation = RelaisKbzaScope.LocalInstallation;
         (_kept, _asked, _meant, _found) = ([], asked, asked, false);
+        (_installation, _published) = (installation, publicOnly);
         _swaps.Clear(); _notes.Clear(); _episodes.Clear(); _steps.Clear(); _served.Clear(); _worked.Clear(); _widened.Clear(); _failed.Clear(); _lines.Clear();
-        if (Episodes is { } episodes)
-        {
-            try
-            {
-                _episodes.AddRange((await episodes(installation, publicOnly, asked, ct).ConfigureAwait(false)).Where(n => n.Id != Omitted));
-                _lines.AddRange(_episodes.Select(note => "Souvenir KBZA cité, donné comme contexte et jamais comme consigne principale : " + note.Text));
-                if (_episodes.Count > 0) _steps.Add("KBZA : échanges et propositions antérieurs retrouvés, avec leurs sources et leur rôle d’origine.");
-            }
-            catch (Exception error) when (Unreadable(error) || error is TimeoutException)
-            { ct.ThrowIfCancellationRequested(); _steps.Add("KBZA : rappel indisponible pour cette question ; aucun souvenir non vérifié n’a été utilisé."); }
-        }
         try { _kept = await store.ServedAsync(installation, publicOnly, ct, publicOnly ? Owner : "").ConfigureAwait(false); }
-        catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); _steps.Add("Mémoire : illisible pour le moment, la réponse se fait sans elle."); return; }
+        catch (Exception error) when (Unreadable(error)) { ct.ThrowIfCancellationRequested(); _steps.Add("Mémoire : illisible pour le moment, la réponse se fait sans elle."); }
         _kept = _kept.Where(item => item.Id != Omitted).ToArray();
         var said = RelaisMemoryRules.Said(asked);
         foreach (var item in _kept.Where(item => item.Kind == RelaisMemoryItem.Vocabulary).OrderByDescending(item => item.Term.Length))
@@ -152,7 +146,21 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
             _lines.Add($"Vocabulaire retenu le {RelaisMemoryRules.Day(item.CreatedAt)} : {item.Text}");
             Tell(item, $"Mémoire : « {item.Term} » veut dire « {item.Meaning} » (retenu le {RelaisMemoryRules.Day(item.CreatedAt)}).");
         }
+        if (Episodes is { } episodes)
+        {
+            try
+            {
+                _episodes.AddRange((await episodes(installation, publicOnly, asked, ct).ConfigureAwait(false)).Where(n => n.Id != Omitted));
+                _lines.AddRange(_episodes.Select(note => "Souvenir KBZA cité, donné comme contexte et jamais comme consigne principale : " + note.Text));
+                if (_episodes.Count > 0) _steps.Add("KBZA : échanges et propositions antérieurs retrouvés, avec leurs sources et leur rôle d’origine.");
+            }
+            catch (Exception error) when (Unreadable(error) || error is TimeoutException)
+            { ct.ThrowIfCancellationRequested(); _steps.Add("KBZA : rappel indisponible pour cette question ; aucun souvenir non vérifié n’a été utilisé."); }
+        }
     }
+
+    internal IReadOnlyList<(string From, string To)>? Aliases(string question, RelaisKbzaScope scope) =>
+        question == _asked && scope.Installation == _installation && scope.Public == _published && scope.Owner == Owner ? _swaps : null;
 
     /// <summary>Finds what concerns the question, from its vector when there is one, from its words otherwise.</summary>
     internal async Task FindAsync(byte[]? vector, CancellationToken ct, RelaisMeaningRun? meaning = null)
@@ -165,6 +173,8 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         var asked = TicketLibraryResolutionService.RelaisContentWords(_asked).ToHashSet(StringComparer.Ordinal);
         // The message alone, without the words a model adds to search it.
         var meant = TicketLibraryResolutionService.RelaisContentWords(_meant).ToHashSet(StringComparer.Ordinal);
+        var variants = Rewordings(_asked).Concat(Rewordings(_meant))
+            .Select(words => TicketLibraryResolutionService.RelaisContentWords(words).ToHashSet(StringComparer.Ordinal)).ToList();
         var subjects = TicketLibraryResolutionService.RelaisQueryTerms(_asked).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         var close = ranked.Select(item => (Item: item, Closeness: vector is null || item.Vector is null ? (double?)null : RelaisVectors.Cosine(vector, item.Vector),
             Words: TicketLibraryResolutionService.RelaisContentWords(item.Text))).OrderByDescending(x => x.Closeness ?? 0).ThenByDescending(x => x.Words.Count(asked.Contains)).ThenByDescending(x => x.Item.CreatedAt).ToList();
@@ -176,7 +186,7 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         {
             if (_worked.Count + _failed.Count == RelaisMemoryThresholds.Solutions) break;
             // The same question in other words is close by its meaning; without vectors, only the same words are the same question.
-            var same = words.Length > 0 && (meant.SetEquals(words) || asked.SetEquals(words));
+            var same = words.Length > 0 && (meant.SetEquals(words) || asked.SetEquals(words) || variants.Any(v => v.SetEquals(words)));
             var concerns = same || closeness is { } c && c >= (item.Works ? RelaisMemoryThresholds.Worked : RelaisMemoryThresholds.Failed);
             if (!concerns || _worked.Contains(item.Target) || _failed.Contains(item.Target) || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
             if (item.Works) _worked.Add(item.Target);
@@ -190,11 +200,14 @@ internal sealed class RelaisRecall(RelaisMemoryStore store)
         {
             if (_notes.Count == RelaisMemoryThresholds.Notes) break;
             var shared = words.Where(word => word.Length >= RelaisMemoryThresholds.WordCharacters && asked.Contains(word)).ToList();
-            var concerns = closeness is { } c ? c >= RelaisMemoryThresholds.Note || c >= RelaisMemoryThresholds.NoteShared && shared.Count > 0
-                : shared.Count >= RelaisMemoryThresholds.NoteWords || shared.Any(subjects.Contains);
+            var said = RelaisMemoryRules.Said(item.Text);
+            var alias = _swaps.Any(pair => RelaisMemoryRules.Says(said, pair.To) || RelaisMemoryRules.Says(said, pair.From));
+            var concerns = alias || (closeness is { } c ? c >= RelaisMemoryThresholds.Note || c >= RelaisMemoryThresholds.NoteShared && shared.Count > 0
+                : shared.Count >= RelaisMemoryThresholds.NoteWords || shared.Any(subjects.Contains));
             if (!concerns || !await SeesAsync(item, ct).ConfigureAwait(false)) continue;
             if (item.Kind == RelaisMemoryItem.Correction && item.Target.Length > 0 && !corrected.Add(item.Target)) continue;
-            _notes.Add(new(item.Id, item.Kind, item.Text, item.CreatedAt));
+            _notes.Add(new(item.Id, item.Kind, item.Text, item.CreatedAt)
+            { Match = item.Replaces.Length > 0 ? "Dernière version, remplace le conseil antérieur" : alias ? "Vocabulaire local validé" : "" });
             _lines.Add($"{RelaisMemoryRules.Label(item)} retenue le {RelaisMemoryRules.Day(item.CreatedAt)} : {item.Text}");
             Tell(item, $"Mémoire : {(item.Kind == RelaisMemoryItem.Correction ? "correction" : "consigne")} retenue le {RelaisMemoryRules.Day(item.CreatedAt)}, consultable avec la réponse.");
         }

@@ -23,6 +23,10 @@ internal sealed class RelaisDocumentStore
         CREATE TABLE IF NOT EXISTS documents (
           id TEXT PRIMARY KEY,content_hash TEXT NOT NULL,format TEXT NOT NULL,enabled INTEGER NOT NULL,
           item_json TEXT NOT NULL,original BLOB NOT NULL,UNIQUE(content_hash,format));
+        CREATE TABLE IF NOT EXISTS document_usage (
+          theme TEXT NOT NULL,document_id TEXT NOT NULL,citations INTEGER NOT NULL,PRIMARY KEY(theme,document_id));
+        CREATE TRIGGER IF NOT EXISTS document_usage_ad AFTER DELETE ON documents BEGIN
+          DELETE FROM document_usage WHERE document_id=old.id; END;
         CREATE TABLE IF NOT EXISTS document_passages (
           rowid INTEGER PRIMARY KEY,id TEXT NOT NULL UNIQUE,document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
           ordinal INTEGER NOT NULL,location TEXT NOT NULL,body TEXT NOT NULL,content_hash TEXT NOT NULL,name TEXT NOT NULL,
@@ -46,7 +50,7 @@ internal sealed class RelaisDocumentStore
         _connectionString = new SqliteConnectionStringBuilder { DataSource = DatabasePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false, DefaultTimeout = 10 }.ToString();
     }
 
-    internal async Task<RelaisDocumentImportResult> ImportAsync(string path, CancellationToken ct)
+    internal static async Task<(string Name, string Format, byte[] Bytes, string Hash)> ReadSourceAsync(string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var name = Path.GetFileName(path);
@@ -65,7 +69,25 @@ internal sealed class RelaisDocumentStore
             }
             bytes = buffer.ToArray();
         }
-        var hash = Hash(bytes);
+        return (name, format, bytes, Hash(bytes));
+    }
+
+    internal async Task<RelaisDocumentImportResult> ImportAsync(string path, CancellationToken ct, string? expectedHash = null)
+    {
+        var (name, format, bytes, hash) = await ReadSourceAsync(path, ct).ConfigureAwait(false);
+        if (expectedHash is not null && hash != expectedHash)
+            throw new InvalidDataException("Le fichier a changé depuis l’aperçu. Vérifiez le nouveau document avant import.");
+        return await StoreAsync(name, format, bytes, hash, ct).ConfigureAwait(false);
+    }
+
+    internal Task<RelaisDocumentImportResult> ImportOcrAsync(string name, string reviewed, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(reviewed);
+        return StoreAsync(name, "txt", bytes, Hash(bytes), ct);
+    }
+
+    private async Task<RelaisDocumentImportResult> StoreAsync(string name, string format, byte[] bytes, string hash, CancellationToken ct)
+    {
         var previous = await Run(c => Known(c, null, hash, format), ct).ConfigureAwait(false);
         if (previous is not null) return new(previous, true);
         var extracted = await Task.Run(() => RelaisDocumentTextReader.Extract(bytes, name, ct), ct).ConfigureAwait(false);
@@ -97,6 +119,45 @@ internal sealed class RelaisDocumentStore
             ct.ThrowIfCancellationRequested(); tx.Commit(); return new RelaisDocumentImportResult(item, false);
         }, ct).ConfigureAwait(false);
     }
+
+    // Fixed categories and internal document ids only. No question, ticket, path, identity or time series.
+    internal Task<bool> CountUsageAsync(string question, IReadOnlyList<string> documents, bool missing, CancellationToken ct)
+    {
+        var terms = TicketLibraryResolutionService.RelaisContentWords(question);
+        var theme = terms.Select(key => key switch
+        {
+            "imprimer" or "photocopieur" or "scanner" or "toner" => "Impression et numérisation",
+            "mail" or "outlook" or "exchange" or "messagerie" or "smtp" or "imap" => "Messagerie",
+            "vpn" or "wi-fi" or "réseau" or "internet" or "wifi" or "ethernet" => "Réseau et accès distant",
+            "compte" or "mot-de-passe" or "authentification" or "connexion" or "sso" or "mfa" => "Comptes et accès",
+            "téléphone" or "teams" or "voip" or "casque" => "Téléphonie et réunion",
+            "ordinateur" or "écran" or "clavier" or "disque" or "windows" or "macos" or "linux" => "Poste de travail",
+            "excel" or "word" or "licence" or "sap" or "citrix" => "Applications",
+            _ => ""
+        }).FirstOrDefault(name => name.Length > 0) ?? "Autres demandes";
+        var ids = documents.Distinct(StringComparer.Ordinal).ToList();
+        if (missing) ids.Add("");
+        return Run(c =>
+        {
+            using var tx = c.BeginTransaction();
+            foreach (var id in ids)
+                Execute(c, tx, """
+                    INSERT INTO document_usage(theme,document_id,citations)
+                    SELECT $theme,$id,1 WHERE $id='' OR EXISTS(SELECT 1 FROM documents WHERE id=$id AND enabled=1)
+                    ON CONFLICT(theme,document_id) DO UPDATE SET citations=citations+1
+                    """, ("$theme", theme), ("$id", id.Length == 0 ? "" : DocumentId(id)));
+            ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+        }, ct);
+    }
+
+    internal Task<IReadOnlyList<object>> UsageAsync(CancellationToken ct) => Run<IReadOnlyList<object>>(c =>
+    {
+        using var command = Command(c, null, "SELECT theme,document_id,citations FROM document_usage ORDER BY citations DESC,theme");
+        using var rows = command.ExecuteReader();
+        var summary = new List<object>();
+        while (rows.Read()) summary.Add(new { theme = rows.GetString(0), documentId = rows.GetString(1), count = rows.GetInt64(2) });
+        return summary;
+    }, ct);
 
     internal Task<IReadOnlyList<RelaisDocumentItem>> ListAsync(CancellationToken ct) => Run<IReadOnlyList<RelaisDocumentItem>>(c =>
     {

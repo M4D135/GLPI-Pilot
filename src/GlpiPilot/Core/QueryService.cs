@@ -302,6 +302,7 @@ public static class QueryService
         var (baseMetric, population) = context.Population(query.BaseProbe, ct);
         var bound = Bind(context, query, parameters);
         var selected = new List<int>(); var unreadableConditions = 0; var excludedUnreadableConditions = 0; var unknownRows = 0;
+        var unknown = new HashSet<int>();
         for (var index = 0; index < population.Length; index++)
         {
             if ((index & 255) == 0) ct.ThrowIfCancellationRequested();
@@ -310,7 +311,7 @@ public static class QueryService
             var decision = bound.Logic.Evaluate(states); var invalid = states.Any(state => !state.HasValue);
             if (invalid) unreadableConditions++;
             if (decision == true) selected.Add(row); else if (invalid) excludedUnreadableConditions++;
-            if (!decision.HasValue) unknownRows++;
+            if (!decision.HasValue) { unknownRows++; unknown.Add(row); }
         }
         var filtered = selected.ToArray();
         var calculation = Aggregate(context, query, bound.Aggregate, filtered, population.Length, ct);
@@ -336,7 +337,7 @@ public static class QueryService
         if (calculation.Unreadable > 0) explanation += $"{calculation.Unreadable:N0} valeur(s) d’agrégat absente(s) ou illisible(s), exclue(s). ";
         if (calculation.Value is null) explanation += "Aucune valeur calculable sur cet échantillon ; un résultat absent reste indisponible. ";
         var metric = new DashboardMetric(MetricKey(query.Id), query.Name, calculation.Value, calculation.Unit,
-            explanation.Trim(), calculation.Contributions, calculation.Sample);
+            explanation.Trim(), calculation.Contributions, calculation.Sample) { MissingSample = calculation.Unreadable + unknownRows };
         DashboardDistribution? distribution = null; IReadOnlyList<QueryGroupResult> groupResults = Array.Empty<QueryGroupResult>();
         var hierarchy = new List<QueryGroupResult>();
         if (bound.Groups.Length > 0)
@@ -351,7 +352,8 @@ public static class QueryService
                 var denominator = baseGroups.TryGetValue(pair.Key, out var basis) ? basis.Rows.Count : 0;
                 var value = Aggregate(context, query, bound.Aggregate, rows, denominator, ct);
                 groups.Add(new(string.Join(" › ", pair.Value.Labels), pair.Value.Labels, rows.Length,
-                    value.Value, value.Unit, value.Sample, rows, value.Contributions, denominator));
+                    value.Value, value.Unit, value.Sample, rows, value.Contributions, denominator)
+                    { MissingSample = value.Unreadable + (basis?.Rows.Count(unknown.Contains) ?? 0) });
             }
             groupResults = groups.OrderByDescending(group => group.Value ?? double.NegativeInfinity)
                 .ThenBy(group => group.Label, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -367,11 +369,12 @@ public static class QueryService
                     var rows = selectedPrefixes.TryGetValue(pair.Key, out var chosen) ? chosen.Rows.Distinct().ToArray() : Array.Empty<int>();
                     var denominator = basePrefixes.TryGetValue(pair.Key, out var basis) ? basis.Rows.Distinct().Count() : 0;
                     var subtotal = Aggregate(context, query, bound.Aggregate, rows, denominator, ct);
-                    hierarchy.Add(new(string.Join(" › ", pair.Value.Labels), pair.Value.Labels, rows.Length, subtotal.Value, subtotal.Unit, subtotal.Sample, rows, subtotal.Contributions, denominator));
+                    hierarchy.Add(new(string.Join(" › ", pair.Value.Labels), pair.Value.Labels, rows.Length, subtotal.Value, subtotal.Unit, subtotal.Sample, rows, subtotal.Contributions, denominator)
+                        { MissingSample = subtotal.Unreadable + (basis?.Rows.Count(unknown.Contains) ?? 0) });
                 }
             }
             var buckets = groupResults.Select(group => new DashboardBucket(group.Label, group.Count, group.Rows,
-                group.Value, group.Unit, group.Sample, query.Aggregate != "count")).ToArray();
+                group.Value, group.Unit, group.Sample, query.Aggregate != "count") { MissingSample = group.MissingSample }).ToArray();
             var note = "Calcul « " + query.Aggregate + " » dans chaque groupe, avec effectif et contributions propres. Les cellules vides ou dates illisibles restent dans des groupes explicites. ";
             if (query.Aggregate == "percent") note += "Chaque pourcentage utilise les lignes de base de son propre groupe avant conditions. ";
             if (bound.Groups.Any(group => group.Field.IsTechnician)) note += "Une ligne apparaît une fois par technicien détecté ; les groupes ne sont pas additionnables. Aucun nom n’est séparé sur une virgule ou un simple espace. ";

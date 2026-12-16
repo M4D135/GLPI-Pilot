@@ -27,7 +27,9 @@ public sealed partial class PilotApplication
         Register("automation.save", (a, _) => { var next = Read<AutomationSettings>(a); AutomationPolicy.Times(next.FixedTimes); AutomationPolicy.Days(next.WeekDays); AutomationPolicy.ValidateRecipe(next.Steps); next.Normalize(); Settings.Automation = next; SaveSettings(); _nextAutomatic = AutomationPolicy.Next(next, DateTimeOffset.Now); _automaticPolicyStamp = JsonSerializer.Serialize(next, Json); return Task.FromResult<object?>(new { settings = next, next = _nextAutomatic }); });
         Register("automation.recipe", async (_, ct) => await RunRecipeForRuntimeAsync(ct).ConfigureAwait(false));
         Register("automation.tick", RunAutomaticTickAsync);
-        Register("alerts.get", (_, _) => Task.FromResult<object?>(new { rules = _alerts.Document.Rules, incidents = _alerts.Document.Incidents.OrderByDescending(i => i.LastObserved), health = _health.Alerts(Settings.Sources, Settings.Automation, DateTimeOffset.Now) }));
+        Register("alerts.get", (_, _) => Task.FromResult<object?>(new { rules = _alerts.Document.Rules, incidents = _alerts.Document.Incidents.OrderByDescending(i => i.LastObserved),
+            notices = _alerts.Document.SourceNotices.Select(n => new { n.At, n.SourceLabel, n.Analyses }),
+            health = _health.Alerts(Settings.Sources, Settings.Automation, DateTimeOffset.Now) }));
         Register("alerts.rules", (a, _) => { _alerts.SaveRules(Read<List<AlertRule>>(a.GetProperty("rules"))); return Task.FromResult<object?>(_alerts.Document.Rules); });
         Register("alerts.evaluate", (_, ct) => { EvaluateAlerts(ct); return Task.FromResult<object?>(_alerts.Document.Incidents); });
         Register("alerts.acknowledge", (a, _) => { _alerts.Acknowledge(Text(a, "id", 80)); return Task.FromResult<object?>(new { saved = true }); });

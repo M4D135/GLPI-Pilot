@@ -53,7 +53,7 @@ public sealed partial class PilotApplication
         TerrainRegister("terrain.tours.point", (a, ct) => ScheduledTourService.PointFor(TerrainContext(ct), Text(a, "place", 50)));
         Register("terrain.tours.export", TerrainExportTourAsync);
         TerrainRegister("terrain.tours.delay", TerrainSimulateDelay);
-        TerrainRegister("terrain.tours.departure", TerrainDeparture);
+        Register("terrain.tours.departure", TerrainDeparture);
         TerrainRegister("terrain.services.get", (a, ct) => TourServiceSettings.Load(DataPath("terrain-services.json")));
         TerrainRegister("terrain.services.save", (a, ct) => { var settings = TerrainRead<TourServiceSettings>(a, "settings", 5000); settings.Validate(); ct.ThrowIfCancellationRequested(); settings.Save(DataPath("terrain-services.json")); return settings; });
         Register("terrain.tours.route", (a, ct) => TerrainProviderAsync(a, true, ct));
@@ -262,9 +262,94 @@ public sealed partial class PilotApplication
         return new { items, projected.Warnings, projected.Technicians };
     }
 
-    private sealed record TourBriefing(DateTimeOffset Created, DateTimeOffset Source, Dictionary<string, string> Fields);
+    private sealed record TourBriefing(DateTimeOffset Created, DateTimeOffset? Source, Dictionary<string, string> Fields,
+        bool HasPreparation = false, string Origin = "Briefing exporté");
+    private sealed record FieldPrintMarker(string Path, TourBriefing Snapshot, string Database);
+    private readonly Dictionary<string, FieldPrintMarker> _fieldPrintMarkers = new(StringComparer.Ordinal);
+
+    private static TourBriefing? ReadBriefing(string path)
+    {
+        if (!File.Exists(path)) return null;
+        if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("Repère de briefing trop volumineux.");
+        var marker = JsonSerializer.Deserialize<TourBriefing>(File.ReadAllText(path));
+        return marker?.Fields is null ? throw new InvalidDataException("Repère du briefing illisible.") : marker;
+    }
+
+    private bool SaveBriefing(FieldPrintMarker marker, string origin)
+    {
+        if (marker.Database != LibrarySettings.DatabasePath) return false;
+        var file = marker.Path; var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(marker.Snapshot with { Origin = origin, Created = DateTimeOffset.Now });
+            if (bytes.Length > 4 * 1024 * 1024) return false;
+            File.WriteAllBytes(temp, bytes); File.Move(temp, file, true); return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { Log("Le repère de briefing n’a pas pu être enregistré."); return false; }
+        finally
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static List<string> BriefingChanges(TourBriefing baseline, Dictionary<string, string> now)
+    {
+        var changes = new List<string>();
+        foreach (var key in baseline.Fields.Keys.Union(now.Keys))
+            if (!now.ContainsKey(key)) changes.Add("Retrait ou recomposition · " + key);
+            else if (!baseline.Fields.ContainsKey(key)) changes.Add("Ajout · " + key);
+            else if (now[key] != baseline.Fields[key]) changes.Add("Modification · " + key);
+        return changes;
+    }
+
+    private async Task AddFieldBriefingAsync(Dictionary<string, string> fields,
+        IEnumerable<FieldPreparationDocument> documents, CancellationToken ct)
+    {
+        (FieldMaterialCatalogue Catalogue, TeamWorkspaceItem? Item) catalogue;
+        try { catalogue = await FieldCatalogueAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) when (WorkCacheUnavailable(ex))
+        {
+            catalogue = (new FieldMaterialCatalogue(), null);
+            fields["Catalogue non vérifiable"] = TerrainDigest("unavailable");
+        }
+        var references = catalogue.Catalogue.References.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var categories = catalogue.Catalogue.Categories.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        if (catalogue.Item?.Conflicts > 0) fields["Catalogue en conflit"] = TerrainDigest(catalogue.Item.Revision);
+        foreach (var document in documents)
+        {
+            var plan = document.Plan;
+            var target = " · fiche " + plan.Id[..8] + (document.Tickets.Count > 0 ? " · nº " + string.Join(", ", document.Tickets.Select(t => t.Id)) : "");
+            fields["Consignes de préparation" + target] = TerrainDigest(new { plan.PreparationNote, plan.Contact });
+            fields["Site de la fiche" + target] = TerrainDigest(new { plan.SiteId, plan.SiteName, plan.Address });
+            fields[(plan.State == "cancelled" ? "Annulation" : "Horaire et état") + target] =
+                TerrainDigest(new { plan.State, plan.PlannedStart, plan.PlannedEnd, plan.ParticipantKeys });
+            fields["Besoins matériels" + target] = TerrainDigest(new { plan.NoMaterialsRequired, plan.Lines });
+            fields["Tickets de la visite" + target] = TerrainDigest(document.Tickets.Select(t => new { t.Id, t.Title, t.Description, t.Status, t.Type, t.Requester }));
+            foreach (var id in plan.Lines.Select(line => line.ReferenceId).Where(id => id.Length > 0).Distinct())
+            {
+                var item = references.GetValueOrDefault(id);
+                var category = item is null ? null : categories.GetValueOrDefault(item.CategoryId);
+                fields["Référence matériel " + id + target] = TerrainDigest(new { item, category });
+            }
+        }
+    }
+
+    private async Task<bool> AttachTourPreparationAsync(ScheduledTour draft, Dictionary<string, string> fields, CancellationToken ct)
+    {
+        try
+        {
+            var sources = await FieldSourcesAsync(ct).ConfigureAwait(false);
+            if (!sources.Tours.TryGetValue(draft.Id, out var saved) || saved.SourceKey != draft.SourceKey) return false;
+            var documents = await FieldTourDocumentsAsync(draft.Id, sources, true, new HashSet<string>(), ct).ConfigureAwait(false);
+            await AddFieldBriefingAsync(fields, documents, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (WorkCacheUnavailable(ex)) { return false; }
+    }
     private string BriefingPath(ScheduledTour draft) => DataPath("tour-briefing-" + TerrainDigest(new { draft.SourceKey, draft.Id }) + ".json");
-    private static Dictionary<string, string> BriefingFields(ScheduledTour draft)
+    private static Dictionary<string, string> BriefingFields(ScheduledTour draft, TourPlanningContext? context, CancellationToken ct)
     {
         var values = new Dictionary<string, string> { ["Consignes de la tournée"] = TerrainDigest(draft.Notes),
             ["État et horaires"] = TerrainDigest(new { draft.State, draft.Date, draft.StartTime, draft.EndTime, draft.TechnicianKey }) };
@@ -276,23 +361,52 @@ public sealed partial class PilotApplication
             values["Matériel" + suffix] = TerrainDigest(stop.Equipment);
             values["Horaire et affectation" + suffix] = TerrainDigest(new { stop.Date, stop.Earliest, stop.Latest, stop.TechnicianKey, stop.DurationMinutes, stop.TravelMinutes });
         }
+        if (context is not null && context.Source.SourceKey == draft.SourceKey)
+        {
+            foreach (var stop in draft.Stops.Where(stop => stop.SiteId.Length > 0))
+                values["Adresse et référentiel du site · " + stop.SiteId] = TerrainDigest(context.Sites.GetValueOrDefault(stop.SiteId));
+            foreach (var row in ScheduledTourService.Reconcile(draft, context, ct))
+                values["Ticket nº " + row.TicketId] = row.SourceIndex is int index
+                    ? TerrainDigest(new { data = context.Source.Rows[index], row.CurrentPlaceKey }) : TerrainDigest(row.State);
+        }
         return values;
     }
-    private object TerrainDeparture(JsonElement args, CancellationToken ct)
+
+    private async Task<object?> TerrainDeparture(JsonElement args, CancellationToken ct)
     {
         var draft = TerrainCheckedTour(args); var path = BriefingPath(draft);
-        if (!File.Exists(path)) return new { missing = true, draft.SourceExtractedAt };
-        if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("Repère de briefing trop volumineux.");
-        var baseline = JsonSerializer.Deserialize<TourBriefing>(File.ReadAllText(path)) ?? throw new InvalidDataException("Repère du briefing illisible.");
-        var now = BriefingFields(draft); var changes = new List<string>();
-        foreach (var key in baseline.Fields.Keys.Union(now.Keys))
-            if (!now.ContainsKey(key)) changes.Add("Étape retirée ou recomposée · " + key);
-            else if (!baseline.Fields.ContainsKey(key)) changes.Add("Nouvelle étape · " + key);
-            else if (now[key] != baseline.Fields[key]) changes.Add("Modification · " + key);
-        if (Result is not null)
-            foreach (var row in ScheduledTourService.Reconcile(draft, TerrainContext(ct), ct).Where(r => r.State != "Inchangé"))
+        var baseline = ReadBriefing(path);
+        if (baseline is null) return new { missing = true, draft.SourceExtractedAt };
+        var current = Result is not null ? TerrainContext(ct) : null;
+        var now = BriefingFields(draft, current, ct);
+        var notices = new List<string>();
+        if (baseline.HasPreparation)
+        {
+            if (!await AttachTourPreparationAsync(draft, now, ct).ConfigureAwait(false))
+            {
+                notices.Add("Fiches ou catalogue non vérifiables. Vérifier les annulations, conflits et besoins avant le départ.");
+                foreach (var (key, hash) in baseline.Fields.Where(entry => entry.Key.Contains(" · fiche ") || entry.Key == "Catalogue en conflit"))
+                    now.TryAdd(key, hash);
+            }
+        }
+        else notices.Add("Aucune préparation enregistrée dans ce briefing. Le catalogue n’a pas été comparé.");
+        if (current is null || current.Source.SourceKey != draft.SourceKey)
+        {
+            notices.Add("Relevé de la tournée indisponible. Vérifier les tickets et les sites avant le départ.");
+            foreach (var (key, hash) in baseline.Fields.Where(entry => entry.Key.StartsWith("Ticket nº ") || entry.Key.StartsWith("Adresse et référentiel")))
+                now.TryAdd(key, hash);
+        }
+        var changes = BriefingChanges(baseline, now);
+        if (now.ContainsKey("Catalogue non vérifiable") || now.ContainsKey("Catalogue en conflit"))
+            notices.Add("Catalogue matériel indisponible ou en conflit. Vérification manuelle requise.");
+        if (!baseline.Fields.Keys.Any(k => k.StartsWith("Ticket nº ")) && current is not null)
+            foreach (var row in ScheduledTourService.Reconcile(draft, current, ct).Where(r => r.State != "Inchangé"))
                 changes.Add("Depuis la préparation · nº " + row.TicketId + " · " + row.State);
-        return new { baseline.Created, baseline.Source, changes, checkedAt = Result?.ExtractedAt, offline = Result is null || IsCachedSource || IsHistorical };
+        changes.AddRange(notices);
+        _ = TerrainCheckedTour(args);
+        LoadLibrarySyncRecord();
+        return new { baseline.Created, baseline.Source, baseline.Origin, changes, checkedAt = current?.Source.ExtractedAt,
+            lastSync = _librarySyncRecord.LastSuccess, offline = Result is null || IsCachedSource || IsHistorical };
     }
 
     private object TerrainTourReconciliation(JsonElement args, CancellationToken ct)
@@ -401,21 +515,13 @@ public sealed partial class PilotApplication
         var draft = TerrainCheckedTour(args); var context = TerrainContext(ct); var schedule = TerrainCalculate(draft, context, ct); var format = Text(args, "format", 10);
         if (format is not ("ics" or "html")) throw new InvalidDataException("Format d’export attendu : ICS ou HTML.");
         var content = format == "ics" ? ScheduledTourService.ToCalendar(schedule) : ScheduledTourService.ToBriefingHtml(schedule, context);
+        var fields = format == "html" ? BriefingFields(draft, context, ct) : new Dictionary<string, string>();
+        var includesPreparation = format == "html" && await AttachTourPreparationAsync(draft, fields, ct).ConfigureAwait(false);
+        var marker = new FieldPrintMarker(BriefingPath(draft), new(DateTimeOffset.Now, context.Source.ExtractedAt, fields, includesPreparation), LibrarySettings.DatabasePath);
         var path = await Host.SaveFileAsync(format == "ics" ? "Exporter les rendez-vous" : "Exporter le briefing imprimable", format == "ics" ? "Calendrier ICS (*.ics)|*.ics" : "Briefing HTML (*.html)|*.html", "GLPI-Tournee-" + draft.Date + "." + format);
         if (path is null) return new { cancelled = true }; ct.ThrowIfCancellationRequested();
         await File.WriteAllTextAsync(path, content, new UTF8Encoding(false), ct);
-        var baselineSaved = false;
-        if (format == "html")
-        {
-            try
-            {
-                var baseline = new TourBriefing(DateTimeOffset.Now, context.Source.ExtractedAt, BriefingFields(draft));
-                var file = BriefingPath(draft); var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try { File.WriteAllText(temp, JsonSerializer.Serialize(baseline)); File.Move(temp, file, true); baselineSaved = true; }
-                finally { if (File.Exists(temp)) File.Delete(temp); }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log("Le repère de briefing n’a pas pu être enregistré."); }
-        }
+        var baselineSaved = format == "html" && SaveBriefing(marker, "Briefing exporté");
         return new { path, visits = schedule.Visits.Count, format, baselineSaved };
     }
     private async Task<object?> TerrainProviderAsync(JsonElement args, bool routing, CancellationToken ct)

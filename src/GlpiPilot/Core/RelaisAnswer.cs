@@ -1036,6 +1036,11 @@ internal static class RelaisAnswer
             : await RelaisSearch.ReadAsync(store, installation, ranking, search, failed, publicOnly, ct, talk.Rank, discarded, discarded is null ? null : question).ConfigureAwait(false);
         double? Closeness(RelaisCase found) => ranking.Closeness(found.Ticket.Document.Key);
         var members = cases.SelectMany(c => c.Also.Prepend(c.Ticket)).ToList();
+        if (!publicOnly && RelaisTurnFacts.Current is { Measuring: true } facts)
+        {
+            facts.CandidateTickets(members.Select(t => t.Document.Seed.Ticket.Id));
+            facts.Instrument("search", members.Count);
+        }
         var named = ids.Count == 0 ? null : await RelaisNamedTickets.ReadAsync(store, installation, ids, members, stateOnly, message, ct).ConfigureAwait(false);
         if (named is not null && (stateOnly || named.OnlyMissing))
         {

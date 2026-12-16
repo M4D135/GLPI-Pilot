@@ -264,7 +264,7 @@ public sealed partial class PilotApplication
     private static object AnalyticsMetric(DashboardMetric m) => AnalyticsMetric(m, null, true);
     private static object AnalyticsMetric(DashboardMetric m, DashboardWidgetSettings? widget, bool complete, bool simulation = false, DashboardVolumeWeather? weatherOverride = null) => new
     {
-        m.Key, m.Label, m.Value, m.Unit, explanation = AnalyticsClip(m.Explanation), m.Sample, m.Tone, count = m.Rows.Length,
+        m.Key, m.Label, m.Value, m.Unit, explanation = AnalyticsClip(m.Explanation), m.Sample, m.MissingSample, m.Tone, count = m.Rows.Length,
         volumeWeather = widget?.Presentation == "weather-volume" ? AnalyticsVolumeWeather(widget, m.Value, complete, simulation, weatherOverride) : null
     };
     private static object AnalyticsVolumeWeather(DashboardWidgetSettings widget, double? value, bool complete, bool simulation, DashboardVolumeWeather? weatherOverride = null)
@@ -306,7 +306,7 @@ public sealed partial class PilotApplication
         kinds = DashboardWidgetSettings.Kinds, presentations = DashboardWidgetSettings.Presentations,
         styles = DashboardWidgetSettings.Styles, accents = DashboardWidgetSettings.Accents
     };
-    private static object AnalyticsBucket(DashboardBucket b) => new { b.Label, b.Count, b.Value, b.Unit, b.Sample, b.IsAggregate };
+    private static object AnalyticsBucket(DashboardBucket b) => new { b.Label, b.Count, b.Value, b.Unit, b.Sample, b.MissingSample, b.IsAggregate };
     private static (int Unique, int Assignments, HashSet<int> Shared) AnalyticsOverlap(DashboardDistribution distribution)
     {
         var seen = new HashSet<int>(); var shared = new HashSet<int>(); var assignments = 0;
@@ -419,9 +419,11 @@ public sealed partial class PilotApplication
         };
         var missingSample = widget.Kind == "metric" && s.Metric(widget.SourceKey)?.Sample is int sample ? widget.SourceKey switch
         {
-            "active-share" => s.RowCount - sample,
+            "active-share" or "completed-share" or "satisfaction-score" => s.RowCount - sample,
+            "satisfaction-coverage" or "satisfaction-response-rate" => sample - s.Metric(widget.SourceKey)!.Rows.Length,
+            "pending-share" or "unassigned-share" or "without-technician-share" or "without-group-share" => s.Metric("unknown-status")?.Value,
             "overdue-share" or "high-share" => s.Metric("active")?.Value - sample,
-            _ => (double?)null
+            _ => (double?)s.Metric(widget.SourceKey)?.MissingSample
         } : null;
         return new { id = widget.Id, settings = widget, content, rowCount = s.RowCount, s.ScopeLabel, available, unavailableReason, missingSample,
             weatherContext = run.StockWeather?.Contexts.GetValueOrDefault(widget.Id), weatherSelection = run.SelectionWeather.GetValueOrDefault(widget.Id) };

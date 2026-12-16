@@ -6,7 +6,19 @@ namespace GlpiPilot.Core;
 /// <summary>Immutable shared ticket transactions indexed on the local disk; historic payloads are read only when requested.</summary>
 public sealed class FolderTicketLibraryReplica : ITicketLibraryReplica
 {
-    public DateTimeOffset? LatestPublication { get; private set; }
+    private string PublicationPath(string installation) =>
+        Path.Combine(_workspace.DataFolder, "collector-" + CollectorPublication.Scope(installation) + ".receipt");
+    Task<CollectorPublication?> ITicketLibraryReplica.CollectorAsync(string installation, CancellationToken ct)
+        => _workspace.LockedAsync<CollectorPublication?>(async lease =>
+        {
+            var path = PublicationPath(installation);
+            SharedFolderWorkspace.RejectLink(path);
+            if (!File.Exists(path) || new FileInfo(path).Length > 512) return null;
+            var saved = JsonSerializer.Deserialize<FolderPublication>(await File.ReadAllBytesAsync(path, ct));
+            return saved?.Identity == lease.Identity && saved.Revision > 0
+                ? new CollectorPublication(saved.Revision, new DateTimeOffset(File.GetLastWriteTimeUtc(path))) : null;
+        }, ct);
+    private sealed record FolderPublication(string Identity, long Revision);
     private readonly SharedFolderWorkspace _workspace;
     private readonly SharedFolderJournal _journal = new("tickets");
     private readonly LocalFolderReplicaIndex _index;
@@ -34,16 +46,26 @@ public sealed class FolderTicketLibraryReplica : ITicketLibraryReplica
             var known = await index.ScalarAsync("SELECT EXISTS(SELECT 1 FROM gp_folder_receipts WHERE id=@id)", ("@id", "ticket:" + mutation.Id)).ConfigureAwait(false);
             var receipt = await LocalFolderReplicaIndex.ApplyTicketAsync(index, mutation).ConfigureAwait(false);
             if (Convert.ToInt64(known) == 0) await _journal.AppendAsync(lease, index, "ticket", mutation, SharedFolderJournal.Digest(receipt)).ConfigureAwait(false);
-            index.Commit(); return receipt;
+            index.Commit();
+            if (Convert.ToInt64(known) == 0 && !receipt.Conflict && mutation.Published(receipt.Document))
+            {
+                var path = PublicationPath(receipt.Document.Installation);
+                try
+                {
+                    SharedFolderWorkspace.RejectLink(path);
+                    await SharedFolderWorkspace.AtomicWriteAsync(path, JsonSerializer.SerializeToUtf8Bytes(
+                        new FolderPublication(lease.Identity, receipt.Revision)), ct, replace: true).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                { /* Publication metadata must never roll back an acknowledged ticket. */ }
+            }
+            return receipt;
         }, ct);
     Task<IReadOnlyList<TicketLibraryChange>> ITicketLibraryReplica.PullAsync(long afterRevision, int limit, CancellationToken ct) => PullAsync(afterRevision, limit, ct);
     internal Task<IReadOnlyList<TicketLibraryChange>> PullAsync(long afterRevision, int limit, CancellationToken ct)
         => InFolderAsync(async (_, index) =>
         {
             var changes = await LocalFolderReplicaIndex.TicketChangesAsync(index, afterRevision, limit).ConfigureAwait(false);
-            var last = await index.LastJournalAsync().ConfigureAwait(false);
-            LatestPublication = last != null && last.ModifiedTicks > 0 && last.ModifiedTicks <= DateTimeOffset.MaxValue.Ticks
-                ? new DateTimeOffset(last.ModifiedTicks, TimeSpan.Zero) : null;
             return changes;
         }, ct);
 }

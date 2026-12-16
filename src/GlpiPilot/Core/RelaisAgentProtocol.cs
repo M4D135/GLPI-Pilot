@@ -10,11 +10,21 @@ namespace GlpiPilot.Core;
 internal sealed record RelaisAgentMove(string Tool, string Text = "", string TicketId = "", int? StatusCode = null,
     string StatusGroup = "", string DateFrom = "", string DateTo = "", int? Priority = null, string Technician = "",
     string Group = "", string Entity = "", string Category = "", string Module = "", bool WithSolutions = false, int ReadTop = 0);
+internal sealed record RelaisTicketContext(string Problem, string Location, string Equipment, string Environment,
+    string Date, string Author, string Event, string Reserve, bool Private, IReadOnlyList<string> Attempts)
+{
+    // Match only the captured block when navigating, including for a short quotation from that block.
+    [JsonIgnore] internal RelaisLiveQuery? Query { get; init; }
+    public bool CanRefine => Query != null;
+    [JsonIgnore] internal string Anchor { get; init; } = "";
+}
 internal sealed record RelaisAgentCitation(string Key, string Label, string Text, string TicketId, string Url, bool VerifiedSolution = false)
 {
     public RelaisDocumentSource? Document { get; init; }
     public RelaisConversationSource? Conversation { get; init; }
     public RelaisHelpSource? Help { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RelaisTicketContext? Context { get; init; }
 }
 internal sealed record RelaisAgentStep(string Tool, string Label);
 internal static class RelaisAgentProtocol
@@ -122,6 +132,63 @@ internal static class RelaisAgentProtocol
             @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?: moi)? (?:les|la liste des)|liste des) tickets (?:sont (?:ils )?)?(?:encore )?(?<state>actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)(?: (?:y a t il|dans glpi))?$",
             RegexOptions.CultureInvariant);
         return query.Success ? RespectExplicitCriteria(new("search"), "tickets " + query.Groups["state"].Value) : null;
+    }
+
+    // A second, anchored grammar covers common combinations in both orders. Never swallow a
+    // residual qualifier as part of a status. GLPI must independently resolve the exact group.
+    internal static RelaisAgentMove? CalendarList(string question, DateOnly today)
+    {
+        const RegexOptions options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
+        const string date = @"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?)";
+        const string period = @"(?:hier|aujourd['’ ]hui|cette semaine|(?:la )?semaine derni[èe]re|ce mois(?:-ci)?|(?:le )?mois dernier|(?:les )?\d{1,3} derniers jours|(?:le |depuis le )?" + date + "|du " + date + " au " + date + ")";
+        const string group = @"(?:du groupe|pour le groupe|attribu[ée]s au groupe|groupe) (?<group>[\p{L}\p{N}][\p{L}\p{N} _.-]{0,62}?)";
+        var value = Regex.Replace(question.Trim().TrimEnd('.', '?', '!', ' '), @"\s+", " ");
+        var match = Regex.Match(value, @"^(?:(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?:[- ]moi)? (?:les|la liste des)|liste des) )?(?:(?:les )?tickets (?:sont (?:ils )?)?(?:encore )?)?"
+            + @"(?<state>actifs|ouverts|clos|ferm[ée]s|r[ée]solus|nouveaux|en attente|attribu[ée]s|planifi[ée]s|r[ée]solus (?:ou|et) clos)"
+            + @"(?:(?: (?<period>" + period + @"))(?: " + group + @")?| " + group + @"(?: (?<period>" + period + @"))?)?$", options);
+        if (!match.Success) return null;
+        var name = match.Groups["group"].Value;
+        var when = match.Groups["period"].Value;
+        if (name.Length + when.Length == 0 || Regex.IsMatch(DashboardService.Normalize(name),
+            @"\b(?:hier|aujourd hui|depuis|entre|avant|apres|et|ou|pour|sans|semaine|mois|jours?|sauf|technicien|entite|priorite|groupe|dont|avec|categorie|sur|par|du|le)\b")) return null;
+        var state = DashboardService.Normalize(match.Groups["state"].Value);
+        var move = state switch
+        {
+            "attribues" => new RelaisAgentMove("search", StatusCode: 2),
+            "planifies" => new RelaisAgentMove("search", StatusCode: 3),
+            _ => RespectExplicitCriteria(new("search"), "tickets " + state)
+        };
+        move = move with { Group = name };
+        if (when.Length == 0) return move;
+        DateOnly start, end;
+        var week = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        var month = new DateOnly(today.Year, today.Month, 1);
+        static RelaisAgentMove Ambiguous() => new("clarify", Text: "Quelle période de création souhaitez-vous ? Indiquez une date au format AAAA-MM-JJ ou deux dates dans l’ordre.");
+        switch (DashboardService.Normalize(when))
+        {
+            case "hier": start = end = today.AddDays(-1); break;
+            case "aujourd hui": start = end = today; break;
+            case "cette semaine": start = week; end = week.AddDays(6); break;
+            case "semaine derniere": case "la semaine derniere": start = week.AddDays(-7); end = week.AddDays(-1); break;
+            case "ce mois": case "ce mois ci": start = month; end = month.AddMonths(1).AddDays(-1); break;
+            case "mois dernier": case "le mois dernier": start = month.AddMonths(-1); end = month.AddDays(-1); break;
+            default:
+                if (Regex.Match(when, @"(\d{1,3}) derniers jours$", options) is { Success: true } days)
+                {
+                    if (!int.TryParse(days.Groups[1].Value, out var n) || n < 1) return Ambiguous();
+                    start = today.AddDays(1 - n); end = today;
+                    break;
+                }
+                var dates = Regex.Matches(when, date);
+                static bool ReadDay(string day, out DateOnly parsed) =>
+                    DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)
+                    && parsed < DateOnly.MaxValue && parsed > DateOnly.MinValue;
+                if (dates.Count == 0 || !ReadDay(dates[0].Value, out start) || !ReadDay(dates[^1].Value, out end)) return Ambiguous();
+                if (when.StartsWith("depuis", StringComparison.OrdinalIgnoreCase)) end = today;
+                if (start > end) return Ambiguous();
+                break;
+        }
+        return move with { DateFrom = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), DateTo = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
     }
 
     // Only the citations already admitted for this turn are eligible, never the unfiltered GLPI rows.

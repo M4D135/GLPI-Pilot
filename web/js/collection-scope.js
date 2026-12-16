@@ -42,10 +42,10 @@ export function collectionCoverage(value) {
     percent: value.selected ? Math.round(value.complete * 1000 / value.selected) / 10 : null };
 }
 
-export function createCollectionScope({ preview: requestPreview, search: requestValues, onChange = () => {}, onError = () => {}, onDateSettings, onLimitSettings }) {
+export function createCollectionScope({ preview: requestPreview, queues: requestQueues, search: requestValues, onChange = () => {}, onError = () => {}, onDateSettings, onLimitSettings }) {
   let data = null, draft = emptyScope(), initialized = false, dirty = false, locked = false, held = false, disposed = false;
   let preview = null, previewRequest = null, revision = 0, liveCoverage = null, liveCoverageVerifiedAt = null, fieldRows = [];
-  let preflightKey = '', livePreflight = null;
+  let preflightKey = '', livePreflight = null, descriptionSelection = '';
   const estimate = el('p', { class: 'help', hidden: true });
   const heading = el('h2', { text: 'Périmètre de collecte' });
   const source = el('p', { class: 'collection-scope-source' });
@@ -157,6 +157,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
   }
   function change(key, value) { if (!editable()) return; draft[key] = value; invalidate(); }
   function invalidate() {
+    descriptionSelection = '';
     revision++; dirty = true; preview = null; liveCoverage = null; livePreflight = null;
     previewStatus.textContent = 'Filtres modifiés. Prévisualiser le périmètre avant de lancer la collecte.';
     drawSource(); drawCoverage(); paint(); onChange();
@@ -344,22 +345,54 @@ export function createCollectionScope({ preview: requestPreview, search: request
         ? `Dernière vérification des versions dans GLPI : ${formatDate(verifiedAt)}.`
         : 'Comparaison aux versions du relevé. La date d’une vérification GLPI de ce périmètre n’est pas disponible.' }),
       el('p', { class: 'help', text: 'Les contenus complets dont la version est confirmée sont réutilisés. Les erreurs du passage restent détaillées dans le journal.' }));
-    if (!locked && preview?.queues?.length) {
+    if (!locked && preview?.queueCount && requestQueues) {
+      const current = preview;
+      const body = el('div', {});
       const queues = el('details', {}, el('summary', { text: 'Couverture par équipe, ancienneté et statut' }),
-        el('p', { class: 'help', text: 'Un ticket peut relever de plusieurs équipes. Les propositions excluent les fiches signalées inaccessibles ou non visibles au dernier passage, avec 100 références au maximum par sélection. Prévisualisez à nouveau avant le lancement.' }));
-      for (const queue of preview.queues) {
-        const c = queue.coverage;
-        const select = queue.candidates?.length ? action(`Cibler ${queue.candidates.length} fiche(s)`, () => {
-          if (!editable()) return;
-          draft.ticketIds = [...queue.candidates]; invalidate(); draw();
-        }) : null;
-        queues.append(el('div', {}, el('strong', { text: `${queue.dimension} · ${queue.label} · ${formatNumber(c.percent)} % (${c.complete}/${c.selected})` }),
-          el('p', { class: 'help', text: `${c.missing} sans contenu · ${c.changed} modifiées · ${c.partial} partielles · ${c.unconfirmed} à confirmer · ${queue.excluded} hors proposition` }), select));
-      }
-      if (preview.queuesTruncated) queues.append(el('p', { text: 'Affichage limité aux 200 premières tranches, équipes les moins couvertes en premier.' }));
+        el('p', { class: 'help', text: 'Un ticket peut relever de plusieurs équipes. Les refus et les fiches non visibles restent exclus jusqu’à une nouvelle lecture explicite réussie. Chaque sélection doit être prévisualisée.' }), body);
+      let page = 0;
+      const request = async args => {
+        try {
+          const result = await requestQueues({ previewToken: current.previewToken, ...args });
+          if (current === preview && body.isConnected) return result;
+        } catch (error) { onError(error); }
+        return null;
+      };
+      const showPage = async offset => {
+        page = offset;
+        const result = await request({ offset });
+        if (!result || page !== offset) return;
+        body.replaceChildren();
+        const nav = () => el('div', {},
+          offset ? action('Précédentes', () => showPage(offset - 25)) : null,
+          el('span', { text: ' ' + (offset + 1) + '–' + (offset + result.rows.length) + ' sur ' + current.queueCount + ' ' }),
+          offset + 25 < current.queueCount ? action('Suivantes', () => showPage(offset + 25)) : null);
+        body.append(nav());
+        result.rows.forEach((queue, i) => {
+          const c = queue.coverage;
+          const row = el('div', {}, el('strong', { text: queue.dimension + ' · ' + queue.label + ' · ' + formatNumber(c.percent) + ' % (' + c.complete + '/' + c.selected + ')' }),
+            el('p', { class: 'help', text: c.missing + ' sans contenu · ' + c.changed + ' modifiées · ' + c.partial + ' partielles · ' + c.unconfirmed + ' à confirmer · ' + queue.excluded + ' hors proposition' }));
+          for (const [reason, count] of Object.entries(queue.reasons || {})) row.append(el('p', { class: 'help', text: count + ' · ' + reason }));
+          if (queue.count) {
+            const range = el('select', { 'aria-label': 'Références à cibler dans ' + queue.label });
+            for (let first = 0; first < queue.count; first += 1000)
+              range.append(el('option', { value: String(first), text: (first + 1) + '–' + Math.min(first + 1000, queue.count) + ' sur ' + queue.count }));
+            row.append(range, action('Cibler ces fiches', async () => {
+              const batch = await request({ index: offset + i, offset: Number(range.value) });
+              if (!editable() || !batch?.candidates?.length || page !== offset) return;
+              draft.ticketIds = batch.candidates; invalidate();
+              if (queue.dimension === 'Description') descriptionSelection = scopeKey(draft);
+              draw();
+            }));
+          }
+          body.append(row);
+        });
+        if (result.rows.length > 5) body.append(nav());
+      };
+      queues.addEventListener('toggle', () => { if (queues.open && !body.childElementCount) showPage(0); });
       coverageHost.append(el('p', { class: 'help', text: 'Ordre du prochain passage ciblé selon les modifications, résolutions récentes, priorités et fiches différées. À poids égal, les lectures les plus anciennes passent en premier.' }),
         el('p', { class: preview.shortDescriptions ? 'notice warning' : 'help', text: preview.descriptionAvailable
-          ? `${preview.shortDescriptions} description(s) potentiellement tronquée(s) sur ${coverage.selected} fiches. Le repérage se fonde sur les points de suspension en fin de texte. Une description ne constitue pas une solution.`
+          ? `${preview.shortDescriptions} description(s) potentiellement tronquée(s) sur ${coverage.selected} fiches. Indices à vérifier dans les groupes Description ci-dessous · extraits plus courts que la fiche locale, points de suspension ou tailles usuelles de coupure. Une description ne constitue pas une solution.`
           : 'Description absente ou ambiguë. La troncature ne peut pas être évaluée.' }), queues);
     }
   }
@@ -414,6 +447,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     invalidatePreview() { if (disposed) return; invalidate(); previewStatus.textContent = 'Prévisualiser à nouveau ce périmètre avant de relancer la collecte.'; },
     ready,
     estimate(options) { return !locked && !dirty ? durationEstimate(data, preview, options) : ''; },
+    verifyDescriptions() { return ready() && draft.enabled && draft.ticketIds.length > 0 && descriptionSelection === scopeKey(draft); },
     args() { return ready() ? { scope: clone(draft), previewToken: preview.previewToken, confirmedGlobal: !draft.enabled } : null; },
     preflightState() { return currentPreflight()?.state || 'unknown'; },
     dispose() { disposed = true; revision++; previewRequest = null; }

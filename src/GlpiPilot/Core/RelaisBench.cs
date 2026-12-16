@@ -45,6 +45,27 @@ internal sealed record RelaisBenchHistoryTicket(string Id, string Title, string 
 
 public sealed partial class TicketLibraryStore
 {
+    internal Task<string> BenchSourceStampAsync(string installation, CancellationToken ct) => Run(c =>
+    {
+        using var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        using var command = Command(c, null, """
+            SELECT t.ticket_key, t.content_hash, t.seed_json, t.details_current, t.detail_complete,
+                   EXISTS (SELECT 1 FROM ticket_library_conflicts x WHERE x.ticket_key=t.ticket_key)
+              FROM ticket_library_tickets t WHERE t.installation=$installation ORDER BY t.ticket_key
+            """, ("$installation", installation));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                var bytes = Encoding.UTF8.GetBytes(reader.GetValue(i)?.ToString() ?? "");
+                sha.AppendData(BitConverter.GetBytes(bytes.Length)); sha.AppendData(bytes);
+            }
+        }
+        return Convert.ToHexString(sha.GetHashAndReset());
+    }, ct);
+
     // The same proof the agent requires before citing a solution: confirmed current body, no conflict, a solution fragment.
     // A ticket closed only by a repeated closing text, or by one stating no action, documents no fix: it makes no question.
     internal Task<List<RelaisBenchHistoryTicket>> RelaisBenchHistoryAsync(string installation, CancellationToken ct) => Run(c =>

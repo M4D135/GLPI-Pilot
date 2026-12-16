@@ -279,7 +279,17 @@ public sealed partial class BrowserService
     {
         ct.ThrowIfCancellationRequested();
         await LibraryCollectionPacer.BeforeNavigationAsync(ct).ConfigureAwait(false);
-        try { await page.GotoAsync(url, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _ticketDetailTimeoutMilliseconds }).WaitAsync(ct); }
+        try
+        {
+            var response = await page.GotoAsync(url, new() { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = _ticketDetailTimeoutMilliseconds }).WaitAsync(ct);
+            if (response?.Status == 403) throw new TicketReadDeniedException();
+            if (response?.Status == 200 && Uri.TryCreate(page.Url, UriKind.Absolute, out var actual)
+                && actual.GetLeftPart(UriPartial.Path) == new Uri(url).GetLeftPart(UriPartial.Path)
+                && await page.EvaluateAsync<bool>("""
+                    () => [...document.querySelectorAll('main .alert-danger, #page .alert-danger, .center.error')].some(e =>
+                        e.getClientRects().length && /^(?:vous n['’]avez pas les droits (?:nécessaires |requis )?pour (?:accéder|consulter|visualiser)|you don['’]t have permission to (?:access|view)|access denied|accès refusé)/i.test(e.innerText.trim()))
+                    """).WaitAsync(ct)) throw new TicketReadDeniedException();
+        }
         catch (TimeoutException) { /* Continue observing natural SSO redirects. */ }
         catch (PlaywrightException ex) when (ex.Message.Contains("ERR_ABORTED", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("interrupted by another navigation", StringComparison.OrdinalIgnoreCase)) { }
         ct.ThrowIfCancellationRequested();

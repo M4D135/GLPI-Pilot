@@ -8,7 +8,7 @@ public sealed partial class PilotApplication
 {
     private sealed record AnalyticsQueryRun(string Id, long Revision, ExtractionResult Source, AppSettings Settings,
         DashboardSnapshot Snapshot, SavedQuery Definition, QueryResult Result, Dictionary<string, string> Parameters,
-        SavedQuery? Original, QueryResult? Baseline, int[] Added, int[] Removed);
+        SavedQuery? Original, QueryResult? Baseline, int[] Added, int[] Removed, IReadOnlyList<object> Impacts);
     private AnalyticsQueryRun? _analyticsQueryRun;
     private (string Id, string Before, QueryPackMerge Merge)? _analyticsPackPreview;
 
@@ -42,9 +42,9 @@ public sealed partial class PilotApplication
         var fields = QueryService.FieldChoices(source.Headers).Where(f => term.Length == 0 || f.Label.Contains(term, StringComparison.CurrentCultureIgnoreCase) || f.Key.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
         return new { revision = Revision, total = fields.Length, offset, fields = fields.Skip(offset).Take(512).ToArray() };
     }
-    private DashboardSnapshot AnalyticsQueryBaseline(ExtractionResult source, AppSettings settings, CancellationToken ct)
+    private DashboardSnapshot AnalyticsQueryBaseline(ExtractionResult source, AppSettings settings, CancellationToken ct, DashboardSnapshot? calculated = null)
     {
-        var snapshot = DashboardService.Calculate(source, settings.Dashboard, HistoricalDocument is null ? DateTimeOffset.Now : source.ExtractedAt, ct);
+        var snapshot = calculated ?? DashboardService.Calculate(source, settings.Dashboard, HistoricalDocument is null ? DateTimeOffset.Now : source.ExtractedAt, ct);
         var places = HistoricalDocument?.LocationEvidence?.ToReport(source) ?? Locations;
         if (places is not null && ReferenceEquals(places.Data, source))
         {
@@ -54,6 +54,60 @@ public sealed partial class PilotApplication
         }
         return snapshot;
     }
+    private IReadOnlyList<object> AnalyticsQueryImpacts(ExtractionResult source, AppSettings settings, DateTimeOffset at, SavedQuery before, SavedQuery after, CancellationToken ct)
+    {
+        var impacts = new List<object>();
+        foreach (var personal in new[] { false, true })
+        {
+            var linked = AnalyticsLayout(personal).Copy().Boards.SelectMany(board => board.Widgets.Where(w =>
+                w.SourceKey == QueryService.MetricKey(after.Id) || w.SourceKey == QueryService.DistributionKey(after.Id))
+                .Select(widget => (board, widget))).ToArray();
+            if (linked.Length == 0) continue;
+            var technician = Settings.Dashboard.PersonalTechnician;
+            DashboardSnapshot Baseline(SavedQuery definition)
+            {
+                var dashboard = personal ? TechnicianDashboardService.CalculateForTechnician(source, settings.Dashboard, technician, at, ct)
+                    : DashboardService.Calculate(source, settings.Dashboard, at, ct);
+                var library = settings.Queries.Copy(); library.Queries.RemoveAll(q => q.Id == definition.Id); library.Queries.Add(definition.Copy());
+                AnalyticsQueryBaseline(source, settings, ct, dashboard);
+                QueryService.AppendDashboardQueries(dashboard, source, settings.Dashboard, library, ct);
+                return dashboard;
+            }
+            DashboardSnapshot? left = null, right = null;
+            var cache = new Dictionary<string, object>();
+            foreach (var (board, widget) in linked)
+            {
+                ct.ThrowIfCancellationRequested();
+                object Evaluate(SavedQuery definition, DashboardSnapshot root)
+                {
+                    var signature = JsonSerializer.Serialize(new { previous = ReferenceEquals(definition, before), board.Filters, widgetFilters = widget.Filters, widget.Kind, widget.TopCount }, Json);
+                    if (cache.TryGetValue(signature, out var saved)) return saved;
+                    var scope = DashboardService.ResolveScope(root, board.Filters, ct);
+                    if (widget.Filters.Count > 0) scope = scope.Intersect(DashboardService.ResolveScope(root, widget.Filters, ct)).Order().ToArray();
+                    var filtered = board.Filters.Count == 0 && widget.Filters.Count == 0 ? root
+                        : AnalyticsQueryBaseline(source, settings, ct, DashboardService.CalculateSubset(source, settings.Dashboard, scope, board.Name, at, ct));
+                    var result = QueryService.Evaluate(source, settings.Dashboard, filtered, definition, ct);
+                    var grouped = widget.Kind == "distribution";
+                    return cache[signature] = new { available = result.Available && (!grouped || result.Distribution?.Available == true),
+                        value = result.Metric.Value, result.Metric.Unit, sample = result.Metric.Sample, rows = result.Rows.Length,
+                        message = grouped && result.Distribution is null ? "Regroupement absent de cette version." : result.Message,
+                        groups = grouped ? result.Groups.Take(widget.TopCount).Select(g => new { g.Label, g.Value, g.Unit, g.Sample }).ToArray() : null };
+                }
+                object? prior = null, next = null; var error = "";
+                try
+                {
+                    if (personal && string.IsNullOrWhiteSpace(technician)) throw new InvalidDataException("Identité personnelle à choisir.");
+                    left ??= Baseline(before); right ??= Baseline(after);
+                    prior = Evaluate(before, left); next = Evaluate(after, right);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException) { error = ex.Message; }
+                impacts.Add(new { personal, board = board.Name, title = widget.Title.Length > 0 ? widget.Title : before.Name, widget.Hidden,
+                    filters = board.Filters.Count + widget.Filters.Count, prior, next, error });
+            }
+        }
+        return impacts;
+    }
+
     private async Task<object?> AnalyticsPreviewQueryAsync(JsonElement args, CancellationToken ct)
     {
         AnalyticsCheckRevision(args); var source = RequireResult(); var revision = Revision; var settings = EffectiveSettings;
@@ -69,7 +123,8 @@ public sealed partial class PilotApplication
             var comparable = baseline?.Available == true && evaluated.Available;
             return new AnalyticsQueryRun(Guid.NewGuid().ToString("N"), revision, source, settings, snapshot, query.Copy(), evaluated, parameters,
                 original, baseline, comparable ? evaluated.Rows.Except(baseline!.Rows).ToArray() : Array.Empty<int>(),
-                comparable ? baseline!.Rows.Except(evaluated.Rows).ToArray() : Array.Empty<int>());
+                comparable ? baseline!.Rows.Except(evaluated.Rows).ToArray() : Array.Empty<int>(),
+                original is null ? Array.Empty<object>() : AnalyticsQueryImpacts(source, settings, snapshot.CalculatedAt, original, query, token));
         }, ct);
         AnalyticsCheckRevision(args); ct.ThrowIfCancellationRequested(); _analyticsQueryRun = result;
         return new { runId = result.Id, revision, result.Result.Available, result.Result.Message, metric = AnalyticsMetric(result.Result.Metric), result.Result.UnknownRows,
@@ -80,8 +135,7 @@ public sealed partial class PilotApplication
                 available = previous.Available && result.Result.Available, previous.Message,
                 metric = AnalyticsMetric(previous.Metric), groups = previous.Groups.Count, rows = previous.Rows.Length,
                 added = result.Added.Length, removed = result.Removed.Length,
-                linked = AnalyticsLayout(false).Boards.Concat(AnalyticsLayout(true).Boards).SelectMany(b => b.Widgets)
-                    .Count(w => w.SourceKey == QueryService.MetricKey(query.Id) || w.SourceKey == QueryService.DistributionKey(query.Id))
+                linked = result.Impacts.Count, result.Impacts
             } };
     }
     private AnalyticsQueryRun RequireAnalyticsQuery(JsonElement args)
@@ -97,7 +151,7 @@ public sealed partial class PilotApplication
         var run = RequireAnalyticsQuery(args); var hierarchy = Flag(args, "hierarchy"); var rows = hierarchy ? run.Result.Hierarchy : run.Result.Groups;
         var offset = Number(args, "offset"); var limit = Number(args, "limit", 100, 1, 500);
         return new { total = rows.Count, offset, limit, rows = rows.Skip(offset).Take(limit).Select((g, i) => new
-        { index = offset + i, g.Label, g.Path, g.Count, g.Value, g.Unit, g.Sample, g.Denominator, contributions = g.ContributionRows.Length }).ToArray() };
+        { index = offset + i, g.Label, g.Path, g.Count, g.Value, g.Unit, g.Sample, g.Denominator, g.MissingSample, contributions = g.ContributionRows.Length }).ToArray() };
     }
     private object AnalyticsQueryRows(JsonElement args, CancellationToken ct)
     {

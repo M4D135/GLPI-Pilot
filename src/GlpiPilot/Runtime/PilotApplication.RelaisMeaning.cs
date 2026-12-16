@@ -140,7 +140,7 @@ public sealed partial class PilotApplication
             Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Reads = RelaisTestModel is not null || model.Reads, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
-            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where),
+            Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = RelaisTurnFacts.Current?.Measuring == true ? null : KbzaArchive(args, where),
             // The reranker of this question, only when it is requested; every search keeps its order without it.
             Rank = RelaisRankerOf(Flag(args, "rerank"))
         };

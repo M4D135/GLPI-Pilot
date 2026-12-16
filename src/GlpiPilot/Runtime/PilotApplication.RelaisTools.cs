@@ -15,9 +15,31 @@ public sealed partial class PilotApplication
         chat.Scope = scope;
     }
 
-    private static RelaisAgentCitation CiteRelais(RelaisConversation chat,string label,string text,string ticketId = "",string url = "",bool verifiedSolution = false)
+    private static RelaisAgentCitation CiteRelais(RelaisConversation chat,string label,string text,string ticketId = "",string url = "",bool verifiedSolution = false,
+        RelaisLiveDetail? detail = null, RelaisLiveEvidence? block = null, RelaisLiveHit? listed = null)
     {
         var item = new RelaisAgentCitation("S" + (++chat.Sequence).ToString(CultureInfo.InvariantCulture), ClipRelais(label,200), ClipRelais(text,1400),ticketId,url,verifiedSolution);
+        if (detail is not null && chat.Audience != "user" && ticketId == detail.Id && url == detail.Url)
+        {
+            block ??= detail.Evidence.FirstOrDefault(e => e.Text == text)
+                ?? detail.Evidence.FirstOrDefault(e => e.IsSolution && text.Length > 0 && e.Text.Contains(text, StringComparison.Ordinal));
+            var reserve = block is { Reserve.Length: > 0 } ? block.Reserve : detail.Reserve;
+            var attempts = detail.Evidence.Where(e => e.Event is "Suivi" or "Tâche" && e.Visibility == "Publique" && e.Body.Length > 0
+                && Regex.IsMatch(DashboardService.Normalize(e.Body), @"\b(?:essai|teste|tente|echec|effectue|sans succes|redemarre|remplace|reinstalle|verifie|realise)\b"))
+                .Select(e => e.Body).Distinct().Take(5).ToList();
+            var anchor = block is { Body.Length: > 0 } ? block.Body : block?.Text ?? "";
+            item = item with
+            {
+                VerifiedSolution = verifiedSolution && reserve.Length == 0,
+                Context = new(ClipRelais(detail.Problem, 800), detail.Location, detail.Equipment, detail.Environment,
+                    block?.Date ?? "", block?.Author ?? "", block?.Event ?? "", reserve, block?.Visibility == "Privée" ||
+                    block is null && detail.Evidence.Any(e => e.Visibility == "Privée"), attempts)
+                    { Anchor = anchor }
+            };
+        }
+        if (listed is not null && chat.Audience != "user")
+            item = item with { Context = new("", listed.Location, listed.Equipment, "", listed.Created, "", "Liste", "", false, [])
+                { Query = chat.Query } };
         chat.Citations.Add(item); return item;
     }
 
@@ -47,6 +69,16 @@ public sealed partial class PilotApplication
                 var page = await Browser.SearchRelaisLiveAsync(settings,query,next ? chat.Page!.NextCursor : null,ct);
                 BindRelaisScope(chat,page.Scope);
                 chat.Query = query; chat.Page = page; chat.Module = ""; chat.ObjectNext = -1;
+                if (chat.Audience != "user")
+                {
+                    chat.ResumeScope = page.Scope;
+                    chat.ResumePage = page.NextCursor.Length > 0 ? (query, page) : null;
+                    if (!next || chat.ResumeUntil == default) chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+                    chat.PagesRead++;
+                    chat.PendingReads.Clear();
+                    chat.PendingReads.AddRange(page.Rows.Where(row => !Left(row.Id,row.Url) && !chat.CompletedReads.Contains(row.Id))
+                        .Take(plan.ReadTop).Select(row => row.Id));
+                }
                 chat.SelectedTicket = page.Total == 1 && page.Rows.Count == 1 ? page.Rows[0].Id : "";
                 var movement = page.PreviousTotal is int previous && (previous != page.Total || page.AlreadyShown > 0)
                     ? $" Liste modifiée à {page.ObservedAt.ToLocalTime():HH:mm:ss} · précédent total {previous}, {page.AlreadyShown} doublon(s) masqué(s). Des positions ont pu changer." : "";
@@ -54,7 +86,7 @@ public sealed partial class PilotApplication
                     $"{page.Total} tickets correspondent. {page.Rows.Count} tickets lus à partir de la position {page.Start + 1}." + movement,url:page.SourceUrl);
                 chat.Searches[summary.Key] = query;
                 foreach (var hit in page.Rows.Where(row => !Left(row.Id,row.Url)))
-                    CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url);
+                    CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url,listed:hit);
                 foreach (var hit in page.Rows.Where(row => !Left(row.Id,row.Url)).Take(plan.ReadTop)) await Read(hit.Id);
                 if (plan.WithSolutions) await ReadRelaisSolutionsAsync(chat,plan.Text.Length > 0 ? plan.Text : question,trace,ct);
                 return Seen(page.Rows.Count,page.Total);
@@ -131,9 +163,16 @@ public sealed partial class PilotApplication
         trace("read","Lecture de la fiche GLPI #" + id);
         var detail = await Browser.ReadRelaisLiveTicketAsync(settings,id,chat.Scope,ct);
         BindRelaisScope(chat,detail.Scope);
+        chat.PendingReads.Remove(id); chat.CompletedReads.Add(id);
         var cited = 0;
-        foreach (var evidence in detail.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).OrderByDescending(e => e.IsSolution).Take(12))
-        { CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,evidence.Text,detail.Id,detail.Url,chat.Query?.StatusGroup == "closed" && evidence.IsSolution); cited++; }
+        foreach (var evidence in detail.Evidence.Where(e => (chat.Audience != "user" || e.PublicSolution) && (e.Event != "Solution" || e.IsSolution)).OrderByDescending(e => e.IsSolution).Take(12))
+        { CiteRelais(chat,"Ticket #" + detail.Id + " · " + evidence.Label,
+            evidence.Body.Length > 0 ? evidence.Body : evidence.Text,detail.Id,detail.Url,evidence.IsSolution && !RelaisAdministrativeClosure.Only(evidence.Text), detail, evidence); cited++; }
+        if (chat.Audience != "user" && detail.Reserve.Length > 0)
+        {
+            CiteRelais(chat, "Ticket #" + detail.Id + " · Réserve", detail.Reserve + ". Résultat non confirmé.", detail.Id, detail.Url, detail: detail);
+            cited++;
+        }
         if (detail.Evidence.Count == 0) CiteRelais(chat,"Ticket #" + detail.Id,"Fiche accessible, sans texte lisible.",detail.Id,detail.Url);
         return cited;
     }
@@ -149,7 +188,7 @@ public sealed partial class PilotApplication
         {
             if (await CorroborateRelaisAsync(chat,source,ct) is not { } seen) return false;
             if (chat.Audience == "user") RelaisTicketPiece(chat, seen.Detail, seen.Title, seen.Excerpt, "Cache et GLPI · solution #" + seen.Detail.Id);
-            else CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true);
+            else CiteRelais(chat,"Cache et GLPI · solution #" + seen.Detail.Id,seen.Excerpt,seen.Detail.Id,seen.Detail.Url,true,seen.Detail);
             return true;
         });
         if (retained == 0) CiteRelais(chat,"Recherche de solutions",local.Mode == "undocumented" ? local.Message
@@ -175,7 +214,7 @@ public sealed partial class PilotApplication
         // Ticket visibility alone does not establish visibility of a formerly
         // readable follow-up or solution. Return only contiguous, visible text.
         var excerpt = TicketLibraryRelaisAssistant.CorroboratedExcerpt(source.Excerpt,
-            visible.Evidence.Where(e => chat.Audience != "user" || e.PublicSolution).Select(e => e.Text).ToArray());
+            visible.Evidence.Where(e => e.IsSolution && (chat.Audience != "user" || e.PublicSolution)).Select(e => e.Text).ToArray());
         return visible.Url != source.Ticket.Url || excerpt.Length == 0 ? null : (visible,check.Rows[0].Title,excerpt);
     }
 
@@ -211,9 +250,9 @@ public sealed partial class PilotApplication
     {
         var filters = new List<string>();
         void Add(string name,string? value) { if (!string.IsNullOrWhiteSpace(value)) filters.Add(name + " " + value); }
-        Add("titre",q.Text); Add("ticket",q.TicketId); Add("statut",q.StatusCode?.ToString()); Add("statuts",q.StatusGroup switch { "closed" => "résolus et clos", "active" => "actifs", _ => "" });
+        Add(q.Description ? "description" : "titre",q.Text); Add("ticket",q.TicketId); Add("statut",q.StatusCode switch { 1 => "nouveau", 2 => "attribué", 3 => "planifié", 4 => "en attente", 5 => "résolu", 6 => "clos", _ => "" }); Add("statuts",q.StatusGroup switch { "closed" => "résolus et clos", "active" => "actifs", _ => "" });
         Add("du",q.DateFrom); Add("au",q.DateTo); Add("priorité",q.Priority?.ToString()); Add("technicien",q.Technician);
-        Add("groupe",q.Group); Add("entité",q.Entity); Add("catégorie",q.Category);
+        Add("site", q.Location); Add("matériel", q.Equipment); Add("groupe",q.Group); Add("entité",q.Entity); Add("catégorie",q.Category);
         return filters.Count > 0 ? string.Join(", ",filters) : "tous les tickets accessibles";
     }
 }

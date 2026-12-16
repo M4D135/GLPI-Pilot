@@ -114,6 +114,14 @@ export async function renderQueries(ctx) {
               `${label} (${previous[difference]})`, () => rowDialog(ctx, 'queries.rows', { ...args, difference }, label, args),
               { disabled: previous[difference] === 0 }))));
         } else body.append(caption(`Écart indisponible. ${previous.message} ${run.message}`, 'warning'));
+        for (const impact of previous.impacts || []) {
+          const describe = side => !side?.available ? side?.message || 'Indisponible' :
+            number(side.value, side.unit) + ' · ' + formatNumber(side.rows) + ' lignes · n = ' + (side.sample ?? 'inconnu');
+          const title = [impact.personal ? 'Personnel' : 'Commun', impact.board, impact.title, impact.filters + ' filtre(s)', impact.hidden ? 'masqué' : ''].filter(Boolean).join(' · ');
+          body.append(el('section', {}, el('strong', { text: title }), caption(impact.error || describe(impact.prior) + ' → ' + describe(impact.next)),
+            ...[impact.prior, impact.next].map((side, index) => side?.groups?.length ? details(index ? 'Après · groupes affichés' : 'Avant · groupes affichés',
+              ...side.groups.map(g => caption(g.label + ' · ' + number(g.value, g.unit) + ' · n = ' + g.sample))) : null)));
+        }
         dialog('Comparer avant de remplacer', body, [{ label: 'Remplacer la requête', primary: true, action: async close => { await save(args); close(); } }]);
       }),
       command(ctx, 'Dupliquer le brouillon', () => { query = { ...read(), id: uuid(), name: `${name.value} · copie`.slice(0, 120) }; dirty = true; generation++; renderEditor(); }),
@@ -211,7 +219,7 @@ export async function renderQueries(ctx) {
       if (preview?.runId !== result.runId) return;
       groupHost.replaceChildren(table(page.rows, [
         { key: 'label', label: 'Groupe', render: row => el('span', { style: { paddingInlineStart: `${Math.max(0, row.path.length - 1) * 20}px` }, text: row.path.join(' › ') || row.label }) },
-        { key: 'count', label: 'Lignes uniques' }, { key: 'value', label: 'Valeur', render: row => number(row.value, row.unit) }, { key: 'sample', label: 'Échantillon' }, { key: 'denominator', label: 'Dénominateur' },
+        { key: 'count', label: 'Lignes uniques' }, { key: 'value', label: 'Valeur', render: row => number(row.value, row.unit) }, { key: 'sample', label: 'Échantillon', render: row => el('span', { class: row.sample < 10 || row.missingSample > 0 ? 'warning' : '', text: 'n = ' + row.sample + (row.sample < 10 ? ' · petit effectif' : '') + ' · ' + row.missingSample + ' indéterminées ou illisibles' }) }, { key: 'denominator', label: 'Dénominateur' },
         { key: 'details', label: 'Détails', render: row => toolbar(command(ctx, 'Lignes', () => rowDialog(ctx, 'queries.rows', { ...args, hierarchy: hierarchy.control.checked, groupIndex: row.index }, row.label, args)),
           command(ctx, 'Contributeurs mesurables', () => rowDialog(ctx, 'queries.rows', { ...args, hierarchy: hierarchy.control.checked, groupIndex: row.index, contributors: true }, row.label + ' · contributeurs mesurables', args))) }
       ], { maxRows: 100 }), pager(ctx, page.total, page.offset, 100, load));

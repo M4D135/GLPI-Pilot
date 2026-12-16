@@ -63,6 +63,12 @@ export async function editLocationCorrection(p, { revision, rows, onApplied }) {
     const preview = await p.call('terrain.correction.apply', { ...args, preview: true });
     const describe = row => row.visits + ' communes, ' + row.missing + ' hors étapes, ' + row.ambiguous + ' ambigus, ' + (row.km == null ? 'distance inconnue' : formatNumber(row.km, { maximumFractionDigits: 1 }) + ' km à vol d’oiseau');
     const lines = preview.tickets.map(t => '#' + t.id + ' · ' + (t.before || 'Non identifié') + ' → ' + (t.after || 'Non identifié'));
+    const distance = km => km == null ? 'indisponible' : formatNumber(km, { maximumFractionDigits: 1 }) + ' km';
+    const impact = (data, reason) => data ? data.visits + ' visites · ' + data.places.join(' → ') +
+      ' · vol d’oiseau ' + distance(data.km) + ' · route connue ' + distance(data.road) +
+      ' · trajets vers les visites ' + data.travel + ' min · ' + data.late + ' retard(s) · ' + data.unavailable + ' indisponibilité(s)' : reason;
+    if (preview.tours.length) lines.push('', 'Tournées enregistrées après simulation de reconstruction. Aucun trajet routier demandé. Les tournées restent inchangées.');
+    for (const t of preview.tours) lines.push(t.name + ' · ' + t.date, 'Avant · ' + impact(t.before, t.beforeReason), 'Après · ' + impact(t.after, t.afterReason));
     if (!await confirm('Effets sur la tournée des tickets actifs', ['Avant · ' + describe(preview.before), 'Après · ' + describe(preview.after), ...lines].join('\n'), 'Appliquer cette correction')) return;
     const result = await p.call('terrain.correction.apply', args);
     close();
