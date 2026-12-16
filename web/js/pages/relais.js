@@ -55,7 +55,7 @@ function elapsed(ms) {
 // Only a search cut short by a budget or a repeated move deserves a visible line: the answer may be incomplete.
 function stopNote({ stopReason, toolsUsed, toolBudget }) {
   if (stopReason === 'steps') return `Recherche arrêtée après ${toolsUsed} opérations : limite de ${toolBudget} opérations de ce mode de raisonnement. La réponse peut être incomplète.`;
-  if (stopReason === 'time') return 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.';
+  if (stopReason === 'time') return 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.';
   if (stopReason === 'loop') return 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.';
   return '';
 }

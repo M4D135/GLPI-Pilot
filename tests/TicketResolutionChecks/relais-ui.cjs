@@ -1215,7 +1215,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css' };
     assert.deepEqual(await last('relais.agent.open'), { conversationId: 'conv', key: 'S7' });
     // The search says when it stopped on a budget or a repeated move; a search it finished shows no such line.
     const notes = { Budget: 'Recherche arrêtée après 3 opérations : limite de 3 opérations de ce mode de raisonnement. La réponse peut être incomplète.',
-      Temps: 'Recherche arrêtée : le temps alloué à la demande est écoulé. La réponse s’appuie sur les observations déjà faites.',
+      Temps: 'La recherche a atteint sa limite de temps. La réponse utilise les sources déjà lues et peut être incomplète.',
       Boucle: 'Recherche arrêtée : le modèle a proposé de répéter la même opération. La réponse s’appuie sur les observations déjà faites.', Fini: null, Rapide: null };
     for (const [question, line] of Object.entries(notes)) {
       reply = await ask(question);

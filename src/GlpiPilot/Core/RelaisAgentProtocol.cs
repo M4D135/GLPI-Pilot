@@ -98,9 +98,26 @@ internal static class RelaisAgentProtocol
     // A request that says what the title holds: elsewhere, a status, a label or a period is not one.
     private static bool Titled(string question) => Requested(question) != DashboardService.Normalize(question);
     private static Match Status(string question) => Regex.Match(Requested(question),
-        @"\btickets? (?:sont |encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|non clos|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)\b");
+        @"\btickets? (?:sont (?:ils )?)?(?:encore )?(?<state>resolus ou clos|resolus et clos|clos ou resolus|clos et resolus|non clos|actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)\b");
     /// <summary>A request that names the status of tickets asks GLPI for them.</summary>
     internal static bool NamesStatus(string question) => Status(question).Success;
+
+    // A native status query must cover the whole request. Leave every additional filter to the planner.
+    internal static RelaisAgentMove? StatusList(string question)
+    {
+        var query = Regex.Match(DashboardService.Normalize(question),
+            @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?: moi)? (?:les|la liste des)|liste des) tickets (?:sont (?:ils )?)?(?:encore )?(?<state>actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)(?: (?:y a t il|dans glpi))?$",
+            RegexOptions.CultureInvariant);
+        return query.Success ? RespectExplicitCriteria(new("search"), "tickets " + query.Groups["state"].Value) : null;
+    }
+
+    // Only the citations already admitted for this turn are eligible, never the unfiltered GLPI rows.
+    internal static string TicketPage(RelaisAgentCitation summary, IEnumerable<RelaisAgentCitation> sources)
+    {
+        var rows = sources.Where(s => s.TicketId.Length > 0 && s.Label == "Ticket #" + s.TicketId)
+            .Select(s => $"• {s.Label} — {s.Text} [{s.Key}]");
+        return string.Join("\n", rows.Prepend($"{summary.Label} — {summary.Text} [{summary.Key}]"));
+    }
 
     internal static RelaisAgentMove RespectExplicitCriteria(RelaisAgentMove move,string question)
     {

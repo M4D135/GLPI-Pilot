@@ -8,6 +8,10 @@ Une recherche en cours garde le même identifiant quand on passe d’une rubriqu
 
 OpenCode peut garder son modèle chargé pendant le calcul des scores. La disponibilité du reclasseur pour les tickets et documents est vérifiée quand il y a des sources à classer. Une simple liste peut donc afficher « Non sollicité ». Un échec du reclassement conserve l’ordre de recherche.
 
+Les listes simples par statut passent directement par la recherche GLPI. Le résumé indique le total. La réponse affiche les tickets autorisés de la page, avec une référence par ligne et le bouton « Voir la suite » quand GLPI propose la page suivante. Une date, un groupe ou une autre précision conserve le parcours avec filtres.
+
+Sur une recherche en plusieurs étapes, le temps limite les nouvelles opérations. Une citation refusée peut encore être corrigée une fois en mode Équilibré ou Approfondi. L’arrêt manuel et les délais du moteur restent actifs.
+
 ## 5.9.1 · Indexation
 
 BGE suspend l’indexation pendant l’installation, la réparation ou l’import d’un modèle et la reprend quand le moteur est libéré, même après une annulation. Le compteur indique les tickets résolus prêts. L’état distingue les travaux restants sur les autres contenus.

@@ -7,6 +7,22 @@ internal static class RelaisAgentQuoteChecks
 {
     internal static Task Run()
     {
+        foreach (var request in new[] { "Quels tickets sont encore ouverts ?", "Quels sont les tickets ouverts ?",
+            "Affiche-moi les tickets actifs", "Liste les tickets encore ouverts dans GLPI" })
+            Require(RelaisAgentProtocol.StatusList(request) == new RelaisAgentMove("search", StatusGroup: "active"),
+                "La liste des tickets actifs doit être demandée à GLPI sans planification.");
+        Require(RelaisAgentProtocol.StatusList("Quels tickets sont en attente ?") == new RelaisAgentMove("search", StatusCode: 4)
+            && RelaisAgentProtocol.StatusList("Liste les tickets résolus.") == new RelaisAgentMove("search", StatusCode: 5)
+            && RelaisAgentProtocol.StatusList("Quels tickets sont encore ouverts pour le groupe Réseau ?") is null
+            && RelaisAgentProtocol.StatusList("Liste les tickets clos cette semaine") is null
+            && RelaisAgentProtocol.StatusList("Quels tickets sont ouverts sauf ceux du support ?") is null,
+            "Une période, une exclusion ou un groupe ne doivent jamais disparaître dans le raccourci de liste.");
+        var summary = new RelaisAgentCitation("S21", "Recherche GLPI", "145 tickets correspondent. 20 tickets lus à partir de la position 21.", "", "");
+        var page = Enumerable.Range(1, 20).Select(i => new RelaisAgentCitation($"S{21+i}", $"Ticket #{900+i}", $"Matériel {i} · En cours", $"{900+i}", "")).ToArray();
+        var listed = RelaisAgentProtocol.TicketPage(summary, page);
+        Require(listed.Contains("145 tickets correspondent", StringComparison.Ordinal) && listed.Contains("[S21]", StringComparison.Ordinal)
+            && listed.Contains("Ticket #901", StringComparison.Ordinal) && listed.Contains("Matériel 20 · En cours [S41]", StringComparison.Ordinal)
+            && listed.Split('\n').Length == 21, "La page doit garder le résumé et chaque ticket reçu avec sa source.");
         var sources = new[] { new RelaisAgentCitation("S3", "Ticket #42 · Solution", "Remplacer le galet.\nRelancer  l’impression.", "42", "https://glpi.invalid/ticket/42") };
         static string Answer(string source, string quote) => """{"answer":"Changez le galet.","source":"__S__","quote":"__Q__"}""".Replace("__S__", source).Replace("__Q__", quote);
         Require(RelaisAgentProtocol.VerifiedAnswer(Answer("S3", "le galet. Relancer l’impression"), sources)
