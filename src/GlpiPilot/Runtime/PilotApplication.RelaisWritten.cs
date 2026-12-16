@@ -134,7 +134,7 @@ public sealed partial class PilotApplication
 
     /// <summary>What GLPI and the kept tickets hold about a question, at most three pieces. What this workstation keeps is read only as far
     /// as the session still sees it in GLPI.</summary>
-    private async Task<List<RelaisPiece>> SearchRelaisPiecesAsync(RelaisTurn turn, CancellationToken ct)
+    private async Task<List<RelaisPiece>> SearchRelaisPiecesAsync(RelaisTurn turn, CancellationToken ct, bool liveFirst = false)
     {
         var (chat, reading, user, settings) = (turn.Chat, turn.Reading, turn.User, Settings.Copy());
         _relaisProbe?.Plans.Add(new("application", new("solutions", Text: reading.Search)));
@@ -155,9 +155,10 @@ public sealed partial class PilotApplication
                         pieces.Add(RelaisFaqPiece(chat, article, terms));
                 });
         }
+        if (!user && liveFirst) await ReadTitlesAsync();
         if (pieces.Count < RelaisThresholds.Tickets) await Try(ReadKeptAsync);
         // Titles are searched where the kept tickets say too little. An end user sees no ticket of anyone else.
-        if (!user && pieces.Count < RelaisThresholds.Tickets
+        if (!user && !liveFirst && pieces.Count < RelaisThresholds.Tickets
             && (pieces.Count < 2 || RelaisAttribution.ReferencedIds(turn.ScopedQuestion).Any(id => pieces.All(p => p.Source.TicketId != id)))) await ReadTitlesAsync();
         return pieces.Take(RelaisThresholds.Tickets).ToList();
 
@@ -217,11 +218,12 @@ public sealed partial class PilotApplication
                     if (page.Rows is [var exact] && exact.Id == id && !Known(RelaisTicketKey(id, exact.Url))) hits.TryAdd(id, exact);
                 });
             var onlyRequested = requested.Count > 0 && RelaisAttribution.Choose(turn.ScopedQuestion, [], []).Exclusive;
-            if (!onlyRequested) await Try(async () =>
+            async Task AddIndexAsync()
             {
                 foreach (var hit in await RelaisIndexedTitlesAsync(turn, reading.Words(turn.Question), ct))
                     if (!Known(hit.Key)) hits.TryAdd(hit.Seed.Ticket.Id, new(hit.Seed.Ticket.Id, hit.Seed.Title, hit.Seed.Status, hit.Seed.Ticket.Url));
-            });
+            }
+            if (!onlyRequested && !liveFirst) await Try(AddIndexAsync);
             for (var i = 0; !onlyRequested && i < terms.Length && (i < 2 || hits.Count == 0); i++)
             {
                 if (hits.Count >= 12) break;
@@ -234,6 +236,8 @@ public sealed partial class PilotApplication
                     foreach (var hit in page.Rows) if (!Known(RelaisTicketKey(hit.Id, hit.Url))) hits.TryAdd(hit.Id, hit);
                 });
             }
+            // The local index can contain enough hits to fill the whole budget before a single live request.
+            if (!onlyRequested && liveFirst && hits.Count < 12) await Try(AddIndexAsync);
             foreach (var source in cited.Where(p => !p.Unranked && !Known(p.Key)).Select(p => p.Source))
                 hits.TryAdd(source.TicketId, new(source.TicketId, TitleOf(source), "", source.Url));
             if (hits.Count == 0) return;

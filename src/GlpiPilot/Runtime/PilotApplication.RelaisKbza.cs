@@ -512,23 +512,27 @@ public sealed partial class PilotApplication
         ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
         var result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, ct, rerank: rerank).ConfigureAwait(false);
         var notes = new List<RelaisMemoryNote>();
+        // Reranking a small history still returns a best item even when all items are unrelated.
+        // Match the message itself, before adding IDs, registering dependencies or prompting the model.
+        var subjects = RelaisMessage.Distinctive(question).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var source in result["sources"]?.AsArray() ?? [])
         {
             if (source is not JsonObject row) continue;
             var words = row["text"]?.GetValue<string>() ?? "";
             if (words.Length == 0 || words == "[oublié]") continue;
+            var excerpt = RelaisVectors.Cut(words, 1200);
+            if (subjects.Count > 0 && !TicketLibraryResolutionService.RelaisContentWords(excerpt).Any(subjects.Contains)) continue;
             var origin = row["record_type"]?.GetValue<string>() == "learning" ? "Proposition extraite d’un message utilisateur, à vérifier"
                 : row["role"]?.GetValue<string>() == "assistant" ? "Réponse proposée par l’assistant, résultat non établi" : "Message utilisateur conservé";
             var stamp = row["recorded_at"]?.GetValue<string>() ?? row["created_at"]?.GetValue<string>();
             var date = DateTimeOffset.TryParse(stamp, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
-            var conversation = row["session_id"]?.GetValue<string>() ?? "";
             var id = row["id"]?.GetValue<string>() ?? "";
             var correction = row["correctionNotice"]?.GetValue<string>() ?? "";
             foreach (var reference in row["references"]?.AsArray() ?? [])
                 if (reference is JsonObject dependency)
                     _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
-            notes.Add(new("kbza:" + id, "kbza", origin + (conversation.Length > 0 ? " · conversation " + conversation : "")
-                + (correction.Length > 0 ? " · " + correction : "") + " · source " + id + " : " + RelaisVectors.Cut(words, 1200), date));
+            notes.Add(new("kbza:" + id, "kbza", origin + (correction.Length > 0 ? " · " + correction : "")
+                + " — " + excerpt, date));
             if (notes.Count == 4) break;
         }
         ReportRelaisComponent("kbza", notes.Count > 0 ? "used" : "skipped", notes.Count > 0 ? notes.Count + " souvenirs cités et revérifiés dans KBZA." : "Aucun souvenir correspondant dans cet espace.");

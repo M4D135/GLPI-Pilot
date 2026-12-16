@@ -200,6 +200,21 @@ internal static class HarnessJourney
             app.ScriptRelaisHarnessFixture(Launch);
             Pass("le parcours du 2B cite la solution complète sans demander au modèle de la réécrire");
 
+            // The component speaks without a tool. The application must query the live portal itself,
+            // not merely emit a progress label or send the question through the model again.
+            reply = await Ask("Mon VPN coupe en télétravail, problème de connexion");
+            Ensure(State(reply) == "fallback" && Component(reply).GetProperty("calls").GetInt32() == 0
+                && Steps(reply).Contains("Recherche GLPI · titre vpn") && read.Contains("42") && asked.Count == 0
+                && reply.GetProperty("sources").EnumerateArray().Any(s => s.GetProperty("ticketId").GetString() == "42")
+                && ContainsText(reply, vpnSolution), "live evidence after a tool-free answer", Trace(reply));
+            reply = await Ask("Impossible de démarrer le scanner");
+            Ensure(State(reply) == "fallback" && Steps(reply).Contains("Recherche GLPI · titre scanner")
+                && read.Count == 0 && Text(reply).Contains("sans trouver de solution vérifiable", StringComparison.Ordinal),
+                "no verified fix on the live portal", Trace(reply));
+            reply = await Ask("Dans nos conversations, quel problème de connexion VPN avais-je décrit ?");
+            Ensure(!Steps(reply).Any(s => s.StartsWith("Recherche GLPI", StringComparison.Ordinal)) && read.Count == 0,
+                "history-only question stays in history", Trace(reply));
+
             // Searched, read and cited from GLPI, without the usual path.
             reply = await Ask("[[outil]] mon VPN coupe, que faire ?");
             Ensure(Text(reply) == vpnQuoted && reply.GetProperty("mode").GetString() == "written" && reply.GetProperty("sources").EnumerateArray().Single().GetProperty("ticketId").GetString() == "42" && asked.Count == 0 && read.SequenceEqual(["42"]), "an answer quotes the complete ticket passage", Trace(reply));

@@ -197,6 +197,9 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     /// <summary>The counts given, as they were told.</summary>
     internal List<string> Counts { get; } = [];
     internal bool Counted => Counts.Count > 0;
+    // Automatic recall and an explicit history lookup are not a GLPI search. A refused ticket
+    // read or action, however, must never be retried as a broader, implicit search.
+    internal bool OnlyContextCalls { get; private set; } = true;
     /// <summary>Readings that did not succeed, for another reason than what was asked.</summary>
     internal int FailedReadings { get; private set; }
     internal void ReadingFailed() => FailedReadings++;
@@ -229,6 +232,8 @@ internal abstract class RelaisToolbox(RelaisRecalling? recalling, RelaisNamed? n
     internal async Task<RelaisToolOutput> RunAsync(string name, JsonElement arguments, Action<RelaisToolCall> step, CancellationToken ct)
     {
         Calls++;
+        if (name is not (RelaisTools.Recall or RelaisTools.SearchConversations or RelaisTools.ReadConversation))
+            OnlyContextCalls = false;
         RelaisToolCall call;
         try
         {
