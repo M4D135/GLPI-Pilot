@@ -99,7 +99,7 @@ public sealed partial class PilotApplication
         // Reading already stored observations does not use the browser. Keep an explicit
         // local allow-list so opening an offline dossier cannot admit a future online command.
         if (operation.StartsWith("workplace.ticket.", StringComparison.Ordinal) && operation is not (
-                "workplace.ticket.list" or "workplace.ticket.open" or "workplace.ticket.close"
+                "workplace.ticket.list" or "workplace.ticket.compare" or "workplace.ticket.open" or "workplace.ticket.close"
                 or "workplace.ticket.section" or "workplace.ticket.cell" or "workplace.ticket.position"
                 or "workplace.ticket.search" or "workplace.ticket.insights" or "workplace.ticket.links"
                 or "workplace.ticket.intelligence" or "workplace.ticket.recurrence" or "workplace.ticket.handover")

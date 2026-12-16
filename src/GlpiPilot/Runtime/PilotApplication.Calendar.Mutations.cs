@@ -194,7 +194,7 @@ public sealed partial class PilotApplication
         var exclusive = Flag(a, "exclusiveRoom");
         if (exclusive && (value.Remote || !extra.Sites.ContainsKey(value.SiteId) || value.ParticipantKeys.Count == 0))
             throw new InvalidDataException("Choisissez une salle du référentiel et les participants sur place.");
-        var alternatives = exclusive ? WorkArgument<string[]>(a, "compatibleRooms").Where(id => !string.IsNullOrEmpty(id)).Distinct().Take(20)
+        var alternatives = exclusive ? WorkArgument<string[]>(a, "compatibleRooms").Where(id => !string.IsNullOrEmpty(id)).Distinct()
             .Where(id => id != value.SiteId && extra.Sites.ContainsKey(id)).ToArray() : Array.Empty<string>();
         var rejected = new List<object>();
         bool Occupied(string site, CalendarOccurrence candidate) => existing.Any(o => o.State != "cancelled" && !o.Remote
@@ -209,12 +209,14 @@ public sealed partial class PilotApplication
                 {
                     if (Occupied(id, candidate)) continue;
                     candidate.SiteId = id;
-                    if (CalendarExtraIssues([candidate], extra, ct).Any(issue => issue.Kind is "site-closed" or "site-missing")) continue;
+                    if (Additional(candidate).Any(issue => issue.Severity is "danger" or "warning" || issue.Kind is "site-closed" or "site-missing")) continue;
                     alternative = id; break;
                 }
                 candidate.SiteId = previous;
             }
-            rejected.Add(new { candidate.StartLocal, candidate.EndLocal, reasons = issues.Select(i => i.Message).Distinct().ToArray(),
+            rejected.Add(new { candidate.StartLocal, candidate.EndLocal,
+                constraints = issues.GroupBy(i => i.Kind).Select(g => new { kind = g.Key, count = g.Count() }).ToArray(),
+                reasons = issues.Select(i => i.Message).Distinct().ToArray(),
                 alternative, room = alternative is null ? null : extra.Sites[alternative].Name });
         }
         IReadOnlyList<CalendarConflict> Additional(CalendarOccurrence candidate)

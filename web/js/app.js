@@ -179,6 +179,29 @@ async function selectDataSource(mode){
   await navigate('settings',{section:'demo'});
  }
 }
+const receptionBar=el('span',{class:'reception-summary',hidden:true,style:{whiteSpace:'nowrap',fontSize:'11px',overflow:'hidden',textOverflow:'ellipsis'}});
+let receptionTimer, receptionGeneration=0,receptionKey='';
+function updateReception(refresh=false){
+ const s=state.session;
+ const key=JSON.stringify([s.revision,s.loaded,s.date,s.rows,s.quality?.sourceRows,state.settings?.maxRows,conversationOnly()]);
+ if(!refresh&&key===receptionKey)return;
+ receptionKey=key;
+ const generation=++receptionGeneration;
+ clearTimeout(receptionTimer);
+ receptionBar.hidden=!s?.loaded||conversationOnly();
+ if(receptionBar.hidden)return;
+ const number=n=>Number.isSafeInteger(n)?n.toLocaleString('fr-FR'):'—';
+ const received=s.quality?.sourceRows, limited=received>s.rows&&s.rows===state.settings?.maxRows;
+ function paint(data={}){
+  if(generation!==receptionGeneration)return;
+  const lines=(s.quality?.receptionComplete?'Réception complète · ':'')+number(received)+' reçues · '+number(s.rows)+' chargées'+(limited?' (limite '+number(s.rows)+')':'');
+  receptionBar.textContent=lines+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées';
+  receptionBar.title='Lignes du relevé · '+lines+'. '+(data.startedAt?'Dernier passage de la bibliothèque du '+new Date(data.startedAt).toLocaleString('fr-FR')+' · '+number(data.read)+' fiches relues · '+number(data.indexedSolutions)+' solutions indexées dans '+number(data.withIndexedSolution)+' fiches confirmées.':'Le tiret signale une mesure non documentée dans ce contexte.');
+ }
+ paint();
+ if(!s.demo&&!s.testMode&&!s.historical&&!s.cachedSource&&!s.fileSource&&state.capabilities?.includes('library.collection.reception'))
+  receptionTimer=setTimeout(async()=>{try{const result=await api.call('library.collection.reception',{revision:s.revision});if(result.revision===s.revision)paint(result);}catch{/* A missing library does not affect receipt of the source list. */}},300);
+}
 function sessionChanged(){
  const session=state.session,status=extractionStatus(session);
  const label=session.demo?'Démonstration':session.testMode?'Simulation':session.cachedSource?'Cache local':session.historical?'Archive':status.label;
@@ -192,6 +215,7 @@ function sessionChanged(){
  }
  if(refreshButton){refreshButton.title='Actualiser cet espace';refreshButton.dataset.actionDetail=sourceMode(session)==='live'?'Collecte GLPI depuis les écrans compatibles':'Rafraîchissement de la vue, sans collecte';}
  statusLabel.textContent=session.status||'Prêt';
+ updateReception();
  if(testBanner){testBanner.hidden=!session.testMode;testBanner.querySelector('.local-test-copy > strong').textContent=session.demo?'Démonstration · données fictives':'Simulation · fichier local';testFileName.textContent=session.testFileName||(session.demo?'Données de démonstration':'Fichier local');testFileName.title=session.testFileName||'';testFileDetails.textContent=localFileTestSummary(session);testExit.title='Fermer la simulation et restaurer le profil habituel';}
 }
 async function flushCurrentPage(){
@@ -397,7 +421,7 @@ async function start(){
  const topbar=el('header',{class:'topbar'},el('div',{class:'breadcrumb'},navToggle,el('span',{class:'breadcrumb-home',text:'GLPI-AIPilot'}),el('span',{class:'breadcrumb-separator',text:'/','aria-hidden':'true'}),el('strong',{id:'breadcrumb-page',text:'GLPI-AIPilot'})),el('div',{class:'top-actions'},sourceLabel,sourceSelector,identityTrigger,el('button',{type:'button',class:'btn',onClick:()=>navigate('relais'),title:'Ouvrir l’assistant'},icon('spark'),'Assistant',el('span',{'data-relais-activity':'true',role:'status',hidden:true})),el('button',{type:'button',class:'search-command',onClick:commandPalette,title:'Rechercher un écran, une action ou un ticket (Ctrl K)','aria-label':'Rechercher un écran, une action ou un ticket'},icon('search'),el('span',{text:'Rechercher'}),el('kbd',{text:'Ctrl K'})),el('div',{class:'segmented theme-switch',role:'group','aria-label':'Thème'},...themes.map(theme=>el('button',{type:'button','data-set':theme.id,'aria-pressed':'false','aria-label':theme.label,title:theme.label,onClick:()=>setTheme(theme.id)},icon(theme.icon))))));
  testFileName=el('span',{class:'local-test-file-name'});testFileDetails=el('span',{class:'local-test-details'});testExit=button('Quitter la simulation',exitLocalTest,{icon:'close'});
  testBanner=el('aside',{class:'local-test-banner',hidden:true,'aria-label':'Mode simulation'},icon('folder'),el('div',{class:'local-test-copy'},el('strong',{text:'Simulation'}),testFileName,testFileDetails),testExit);
- root.replaceChildren(el('div',{class:'shell'},sidebar,topbar,el('main',{class:'workspace'},testBanner,el('div',{class:'page-heading'},el('div',{},groupTitle,pageTitle),refreshButton),content),el('footer',{class:'statusbar'},el('span',{class:'local-dot'}),statusLabel,progress,cancel,button('Journal',openLog,{icon:'log'}),button('−',()=>changeZoom(-5),{title:'Réduire le zoom',attributes:{'aria-label':'Réduire le zoom'}}),button(`${state.settings.interfaceZoomPercent} %`,()=>changeZoom(0),{title:'Revenir à 100 %',attributes:{id:'zoom-label','aria-label':'Réinitialiser le zoom'}}),button('+',()=>changeZoom(5),{title:'Augmenter le zoom',attributes:{'aria-label':'Augmenter le zoom'}}))),overlay,railTip);
+ root.replaceChildren(el('div',{class:'shell'},sidebar,topbar,el('main',{class:'workspace'},testBanner,el('div',{class:'page-heading'},el('div',{},groupTitle,pageTitle),refreshButton),content),el('footer',{class:'statusbar'},el('span',{class:'local-dot'}),statusLabel,receptionBar,progress,cancel,button('Journal',openLog,{icon:'log'}),button('−',()=>changeZoom(-5),{title:'Réduire le zoom',attributes:{'aria-label':'Réduire le zoom'}}),button(`${state.settings.interfaceZoomPercent} %`,()=>changeZoom(0),{title:'Revenir à 100 %',attributes:{id:'zoom-label','aria-label':'Réinitialiser le zoom'}}),button('+',()=>changeZoom(5),{title:'Augmenter le zoom',attributes:{'aria-label':'Augmenter le zoom'}}))),overlay,railTip);
  sidebar.addEventListener('pointerover',event=>showRailTip(event.target.closest('[data-tip]')));sidebar.addEventListener('pointerleave',hideRailTip);
  sidebar.addEventListener('focusin',event=>{const target=event.target.closest('[data-tip]');if(target?.matches(':focus-visible'))showRailTip(target);else hideRailTip();});sidebar.addEventListener('focusout',hideRailTip);sidebar.addEventListener('click',hideRailTip);navigation.addEventListener('scroll',hideRailTip,{passive:true});
  buildNavigation();sessionChanged();syncThemeSwitch();refreshIdentity();await navigate('home');await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await api.call('app.ready');document.body.dataset.ready='true';
@@ -408,7 +432,8 @@ async function start(){
 api.on('settings.changed',data=>{state.settings=data.settings;applyAppearance();if(navigation)buildNavigation();refreshIdentity();const zoom=document.querySelector('#zoom-label');if(zoom)zoom.querySelector('span').textContent=`${state.settings.interfaceZoomPercent} %`;});
 api.on('session.changed',applySession);
 window.addEventListener('pilot:profile-session',event=>applySession(event.detail));
-api.on('operation.state',data=>{if(!cancel)return;const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel'];const busy=data.busy&&!background.includes(data.operation);cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);if(busy)statusLabel.textContent=['relais.agent.ask','library.relais.ask'].includes(data.operation)?'Assistant · recherche en cours…':'Traitement en cours…';else sessionChanged();});
+api.on('operation.state',data=>{if(!cancel||data.operation==='library.collection.reception')return;const background=['app.bootstrap','app.ready','host.editor','identity.get','workplace.reminders.check','automation.tick','operations.cancel','library.collection.reception'];const busy=data.busy&&!background.includes(data.operation);cancel.hidden=!busy;progress.hidden=!busy;root.dataset.busy=String(busy);if(busy)statusLabel.textContent=['relais.agent.ask','library.relais.ask'].includes(data.operation)?'Assistant · recherche en cours…':'Traitement en cours…';else sessionChanged();});
+api.on('library.changed',()=>{if(statusLabel&&!conversationOnly())updateReception(true);});
 api.on('operation.progress',data=>{if(statusLabel)statusLabel.textContent=data.message||`${data.rows||0} lignes collectées`;});
 api.on('operation.phase',data=>{if(statusLabel)statusLabel.textContent=`Collecte · ${data.phase}`;});
 api.on('operation.log',data=>{if(conversationOnly()||profileReloading)return;logs.push(data.message);if(logs.length>500)logs.shift();const lines=logPanel?.querySelector('.log-lines');if(lines){lines.textContent=logs.join('\n');lines.scrollTop=lines.scrollHeight;}});

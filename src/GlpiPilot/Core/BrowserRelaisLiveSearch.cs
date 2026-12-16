@@ -31,7 +31,26 @@ public sealed partial class BrowserService
         if (q.StatusCode != null || q.StatusGroup != "")
             criteria.Add(new("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? (q.StatusGroup == "active" ? "notold" : "old")));
         if (q.Priority != null) criteria.Add(new("3", "equals", q.Priority.Value.ToString(CultureInfo.InvariantCulture)));
-        foreach (var (field, label) in new[] { ("2", q.TicketId), ("5", q.Technician), ("8", q.Group), ("80", q.Entity), ("7", q.Category) })
+        var named = new List<(string, string)> { ("2", q.TicketId), ("5", q.Technician), ("8", q.Group), ("80", q.Entity), ("7", q.Category) };
+        foreach (var (value, site) in new[] { (q.Location, true), (q.Equipment, false) })
+        {
+            if (value.Length == 0) continue;
+            // Do not assume a column id for a portal-specific relation. Require a single
+            // native labelled field and resolve its authorised dropdown exactly like a group.
+            var field = await initial.EvaluateAsync<string>("""
+                ({selector,site}) => {
+                  const fields=[...document.querySelectorAll(selector)].flatMap(f=>[...f.querySelectorAll('select[name="criteria[0][field]"]')]);
+                  if(fields.length!==1)return '';
+                  const pattern=site?/^(lieu|site|localisation|location)$/i:/^(équipements?|matériel|éléments? associés?|associated items?|equipment)$/i;
+                  const found=[...fields[0].options].filter(o=>!o.disabled&&!o.hidden&&/^\d{1,5}$/.test(o.value)&&pattern.test(o.label.trim()));
+                  return found.length===1 ? found[0].value : '';
+                }
+                """, new { selector = LiveFormSelector, site }).WaitAsync(ct);
+            if (field.Length == 0 || field is "1" or "2" or "3" or "5" or "7" or "8" or "12" or "15" or "21" or "80")
+                throw new InvalidDataException("Le portail ne confirme pas ce filtre. Les extraits restent filtrés dans l’assistant.");
+            named.Add((field, value));
+        }
+        foreach (var (field, label) in named)
         {
             if (label.Length == 0) continue;
             var id = field == "2";
@@ -79,7 +98,7 @@ public sealed partial class BrowserService
         static bool SameLabel(string a, string b) => string.Equals(a.Trim().Normalize(), b.Trim().Normalize(), StringComparison.OrdinalIgnoreCase);
         // The refusal names the filter and the label, so the operator knows which word GLPI does not offer.
         static string UnknownLabel(string field, string label) => "Le libellé « " + (label.Length <= 80 ? label : label[..80] + "…") + " » demandé pour "
-            + field switch { "5" => "le technicien", "8" => "le groupe", "80" => "l’entité", _ => "la catégorie" } + " est absent ou ambigu dans les choix GLPI autorisés.";
+            + field switch { "5" => "le technicien", "8" => "le groupe", "80" => "l’entité", "7" => "la catégorie", _ => "le site ou le matériel" } + " est absent ou ambigu dans les choix GLPI autorisés.";
     }
 
     private static async Task<bool> RelaisFindSelect2Async(IPage page, Uri source, string label, CancellationToken ct)

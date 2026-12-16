@@ -48,10 +48,24 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
       details.append(el('dt', { text: pair.label }), el('dd', { text: pair.value }));
     result.replaceChildren(el('h4', { text: 'Aperçu du formulaire GLPI' }), details,
       el('p', { class: 'help', text: preview.similarityNotice || '' }),
-      ...(preview.similarTicketIds || []).map(id => button('Titre similaire · poursuivre la demande nº ' + id, () => {
-        if (submitted || !token) return;
-        invalidate();
-        result.textContent = 'Création annulée. Dans « Mes demandes » de GLPI, ouvrez le nº ' + id + ' pour consulter ou compléter ce dossier.';
+      ...(preview.similarTicketIds || []).map(id => button('Titre similaire · poursuivre la demande nº ' + id, async () => {
+        if (submitted || !token || signal.aborted) return;
+        const selected = token; token = ''; submitted = true;
+        title.disabled = description.disabled = review.disabled = true;
+        result.textContent = 'Création annulée. Vérification du demandeur avant ouverture…';
+        hold(true);
+        try {
+          const receipt = await api.call('relais.ticket.create.cancel', { token: selected, existingId: id }, { signal });
+          if (!signal.aborted) result.textContent = receipt.opened
+            ? 'Demande nº ' + id + ' ouverte dans GLPI. Aucun nouveau ticket créé.'
+            : 'Aucun nouveau ticket créé. Consultez la demande nº ' + id + ' dans GLPI.';
+        } catch (error) {
+          if (!signal.aborted) {
+            result.textContent = 'Création annulée. Vérifiez vos demandes ouvertes dans GLPI.';
+            showError(result, error);
+            submitted = false; title.disabled = description.disabled = review.disabled = false;
+          }
+        } finally { hold(false); }
       })),
       ...(preview.formUrl ? [el('p', { class: 'help', text: 'Formulaire · ' + preview.formUrl })] : []),
       el('p', { class: 'help', text: 'Valable jusqu’au ' + formatDate(preview.expiresAt) }),

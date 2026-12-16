@@ -19,6 +19,10 @@ public sealed partial class PilotApplication
         public DateTimeOffset? LastSuccess { get; set; }
         public DateTimeOffset? LastTicketPublication { get; set; }
         public DateTimeOffset? LastTicketImport { get; set; }
+        public string FreshnessScope { get; set; } = "";
+        public long PublicationRevision { get; set; }
+        public long ImportRevision { get; set; }
+        public double? DelaySeconds { get; set; }
         public bool ImportDelayGrowing { get; set; }
         public int Pushed { get; set; }
         public int Pulled { get; set; }
@@ -88,13 +92,18 @@ public sealed partial class PilotApplication
     private object PublicLibrarySync(long pendingTickets, long pendingContributions)
     {
         LoadLibrarySyncRecord(); var settings = LibrarySettings; var enabled = settings.SharingEnabled;
+        var current = CurrentCollectionContext();
+        var same = current is not null && _librarySyncRecord.FreshnessScope == CollectorPublication.Scope(current.Installation);
         return new
         {
             state = enabled ? _librarySyncState : "local", label = enabled ? _librarySyncLabel : "Données enregistrées sur ce poste",
             lastError = enabled ? _librarySyncError : "", mode = settings.SyncMode, enabled,
             simulated = IsSimulationInstance, automatic = enabled && settings.AutoSync,
             _librarySyncRecord.LastAttempt, _librarySyncRecord.LastSuccess,
-            _librarySyncRecord.LastTicketPublication, _librarySyncRecord.LastTicketImport, _librarySyncRecord.ImportDelayGrowing,
+            lastTicketPublication = same ? _librarySyncRecord.LastTicketPublication : null,
+            lastTicketImport = same ? _librarySyncRecord.LastTicketImport : null,
+            importDelayGrowing = same && _librarySyncRecord.ImportDelayGrowing,
+            importBehind = same && _librarySyncRecord.PublicationRevision > _librarySyncRecord.ImportRevision,
             nextSync = enabled && settings.AutoSync ? _nextLibrarySync ?? DateTimeOffset.UtcNow : (DateTimeOffset?)null,
             pending = pendingTickets + pendingContributions, pendingTickets, pendingContributions,
             _librarySyncRecord.Pushed, _librarySyncRecord.Pulled, _librarySyncRecord.Conflicts
@@ -108,14 +117,41 @@ public sealed partial class PilotApplication
         Publish("library.changed", new { synchronizing = true, simulated = IsSimulationInstance });
     }
 
-    private void RecordTicketFreshness(DateTimeOffset? publication, int pulled)
+    private async Task RecordTicketFreshnessAsync(ITicketLibraryReplica central, TicketLibrarySyncResult? result, CancellationToken ct)
     {
+        var installation = CurrentCollectionContext()?.Installation;
+        if (string.IsNullOrEmpty(installation)) return;
+        var scope = CollectorPublication.Scope(installation);
         var old = _librarySyncRecord;
-        var now = DateTimeOffset.UtcNow;
-        if (publication.HasValue && pulled > 0 && old.LastTicketImport.HasValue && old.LastTicketPublication.HasValue)
-            old.ImportDelayGrowing = now - publication.Value > old.LastTicketImport.Value - old.LastTicketPublication.Value + TimeSpan.FromMinutes(1);
-        if (publication.HasValue) old.LastTicketPublication = publication;
-        if (pulled > 0) old.LastTicketImport = now;
+        if (old.FreshnessScope != scope)
+        {
+            old.FreshnessScope = scope; old.LastTicketImport = old.LastTicketPublication = null;
+            old.ImportRevision = old.PublicationRevision = 0; old.DelaySeconds = null; old.ImportDelayGrowing = false;
+        }
+        var previous = old.PublicationRevision;
+        if (result is not null)
+        {
+            old.ImportRevision = result.Cursor;
+            if (result.ImportedInstallations.Contains(installation)) old.LastTicketImport = DateTimeOffset.UtcNow;
+        }
+        try
+        {
+            var publication = await central.CollectorAsync(installation, ct).ConfigureAwait(false);
+            if (publication is not null)
+            {
+                old.LastTicketPublication = publication.PublishedAt;
+                old.PublicationRevision = publication.Revision;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or Npgsql.NpgsqlException or TimeoutException)
+        { Log("SYNCHRONISATION · dernière diffusion du collecteur non vérifiable, dernier relevé conservé."); }
+        if (old.LastTicketImport is { } imported && old.LastTicketPublication is { } published
+            && (previous != old.PublicationRevision || result?.ImportedInstallations.Contains(installation) == true))
+        {
+            var gap = Math.Abs((published - imported).TotalSeconds);
+            old.ImportDelayGrowing = old.DelaySeconds.HasValue && gap > old.DelaySeconds.Value;
+            if (result is not null) old.DelaySeconds = gap;
+        }
         SaveLibrarySyncRecord();
     }
 

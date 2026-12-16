@@ -78,12 +78,15 @@ public sealed class AlertObservation
     public DateTimeOffset At { get; set; }
     public double Value { get; set; }
 }
+public sealed record SuspendedAnalysis(string RuleId, string Name, string Reason);
+public sealed record AlertSourceNotice(string SourceKey, string RunId, DateTimeOffset At, IReadOnlyList<SuspendedAnalysis> Analyses, string SourceLabel = "");
 public sealed class AlertDocument
 {
     public int Version { get; set; } = 1;
     public List<AlertRule> Rules { get; set; } = new();
     public List<AlertIncident> Incidents { get; set; } = new();
     public List<AlertObservation> Observations { get; set; } = new();
+    public List<AlertSourceNotice> SourceNotices { get; set; } = new();
 }
 public sealed class AlertService
 {
@@ -98,7 +101,7 @@ public sealed class AlertService
             {
                 var doc = JsonSerializer.Deserialize<AlertDocument>(File.ReadAllText(_path));
                 if (doc is { Version: 1 } && doc.Rules is { Count: <= 50 } && doc.Incidents is { Count: <= 1000 })
-                { foreach (var rule in doc.Rules) { if (rule == null) throw new InvalidDataException("Règle absente."); rule.Validate(); } Document = doc; Document.Incidents.RemoveAll(incident => incident == null); Document.Observations ??= new(); Document.Observations = Document.Observations.Where(o => o != null).TakeLast(5000).ToList(); foreach (var incident in Document.Incidents) { incident.History ??= new(); incident.ContributorIds ??= new(); incident.NewContributorIds ??= new(); } }
+                { foreach (var rule in doc.Rules) { if (rule == null) throw new InvalidDataException("Règle absente."); rule.Validate(); } Document = doc; Document.Incidents.RemoveAll(incident => incident == null); Document.SourceNotices ??= new(); Document.SourceNotices.RemoveAll(n => n is null || n.Analyses is null); Document.Observations ??= new(); Document.Observations = Document.Observations.Where(o => o != null).TakeLast(5000).ToList(); foreach (var incident in Document.Incidents) { incident.History ??= new(); incident.ContributorIds ??= new(); incident.NewContributorIds ??= new(); } }
             }
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
@@ -130,6 +133,7 @@ public sealed class AlertService
         var idColumn = DashboardService.ResolveColumns(source.Headers, interpretation).First(c => c.Role == "id").Index;
         var comparisonKey = source.Complete && source.Provenance.SearchVerified && source.Provenance.ScopeVerified
             ? source.Provenance.ScopeFingerprint + ":" + SnapshotStore.SchemaFingerprint(source.Headers) + ":" + (settings == null ? "" : SnapshotStore.RulesFingerprint(settings)) : "";
+        var suspended = new List<SuspendedAnalysis>();
         int created = 0;
         foreach (var rule in document.Rules.Where(rule => rule.Enabled))
         {
@@ -159,6 +163,7 @@ public sealed class AlertService
             if (unavailable == null && (measured is not double evaluated || !double.IsFinite(evaluated))) unavailable = "Variation indisponible : aucun relevé antérieur comparable, ou base de pourcentage nulle.";
             if (unavailable != null)
             {
+                suspended.Add(new(rule.Id, rule.Name, unavailable));
                 if (baseline != null) baseline.TriggerStreak = 0;
                 if (previous != null) { previous.Evaluation = "Indéterminée"; previous.Detail = unavailable; previous.LastObserved = source.ExtractedAt; previous.RunId = source.Provenance.RunId; previous.Rows = Array.Empty<int>(); }
                 continue;
@@ -195,6 +200,14 @@ public sealed class AlertService
             previous.NewContributorIds = additions.Take(500).ToList(); previous.ContributorIds = contributors.Take(20000).ToList(); previous.ContributorsTruncated = contributors.Length > 20000;
             previous.Value = measured; previous.Unit = rule.EvaluationMode == "percent" ? "% de variation" : metric!.Unit; previous.Rows = metric!.Rows;
             previous.Detail = metric!.Label + " · " + rule.EvaluationMode + " · seuil " + rule.Operator + " " + rule.Threshold.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · échantillon " + sample;
+        }
+        if (suspended.Count > 0)
+        {
+            var old = document.SourceNotices.FirstOrDefault(n => n.SourceKey == sourceKey && n.RunId == source.Provenance.RunId && n.At == source.ExtractedAt);
+            if (old is not null) document.SourceNotices.Remove(old);
+            var analyses = suspended.Concat(old?.Analyses ?? Array.Empty<SuspendedAnalysis>()).DistinctBy(v => v.RuleId).Take(50).ToArray();
+            document.SourceNotices.Add(new(sourceKey, source.Provenance.RunId, source.ExtractedAt, analyses, AppPaths.SafeUrl(source.SourceUrl)));
+            document.SourceNotices = document.SourceNotices.OrderByDescending(n => n.At).Take(100).ToList();
         }
         document.Observations = document.Observations.GroupBy(o => (o.RuleId, o.SourceKey, o.ComparisonKey)).SelectMany(group => group.OrderByDescending(o => o.At).Take(2)).OrderBy(o => o.At).TakeLast(5000).ToList();
         foreach (var incident in document.Incidents) incident.History = incident.History.TakeLast(100).ToList();

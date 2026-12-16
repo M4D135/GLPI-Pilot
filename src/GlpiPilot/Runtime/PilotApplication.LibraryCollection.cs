@@ -47,6 +47,19 @@ public sealed partial class PilotApplication
     private void RegisterLibraryCollectionOperations()
     {
         Register("library.collection.status", (_, _) => Task.FromResult<object?>(ReadCollectionActivity()));
+        Register("library.collection.reception", async (args, ct) =>
+        {
+            CheckRevision(args);
+            if (IsTestMode || IsHistorical || IsFileSource || IsCachedSource || Result is null)
+                return new { revision = Revision, unavailable = true };
+            var context = LibraryCaptureContext(Settings, LibrarySettings);
+            var state = await TicketLibrary.CollectionStateAsync(context.Fingerprint, ct).ConfigureAwait(false);
+            if (state.RunId.Length == 0) return new { revision = Revision, unavailable = true };
+            var report = await TicketLibrary.GetCaptureAsync(state.RunId, ct).ConfigureAwait(false);
+            var readiness = await TicketLibrary.CaptureKnowledgeReadinessAsync(state.RunId, ct, countSolutions: true).ConfigureAwait(false);
+            CheckRevision(args);
+            return new { revision = Revision, report.Read, report.StartedAt, readiness.IndexedSolutions, readiness.WithIndexedSolution };
+        });
         Register("library.collection.events", ReadCollectionEventsAsync);
         Register("library.collection.control", (a, _) => Task.FromResult<object?>(ControlLibraryCollection(a)));
         Register("library.collection.get", async (args, ct) =>
@@ -255,7 +268,8 @@ public sealed partial class PilotApplication
             ownsJournal = true;
             if (plan is not null && mode != "resume") await local.SaveCollectionPlanAsync(runId, context, plan, ct).ConfigureAwait(false);
             state.Scope = plan?.Scope ?? new();
-            if (plan is not null && mode is not ("retry" or "resume")) state.ScopeRunId = runId;
+            if (plan is not null && mode is not ("retry" or "resume"))
+                state.ScopeRunId = Flag(args, "automatic") && state.ScopeRunId.Length > 0 ? state.ScopeRunId : runId;
             else if (plan is not null && (state.ScopeRunId.Length == 0
                 || (mode == "retry" ? parent : resumeId) != state.RunId))
                 state.ScopeRunId = mode == "retry" ? parent : runId;
@@ -307,6 +321,8 @@ public sealed partial class PilotApplication
                     $"{index.Tickets.Count:N0} tickets distincts enregistrés dans le point de reprise. " + (index.Complete ? "Pagination confirmée." : "Index partiel : les limites sont conservées."), index.Complete ? "info" : "warning");
                 var selected = resumedKeys?.ToHashSet(StringComparer.Ordinal) ?? targets?.Select(t => t.TicketKey).ToHashSet(StringComparer.Ordinal);
                 var tickets = index.Tickets.Where(s => selected is null || selected.Contains(TicketLibraryRules.Key(s.Ticket))).ToList();
+                var delays = await local.CollectionDeferralsAsync(context, ct).ConfigureAwait(false);
+                tickets = await OrderCollectionAsync(local, tickets, settings.Dashboard, delays, ct).ConfigureAwait(false);
                 CheckCollectionDates(tickets, preferences, journal, limits);
                 var requiredReads = mode == "resume" ? await local.RequiredCollectionReadKeysAsync(runId, ct).ConfigureAwait(false) : null;
                 // The live index, not elapsed time since reading, decides whether a

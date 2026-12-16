@@ -17,9 +17,15 @@ public sealed record DashboardColumn(string Role, string Label, int? Index, stri
     };
 }
 public sealed record DashboardMetric(string Key, string Label, double? Value, string Unit,
-    string Explanation, int[] Rows, int? Sample = null, string Tone = "normal");
+    string Explanation, int[] Rows, int? Sample = null, string Tone = "normal")
+{
+    public int? MissingSample { get; init; }
+}
 public sealed record DashboardBucket(string Label, int Count, int[] Rows,
-    double? Value = null, string Unit = "", int? Sample = null, bool IsAggregate = false);
+    double? Value = null, string Unit = "", int? Sample = null, bool IsAggregate = false)
+{
+    public int? MissingSample { get; init; }
+}
 public sealed record DashboardDistribution(string Key, string Title, bool Available, int Denominator,
     string Note, IReadOnlyList<DashboardBucket> Buckets);
 public sealed record DashboardDay(DateTime Date, int[] Created, int[] Resolved, int[] Closed);

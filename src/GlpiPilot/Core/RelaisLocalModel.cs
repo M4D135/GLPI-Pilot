@@ -236,7 +236,11 @@ internal sealed class RelaisLocalModel
         if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Niveau de raisonnement inconnu.");
         if (input.Length > 30000 || schema.Length > 16000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
-        if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        if (!File.Exists(_executable) || weights is null)
+        {
+            RelaisTurnFacts.Current?.Instrument("load-failure", 1);
+            throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        }
         // The head is kept only if it is exactly the start of this request.
         if (stable is not null && (stable.Length == 0 || !input.StartsWith(stable, StringComparison.Ordinal))) stable = null;
         string? drafted = stable is null ? null : DraftHead + stable;
@@ -384,7 +388,11 @@ internal sealed class RelaisLocalModel
         writing = new(RelaisChatPolicy.Instructions(writing.Instructions), writing.Grammar, writing.Tokens);
         if (text.Length > 30000) throw new IOException("La demande dépasse le contexte du modèle local.");
         var weights = RelaisModelCatalog.WeightsPath(_packRoot, _model);
-        if (!File.Exists(_executable) || weights is null) throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        if (!File.Exists(_executable) || weights is null)
+        {
+            RelaisTurnFacts.Current?.Instrument("load-failure", 1);
+            throw new InvalidOperationException("Le modèle ou le moteur Relais local est absent.");
+        }
         var prompt = Sealed(text);
         var sampling = RelaisGenerationSettings.Capture(_model);
         bool reviewing = sampling is { Thinks: true };
@@ -658,7 +666,7 @@ internal sealed class RelaisLocalModel
                 if (graphics) resident = await startGraphics!(packRoot, limit.Token).ConfigureAwait(false);
                 else resident = cuda is null ? await startResident(packRoot, limit.Token).ConfigureAwait(false)
                     : await RelaisLlamaWorker.ForPackAsync(cuda, Stream.Null, limit.Token, cuda: true).ConfigureAwait(false);
-                if (resident is null) return null;
+                if (resident is null) { RelaisTurnFacts.Current?.Instrument("load-failure", 1); return null; }
                 residentPack = engineRoot;
                 residentOnChip = graphics;
                 started = clock.Elapsed.TotalMilliseconds;
@@ -685,6 +693,7 @@ internal sealed class RelaisLocalModel
         }
         catch (Exception error)
         {
+            if (resident is null) RelaisTurnFacts.Current?.Instrument("load-failure", 1);
             if (graphics)
             {
                 RelaisGraphicsRuntime.Failed("La puce graphique s’est arrêtée.", started: resident is not null);
@@ -700,6 +709,7 @@ internal sealed class RelaisLocalModel
         }
         if (reply.Status != "ok")
         {
+            if (reply.AllocationFailed) RelaisTurnFacts.Current?.Instrument("load-failure", 1);
             if (reply.Status == "context-full") throw new InvalidDataException("La réponse du moteur local est incomplète car la limite du contexte a été atteinte.");
             if (reply.Status == "token-limit")
             {

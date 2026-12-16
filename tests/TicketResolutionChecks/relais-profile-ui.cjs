@@ -16,7 +16,9 @@ module.exports = async function checkProfiles(browser) {
   const settings = { theme:'light', interfaceZoomPercent:100, exportFolder:'C:\\Exemple\\Exports', sources:[], activeSourceId:'', dashboard:{personalTechnician:'',columnMappings:{}},
     interface:{density:'compact',accent:'blue',colorVision:'standard',reduceMotion:true,followWindowsTheme:false,followWindowsMotion:false,hiddenNavigation:[],frozenColumns:0},
     ticketDetails:{sections:[],maxRowsPerSection:500}, history:{enabled:true,retentionDays:90,maximumSnapshots:100,storageBudgetMb:512}, automation:{}, library:{}, updates:{}, cities:{cities:[],sites:[]} };
-  let connected=false, confirmGate=null;
+  let connected=false, confirmGate=null, pendingIndex=null;
+  const volume = [], navigationMs = [], readMs = [], seenIds = new Set();
+  let duplicates = 0, resumed = 0;
   const askCount = op => calls.filter(c => c.op===op).length;
   page.on('pageerror', e => errors.push(e.message));
   await page.route('https://profile.test/**', async r => {
@@ -31,6 +33,16 @@ module.exports = async function checkProfiles(browser) {
     if(op==='app.bootstrap') return { version:'5.4.0', session:session(), settings: active==='user' ? {theme:'light'} : structuredClone(settings), capabilities:[] };
     if (op==='relais.agent.connect'){connected=true;return {available:true,session:session()};}
     if (op==='relais.agent.status') return {profile:profile(),available:active!=='user'||connected,canConnect:true,installation:active==='user'?'opaque-fixture-key':'https://synthetic.invalid/',models:[{id:'m',name:'Modèle fictif',installed:true}],modelId:'m'};
+    if (op==='relais.agent.ask' && args.question.startsWith('Volume ')) {
+      const start = performance.now();
+      const id = Number(args.question.slice(7));
+      assert.ok(volume.some(item => item.id === id));
+      readMs.push(performance.now()-start);
+      const gate = pendingIndex;
+      gate.started();
+      await gate.ended;
+      return {conversationId:'conv-volume', answer:'Fiche fictive ' + id, sources:[], steps:[], observedAt:new Date().toISOString()};
+    }
     if (op==='relais.agent.ask') return {conversationId:'conv1', answer:'Aucune solution vérifiée.', sources:[{key:'safe',label:'Source de test',text:'Notice de test'}],
       components:{meaning:{state:'fallback',detail:'La recherche continue avec les mots.'},
         opencode:{state:'used',detail:'OpenCode a recherché et relu une aide autorisée.',calls:2},
@@ -173,6 +185,41 @@ module.exports = async function checkProfiles(browser) {
     await page.waitForFunction(()=>!document.querySelector('section.assistant'));
     await page.evaluate(()=>window.hostEvent('app.navigate',{page:'data',params:{panel:'relais'}}));
     await chat.waitFor();assert.equal(await chat.locator('.assistant-msg').count(),2);
+    // Supplement the SQLite 180k check with production navigation while a synthetic bridge is
+    // delivering pages and the question is open. Do not mix the two clocks in the output.
+    const addPage = pageNo => {
+      for (let i=1;i<=1000;i++) {
+        const id=pageNo*1000+i;
+        if (seenIds.has(id)) { duplicates++; continue; }
+        seenIds.add(id); volume.push({id,title:'Fiche fictive ' + id});
+      }
+    };
+    addPage(0);
+    for (let i=1;i<180;i+=10) {
+      let started, finish;
+      const asking=new Promise(resolve=>{started=resolve;});
+      pendingIndex={started, ended:new Promise(resolve=>{finish=resolve;})};
+      const id=i*1000, before=askCount('relais.agent.ask');
+      await field.fill('Volume '+id); await field.press('Enter'); await asking;
+      const clock=performance.now();
+      await navigation.locator('.nav-item[data-page=home]').click();
+      await chat.waitFor({state:'detached'});
+      if (i===71) addPage(i-1); // simulate redelivery at the recorded checkpoint
+      for (let j=i;j<Math.min(180,i+10);j++) { addPage(j); if (j>=71) resumed++; }
+      if (i%20===1) finish();
+      await open();
+      navigationMs.push(performance.now()-clock);
+      finish();
+      await chat.locator('.assistant-answer',{hasText:'Fiche fictive '+id}).waitFor();
+      assert.equal(askCount('relais.agent.ask'),before+1);
+    }
+    assert.equal(volume.length,180000); assert.equal(duplicates,1000);
+    const stats = list => {
+      const ordered=[...list].sort((a,b)=>a-b), at=p=>ordered[Math.ceil(p*ordered.length)-1];
+      return {samples:list.length,p50Ms:at(.5),p95Ms:at(.95)};
+    };
+    console.log(JSON.stringify({fixture:'navigation-180k',titles:volume.length, resumedPages:resumed,
+      duplicates, navigation:stats(navigationMs), lookup:stats(readMs)}));
     // The model named in the header leads to its setting.
     await chat.locator('.assistant-model-link').click();
     const pane=page.locator('[data-settings-pane=assistant]');

@@ -9,6 +9,7 @@ public sealed class TicketLibraryCaptureReadiness
     public int Tickets { get; init; }
     public int EligibleTickets { get; init; }
     public int? WithIndexedSolution { get; init; }
+    public long? IndexedSolutions { get; init; }
     public int Incomplete { get; init; }
     public int MissingContent { get; init; }
     public int Unconfirmed { get; init; }
@@ -38,9 +39,13 @@ public sealed partial class TicketLibraryStore
                     COALESCE(SUM(COALESCE(t.has_content,0)<>1),0),
                     COALESCE(SUM(COALESCE(t.content_confirmed,0)<>1 OR COALESCE(t.confirmation_pending,1)<>0),0),
                     COALESCE(SUM(COALESCE(t.conflict_count,0)>0),0),
-                    COALESCE(SUM(CASE WHEN $solutions=1 AND t.detail_complete=1 AND t.content_confirmed=1 AND t.conflict_count=0
+                    COALESCE(SUM(CASE WHEN $solutions=1 AND t.detail_complete=1 AND t.has_content=1 AND t.content_confirmed=1 AND t.confirmation_pending=0 AND t.conflict_count=0
                         AND t.status_code IN (5,6) THEN EXISTS(SELECT 1 FROM ticket_library_chunks k
                            WHERE k.ticket_key=e.ticket_key AND json_extract(k.citation_json,'$.isSolution')=1)
+                        ELSE 0 END),0),
+                    COALESCE(SUM(CASE WHEN $solutions=1 AND t.detail_complete=1 AND t.has_content=1 AND t.content_confirmed=1 AND t.confirmation_pending=0 AND t.conflict_count=0
+                        AND t.status_code IN (5,6) THEN (SELECT COUNT(DISTINCT json_array(json_extract(k.citation_json,'$.sectionKey'),json_extract(k.citation_json,'$.row')))
+                           FROM ticket_library_chunks k WHERE k.ticket_key=e.ticket_key AND json_extract(k.citation_json,'$.isSolution')=1)
                         ELSE 0 END),0)
                 FROM ticket_library_capture_entries e
                 JOIN ticket_library_capture_runs r ON r.run_id=e.run_id
@@ -52,7 +57,7 @@ public sealed partial class TicketLibraryStore
             using var reader = command.ExecuteReader(); reader.Read();
             var result = new TicketLibraryCaptureReadiness { Tickets = reader.GetInt32(0), EligibleTickets = reader.GetInt32(1),
                 Incomplete = reader.GetInt32(2), MissingContent = reader.GetInt32(3), Unconfirmed = reader.GetInt32(4), Conflicts = reader.GetInt32(5),
-                WithIndexedSolution = countSolutions ? reader.GetInt32(6) : null };
+                WithIndexedSolution = countSolutions ? reader.GetInt32(6) : null, IndexedSolutions = countSolutions ? reader.GetInt64(7) : null };
             ct.ThrowIfCancellationRequested(); tx.Commit(); return result;
         }, ct);
     }

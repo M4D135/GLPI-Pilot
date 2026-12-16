@@ -30,7 +30,7 @@ public sealed partial class PilotApplication
         {
             var current = group.Latest.FirstOrDefault(item => item.Id == member.ItemId) ?? throw new InvalidDataException("Un élément du planning partagé n’est plus disponible.");
             expected[member.ItemId] = current.Revision;
-            items.Add(new { id = member.ItemId, current = CalendarConflictVersion(current), incoming = CalendarConflictVersion(member.Incoming), member.Reason });
+            items.Add(new { id = member.ItemId, current = CalendarConflictVersion(current), incoming = CalendarConflictVersion(member.Incoming), suggestions = CalendarWorkspaceDocuments.SuggestFields(current, member.Incoming), member.Reason });
         }
         foreach (var expired in _calendarConflictReviews.Where(pair => pair.Value.Expires <= DateTimeOffset.UtcNow).Select(pair => pair.Key).ToArray()) _calendarConflictReviews.Remove(expired);
         while (_calendarConflictReviews.Count >= 10) _calendarConflictReviews.Remove(_calendarConflictReviews.Keys.First());
@@ -48,7 +48,7 @@ public sealed partial class PilotApplication
         var fields = WorkArgument<Dictionary<string, string>>(a, "fields");
         bool Take(string name)
         {
-            if (!fields.TryGetValue(name, out var value) || value is not ("current" or "incoming" or "merge"))
+            if (!fields.TryGetValue(name, out var value) || value is not ("current" or "incoming"))
                 throw new InvalidDataException("Arbitrez chaque différence avant de confirmer la fusion.");
             return value == "incoming";
         }

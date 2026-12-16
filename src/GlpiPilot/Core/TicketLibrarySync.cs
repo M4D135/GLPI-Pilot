@@ -7,12 +7,21 @@ using NpgsqlTypes;
 
 namespace GlpiPilot.Core;
 
-internal sealed record TicketLibraryMutation(string Id, TicketLibraryDocument Document, string? RequestJson = null);
+internal sealed record TicketLibraryMutation(string Id, TicketLibraryDocument Document, string? RequestJson = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public bool CollectedHere { get; init; }
+    public bool Published(TicketLibraryDocument saved) => CollectedHere && TicketLibraryRules.IsContentConfirmed(saved)
+        && saved.ConfirmationId == Document.ConfirmationId && saved.ContentHash == Document.ContentHash;
+}
+internal sealed record CollectorPublication(long Revision, DateTimeOffset PublishedAt)
+{
+    internal static string Scope(string installation) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(installation)));
+}
 internal sealed record TicketLibraryPushReceipt(long Revision, string Outcome, bool Conflict, TicketLibraryDocument Document);
 internal sealed record TicketLibraryChange(long Revision, TicketLibraryDocument Document, TicketLibraryDocument? Incoming, string Reason);
 internal interface ITicketLibraryReplica
 {
-    DateTimeOffset? LatestPublication => null;
+    Task<CollectorPublication?> CollectorAsync(string installation, CancellationToken ct) => Task.FromResult<CollectorPublication?>(null);
     Task<string> InitializeAsync(CancellationToken ct = default);
     Task<TicketLibraryPushReceipt> PushAsync(TicketLibraryMutation mutation, CancellationToken ct);
     Task<IReadOnlyList<TicketLibraryChange>> PullAsync(long afterRevision, int limit, CancellationToken ct);
@@ -21,7 +30,18 @@ internal interface ITicketLibraryReplica
 /// <summary>Version 1 of the shared PostgreSQL protocol. Source timestamps, not workstation clocks, choose current content.</summary>
 public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
 {
-    public DateTimeOffset? LatestPublication { get; private set; }
+    async Task<CollectorPublication?> ITicketLibraryReplica.CollectorAsync(string installation, CancellationToken ct)
+    {
+        await InitializeAsync(ct);
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.OpenAsync(ct);
+        await using var command = Command(connection, null, """
+            SELECT revision,recorded_at FROM glpi_pilot_library_changes
+            WHERE reason LIKE @prefix AND incoming_json IS NULL ORDER BY revision DESC LIMIT 1
+            """, ("prefix", "collector/" + CollectorPublication.Scope(installation) + "/%"));
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        return await reader.ReadAsync(ct) ? new CollectorPublication(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1)) : null;
+    }
     public const int SchemaVersion = 1;
     public const long PublishLock = 7273459411307858;
     private readonly string _connectionString;
@@ -135,8 +155,12 @@ public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
             var json = TicketLibraryRules.Serialize(merge.Document);
             await Execute(c, tx, "INSERT INTO glpi_pilot_library_tickets VALUES(@key,@json,@hash,@revision) ON CONFLICT(ticket_key) DO UPDATE SET document_json=excluded.document_json,content_hash=excluded.content_hash,revision=excluded.revision", ct,
                 ("key", merge.Document.Key), ("json", json), ("hash", merge.Document.ContentHash), ("revision", revision));
+            // Only a confirmed capture published by its own workstation qualifies.
+            // Keep the conflict reason, immutable request and document unchanged.
+            var reason = !conflict && mutation.Published(merge.Document)
+                ? "collector/" + CollectorPublication.Scope(merge.Document.Installation) + "/" + merge.Outcome : merge.Outcome;
             await Execute(c, tx, "INSERT INTO glpi_pilot_library_changes(revision,ticket_key,document_json,incoming_json,reason) VALUES(@revision,@key,@json,@incoming,@reason)", ct,
-                ("revision", revision), ("key", merge.Document.Key), ("json", json), ("incoming", conflict ? TicketLibraryRules.Serialize(mutation.Document) : null), ("reason", merge.Outcome));
+                ("revision", revision), ("key", merge.Document.Key), ("json", json), ("incoming", conflict ? TicketLibraryRules.Serialize(mutation.Document) : null), ("reason", reason));
         }
         var receipt = new TicketLibraryPushReceipt(revision, merge.Outcome, conflict, merge.Document);
         await Execute(c, tx, "INSERT INTO glpi_pilot_library_receipts VALUES(@id,@key,@hash,@json)", ct,
@@ -172,8 +196,7 @@ public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
         var changes = new List<TicketLibraryChange>();
         await using var c = new NpgsqlConnection(_connectionString); await c.OpenAsync(ct);
         await using var command = Command(c, null, """
-            SELECT revision,document_json,incoming_json,reason,
-                (SELECT recorded_at FROM glpi_pilot_library_changes ORDER BY revision DESC LIMIT 1)
+            SELECT revision,document_json,incoming_json,reason
             FROM glpi_pilot_library_changes WHERE revision>@cursor ORDER BY revision LIMIT @limit
             """, ("cursor", afterRevision), ("limit", Math.Clamp(limit, 1, 100)));
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -187,8 +210,9 @@ public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
             var document = TicketLibraryRules.Deserialize(currentJson); var incoming = incomingJson is null ? null : TicketLibraryRules.Deserialize(incomingJson);
             if (document.CentralRevision != reader.GetInt64(0) || incoming is not null && incoming.Key != document.Key)
                 throw new InvalidDataException("Une entrée du flux central est incohérente.");
-            changes.Add(new(reader.GetInt64(0), document, incoming, reader.GetString(3)));
-            LatestPublication = reader.GetFieldValue<DateTimeOffset>(4);
+            var reason = reader.GetString(3);
+            if (incoming is null && reason.StartsWith("collector/", StringComparison.Ordinal)) reason = reason[(reason.LastIndexOf('/') + 1)..];
+            changes.Add(new(reader.GetInt64(0), document, incoming, reason));
         }
         return changes;
     }
@@ -241,6 +265,7 @@ public static class TicketLibrarySyncService
         {
             ct.ThrowIfCancellationRequested(); var changes = await central.PullAsync(result.Cursor, 100, ct); if (changes.Count == 0) break;
             var applied = await Apply(local, identity, result.Cursor, changes, ct); result.Cursor = applied.Cursor;
+            foreach (var change in changes) result.ImportedInstallations.Add(change.Document.Installation);
             result.Pulled += changes.Count; result.Conflicts += applied.Conflicts;
             progress?.Report(new("pull", result.Pushed, result.Pulled, result.Conflicts, await PendingCount(local, ct)));
         }
@@ -268,13 +293,19 @@ public static class TicketLibrarySyncService
     internal static Task<IReadOnlyList<TicketLibraryMutation>> Pending(TicketLibraryStore local, int limit, CancellationToken ct) => local.Run<IReadOnlyList<TicketLibraryMutation>>(c =>
     {
         var result = new List<TicketLibraryMutation>();
-        using var command = TicketLibraryStore.Command(c, null, "SELECT mutation_id,document_json FROM ticket_library_outbox ORDER BY rowid LIMIT $limit", ("$limit", Math.Clamp(limit, 1, 100)));
+        using var command = TicketLibraryStore.Command(c, null, """
+            SELECT o.mutation_id,o.document_json,EXISTS(
+                SELECT 1 FROM ticket_library_capture_entries e
+                WHERE e.run_id=json_extract(o.document_json,'$.confirmationId')
+                    AND e.ticket_key=json_extract(o.document_json,'$.key') AND e.confirmed=1 AND e.read_count>0)
+            FROM ticket_library_outbox o ORDER BY o.rowid LIMIT $limit
+            """, ("$limit", Math.Clamp(limit, 1, 100)));
         using var reader = command.ExecuteReader(); long bytes = 0;
         while (reader.Read())
         {
             ct.ThrowIfCancellationRequested(); var json = reader.GetString(1); bytes += json.Length;
             if (result.Count > 0 && bytes > 32 * 1024 * 1024) break;
-            result.Add(new(reader.GetString(0), TicketLibraryRules.Deserialize(json), json));
+            result.Add(new(reader.GetString(0), TicketLibraryRules.Deserialize(json), json) { CollectedHere = reader.GetBoolean(2) });
         }
         return result;
     }, ct);

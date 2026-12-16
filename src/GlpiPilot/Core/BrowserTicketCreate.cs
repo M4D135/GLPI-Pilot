@@ -98,25 +98,28 @@ public sealed partial class BrowserService
 
     private sealed record OwnIncidentRow(string Id, string Title, string Status);
 
+    private static string[] CreateRequesters(CreateState state) => (JsonSerializer.Deserialize<string[][]>(state.Snapshot) ?? [])
+        .Where(p => p.Length == 4 && p[0] is "_users_id_requester" or "_users_id_requester[]")
+        .Select(p => p[3]).Distinct().ToArray();
+
     private async Task<(string[] Ids, string Notice)> SimilarOwnIncidentsAsync(IPage form, CreateState state,
         AppSettings settings, string installation, string scope, string supportIdentity, string title, CancellationToken ct)
     {
         // Never consult a shared index or match a display name. Restrict the comparison
         // to the requester's numeric ID, a fresh native listing and the same session.
         const string unavailable = "Rapprochement indisponible. Vérifiez vos demandes ouvertes dans GLPI.";
-        var requesters = (JsonSerializer.Deserialize<string[][]>(state.Snapshot) ?? [])
-            .Where(p => p.Length == 4 && p[0] is "_users_id_requester" or "_users_id_requester[]")
-            .Select(p => p[3]).Distinct().ToArray();
+        var requesters = CreateRequesters(state);
         if (requesters.Length != 1 || requesters[0].Length is 0 or > 20 || requesters[0][0] == '0'
             || !requesters[0].All(char.IsAsciiDigit)) return ([], unavailable);
         var source = new Uri(installation + "/front/ticket.php");
         var page = await LiveNewPageAsync(form.Context, ct); OwnTicketPage(page);
+        var restore = ""; var searched = false;
         try
         {
             await LiveGotoAsync(page, source.AbsoluteUri, settings, ct);
             await CheckLiveScopeAsync(page, source, scope, ct);
             await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
-            var rows = await page.EvaluateAsync<OwnIncidentRow[]?>("""
+            async Task<OwnIncidentRow[]?> ReadOwnRows() => await page.EvaluateAsync<OwnIncidentRow[]?>("""
                 ({base, requester}) => {
                   if (location.origin+location.pathname!==base+'ticket.php') return null;
                   const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
@@ -141,9 +144,8 @@ public sealed partial class BrowserService
                   return matches.slice(0,1000);
                 }
                 """, new { @base = installation + "/front/", requester = requesters[0] }).WaitAsync(ct);
-            if (rows is null) return ([], unavailable);
-            await CheckLiveScopeAsync(page, source, scope, ct);
-            await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+            var previous = await ReadLibraryIndexDomAsync(page, source, "reset", ct);
+            if (previous.Ready) restore = previous.RestoreUrl;
             var normalized = DashboardService.Normalize(title);
             var terms = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => t.Length >= 4).Distinct().ToArray();
             bool Similar(string candidate)
@@ -154,13 +156,108 @@ public sealed partial class BrowserService
                 var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 return terms.Length >= 2 && terms.Intersect(words).Count() >= Math.Max(2, (terms.Length * 2 + 2) / 3);
             }
-            return (rows.Where(r => DashboardService.Status(r.Status) is >= 1 and <= 4 && Similar(r.Title))
-                .Select(r => r.Id).Distinct().Take(5).ToArray(),
-                "Comparaison limitée aux titres des demandes actives du demandeur vérifié sur la page courante de GLPI.");
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var first = await ReadOwnRows();
+            if (first is not null)
+                foreach (var row in first.Where(r => DashboardService.Status(r.Status) is >= 1 and <= 4 && Similar(r.Title))) ids.Add(row.Id);
+            var complete = false;
+            if (restore.Length > 0 && !await page.EvaluateAsync<bool>(LiveOversizedPager).WaitAsync(ct))
+            {
+                List<LiveCriterion> criteria = [new("4", "equals", requesters[0]), new("12", "equals", "notold")];
+                var query = "?reset=reset&is_deleted=0&as_map=0&browse=0&"
+                    + QueryPair("criteria[0][field]", "4") + "&" + QueryPair("criteria[0][searchtype]", "equals") + "&"
+                    + QueryPair("criteria[0][value]", requesters[0]) + "&" + QueryPair("criteria[1][link]", "AND") + "&"
+                    + QueryPair("criteria[1][field]", "12") + "&" + QueryPair("criteria[1][searchtype]", "equals") + "&"
+                    + QueryPair("criteria[1][value]", "notold");
+                var start = 0; int? total = null;
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                for (var n = 0; n < settings.MaxPages && start < settings.MaxRows; n++)
+                {
+                    searched = true;
+                    await LiveGotoAsync(page, source.AbsoluteUri + query + "&start=" + start.ToString(System.Globalization.CultureInfo.InvariantCulture), settings, ct);
+                    await CheckLiveScopeAsync(page, source, scope, ct);
+                    await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+                    LiveRows result;
+                    try { result = await LiveResultsAsync(page, source, criteria, start, start, RelaisNativePageCap, ct); }
+                    catch (InvalidOperationException) { break; }
+                    if (total.HasValue && total != result.Total || result.Rows.Any(r => !seen.Add(r.Id))) return ([], unavailable);
+                    total = result.Total;
+                    var rows = await ReadOwnRows();
+                    if (rows is null && result.Total > 0) break;
+                    var verifiedIds = result.Rows.Take(settings.MaxRows - start).Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    var own = (rows ?? []).Where(r => verifiedIds.Contains(r.Id)).ToList();
+                    foreach (var row in own.Where(r => Similar(r.Title))) ids.Add(row.Id);
+                    start += result.Rows.Count;
+                    if (own.Count != result.Rows.Count) break;
+                    if (start >= total.Value) { complete = true; break; }
+                    if (result.Rows.Count == 0) break;
+                }
+            }
+            await CheckLiveScopeAsync(page, source, scope, ct);
+            await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+            return (ids.ToArray(), complete
+                ? "Titres comparés aux demandes actives du demandeur vérifié dans GLPI."
+                : "Comparaison partielle des titres. Seules les demandes actives avec un demandeur vérifié sont proposées.");
         }
         catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or TimeoutException)
         { return ([], unavailable); }
-        finally { await CloseTicketFamilyAsync(page); }
+        finally
+        {
+            try
+            {
+                if (searched && !page.IsClosed && TargetUrlPolicy.SamePage(page.Url, source.AbsoluteUri))
+                {
+                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    if (await LiveScopeAsync(page, source, cleanup.Token) == scope)
+                        await RestoreLibrarySearchAsync(restore, source, settings, _ => { }, cleanup.Token);
+                }
+            }
+            catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or TimeoutException or OperationCanceledException)
+            { Log?.Invoke("CRÉATION · restauration du filtre GLPI non confirmée."); }
+            finally { await CloseTicketFamilyAsync(page); }
+        }
+    }
+
+    internal async Task FollowExistingIncidentAsync(AppSettings settings, string token, string id, CancellationToken ct)
+    {
+        await _ticketReadGate.WaitAsync(ct);
+        PendingCreate? pending = null; IPage? existing = null;
+        try
+        {
+            if (_pendingCreate is not { } p || p.Preview.Token != token)
+                throw new InvalidOperationException("Cet aperçu a expiré.");
+            pending = p; _pendingCreate = null;
+            if (p.Preview.ExpiresAt <= DateTimeOffset.UtcNow || !p.Preview.SimilarTicketIds.Contains(id)
+                || ObjectIdentity.Installation(settings.PortalUrl) != p.Installation || !HasMatchingBrowserContext(settings)
+                || p.Page.Context != _context || p.Page.IsClosed || p.Page.Url != p.Preview.FormUrl)
+                throw new InvalidOperationException("Demande non vérifiable dans cette session. Préparez un nouvel aperçu.");
+            var fresh = await OpenCreateAsync(settings, p.Installation, ct);
+            try
+            {
+                await CheckCreateSupportIdentityAsync(settings, fresh.Page, p.Installation, p.SupportIdentity, ct);
+                if (p.Scope != fresh.Scope || !CreateRequesters(p.Form).SequenceEqual(CreateRequesters(fresh.State)))
+                    throw new InvalidOperationException("Le demandeur ou l’entité de création a changé.");
+                var matches = await SimilarOwnIncidentsAsync(fresh.Page, fresh.State, settings, p.Installation, p.Scope, p.SupportIdentity, p.Preview.Title, ct);
+                if (!matches.Ids.Contains(id)) throw new InvalidOperationException("Cette demande active n’est plus confirmée pour ce demandeur.");
+                existing = await LiveNewPageAsync(fresh.Page.Context, ct); OwnTicketPage(existing);
+                var reference = new TicketReference(id, p.Installation + "/front/ticket.form.php?id=" + id);
+                await LiveGotoAsync(existing, reference.Url, settings, ct);
+                EnsureTicketPageIdentity(existing, reference);
+                await CheckLiveScopeAsync(existing, new Uri(p.Installation + "/front/ticket.php"), p.Scope, ct);
+                await CheckCreateSupportIdentityAsync(settings, existing, p.Installation, p.SupportIdentity, ct);
+                await ShowBrowserAsync(existing, ct); existing = null;
+            }
+            finally { await CloseTicketFamilyAsync(fresh.Page); }
+        }
+        finally
+        {
+            try
+            {
+                if (existing is not null) await CloseTicketFamilyAsync(existing);
+                if (pending is not null) await CloseTicketFamilyAsync(pending.Page);
+            }
+            finally { _ticketReadGate.Release(); }
+        }
     }
 
     public async Task<TicketCreatePreview> PrepareNewTicketAsync(AppSettings settings, string title, string description, string expectedScope, CancellationToken ct, string supportIdentity = "")

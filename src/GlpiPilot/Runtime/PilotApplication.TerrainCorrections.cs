@@ -110,7 +110,42 @@ public sealed partial class PilotApplication
             }
             var previous = original.Matches.ToDictionary(m => m.RowIndex);
             var next = report.Matches.ToDictionary(m => m.RowIndex);
-            return new { before = Indicators(TerrainContext(ct)), after = Indicators(projected),
+            var current = TerrainContext(ct);
+            var ids = draft.TicketIds.ToHashSet(StringComparer.Ordinal);
+            var tours = new List<object>();
+            object? Impact(ScheduledTour tour, TourPlanningContext projection, out string reason)
+            {
+                reason = "";
+                try
+                {
+                    var refreshed = ScheduledTourService.RebuildUnlocked(tour.Copy(), projection, false, ct);
+                    var schedule = ScheduledTourService.Calculate(refreshed, projection, ct);
+                    var visits = schedule.Visits;
+                    return new
+                    {
+                        visits = visits.Count, places = visits.Select(v => v.Place + " · " + v.Address).ToArray(),
+                        travel = visits.Sum(v => v.TravelMinutesUsed), late = visits.Count(v => v.Late || v.DueExceeded),
+                        unavailable = visits.Count(v => v.SiteClosed || v.TechnicianUnavailable),
+                        km = schedule.Technicians.Count > 0 && schedule.Technicians.All(t => t.StraightLineKm.HasValue)
+                            ? schedule.Technicians.Sum(t => t.StraightLineKm) : null,
+                        road = schedule.Technicians.Count > 0 && schedule.Technicians.All(t => t.RoadKm.HasValue)
+                            ? schedule.Technicians.Sum(t => t.RoadKm) : null
+                    };
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException)
+                {
+                    reason = AppPaths.SafeError(ex); return null;
+                }
+            }
+            foreach (var tour in ScheduledTourStore.Load(DataPath("scheduled-tours.json")).Tours.Where(t =>
+                t.SourceKey == current.Source.SourceKey && t.Tickets.Any(ticket => ids.Contains(ticket.TicketId))))
+            {
+                ct.ThrowIfCancellationRequested();
+                var left = Impact(tour, current, out var beforeReason);
+                var right = Impact(tour, projected, out var afterReason);
+                tours.Add(new { tour.Name, tour.Date, before = left, after = right, beforeReason, afterReason });
+            }
+            return new { before = Indicators(current), after = Indicators(projected), tours,
                 tickets = draft.Rows.Select((row, i) => new { id = draft.TicketIds[i],
                     before = previous.GetValueOrDefault(row)?.SiteName ?? previous.GetValueOrDefault(row)?.CityName,
                     after = next.GetValueOrDefault(row)?.SiteName ?? next.GetValueOrDefault(row)?.CityName }).ToArray() };

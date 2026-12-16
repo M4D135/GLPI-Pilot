@@ -39,6 +39,7 @@ export async function renderLibraryCollection(ctx) {
   const errors = el('div', { class: 'collection-errors', 'aria-live': 'polite' });
   const scope = createCollectionScope({
     preview: selected => call('library.collection.preview', { scope: selected, countGlobal: !selected.enabled }),
+    queues: args => call('library.collection.queues', args),
     search: args => call('library.collection.scope', args),
     onLimitSettings: () => navigate('settings', { section: 'collecte', setting: 'maxRows' }),
     onDateSettings: () => navigate('library', { view: 'connection', focus: 'source-dates' }),
@@ -70,6 +71,11 @@ export async function renderLibraryCollection(ctx) {
     el('p', { class: 'collection-journal-intro', text: 'Les étapes de lecture, avertissements et interruptions de ce passage sont présentés du plus récent au plus ancien.' }),
     journalCount, journalStatus, journalError, toolbar(refreshEvents), journalEmpty, journalRows, journalNavigation, journalReport);
   const start = controlButton('Mettre à jour', safe(() => collect('incremental')), { primary: true, icon: 'refresh' });
+  const verifyDescriptions = controlButton('Relire les descriptions ciblées', safe(async () => {
+    if (!scope.verifyDescriptions()) return;
+    if (await confirm('Relire uniquement ces fiches ?', 'Les fiches de ce sous-ensemble seront relues dans GLPI, même si leur version est inchangée. Aucun autre ticket ne sera relu.', 'Relire la sélection') && scope.verifyDescriptions())
+      await collect('all');
+  }), { icon: 'search' });
   const resume = controlButton('Reprendre', safe(() => collect('resume')), { primary: true, icon: 'play' });
   const retryCompleted = controlButton('Reprendre les fiches à vérifier', safe(() => collect('retry')), { primary: true, icon: 'refresh' });
   const pause = controlButton('Pause', safe(() => control('pause')), { primary: true });
@@ -98,7 +104,7 @@ export async function renderLibraryCollection(ctx) {
   const launchHint = el('p', { class: 'help collection-launch-hint', role: 'status' });
   const prepare = controlButton('Préparer un autre périmètre', safe(async () => { newScope = true; scope.beginDraft(); paint(); }));
   const returnToRun = controlButton('Revenir à la reprise', safe(async () => { newScope = false; scope.restoreSaved(); paint(); }));
-  const actions = toolbar(start, resume, retryCompleted, pause, stop, prepare, returnToRun); actions.classList.add('collection-actions');
+  const actions = toolbar(start, verifyDescriptions, resume, retryCompleted, pause, stop, prepare, returnToRun); actions.classList.add('collection-actions');
   const statusCard = el('section', { class: 'card collection-status', 'aria-label': 'État de la collecte' },
     el('div', { class: 'collection-status-heading' }, el('span', { class: 'collection-state-mark', 'aria-hidden': 'true' }, icon('layers')),
       el('div', {}, el('p', { class: 'collection-eyebrow', text: 'BIBLIOTHÈQUE DE TICKETS' }), heading)),
@@ -164,7 +170,7 @@ export async function renderLibraryCollection(ctx) {
       const limited = quality?.sourceRows > session?.rows && model.maxRows === session?.rows;
       receipt.textContent = [
         session?.loaded ? `Relevé · ${known(quality?.sourceRows)} lignes reçues · ${known(session.rows)} chargées${limited ? ` (limite configurée de ${known(model.maxRows)})` : ''}` : 'Relevé non chargé',
-        report ? `Dernier passage de la bibliothèque · ${known(report.read)} fiches relues · fiches confirmées avec solution indexée dans ce périmètre · ${known(readiness?.withIndexedSolution)}` : 'Aucun passage de bibliothèque identifié'
+        report ? `Dernier passage de la bibliothèque · ${known(report.read)} fiches relues · fiches confirmées avec solution indexée dans ce périmètre · ${known(readiness?.withIndexedSolution)} · solutions indexées · ${known(readiness?.indexedSolutions)}` : 'Aucun passage de bibliothèque identifié'
       ].join(' — ');
     }
     resumePreview.hidden = !resumable || newScope || !model || running;
@@ -175,13 +181,16 @@ export async function renderLibraryCollection(ctx) {
       const size = model.windowSize || 25;
       const scope = model.state?.scope;
       const current = inventory?.contextMatches;
+      const entities = rows => rows?.length ? rows.slice(0,20).join(', ') + (rows.length > 20 ? '…' : '') : 'non indiquées';
       const status = !targeted || current == null ? 'Comparaison locale du contexte indisponible'
         : current ? 'Contexte du relevé inchangé' : 'Contexte du relevé modifié';
       resumePreview.className = current === false ? 'notice warning' : 'notice info';
       resumePreview.replaceChildren(el('strong', { text: 'Avant la reprise' }),
         el('p', { text: `Installation enregistrée · ${inventory?.installation || model.installation || 'non documentée'} · ${status}. Le profil et les entités actives seront contrôlés dans GLPI avant la lecture des fiches.` }),
+        targeted ? el('p', { text: 'Entités des lignes sélectionnées · ' + entities(inventory.selectedEntities)
+          + ' · Entités du relevé chargé · ' + entities(inventory.currentEntities) }) : document.createDocumentFragment(),
         el('p', { text: targeted
-          ? `Sélection enregistrée · ${scope.fields?.map(f => f.column).join(', ') || 'aucune colonne filtrée'} · ${scope.fromDate || 'début libre'} → ${scope.toDate || 'fin libre'} · ${formatNumber(remaining)} références dans ${formatNumber(Math.ceil(remaining / size))} lot(s) restant(s). Les modifications du brouillon restent à part.`
+          ? `Sélection enregistrée · ${scope.fields?.map(f => f.column + " (" + (f.values || []).join(", ") + ")").join(', ') || 'aucune colonne filtrée'} · ${scope.fromDate || 'début libre'} → ${scope.toDate || 'fin libre'} · ${formatNumber(remaining)} références dans ${formatNumber(Math.ceil(remaining / size))} lot(s) restant(s). Les modifications du brouillon restent à part.`
           : 'Historique complet. L’index sera revalidé avant la reprise des fiches.' }),
         el('p', { text: `Dernier passage validé sur cette source · ${formatDate(model.state?.lastSuccess)} · dernière vérification du lot · ${formatDate(inventory?.verifiedAt)}` }));
     }
@@ -206,6 +215,7 @@ export async function renderLibraryCollection(ctx) {
       preflight: (running || resumable && !newScope) && activity.sessionId ? activity.preflight : null,
       coverageVerifiedAt: liveCoverage ? activity.coverageVerifiedAt : storedCoverage ? model?.inventory?.verifiedAt : null });
     start.disabled = offline || pending || running || !model || !scope.ready();
+    verifyDescriptions.hidden = start.hidden || !scope.verifyDescriptions(); verifyDescriptions.disabled = start.disabled;
     prepare.disabled = pending || running;
     returnToRun.disabled = pending || running;
     resume.disabled = offline || pending || running || !resumeId || !held || completedHeld;
@@ -327,15 +337,23 @@ export async function renderLibraryCollection(ctx) {
   }
   async function collect(mode, options = {}) {
     if (offline || pending || activeStates.has(activity.state)) return;
-    const scopeArgs = mode === 'incremental' ? scope.args() : {};
+    const scopeArgs = mode === 'incremental' || mode === 'all' ? scope.args() : {};
     if (!scopeArgs) return;
     const missingJournal = mode === 'incremental' && model?.state?.state === 'interrupted' && !model.state.runId;
-    if ((mode === 'resume' || mode === 'retry') && model?.inventory?.contextMatches === false &&
-      !await confirm('Le contexte du relevé a changé', 'La sélection enregistrée restera figée. Si les entités actives ou le profil ont changé, la vérification GLPI interrompra la reprise. Continuer avec cette sélection ?', 'Vérifier et reprendre')) return;
     if (missingJournal && !await confirm('Reprendre à partir des contenus conservés ?', 'Le journal ancien n’est plus disponible. Un nouvel index sera lu, sans réaspirer les contenus complets toujours valides.', 'Reprendre depuis la bibliothèque')) return;
     pending = true; errors.replaceChildren(); journalOffset = 0; journal.open = true; paint();
     try {
-      const result = await call('library.capture', { mode, runId: mode === 'incremental' ? '' : collectionView().resumeId || '',
+      if (mode === 'resume' || mode === 'retry') {
+        const runId = collectionView().resumeId;
+        const check = await call('library.collection.resumePreview', { runId });
+        if (disposed || collectionView().resumeId !== runId) return;
+        if (check.known && !check.matches) throw new Error('Profil ou entités différents du passage enregistré sur ' + check.installation + '. Rétablissez le périmètre initial ou préparez une nouvelle collecte. Aucun compteur modifié.');
+        const message = (check.known ? 'Profil et entités GLPI identiques au dernier lot.' : 'Aucune empreinte de profil et d’entités pour ce passage. Le premier lot confirmé fixera le périmètre.')
+          + (model?.inventory?.contextMatches === false ? ' Le contexte du relevé a changé.' : '')
+          + ' La sélection enregistrée restera figée sur ' + check.installation + '.';
+        if (!await confirm('Vérification avant reprise', message, 'Reprendre') || disposed || collectionView().resumeId !== runId) return;
+      }
+      const result = await call('library.capture', { mode, runId: mode === 'incremental' || mode === 'all' ? '' : collectionView().resumeId || '',
         confirmedNewCycle: missingJournal || newScope, ...scopeArgs, ...options });
       newScope = false;
       if (!disposed) {

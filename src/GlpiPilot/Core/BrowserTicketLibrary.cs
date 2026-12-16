@@ -242,9 +242,12 @@ public sealed partial class BrowserService
     public Task<TicketLibraryIndex> CountGlobalLibraryTicketsAsync(AppSettings settings, CancellationToken ct) =>
         ReadTicketLibraryIndexCoreAsync(settings, null, ct, "", null, countOnly: true);
 
+    internal Task<TicketLibraryIndex> ReadLibrarySessionScopeAsync(AppSettings settings, CancellationToken ct) =>
+        ReadTicketLibraryIndexCoreAsync(settings, null, ct, "", null, scopeOnly: true);
+
     private async Task<TicketLibraryIndex> ReadTicketLibraryIndexCoreAsync(AppSettings settings,
         IProgress<ExtractionProgress>? progress, CancellationToken ct, string sourceDateOrder, Action<LibraryIndexProgress>? diagnostic,
-        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null, bool countOnly = false)
+        IReadOnlyList<string>? targetIds = null, int? pageLimit = null, int? rowLimit = null, bool countOnly = false, bool scopeOnly = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (sourceDateOrder is not ("" or "dmy" or "mdy" or "ymd"))
@@ -319,6 +322,11 @@ public sealed partial class BrowserService
                 throw new GlpiLibraryIndexException("open-list", "index-scope", "Le profil ou le périmètre d’entités a changé avant la recherche. L’index n’a pas été collecté.");
             }
             scope = form.Scope;
+            if (scopeOnly)
+            {
+                result.ScopeFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source.GetLeftPart(UriPartial.Path) + "\n" + scope)));
+                return result;
+            }
             if (restoreUrl.Length == 0) restoreUrl = form.RestoreUrl;
             if (!targeted)
             {

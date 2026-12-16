@@ -135,10 +135,17 @@ public static partial class InterventionCalendarService
         var first = new DateTime(localFrom.Year, localFrom.Month, localFrom.Day, localFrom.Hour, localFrom.Minute / 15 * 15, 0);
         if (first < localFrom) first = first.AddMinutes(15);
         var result = new List<CalendarSlotSuggestion>(); var checks = 0;
-        for (var start = first; start + duration <= localTo; start = start.AddMinutes(15))
+        var requested = ParseLocal(proposed.StartLocal);
+        IEnumerable<DateTime> Candidates()
+        {
+            if (requested >= localFrom && requested + duration <= localTo) yield return requested;
+            for (var slot = first; slot + duration <= localTo; slot = slot.AddMinutes(15))
+                if (slot != requested) yield return slot;
+        }
+        foreach (var start in Candidates())
         {
             ct.ThrowIfCancellationRequested(); if (++checks > 3100) break;
-            if (proposed.AllDay ? start.TimeOfDay != TimeSpan.Zero : start.Hour < 7 || (start + duration).Date != start.Date || (start + duration).TimeOfDay.TotalMinutes > 20 * 60) continue;
+            if (start != requested && (proposed.AllDay ? start.TimeOfDay != TimeSpan.Zero : start.Hour < 7 || (start + duration).Date != start.Date || (start + duration).TimeOfDay.TotalMinutes > 20 * 60)) continue;
             var candidate = proposed.Copy(); candidate.StartLocal = FormatLocal(start); candidate.EndLocal = FormatLocal(start + duration); candidate.Recurrence = null; candidate.Exceptions.Clear();
             CalendarOccurrence occurrence;
             try { occurrence = Expand([candidate], fromUtc, toUtc, ct).Single(); }
@@ -162,7 +169,8 @@ public static partial class InterventionCalendarService
         }
         // Avoid returning eight nearly identical adjacent slots; retain choices at least 30 minutes apart.
         var selected = new List<CalendarSlotSuggestion>();
-        foreach (var slot in result.OrderByDescending(value => value.Score).ThenBy(value => value.StartUtc))
+        foreach (var slot in result.OrderBy(value => Math.Abs((ParseLocal(value.StartLocal) - requested).TotalMinutes))
+            .ThenByDescending(value => value.Score).ThenBy(value => value.StartUtc))
         {
             if (selected.Any(value => Math.Abs((value.StartUtc - slot.StartUtc).TotalMinutes) < 30)) continue;
             selected.Add(slot); if (selected.Count == maximum) break;

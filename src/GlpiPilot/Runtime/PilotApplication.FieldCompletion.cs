@@ -242,7 +242,7 @@ public sealed partial class PilotApplication
         }
         return documents;
     }
-    private async Task<string> FieldReportAsync(JsonElement a, CancellationToken ct)
+    private async Task<(string Html, FieldPrintMarker Marker)> FieldReportAsync(JsonElement a, CancellationToken ct)
     {
         var sources = await FieldSourcesAsync(ct).ConfigureAwait(false); var documents = new List<FieldPreparationDocument>();
         var tour = Text(a, "tourId", 100); var notices = new List<string>(); var excludedDepartureIds = new HashSet<string>(StringComparer.Ordinal);
@@ -281,7 +281,16 @@ public sealed partial class PilotApplication
         if (complementary) banner += "<p class=\"note\">Les préparations de tickets et les besoins complémentaires de visite sont cumulés, chaque fiche une seule fois. Vérifiez les éventuels doublons saisis sur deux fiches distinctes.</p>";
         if (System.Text.Encoding.UTF8.GetByteCount(html) > 16 * 1024 * 1024) throw new InvalidDataException("Le rapport dépasse 16 Mio. Réduisez la sélection avant d’imprimer.");
         var position = html.IndexOf("</header>", StringComparison.Ordinal);
-        return position < 0 ? html : html.Insert(position + "</header>".Length, banner);
+        var savedTour = sources.Tours.GetValueOrDefault(tour);
+        var fields = savedTour is null ? new Dictionary<string, string>() :
+            BriefingFields(savedTour, Result is null ? null : TerrainContext(ct), ct);
+        await AddFieldBriefingAsync(fields, documents, ct).ConfigureAwait(false);
+        var path = savedTour is not null ? BriefingPath(savedTour) :
+            DataPath("field-briefing-" + TerrainDigest(new { database = LibrarySettings.DatabasePath,
+                sheets = documents.Select(d => d.Plan.Id).Order(StringComparer.Ordinal).ToArray() }) + ".json");
+        var marker = new FieldPrintMarker(path, new(DateTimeOffset.Now, Result?.ExtractedAt ?? savedTour?.SourceExtractedAt, fields, true),
+            LibrarySettings.DatabasePath);
+        return (position < 0 ? html : html.Insert(position + "</header>".Length, banner), marker);
     }
     private async Task<object?> FieldKitsAsync(JsonElement a, CancellationToken ct)
     {

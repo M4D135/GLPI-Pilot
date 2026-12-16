@@ -182,7 +182,14 @@ export async function renderFieldPreparation(ctx){
    const result=await call('field.report',args,owned.controller.signal);if(modal!==owned)return;
    const report=safeFieldReport(result.html);
    owned.body.append(message('Fiches rapprochées du planning et des données connues du poste. Les archives non vérifiées sont signalées et exclues de la liste de départ. Aucune collecte GLPI n’est déclenchée.'),
-    toolbar(button('Imprimer ces fiches',()=>printFieldReport(report),{primary:true,icon:'log',attributes:{'data-field-action':'print'}}),
+    message('Dernier relevé disponible · '+formatDate(result.source)+' · dernière synchronisation · '+formatDate(result.lastSync)),
+    ...(result.changes?[el('details',{open:result.changes.length>0},el('summary',{text:'Depuis le '+formatDate(result.previous)+' · '+result.changes.length+' changement(s)'}),
+      el('ul',{},...result.changes.map(text=>el('li',{text}))))]:[]),
+    toolbar(button('Imprimer ces fiches',run(async()=>{
+      printFieldReport(report);
+      const receipt=await call('field.printed',{token:result.token},owned.controller.signal);
+      notify(receipt.saved?'Demande d’impression mémorisée comme repère de départ.':'Repère non enregistré. Vérifiez le stockage local.');
+    }),{primary:true,icon:'log',attributes:{'data-field-action':'print'}}),
      button('Exporter en HTML',run(async()=>{const saved=await call('field.export',args,owned.controller.signal);if(!saved.cancelled)notify('Les fiches ont été exportées.');}),{icon:'download'})),report);
   }catch(error){problem(error,owned.errors);}
  }

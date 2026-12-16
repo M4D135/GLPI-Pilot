@@ -86,7 +86,7 @@ export function relaisMemory({ env, control }) {
       if (!groups.has(key)) groups.set(key, el('section', { class: 'assistant-recall-group' }));
       const row = groups.get(key);
       const line = el('p', {}, icon('log'), el('span', {}, el('strong', { text: (item.kind === 'kbza' ? 'Souvenir KBZA du ' : item.kind === 'correction' ? 'Correction retenue le ' : item.kind === 'solution' ? 'Retour noté le ' : 'Consigne retenue le ')
-        + longDate(item.date) + ' : ' }), item.text, ' ', item.kind === 'kbza' ? null : env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
+        + longDate(item.date) + ' · ' }), el('span', { class: 'assistant-document-text', text: item.text }), ' ', item.kind === 'kbza' ? null : env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
         { attributes: { class: 'assistant-link', 'aria-label': 'Oublier : ' + item.text } }) : settings()));
       if (item.match) line.append(el('small', { text: ' · ' + item.match }));
       if (exclude && item.id && item.kind !== 'solution') line.append(' ', control('Écarter pour cette question', () => exclude(item.id), { attributes: { class: 'assistant-link' } }));

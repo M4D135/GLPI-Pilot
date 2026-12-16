@@ -20,7 +20,23 @@ public sealed partial class PilotApplication
         Register("field.close", (a, ct) => { ct.ThrowIfCancellationRequested(); _fieldDrafts.Remove(Text(a, "token", 64)); return Task.FromResult<object?>(new { closed = true }); });
         Register("field.catalogue.get", async (a, ct) => await FieldCatalogueReplyAsync(ct).ConfigureAwait(false));
         Register("field.catalogue.save", FieldCatalogueSaveAsync);
-        Register("field.report", async (a, ct) => new { html = await FieldReportAsync(a, ct).ConfigureAwait(false) });
+        Register("field.report", async (a, ct) =>
+        {
+            var (html, marker) = await FieldReportAsync(a, ct).ConfigureAwait(false);
+            var baseline = ReadBriefing(marker.Path);
+            var changes = baseline is null ? null : BriefingChanges(baseline, marker.Snapshot.Fields);
+            var token = Guid.NewGuid().ToString("N");
+            _fieldPrintMarkers.Clear(); _fieldPrintMarkers[token] = marker;
+            LoadLibrarySyncRecord();
+            return new { html, token, changes, previous = baseline?.Created, source = Result?.ExtractedAt, lastSync = _librarySyncRecord.LastSuccess };
+        });
+        Register("field.printed", (a, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_fieldPrintMarkers.TryGetValue(Text(a, "token", 32), out var marker))
+                throw new InvalidOperationException("Cet aperçu n’est plus le dernier affiché.");
+            return Task.FromResult<object?>(new { saved = SaveBriefing(marker, "Impression demandée") });
+        });
         Register("field.export", FieldExportAsync);
         Register("field.versions", FieldVersionsAsync);
         RegisterFieldCompletionOperations();
@@ -136,7 +152,7 @@ public sealed partial class PilotApplication
     }
     private async Task<object?> FieldExportAsync(JsonElement a, CancellationToken ct)
     {
-        var html = await FieldReportAsync(a, ct).ConfigureAwait(false);
+        var (html, marker) = await FieldReportAsync(a, ct).ConfigureAwait(false);
         var path = await Host.SaveFileAsync("Exporter les fiches de préparation", "Fiches HTML|*.html", "GLPI-Pilot-preparation-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".html").ConfigureAwait(false);
         if (path is null) return new { cancelled = true };
         var full = Path.GetFullPath(path);
@@ -152,7 +168,7 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested(); File.Move(temporary, full, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        return new { cancelled = false, path = full };
+        return new { cancelled = false, path = full, baselineSaved = SaveBriefing(marker, "Fiches exportées") };
     }
     private async Task<object?> FieldVersionsAsync(JsonElement a, CancellationToken ct)
     {

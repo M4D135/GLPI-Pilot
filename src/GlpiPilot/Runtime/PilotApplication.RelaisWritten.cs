@@ -249,6 +249,9 @@ public sealed partial class PilotApplication
                     turn.Trace("search", "Recherche GLPI · " + DescribeRelaisQuery(query));
                     var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
                     BindRelaisScope(chat, page.Scope);
+                    chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
+                    chat.ResumeScope = page.Scope; chat.PagesRead++;
+                    if (page.NextCursor.Length > 0) chat.ResumePage = (query, page);
                     foreach (var hit in page.Rows) if (!Known(RelaisTicketKey(hit.Id, hit.Url))) hits.TryAdd(hit.Id, hit);
                 });
             }
@@ -259,8 +262,11 @@ public sealed partial class PilotApplication
                 await Try(async () =>
                 {
                     turn.Trace("search", "Recherche dans les descriptions GLPI · " + terms[0]);
-                    var page = await Browser.SearchRelaisLiveAsync(settings, new(terms[0], Description: true), null, ct);
+                    var query = new RelaisLiveQuery(terms[0], Description: true);
+                    var page = await Browser.SearchRelaisLiveAsync(settings, query, null, ct);
                     BindRelaisScope(chat, page.Scope);
+                    chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10); chat.ResumeScope = page.Scope; chat.PagesRead++;
+                    if (page.NextCursor.Length > 0) chat.ResumePage = (query, page);
                     foreach (var hit in page.Rows) if (!Known(RelaisTicketKey(hit.Id, hit.Url))) hits.TryAdd(hit.Id, hit);
                     described = true;
                 });
@@ -278,11 +284,15 @@ public sealed partial class PilotApplication
             var ranking = RelaisSearch.Fuse(named, vectors is null ? [] :
                 named.Select((id, i) => (Id: id, Score: RelaisVectors.Cosine(turn.Vector, vectors[i]))).OrderByDescending(x => x.Score).Select(x => x.Id).ToArray(),
                 cited.Select(p => p.Source.TicketId).Where(named.Contains).ToList(),
-                turn.Talk.Recall is not { } recall ? null : named.Where(id => recall.Worked.Contains(RelaisTicketKey(id, hits[id].Url))).ToList());
+                turn.Talk.Recall is not { } recall ? null : named.Where(id => recall.Worked.Contains(RelaisTicketKey(id, hits[id].Url))).ToList(), query: turn.Question);
             if (vectors is not null) turn.Talk.Meaning.Tickets(named.Select(id => RelaisTicketKey(id, hits[id].Url)));
             var closures = await TicketLibrary.RelaisClosuresAsync(chat.Installation, ct);
             var read = new List<(RelaisPiece Piece, string Text)>();
-            foreach (var hit in requested.Where(hits.ContainsKey).Union(ranking).Take(12).Select(id => hits[id]))
+            var candidates = requested.Where(hits.ContainsKey).Union(ranking).Take(12).ToArray();
+            RelaisTurnFacts.Current?.CandidateTickets(candidates.Take(10), true);
+            chat.PendingReads.Clear();
+            chat.PendingReads.AddRange(candidates.Where(id => !chat.CompletedReads.Contains(id)));
+            foreach (var hit in candidates.Select(id => hits[id]))
                 await Try(async () =>
                 {
                     if (pieces.Count + read.Count(item => item.Piece.Source.VerifiedSolution) >= RelaisThresholds.Tickets
@@ -290,6 +300,9 @@ public sealed partial class PilotApplication
                     turn.Trace("read", "Lecture de la fiche GLPI #" + hit.Id);
                     var detail = await Browser.ReadRelaisLiveTicketAsync(settings, hit.Id, chat.Scope, ct);
                     BindRelaisScope(chat, detail.Scope);
+                    chat.PendingReads.Remove(hit.Id); chat.CompletedReads.Add(hit.Id);
+                    chat.ResumeScope = detail.Scope;
+                    if (chat.ResumeUntil == default) chat.ResumeUntil = DateTimeOffset.UtcNow.AddMinutes(10);
                     if (requested.Contains(hit.Id) && (detail.Id != hit.Id || detail.Url != hit.Url)) return;
                     // The solution that documents a fix and speaks most of the question.
                     var title = TicketLibraryResolutionService.RelaisContentWords(hit.Title).ToHashSet(StringComparer.Ordinal);
@@ -298,18 +311,21 @@ public sealed partial class PilotApplication
                     if (solution is not null) read.Add((RelaisTicketPiece(chat, detail, hit.Title, solution, RelaisTitle(hit.Id, hit.Title)), RelaisVectors.Text(hit.Title, "", detail.Problem, solution)));
                     else
                     {
-                        var observed = string.Join("\n", new[] { detail.Problem }.Concat(detail.Evidence.Where(item => !item.IsSolution).Select(item => item.Text))).Trim();
+                        var observed = string.Join("\n", new[] { detail.Reserve, detail.Problem }.Concat(detail.Evidence
+                            .Where(item => !item.IsSolution && item.Event != "Solution").Select(item => item.Text))).Trim();
                         if (observed.Length > 0)
                         {
                             var passage = RelaisVectors.Cut(observed, 1200);
                             var readTitle = detail.Evidence.FirstOrDefault(item => item.Label == "Titre")?.Text;
                             var displayedTitle = RelaisVectors.Flat(readTitle ?? hit.Title);
-                            var source = CiteRelais(chat, RelaisTitle(hit.Id, displayedTitle), passage, detail.Id, detail.Url, verifiedSolution: false);
+                            var source = CiteRelais(chat, RelaisTitle(hit.Id, displayedTitle), passage, detail.Id, detail.Url, verifiedSolution: false, detail: detail);
                             read.Add((new RelaisPiece("Éléments lus dans un ticket, sans résolution confirmée :\n" + passage, source)
                                 { Title = displayedTitle, TitleFromDetail = readTitle is not null, Problem = detail.Problem, Told = "Passage du ticket « " + displayedTitle + " », résultat non confirmé" }, observed));
                         }
                     }
                 });
+            if (read.Count >= RelaisTurnFacts.Candidates && chat.PendingReads.Count > 0)
+                turn.SearchIncomplete = true;
             // How close each one read is, as a kept ticket is.
             var closeness = turn.Vector is null ? null : await RelaisAnswer.VectorsAsync(turn.Talk, read.Select(r => r.Text).ToArray(), ct);
             if (closeness is not null) turn.Talk.Meaning.Tickets(read.Select(item => item.Piece.Key));
@@ -333,9 +349,53 @@ public sealed partial class PilotApplication
         var user = chat.Audience == "user";
         if (user) return RelaisUserHelpPiece(chat, "solution", label, solution, detail.Url, ticket: detail.Id, closeness: closeness);
         var shown = user ? "" : RelaisVectors.Flat(title);
-        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true), closeness)
+        return new(RelaisAnswer.TicketPiece(title, "", detail.Problem, solution, user), CiteRelais(chat, label, solution, detail.Id, detail.Url, true, detail), closeness)
         { Title = shown, Problem = detail.Problem, Told = RelaisPrompts.TicketTold(shown) };
     }
+
+    // Compare opposing instructions about the same target, including an explicit negation.
+    // Label both original sources; neither their age nor the model can decide which applies.
+    private static List<RelaisPiece> ConflictingRelaisProcedures(IEnumerable<RelaisPiece> pieces)
+    {
+        var pairs = new (string Positive, string Negative)[]
+        {
+            ("activ|enclench|allum", "desactiv|coup|eteind"),
+            ("install|deploy", "desinstall|retir|supprim"),
+            ("autoris|permett|accept", "interdi|refus|bloqu"),
+            ("ouvr|ouvrir", "ferm"), ("ajout|cre", "supprim|retir"),
+            ("branch|connect", "debranch|deconnect"), ("demarr|lanc", "arret|stopp"),
+            ("conserv|gard", "supprim|effac"), ("utilis|employ", "evit|abandonn")
+        };
+        var options = new List<(RelaisPiece Piece, int Pair, bool Positive, HashSet<string> Objects)>();
+        foreach (var piece in pieces.Where(p => p.Source.VerifiedSolution || p.IsDocument).DistinctBy(p => p.Key))
+        foreach (var clause in System.Text.RegularExpressions.Regex.Split(piece.Source.Text, @"[\r\n;!?]+|[.] +"))
+        {
+            var words = DashboardService.Normalize(clause).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < words.Length; i++)
+            for (int j = 0; j < pairs.Length; j++)
+            {
+                bool Stem(string stems) => stems.Split('|').Any(stem => words[i].StartsWith(stem, StringComparison.Ordinal));
+                var positive = Stem(pairs[j].Positive);
+                if (!positive && !Stem(pairs[j].Negative)) continue;
+                if (words.Skip(Math.Max(0, i - 3)).Take(Math.Min(i, 3)).Any(w => w is "pas" or "jamais" or "sans")
+                    || words.ElementAtOrDefault(i + 1) is "pas" or "jamais") positive = !positive;
+                var targets = words.Where((w, index) => index != i && w.Length >= 3 && !w.All(char.IsDigit) &&
+                    w is not ("les" or "des" or "dans" or "avec" or "pour" or "pas" or "sur" or "est" or "une" or "par" or "sous" or "version" or "puis" or "jamais"))
+                    .Select(w => w.TrimEnd('s')).ToHashSet(StringComparer.Ordinal);
+                if (options.Any(item => item.Pair == j && item.Piece.Key != piece.Key && item.Positive != positive &&
+                    (targets.Count == 0 || item.Objects.Count == 0 || targets.Overlaps(item.Objects))))
+                {
+                    var other = options.First(item => item.Pair == j && item.Piece.Key != piece.Key && item.Positive != positive &&
+                        (targets.Count == 0 || item.Objects.Count == 0 || targets.Overlaps(item.Objects)));
+                    return [other.Piece, piece];
+                }
+                options.Add((piece, j, positive, targets));
+            }
+        }
+        return [];
+    }
+
+    private const string RelaisAlternatives = "Deux sources indiquent des procédures potentiellement incompatibles. Examinez-les séparément [1] [2]. Quelle version, quel site et quel environnement sont concernés ?";
 
     /// <summary>Writes the answer from what was found and the sheets of the application, or general advice when it is wanted. Null when
     /// nothing found is useful. Right after the search, sheets answer alone only when they speak of the problem: the agent looks further
@@ -393,6 +453,14 @@ public sealed partial class PilotApplication
                 .Where(match => !asked.Told.Contains(match.Source.Key) && !RelaisRecall.Leaves(talk.Recall, match.Source.Key)).ToList() : [];
         var documentPieces = documents.Select(match => RelaisDocumentPiece(match.Source, match.Closeness, match.Certain));
         var pieces = documentPieces.Concat(beside.First || talk.Quotes && beside.SheetSure ? sheets.Concat(evidence) : evidence.Concat(sheets)).ToList();
+        var alternatives = !turn.User && attribution.Unconfirmed.Length == 0 ? ConflictingRelaisProcedures(pieces) : [];
+        if (alternatives.Count > 0)
+        {
+            if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
+            if (talk.Documents is { } docs && !await docs.CurrentAsync(alternatives.Select(p => p.Source.Document).OfType<RelaisDocumentSource>(), ct))
+                return AnsweredRelais(turn, [], RelaisDocumentRecall.Changed().Message, "", (_, _) => "", mode: "changed");
+            return AnsweredRelais(turn, alternatives, RelaisAlternatives, reading.Search, (text, _) => text);
+        }
         var certain = beside.Certain || attribution.Grounded && evidence.Count > 0 || documents.Any(match => match.Certain);
         talk.Figures.Documents = documents.Count;
         RelaisJournal.Note("choix", () => new { exclusif = attribution.Exclusive, atteste = attribution.Grounded, nonConfirme = attribution.Unconfirmed,
@@ -508,13 +576,14 @@ public sealed partial class PilotApplication
         return new
         {
             conversationId = chat.Id, mode = mode ?? (cited.Count > 0 ? "written" : "advice"), answer, points, sources, unverified = unverified ?? [], mark, similar = similar ?? [],
-            steps = turn.Steps, stopReason = "", searchIncomplete = turn.SearchIncomplete, hasMore = false, observedAt = DateTimeOffset.UtcNow
+            steps = turn.Steps, stopReason = "", searchIncomplete = turn.SearchIncomplete,
+            resume = !turn.User && turn.SearchIncomplete && chat.CanResume, hasMore = !turn.User && turn.SearchIncomplete && chat.CanResume, observedAt = DateTimeOffset.UtcNow
         };
     }
 
     // An end user is shown a published text, never the ticket of someone else.
     private static RelaisAgentCitation PublicRelaisSource(RelaisAgentCitation source) =>
-        source with { TicketId = "", Url = "", Label = source.Label.StartsWith("FAQ GLPI · ", StringComparison.Ordinal) ? source.Label : "Solution vérifiée" };
+        source with { TicketId = "", Url = "", Context = null, Label = source.Label.StartsWith("FAQ GLPI · ", StringComparison.Ordinal) ? source.Label : "Solution vérifiée" };
 
     // The last exchange and what it was drawn from, for a question that continues it. They stay in memory, with the conversation.
     private static void KeepRelaisTurn(RelaisConversation chat, string question, string answer, IEnumerable<RelaisPiece> cited, string subject = "", RelaisThread? continued = null, string? kept = null)

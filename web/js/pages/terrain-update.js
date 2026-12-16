@@ -44,11 +44,10 @@ export async function renderUpdates(ctx) {
   function ensurePolicySaved() { if (JSON.stringify(policy.read()) !== policyInitial) throw new Error('Enregistrez la politique de confiance modifiée avant de préparer ou d’installer un pack.'); }
   function paintArchive() { archiveInfo.replaceChildren(el('p', { text: state.archive?.name ? `Archive choisie : ${state.archive.name}` : 'Aucune archive locale choisie.' })); }
   function paintPrepared() {
-    install.disabled = !prepared || !state.windows;
+    install.disabled = !prepared || !state.windows || !!prepared.impact?.insufficient;
     review.replaceChildren(prepared ? el('div', {}, badge(prepared.isRollback ? 'Retour arrière préparé' : label('Pack vérifié','Pack fictif préparé'), 'ok'),
       facts([['Version', prepared.version], ['Édition', prepared.edition], ['Commit', prepared.commit], ['Fichiers contrôlés', prepared.files], ['Signature', prepared.signature.description], ['Certificat SHA-256', prepared.signature.certificateSha256], ['Sauvegarde prévue', prepared.backup]]),
-      el('p', { text: 'Le pack remplace le programme et son dossier wad. Prévoyez la place pour le pack extrait et la sauvegarde de la version actuelle. Gardez vos poids locaux et vos préférences dans leur emplacement habituel.' }),
-      el('p', { text: 'Le retour arrière restaure les fichiers du programme. Il ne restaure ni les données utilisateur ni les index. Une reprise de l’indexation peut être nécessaire.' }),
+      prepared.impact ? updateImpact(prepared) : el('p', { text: simulation ? 'La simulation ne copie aucun fichier sur disque.' : 'Bilan de stockage indisponible.' }),
       el('p', { text: label('La version en cours reste inchangée jusqu’au clic de fermeture et d’installation.','Appliquez l’installation pour mettre à jour la version de simulation.') })) : el('p', { text: 'Choisissez un pack puis lancez sa vérification pour obtenir le bilan complet avant installation.' }));
   }
   references.element.addEventListener('input', () => { prepared = null; paintPrepared(); });
@@ -60,4 +59,30 @@ export async function renderUpdates(ctx) {
   }
   p.on('update.progress', value => p.message(value.total ? `${value.message} ${formatNumber(value.bytes / 1048576, { maximumFractionDigits: 1 })} / ${formatNumber(value.total / 1048576, { maximumFractionDigits: 1 })} Mio` : value.message));
   paintSummary(); paintArchive(); paintPrepared(); return () => p.cleanup();
+}
+
+function updateImpact({ impact, preservedModels }) {
+  const size = value => value == null ? 'espace inconnu'
+    : formatNumber(value) + ' octets (' + formatNumber(value / 1048576, { maximumFractionDigits: 1 }) + ' Mio)';
+  return el('section', {},
+    el('h3', { text: 'Conséquences de l’installation' }),
+    el('p', { text: impact.executableOnly
+      ? 'Seul le programme change, avec son inventaire. Le dossier wad est recopié à contenu fonctionnel identique.'
+      : 'Le programme et wad seront remplacés ensemble. Composants modifiés · ' + (impact.changedComponents.join(', ') || 'aucun') + '.' }),
+    el('p', { text: [impact.added + ' fichiers ajoutés', impact.changed + ' modifiés', impact.removed + ' retirés', impact.unchanged + ' identiques'].join(' · ') }),
+    facts([['Sauvegarde de la version actuelle', size(impact.backupBytes)], ['Copie de remplacement', size(impact.incomingBytes)],
+      ['Auxiliaire temporaire', size(impact.helperBytes)]]),
+    el('p', { class: 'terrain-muted', text: 'Le pack extrait est déjà sur le disque. Les volumes indiqués ci-dessous restent à copier, hors allocation du système de fichiers et journaux.' }),
+    ...impact.volumes.map(volume => el('p', { class: volume.insufficient || volume.available == null ? 'terrain-warning' : '',
+      text: volume.drive + ' · ' + size(volume.required) + ' nécessaires · ' + size(volume.available) + (volume.available == null ? '' : ' libres')
+        + (volume.insufficient ? ' · Espace insuffisant, installation bloquée.' : '') })),
+    el('p', { text: 'Les données locales, préférences, documents et poids installés dans le dossier utilisateur sont conservés sans réimport.'
+      + (preservedModels?.length ? ' Modèles détectés et conservés · ' + preservedModels.join(', ') + '.' : '') }),
+    el('p', { text: (impact.replacedWeights ? impact.replacedWeights + ' fichiers de poids fournis par wad seront remplacés ou retirés. Vérifiez les modèles disponibles après installation.'
+      : 'Aucun poids existant du pack à reprendre.') + ' Les index locaux restent sur le poste. '
+      + (impact.embeddingsChanged ? 'Le modèle d’indexation fourni change. Vérifiez les index BGE et reprenez les passages signalés.' : 'Aucune reconstruction automatique demandée par cette mise à jour.') }),
+    el('p', { class: impact.rollbackVersion ? '' : 'terrain-warning', text: (impact.rollbackVersion
+      ? 'Retour aux binaires ' + impact.rollbackVersion + ' compatible avec le format actuel. La sauvegarde sera vérifiée avant restauration.'
+      : 'La compatibilité de la sauvegarde avec le retour arrière manuel n’a pas pu être établie.')
+      + ' Le retour arrière ne restaure ni les données utilisateur ni leurs index. Une ancienne version peut ne plus les lire.' }));
 }

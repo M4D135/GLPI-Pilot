@@ -52,7 +52,7 @@ public sealed partial class PilotApplication
         CollectionDatePreflightException => "collection-date-preflight",
         CollectionPreparationException => "local-storage",
         NpgsqlException => "collection-coordination",
-        TimeoutException => "read-timeout", PlaywrightException => "browser-unavailable", InvalidDataException or JsonException => "invalid-content",
+        TicketReadDeniedException => "access-denied", TimeoutException => "read-timeout", PlaywrightException => "browser-unavailable", InvalidDataException or JsonException => "invalid-content",
         SqliteException or IOException or UnauthorizedAccessException => "local-storage", _ => "local-changed"
     };
     internal static string LibraryCaptureFailureMessage(Exception error) => error switch
@@ -101,9 +101,10 @@ public sealed partial class PilotApplication
             // in the durable local outbox for the next successful exchange.
             await StageSharedBusinessAsync(ct).ConfigureAwait(false);
             var replicas = LibraryReplicas(settings);
+            await RecordTicketFreshnessAsync(replicas.Tickets, null, ct).ConfigureAwait(false);
             var tickets = await TicketLibrarySyncService.SynchronizeAsync(TicketLibrary, replicas.Tickets,
                 new InlineProgress<TicketLibrarySyncProgress>(progress => LibraryProgress($"Tickets · {progress.Pushed} envoyés, {progress.Pulled} reçus, {progress.Pending} en attente")), ct).ConfigureAwait(false);
-            RecordTicketFreshness(replicas.Tickets.LatestPublication, tickets.Pulled);
+            await RecordTicketFreshnessAsync(replicas.Tickets, tickets, ct).ConfigureAwait(false);
             var team = await TeamWorkspaceSyncService.SynchronizeAsync(TeamWorkspace, replicas.Team,
                 new InlineProgress<TeamWorkspaceSyncResult>(progress => LibraryProgress($"Espace d’équipe · {progress.Pushed} envoyés, {progress.Pulled} reçus, {progress.Pending} en attente")), ct).ConfigureAwait(false);
             await ApplySharedBusinessAsync(ct).ConfigureAwait(false);

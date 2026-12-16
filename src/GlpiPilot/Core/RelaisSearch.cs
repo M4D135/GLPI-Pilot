@@ -194,7 +194,13 @@ internal static class RelaisSearch
         static IEnumerable<RelaisCase> Tickets(IEnumerable<RelaisCase> groups) => groups.SelectMany(group =>
             group.Also.Select(ticket => new RelaisCase(ticket, [])).Prepend(group with { Also = [] }));
         var candidates = Tickets(cases).Take(RelaisTurnFacts.Candidates).ToList();
-        if (candidates.Count == RelaisTurnFacts.Candidates) return candidates;
+        List<RelaisCase> Measured()
+        {
+            RelaisTurnFacts.Current?.CandidateTickets(candidates.Select(c => c.Ticket.Document.Seed.Ticket.Id), true);
+            RelaisTurnFacts.Current?.Instrument("solutions", candidates.Count);
+            return candidates;
+        }
+        if (candidates.Count == RelaisTurnFacts.Candidates) return Measured();
         var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
         var extra = ranking.ToConfirm.Except(left).Except(candidates.Select(c => c.Ticket.Document.Key)).ToList();
         var pool = Tickets(discarded).ToDictionary(c => c.Ticket.Document.Key);
@@ -205,7 +211,7 @@ internal static class RelaisSearch
             foreach (var item in Tickets(more)) pool.Add(item.Ticket.Document.Key, item);
         }
         candidates.AddRange(extra.Where(pool.ContainsKey).Take(RelaisTurnFacts.Candidates - candidates.Count).Select(key => pool[key]));
-        return candidates;
+        return Measured();
     }
 
     internal static List<RelaisCase> Group(IEnumerable<RelaisCase> tickets)

@@ -12,6 +12,22 @@ const clearCounts = [
   ['consolidations', 'Fiches consolidées'], ['corrections', 'Corrections'], ['backups', 'Sauvegardes gérées']
 ];
 
+export function forgetImpact(plan) {
+  const x = plan?.impact;
+  if (!x || !['conversations', 'messages', 'derivedMessages', 'proposals', 'summaries', 'corrections'].every(k => Number.isSafeInteger(x[k]) && x[k] >= 0))
+    throw new Error('Aperçu de l’oubli incomplet. Actualisez le composant de mémoire avant de confirmer.');
+  return el('div', {}, el('h4', { text: x.protected ? 'Éléments protégés · aucun retrait' : 'Portée de l’oubli dans cet espace' }),
+    el('ul', {}, ...[
+      x.conversations + ' fils concernés · ' + x.messages + ' messages dont ' + x.derivedMessages + ' messages dérivés',
+      x.proposals + ' propositions · ' + x.summaries + ' fiches consolidées ou résumés',
+      x.corrections + ' passages protégés par une correction',
+      (plan.managed_backups_affected || 0) + ' sauvegardes gérées concernées pour éviter de rétablir les textes oubliés'
+    ].map(text => el('li', { text }))),
+    el('p', { class: 'help', text: x.protected
+      ? 'Une correction, une consolidation ou une autre dépendance protège ces passages. L’oubli ciblé est bloqué.'
+      : 'Seuls les messages et les éléments qui les citent sont visés. Les autres espaces, tickets GLPI, guides et copies externes restent indépendants. Les titres et index locaux seront actualisés.' }));
+}
+
 /** A distinct, scope-wide action. A blocked single-message/thread deletion never calls apply implicitly. */
 export function openKbzaSpaceClear({ api, signal, place = {}, getPlace, onCleared } = {}) {
   if (signal?.aborted) throw new DOMException('Interrompu', 'AbortError');
@@ -131,6 +147,15 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
     button('Conversations', () => sessions()),
     button('Propositions retenues', () => proposals()),
     button('Consolidations', () => consolidations()),
+    button('Reçus d’oubli', () => run(async () => {
+      const page = await operate('forget-history', { limit: 50 });
+      current = '';
+      output.replaceChildren(el('h4', { text: 'Derniers oublis de cet espace' }), ...(page.items?.length
+        ? page.items.map(item => el('p', { text: longDate(item.created_at) + ' · ' + item.records.length + ' éléments · '
+          + (item.native_purge === 'done' ? 'index purgé' : item.native_purge === 'not_needed' ? 'aucun index à purger' : 'purge à vérifier')
+          + ' · reçu ' + item.id.slice(-12) }))
+        : [el('p', { text: 'Aucun reçu dans cet espace.' })]));
+    })),
     button('Maintenance et sauvegardes', () => maintenance()),
     button('Chercher', () => search(), { icon: 'search' }));
   query.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); void search(); } });
@@ -203,7 +228,9 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
     const proposal = item.record_type === 'learning' || item.reference?.record_type === 'learning';
     const node = el('li', {}, el('p', { class: 'assistant-meta' }, badge(proposal ? 'Proposition à vérifier' : role(item.role)),
       el('span', { text: ' · ' + longDate(item.recorded_at || item.created_at) })),
-      el('p', { class: 'assistant-memory-text', text: body }),
+      item.correctionNotice ? el('strong', { text: item.correctionNotice }) : null,
+      item.correctionNotice ? el('details', {}, el('summary', { text: 'Consulter le passage historique' }),
+        el('p', { class: 'assistant-memory-text', text: body })) : el('p', { class: 'assistant-memory-text', text: body }),
       el('p', { class: 'assistant-meta', text: (item.id || item.event_id || '')
         + (item.content_complete === false ? ' · Passage partiel : lire la suite pour le texte complet.' : '') }));
     const ref = reference(item);
@@ -279,7 +306,9 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
       const show = async () => run(async () => {
         const view = await operate('memory-views', { view: category.value, limit: 20 });
         cards.replaceChildren(...(view.cards?.length ? view.cards.map(item => el('article', {},
-          badge(item.kind || category.value), el('p', { class: 'assistant-memory-text', text: item.text || item.learning?.text || '' }),
+          badge(item.kind || category.value), item.correctionNotice ? el('strong', { text: item.correctionNotice }) : null,
+          item.correctionNotice ? el('details', {}, el('summary', { text: 'Ancien résumé' }), el('p', { text: item.text || item.learning?.text || '' }))
+            : el('p', { class: 'assistant-memory-text', text: item.text || item.learning?.text || '' }),
           el('p', { class: 'help', text: 'Déclaration citée ; vérité et résultat non établis automatiquement.' })))
           : [el('p', { class: 'help', text: 'Aucune fiche dans cette catégorie.' })]));
       });
@@ -349,15 +378,17 @@ export function kbzaMemoryPanel({ api, signal, place = {} }) {
       const ref = reference(item), payload = { id: operationId(), targets: [{ record_type: ref.record_type, id: ref.id }],
         mode: 'record', actor: 'glpi-user', reason: 'Oubli demandé dans la mémoire GLPI Pilot' };
       const plan = await operate('forget-plan', { payload });
-      const blocked = plan.state === 'blocked';
-      dialog('Oublier ce passage ?', el('div', {},
-        el('p', { text: blocked ? 'Ce passage est encore lié à une correction ou une fiche. Examinez ces liens avant de l’oublier.'
-          : plural(plan.records?.length || 0, 'passage sera oublié', 'passages seront oubliés') + ', avec les propositions qui le citent. '
-            + (plan.managed_backups_affected ? plural(plan.managed_backups_affected, 'sauvegarde gérée sera retirée', 'sauvegardes gérées seront retirées') + ' pour empêcher de retrouver le texte oublié. ' : '')
-            + 'Cet oubli est définitif ; les copies extérieures à KBZA ne sont pas modifiées.' })),
+      const blocked = plan.state === 'blocked', token = generation;
+      if (!['blocked','ready'].includes(plan.state) || !plan.revision) throw new Error('Aperçu indisponible.');
+      dialog('Oublier ce passage ?', el('div', {}, forgetImpact(plan),
+        blocked ? null : el('p', { text: 'Cet oubli est définitif. Vérifiez le périmètre avant de confirmer.' })),
       [{ label: 'Annuler', action: close => close() }, ...(!blocked ? [{ label: 'Oublier définitivement', danger: true, action: async close => {
+        if (signal?.aborted || generation !== token) { close(); return; }
         const result = await operate('forget-apply', { payload, revision: plan.revision }, true);
-        close(); await refresh(result.native_purge?.state === 'failed' ? 'Texte oublié. La purge des vecteurs doit être relancée avant de confirmer l’oubli complet.' : 'Passage oublié, index et titre actualisés.');
+        if (result?.state !== 'applied') throw new Error('L’oubli n’a pas été confirmé.');
+        close(); await refresh('Reçu local ' + payload.id.slice(-12) + ' · ' + longDate(new Date().toISOString()) + ' · '
+          + result.records.length + ' éléments oubliés. ' + (result.native_purge?.state === 'failed'
+            ? 'La purge des vecteurs doit être relancée avant de confirmer l’oubli complet.' : 'Index et titre actualisés.'));
       } }] : [])]);
     });
   }

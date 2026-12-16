@@ -3,12 +3,15 @@ using System.Text.Json;
 namespace GlpiPilot.Core;
 
 /// <summary>A durable planning object. Ticket snapshots and participants survive changes to the imported GLPI perimeter.</summary>
+public sealed record CalendarMergeBase(long Revision, Dictionary<string, string> Fields);
 public sealed class CalendarIntervention
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public long Revision { get; set; }
     /// <summary>Root identity and ordinal offset survive splitting a series; empty uses Id.</summary>
     public string SeriesId { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CalendarMergeBase? MergeBase { get; set; }
     public int OccurrenceOffset { get; set; }
     public string Title { get; set; } = "Nouvelle intervention";
     public string Kind { get; set; } = "intervention";

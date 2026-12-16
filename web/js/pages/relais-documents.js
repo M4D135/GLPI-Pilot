@@ -62,14 +62,10 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
       const result = await call('relais.documents.import');
       if (disposed || signal.aborted || result?.cancelled) return;
       if (result?.selection) {
-        const plan = [result.eligible + ' documents recevables · ' + result.refused + ' écartés',
-          'Après import · ' + result.slots + ' places et ' + size(result.remaining) + ' libres.',
-          result.passages + ' passages encore disponibles. Le nombre nécessaire sera vérifié à l’extraction.',
-          ...(result.rejected || [])].join('\n');
-        const confirmed = result.eligible > 0 && await confirm('Vérifier le lot avant import', plan, 'Importer ' + result.eligible + ' documents');
+        const confirmed = await reviewBatches(result, signal);
         if (disposed || signal.aborted) return;
         await call('relais.documents.commit', { selection: result.selection, confirmed });
-        if (!confirmed) { notice.textContent = result.eligible ? 'Import annulé.' : plan; return; }
+        if (!confirmed) { notice.textContent = result.eligible ? 'Import annulé.' : 'Aucun fichier recevable dans ce lot.'; return; }
         notice.textContent = 'Import en cours. Les documents apparaissent au fil de leur lecture.';
         await load(); return;
       }
@@ -82,13 +78,22 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
     }
   }, { primary: true, icon: 'folder' });
   const refresh = button('Actualiser', load, { icon: 'refresh', attributes: { 'aria-label': 'Actualiser les documents' } });
+  const coverage = el('details', {}, el('summary', { text: 'Bilan local des guides et des demandes sans preuve' }));
+  const breakdown = el('div'); coverage.append(breakdown);
+  const scan = button('Lire un PDF scanné…', async () => {
+    notice.textContent = 'Sélection des pages sans texte…';
+    const result = await call('relais.documents.ocr.select');
+    if (disposed || signal.aborted) return;
+    if (result.cancelled) { notice.textContent = 'Sélection annulée.'; return; }
+    if (!result.pages?.length) { notice.textContent = 'Toutes les pages possèdent déjà du texte. Utilisez l’import normal.'; return; }
+    notice.textContent = '';
+    openScan({ api, signal, result, load });
+  });
   const element = el('div', { class: 'assistant-documents' },
-    el('details', {}, el('summary', { text: 'PDF scanné sans texte' }),
-      el('p', { text: 'Pour une page numérisée, utilisez l’outil local Lire-PDF-Scanne.ps1 du dossier wad/support sur Windows. Vérifiez le texte et les nombres face à l’original, puis importez le TXT relu.' })),
     el('p', { class: 'help', text: 'Ajoutez vos procédures, notices et tableaux. Le modèle local analyse leur contenu ; BGE retrouve les passages utiles et OpenCode peut les rechercher et les lire pour répondre avec des citations.' }),
     el('p', { class: 'help', text: FORMATS + ' · plusieurs fichiers à la fois · conservés sur ce poste.' }),
     field('Chercher dans les documents', enabled, 'Seuls les documents activés ci-dessous servent aux prochaines questions. Leur texte reste consultable ici.'),
-    toolbar(importFiles, refresh), prerequisites, progress, summary, list, toolbar(more), notice);
+    toolbar(importFiles, scan, refresh), prerequisites, progress, summary, coverage, list, toolbar(more), notice);
 
   function drawJob() {
     progress.hidden = !job || job.state === 'idle';
@@ -115,11 +120,19 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
     summary.textContent = !state ? 'Lecture des documents…' : state.unavailable ? 'Les documents ne sont pas disponibles.'
       : !documents.length ? 'Aucun document importé. Ajoutez un fichier pour commencer.'
         : count(documents.length, 'document', 'documents') + ' · ' + count(usable.length, 'document activé avec du texte', 'documents activés avec du texte') + '.';
-    if (documents.length) {
-      const idle = documents.filter(d => d.enabled && !citedGuides.has(d.id)).length;
-      summary.textContent += ' Session actuelle · ' + idle + ' guides actifs sans citation. ' +
-        [...missingProof].map(([key,n]) => key + ' · ' + n + ' sans source affichée').join(' · ');
-    }
+    const durable = Array.isArray(state?.usage);
+    const entries = durable ? state.usage : [];
+    const idle = documents.filter(d => !(durable ? entries.some(row => row.documentId === d.id) : citedGuides.has(d.id)));
+    const topics = durable ? entries.filter(e => !e.documentId).map(e => [e.theme, e.count]) : [...missingProof];
+    breakdown.replaceChildren(
+      el('p', { class: 'help', text: (durable ? 'Cumul local depuis l’activation du suivi. ' : 'Session en cours. ')
+        + 'Demandes techniques avec recherche documentaire activée. Seuls des compteurs par thème et par guide sont conservés. Aucun retrait automatique.' }),
+      el('h4', { text: 'Demandes sans preuve' }),
+      topics.length ? el('ul', {}, ...topics.map(([name, n]) => el('li', { text: name + ' · ' + count(n, 'demande', 'demandes') })))
+        : el('p', { text: 'Aucune lacune enregistrée.' }),
+      el('h4', { text: 'Guides jamais cités sur la période · ' + idle.length }),
+      el('ul', {}, ...idle.map(d => el('li', { text: d.name + (d.enabled ? '' : ' · désactivé') }))));
+    if (documents.length) summary.textContent += ' ' + idle.length + ' guides sans citation sur la période.';
     const setup = [];
     if (state?.modelAvailable === false) setup.push(el('p', { class: 'help' },
       'Modèle local absent : l’analyse et les résumés attendent son installation. ',
@@ -180,6 +193,9 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
       } finally { checkbox.disabled = false; }
     });
     const working = active(job), current = working && job.documentId === item.id;
+    const usage = state.usage?.filter(row => row.documentId === item.id);
+    const frequency = usage ? count(usage.reduce((sum, row) => sum + row.count, 0), 'citation', 'citations')
+      : count(citedGuides.get(item.id) || 0, 'citation cette session', 'citations cette session');
     const prepare = button(['failed', 'cancelled', 'paused', 'partial'].includes(item.analysisState) || ['failed', 'cancelled', 'paused', 'partial'].includes(item.indexState)
       ? 'Reprendre la préparation' : 'Préparer', async () => {
       const result = await call('relais.documents.process', { id: item.id });
@@ -193,7 +209,7 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
         el('strong', { text: item.name }), badge(String(item.format || '').toUpperCase()),
         el('label', { class: 'assistant-document-enabled' }, checkbox, 'Utiliser')),
       el('p', { class: 'assistant-meta', text: [size(item.bytes || 0), item.importedAt ? 'Importé le ' + formatDate(item.importedAt) : '',
-        count(item.passages || 0, 'passage', 'passages'), count(citedGuides.get(item.id) || 0, 'citation cette session', 'citations cette session')].filter(Boolean).join(' · ') }),
+        count(item.passages || 0, 'passage', 'passages'), frequency, usage?.map(row => row.theme + ' (' + row.count + ')').join(', ')].filter(Boolean).join(' · ') }),
       el('div', { class: 'assistant-document-states' },
         el('span', {}, 'Analyse ', badge(statusName(item.analysisState), tone(item.analysisState)),
           Number.isFinite(item.analyzed) ? ' · ' + formatNumber(item.analyzed) + ' / ' + formatNumber(item.passages || 0) + ' passages' : null),
@@ -319,4 +335,100 @@ export async function openRelaisDocument({ api, signal }, source) {
     cited?.focus({ preventScroll: true }); cited?.scrollIntoView({ block: 'center' });
   });
   return modal;
+}
+
+function reviewBatches(result, signal) {
+  const batches = result.batches || [];
+  const content = el('div', {},
+    el('p', { text: result.eligible + ' documents recevables · ' + result.refused + ' écartés. Fichiers d’origine conservés.' }),
+    el('p', { text: 'Limites par fichier · 50 Mio, 10 000 passages, 4 millions de caractères, 1 000 pages PDF ou 100 feuilles.' }),
+    el('p', { text: 'Après import · ' + result.slots + ' places, ' + size(result.remaining) + ' et ' + result.passages + ' passages libres.' }),
+    batches.length ? el('h4', { text: 'Lots proposés dans l’ordre de traitement · ' + batches.map(batch => batch.files.length).join(' puis ') }) : null,
+    ...batches.map(batch => el('details', {}, el('summary', { text: 'Lot ' + batch.number + ' · ' + count(batch.files.length, 'fichier', 'fichiers')
+      + ' · ' + size(batch.bytes) + ' · ' + batch.passages + ' passages' }),
+    el('ul', {}, ...batch.files.map(file => el('li', { text: file.name + ' · ' + size(file.bytes) + ' · ' + file.passages + ' passages' }))))),
+    result.refused ? el('details', { open: true }, el('summary', { text: 'Fichiers écartés' }),
+      el('ul', {}, ...result.rejected.map(text => el('li', { text })))) : null);
+  return new Promise(resolve => {
+    const modal = dialog('Vérifier le lot avant import', content, [
+      { label: 'Annuler', action: close => close(false) },
+      ...(result.eligible ? [{ label: 'Importer ' + result.eligible + ' documents', primary: true, action: close => close(true) }] : [])
+    ]);
+    const stop = () => modal.close(false);
+    signal.addEventListener('abort', stop, { once: true });
+    modal.element.addEventListener('pilot:closed', event => { signal.removeEventListener('abort', stop); resolve(event.detail === true); }, { once: true });
+  });
+}
+
+function openScan({ api, signal, result, load }) {
+  const controller = new AbortController();
+  const call = (action, args) => api.call('relais.documents.ocr.' + action, { selection: result.selection, ...args }, { signal: controller.signal });
+  const pages = el('select', {}, ...result.pages.map(page => el('option', { value: String(page), text: 'Page ' + page })));
+  const editor = el('textarea', { rows: 8, maxLength: 60000, spellcheck: false });
+  const check = el('input', { type: 'checkbox' }), numbers = el('input', { type: 'checkbox' });
+  const status = el('p', { role: 'status' }), warning = el('p', { class: 'help' });
+  const preview = el('div', { class: 'assistant-ocr-preview', tabIndex: 0, 'aria-label': 'Image de la page à vérifier' });
+  let review = '';
+  const zoom = button('Agrandir l’image', () => {
+    const active = preview.classList.toggle('is-zoomed');
+    zoom.textContent = active ? 'Afficher la page entière' : 'Agrandir l’image';
+    preview.focus();
+  });
+  const save = button('Importer la transcription relue', async () => {
+    if (!review || !check.checked || !editor.value.trim()) return;
+    pages.disabled = read.disabled = editor.disabled = check.disabled = numbers.disabled = true;
+    try {
+      const confirmed = await call('import', { review, text: editor.value, confirmed: true, numbersVerified: numbers.checked });
+      if (controller.signal.aborted) return;
+      status.textContent = confirmed.document.name + (confirmed.known ? ' · transcription déjà présente.' : ' · transcription importée, prête à préparer.');
+      const current = pages.selectedIndex;
+      pages.options[current].remove();
+      if (pages.options.length) pages.selectedIndex = Math.min(current, pages.options.length - 1);
+      reset(); await load();
+    } finally {
+      pages.disabled = read.disabled = !pages.options.length;
+      editor.disabled = check.disabled = numbers.disabled = false;
+    }
+  }, { primary: true });
+  function validate() {
+    const digits = editor.value.match(/\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu) || [];
+    warning.textContent = digits.length ? digits.length + ' nombres à vérifier · ' + digits.slice(0, 20).join(' · ') +
+      (digits.length > 20 ? '…' : '') + ' Les chiffres non confirmés seront remplacés par [nombre incertain].'
+      : 'Aucun chiffre reconnu. Vérifiez les omissions éventuelles sur l’image.';
+    numbers.disabled = !digits.length;
+    save.disabled = !review || !check.checked || !editor.value.trim();
+  }
+  function reset() {
+    review = ''; panel.hidden = true; editor.value = ''; check.checked = numbers.checked = false;
+    preview.replaceChildren(); validate();
+  }
+  editor.addEventListener('input', () => { check.checked = numbers.checked = false; validate(); });
+  check.addEventListener('change', validate);
+  pages.addEventListener('change', () => { reset(); status.textContent = ''; });
+  const read = button('Reconnaître cette page', async () => {
+    pages.disabled = true;
+    reset(); status.textContent = 'Reconnaissance locale de la page en cours…';
+    try {
+      const page = await call('preview', { page: Number(pages.value) });
+      if (controller.signal.aborted || page.page !== Number(pages.value)) return;
+      review = page.review;
+      preview.append(el('img', { alt: 'Original · page ' + page.page, src: 'data:image/jpeg;base64,' + page.preview }));
+      editor.value = page.text || '';
+      panel.hidden = false; validate();
+      status.textContent = editor.value ? 'Comparez le texte avec l’image. Corrigez les passages incertains.' : 'Aucun texte reconnu. Vous pouvez retranscrire manuellement cette page.';
+      preview.focus();
+    } catch (error) {
+      if (!controller.signal.aborted) status.textContent = error?.message || 'Lecture impossible sur ce poste.';
+    } finally { pages.disabled = false; }
+  });
+  const panel = el('div', { hidden: true }, preview, toolbar(zoom), field('Transcription à relire', editor), warning,
+    field('J’ai vérifié chaque nombre sur l’image et je souhaite conserver les chiffres', numbers),
+    field('J’ai relu la page et corrigé le texte', check), toolbar(save));
+  const modal = dialog('Reconnaissance locale · ' + result.name, el('div', {},
+    el('p', { text: 'Seules les pages sans texte sont proposées. Chaque transcription relue devient un document distinct sur ce poste. Importez le PDF normalement pour ses autres pages.' }),
+    field('Page à lire', pages), toolbar(read), status, panel));
+  modal.element.classList.add('assistant-documents-modal');
+  const stop = () => modal.close();
+  signal.addEventListener('abort', stop, { once: true });
+  modal.element.addEventListener('pilot:closed', () => { controller.abort(); signal.removeEventListener('abort', stop); }, { once: true });
 }

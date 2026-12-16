@@ -33,6 +33,14 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
     internal async Task<IReadOnlyList<RelaisDocumentMatch>> SearchAsync(string words, byte[]? vector, CancellationToken ct,
         RelaisMeaningRun? meaning = null, int limit = 3, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
     {
+        var result = await SearchCoreAsync(words, vector, ct, meaning, limit, rank).ConfigureAwait(false);
+        RelaisTurnFacts.Current?.Instrument("documents", result.Count);
+        return result;
+    }
+
+    private async Task<IReadOnlyList<RelaisDocumentMatch>> SearchCoreAsync(string words, byte[]? vector, CancellationToken ct,
+        RelaisMeaningRun? meaning = null, int limit = 3, Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? rank = null)
+    {
         if (!Allowed || string.IsNullOrWhiteSpace(words)) return [];
         limit = Math.Clamp(limit, 1, 6);
         var lexical = await store.SearchAsync(words, 36, ct).ConfigureAwait(false);

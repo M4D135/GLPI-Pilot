@@ -47,7 +47,7 @@ internal static class RelaisDocumentTextReader
         { throw new InvalidDataException("Le document contient une structure ou des valeurs illisibles. Enregistrez-le de nouveau dans son application d’origine.", error); }
         ct.ThrowIfCancellationRequested();
         if (text.Passages.Count == 0) throw new InvalidDataException(format == "pdf"
-            ? "Ce PDF ne contient aucun texte lisible. S’il est numérisé, effectuez une reconnaissance de texte (OCR), puis importez le PDF obtenu."
+            ? "Ce PDF ne contient aucun texte lisible. Utilisez « Lire un PDF scanné » pour reconnaître et relire le texte page par page."
             : "Le document ne contient aucun texte ou valeur lisible à indexer.");
         return new(name, format, pages, text.Passages, text.Warnings);
     }
@@ -125,7 +125,15 @@ internal static class RelaisDocumentTextReader
         Flush();
     }
 
-    private static int Pdf(byte[] bytes, Collector result)
+    internal static IReadOnlyList<int> ScannedPages(byte[] bytes, CancellationToken ct)
+    {
+        if (bytes.LongLength is 0 or > RelaisDocumentLimits.FileBytes) throw new InvalidDataException("PDF vide ou trop volumineux.");
+        var pages = new List<int>();
+        Pdf(bytes, new Collector(ct), pages);
+        return pages;
+    }
+
+    private static int Pdf(byte[] bytes, Collector result, List<int>? scanned = null)
     {
         try
         {
@@ -143,10 +151,10 @@ internal static class RelaisDocumentTextReader
                 var page = pdf.GetPage(i);
                 if (page.Letters.Count > 200000) throw new InvalidDataException("Une page du PDF contient trop de texte ou d’objets. Réexportez le document en PDF texte simplifié.");
                 var body = ContentOrderTextExtractor.GetText(page, true);
-                if (string.IsNullOrWhiteSpace(body)) blank++;
-                else result.Add("Page " + i, body);
+                if (string.IsNullOrWhiteSpace(body)) { blank++; scanned?.Add(i); }
+                else if (scanned is null) result.Add("Page " + i, body);
             }
-            if (blank > 0) result.Warnings.Add($"{blank} page(s) ne contiennent pas de texte extractible ; les images ne sont pas reconnues par OCR.");
+            if (blank > 0) result.Warnings.Add($"{blank} page(s) ne contiennent pas de texte extractible. Utilisez « Lire un PDF scanné » pour les relire séparément.");
             return pdf.NumberOfPages;
         }
         catch (Exception error) when (error is not (OperationCanceledException or InvalidDataException or OutOfMemoryException))

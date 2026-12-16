@@ -284,7 +284,7 @@ public sealed partial class TicketLibraryStore
 
     public Task RecordCaptureFailureAsync(string runId, string ticketKey, string category, CancellationToken ct = default)
     {
-        if (category is not ("read-timeout" or "browser-unavailable" or "invalid-content" or "local-changed" or "local-storage"))
+        if (category is not ("read-timeout" or "browser-unavailable" or "invalid-content" or "access-denied" or "local-changed" or "local-storage"))
             throw new InvalidDataException("Catégorie de diagnostic inconnue.");
         return UpdateCaptureEntry(runId, ticketKey, "state='failed',category=$category,retryable=1,processed=1,failed=1", ct, ("$category", category));
     }

@@ -66,15 +66,29 @@ public sealed partial class PilotApplication
     // use single words: codes first, then specific words before broad device names.
     private static string[] DistinctiveSupportTerms(string question) => SupportWords(question).Where(w => w.Length <= 64)
         .OrderByDescending(w => w.Any(char.IsAsciiDigit)).ThenBy(SupportBroad.Contains).ThenByDescending(w => w.Length).ToArray();
+    // A restriction requires an explicit scope or an instruction to exclude a source.
+    // In particular, "pas de ticket créé" merely states what happened.
+    private static bool RelaisDocumentsOnly(string normalized) => Regex.IsMatch(normalized,
+        @"\b(?:(?:documents?|docs?|guides?|manuels?|pdf|archives?) (?:seuls?|uniquement|seulement|exclusivement)|"
+        + @"(?:uniquement|seulement|exclusivement|limite toi|restreins toi|ne cherche que|ne consulte que|en te limitant) (?:dans |selon |sur |a |aux? |d apres )?(?:les? |la |mes |mon |ce |ces |nos |notre |des )?(?:documents?|docs?|guides?|manuels?|pdf|archives?)|"
+        + @"(?:sans (?:interroger |consulter |utiliser |chercher dans )?|ne (?:cherche|consulte|interroge|utilise|lis|regarde) pas (?:dans )?|ignore |evite )(?:les |des |le )?(?:glpi|tickets?)(?! (?:cree|ouvert|existant)))\b",
+        RegexOptions.CultureInvariant);
+
+    private static bool RelaisFileIncident(string text) => !RelaisDocumentsOnly(text) &&
+        Regex.IsMatch(text, @"\b(?:documents?|fichiers?|dossiers?)\b") &&
+        !Regex.IsMatch(text, @"\b(?:historique|conversations?|souvenirs?|memoire|kbza|rappelle|hors ligne|hors connexion|selon|d apres|uniquement|seulement)\b") &&
+        Regex.IsMatch(text, @"\b(?:synchronis\w*|ouvr\w*|charg\w*|telecharg\w*|sauvegard\w*|partag\w*) (?:pas|plus|jamais)|\b(?:erreur|echec|impossible|bloqu\w*)\b");
+
     // A concrete incident in the technical live chat. Never turn a history lookup, an explicit
     // source restriction or a continuation about a particular ticket into a broad title search.
     private static string RelaisIncidentSubject(string question, RelaisThread? thread)
     {
-        if (RelaisMessage.Read(question, thread?.Text ?? "").Kind != RelaisMessage.Search
-            || RelaisMessage.NamesTicket(question) || RelaisReading.ContinuedTicket(question, thread) is not null
+        if (RelaisMessage.NamesTicket(question) || RelaisReading.ContinuedTicket(question, thread) is not null
             || ParseRelaisCommand(question).Kind != "search") return "";
         var text = DashboardService.Normalize(question);
-        if (Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|fiches? conservees?|hors ligne|hors connexion|sans glpi|sans (?:les )?tickets?)\b|\b(?:dans|selon|depuis|d apres|uniquement|seulement|limite a) (?:le |la |les |ma |mes |mon |ce |ces |nos |notre |du |des |un |une )?(?:documents?|docs?|pdf|archives?|guides?|manuels?)\b|\b(?:ne (?:cherche|consulte|lis|regarde) pas|sans (?:interroger|chercher|consulter|utiliser)|ignore|evite)\b.{0,32}\b(?:glpi|tickets?)\b|\b(?:documents?|pdf) (?:seulement|uniquement)\b", RegexOptions.CultureInvariant)) return "";
+        if (RelaisFileIncident(text)) return Regex.IsMatch(text, @"\bsynchronis\w*") ? "synchronisation documents" : "documents";
+        if (RelaisMessage.Read(question, thread?.Text ?? "").Kind != RelaisMessage.Search ||
+            RelaisDocumentsOnly(text) || Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|fiches? conservees?|hors ligne|hors connexion)\b", RegexOptions.CultureInvariant)) return "";
         var terms = RelaisMessage.Distinctive(question);
         if (!terms.Any(t => t.Code) && !Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|(?:fonctionne|marche|arrive|synchronise|repond|imprime|demarre|ouvre|connecte) (?:pas|plus|jamais)|connexion|deconnexions?|connecter|tickets?|decroche|instable|deconnecte|tombe|refuse|injoignable|lent|lenteur|fige|indisponible|inaccessible|expire|echoue|perte|ecran noir)\b", RegexOptions.CultureInvariant)) return "";
         if (!terms.Any(t => t.Subject) && Regex.IsMatch(text, @"\btunnel\b", RegexOptions.CultureInvariant))

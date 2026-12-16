@@ -142,6 +142,7 @@ public sealed record TicketLibraryWriteResult(TicketLibraryDocument Document, st
 public sealed record TicketLibrarySyncProgress(string Phase, int Pushed, int Pulled, int Conflicts, long Pending);
 public sealed class TicketLibrarySyncResult
 {
+    internal HashSet<string> ImportedInstallations { get; } = new(StringComparer.Ordinal);
     public int Pushed { get; set; }
     public int Pulled { get; set; }
     public int Conflicts { get; set; }

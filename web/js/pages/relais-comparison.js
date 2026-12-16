@@ -1,3 +1,4 @@
+import { measures, differences } from './relais-measures.js';
 import { el, button, field, toolbar } from '../ui.js';
 
 const FORMAT = 'glpi-aipilot-banc/1';
@@ -55,7 +56,7 @@ function manuel(dossier) {
   if ([good, partial, wrong, invented].includes(null) || good + partial + wrong !== dossier.nombreQuestions || invented > dossier.nombreQuestions) return 'incomplète';
   return good + ' bonnes · ' + partial + ' incomplètes · ' + wrong + ' fausses · ' + invented + ' avec invention';
 }
-function litRapport(json, nom) {
+function litRapport(json, nom, interne = false) {
   if (json.length > MAX_OCTETS) throw new Error(nom + ' : dépasse 8 Mio.');
   let dossier;
   try { dossier = JSON.parse(json); } catch { throw new Error(nom + ' : JSON illisible.'); }
@@ -70,7 +71,7 @@ function litRapport(json, nom) {
   if (dossier.modeleInstalle !== true) throw new Error(nom + ' · modèle absent ou installation non vérifiable.');
   if (dossier.complet !== true || dossier.nombreQuestions !== dossier.questions.length) throw new Error(nom + ' · série incomplète, comparaison impossible.');
   if (dossier.textesInclus !== false) throw new Error(nom + ' · choisissez le rapport sans texte.');
-  if (!MODELES.some(m => m.id === modeleId)) throw new Error(nom + ' · modèle hors comparaison Qwen4.');
+  if (!interne && !MODELES.some(m => m.id === modeleId)) throw new Error(nom + ' · modèle hors comparaison Qwen4.');
   const vus = new Set();
   const lignes = dossier.questions.map((question, index) => {
     const position = 'Question ' + (index + 1);
@@ -91,8 +92,10 @@ function litRapport(json, nom) {
   });
   const parametres = ['application', 'commit', 'poste', 'profil', 'installation', 'documents', 'generation', 'reglesChat', 'reglageMoteur', 'varianteRecherche', ...PARAMETRES.map(x => x[0])];
   if (parametres.some(k => !Object.hasOwn(dossier, k))) throw new Error(nom + ' · réglages incomplets.');
+  for (const k of ['empreinteSources','departFroid','profilEffectif','lectureTickets']) if (Object.hasOwn(dossier,k)) parametres.push(k);
   const cle = JSON.stringify(parametres.map(k => dossier[k]));
-  return { nom, dossier, empreinte, modeleId, lignes, cle, parametres };
+  const stable = dossier.sourcesStables === true && /^[a-f0-9]{64}$/i.test(dossier.empreinteSources || '');
+  return { nom, dossier, empreinte, modeleId, lignes, cle: stable ? cle : cle + '|non-figé|' + nom, stable, parametres };
 }
 function mesure(rapport) {
   const comptes = { reussie: 0, echouee: 0, observee: 0, erreur: 0, ignoree: 0 }, parCoup = {};
@@ -144,6 +147,11 @@ export function benchComparison({ api }) {
     ...ORDRE.map(v => el('option', { value: v, text: NIVEAUX[v] })));
   niveau.value = 'tous';
   const nomDe = id => (MODELES.find(m => m.id === id) || {}).nom || id;
+  const cell = new WeakMap(), panels = new WeakMap();
+  function noteCell(report) {
+    const td = el('td', { text: manuel(report.dossier) });
+    cell.set(report,td); return td;
+  }
   const vider = button('Effacer', () => { lecture++; rapports = []; problemes = []; choix.value = ''; dessine(); });
   const exporter = button('Compteurs par variante (CSV)', () => telecharge('comparaison-qwen4-compteurs.csv', compteurs()));
   const parCritere = button('Critères par variante (CSV)', () => telecharge('comparaison-qwen4-criteres.csv', lignesCriteres()));
@@ -205,7 +213,7 @@ export function benchComparison({ api }) {
       el('td', { text: fr(c.cas) }), el('td', { text: fr(c.comptes.reussie) }), el('td', { text: fr(c.comptes.echouee) }),
       el('td', { text: fr(c.comptes.observee) }), el('td', { text: fr(c.comptes.erreur) }), el('td', { text: fr(c.comptes.ignoree) }),
       el('td', { text: pourcent(c.taux) + ' sur ' + fr(c.juges) + ' jugés' }), el('td', { text: secs(c.p50) }), el('td', { text: secs(c.p95) }),
-      el('td', { text: secs(c.totale) }), el('td', { text: ms(c.premiere) }), el('td', { text: manuel(siennes[0].rapport.dossier) }),
+      el('td', { text: secs(c.totale) }), el('td', { text: ms(c.premiere) }), noteCell(siennes[0].rapport),
       el('td', { text: String(siennes.length + doublons) + (doublons ? ' dont ' + doublons + ' doublon(s) écarté(s)' : '') + ' · ' + versions }));
   }
 
@@ -262,31 +270,6 @@ export function benchComparison({ api }) {
   }
 
   // Local timing replay of a single anonymised trace. No tool or GLPI command is replayed.
-  function replay(rows) {
-    const index = el('select', { 'aria-label':'Scénario à rejouer' }, ...rows.map((_,i) => el('option',{ value: String(i), text:'Cas ' + (i+1) })));
-    const timeline = el('ol', { 'aria-live': 'polite' });
-    let job = null;
-    const stop = button('Arrêter', () => { clearTimeout(job); job = null; });
-    const start = button('Rejouer les étapes fictives', () => {
-      clearTimeout(job);
-      const events = rows[Number(index.value)]?.etapes || [];
-      timeline.replaceChildren();
-      if (!events.length) { timeline.append(el('li',{text:'Aucune étape chronométrée.'})); return; }
-      const t0 = performance.now();
-      let pos = 0;
-      function next() {
-        const event = events[pos++];
-        if (!event || !timeline.isConnected) return;
-        job = setTimeout(() => {
-          if (!timeline.isConnected) return;
-          timeline.append(el('li',{text: event.type + ' · ' + ms(event.ms)})); next();
-        }, Math.max(0, (event.ms || 0) - (performance.now() - t0)));
-      }
-      next();
-    });
-    return el('div', {}, toolbar(index,start,stop),timeline);
-  }
-
   function bilan(rapport) {
     const questions = rapport.dossier.questions;
     const generations = questions.flatMap(q => Array.isArray(q.generations) ? q.generations.filter(g => g && typeof g === 'object') : []);
@@ -295,17 +278,11 @@ export function benchComparison({ api }) {
     const hot = median(generations.filter(g => !g.chargementPaye).map(g => g.premiereSortieMs));
     const first = median(questions.map(q => q.consultation?.firstReadMs));
     const peak = values => { const max = Math.max(0, ...values.filter(Number.isFinite)); return max ? Math.round(max / 1048576) + ' Mio' : 'non mesuré'; };
-    const manual = el('details', {}, el('summary', { text: 'Noter les réponses à la main' }));
-    manual.addEventListener('toggle', () => {
-      if (!manual.open || manual.childElementCount > 1) return;
-      const criteria = ['Fiche','Action justifiée','Date','Résultat','Fidélité sans invention'];
-      const marks = questions.map(() => criteria.map(() => el('select', {}, ...['Non lu','Oui','Non','Sans objet'].map(text => el('option',{text,value:text})))));
-      const review = el('table', {}, el('thead',{}, el('tr',{}, ...['Cas',...criteria].map(text => el('th',{text})))),
-        el('tbody',{}, ...marks.map((line,i) => el('tr',{}, el('th',{text: String(i+1)}), ...line.map(select => el('td',{}, select))))));
-      manual.append(el('p',{text:'Relisez les réponses dans le journal privé du poste. Exportez vos notes avant de changer de sélection.'}), review,
-        button('Sauvegarder la notation séparément', () => telecharge('relecture-' + rapport.modeleId + '.csv',
-          [['Jeu','Modèle','Version','Cas',...criteria], ...marks.map((row,i) => [rapport.empreinte,rapport.modeleId,versionDe(rapport),i+1,...row.map(s => s.value)])])));
-    });
+    if (!panels.has(rapport)) {
+      const review = measures(rapport, api, telecharge);
+      review.addEventListener('change', () => { const td = cell.get(rapport); if (td) td.textContent = manuel(rapport.dossier); });
+      panels.set(rapport, review);
+    }
     const nombreDe = code => questions.filter(q => q.bilanGlpi === code).length;
     const cas = questions.filter(q => q.ticketAttendu != null);
     const durees = questions.map(q => q.consultation?.elapsedMs).filter(Number.isFinite).sort((a, b) => a - b);
@@ -317,26 +294,17 @@ export function benchComparison({ api }) {
       const g = groups.get(group); g.n++; if (q.verdict === 'reussie') g.ok++;
       for (const c of Array.isArray(q.criteres) ? q.criteres : []) if (c?.nom === 'outil') { g.total++; if (c.ok === true) g.tool++; }
     }
-    const rows = questions.map(q => ({etapes: (Array.isArray(q.etapes) ? q.etapes : []).slice(0,100).map(e => ({
-      type: ['search','read','solutions','stage','documents','memory','rank','count','next','finish','write'].includes(e?.outil) ? e.outil : 'autre',
-      ms: entier(e?.ms) })), appels: entier(q.consultation?.searches), lectures: entier(q.consultation?.read),
-      attenteMs: entier(q.consultation?.firstReadMs), dureeMs: entier(q.consultation?.elapsedMs),
-      arret: ['time', 'steps','loop'].includes(q.reponse?.arret) ? q.reponse.arret : null, verdict: court(q.verdict,16)}));
     return el('details', {}, el('summary', { text: nomDe(rapport.modeleId) + ' · ' + versionDe(rapport) + ' · ' + questions.length + ' cas' }),
       el('p', { text: 'Première fiche · ' + ms(first) + ' · première sortie médiane avec chargement ' + ms(cold) + ' · sans chargement ' + ms(hot) }),
       el('p', { text: 'Pics séparés · application ' + peak(questions.map(q => q.memoireApplication?.picProcessus)) + ' · moteur ' +
         peak(generations.map(g => g.picMoteurOctets)) + '. Ces pics peuvent survenir à des instants différents.' }),
       ...[...groups].map(([label,g]) => el('p', {text: label + ' · ' + g.ok + ' réussites sur ' + g.n + ' cas · premier outil conforme ' + g.tool + ' / ' + g.total})),
-      manual,
+      panels.get(rapport),
       el('p', { text: 'Recherche directe · ' + nombreDe('manquante') + ' manquées · ' + nombreDe('vide') + ' vides · ' + nombreDe('interdite') + ' hors consigne · ' + nombreDe('echec') + ' en erreur' }),
       el('p', { text: 'Fiche attendue retrouvée · ' + cas.filter(q => q.ticketAttendu === true).length + ' / ' + cas.length + ' évaluées. Fidélité de la réponse à relire séparément.' }),
       el('p', { text: incidents + ' sur ' + questions.length + ' essais · durée médiane ' + ms(rang(durees, .5)) }),
-      el('details', {}, el('summary', { text: 'Aperçu des compteurs anonymes' }), el('pre', { text: JSON.stringify(rows, null, 2) }),
-        replay(rows),
-        button('Copier les compteurs', async () => {
-          try { await api.call('app.copy',{text: JSON.stringify(rows)}); copie.textContent = 'Compteurs copiés.'; }
-          catch { copie.textContent = 'Copie indisponible.'; }
-        })));
+      el('p', { class:'help',text:rapport.stable ? 'Sources locales identiques en début et fin de passage.' :
+        'Sources non figées. Ce relevé reste séparé des comparaisons contrôlées.' }));
   }
 
   function dessine() {
@@ -351,21 +319,25 @@ export function benchComparison({ api }) {
       el('p', { class: 'help' }, el('strong', { text: NIVEAUX[g.palier] + ' — ' }), el('span', { text: PORTEE[g.palier] })),
       g.items.length ? el('p', { class: 'help', text: versionDe(g.items[0].rapport) + ' · ' +
         ['source','raisonnement','reclassement','varianteRecherche'].map(k => valeurDe(g.items[0].rapport.dossier[k])).join(' · ') +
+        ' · réflexion ' + valeurDe(g.items[0].rapport.dossier.generation?.Thinking) +
         ' · profil matériel ' + (1 + [...new Set(rapports.map(r => r.dossier.poste))].indexOf(g.items[0].rapport.dossier.poste)) }) : null,
       ...g.items.flatMap(e => e.liste.map(bilan)),
       el('table', {}, el('thead', {}, el('tr', {}, ...ENTE.map(titre => el('th', { text: titre, scope: 'col' })))),
-        el('tbody', {}, ...MODELES.map(m => ligneModele(m, g.items)))))));
+        el('tbody', {}, ...[...MODELES,...g.items.filter(e => !MODELES.some(m => m.id === e.modeleId)).map(e => ({id:e.modeleId,nom:e.modeleId}))].map(m => ligneModele(m,g.items)))))));
     verifications.replaceChildren(...controles().filter(Boolean));
     if (rapports.length === 2) {
       const [a,b] = rapports;
       const labels = { poste: 'matériel', generation: 'génération', reglesChat: 'règles', varianteRecherche: 'variante de recherche', modeleId: 'modèle' };
-      const diff = ['niveau','modeleId',...a.parametres].filter(k => JSON.stringify(a.dossier[k]) !== JSON.stringify(b.dossier[k]));
+      const details = differences(a,b);
+      if (details) verifications.append(details);
+      const diff = [...new Set(['niveau','modeleId',...a.parametres,...b.parametres])].filter(k => JSON.stringify(a.dossier[k]) !== JSON.stringify(b.dossier[k]));
       verifications.append(el('p', {text: diff.length ? 'Différences · ' + diff.map(k => labels[k] || k).join(', ') : 'Même configuration déclarée.'}));
-      if (diff.length === 1 && niveauDe(a) === niveauDe(b)) {
+      const inputs = diff.filter(k => !['profilEffectif','lectureTickets'].includes(k));
+      if (a.stable && b.stable && inputs.length === 1 && niveauDe(a) === niveauDe(b)) {
         const gains = b.lignes.filter((q,i) => q.verdict === 'reussie' && a.lignes[i].verdict === 'echouee').length;
         const losses = b.lignes.filter((q,i) => q.verdict === 'echouee' && a.lignes[i].verdict === 'reussie').length;
         verifications.append(el('p', { text: 'Deuxième essai par rapport au premier · ' + gains + ' gains et ' + losses + ' pertes parmi les cas jugés dans les deux rapports.' }));
-        if (diff[0] === 'raisonnement' && a.lignes.length >= 3 && a.lignes.every(q => q.verdict === 'reussie') && b.lignes.every(q => q.verdict === 'reussie')) {
+        if (inputs[0] === 'raisonnement' && a.lignes.length >= 3 && a.lignes.every(q => q.verdict === 'reussie') && b.lignes.every(q => q.verdict === 'reussie')) {
           const faster = mesure(a).p50 < mesure(b).p50 ? a : b;
           verifications.append(el('p', { text:'Sur cet échantillon, le réglage le plus rapide à réussite automatique égale est « ' + valeurDe(faster.dossier.raisonnement) + ' ». Aucun réglage modifié.' }));
         }
@@ -386,5 +358,11 @@ export function benchComparison({ api }) {
     field('Niveau de preuve', niveau, 'Chaque niveau garde ses trois lignes. Un niveau sans rapport reste vide.'),
     toolbar(vider, exporter, parCritere, copier), etat, verifications, tableaux, copie);
   dessine();
+  panneau.loadSeries = reports => {
+    const items = reports.map((json,i) => litRapport(json,'Passage ' + (i+1),true));
+    if (new Set(items.map(r => r.empreinte)).size > 1 || new Set(items.map(r => JSON.stringify(r.lignes.map(q => q.id)))).size > 1)
+      throw new Error('Jeux différents. Les dossiers ont été conservés à part.');
+    rapports = items; problemes = []; niveau.value = 'tous'; dessine(); return items;
+  };
   return panneau;
 }

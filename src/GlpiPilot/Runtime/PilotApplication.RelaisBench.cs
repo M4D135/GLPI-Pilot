@@ -16,6 +16,17 @@ public sealed partial class PilotApplication
         public string Id { get; } = Guid.NewGuid().ToString("N");
         public required string Folder { get; init; }
         public required IReadOnlyList<RelaisBenchQuestion> Questions { get; init; }
+        public ExampleLibrary? Examples { get; init; }
+        public TicketLibraryStore? ExerciseStore { get; init; }
+        public Dictionary<string,RelaisThread?> Contexts { get; } = [];
+        public RelaisBenchCriterion? ExerciseVerdict { get; set; }
+        public bool CalibrationRun { get; init; }
+        public bool MeasureRelease { get; init; }
+        public string Stamp { get; set; } = "";
+        public string Profile { get; init; } = "";
+        public long Version { get; init; }
+        public string Audience { get; init; } = "";
+        public HashSet<string> Chats { get; } = [];
         public string Trial { get; init; } = "standard";
         public string Level { get; init; } = "inconnu";
         public required string SetName { get; init; }
@@ -66,31 +77,43 @@ public sealed partial class PilotApplication
 
     private object RelaisBenchSetView() => new
     {
-        cancelled = false, name = _relaisBenchSet, count = _relaisBenchQuestions!.Count,
+        cancelled = false, isolated = _examples is not null, name = _relaisBenchSet, count = _relaisBenchQuestions!.Count,
         questions = _relaisBenchQuestions.Select(q => new { id = q.Id, categorie = q.Category, question = q.Confidential ? null : q.Question,
             confidentielle = q.Confidential, enchaine = q.SameConversation, attendu = q.Expected is not null })
     };
     private RelaisBenchRun RequireRelaisBench(JsonElement args) => _relaisBench is { } run && run.Id == Text(args, "runId", 64) ? run
         : throw new InvalidOperationException("Ce passage du banc d’essai n’est plus actif. Relancez-le.");
 
+    private async Task<string> BenchStampAsync(RelaisBenchRun run, CancellationToken ct)
+    {
+        static string Hash(object value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
+        if (run.Examples is not null) return ExampleDigest;
+        if (run.CalibrationRun) return Hash(Calibration);
+        if (!run.Local) return ""; // A live portal cannot be frozen by the bench.
+        var library = run.Installation.Length > 0 ? await TicketLibrary.BenchSourceStampAsync(run.Installation, ct) : "";
+        var docs = run.Documents ? Hash((await RelaisDocuments.ListAsync(ct)).OrderBy(d => d.Id)) : "";
+        return Hash(new { library, docs, run.Sheets, meaning = RelaisBenchMeaning() });
+    }
+
     private void RegisterRelaisBenchOperations()
     {
         Register("relais.bench.load", async (_, ct) =>
         {
             RequireRelaisPreferences();
-            var path = await Host.OpenFileAsync("Questions du banc d’essai", "Questions du banc (*.json)|*.json");
+            var path = await Host.OpenFileAsync("Questions du banc d’essai", "Questions du banc (*.json) ou exercices fictifs (*.zip)|*.json;*.zip");
             if (path is null) return new { cancelled = true };
             var file = new FileInfo(path);
+            if (file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) return await LoadExampleLibraryAsync(file, ct);
             if (!file.Exists || file.Length > 1024 * 1024) throw new InvalidDataException("Le fichier de questions est introuvable ou dépasse 1 Mio.");
             _relaisBenchQuestions = RelaisBench.ParseQuestions(await File.ReadAllTextAsync(file.FullName, Encoding.UTF8, ct));
-            _relaisBenchSet = file.Name;
+            _examples = null; _relaisBenchSet = file.Name;
             return RelaisBenchSetView();
         });
         Register("relais.bench.starter", (_, _) =>
         {
             RequireRelaisPreferences();
             _relaisBenchQuestions = RelaisBench.ParseQuestions(RelaisBench.StarterQuestions);
-            _relaisBenchSet = "Questions de démarrage";
+            _examples = null; _relaisBenchSet = "Questions de démarrage";
             return Task.FromResult<object?>(RelaisBenchSetView());
         });
         Register("relais.bench.generate", async (_, ct) =>
@@ -104,7 +127,7 @@ public sealed partial class PilotApplication
             if (questions.Count == 0)
                 throw new InvalidOperationException("La bibliothèque locale de cette installation ne contient aucun ticket résolu ou clos avec une solution confirmée. Collectez d’abord les fiches détaillées.");
             _relaisBenchQuestions = questions;
-            _relaisBenchSet = "Historique de la bibliothèque";
+            _examples = null; _relaisBenchSet = "Historique de la bibliothèque";
             return RelaisBenchSetView();
         });
         Register("relais.bench.template", async (_, ct) =>
@@ -118,32 +141,55 @@ public sealed partial class PilotApplication
         Register("relais.bench.start", async (a, ct) =>
         {
             RequireRelaisPreferences();
-            if (_relaisBenchQuestions is not { } questions) throw new InvalidOperationException("Chargez d’abord des questions.");
-            var source = Text(a, "source", 8, "live");
+            bool calibration = Flag(a, "calibration");
+            var questions = calibration ? CalibrationQuestions() : _relaisBenchQuestions ?? throw new InvalidOperationException("Chargez d’abord des questions.");
+            if (_relaisBench is not null) throw new InvalidOperationException("Un passage du banc est déjà ouvert.");
+            if (a.TryGetProperty("caseIndex", out var selected))
+            {
+                if (!selected.TryGetInt32(out int index) || index < 0 || index >= questions.Count || questions[index].SameConversation)
+                    throw new InvalidDataException("Choisissez une question autonome. Les suites conservent leur contexte dans le jeu complet.");
+                questions = [questions[index]];
+            }
+            var examples = calibration ? null : _examples;
+            var source = calibration || examples is not null ? "cache" : Text(a, "source", 8, "live");
             if (source is not ("live" or "cache")) throw new InvalidDataException("Source du banc d’essai inconnue.");
-            var installation = source == "cache" ? await RelaisBenchInstallationAsync(a, ct) : "";
+            var installation = !calibration && examples is null && source == "cache" ? await RelaisBenchInstallationAsync(a, ct) : "";
             if (source == "live" && RelaisBenchAgent is null && !RelaisOnline) throw new InvalidOperationException("Passez en direct sur GLPI avant de lancer le banc d’essai.");
             var reasoning = Text(a, "reasoning", 16, "balanced");
             if (reasoning is not ("fast" or "balanced" or "deep")) throw new InvalidDataException("Mode de raisonnement inconnu.");
             var root = RelaisModelCatalog.PackDirectory;
             var modelId = Text(a, "modelId", 80, RelaisModelCatalog.SelectedId(root));
             var model = new RelaisLocalModel(root, modelId);
+            if ((calibration || Flag(a, "paired")) && !model.Installed) return new { unavailable = true, model = model.Name };
+            bool measure = Flag(a, "measureRelease");
+            if (measure) await RelaisLocalModel.UnloadAsync(ct);
             var tuning = RelaisBenchTuning(a);
             // The suffix keeps two runs started within the same second in separate journals.
             var folder = Path.Combine(RelaisBenchRoot, DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6]);
             UpdateService.EnsureNoLinks(folder);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "LISEZ-MOI.txt"), RelaisBenchNotice, new UTF8Encoding(false));
-            _relaisBench = new()
+            TicketLibraryStore? fixture = null;
+            if (examples is not null)
+            {
+                fixture = await OpenExercisesAsync(folder, examples, ct);
+                try { installation = (await fixture.ReadSourcesAsync(ct)).Single(); }
+                catch { CloseExercises(fixture); throw; }
+            }
+            var upcoming = new RelaisBenchRun()
             {
                 Trial = Text(a, "varianteRecherche", 16) switch { "wide" => "wide", "adaptive" => "adaptive", _ => "standard" },
                 Level = Text(a, "niveau", 16) switch { "inedit" => "inedit", "reglage" => "reglage", "terrain" => "terrain", _ => "inconnu" },
-                Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
+                Folder = folder, Questions = questions, SetName = calibration ? "Calibration fictive" : _relaisBenchSet, ModelId = modelId,
+                Examples = examples, ExerciseStore = fixture,
+                CalibrationRun = calibration, MeasureRelease = measure, Profile = Settings.ActiveSourceId, Version = Revision, Audience = OperatorView().Active,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
                 Generation = RelaisGenerationOf(a), ChatPolicy = CurrentRelaisChat(),
                 Tuning = tuning, ShortProcess = Flag(a, "shortProcess"), Installation = installation, Local = source == "cache",
-                Sheets = Flag(a, "sheets", true), Documents = Flag(a, "documents", true), Rerank = Flag(a, "rerank")
+                Sheets = !calibration && examples is null && Flag(a, "sheets", true), Documents = !calibration && examples is null && Flag(a, "documents", true), Rerank = !calibration && Flag(a, "rerank")
             };
+            upcoming.Stamp = await BenchStampAsync(upcoming, ct);
+            _relaisBench = upcoming;
             return new { runId = _relaisBench.Id, total = questions.Count, folder, model = _relaisBench.ModelName, tuning = tuning?.ToString() ?? "",
                 shortProcess = _relaisBench.ShortProcess, source, rerank = _relaisBench.Rerank };
         });
@@ -151,18 +197,45 @@ public sealed partial class PilotApplication
         {
             var run = RequireRelaisBench(a);
             if (run.Next >= run.Questions.Count) return new { done = true, index = run.Next, total = run.Questions.Count, row = (object?)null };
+            RequireRelaisPreferences();
+            if (SessionLocked || run.Version != Revision || run.Audience != OperatorView().Active || run.Profile != Settings.ActiveSourceId)
+                throw new InvalidOperationException("La session ou le profil a changé. Relancez le passage dans le périmètre voulu.");
             var question = run.Questions[run.Next];
-            using var facts = new RelaisTurnFacts(run.Reasoning) { Trial = run.Trial };
+            using var facts = new RelaisTurnFacts(run.Reasoning) { Trial = run.Trial, Measuring = true };
+            using var resources = new RelaisBenchResources();
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             var before = process.WorkingSet64;
+            run.ExerciseVerdict = null;
+            var exercise = run.Examples?.Items[question.Id];
+            if (exercise is { After.Length: > 0 })
+            {
+                run.Thread = run.Contexts.GetValueOrDefault(exercise.After);
+                run.Conversation = run.Thread is null ? "" : run.Id;
+            }
             var seen = await RelaisBenchAskAsync(run, question, ct);
-            var criteria = RelaisBench.Evaluate(question, seen);
-            await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(RelaisBench.PrivateRow(question, seen, criteria), RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);
+            facts.Instrument("finish", seen.Sources.Count);
+            var consumption = resources.Finish(facts.LoadFailures);
+            if (!run.Local && run.Conversation.Length > 0) run.Chats.Add(run.Conversation);
+            IReadOnlyList<RelaisBenchCriterion> criteria = run.ExerciseVerdict is { } verdict
+                ? [verdict] : RelaisBench.Evaluate(question, seen);
+            if (exercise is not null) run.Contexts[question.Id] = seen.ErrorType.Length == 0 && seen.Skipped.Length == 0 ? run.Thread : null;
+            var journal = RelaisBench.PrivateRow(question, seen, criteria);
+            if (exercise is not null) journal["critereRelecture"] = exercise.Criterion;
+            await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(journal, RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);
             var row = RelaisBench.ShareableRow(question, seen, criteria, run.Texts);
             process.Refresh();
             row["lectureGlpi"] = question.Direct;
             row["bilanGlpi"] = run.Local ? "hors-ligne" : facts.Evaluate(question.Direct);
             row["consultation"] = facts.Summary();
+            row["chaine"] = consumption;
+            row["ordreAppels"] = facts.Calls;
+            row["recherche"] = facts.Recall(seen.Skipped.Length == 0 ? question.Expected?.CitedTickets : null);
+            var family = DashboardService.Normalize(question.Category).ToLowerInvariant();
+            row["familleRecherche"] = run.CalibrationRun ? question.Category : question.SameConversation ? "suivi" :
+                family.Contains("ambigu") ? "ambiguite" : family.Contains("multi") || family.Contains("diagnostic") ? "multi-source" :
+                family.Contains("simple") ? "simple" :
+                RelaisMessage.Distinctive(question.Question).Any(t => t.Code) ? "codes" :
+                family.Contains("synonym") ? "synonymes" : "description";
             row["memoireApplication"] = new { avant = before, apres = process.WorkingSet64, picProcessus = process.PeakWorkingSet64, picResident = RelaisLocalModel.ResidentPeakMemory };
             run.Rows.Add(row); run.Next++;
             return new { done = run.Next >= run.Questions.Count, index = run.Next, total = run.Questions.Count, row = (object?)row };
@@ -170,19 +243,35 @@ public sealed partial class PilotApplication
         Register("relais.bench.finish", async (a, ct) =>
         {
             var run = RequireRelaisBench(a);
+            _relaisBench = null;
+            if (run.ExerciseStore is not null) CloseExercises(run.ExerciseStore);
+            foreach (var chat in run.Chats) _relaisChats.Remove(chat);
+            bool stable = run.Local && run.Version == Revision && run.Profile == Settings.ActiveSourceId && run.Audience == OperatorView().Active
+                && run.Stamp == await BenchStampAsync(run, ct);
+            object? stopped = null;
+            if (run.MeasureRelease)
+            {
+                await RelaisLocalModel.UnloadAsync(ct);
+                using var sampler = new RelaisBenchResources();
+                stopped = sampler.Finish(0);
+            }
             var hardware = RelaisDecision.Status();
             var header = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
+                ["numeroEssai"] = run.Id, ["sourcesStables"] = stable, ["empreinteSources"] = stable ? run.Stamp : null,
+                ["poidsDisque"] = RelaisBenchResources.Disk(run.ModelId), ["apresArret"] = stopped, ["departFroid"] = run.MeasureRelease,
+                ["profilEffectif"] = RelaisGenerationSettings.Resolve(RelaisModelCatalog.Language(run.ModelId), run.Generation, run.Reasoning),
+                ["lectureTickets"] = RelaisGenerationSettings.Describe(run.ModelId, run.Generation, run.Reasoning).Tickets,
                 ["format"] = RelaisBench.ReportFormat, ["application"] = AppPaths.ApplicationVersion, ["commit"] = RelaisBenchCommit(),
                 ["empreinteJeu"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     JsonSerializer.SerializeToUtf8Bytes(run.Questions))).ToLowerInvariant(),
                 ["varianteRecherche"] = run.Trial, ["niveau"] = run.Level, ["nombreQuestions"] = run.Questions.Count, ["documents"] = run.Documents,
                 ["generation"] = run.Generation, ["reglesChat"] = run.ChatPolicy?.Fingerprint,
                 ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
-                ["source"] = run.Local ? "Bibliothèque locale" : "GLPI en direct", ["fichesIntegrees"] = run.Sheets, ["rechercheParLeSens"] = RelaisBenchMeaning(),
+                ["source"] = run.Examples is not null ? "Bibliothèque fictive" : run.CalibrationRun ? "Exemples fictifs" : run.Local ? "Bibliothèque locale" : "GLPI en direct", ["fichesIntegrees"] = run.Sheets, ["rechercheParLeSens"] = run.Examples is not null ? (RelaisMeaningInstalled ? "BGE · exercices" : "BGE absent") : RelaisBenchMeaning(),
                 ["reclassement"] = !run.Rerank ? "non demandé" : KbzaRerankEnabled(true) ? "demandé" : "demandé, indisponible sur ce poste",
-                ["modeleInstalle"] = run.ModelName != "aucun modèle installé", ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
-                ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
+                ["modeleInstalle"] = run.ModelName != "aucun modèle installé", ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = run.Audience,
+                ["installation"] = run.CalibrationRun || run.Examples is not null ? "fictif" : ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
                 ["moteurDemande"] = run.ShortProcess ? "processus court (réglage d’essai)" : "résident, processus court en repli",
                 ["textesInclus"] = run.Texts, ["complet"] = run.Next >= run.Questions.Count
@@ -193,7 +282,7 @@ public sealed partial class PilotApplication
             var markdown = RelaisBench.Markdown(header, totals, run.Rows);
             await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.json"), json, new UTF8Encoding(false), ct);
             await File.WriteAllTextAsync(Path.Combine(run.Folder, "rapport-a-transmettre.md"), markdown, new UTF8Encoding(false), ct);
-            _relaisBench = null; _relaisBenchReport = Path.Combine(run.Folder, "rapport-a-transmettre.json");
+            _relaisBenchReport = Path.Combine(run.Folder, "rapport-a-transmettre.json");
             return new { folder = run.Folder, report = json, markdown, totals };
         });
         Register("relais.bench.save", async (_, ct) =>
@@ -251,13 +340,14 @@ public sealed partial class PilotApplication
     {
         using var policy = RelaisChatPolicy.Use(run.ChatPolicy ?? CurrentRelaisChat());
         using var sampling = RelaisGenerationSettings.Use(run.Generation, run.Reasoning);
+        if (run.CalibrationRun) return await CalibrateAsync(run, question, ct);
         using var indexing = await PauseTicketSearchIndexAsync(ct).ConfigureAwait(false);
         // The bench observes. A request for a change is never replayed, not even up to its preview.
         var (_, action) = SplitRelaisRequest(question.Question);
         RelaisBenchObservation Skip(string reason) { run.Conversation = ""; return new(0, [], [], "", [], false, false, false, false, false, "", 0, "", Skipped: reason); }
         if (action.Length > 0 || ParseRelaisCommand(question.Question).Kind is not ("search" or "clarify"))
             return Skip("Demande de modification : le banc d’essai ne prépare aucune écriture dans GLPI.");
-        if (run.Local && RelaisBench.AsksGlpi(question)) return Skip("Question posée à GLPI lui-même : elle se rejoue avec GLPI en direct.");
+        if (run.Local && run.Examples is null && RelaisBench.AsksGlpi(question)) return Skip("Question posée à GLPI lui-même : elle se rejoue avec GLPI en direct.");
         if (run.Local && question.Question.Length > 600) return Skip("Question de plus de 600 caractères : la bibliothèque locale ne la lit pas.");
         // A follow-up replayed without its conversation would be judged on another question.
         if (question.SameConversation && run.Conversation.Length == 0)
@@ -281,7 +371,8 @@ public sealed partial class PilotApplication
                 {
                     var thread = question.SameConversation ? run.Thread : null;
                     var found = await AskRelaisLibraryAsync(JsonSerializer.SerializeToElement(new { installation = run.Installation, question = question.Question, requestId,
-                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank, thread }, RelaisJson), ct);
+                        modelId = run.ModelId, reasoning = run.Reasoning, useModel = true, memory = false, learn = false, history = false, sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank, thread }, RelaisJson), ct, run.ExerciseStore);
+                    if (run.Examples is { } suite) run.ExerciseVerdict = JudgeExercise(suite.Items[question.Id], found);
                     // As on the page, courtesy leaves the exchange as it was.
                     run.Thread = found.Thread ?? thread; run.Conversation = run.Id;
                     mode = found.Mode;
@@ -290,13 +381,13 @@ public sealed partial class PilotApplication
                     sources = found.Sources.Select(s => new RelaisAgentCitation(s.Key, RelaisTitle(s.Ticket.Id, s.Title), s.Excerpt, s.Ticket.Id, s.Ticket.Url, true))
                         .Concat(found.Points.Select(point => point.Document).OfType<RelaisDocumentSource>()
                             .Select(source => new RelaisAgentCitation(source.Key, source.Label, source.Excerpt, "", "") { Document = source })).ToList();
-                    if (mode == "incidents") listed = found.Similar.Select(mention => mention.Ticket.Id).ToArray();
+                    if (run.Examples is not null || mode == "incidents") listed = found.Similar.Select(mention => mention.Ticket.Id).ToArray();
                 }
                 else
                 {
                     var args = JsonSerializer.SerializeToElement(new
                     {
-                        question = question.Question, requestId, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
+                        question = question.Question, requestId, memory = false, history = false, learn = false, conversationId = question.SameConversation ? run.Conversation : "", reasoning = run.Reasoning, modelId = run.ModelId,
                         audience = OperatorView().Active, decisionMode = "auto", sheets = run.Sheets, documents = run.Documents, rerank = run.Rerank
                     }, RelaisJson);
                     var result = JsonSerializer.SerializeToElement(await (RelaisBenchAgent ?? AskRelaisAgentAsync)(args, ct), RelaisJson);

@@ -102,7 +102,7 @@ public sealed partial class PilotApplication
             var index = Number(a, "index", -1, 0, Math.Max(0, detail.ObservedItems.Count - 1));
             if (index < 0 || index >= detail.ObservedItems.Count || detail.ObservedItems[index].Kind != "relation") throw new InvalidDataException("Relation locale inconnue.");
             var item = detail.ObservedItems[index]; var reference = WorkValidateReference(new(item.Identity, item.Url));
-            WorkAcceptDetail(SimulationDetail(reference), open: true);
+            WorkAcceptDetail(SimulationDetail(reference));
             return Task.FromResult<object?>(new { ticketKey = WorkplaceStore.TicketKey(reference), external = false, simulated = true });
         });
         ReplaceSimulationOperation("workplace.ticket.handover", async (a, ct) =>

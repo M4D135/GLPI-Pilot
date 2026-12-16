@@ -122,7 +122,8 @@ public sealed partial class TicketLibraryStore
 
     /// <summary>Bounded parameter batches, with no ticket body deserialization or 100,000-ticket ceiling.</summary>
     public Task<LibraryCollectionCoverage> CollectionCoverageAsync(IReadOnlyList<TicketLibrarySeed> seeds,
-        string readerSignature, CancellationToken ct = default, Action<TicketLibrarySeed, string, DateTimeOffset?>? classified = null)
+        string readerSignature, CancellationToken ct = default, Action<TicketLibrarySeed, string, DateTimeOffset?>? classified = null,
+        Action<TicketLibrarySeed, string>? description = null)
     {
         var candidates = CollectionSeeds(seeds);
         if (string.IsNullOrWhiteSpace(readerSignature) || readerSignature.Length > 200) throw new InvalidDataException("Lecteur de collecte invalide.");
@@ -134,7 +135,12 @@ public sealed partial class TicketLibraryStore
                 ct.ThrowIfCancellationRequested();
                 var missing = batch.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
                 var parameters = batch.Select((pair, index) => (Name: "$key" + index, Value: (object?)pair.Key)).ToArray();
-                using var command = Command(c, null, "SELECT " + CollectionMetadataSql + " FROM ticket_library_tickets t WHERE t.ticket_key IN ("
+                var detail = description is null ? "" : """
+                    ,(SELECT json_extract(r.value,'$[1]') FROM json_each(t.document_json,'$.detail.sections') s,
+                      json_each(s.value,'$.data.rows') r WHERE json_extract(s.value,'$.kind')='fields'
+                      AND lower(trim(json_extract(r.value,'$[0]')))='description' LIMIT 1)
+                    """;
+                using var command = Command(c, null, "SELECT " + CollectionMetadataSql + detail + " FROM ticket_library_tickets t WHERE t.ticket_key IN ("
                     + string.Join(",", parameters.Select(parameter => parameter.Name)) + ")", parameters);
                 using var reader = command.ExecuteReader();
                 while (reader.Read())
@@ -142,6 +148,7 @@ public sealed partial class TicketLibraryStore
                     ct.ThrowIfCancellationRequested(); var stored = ReadCollectionMetadata(reader);
                     var seed = missing[stored.Key];
                     var state = LibraryCollectionScopePlanner.Classify(seed, stored, readerSignature);
+                    if (description is not null && !reader.IsDBNull(15)) description(seed, reader.GetString(15));
                     coverage.Add(state); classified?.Invoke(seed, state, stored.ReadAt); missing.Remove(stored.Key);
                 }
                 foreach (var seed in missing.Values) { coverage.Add("missing"); classified?.Invoke(seed, "missing", null); }
@@ -152,19 +159,44 @@ public sealed partial class TicketLibraryStore
 
     // Restrict previous failures to this local acquisition context. A missing
     // right or an inaccessible reference is never proposed as a queue retry.
-    internal Task<Dictionary<string, string>> CollectionDeferralsAsync(TicketLibraryCaptureContext context, CancellationToken ct)
+    internal sealed record CollectionDelay(string Reason, bool Excluded, int Passes);
+    internal Task<Dictionary<string, CollectionDelay>> CollectionDeferralsAsync(TicketLibraryCaptureContext context, CancellationToken ct)
         => Run(c =>
         {
-            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            var result = new Dictionary<string, CollectionDelay>(StringComparer.Ordinal);
+            var settled = new HashSet<string>(StringComparer.Ordinal);
             using var query = Command(c, null, """
-                SELECT e.ticket_id,e.category FROM ticket_library_capture_entries e
-                WHERE e.run_id=(SELECT run_id FROM ticket_library_capture_runs
-                    WHERE context_hash=$context AND installation=$installation ORDER BY started_at DESC LIMIT 1)
-                    AND (e.processed=0 OR e.failed>0 OR e.state='unavailable')
+                SELECT e.ticket_id,e.category,e.confirmed,e.read_count,e.failed
+                FROM ticket_library_capture_entries e JOIN ticket_library_capture_runs r ON r.run_id=e.run_id
+                WHERE r.context_hash=$context AND r.installation=$installation AND r.status<>'running'
+                ORDER BY r.started_at DESC,r.run_id DESC
                 """, ("$context", context.Fingerprint), ("$installation", context.Installation));
             using var reader = query.ExecuteReader();
-            while (reader.Read()) { ct.ThrowIfCancellationRequested(); result[reader.GetString(0)] = reader.GetString(1); }
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var id = reader.GetString(0);
+                if (settled.Contains(id)) continue;
+                var reason = reader.GetString(1);
+                var denied = reason is "no-longer-visible" or "access-denied";
+                // Reusing an old body cannot establish that the account may read it again.
+                if (!denied && reader.GetInt32(3) == 0 && reader.GetInt32(2) != 0) continue;
+                if (!denied && reader.GetInt32(3) > 0 && reader.GetInt32(4) == 0)
+                {
+                    settled.Add(id); continue;
+                }
+                var newer = result.GetValueOrDefault(id);
+                result[id] = new(denied ? reason : newer?.Reason ?? reason, denied || newer?.Excluded == true, (newer?.Passes ?? 0) + 1);
+            }
             return result;
+        }, ct);
+
+    internal Task<string> CollectionSessionScopeAsync(string runId, TicketLibraryCaptureContext context, CancellationToken ct)
+        => Run(c =>
+        {
+            using var command = Command(c, null, "SELECT scope_hash FROM ticket_library_capture_runs WHERE run_id=$run AND context_hash=$context AND installation=$installation",
+                ("$run", runId), ("$context", context.Fingerprint), ("$installation", context.Installation));
+            return command.ExecuteScalar() as string ?? throw new InvalidOperationException("La source, le lecteur ou l’installation ne correspond plus au passage demandé.");
         }, ct);
 
     public Task<LibraryCollectionCoverage> CollectionPlanCoverageAsync(string runId,
@@ -195,6 +227,28 @@ public sealed partial class TicketLibraryStore
     }
 
     // SQLite extracts only small metadata values. Neither caller materializes the large detail body.
+    // Read one document at a time and retain only the last action, never a second in-memory ticket corpus.
+    internal Task<Dictionary<string, (DateTimeOffset Read, WaitingEvidence? Action)>> LastWaitingActionsAsync(
+        string[] keys, Func<TicketDetailResult, WaitingEvidence?> classify, CancellationToken ct) => Run(c =>
+    {
+        var results = new Dictionary<string, (DateTimeOffset, WaitingEvidence?)>(StringComparer.Ordinal);
+        foreach (var batch in keys.Chunk(300))
+        {
+            var parameters = batch.Select((key, index) => (Name: "$key" + index, Value: (object?)key)).ToArray();
+            using var command = Command(c, null, "SELECT ticket_key, document_json FROM ticket_library_tickets t WHERE details_current=1 AND detail_complete=1 AND ticket_key IN ("
+                + string.Join(",", parameters.Select(p => p.Name)) + ") AND NOT EXISTS(SELECT 1 FROM ticket_library_conflicts cf WHERE cf.ticket_key=t.ticket_key)", parameters);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var doc = TicketLibraryRules.Deserialize(reader.GetString(1));
+                if (doc.Key == reader.GetString(0) && TicketLibraryRules.IsContentConfirmed(doc) && doc.Detail is { } detail)
+                    results[doc.Key] = (detail.ReadAt, classify(detail));
+            }
+        }
+        return results;
+    }, ct);
+
     private const string CollectionMetadataSql = """
         t.ticket_key,t.seed_json,t.detail_complete,t.details_current,t.has_content,t.content_hash,
         json_extract(t.document_json,'$.readerSignature'),json_extract(t.document_json,'$.readAt'),

@@ -187,11 +187,11 @@ export async function renderTours(ctx) {
       button('Contrôle avant départ', p.act(async () => {
         await applyHeader();
         const result = await p.call('terrain.tours.departure', args());
-        p.dialog('Depuis le dernier briefing HTML', el('div', {},
+        p.dialog('Depuis le dernier briefing ou les fiches imprimées', el('div', {},
           result.missing ? el('p', { text: 'Aucun briefing repéré. Relevé de préparation du ' + formatDate(result.sourceExtractedAt) }) :
-          el('div', {}, el('p', { text: 'Briefing exporté le ' + formatDate(result.created) + ' · relevé du ' + formatDate(result.source) }),
+          el('div', {}, el('p', { text: (result.origin || 'Briefing exporté') + ' le ' + formatDate(result.created) + ' · relevé du ' + formatDate(result.source) }),
             el('p', { text: (result.offline ? 'Données locales · ' : '') + 'Dernier relevé disponible le ' + formatDate(result.checkedAt || result.source) }),
-            el('p', { text: 'Comparaison de la tournée ouverte avec le briefing et du dernier relevé avec les références de préparation.' }),
+            el('p', { text: 'Dernière synchronisation connue · ' + formatDate(result.lastSync) + '. Comparaison locale des consignes, sites, tickets et préparations disponibles.' }),
             result.changes.length ? el('ul', {}, ...result.changes.map(text => el('li', { text }))) : el('p', { text: 'Aucun changement détecté dans ces données.' }))));
       })),
       button('Fiches',p.act(()=>openField(true)),{icon:'log',attributes:{'data-tour-action':'reports'}})

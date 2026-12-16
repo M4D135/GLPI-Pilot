@@ -1,5 +1,5 @@
 import { el, button, field, toolbar, dialog, formatDate } from '../ui.js';
-import { openKbzaSpaceClear } from './assistant-kbza.js';
+import { openKbzaSpaceClear, forgetImpact } from './assistant-kbza.js';
 import { readPreference } from '../assistant-preferences.js';
 
 const PAGE = 30, MESSAGES = 40;
@@ -8,7 +8,7 @@ const idOf = value => typeof value === 'string' ? value : '';
 const titleOf = value => typeof value === 'string' && value.trim() ? value : 'Conversation sans titre';
 const roleOf = value => value === 'user' ? 'Vous' : 'Assistant';
 const sourceList = value => Array.isArray(value) ? value.map(source => ({ key: idOf(source?.key), ticket: source?.ticket || null,
-  document: source?.document || null, conversation: source?.conversation || null })) : [];
+  document: source?.document || null, label: idOf(source?.label), conversation: source?.conversation || null })) : [];
 
 // Display data only. Stored text is never turned into a system instruction, command or a pending action by this module.
 export function conversationPage(value) {
@@ -23,7 +23,7 @@ export function conversationPage(value) {
       offset: Number.isSafeInteger(message.offset) && message.offset >= 0 ? message.offset : 0,
       totalChars: Number.isSafeInteger(message.totalChars) ? message.totalChars : Array.from(idOf(message.content)).length,
       sequence: Number.isSafeInteger(message.sequence) && message.sequence >= 0 ? message.sequence : null,
-      correctionNotice: idOf(message.correctionNotice),
+      correctionNotice: idOf(message.correctionNotice), revisionGraph: idOf(message.revisionGraph),
       reference: message.reference ? { id: idOf(message.reference.id), record_type: idOf(message.reference.record_type),
         revision: message.reference.revision, sha256: idOf(message.reference.sha256) } : null
     }))
@@ -134,7 +134,9 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
         if (!Array.isArray(result?.matches)) throw new Error('La recherche n’a pas renvoyé de liste vérifiable.');
         list.replaceChildren(...result.matches.map(match => el('li', { class: 'assistant-conversation-result' },
           button(titleOf(match.title), () => read(match.conversation, { anchor: idOf(match.message) }), { attributes: { 'aria-label': 'Ouvrir ' + titleOf(match.title) } }),
-          el('p', { class: 'help', text: roleOf(match.role) + ' · ' + at(match.at) }), el('p', { text: idOf(match.excerpt) }))));
+          el('p', { class: 'help', text: roleOf(match.role) + ' · ' + at(match.at) }),
+          match.correctionNotice ? el('strong', { text: idOf(match.correctionNotice) }) : null,
+          el('p', { text: idOf(match.excerpt) }))));
         notice.textContent = (result.matches.length ? result.matches.length + ' passages retrouvés. ' : 'Aucun passage correspondant dans la recherche effectuée. ')
           + (result.backend === 'local_native' ? 'Recherche par mots et par le sens. ' : 'Recherche par mots utilisée pour ces résultats. ')
           + (result.coverage === 'bounded' ? 'Le périmètre est celui des conversations indexées disponibles.' : '')
@@ -188,16 +190,23 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
       } }
     ]); input.focus(); input.select();
   }
-  function remove(item) {
+  async function remove(item) {
     const captured = scope(), error = el('p', { class: 'help', role: 'alert' });
     const alternative = el('div');
+    const plan = item.deletePreview ? await operation('glpi-conversation-delete-plan',
+      { conversation: item.id, mode: 'all' }, { captured, signal }) : null;
+    if (disposed || signal?.aborted || key(scope()) !== key(captured)) return;
+    if (item.deletePreview && (plan?.id !== item.id || !plan?.revision || !['ready', 'blocked'].includes(plan.state)))
+      throw new Error('La portée de cet oubli doit être vérifiée de nouveau.');
     const removal = modal('Supprimer la conversation', el('div', {}, el('p', { text: 'Supprimer « ' + titleOf(item.title) + ' » et les éléments appris qui en dépendent ? Cette action est définitive.' }),
+      plan ? forgetImpact(plan) : null,
       el('p', { text: [Number.isFinite(item.messages) ? item.messages + ' messages concernés' : 'Tous les messages du fil', 'Dernière activité · ' + at(item.updatedAt || item.startedAt)].join(' · ') }),
       el('p', { class: 'help', text: 'Portée limitée à cet espace. Les tickets GLPI et les documents d’origine sont conservés. Une dépendance bloquante empêche la suppression.' }), error, alternative), [
-      { label: 'Annuler', action: close => close() }, { label: 'Supprimer définitivement', danger: true, action: async close => {
+      { label: 'Annuler', action: close => close() }, { label: plan?.state === 'blocked' ? 'Examiner le blocage' : 'Supprimer définitivement', danger: true, action: async close => {
         if (key(scope()) !== key(captured)) { close(); return; }
         try {
-          const result = await operation('glpi-conversation-delete', { conversation: item.id, mode: 'all' }, { captured, signal }, true);
+          const result = plan?.state === 'blocked' ? { deleted: false, nextAction: 'glpi-space-clear-plan' }
+            : await operation('glpi-conversation-delete', { conversation: item.id, mode: 'all', ...(plan ? { revision: plan.revision } : {}) }, { captured, signal }, true);
           if (disposed || signal?.aborted || key(scope()) !== key(captured)) return;
           if (result?.deleted !== true) {
             error.textContent = result?.message || 'La suppression est bloquée par des éléments liés. La conversation est conservée.';
@@ -218,7 +227,9 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
           }
           if (selected === item.id) { selected = ''; opened = null; previous.hidden = next.hidden = true; }
           onDelete?.(item.id); close(); await load();
-          if (!disposed && key(scope()) === key(captured)) notice.textContent = 'Conversation supprimée dans cet espace · ' + formatDate(new Date().toISOString());
+          if (!disposed && key(scope()) === key(captured)) notice.textContent = 'Conversation supprimée dans cet espace · ' + formatDate(new Date().toISOString())
+            + (result.receipt ? ' · reçu local ' + result.receipt.slice(-12) + ' · ' + result.impact.messages + ' messages et '
+              + result.impact.proposals + ' propositions. ' + (result.nativePurged ? 'Index purgé.' : 'Purge de l’index à vérifier.') : '');
         } catch (failure) { error.textContent = failure?.message || 'La conversation n’a pas pu être supprimée.'; }
       } }
     ]);
@@ -246,4 +257,128 @@ export function conversationSourceCard(source, { onOpen, label = '' } = {}) {
     source?.correctionNotice ? el('p', { class: 'help', text: idOf(source.correctionNotice) }) : null,
     el('p', { class: 'help', text: 'Échange passé : ce passage ne confirme pas une résolution ni l’état actuel.' }),
     id && onOpen ? button('Ouvrir cette conversation', () => onOpen(id, { sourceKey: source?.key, at: source?.at })) : null);
+}
+
+// A resumed thread is still a historical source. Compare explicit signals, never a vague follow-up such as « et ensuite ? ».
+const serviceWords = [
+  ['Impression', /\b(?:imprim\w*|copieur\w*|photocop\w*|toner|scanner\w*)\b/],
+  ['Messagerie', /\b(?:messagerie|courriels?|e?mails?|outlook|exchange|smtp|imap|boite aux lettres)\b/],
+  ['Téléphonie', /\b(?:telephon\w*|voip|sip|combine)\b/],
+  ['Réseau', /\b(?:reseau|wi[ -]?fi|vpn|internet|ethernet|connexion distante)\b/],
+  ['Comptes', /\b(?:mot de passe|authentification|mfa|active directory|sso)\b/],
+  ['Stockage', /\b(?:disque|nas|sauvegarde\w*|lecteur partage)\b/],
+  ['Affichage', /\b(?:ecran\w*|moniteur\w*|affichage)\b/]
+];
+function subject(text) {
+  const clean = String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const entity = clean.match(/\b(?:site|entite|agence|etablissement|antenne)\s*(?:de |du |n[o°]\s*|[:#-]\s*)?([a-z0-9][a-z0-9_-]*)\b/)?.[1] || '';
+  const services = serviceWords.filter(([, words]) => words.test(clean)).map(([label]) => label);
+  const named = clean.match(/\b(?:service|logiciel|application)\s*(?:de |du |[:#-]\s*)?([a-z][a-z0-9_-]{2,})\b/)?.[1];
+  if (!services.length && named && !['est', 'qui', 'sur', 'dans', 'avec', 'hors'].includes(named)) services.push(named);
+  return { entity, services };
+}
+
+export function guardResumption({ chat, text, signal, onContinue, onFresh }) {
+  if (!chat.resumedSubject || signal?.aborted) return false;
+  const before = typeof chat.resumedSubject === 'string' ? subject(chat.resumedSubject) : chat.resumedSubject;
+  const origin = subject(chat.title), now = subject(text);
+  // A short follow-up may omit one of the two clues. Keep each until the operator changes it.
+  if (!before.services.length) before.services = origin.services;
+  if (!before.entity) before.entity = origin.entity;
+  const continued = { services: now.services.length ? now.services : before.services, entity: now.entity || before.entity };
+  const changedService = before.services.length && now.services.length && !before.services.some(name => now.services.includes(name));
+  const changedEntity = before.entity && now.entity && before.entity !== now.entity;
+  if (!changedService && !changedEntity) {
+    if (now.services.length || now.entity) chat.resumedSubject = continued;
+    return false;
+  }
+  const id = chat.id;
+  const describe = part => [...part.services, part.entity && 'entité ou site ' + part.entity].filter(Boolean).join(' · ');
+  function decide(close, fresh) {
+    close();
+    if (signal?.aborted || id !== chat.id || chat.pending || chat.sending) return;
+    if (fresh) onFresh();
+    else { chat.resumedSubject = continued; onContinue(); }
+  }
+  const modal = dialog('Le sujet de la demande a changé', el('div', {},
+    el('p', { text: 'Sujet repris · ' + describe(before) }), el('p', { text: 'Nouvelle demande · ' + describe(now) }),
+    el('p', { text: 'Un nouveau départ laisse le fil enregistré intact et écarte ses numéros de ticket, ses sources et les souvenirs pour cette demande.' })), [
+    { label: 'Revenir à la saisie', action: close => close() },
+    { label: 'Continuer le même diagnostic', action: close => decide(close, false) },
+    { label: 'Envoyer sans ce contexte', primary: true, action: close => decide(close, true) }
+  ]);
+  const stop = () => modal.close();
+  signal?.addEventListener('abort', stop, { once: true });
+  modal.element.addEventListener('pilot:closed', () => signal?.removeEventListener('abort', stop), { once: true });
+  return true;
+}
+
+function sourceName(item, ordinal) {
+  if (item.label) return item.label;
+  const ticket = idOf(item.ticket).match(/:ticket:(\d+)$/i)?.[1];
+  if (ticket) return 'Ticket #' + ticket;
+  const passage = idOf(item.document).split('|')[2]?.split(':').at(-1);
+  if (passage && /^\d+$/.test(passage)) return 'Document ' + ordinal + ' · passage ' + Number(passage);
+  if (item.conversation) return 'Échange cité ' + ordinal;
+  return 'Source ' + ordinal;
+}
+
+// The selection is an editable user draft. A new chat gets fresh live and history ids and no implicit tools, recall or learning.
+export function branchMessage({ value, message, chat, signal, onBranch }) {
+  return button('Nouvelle piste depuis ce message…', () => {
+    if (chat.pending || chat.sending || chat.id !== value.id || signal.aborted) return;
+    const through = value.messages.slice(0, value.messages.indexOf(message) + 1)
+      .filter(m => m.complete && !m.withheld && m.reference?.sha256 && m.revisionGraph);
+    const choices = [], sources = new Set(), max = chat.source === 'cache' ? 600 : 2000;
+    const body = el('div', {}, el('p', { text: 'Cochez les éléments à reprendre. Seuls ces éléments iront dans le brouillon. Relisez-les avant l’envoi. Le fil d’origine restera accessible dans Conversations.' }));
+    const preview = el('textarea', { rows: 5, readOnly: true }), status = el('p', { role: 'status' });
+    function update() {
+      const selected = choices.filter(c => c.input.checked);
+      const parents = [...new Set(selected.map(c => c.parent))];
+      preview.value = selected.map(c => c.text).join('\n');
+      status.textContent = parents.length > 20 ? 'Sélectionnez 20 messages au maximum.'
+        : preview.value.length > max ? 'Réduisez la sélection à ' + max + ' caractères.'
+          : preview.value.length + ' / ' + max + ' caractères. Vous pourrez compléter la question dans le nouveau fil.';
+      return parents;
+    }
+    function choose(list, parent, text) {
+      const input = el('input', { type: 'checkbox' });
+      input.addEventListener('change', update);
+      list.append(el('p', {}, el('label', {}, input, ' ', text)));
+      choices.push({ input, parent, text });
+    }
+    for (const item of through.reverse()) {
+      const details = el('details', { open: item === message }, el('summary', { text: roleOf(item.role) + ' · ' + at(item.at) }));
+      for (const source of item.sources) {
+        const key = JSON.stringify(source);
+        if (!sources.has(key)) { sources.add(key); choose(details, item, 'Source à revérifier · ' + sourceName(source, sources.size)); }
+      }
+      if (item.correctionNotice) details.append(el('p', { text: item.correctionNotice + ' Retrouvez la version actuelle avant de poursuivre.' }));
+      else {
+        const prefix = item.role === 'assistant' ? 'Hypothèse de l’assistant à vérifier · ' : 'Question initiale · ';
+        const lines = item.content.split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+        for (const line of lines) {
+          const chunks = line.match(/.{1,420}(?:\s+|$)|.{1,420}/gu) || [];
+          for (const chunk of chunks) choose(details, item, prefix + chunk.trim());
+        }
+      }
+      body.append(details);
+    }
+    body.append(field('Éléments retenus', preview), status);
+    update();
+    const modal = dialog('Nouvelle piste de diagnostic', body, [
+      { label: 'Annuler', action: close => close() },
+      { label: 'Créer le brouillon indépendant', primary: true, action: close => {
+        const parents = update();
+        if (!parents.length) { status.textContent = 'Sélectionnez une source ou une hypothèse.'; return; }
+        if (parents.length > 20 || preview.value.length > max) return;
+        if (signal.aborted || chat.id !== value.id || chat.pending || chat.sending) { close(); return; }
+        const refs = parents.map(m => ({ conversation: value.id, id: m.id, revision: m.reference.revision, sha256: m.reference.sha256, graph: m.revisionGraph }));
+        close(); onBranch(preview.value, refs);
+      } }
+    ]);
+    const stop = () => modal.close();
+    signal.addEventListener('abort', stop, { once: true });
+    modal.element.addEventListener('pilot:closed', () => signal.removeEventListener('abort', stop), { once: true });
+  });
 }

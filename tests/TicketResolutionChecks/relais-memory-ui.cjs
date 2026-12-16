@@ -53,6 +53,13 @@ module.exports = async function checkMemory(browser) {
       if (op === 'library.relais.ask') { const answer = args.plain ? answers['toujours pareil'] : answers[args.question]; if (!answer) throw new Error('Question inattendue.'); return structuredClone(answer()); }
       if (op === 'library.relais.action.prepare') return { state: 'search', message: '' };
       if (op === 'relais.agent.ask') {
+        if (H.account && args.question.includes('#43')) {
+          const label = H.account + '-' + H.entity + '-' + (args.question.includes('VPN') ? 'IPSEC' : 'PAPIER');
+          return { mode:'agent', conversationId:'conv-' + label, answer:label + ' [S1].', observedAt:at,
+            sources:[{ key:'S1',label:'Ticket #43',ticketId:'43',text:label,url:'',verifiedSolution:true }],
+            memory:[{id:'m43',kind:'consigne',text:'Rappel ' + label,date:at}], steps:[],hasMore:false,
+            ticketDraft:{ title:'Proposition ' + label, description:label } };
+        }
         // Nothing found by the search: the tickets it read are sources, and only one of them is a solution.
         if (args.question === 'La liste') return { mode: 'agent', conversationId: 'conv', answer: 'Voir [S1] et [S2].', observedAt: at, sources: [{ key: 'S1', label: 'Recherche GLPI', text: 'Trois tickets.', ticketId: '', url: '', verifiedSolution: false },
           { key: 'S2', label: 'Ticket #43', text: 'Câble changé.', ticketId: '43', url: '', verifiedSolution: true }], steps: [], hasMore: false, memory: [] };
@@ -77,7 +84,7 @@ module.exports = async function checkMemory(browser) {
     H.mount = async () => {
       H.unmount?.();
       const { renderRelais } = await import('/js/pages/relais.js'), controller = new AbortController();
-      const state = { session: { revision: 7, profile: { active: 'tech' } } };
+      const state = { session: { revision: H.revision || 7, accountScope:H.account, entityScope:H.entity, profile: { active: 'tech' } } };
       await renderRelais({ root: H.root(), api: H.api, state, signal: controller.signal, navigate: (name, params = {}) => H.navigations.push({ name, params }) });
       H.unmount = () => { controller.abort(); H.unmount = null; };
     };
@@ -270,6 +277,31 @@ module.exports = async function checkMemory(browser) {
   assert.deepEqual(await reply.getByLabel('À propos de').locator('option').allTextContents(), ['Aucune source', 'Recherche GLPI', 'Ticket #43']);
   await ask('Le câble');
   assert.equal((await last('relais.agent.ask')).conversationId, 'conv', 'The conversation goes on after a card');
+
+  // The number is deliberately identical in every scope. The previous answer is still in the
+  // detached thread when the new account/entity arrives, without a profile or revision change.
+  const switchSpace = async (account, entity) => page.evaluate(async pair => {
+    H.account = pair[0]; H.entity = pair[1]; await H.mount();
+  }, [account,entity]);
+  await switchSpace('ALPHA','NORD');
+  await ask('Ticket #43 imprimante');
+  const firstSpace = await last('relais.agent.ask');
+  const vpn = await ask('Ticket #43 VPN');
+  assert.match(await vpn.innerText(), /ALPHA-NORD-IPSEC/);
+  assert.doesNotMatch(await vpn.innerText(), /PAPIER/);
+  assert.equal((await last('relais.agent.ask')).conversationId,'conv-ALPHA-NORD-PAPIER');
+  for (const [account,entity,forbidden] of [['BETA','NORD',/ALPHA-NORD/],['BETA','SUD',/ALPHA-NORD|BETA-NORD/]]) {
+    await switchSpace(account,entity);
+    assert.equal(await replies.count(),0);
+    await ask('Ticket #43 VPN');
+    const fresh = await last('relais.agent.ask');
+    assert.equal(fresh.conversationId || '', '');
+    assert.notEqual(fresh.historyConversationId,firstSpace.historyConversationId);
+    await ask('Ticket #43 imprimante');
+    assert.equal((await last('relais.agent.ask')).conversationId,'conv-' + account + '-' + entity + '-IPSEC');
+    assert.doesNotMatch(await page.locator('.page-content').innerText(),forbidden);
+    assert.doesNotMatch(JSON.stringify(await page.locator('.page-content input,.page-content textarea').evaluateAll(nodes=>nodes.map(n=>n.value))),forbidden);
+  }
 
   // ----- Réglages › Assistant › Mémoire -----
   await page.evaluate(async () => {

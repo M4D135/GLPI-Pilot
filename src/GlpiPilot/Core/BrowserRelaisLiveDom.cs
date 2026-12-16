@@ -70,7 +70,7 @@ public sealed partial class BrowserService
             }else if(value.value!==c.value)return fail('criteria');
             if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
             if(['1','21'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
-            if(['3','5','7','8','12','80'].includes(c.field)){
+            if(c.label||['3','5','7','8','12','80'].includes(c.field)){
               const choices=opt(value,c.value);if(choices.length!==1||c.label&&norm(choices[0].label)!==norm(c.label))return fail('criteria');
               if(c.field==='12')for(const o of value.options)if(/^[1-6]$/.test(o.value))statuses.set(norm(o.label),o.value);
             }
@@ -136,8 +136,17 @@ public sealed partial class BrowserService
                 if(!code||!(c.value==='old'?['5','6']:c.value==='notold'?['1','2','3','4']:[c.value]).includes(code))return fail('mismatch');
               }
             }
+            const datum = test => {
+              const indices=columns.map((e,i)=>visible(e)&&test(norm(e.innerText),optionIds[i])?i:-1).filter(i=>i>=0);
+              const cell=indices.length===1 ? row.cells[indices[0]] : null;
+              const value=cell&&visible(cell)?cell.innerText.trim():'';
+              return value.length<=100&&!/[\r\n]/.test(value)?value:'';
+            };
             if(start+ix>=arg.start&&result.length<arg.take)
-              result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id});
+              result.push({Id:id,Title:title.slice(0,600),Status:status.slice(0,160),Url:location.origin+path+'?id='+id,
+                Location:datum(s=>/^(lieu|site|localisation|location)$/.test(s)),
+                Equipment:datum(s=>/^(equipements?|materiel|elements? associes?|associated items?|equipment)$/.test(s)),
+                Created:datum((_,field)=>field==='15')});
           }
           if(arg.criteria.some(c=>c.field==='2')&&total>1)return fail('mismatch');
           return {Error:'',Total:total,Size:size,Rows:result};

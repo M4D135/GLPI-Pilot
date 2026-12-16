@@ -18,6 +18,7 @@ public sealed partial class PilotApplication
         await local.InitializeCollectionWindowsAsync(runId, context, plan, ct).ConfigureAwait(false);
         var durable = await local.CollectionPlanAsync(runId, context, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("Le périmètre ciblé du passage n’est plus disponible.");
+        var delays = await local.CollectionDeferralsAsync(context, ct).ConfigureAwait(false);
         var offset = durable.NextOrdinal;
         var coverage = await local.CollectionPlanCoverageAsync(runId, context, ct).ConfigureAwait(false);
         var existing = await local.GetCaptureAsync(runId, ct).ConfigureAwait(false);
@@ -59,13 +60,12 @@ public sealed partial class PilotApplication
             limits.AddRange(index.Limitations);
             var processed = offset + count - index.Tickets.Count;
             TicketReference? lastRead = null;
-            // Keep the plan's order even if the native list has a different sort.
-            var byKey = index.Tickets.ToDictionary(seed => TicketLibraryRules.Key(seed.Ticket), StringComparer.Ordinal);
-            foreach (var planned in window)
+            // Freeze membership and checkpoints. Only order the newly verified, visible tickets within this window.
+            var visible = await OrderCollectionAsync(local, index.Tickets, settings.Dashboard, delays, ct).ConfigureAwait(false);
+            foreach (var seed in visible)
             {
                 ct.ThrowIfCancellationRequested();
-                var key = TicketLibraryRules.Key(planned.Ticket);
-                if (!byKey.TryGetValue(key, out var seed)) continue;
+                var key = TicketLibraryRules.Key(seed.Ticket);
                 var beforeTicket = await local.CollectionCoverageAsync([seed], TicketLibraryAcquisition.ReaderSignature, ct).ConfigureAwait(false);
                 try
                 {

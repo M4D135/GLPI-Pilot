@@ -40,6 +40,15 @@ public sealed partial class PilotApplication
         Register("relais.ticket.create.cancel", async (a,ct) =>
         {
             string token = Text(a,"token",64);
+            var existing = Text(a,"existingId",20);
+            if (existing.Length > 0)
+            {
+                if (_createSession is not { } session || session.Token != token || !CurrentCreateSession(session))
+                    throw new InvalidOperationException("Le contexte de création a changé.");
+                _createSession = null;
+                await Browser.FollowExistingIncidentAsync(Settings.Copy(), token, existing, ct);
+                return new { cancelled = true, opened = true };
+            }
             await Browser.CancelNewTicketAsync(token,ct);
             if (_createSession?.Token == token) _createSession = null;
             return new { cancelled = true };

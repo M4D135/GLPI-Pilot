@@ -301,6 +301,35 @@ public sealed partial class PilotApplication
         // Keep the bridge alive long enough to receive a ranking refusal and
         // return its fusion order. The caller's cancellation still takes priority.
         var deadline = (background ? TimeSpan.FromSeconds(45) : TimeSpan.FromSeconds(20)) + (ranking ? KbzaRankingLimit : TimeSpan.Zero);
+        // Expand only from the active, user-approved vocabulary in this installation. Never accept aliases from the page.
+        IReadOnlyList<(string From, string To)> aliases = [];
+        var question = "";
+        if (action is "glpi-recall" or "glpi-conversation-search")
+        {
+            var payload = JsonSerializer.SerializeToNode(args, RelaisJson) as JsonObject;
+            if (payload?.Remove("aliases") == true) args = payload;
+            question = payload?["query"]?.GetValue<string>() ?? "";
+            if (question.Length is > 0 and <= 2000 && payload is not null && RelaisMemory.Available)
+            {
+                if (_relaisRecall.Value?.Aliases(question, scope) is { } known) aliases = known;
+                else
+                {
+                    var local = new RelaisRecall(RelaisMemory)
+                    {
+                        Owner = scope.Owner, Omitted = _relaisRecall.Value?.Omitted ?? "",
+                        Sees = live ? (item, token) => SeesRelaisTicketAsync(item, sight, token) : SeesKeptTicketAsync
+                    };
+                    await local.OpenAsync(scope.Installation, scope.Public, question, ct).ConfigureAwait(false);
+                    aliases = local.Aliases(question, scope) ?? [];
+                }
+                if (aliases.Count > 0)
+                {
+                    payload["aliases"] = JsonSerializer.SerializeToNode(aliases.Select(pair => pair.To).Distinct().ToArray());
+                    args = payload;
+                }
+                Current();
+            }
+        }
         var result = await Kbza.CallAsync(scope, action, args, KbzaEmbeddings, async (name, payload, step) =>
         {
             Current();
@@ -361,6 +390,50 @@ public sealed partial class PilotApplication
             throw new InvalidOperationException("Cette référence externe doit être rouverte dans GLPI ou dans les documents du poste.");
         }, ct, deadline, rerank: ranking).ConfigureAwait(false);
         Current();
+        if (action == "glpi-conversation-read" && !scope.Public && result["messages"] is JsonArray messages)
+        {
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var source in messages.OfType<JsonObject>().Where(row => row["withheld"]?.GetValue<bool>() != true)
+                .SelectMany(row => (row["sources"] as JsonArray ?? []).OfType<JsonObject>()))
+            {
+                if (source["document"]?.GetValue<string>()?.Split('|') is not [var id, var hash, var passage, _]) continue;
+                if (!names.TryGetValue(id, out var name))
+                {
+                    if (await RelaisDocuments.GetAsync(id, ct).ConfigureAwait(false) is not { Enabled: true } document || document.ContentHash != hash) continue;
+                    names[id] = name = document.Name;
+                }
+                source["label"] = name + " · passage " + passage.Split(':').Last();
+            }
+            Current();
+        }
+        if (question.Length > 0 && result[action == "glpi-recall" ? "sources" : "matches"] is JsonArray rows)
+        {
+            var terms = RelaisMessage.Distinctive(question);
+            var uncommon = terms.Where(t => !t.Subject && !t.Code && t.Key.Length >= 6 && !SupportBroad.Contains(DashboardService.Normalize(t.Text))
+                && SupportWords(t.Text).Length > 0
+                && !System.Text.RegularExpressions.Regex.IsMatch(DashboardService.Normalize(t.Text), @"^(?:probleme|incident|connexion|impossible|solution|connecter|fonctionne|demarre|erreur|question|procedure|retrouv|ancien|utilis|bloqu|convers|pouvez|souven|lancem|depann|logiciel|appli|ouvert|depuis|acceder)"))
+                .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+            // An internal capital often identifies a product in prose. In that case a shared
+            // generic verb alone must not qualify a conversation about another application.
+            var productNames = terms.Where(t => uncommon.Contains(t.Key)
+                && System.Text.RegularExpressions.Regex.IsMatch(t.Text, @"\p{Ll}\p{Lu}"))
+                .Select(t => t.Key).ToArray();
+            if (productNames.Length > 0) uncommon.IntersectWith(productNames);
+            var noCatalog = !terms.Any(t => t.Subject || t.Code);
+            foreach (var row in rows.OfType<JsonObject>().ToArray())
+            {
+                var body = row["text"]?.GetValue<string>() ?? row["excerpt"]?.GetValue<string>() ?? "";
+                var said = RelaisMemoryRules.Said(body);
+                var matched = aliases.FirstOrDefault(pair => RelaisMemoryRules.Says(said, pair.To) || RelaisMemoryRules.Says(said, pair.From));
+                if (matched.To is not null)
+                {
+                    row["aliasMatch"] = matched.From;
+                    row["aliasOther"] = matched.To;
+                }
+                else if (noCatalog && (aliases.Count > 0 || uncommon.Count > 0 && !TicketLibraryResolutionService.RelaisContentWords(body).Any(uncommon.Contains)))
+                    rows.Remove(row);
+            }
+        }
         if (!background && result["vectorComparison"]?.GetValue<bool>() == true)
             RelaisMeaningForTurn?.Memory((result["comparedIds"]?.AsArray() ?? []).Select(value => value?.GetValue<string>() ?? "").Where(value => value.Length > 0));
         return result;
@@ -528,6 +601,7 @@ public sealed partial class PilotApplication
         string owner, bool live, RelaisSight sight, CancellationToken ct, bool rerank = false)
     {
         if (!KbzaReadyForUse() || SessionLocked || published != RelaisPublic || IsTestMode && RelaisKbzaTest is null) return [];
+        if (live && !published && DeferredRelaisRecall.Postpone(question)) return [];
         var scope = RelaisKbzaScope.Of(installation, published, owner);
         ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
         if (live && !published && RelaisTurnFacts.Current is { HasConsulted: false } && RelaisIncidentSubject(question, null).Length > 0)
@@ -545,6 +619,7 @@ public sealed partial class PilotApplication
             return [];
         }
         var notes = new List<RelaisMemoryNote>();
+        var candidates = new List<(RelaisMemoryNote Note, JsonObject Row, bool Current)>();
         // Reranking a small history still returns a best item even when all items are unrelated.
         // Match the message itself, before adding IDs, registering dependencies or prompting the model.
         var terms = RelaisMessage.Distinctive(question);
@@ -553,19 +628,19 @@ public sealed partial class PilotApplication
         var context = terms.Where(t => !t.Subject && t.Key.Length >= 4 && SupportWords(t.Text).Length > 0)
             .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var uncommon = terms.Where(t => !t.Subject && !t.Code && t.Key.Length >= 7 && !SupportBroad.Contains(t.Key)
-            && !System.Text.RegularExpressions.Regex.IsMatch(t.Key, @"^(?:probleme|incident|connexion|impossible|solution|connecter|fonctionne|demarre|erreur|question)"))
-            .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var source in result["sources"]?.AsArray() ?? [])
         {
             if (source is not JsonObject row) continue;
             var words = row["text"]?.GetValue<string>() ?? "";
             if (words.Length == 0 || words == "[oublié]") continue;
+            var aliasMatch = row["aliasMatch"]?.GetValue<string>() ?? "";
+            var aliasTerms = TicketLibraryResolutionService.RelaisContentWords(row["aliasOther"]?.GetValue<string>() ?? "");
             var excerpt = words;
             if (words.Length > 1200)
             {
                 var positions = TicketLibraryResolutionService.RelaisPositions(words).ToList();
                 var hit = positions.FirstOrDefault(p => codes.Contains(p.Key));
+                if (hit.Key is null) hit = positions.FirstOrDefault(p => aliasTerms.Contains(p.Key));
                 if (hit.Key is null) hit = positions.FirstOrDefault(p => context.Contains(p.Key));
                 if (hit.Key is null) hit = positions.FirstOrDefault(p => subjects.Contains(p.Key));
                 var start = Math.Clamp(hit.Start - 450, 0, words.Length - 1200);
@@ -573,30 +648,55 @@ public sealed partial class PilotApplication
                 excerpt = (start == 0 ? "" : "… ") + RelaisVectors.Cut(words[start..], 1200);
             }
             var tokens = TicketLibraryResolutionService.RelaisContentWords(excerpt).ToHashSet(StringComparer.Ordinal);
+            if (aliasMatch.Length > 0) tokens.UnionWith(TicketLibraryResolutionService.RelaisContentWords(aliasMatch));
             if (subjects.Count > 0 && !tokens.Overlaps(subjects)) continue;
             if (subjects.Count > 0 && codes.Length == 0 && context.Count == 0 && RelaisIncidentSubject(question, null).Length > 0) continue;
             if (codes.Length > 0 && !tokens.Overlaps(codes)) continue;
-            if (context.Count > 0 && codes.Length == 0 && !tokens.Overlaps(context)) continue;
-            if (subjects.Count == 0 && codes.Length == 0 && uncommon.Count > 0 && !tokens.Overlaps(uncommon)) continue;
+            if (context.Count > 0 && codes.Length == 0 && !tokens.Overlaps(context) && aliasMatch.Length == 0) continue;
             if (!seen.Add(DashboardService.Normalize(excerpt))) continue;
             var origin = row["record_type"]?.GetValue<string>() == "learning" ? "Proposition extraite d’un message utilisateur, à vérifier"
                 : row["role"]?.GetValue<string>() == "assistant" ? "Réponse proposée par l’assistant, résultat non établi" : "Message utilisateur conservé";
-            var stamp = row["recorded_at"]?.GetValue<string>() ?? row["created_at"]?.GetValue<string>();
+            var stamp = row["correctedAt"]?.GetValue<string>() ?? row["recorded_at"]?.GetValue<string>() ?? row["created_at"]?.GetValue<string>();
             var date = DateTimeOffset.TryParse(stamp, out var parsed) ? parsed : DateTimeOffset.UnixEpoch;
             var id = row["id"]?.GetValue<string>() ?? "";
             var correction = row["correctionNotice"]?.GetValue<string>() ?? "";
-            foreach (var reference in row["references"]?.AsArray() ?? [])
-                if (reference is JsonObject dependency)
-                    _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
-            notes.Add(new RelaisMemoryNote("kbza:" + id, "kbza", origin + (correction.Length > 0 ? " · " + correction : "")
-                + " — " + excerpt + (tokens.Overlaps(subjects) ? " · Sujet commun : " +
-                    string.Join(", ", terms.Where(t => t.Subject && tokens.Contains(t.Key)).Select(t => t.Text).Take(3)) : ""), date)
+            var thread = row["conversation"]?.GetValue<string>() ?? row["session_id"]?.GetValue<string>()
+                ?? (row["references"] as JsonArray)?.FirstOrDefault()?["conversation"]?.GetValue<string>() ?? "";
+            var current = row["currentCorrection"]?.GetValue<string>() ?? "";
+            var body = current.Length > 0 ? "Conseil remplacé · " + current
+                : origin + (correction.Length > 0 ? " · " + correction : "") + " — " + excerpt;
+            if (current.Length == 0 && row["turnPeer"] is JsonObject peer && peer["text"]?.GetValue<string>() is { Length: > 0 } peerText)
+                body = peer["role"]?.GetValue<string>() == "user"
+                    ? "Message utilisateur conservé — " + peerText + "\n" + body
+                    : body + "\nRéponse de l’assistant pour le même échange, sans confirmation indépendante — " + peerText;
+            candidates.Add((new RelaisMemoryNote("kbza:" + id, "kbza", body, date)
             {
-                Thread = row["conversation"]?.GetValue<string>() ?? "",
-                Match = string.Join(" · ", new[] { tokens.Overlaps(subjects) ? "Même produit" : "", tokens.Overlaps(codes) ? "Même code" : "",
+                Thread = thread,
+                Match = string.Join(" · ", new[] { aliasMatch.Length > 0 ? "Alias validé localement" : "",
+                    tokens.Overlaps(subjects) ? "Même produit" : "", tokens.Overlaps(codes) ? "Même code" : "",
                     tokens.Overlaps(context) ? "Termes du problème en commun" : "" }.Where(s => s.Length > 0))
+            }, row, current.Length > 0));
+        }
+        // A conversation gets a single slot, including the dependencies of both speakers.
+        foreach (var group in candidates.GroupBy(item => item.Note.Thread.Length == 0 ? item.Note.Id : item.Note.Thread)
+            .OrderByDescending(group => group.Any(item => item.Current)).Take(4))
+        {
+            var ordered = group.OrderByDescending(item => item.Current)
+                .ThenByDescending(item => item.Row["turnPeer"] is JsonObject)
+                .ThenBy(item => item.Row["record_type"]?.GetValue<string>() == "learning")
+                .ThenBy(item => item.Row["role"]?.GetValue<string>() == "assistant").ToArray();
+            var members = ordered.Take(ordered[0].Current || ordered[0].Row["turnPeer"] is JsonObject ? 1 : 2).ToList();
+            var first = members[0].Note;
+            foreach (var member in members)
+                foreach (var reference in member.Row["references"]?.AsArray() ?? [])
+                    if (reference is JsonObject dependency)
+                        _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
+            notes.Add(first with
+            {
+                Id = first.Thread.Length == 0 ? first.Id : "kbza:" + RelaisMemoryRules.Fingerprint(first.Thread),
+                Text = string.Join("\n", members.Select(member => member.Note.Text)),
+                Match = string.Join(" · ", members.Select(item => item.Note.Match).Where(s => s.Length > 0).Distinct())
             });
-            if (notes.Count == 4) break;
         }
         ReportRelaisComponent("kbza", notes.Count > 0 ? "used" : "skipped", notes.Count > 0 ? notes.Count + " souvenirs cités et revérifiés dans KBZA." : "Aucun souvenir correspondant dans cet espace.");
         return notes;
@@ -615,6 +715,24 @@ public sealed partial class PilotApplication
         var expectedSpace = scope is null ? "" : RelaisMemorySpace();
         var revision = Revision;
         var dependencies = new List<KbzaSource>();
+        if (args.TryGetProperty("branchRefs", out var branch))
+        {
+            if (branch.ValueKind != JsonValueKind.Array || branch.GetArrayLength() is < 1 or > 20 || RelaisPublic || !KbzaReadyForUse()
+                || SessionLocked || Flag(args, "memory") || !Flag(args, "plain") || Flag(args, "learn"))
+                throw new InvalidOperationException("Rouvrez le passage de départ de cette piste.");
+            var branchScope = scope ?? RelaisKbzaScope.Of(await RelaisMemoryInstallationAsync(args, live, ct).ConfigureAwait(false), RelaisPublic, RelaisMemoryOwner());
+            var prior = Text(args, "historyConversationId", 128);
+            foreach (var reference in branch.EnumerateArray())
+            {
+                if (reference.ValueKind != JsonValueKind.Object || Text(reference, "conversation", 128) == prior || reference.GetRawText().Length > 3000)
+                    throw new InvalidOperationException("Cette piste doit avoir son propre fil.");
+                dependencies.Add(new(RelaisConversationSource.Prefix + Text(reference, "id", 128), "", "", reference.GetRawText()));
+            }
+            var verified = await KbzaCallAsync(branchScope, "glpi-conversation-current", new { references = branch }, live,
+                new("", Text(args, "requestId", 80)), ct).ConfigureAwait(false);
+            if (verified["current"]?.GetValue<bool>() != true || revision != Revision)
+                throw new InvalidOperationException("Une source choisie a changé ou n’est plus disponible. Rouvrez le passage avant de poursuivre.");
+        }
         dependencies.AddRange((RelaisThreadOf(args)?.ConversationSources ?? []).Select(KbzaDependency));
         var previousObserved = _kbzaObserved.Value;
         object? result;
@@ -623,6 +741,7 @@ public sealed partial class PilotApplication
         finally { _kbzaObserved.Value = previousObserved; }
         var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
         if (answer is null) return result;
+        if (revision == Revision) await TrackAnswerGuidesAsync(args, answer, ct).ConfigureAwait(false);
         var memoryTurn = answer["memoryCard"] is JsonObject card ? KbzaMemoryTurnOf(Text(args, "question", 128 * 1024), answer, card) : null;
         // A request to retain something is still awaiting its explicit click.
         // Keeping that conversation must not silently confirm it through the

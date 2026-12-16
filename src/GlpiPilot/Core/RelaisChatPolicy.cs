@@ -168,6 +168,47 @@ internal sealed class RelaisTurnFacts : IDisposable
     internal static bool Exhausted => Current is { } facts && facts.Exploration <= TimeSpan.Zero;
     // A bench-only override. Live questions keep all shipped search thresholds.
     internal string Trial { get; init; } = "standard";
+    // Bench only. Never copy a query, ticket number, filename or tool payload to the trace.
+    internal bool Measuring { get; init; }
+    private readonly List<string> _candidates = [];
+    private readonly List<object> _calls = [];
+    private int _loadsFailed, _readCalls;
+    private long? _firstFact;
+    internal void CandidateTickets(IEnumerable<string> ids, bool finalOrder = false)
+    {
+        if (!Measuring) return;
+        lock (_read)
+        {
+            if (finalOrder) _candidates.Clear();
+            foreach (var id in ids)
+            {
+                if (_candidates.Count >= 10) break;
+                if (!string.IsNullOrEmpty(id) && !_candidates.Contains(id)) _candidates.Add(id);
+            }
+        }
+    }
+    internal void Instrument(string kind, int count)
+    {
+        if (!Measuring) return;
+        lock (_read)
+        {
+            if (kind == "load-failure") { _loadsFailed++; return; }
+            if (kind is not ("documents" or "search" or "read" or "solutions" or "help" or "memory" or "rank" or "count" or "next" or "write" or "finish")) return;
+            long ms = _clock.ElapsedMilliseconds;
+            if (count > 0 && kind is "read" or "search" or "solutions" or "documents" or "help" or "count") _firstFact ??= ms;
+            if (_calls.Count < 256) _calls.Add(new { type = kind, ms, resultats = Math.Max(0, count) });
+        }
+    }
+    internal int LoadFailures { get { lock (_read) return _loadsFailed; } }
+    internal object[] Calls { get { lock (_read) return _calls.ToArray(); } }
+    internal object Recall(IReadOnlyList<string>? expected)
+    {
+        lock (_read)
+        {
+            int? rank = expected is { Count: > 0 } ? 1 + _candidates.FindIndex(expected.Contains) : null;
+            return new { candidats = _candidates.Count, rang = rank, premierFaitMs = _firstFact };
+        }
+    }
     internal static int Candidates => Current?.Trial == "wide" ? 10 : RelaisThresholds.SolutionCandidates;
     internal bool HasConsulted { get { lock (_read) return _queries + _checks + _read.Count > 0; } }
     internal bool Incomplete { get; set; }
@@ -178,6 +219,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     {
         lock (_read)
         {
+            Instrument(check ? "count" : "search", total);
             if (check) _checks++;
             else { _queries++; if (total == 0) _empty++; }
         }
@@ -189,11 +231,11 @@ internal sealed class RelaisTurnFacts : IDisposable
         int count;
         lock (_read)
         {
-            _read.Add(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
+            Instrument("read", 1); _readCalls++; _read.Add(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
         }
         Progress?.Invoke($"Fiche {count} relue dans GLPI");
     }
-    internal void Ranked(bool memory, int count) { lock (_read) { if (memory) _memoryRanked += count; else if (DocumentRanking.Value) _documentsRanked += count; else _sourcesRanked += count; } }
+    internal void Ranked(bool memory, int count) { lock (_read) { Instrument("rank", count); if (memory) _memoryRanked += count; else if (DocumentRanking.Value) _documentsRanked += count; else _sourcesRanked += count; } }
     internal string Evaluate(string expected)
     {
         lock (_read)
@@ -205,7 +247,7 @@ internal sealed class RelaisTurnFacts : IDisposable
     }
     internal object Summary()
     {
-        lock (_read) return new { searches = _queries, empty = _empty, lookups = _checks, read = _read.Count,
+        lock (_read) return new { searches = _queries, empty = _empty, lookups = _checks, read = _read.Count, readCalls = _readCalls,
             firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
             memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
     }

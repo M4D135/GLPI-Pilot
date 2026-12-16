@@ -47,9 +47,9 @@ public sealed partial class PilotApplication
             if (data.Rows.Count == 0) throw new InvalidOperationException("Le relevé ne contient aucune ligne.");
             var settings = WorkTicketReferenceSettings(); var reference = IsSimulationInstance ? SimulationReference(index) : TicketReferenceResolver.Resolve(data, data.Rows[index], settings);
             var titleCol = DashboardService.ResolveColumns(data.Headers, settings.Dashboard).FirstOrDefault(c => c.Role == "title")?.Index;
-            p = WorkplaceStore.Remember(doc, reference, titleCol is int col ? data.Rows[index][col] : "Ticket " + reference.Id);
+            p = WorkplaceStore.Remember(doc, reference, titleCol is int col ? data.Rows[index][col] : "Ticket " + reference.Id, previewReplacement: true);
         }
-        else { var known = WorkPersonal(a); p = WorkplaceStore.Remember(doc, new(known.Id, known.Url), known.Title); }
+        else { var known = WorkPersonal(a); p = WorkplaceStore.Remember(doc, new(known.Id, known.Url), known.Title, previewReplacement: true); }
         var displaced = WorkDocument().OpenTicketKeys.Except(doc.OpenTicketKeys).SingleOrDefault();
         if (displaced is not null && Text(a, "replaceKey", 2048) != displaced)
         {
@@ -82,15 +82,30 @@ public sealed partial class PilotApplication
             throw new InvalidOperationException("Choisissez deux onglets ouverts.");
         object Side(PersonalTicket p)
         {
-            if (!IsSimulationInstance) WorkValidateReference(new(p.Id, p.Url));
+            if (IsCachedSource)
+            {
+                var installation = CachedCollectionInstallation();
+                if (installation.Length == 0 || ObjectIdentity.Installation(p.Url) != installation)
+                    throw new InvalidOperationException("Le ticket n’appartient pas à l’installation de cette copie locale.");
+            }
+            else WorkValidateReference(new(p.Id, p.Url));
             var detail = WorkDetail(p.Key);
+            if (WorkplaceStore.TicketKey(detail.Ticket) != p.Key) throw new InvalidOperationException("L’identité de la fiche ne correspond pas à cet onglet.");
             var fields = detail.Sections.Where(s => s.Kind == "fields").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 2).ToArray();
             var timeline = detail.Sections.Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 4).ToArray();
             string Fields(params string[] labels) => string.Join("\n", fields.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
                 .Take(8).Select(r => WorkClip(r[0] + " · " + r[1], 500)));
             string Entries(params string[] labels) => string.Join("\n", timeline.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
                 .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4).Select(r => WorkClip(r[1] + " · " + r[3], 800)));
-            return new { p.Id, detail.Title, detail.ReadAt, product = Fields("produit", "logiciel", "matériel", "version", "catégorie", "product", "software"),
+            // Keep the surrounding product name. An isolated decimal or IP address is not a version.
+            var evidence = new[] { detail.Title }.Concat(fields.Where(r => TicketReadingService.Contains(r[0], "description")
+                || TicketReadingService.Contains(r[0], "version") || TicketReadingService.Contains(r[0], "logiciel"))
+                .Select(r => r[0] + " " + r[1]));
+            const string pattern = @"\b(?:(?:windows|office|android|ios|macos|chrome|firefox|ubuntu|debian|glpi|outlook|teams|excel|word)\s+(?:server\s+)?(?:v(?:ersion)?\s*)?|(?:version|build|release|v)\s*[:=.-]?\s*)\d{1,5}(?:[.]\d{1,6}){0,4}(?:\s*(?:h\d|r\d|sp\d|\d{2}h\d))?\b";
+            var versions = evidence.SelectMany(t => System.Text.RegularExpressions.Regex.Matches(WorkClip(t, 6000), pattern,
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+                .Select(m => m.Value)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12);
+            return new { p.Id, detail.Title, detail.ReadAt, versions = string.Join("\n", versions), product = Fields("produit", "logiciel", "matériel", "version", "catégorie", "product", "software"),
                 symptoms = Fields("description", "symptôme"), actions = Entries("suivi", "tâche", "followup", "task"),
                 result = Entries("solution"), updated = Fields("mise à jour", "modification", "last update"),
                 documents = string.Join("\n", detail.ObservedItems.Where(i => i.Kind == "document").Take(20).Select(i => WorkClip(i.Title + " · " + i.SourceSection, 300))) };
@@ -155,6 +170,7 @@ public sealed partial class PilotApplication
         var doc = WorkDocument().Copy(); var p = WorkplaceStore.Remember(doc, detail.Ticket, detail.Title, open);
         var previousCache = observeSource ? null : WorkMemoryCache(p, detail.Ticket);
         var changes = WorkplaceStore.ObserveRead(p, detail);
+        if (observeSource) p.LatestAction = LastWaitingAction(detail);
         if (observeSource) p.LastReadSource = TicketReadCache.Observe(WorkCacheSource(detail.Ticket), detail);
         else
         {

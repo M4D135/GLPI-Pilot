@@ -77,8 +77,8 @@ export function widgetContent(ctx, widget, activate, more, options = {}) {
     }
     const sample = widget.weatherSelection?.evaluation?.unit === 'percent' ? widget.weatherSelection.evaluation.denominator : data.sample;
     if (!unavailable && Number.isFinite(sample) && (sample < 10 || widget.missingSample > 0) &&
-      (data.unit === '%' || metricShare(data) || widget.weatherSelection?.evaluation?.unit === 'percent'))
-      body.append(caption(`${sample < 10 ? 'Petit effectif, ratio fragile' : 'Base incomplète'} · n = ${formatNumber(sample)}${widget.missingSample == null ? '' : ` · ${formatNumber(widget.missingSample)} valeur(s) absente(s) ou illisible(s)`}`, 'warning'));
+      (data.unit === '%' || data.key === 'satisfaction-score' || data.missingSample != null || metricShare(data) || widget.weatherSelection?.evaluation?.unit === 'percent'))
+      body.append(caption(`${sample < 10 ? 'Petit effectif, mesure fragile' : 'Base incomplète'} · n = ${formatNumber(sample)}${widget.missingSample == null ? '' : ` · ${formatNumber(widget.missingSample)} valeur(s) absente(s) ou illisible(s)`}`, 'warning'));
     if (setting.presentation === 'gauge' && data.value != null) {
       const maximum = setting.targetValue ?? (data.unit === '%' ? 100 : null);
       if (maximum > 0) body.append(gauge(data.value, maximum, `Objectif ${number(maximum, data.unit)}`));
@@ -240,6 +240,8 @@ function distribution(ctx, data, setting, selectBucket) {
   const panel = el('div', { class: `analytics-distribution presentation-${setting.presentation}` });
   if (incompatible) panel.append(caption('Ce résultat est une agrégation par groupe. Ses valeurs et unités sont affichées sans les additionner ni les convertir en parts d’un total.', 'warning'));
   const usable = buckets.filter(b => valueOf(b) != null && Number.isFinite(valueOf(b)));
+  const fragile = usable.filter(b => b.isAggregate && (b.sample < 10 || b.missingSample > 0));
+  if (fragile.length) panel.append(caption('Classement à interpréter avec précaution · ' + fragile.map(b => b.label + ' (n = ' + formatNumber(b.sample) + (b.missingSample ? ', ' + formatNumber(b.missingSample) + ' indéterminées' : '') + ')').join(' · '), 'warning'));
   const positiveTotal = usable.reduce((sum, b) => sum + Math.max(0, valueOf(b)), 0);
   const max = Math.max(1, ...usable.map(b => Math.abs(valueOf(b))));
   if (setting.presentation === 'columns' || setting.presentation === 'pareto') panel.append(columnChart(data, setting, selectBucket));
@@ -270,9 +272,10 @@ function distribution(ctx, data, setting, selectBucket) {
       el('span', { class: 'analytics-bar-label', text: bucket.label }),
       el('span', { class: 'analytics-bar-track' }, el('span', { class: 'analytics-bar-fill', style: { width: `${value == null ? 0 : 100 * Math.abs(value) / max}%`, background: palette[index % palette.length] } })),
       el('strong', { text: number(value, bucket.unit) }));
+    if (bucket.sample == null && !bucket.isAggregate && bucket.count < 10) item.append(el('small', { class: 'warning', text: 'Petit effectif · n = ' + formatNumber(bucket.count) }));
     if (bucket.sample != null) {
-      const missing = bucket.isAggregate && bucket.unit !== '%' ? Math.max(0, bucket.count - bucket.sample) : null;
-      item.append(el('small', { class: bucket.sample < 10 ? 'warning' : '', text: `n=${formatNumber(bucket.sample)}${bucket.sample < 10 ? ' · petit effectif' : ''}${missing ? ` · ${missing} sans mesure` : ''}` }));
+      const missing = bucket.missingSample ?? (bucket.isAggregate && bucket.unit !== '%' ? Math.max(0, bucket.count - bucket.sample) : null);
+      item.append(el('small', { class: bucket.sample < 10 || missing > 0 ? 'warning' : '', text: `n=${formatNumber(bucket.sample)}${bucket.sample < 10 ? ' · petit effectif' : ''}${missing ? ` · ${missing} sans mesure` : ''}` }));
     }
     if (['category', 'active-category'].includes(data.key) && !bucket.isAggregate && data.denominator > 0)
       item.append(el('small', { class: 'analytics-category-share', text: `${number(100 * bucket.count / data.denominator, '%')} du périmètre`, title: `Part sur les ${formatNumber(data.denominator)} lignes du périmètre complet` }));

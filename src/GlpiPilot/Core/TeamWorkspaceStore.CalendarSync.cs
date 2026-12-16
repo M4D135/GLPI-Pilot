@@ -219,6 +219,7 @@ public sealed partial class TeamWorkspaceStore
             if (actor.Length > 0) next.Author = actor;
             next.CreatedAt = old.CreatedAt; next.UpdatedAt = DateTimeOffset.UtcNow; next.CentralRevision = old.CentralRevision;
             next.Revision = old.Revision + 1; next.Pending = true; next.Conflicts = old.Conflicts;
+            CalendarWorkspaceDocuments.RecordBase(next, old);
             await Put(db, tx, next, ct); await Queue(db, tx, next, ct); saved.Add(next);
         }
         await QueueCalendarBatchAsync(db, tx, saved.Select(value => value.Id).ToArray(), ct);
