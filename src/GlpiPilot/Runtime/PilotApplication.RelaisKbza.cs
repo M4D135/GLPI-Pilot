@@ -551,8 +551,9 @@ public sealed partial class PilotApplication
         {
             var question = memoryTurn?.Question ?? Text(args, "question", 128 * 1024);
             var words = memoryTurn?.Answer ?? KbzaVisibleAnswer(answer);
-            if (RelaisMemorySecrets.Found(question) is not null || RelaisMemorySecrets.Found(words) is not null)
-                report = new { state = "filtered", message = "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA." };
+            var finding = RelaisMemorySecrets.Found(question) ?? RelaisMemorySecrets.Found(words);
+            if (KbzaCaptureRefusal(finding) is { } refusal)
+                report = new { state = "filtered", message = refusal };
             else if (question.Length > 0)
             {
                 var liveConversation = Text(args, "conversationId", 64);
@@ -601,6 +602,13 @@ public sealed partial class PilotApplication
         }
         return answer;
     }
+
+    internal static string? KbzaCaptureRefusal(string? finding) => finding switch
+    {
+        null => null,
+        RelaisMemorySecrets.IncompleteCheck => "Le contrôle de confidentialité n’a pas pu se terminer. KBZA n’a pas conservé cet échange.",
+        _ => "Cet échange contient un secret détecté ; il n’a pas été conservé dans KBZA."
+    };
 
     private sealed record KbzaMemoryTurn(string Question, string Answer, string Notice, bool IncludesContent = false);
 

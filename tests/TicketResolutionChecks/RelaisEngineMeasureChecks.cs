@@ -45,7 +45,7 @@ internal static class RelaisEngineMeasureChecks
             && RelaisLocalModel.ShortProcessLoad(new(1532.1, 0, 0, 0, 0, 0, 0), 2000) == 0,
             "The load of a short process must be its run besides the prompt read and the generation.");
         // Only numbers and flags can come out of stderr: the measure type has no text field.
-        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(int) || p.PropertyType == typeof(long) || p.PropertyType == typeof(bool)),
+        Require(typeof(RelaisGenerationMeasure).GetProperties().All(p => p.PropertyType == typeof(double) || p.PropertyType == typeof(double?) || p.PropertyType == typeof(int) || p.PropertyType == typeof(long) || p.PropertyType == typeof(bool)),
             "A measure must carry numbers and flags only.");
         var measure = await Measure(Sample);
         Require(measure == new RelaisGenerationMeasure(1532.1, 171, 845.2, 41, 1203.55, 0, 0), "Measure lines misread: " + measure);
@@ -101,7 +101,10 @@ internal static class RelaisEngineMeasureChecks
     internal static async Task TuningAsync(string root)
     {
         static string N(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var threads = N(Math.Clamp(Environment.ProcessorCount / 2, 1, 6));
+        Require(RelaisEngineTuning.ThreadsFor(8, true) == 4 && RelaisEngineTuning.ThreadsFor(2, true) == 1 && RelaisEngineTuning.ThreadsFor(24, true) == 6
+            && RelaisEngineTuning.ThreadsFor(8, false) == 7 && RelaisEngineTuning.ThreadsFor(1, false) == 1 && RelaisEngineTuning.ThreadsFor(16, false) == 8,
+            "A processor without shared cores must use them all but one, and any other one thread per core.");
+        var threads = N(RelaisEngineTuning.ThreadsFor(Environment.ProcessorCount, RelaisDecisionHardware.SharedCores()));
         // The exact list of the engine before this setting existed.
         string[] before = ["-m", "poids.gguf", "--offline", "--conversation", "--single-turn", "--simple-io", "--no-display-prompt", "--no-escape", "--no-warmup",
             "-c", "4096", "-b", "256", "-ub", "128", "-n", "384", "--temp", "0", "-ngl", "0", "-t", threads, "-sys", "consigne", "-f", "/dev/stdin"];

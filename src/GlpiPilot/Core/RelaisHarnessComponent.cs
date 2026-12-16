@@ -59,7 +59,8 @@ internal static class RelaisHarnessComponent
         {
             if (new FileInfo(ReceiptPath) is not { Exists: true, Length: <= 4096 }) return null;
             var receipt = JsonSerializer.Deserialize<Receipt>(File.ReadAllText(ReceiptPath));
-            return receipt is { Sha256.Length: 64, Bytes: > 0 } && receipt.Version == Version && receipt.Archive.Equals(Published.Sha256, StringComparison.OrdinalIgnoreCase) && Expects(receipt.Sha256, ExecutableSha256) ? receipt : null;
+            // JSON can omit or null a constructor argument even when its C# annotation is non-nullable.
+            return receipt is { Sha256.Length: 64, Bytes: > 0 } && receipt.Version == Version && string.Equals(receipt.Archive, Published.Sha256, StringComparison.OrdinalIgnoreCase) && Expects(receipt.Sha256, ExecutableSha256) ? receipt : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }

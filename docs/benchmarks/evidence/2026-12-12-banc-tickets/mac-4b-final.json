@@ -1,0 +1,686 @@
+{
+  "date": "2026-12-12",
+  "plateforme": "Apple M5, macOS arm64, CPU sur machine partagée",
+  "generation": "qwen3.8-4b-distill",
+  "initial": "335bb7234abaa9bbb70610cb9a71c68bab0ce4ab",
+  "intermediaire": "7f5ff2f5b2b4545c21df69ef5aa1474ae4377d04",
+  "final": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+  "portee": "Cœur TicketLibraryRelaisAssistant, politique de preuve stricte, 12 tickets synthétiques, sans fiches générales. Le suivi imprimante-file-5 est observé sans verdict. Les temps comprennent toute la réponse. Les reprises du fil sont observées dans chaque variante.",
+  "poids_verifies": [
+    {
+      "id": "qwen3.8-4b-distill",
+      "sha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+      "octets": 2783446304
+    },
+    {
+      "id": "bge-m3",
+      "sha256": "6d39681b26c61279ac1f82db35a04a05009e94c415b51c858ff571489a82fc06",
+      "octets": 437778496
+    },
+    {
+      "id": "bge-reranker-v2-m3",
+      "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
+      "octets": 635676416
+    }
+  ],
+  "variantes": {
+    "sans": {
+      "cas": [
+        {
+          "id": "imprimante-file-1",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [
+              "10001",
+              "10003"
+            ],
+            "duree_s": 210.772,
+            "premiers_passages_s": 167.409,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001,10003"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [
+              "10001",
+              "10003"
+            ],
+            "duree_s": 110.749,
+            "premiers_passages_s": 63.35,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001,10003"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [
+              "10001"
+            ],
+            "duree_s": 80.343,
+            "premiers_passages_s": 44.106,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          }
+        },
+        {
+          "id": "imprimante-file-5",
+          "initial": {
+            "verdict": "observee",
+            "sources": [
+              "10001",
+              "10003"
+            ],
+            "duree_s": 44.098,
+            "premiers_passages_s": 28.564,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          },
+          "intermediaire": {
+            "verdict": "observee",
+            "sources": [],
+            "duree_s": 9.692,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          },
+          "final": {
+            "verdict": "observee",
+            "sources": [
+              "10001",
+              "10005"
+            ],
+            "duree_s": 30.438,
+            "premiers_passages_s": 7.549,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          }
+        },
+        {
+          "id": "imprimante-traits-4",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [
+              "10009",
+              "10012"
+            ],
+            "duree_s": 17.701,
+            "premiers_passages_s": 4.182,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": false
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [
+              "10009"
+            ],
+            "duree_s": 17.2,
+            "premiers_passages_s": 6.032,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": true,
+            "point_10009_avec_capteur_cis": true,
+            "miroir_dans_apercu_ou_reponse": false
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [
+              "10009"
+            ],
+            "duree_s": 13.989,
+            "premiers_passages_s": 4.752,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": true,
+            "point_10009_avec_capteur_cis": true,
+            "miroir_dans_apercu_ou_reponse": false
+          }
+        },
+        {
+          "id": "hors-1",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 9.369,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 38.274,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 9.699,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          }
+        }
+      ],
+      "sha256_bruts": {
+        "initial": "7f1cdd8b0ce485c503eede7fad73c31f6d319d15156d15a34466766198ca91e2",
+        "intermediaire": "13c8ab582e6bdb172dd0284164620283cbcdbce4e0748ceec449d00de635621a",
+        "final": "f9701cf563332c6592a68ebd29d475f5e411d6a87cd881ce1bcadf54b8895606"
+      },
+      "reussies_finales": 3,
+      "non_jugees_finales": 1
+    },
+    "avec": {
+      "cas": [
+        {
+          "id": "imprimante-file-1",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [
+              "10001"
+            ],
+            "duree_s": 58.653,
+            "premiers_passages_s": 33.263,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 10,
+            "temps_reclasseur_s": 2.047,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [
+              "10001"
+            ],
+            "duree_s": 203.32,
+            "premiers_passages_s": 121.896,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 10,
+            "temps_reclasseur_s": 11.739,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [
+              "10001"
+            ],
+            "duree_s": 68.192,
+            "premiers_passages_s": 35.974,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 10,
+            "temps_reclasseur_s": 1.946,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10001,10003,10005",
+                "obtenu": "10001"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ]
+          }
+        },
+        {
+          "id": "imprimante-file-5",
+          "initial": {
+            "verdict": "observee",
+            "sources": [],
+            "duree_s": 12.621,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          },
+          "intermediaire": {
+            "verdict": "observee",
+            "sources": [],
+            "duree_s": 19.9,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          },
+          "final": {
+            "verdict": "observee",
+            "sources": [],
+            "duree_s": 17.273,
+            "premiers_passages_s": 10.443,
+            "erreur": null,
+            "appels_reclasseur": 0,
+            "paires_reclasseur": 0,
+            "temps_reclasseur_s": 0.0,
+            "reprise_fil": true,
+            "depend_de": "imprimante-file-1",
+            "criteres": []
+          }
+        },
+        {
+          "id": "imprimante-traits-4",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [
+              "10009",
+              "10012"
+            ],
+            "duree_s": 90.129,
+            "premiers_passages_s": 9.818,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 8,
+            "temps_reclasseur_s": 1.568,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": false
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [
+              "10009"
+            ],
+            "duree_s": 42.934,
+            "premiers_passages_s": 24.321,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 8,
+            "temps_reclasseur_s": 14.693,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": true,
+            "point_10009_avec_capteur_cis": true,
+            "miroir_dans_apercu_ou_reponse": false
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [
+              "10009"
+            ],
+            "duree_s": 18.23,
+            "premiers_passages_s": 5.493,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 8,
+            "temps_reclasseur_s": 1.168,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "citation exacte d’un ticket attendu",
+                "ok": true,
+                "attendu": "10009",
+                "obtenu": "10009"
+              },
+              {
+                "nom": "chaque citation appartient à sa source",
+                "ok": true,
+                "attendu": "toutes",
+                "obtenu": "toutes"
+              }
+            ],
+            "aucune_citation_supplementaire": true,
+            "point_10009_avec_capteur_cis": true,
+            "miroir_dans_apercu_ou_reponse": false
+          }
+        },
+        {
+          "id": "hors-1",
+          "initial": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 20.184,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 9,
+            "temps_reclasseur_s": 1.699,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "intermediaire": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 20.509,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 9,
+            "temps_reclasseur_s": 1.756,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          },
+          "final": {
+            "verdict": "reussie",
+            "sources": [],
+            "duree_s": 12.169,
+            "premiers_passages_s": null,
+            "erreur": null,
+            "appels_reclasseur": 1,
+            "paires_reclasseur": 9,
+            "temps_reclasseur_s": 1.038,
+            "reprise_fil": false,
+            "depend_de": null,
+            "criteres": [
+              {
+                "nom": "abstention explicite sans citation",
+                "ok": true,
+                "attendu": "oui",
+                "obtenu": "oui"
+              }
+            ]
+          }
+        }
+      ],
+      "sha256_bruts": {
+        "initial": "b3ce33c7b4642dd35a86051cbfe3e51f84c4f2b559465cd257e8150e29b122f8",
+        "intermediaire": "08d8670c7348b55a8ee4fb5532b1fc4ac963915097706e6b732f5610f849e5e4",
+        "final": "0524f9696fecf58d40e1075e1fcb22b1f5603b3281482ecb629894a5d185c6c0"
+      },
+      "reussies_finales": 3,
+      "non_jugees_finales": 1
+    }
+  },
+  "commandes": [
+    {
+      "etape": "build-protocole",
+      "code": 0,
+      "debut": "2026-12-12T15:06:39+01:00",
+      "fin": "2026-12-12T15:06:48+01:00"
+    },
+    {
+      "etape": "parcours-4b",
+      "code": 0,
+      "debut": "2026-12-12T15:06:50+01:00",
+      "fin": "2026-12-12T15:11:05+01:00"
+    },
+    {
+      "etape": "export-comparables",
+      "code": 0,
+      "debut": "2026-12-12T15:11:05+01:00",
+      "fin": "2026-12-12T15:11:05+01:00"
+    },
+    {
+      "etape": "strict-initial-sans",
+      "code": 0,
+      "debut": "2026-12-12T15:11:05+01:00",
+      "fin": "2026-12-12T15:11:05+01:00"
+    },
+    {
+      "etape": "strict-7f5ff2f-sans",
+      "code": 0,
+      "debut": "2026-12-12T15:11:05+01:00",
+      "fin": "2026-12-12T15:11:05+01:00"
+    },
+    {
+      "etape": "strict-initial-avec",
+      "code": 0,
+      "debut": "2026-12-12T15:11:05+01:00",
+      "fin": "2026-12-12T15:11:06+01:00"
+    },
+    {
+      "etape": "strict-7f5ff2f-avec",
+      "code": 0,
+      "debut": "2026-12-12T15:11:06+01:00",
+      "fin": "2026-12-12T15:11:06+01:00"
+    }
+  ],
+  "sortie_comparateur_final_sans_avec": 0,
+  "comparateur_sha256": "d235607a5ff26acc4abbdcc4cd949ae8b00f3cd34f3cd4f31049aadf9da5215f",
+  "charge_1min": {
+    "n": 9,
+    "min": 10.24,
+    "mediane": 12.03,
+    "max": 15.85,
+    "debut": "2026-12-12T15:06:50+01:00",
+    "fin": "2026-12-12T15:10:50+01:00"
+  }
+}

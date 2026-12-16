@@ -1,0 +1,76 @@
+{
+  "candidate": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+  "host": "13th Gen Intel(R) Core(TM) i5-1335U",
+  "gpus": [
+    "Intel(R) UHD Graphics"
+  ],
+  "windowsBuild": 26300,
+  "model": "qwen3.8-4b-distill-q4_k_m.gguf",
+  "modelSha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+  "driverSha256": "40cfae9c6f6eb33dd0a15c69de9c950f331184731a4ab3dedd13520f1ecb840e",
+  "driverSourceSha256": "07737bac8ec3591fd555d3d023e11af230d4f85de29d25ee49ed4c5fd87f012b",
+  "mode": "RelaisLlamaWorker.ForPackAsync, deux tubes anonymes, --relais-llama-worker",
+  "scenario": "Generation contrainte Paris puis fermeture de stdin. Parent vivant, horloge monotone, double attente Win32 sur le meme handle, aucun Dispose avant mesure. Profil et extraction .NET isoles, sans bureau.",
+  "passed": 1,
+  "editions": [
+    {
+      "edition": "PROD",
+      "archive": "GLPI-Pilot_5.9.0_PROD_Windows-x64.zip",
+      "archiveSha256": "5e4f75b9698dcc09bc7a54d827ae0d73e3a9f295e1867b598a1fcdfdbdb7a040",
+      "exe": "GLPI-Pilot.exe",
+      "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+      "cpuFilesVerified": 26,
+      "startUtc": "2026-12-12T11:27:25.4198452Z",
+      "endUtc": "2026-12-12T11:27:30.2768661Z",
+      "driverPid": 3708,
+      "driverExitCode": 0,
+      "observedDirectChildWorkerPid": 15368,
+      "dotnetBundleIsolated": true,
+      "remainingPids": [],
+      "result": {
+        "measured": {
+          "hostPid": 15368,
+          "hostName": "GLPI-Pilot.exe",
+          "exeSha256": "926bd295983cc4f4380838cab20e7e6dea260fe571f9063042076efd8fb5682b",
+          "msStartup": 270.8159,
+          "backend": "CPU",
+          "modules": [
+            "ggml-base.dll",
+            "ggml-cpu-alderlake.dll",
+            "ggml-rpc.dll",
+            "ggml.dll",
+            "libomp.dll",
+            "llama.dll"
+          ],
+          "answer": "Paris",
+          "Status": "ok",
+          "Loaded": true,
+          "LoadMs": 1901.7,
+          "PromptTokens": 30,
+          "PromptMs": 957.04,
+          "GeneratedTokens": 1,
+          "GenerationMs": 152.68,
+          "FirstOutputMs": 2950.9,
+          "totalMs": 3520.0264,
+          "peakMemoryBytes": 4831813632,
+          "grammar": "root ::= \"Paris\"",
+          "temperature": 0
+        },
+        "stopped": true,
+        "parentPid": 3708,
+        "stdinCloseMs": 0.0534,
+        "firstWaitBudgetMs": 300,
+        "firstWait": 258,
+        "graceObservedMs": 300.6287,
+        "finalWait": 0,
+        "totalWaitBudgetMs": 15000,
+        "shutdownMs": 548.1184,
+        "queried": true,
+        "workerExitCode": 0
+      },
+      "passed": true,
+      "stdoutSha256": "3ab755d41c3dc56209f4f5668cb0f57c4cc2f452621d454e08c7386cae5e67bd",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

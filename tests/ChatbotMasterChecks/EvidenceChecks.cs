@@ -10,9 +10,13 @@ internal static class EvidenceChecks
         foreach (var (label, answer, sources, accepted) in new (string, string, string[], bool)[]
         {
             ("exact original passage with its citation", Verified + " [1]", [Verified], true),
+            ("whole original across two lines", "Ne redémarrez pas le module.\nLe contrôle est en cours. [1]", ["Ne redémarrez pas le module.\nLe contrôle est en cours."], true),
+            ("a line losing the condition of a multiline original", "Redémarrez le module. [1]", ["Seulement après autorisation.\nRedémarrez le module."], false),
             ("empty wording", "", [Verified], false),
             ("no evidence", Verified + " [1]", [], false),
             ("missing citation", Verified, [Verified], false),
+            ("extra citation to an unrelated passage", Verified + " [1][2]", [Verified, "Le clavier a été remplacé."], false),
+            ("two independent copies document the same statement", Verified + " [1][2]", [Verified, Verified], true),
             ("zero citation", Verified + " [0]", [Verified], false),
             ("out-of-range citation", Verified + " [2]", [Verified], false),
             ("one unsupported factual paragraph", Verified + " [1]\nLe pare-feu autorise tous les accès.", [Verified], false),
@@ -31,6 +35,16 @@ internal static class EvidenceChecks
         });
 
         using var strict = RelaisChatPolicy.Use(RelaisChatPolicy.Snapshot(PolicyChecks.Configuration, "technical"));
+        await MasterCheck.Run("a clipped preview selects the original and never validates a missing final qualification", async () =>
+        {
+            var original = string.Concat(Enumerable.Repeat("Le module est actuellement en observation. ", 15)) + "La réparation reste à confirmer.";
+            var preview = RelaisAnswer.TicketPiece("Module", "Support", "Module arrêté", original, false);
+            MasterCheck.Require(preview.Contains("Aperçu incomplet") && !preview.Contains("reste à confirmer"), "a clipped source was presented as a complete passage");
+            Task<string> Select(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) => Task.FromResult("Utiles : 1\n[1]");
+            var reply = await RelaisAnswer.ComposeAsync(Select, [preview], false, true, false, new("Quel est le résultat ?"), null, CancellationToken.None, excerpts: [original]);
+            MasterCheck.Require(reply.Text.Length == 0 && reply.Cited.SequenceEqual([1]) &&
+                !RelaisEvidenceGate.Accept(RelaisAnswer.Part(original, 520) + " [1]", [original]), "a cut prefix could stand in for the whole evidence");
+        });
         await MasterCheck.Run("strict Compose with no sources abstains without a writer call or a visible draft", async () =>
         {
             int calls = 0, shown = 0;
@@ -55,6 +69,21 @@ internal static class EvidenceChecks
             var answer = await RelaisAnswer.ComposeAsync(Write, [Verified], false, true, true, new("Quel port utilise le service ?"), _ => shown++, CancellationToken.None);
             MasterCheck.Require(calls == 1 && !offeredStream && shown == 0 && answer.Text.Contains(Verified, StringComparison.Ordinal) && answer.Cited.SequenceEqual([1]), "admitted reply leaked before checking or lost its citation");
         });
+        await MasterCheck.Run("a ticket description cannot be emitted as its documented resolution", async () =>
+        {
+            const string symptom = "Le clavier a cessé de répondre.";
+            var input = RelaisAnswer.TicketPiece("Périphérique", "", symptom, Verified, false);
+            Task<string> Write(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1\n" + symptom + " [1]");
+            var answer = await RelaisAnswer.ComposeAsync(Write, [input], false, true, true, new("Quel geste a été fait ?"),
+                null, CancellationToken.None, excerpts: [Verified]);
+            MasterCheck.Require(answer.Text.Length == 0, "a symptom was rendered as an attested action");
+            Task<string> Exact(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1\n" + Verified + " [1]");
+            answer = await RelaisAnswer.ComposeAsync(Exact, [input], false, true, true, new("Quel geste a été fait ?"),
+                null, CancellationToken.None, excerpts: [Verified]);
+            MasterCheck.Require(answer.Text.Contains(Verified, StringComparison.Ordinal), "the actual solution was discarded with the metadata");
+        });
         await MasterCheck.Run("strict Compose replaces an invented value with source references and never shows the rejected draft", async () =>
         {
             var visible = new List<string>();
@@ -64,6 +93,14 @@ internal static class EvidenceChecks
             MasterCheck.Require(answer.Text.Length == 0 && answer.Cited.SequenceEqual([1]) && visible.Count == 0, "fabricated draft escaped or removed the exact-excerpt fallback sources");
             var quote = RelaisAnswer.Quote([("Ticket vérifié", RelaisAnswerText.Steps(Verified))], true, true, new("Quel port ?"));
             MasterCheck.Require(quote.Text.Contains(Verified, StringComparison.Ordinal) && !quote.Text.Contains("8443", StringComparison.Ordinal), "deterministic fallback changed the original evidence");
+        });
+        await MasterCheck.Run("a second citation that does not support the sentence is also removed from the fallback cards", async () =>
+        {
+            Task<string> Write(RelaisWriting _, string text, CancellationToken ct, Action<string>? stream) =>
+                Task.FromResult("Utiles : 1, 2\n" + Verified + " [1][2]");
+            var answer = await RelaisAnswer.ComposeAsync(Write, [Verified, "Le clavier a été remplacé."], false, true, true,
+                new("Quel port utilise le service ?"), null, CancellationToken.None);
+            MasterCheck.Require(answer.Cited.SequenceEqual([1]), "an unrelated fallback card survived citation validation");
         });
         await MasterCheck.Run("question and previous model answer do not authorize a new precise value", async () =>
         {
@@ -147,6 +184,17 @@ internal static class EvidenceChecks
             var sourced = RelaisHarnessAnswer.Sourced(Result("Le redémarrage du serveur a résolu le problème. [42]"), tools);
             MasterCheck.Require(sourced.Text.Contains(failed, StringComparison.Ordinal) && !sourced.Text.Contains("a résolu", StringComparison.Ordinal), "contradictory OpenCode result was admitted");
         });
+        await MasterCheck.Run("a read ticket cited by OpenCode cannot replace the requested ticket", () =>
+        {
+            var tools = new FixtureTools();
+            tools.Tickets.Add(FixtureTools.Detail);
+            tools.Tickets.Add(new("73", "https://glpi-fixture.invalid/front/ticket.form.php?id=73", "Clavier", Solution: "Le clavier a été remplacé."));
+            var sourced = RelaisHarnessAnswer.Sourced(Result(Verified + " [42][73]"), tools, "Quel port est indiqué dans le ticket #42 ?");
+            MasterCheck.Require(sourced.Cited.Count == 1 && sourced.Cited[0].Ticket?.Id == "42" && sourced.Others.Count == 0 &&
+                !sourced.Text.Contains("clavier", StringComparison.OrdinalIgnoreCase), "an unrelated read ticket was cited or shown as a nearby card");
+            var absent = RelaisHarnessAnswer.Sourced(Result("Le clavier a été remplacé. [73]"), tools, "Le ticket #42 prescrit-il de remplacer le clavier ?");
+            MasterCheck.Require(absent.Cited.Count == 0 && !absent.Text.Contains("a été remplacé", StringComparison.Ordinal), "the component certified an action from a different ticket");
+        });
         await MasterCheck.Run("a verified native ticket count replaces all generated wording including an invented solved status", () =>
         {
             var tools = new FixtureTools(); tools.Counts.Add("Total : 180000 tickets");
@@ -155,6 +203,12 @@ internal static class EvidenceChecks
             var falseStatus = RelaisHarnessAnswer.Sourced(Result("Les 180000 tickets sont tous résolus."), tools);
             MasterCheck.Require(valid.Text == "Total : 180000 tickets" && invalid.Text == valid.Text && falseStatus.Text == valid.Text,
                 "count evidence authorized unrelated advice, an invented outcome or regenerated count wording");
+            var count = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de tickets sont ouverts ?");
+            var repair = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Comment rétablir la prise réseau dans ce ticket ?");
+            var duration = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de temps a duré la panne du ticket ?");
+            var hardware = RelaisHarnessAnswer.Sourced(Result("Total"), tools, "Combien de claviers ce ticket mentionne-t-il ?");
+            MasterCheck.Require(count.Text == valid.Text && repair.Text == RelaisChatPolicy.Unknown && duration.Text == RelaisChatPolicy.Unknown && hardware.Text == RelaisChatPolicy.Unknown,
+                "a count of tickets was offered as evidence for a repair or its duration");
         });
     }
 

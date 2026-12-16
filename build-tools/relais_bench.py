@@ -19,6 +19,8 @@ def load(path):
     report = json.loads(pathlib.Path(path).read_text(encoding='utf-8-sig'))
     if not isinstance(report, dict) or report.get('format') != FORMAT or not isinstance(report.get('questions'), list):
         raise ValueError(f'{path}: rapport du banc inattendu (format attendu {FORMAT})')
+    if 'complet' in report and not isinstance(report['complet'], bool):
+        raise ValueError(f'{path}: complet doit être un booléen JSON (true ou false)')
     ids = [question['id'] for question in report['questions']]
     if len(ids) != len(set(ids)):
         raise ValueError(f'{path}: identifiants de questions en double')
@@ -179,19 +181,50 @@ def summary(report):
     return lines
 
 
+def definition_change(before, after):
+    """Report observable changes without disclosing question text or expected values."""
+    confidential = before.get('confidentielle') or after.get('confidentielle')
+    if not confidential and before.get('question') is not None and after.get('question') is not None:
+        if before['question'] != after['question']:
+            return 'texte de la question différent'
+    if 'enchaine' in before and 'enchaine' in after and before['enchaine'] != after['enchaine']:
+        return 'enchaînement différent'
+    # Errors report an execution failure; skipped and unjudged questions do not report the expected criteria.
+    if any(row['verdict'] not in ('reussie', 'echouee') or 'criteres' not in row for row in (before, after)):
+        return None
+    old = {criterion['nom']: criterion.get('attendu') for criterion in before['criteres']}
+    new = {criterion['nom']: criterion.get('attendu') for criterion in after['criteres']}
+    if old.keys() != new.keys():
+        return 'critères vérifiés différents'
+    if not confidential and any(old[key] is not None and new[key] is not None and old[key] != new[key] for key in old):
+        return 'attentes différentes'
+    return None
+
+
 def compare(before, after):
-    """Lines describing what changed between two runs of the same questions, and the regressions."""
+    """Compare equivalent question IDs and return differences that prevent strict acceptance."""
     old = {question['id']: question for question in before['questions']}
     new = {question['id']: question for question in after['questions']}
-    lines, regressions = [], []
+    lines, differences = [], []
     for name, report in (('Avant', before), ('Après', after)):
         lines.append(f"{name} : application {report.get('application', '?')} {str(report.get('commit', ''))[:7]} · {report.get('modele', '?')} · {report.get('raisonnement', '?')}"
                      + (f" · {report['source']}" if report.get('source') else '')
                      + (f" · réglage {report['reglageMoteur']}" if report.get('reglageMoteur') else '')
                      + (f" · {report['moteurDemande']}" if report.get('moteurDemande') else '')
                      + (f" · reclassement {report['reclassement']}" if report.get('reclassement') else ''))
-    shared = [key for key in old if key in new]
-    for key in shared:
+        if not report.get('complet', True):
+            lines.append(f'COMPARAISON PARTIELLE {name} : passage interrompu ; seules les questions présentes sont comparées.')
+    shared = []
+    for key in old:
+        if key not in new:
+            continue
+        change = definition_change(old[key], new[key])
+        if change:
+            line = f'NON COMPARABLE {key} : {change}'
+            differences.append(line)
+            lines.append(line)
+            continue
+        shared.append(key)
         was, now = old[key]['verdict'], new[key]['verdict']
         if was == now:
             continue
@@ -199,13 +232,19 @@ def compare(before, after):
         if now == 'erreur':
             detail = (new[key].get('erreur') or {}).get('message', '')
         line = f'{key} : {was} → {now}' + (f' ({detail})' if detail else '')
-        if was == 'reussie' and now in ('echouee', 'erreur'):
-            regressions.append(line)
-            lines.append('RÉGRESSION ' + line)
+        if was == 'reussie':
+            differences.append(line)
+            # A skipped or unjudged answer lost its evidence; it does not prove a functional regression.
+            lines.append(('RÉGRESSION ' if now in ('echouee', 'erreur') else 'PREUVE PERDUE ') + line)
         elif now == 'reussie':
             lines.append('PROGRÈS ' + line)
         else:
             lines.append('CHANGEMENT ' + line)
+    for key in old:
+        if key not in new and old[key]['verdict'] == 'reussie':
+            line = f'{key} : reussie → absente du rapport'
+            differences.append(line)
+            lines.append('PREUVE PERDUE ' + line)
     for key in shared:
         was, now = old[key]['dureeS'], new[key]['dureeS']
         if 'erreur' in (old[key]['verdict'], new[key]['verdict']) or abs(now - was) < 2 or abs(now - was) < .25 * max(was, .1):
@@ -236,7 +275,7 @@ def compare(before, after):
     for label, keys in (('Questions retirées', [k for k in old if k not in new]), ('Questions ajoutées', [k for k in new if k not in old])):
         if keys:
             lines.append(f'{label} : ' + ', '.join(keys))
-    return lines, regressions
+    return lines, differences
 
 
 def main(arguments=None):
@@ -246,14 +285,24 @@ def main(arguments=None):
     both = commands.add_parser('compare', help='comparer deux passages du même fichier de questions')
     both.add_argument('before')
     both.add_argument('after')
-    both.add_argument('--strict', action='store_true', help='code de sortie 1 si une question réussie ne réussit plus')
+    both.add_argument('--strict', action='store_true', help='code 1 si une réussite est perdue ou un identifiant non comparable, code 2 si un passage est interrompu')
     args = parser.parse_args(arguments)
-    if args.command == 'resume':
-        print('\n'.join(summary(load(args.report))))
-        return 0
-    lines, regressions = compare(load(args.before), load(args.after))
+    try:
+        if args.command == 'resume':
+            print('\n'.join(summary(load(args.report))))
+            return 0
+        before, after = load(args.before), load(args.after)
+    except ValueError as error:
+        parser.error(str(error))
+    lines, differences = compare(before, after)
     print('\n'.join(lines))
-    return 1 if args.strict and regressions else 0
+    if not args.strict:
+        return 0
+    # Older reports do not declare completeness. Explicit interruptions cannot pass a strict comparison,
+    # even if every question written before the stop still succeeded. Keep the report and its losses visible.
+    if any(not report.get('complet', True) for report in (before, after)):
+        return 2
+    return 1 if differences else 0
 
 
 if __name__ == '__main__':

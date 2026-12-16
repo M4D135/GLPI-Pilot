@@ -1,0 +1,233 @@
+{
+  "avant": {
+    "revision": "7f5ff2f5b2b4545c21df69ef5aa1474ae4377d04",
+    "population": {
+      "tickets": 878,
+      "eligibility": 425,
+      "excluded": {
+        "moins_de_trois_termes_ou_aucun_indice_hors_titre": 453
+      },
+      "querySetSha256": "6e462427088f4e7297fc01e7417662d48a88a6562270e56693c3398cd2e5d38d",
+      "publicInputWords": 189,
+      "sourceProjectionSha256": "5bc13deada59ae3efac3a0328f5013ed003116d3199e61827771c76fee37f5d4"
+    },
+    "metrics": {
+      "attributs_litteraux": {
+        "n": 425,
+        "distinctQueries": 407,
+        "hit1": 166,
+        "hit5": 305,
+        "hit10": 356,
+        "mrr10": 0.5302,
+        "latencyMsMedian": 10.18,
+        "latencyMsP95": 21.74
+      },
+      "cas_apparies_litteraux": {
+        "n": 236,
+        "distinctQueries": 228,
+        "hit1": 93,
+        "hit5": 166,
+        "hit10": 195,
+        "mrr10": 0.5271,
+        "latencyMsMedian": 10.3,
+        "latencyMsP95": 21.25
+      },
+      "cas_apparies_un_terme_remplace": {
+        "n": 236,
+        "distinctQueries": 228,
+        "hit1": 35,
+        "hit5": 87,
+        "hit10": 131,
+        "mrr10": 0.253,
+        "latencyMsMedian": 9.78,
+        "latencyMsP95": 21.09
+      },
+      "statut_2": {
+        "n": 269,
+        "distinctQueries": 262,
+        "hit1": 102,
+        "hit5": 182,
+        "hit10": 216,
+        "mrr10": 0.5099,
+        "latencyMsMedian": 9.84,
+        "latencyMsP95": 21.25
+      },
+      "statut_3": {
+        "n": 7,
+        "distinctQueries": 7,
+        "hit1": 4,
+        "hit5": 6,
+        "hit10": 7,
+        "mrr10": 0.6635,
+        "latencyMsMedian": 8.61,
+        "latencyMsP95": 12.07
+      },
+      "statut_4": {
+        "n": 136,
+        "distinctQueries": 133,
+        "hit1": 55,
+        "hit5": 107,
+        "hit10": 121,
+        "mrr10": 0.5604,
+        "latencyMsMedian": 10.84,
+        "latencyMsP95": 22.54
+      },
+      "statut_5": {
+        "n": 9,
+        "distinctQueries": 9,
+        "hit1": 3,
+        "hit5": 7,
+        "hit10": 9,
+        "mrr10": 0.5344,
+        "latencyMsMedian": 8.13,
+        "latencyMsP95": 22.13
+      },
+      "statut_6": {
+        "n": 4,
+        "distinctQueries": 4,
+        "hit1": 2,
+        "hit5": 3,
+        "hit10": 3,
+        "mrr10": 0.625,
+        "latencyMsMedian": 10.7,
+        "latencyMsP95": 17.16
+      }
+    },
+    "warnings": [
+      "Les requêtes littérales ont été construites à partir de la description cible.",
+      "La présence du ticket connu est jugée ; les autres résultats peuvent également convenir.",
+      "Seuls les dix premiers rangs sont observés."
+    ]
+  },
+  "apres": {
+    "revision": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+    "population": {
+      "tickets": 878,
+      "eligibility": 425,
+      "excluded": {
+        "moins_de_trois_termes_ou_aucun_indice_hors_titre": 453
+      },
+      "querySetSha256": "6e462427088f4e7297fc01e7417662d48a88a6562270e56693c3398cd2e5d38d",
+      "publicInputWords": 189,
+      "sourceProjectionSha256": "5bc13deada59ae3efac3a0328f5013ed003116d3199e61827771c76fee37f5d4"
+    },
+    "metrics": {
+      "attributs_litteraux": {
+        "n": 425,
+        "distinctQueries": 407,
+        "hit1": 348,
+        "hit5": 416,
+        "hit10": 424,
+        "mrr10": 0.8903,
+        "latencyMsMedian": 8.19,
+        "latencyMsP95": 15.6
+      },
+      "cas_apparies_litteraux": {
+        "n": 236,
+        "distinctQueries": 228,
+        "hit1": 196,
+        "hit5": 229,
+        "hit10": 235,
+        "mrr10": 0.894,
+        "latencyMsMedian": 8.54,
+        "latencyMsP95": 15.78
+      },
+      "cas_apparies_un_terme_remplace": {
+        "n": 236,
+        "distinctQueries": 228,
+        "hit1": 66,
+        "hit5": 118,
+        "hit10": 149,
+        "mrr10": 0.384,
+        "latencyMsMedian": 8.1,
+        "latencyMsP95": 14.94
+      },
+      "statut_2": {
+        "n": 269,
+        "distinctQueries": 262,
+        "hit1": 219,
+        "hit5": 263,
+        "hit10": 268,
+        "mrr10": 0.8892,
+        "latencyMsMedian": 8.11,
+        "latencyMsP95": 15.6
+      },
+      "statut_3": {
+        "n": 7,
+        "distinctQueries": 7,
+        "hit1": 6,
+        "hit5": 7,
+        "hit10": 7,
+        "mrr10": 0.9286,
+        "latencyMsMedian": 7.1,
+        "latencyMsP95": 11.71
+      },
+      "statut_4": {
+        "n": 136,
+        "distinctQueries": 133,
+        "hit1": 114,
+        "hit5": 133,
+        "hit10": 136,
+        "mrr10": 0.896,
+        "latencyMsMedian": 8.43,
+        "latencyMsP95": 15.2
+      },
+      "statut_5": {
+        "n": 9,
+        "distinctQueries": 9,
+        "hit1": 7,
+        "hit5": 9,
+        "hit10": 9,
+        "mrr10": 0.8889,
+        "latencyMsMedian": 7.89,
+        "latencyMsP95": 15.8
+      },
+      "statut_6": {
+        "n": 4,
+        "distinctQueries": 4,
+        "hit1": 2,
+        "hit5": 4,
+        "hit10": 4,
+        "mrr10": 0.7083,
+        "latencyMsMedian": 8.49,
+        "latencyMsP95": 12.58
+      }
+    },
+    "warnings": [
+      "Les requêtes littérales ont été construites à partir de la description cible.",
+      "La présence du ticket connu est jugée ; les autres résultats peuvent également convenir.",
+      "Seuls les dix premiers rangs sont observés."
+    ]
+  },
+  "changements": {
+    "litteral": {
+      "1": {
+        "gains": 182,
+        "pertes": 0
+      },
+      "5": {
+        "gains": 111,
+        "pertes": 0
+      },
+      "10": {
+        "gains": 68,
+        "pertes": 0
+      }
+    },
+    "substitution": {
+      "1": {
+        "gains": 32,
+        "pertes": 1
+      },
+      "5": {
+        "gains": 33,
+        "pertes": 2
+      },
+      "10": {
+        "gains": 21,
+        "pertes": 3
+      }
+    }
+  },
+  "totauxDesResultatsIdentiques": true
+}

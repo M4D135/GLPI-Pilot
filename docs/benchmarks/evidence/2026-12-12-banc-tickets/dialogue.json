@@ -1,0 +1,82 @@
+{
+  "reference": "7f5ff2f5b2b4545c21df69ef5aa1474ae4377d04",
+  "candidat": "694db34b6a661009f6cdf61903c6c9e93eb9257a",
+  "avant": {
+    "tickets": 878,
+    "fragmentsApplicatifs": 5614,
+    "vecteurs": 35,
+    "vecteursAdmissibles": 35,
+    "secondesIndex": 21.1,
+    "groupes": {
+      "sans": {
+        "passages": 14,
+        "verdicts": {
+          "partiel": 3,
+          "réussi": 4,
+          "échec": 7
+        },
+        "medianeSecondes": 29.9,
+        "generations": 27,
+        "appelsReclasseur": 0,
+        "paires": 0
+      },
+      "avec": {
+        "passages": 4,
+        "verdicts": {
+          "partiel": 1,
+          "échec": 3
+        },
+        "medianeSecondes": 31.0,
+        "generations": 8,
+        "appelsReclasseur": 4,
+        "paires": 40
+      }
+    }
+  },
+  "apres": {
+    "tickets": 878,
+    "fragmentsApplicatifs": 5614,
+    "vecteurs": 35,
+    "vecteursAdmissibles": 35,
+    "secondesIndex": 20.9,
+    "groupes": {
+      "sans": {
+        "passages": 14,
+        "verdicts": {
+          "partiel": 6,
+          "réussi": 6,
+          "échec": 2
+        },
+        "medianeSecondes": 17.9,
+        "generations": 25,
+        "appelsReclasseur": 0,
+        "paires": 0
+      },
+      "avec": {
+        "passages": 4,
+        "verdicts": {
+          "partiel": 2,
+          "réussi": 1,
+          "échec": 1
+        },
+        "medianeSecondes": 26.1,
+        "generations": 8,
+        "appelsReclasseur": 4,
+        "paires": 40
+      }
+    }
+  },
+  "changements": {
+    "sans": {
+      "ameliorees": 6,
+      "stables": 7,
+      "degradees": 1
+    },
+    "avec": {
+      "ameliorees": 2,
+      "stables": 2,
+      "degradees": 0
+    }
+  },
+  "lecture": "Verdict sur la réponse et les éléments effectivement visibles, à partir de passages attendus préétablis. Évaluation par Codex."
+}

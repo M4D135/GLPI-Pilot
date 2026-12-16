@@ -2,6 +2,9 @@ using GlpiPilot.Core;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
@@ -16,18 +19,54 @@ internal static class RelaisLlamaChecks
     internal const string FakeSwitch = "--llama-worker-fake";
 
     /// <summary>Served by this host as a resident engine. "works" answers, after its cancellation for a prompt that contains
-    /// "attends" and after 800 ms for one that contains "lent"; "exits", "blocks" (deaf to cancellation), "refuses" and "declines"
-    /// do as named, "words" refuses vectors only. A plain request is quoted back, in pieces that cut its accents when streamed.</summary>
-    internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine
+    /// "attends" and after 800 ms for one that contains "lent"; "exits", "breaks" (in the middle of a text), "blocks" (deaf to
+    /// cancellation), "refuses" and "declines" do as named, "words" refuses vectors only. A plain request is quoted back, in pieces that cut its accents when streamed.</summary>
+    internal sealed class FakeEngine(string mode) : IRelaisLlamaEngine, IDisposable
     {
         private string? weights, last;
         public RelaisLlamaReply Generate(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
         {
-            if (mode == "exits") Environment.Exit(3);
+            if (mode == "exits" || mode == "fails-writing" && request.Texts is null) Environment.Exit(3);
+            if (mode == "full") return new("context-full", "Début"u8.ToArray());
+            if (mode == "token-limit") return new("token-limit", "recherche | réseau | Coupure du réseau"u8.ToArray());
+            if (mode == "allocation" || mode == "recovers" && weights is null)
+            {
+                weights = request.Weights;
+                return new("declined", [], AllocationFailed: true);
+            }
+            if (mode is "processor" or "recovers" && request.Passages is { } pairs)
+                return new("ok", Enumerable.Repeat(.5f, pairs.Length).SelectMany(BitConverter.GetBytes).ToArray());
+            if (mode == "cut")
+            {
+                bool direct = request.Thought == 0;
+                if (direct && (request.Sampling?.Thinks != false || request.Close.Length != 0 || request.Streamed)) return new("declined", []);
+                var output = direct ? (request.Grammar is null ? "Réponse directe." : "Utiles : 1\nRéponse directe.") : request.Prompt;
+                return new("ok", Encoding.UTF8.GetBytes(output.Replace('‹', '<')), ThoughtCut: !direct);
+            }
+            if (mode == "breaks") { piece("Début perdu"u8.ToArray()); Environment.Exit(3); }
             if (mode == "blocks") Thread.Sleep(Timeout.Infinite);
             if (mode == "refuses" || mode == "words" && request.Texts is not null) return new("unsupported", []);
             if (mode == "declines") return new("declined", []);
             if (request.Texts is { } texts) return new("ok", texts.SelectMany(text => new byte[] { (byte)text.Length, (byte)request.Threads, 7 }).ToArray());
+            if (mode is "rank-declines" or "rank-refuses" && request.Passages is { } passages)
+            {
+                File.AppendAllText(request.Weights + ".attempts", ".");
+                if (mode == "rank-refuses") return new("unsupported", []);
+                if (!File.Exists(request.Weights + ".ready")) return new("declined", []);
+                var scores = new byte[passages.Length * RelaisLlamaNative.ScoreBytes];
+                for (int i = 0; i < passages.Length; i++) System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(scores.AsSpan(i * RelaisLlamaNative.ScoreBytes), .75f);
+                return new("ok", scores);
+            }
+            if (mode == "unmarked-thought")
+            {
+                if (request.Thought == 0) return new("declined", []);
+                string[] chunks = ["Préfixe ambigu du test.", "</thi", "nk>Réponse", " publique."];
+                if (request.Streamed)
+                    foreach (var chunk in chunks) piece(Encoding.UTF8.GetBytes(chunk));
+                return new("ok", Encoding.UTF8.GetBytes(string.Concat(chunks)), GeneratedTokens: chunks.Length);
+            }
+            if (mode == "hesitates" && request.Choices is ["oui", "non"])
+                return request.Thought > 0 ? new("ok", "non"u8.ToArray(), Preference: -8) : new("ok", "oui"u8.ToArray(), Preference: request.Prompt.Contains("ambigu", StringComparison.Ordinal) ? 1.5 : 9);
             if (request.Plain) return Plain(request, piece, cancel);
             if (request.Prompt.Contains("attends", StringComparison.Ordinal)) { cancel.WaitHandle.WaitOne(); return new("cancelled", []); }
             if (request.Prompt.Contains("lent", StringComparison.Ordinal) && cancel.WaitHandle.WaitOne(800)) return new("cancelled", []);
@@ -38,13 +77,13 @@ internal static class RelaisLlamaChecks
             last = request.Prompt;
             // The length of a declared head that starts the prompt stands for the tokens a snapshot would give back.
             int reused = request.Stable is { } stable && request.Prompt.StartsWith(stable, StringComparison.Ordinal) ? stable.Length : 0;
-            return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1, reused, reused > 0 ? 64 : 0, reused > 0 ? 9 : 0);
+            return new("ok", Encoding.UTF8.GetBytes(answer + "\r\n\r\n"), loaded, loaded ? 5 : 0, 7, 1, 3, 2, 1, reused, reused > 0 ? 64 : 0, reused > 0 ? 9 : 0, Graphics: mode == "graphics");
         }
         private static RelaisLlamaReply Plain(RelaisLlamaRequest request, Action<byte[]> piece, CancellationToken cancel)
         {
             if (request.Tokens == 0) return new("ok", [], PromptTokens: request.System.Length);
             var output = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new PlainSeen(request.System, request.Prompt, request.Suffix?.Length ?? 0, request.Grammar, request.Stop,
-                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›')), AppJson) + "é‹fin>");
+                request.Tokens, request.Stable, !request.Prompt.Contains('<') && !request.Prompt.Contains('›'), request.Sampling?.Temperature, request.Thought, request.Close.Length), AppJson) + "é‹fin>");
             // The first piece ends inside the first accent.
             int cut = Array.FindIndex(output, value => value >= 0xC0) + 1;
             foreach (var part in request.Streamed ? output[cut..].Chunk(200).Prepend(output[..cut]) : [])
@@ -56,10 +95,17 @@ internal static class RelaisLlamaChecks
             return new("ok", output, GeneratedTokens: output.Length);
         }
         public void Clear() => last = null;
+
+        public void Dispose()
+        {
+            if (mode != "slow-unload" || weights is null) return;
+            Thread.Sleep(600);
+            File.WriteAllText(weights + ".unloaded", "");
+        }
     }
 
     /// <summary>What a plain request was when it reached the engine.</summary>
-    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed);
+    internal sealed record PlainSeen(string System, string Prompt, int Suffix, string? Grammar, string? Stop, int Tokens, string? Stable, bool Sealed, double? Temperature = null, int Thought = 0, int Close = 0);
 
     /// <summary>Served for "deaf": says it is ready, then never reads its pipe.</summary>
     internal static IRelaisLlamaEngine Deaf()
@@ -121,6 +167,11 @@ internal static class RelaisLlamaChecks
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, true, false).SequenceEqual([11, 12, 2, 21, 22, 23, 2])
             && RelaisLlamaNative.RankTokens(asked, read, 0, 2, 100, false, false, true).SequenceEqual([11, 12, 100, 21, 22, 23]),
             "L'ordre d'une paire doit suivre format_prompt_rerank : BOS, question, EOS, SEP, passage, EOS.");
+        NativeCalls();
+        foreach (long margin in new[] { 1L << 30, RelaisGraphicsRuntime.HostMargin })
+            Require(!RelaisDecisionHardware.HasMemory((8L << 30, 0), margin) && !RelaisDecisionHardware.HasMemory((8L << 30, margin - 1), margin)
+                && RelaisDecisionHardware.HasMemory((8L << 30, margin), margin) && RelaisDecisionHardware.HasMemory((0, 0), margin),
+                "Zéro octet libre n’est pas une mesure inconnue.");
         Require(RelaisLlamaNative.Printed([0x41, 0x0A, 0x0D, 0x0A]).SequenceEqual(new byte[] { 0x41, 0x0D, 0x0A, 0x0D, 0x0D, 0x0A }),
             "Each line feed leaves llama-completion as CR LF on Windows.");
         // A snapshot holds the common head of the prompt and of the stable text alone, cut where llama-completion cuts its micro-batches:
@@ -176,6 +227,191 @@ internal static class RelaisLlamaChecks
         }
     }
 
+    private static void FreeMemory(IntPtr device, out nuint free, out nuint total) => free = total = nuint.MaxValue >> 1;
+    private delegate void DeviceMemory(IntPtr device, out nuint free, out nuint total);
+
+    private static void Bind(RelaisLlamaNative engine, string name, Delegate callback)
+    {
+        var field = typeof(RelaisLlamaNative).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        field.SetValue(engine, callback.Method.CreateDelegate(field.FieldType, callback.Target));
+    }
+
+    // Native callbacks are simulated: no native library or model is loaded.
+    private static void NativeCalls()
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(RelaisLlamaNative);
+        RelaisLlamaNative Engine(string failure)
+        {
+            var engine = (RelaisLlamaNative)RuntimeHelpers.GetUninitializedObject(type);
+            void Set(string name, object value) => type.GetField(name, fields)!.SetValue(engine, value);
+            void Returns(string name, object? value = null)
+            {
+                var field = type.GetField(name, fields)!;
+                var invoke = field.FieldType.GetMethod("Invoke")!;
+                var arguments = invoke.GetParameters().Select(parameter => Expression.Parameter(parameter.ParameterType)).ToArray();
+                Expression body = invoke.ReturnType == typeof(void) ? Expression.Empty() : Expression.Constant(value, invoke.ReturnType);
+                field.SetValue(engine, Expression.Lambda(field.FieldType, body, arguments).Compile());
+            }
+            Returns("_modelDefaults", default(RelaisLlamaNative.ModelParams));
+            Returns("_loadModel", failure == "pooling" ? (IntPtr)1 : IntPtr.Zero);
+            Returns("_vocabOf", (IntPtr)1);
+            Returns("_contextDefaults", default(RelaisLlamaNative.ContextParams));
+            Returns("_initContext", failure == "context" ? IntPtr.Zero : (IntPtr)2);
+            Returns("_batchInit", IntPtr.Zero);
+            Returns("_setAbort"); Returns("_freeModel"); Returns("_freeContext"); Returns("_freeBatch");
+            if (failure is "context" or "batch")
+            {
+                Set("_rankWeights", "rank.gguf"); Set("_rankModel", (IntPtr)1);
+                Set("_vectorWeights", "rank.gguf"); Set("_vectorModel", (IntPtr)1);
+            }
+            Set("_contextTokens", 4096);
+            Returns("_setOutput", true);
+            if (failure == "memory")
+            {
+                Set("_chip", (IntPtr)1); Set("_snapshots", new RelaisHeadCache(1, 1));
+                Set("_candidates", Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, 0));
+                Set("_logits", Array.Empty<float>());
+                static void NoMemory(IntPtr device, out nuint free, out nuint total) { free = 0; total = 1u << 30; }
+                Bind(engine, "_deviceMemory", (DeviceMemory)NoMemory);
+            }
+            if (failure == "writing")
+            {
+                Set("_weights", "test"); Set("_context", (IntPtr)1); Set("_settings", (2, 2, 256, 128));
+                Returns("_memoryOf", IntPtr.Zero); Returns("_positionMax", -1); Returns("_clearMemory");
+                Returns("_resetPerf"); Returns("_perf", Activator.CreateInstance(type.GetNestedType("PerfData", BindingFlags.NonPublic)!));
+                Returns("_chainInit", (IntPtr)1); Returns("_chainAdd"); Returns("_greedy", IntPtr.Zero); Returns("_topK", IntPtr.Zero);
+                Returns("_grammarInit", (IntPtr)2); Returns("_cloneSampler", (IntPtr)3); Returns("_freeSampler"); Returns("_accept");
+                Returns("_clearBatch"); Returns("_addToken", 0); Returns("_setPosition", true); Returns("_process", 0);
+            }
+            Func<IntPtr, string, byte[], nuint, int> metadata = (_, key, buffer, _) =>
+            {
+                var bytes = Encoding.UTF8.GetBytes(key == "general.architecture" ? "bert" : "1");
+                bytes.CopyTo(buffer, 0);
+                return bytes.Length;
+            };
+            Bind(engine, "_meta", metadata);
+            return engine;
+        }
+        // A loaded model with scripted samples. The grammar allows both a letter and the end of the line.
+        RelaisLlamaReply Generate(RelaisLlamaRequest task, string[] pieces, int[] samples, bool ends = false)
+        {
+            var engine = Engine("writing");
+            void Set(string name, object value) => type.GetField(name, fields)!.SetValue(engine, value);
+            var candidates = Array.CreateInstance(type.GetNestedType("TokenData", BindingFlags.NonPublic)!, pieces.Length);
+            var pinned = GCHandle.Alloc(candidates, GCHandleType.Pinned);
+            var logits = GCHandle.Alloc(Enumerable.Range(0, pieces.Length).Select(i => (float)i).ToArray(), GCHandleType.Pinned);
+            try
+            {
+                Set("_vocabTokens", pieces.Length); Set("_candidates", candidates); Set("_pinned", pinned);
+                Set("_logits", new float[pieces.Length]); Set("_probes", new[] { (1, 'a'), (0, '\0') });
+                Bind(engine, "_logitsOf", (IntPtr _, int _) => logits.AddrOfPinnedObject());
+                Bind(engine, "_isEog", (IntPtr _, int token) => token == 0);
+                Bind(engine, "_tokenize", (IntPtr _, byte[] text, int _, int[] tokens, int _, bool special, bool _) =>
+                {
+                    var word = Encoding.UTF8.GetString(text);
+                    if (!special && word == "oui" && pieces[1] == "o") { tokens[0] = 1; tokens[1] = 3; return 2; }
+                    tokens[0] = special ? 1 : Array.IndexOf(pieces, word);
+                    return 1;
+                });
+                Bind(engine, "_piece", (IntPtr _, int token, byte[] buffer, int _, int _, bool _) => Encoding.UTF8.GetBytes(pieces[token], buffer));
+                var apply = type.GetField("_apply", fields)!.FieldType;
+                var args = apply.GetMethod("Invoke")!.GetParameters().Select(p => Expression.Parameter(p.ParameterType)).ToArray();
+                int next = 0;
+                Func<long> choose = () =>
+                {
+                    if (ends && next == samples.Length - 1) Set("_probes", new[] { (0, '\0') });
+                    return samples[next++];
+                };
+                var select = Expression.Assign(Expression.Field(args[1], "Selected"), Expression.Invoke(Expression.Constant(choose)));
+                Set("_apply", Expression.Lambda(apply, Expression.IfThen(Expression.Equal(args[0], Expression.Constant((IntPtr)1)), select), args).Compile());
+                return engine.Generate(task, _ => { }, default);
+            }
+            finally { logits.Free(); pinned.Free(); }
+        }
+        var first = Request("test", "Le réseau tombe chaque matin") with
+        {
+            Plain = true, Suffix = "", Grammar = RelaisPrompts.Understand.Grammar, Tokens = RelaisPrompts.Understand.Tokens
+        };
+        string[] title = ["", "recherche | réseau | Coupure du réseau ", "a"];
+        int[] line = [1, .. Enumerable.Repeat(2, first.Tokens - 1)];
+        var natural = Generate(first, title, [.. line[..^1], 0]);
+        Require(natural.Status == "ok" && natural.Output.Length > 0, "La fin naturelle au dernier jeton reste valide.");
+        var truncated = Generate(first, title, line);
+        Require(truncated.Status == "token-limit" && truncated.Output.Length == 0 && truncated.GeneratedTokens == first.Tokens,
+            "Un titre coupé au plafond laisse la question originale.");
+        Require(Generate(first, title, line, ends: true).Status == "ok", "La grammaire peut finir au dernier jeton.");
+        Require(Generate(first with { Tokens = 0 }, title, []).Status == "ok", "Le préchauffage ne produit aucun texte.");
+
+        var writing = Request(typeof(RelaisLlamaChecks).Assembly.Location, "test");
+        Require(Engine("memory").Generate(writing, _ => { }, default) is { Status: "declined", AllocationFailed: true },
+            "La mémoire insuffisante du modèle principal est un refus temporaire.");
+
+        var choice = Request("test", "test") with { Plain = true, Suffix = "", Grammar = RelaisPrompts.SameProblem.Grammar, Choices = ["oui", "non"] };
+        string[] words = ["", "oui", "non", "o", "ui"];
+        Require(Generate(choice, words, [2, 0]).Preference == -1, "Un choix direct garde son écart.");
+        var split = Generate(choice, words, [3, 4, 0]);
+        Require(Encoding.UTF8.GetString(split.Output) == "oui" && split.Preference is null,
+            "Un premier morceau hors de la paire ne donne aucun écart.");
+        Require(Generate(choice, ["", "o", "non", "ui"], [2, 0]).Preference is null
+            && Generate(choice with { Choices = ["oui", "oui"] }, words, [1, 0]).Preference is null,
+            "L’écart exige deux choix distincts d’un jeton chacun.");
+
+        // Abort the chip's first vector check before the actual request.
+        var verifying = Engine("pooling");
+        type.GetField("_chip", fields)!.SetValue(verifying, (IntPtr)1);
+        Bind(verifying, "_deviceMemory", (DeviceMemory)FreeMemory);
+        Bind(verifying, "_batchInit", (IntPtr _) => (IntPtr)3);
+        Bind(verifying, "_vectorSize", (IntPtr _) => 1);
+        var checkedTexts = new List<string>();
+        Bind(verifying, "_tokenize", (IntPtr _, byte[] text, int _, int[] _, int _, bool _, bool _) => { checkedTexts.Add(Encoding.UTF8.GetString(text)); return 1; });
+        Bind(verifying, "_memoryOf", (IntPtr _) => IntPtr.Zero);
+        Bind(verifying, "_clearBatch", (IntPtr _) => { });
+        Bind(verifying, "_addToken", (IntPtr _, int _, int _) => 0);
+        Bind(verifying, "_setPosition", (IntPtr _, int _, int[] _) => true);
+        var vector = Request(typeof(RelaisLlamaChecks).Assembly.Location, "") with { Texts = ["test"] };
+        for (int i = 0; i < 2; i++)
+        {
+            using var cancel = new CancellationTokenSource();
+            Bind(verifying, "_process", (IntPtr _, int _, IntPtr _) => { cancel.Cancel(); return 2; });
+            Require(verifying.Generate(vector, _ => { }, cancel.Token).Status == "cancelled", "Arrêt du contrôle graphique.");
+        }
+        Require(checkedTexts.Count == 2 && checkedTexts[0] != "test" && checkedTexts[1] == checkedTexts[0],
+            "Un contrôle graphique interrompu doit recommencer avant de lire la demande.");
+
+        var native = Engine("batch");
+        var batches = new List<int>();
+        var positions = new List<int>();
+        int count = 0;
+        Bind(native, "_clearBatch", (IntPtr _) => { count = 0; });
+        Bind(native, "_addToken", (IntPtr _, int _, int _) => count++);
+        Bind(native, "_setPosition", (IntPtr _, int _, int[] pos) => { positions.Add(pos[0]); return true; });
+        Bind(native, "_process", (IntPtr _, int _, IntPtr _) => { batches.Add(count); return 0; });
+        Require(native.DecodePending([1, 2, 3], 4092, 4) && !native.DecodePending([4], 4095, 4)
+            && batches.SequenceEqual([3]), "Le dernier jeton sans place est signalé avant décodage.");
+        batches.Clear(); positions.Clear();
+        Require(native.DecodePending([1, 2, 3, 4, 5], 8, 4) && batches.SequenceEqual([4, 1]) && positions.SequenceEqual([8, 9, 10, 11, 12]),
+            "Le préfixe imposé après un lot plein est lu dans un second lot.");
+        var request = Request("rank.gguf", "") with { Question = "Comment rétablir l’impression ?", Passages = ["Le câble a été remplacé."] };
+        Require(Engine("pooling").Generate(request, _ => { }, default).Status == "unsupported", "Un pooling incompatible reste un refus définitif.");
+        var statuses = new[] { "weights", "context", "batch" }.Select(failure => (Failure: failure, Engine(failure).Generate(request, _ => { }, default).Status)).ToArray();
+        Require(statuses.All(result => result.Status == "declined"), "Une allocation du reclasseur refusée doit pouvoir être retentée : "
+            + string.Join(", ", statuses.Select(result => result.Failure + "=" + result.Status)));
+        foreach (string failure in new[] { "weights", "context", "batch" })
+            foreach (var task in new[] { request, request with { Texts = ["test"], Passages = null } })
+                Require(Engine(failure).Generate(task, _ => { }, default) is { Status: "declined", AllocationFailed: true },
+                    "Allocation de recherche temporairement refusée : " + failure);
+    }
+
+    internal static async Task UnloadAsync(string root)
+    {
+        string weights = Path.Combine(root, "slow-resident.gguf");
+        using (var worker = await RelaisLlamaWorker.StartAsync([FakeSwitch, "slow-unload"], AppContext.BaseDirectory, default))
+            await worker.GenerateAsync(Request(weights, "Aster"), default);
+        Require(File.Exists(weights + ".unloaded"),
+            "A resident engine which frees the model after 600 ms must finish its cleanup.");
+    }
+
     // The private child: ready handshake, the model kept between requests, nothing of a request left for the next one,
     // another model replacing the first, and pipes reserved to this account.
     internal static async Task ProtocolAsync()
@@ -193,6 +429,16 @@ internal static class RelaisLlamaChecks
         Require(text == "{\"source\":\"\",\"quote\":\"\",\"answer\":\"resident 13\"}\r\n\r\n",
             "The second request must see nothing of the first one: " + text);
         if (OperatingSystem.IsWindows()) PrivatePipes(worker);
+
+        // Both tasks have completed before WhenAny sees them.
+        var frame = Task.FromResult(JsonSerializer.SerializeToUtf8Bytes(first));
+        try
+        {
+            await worker.FinishAsync(frame, new CancellationToken(true));
+            throw new InvalidOperationException("Une trame déjà reçue ne doit pas annuler l’arrêt demandé.");
+        }
+        catch (OperationCanceledException) { }
+        Require((await worker.FinishAsync(frame, default)).Status == "ok" && worker.Alive, "Une réponse déjà arrivée reste lisible sans annulation.");
 
         // The pieces of a streamed answer come in order and make the reply; without a stream there is none, and the vectors of texts
         // cross the same pipe.
@@ -504,6 +750,119 @@ internal static class RelaisLlamaChecks
                 && Seen(await local.WriteAsync(RelaisPrompts.Talk, "Message : ok", default)).Prompt == "Message : ok" && starts == 1,
                 "Refused vectors must not stop the engine of the answers.");
 
+            await RankRetriesAsync(pack, local);
+
+            // What the application decides on is read at once and greedily, whatever the turn asks of the text written.
+            Use("works");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high", .8), "deep"))
+            {
+                var thoughtful = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                foreach (var decision in new[] { RelaisPrompts.Understand, RelaisPrompts.SameTicket, RelaisPrompts.SameProblem, RelaisPrompts.SameProblemAgain })
+                {
+                    int before = RelaisLocalModel.ResidentAnswers;
+                    var read = Seen(await thoughtful.WriteAsync(decision, "Message : écran noir", default));
+                    Require(RelaisLocalModel.ResidentAnswers == before + 1 && read is { Temperature: 0.0, Prompt: "Message : écran noir" } && read.System == decision.Instructions,
+                        "A decision must take one greedy pass in a turn that thinks: " + read);
+                }
+                int written = RelaisLocalModel.ResidentAnswers;
+                var shown = new List<string>();
+                var thought = Seen(await thoughtful.WriteAsync(RelaisPrompts.Talk, "Message : écran noir", default, shown.Add));
+                Require(thought is { Thought: 512, Close: 10, Prompt: "Message : écran noir" } && thought.System == RelaisPrompts.Talk.Instructions && shown.Count == 1,
+                    "The reflection must come in the same request as its answer, which is published once: " + thought);
+                Require(RelaisLocalModel.ResidentAnswers == written + 1 && RelaisGenerationSettings.Capture(RelaisModelCatalog.Language(RelaisModelCatalog.FastId)) is { Thinks: true, Temperature: .8 },
+                    "The text written keeps the private pass and the temperature of the turn.");
+            }
+
+            // The caller decides when to think. Each call reports the margin of its own answer.
+            try
+            {
+                RelaisGenerationSettings.TicketTrial = ("high", 2);
+                var reader = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                foreach (var think in new[] { false, true })
+                {
+                    using var reading = new RelaisGenerationSettings.TicketReading(think);
+                    var recordRequest = Seen(await reader.WriteAsync(RelaisPrompts.TicketRecord(2, false), "Passages du dossier", default));
+                    Require((recordRequest.Thought > 0) == think, "Le moteur ne réfléchit au dossier que sur demande.");
+                }
+            }
+            finally { RelaisGenerationSettings.TicketTrial = null; }
+            Use("hesitates");
+            try
+            {
+                foreach (var (tickets, text, think, expected, gap) in new[]
+                {
+                    (("off", 0d), "Ticket ambigu", false, "oui", 1.5), (("high", 3d), "Ticket ambigu", false, "oui", 1.5),
+                    (("high", 3d), "Ticket ambigu", true, "non", -8d), (("high", 3d), "Ticket clair", false, "oui", 9d),
+                    (("high", 1d), "Ticket ambigu", false, "oui", 1.5), (("low", double.PositiveInfinity), "Ticket clair", false, "non", -8d)
+                })
+                {
+                    RelaisGenerationSettings.TicketTrial = tickets;
+                    int before = RelaisLocalModel.ResidentAnswers;
+                    using var reading = new RelaisGenerationSettings.TicketReading(think);
+                    var said = await new RelaisLocalModel(pack, RelaisModelCatalog.FastId).WriteAsync(RelaisPrompts.SameProblem, text, default);
+                    Require(said == expected && reading.Preference == gap && reading.Think == (expected == "non") && RelaisLocalModel.ResidentAnswers == before + 1,
+                        $"A ticket is read once with the requested effort: {tickets} {text} → {said}");
+                }
+            }
+            finally { RelaisGenerationSettings.TicketTrial = null; }
+
+            // A reflection stopped at its bound may go on in the answer, unmarked until its closing tag becomes recognizable.
+            Use("unmarked-thought");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("low")))
+            {
+                var shown = new List<string>();
+                var thinking = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                var final = await thinking.WriteAsync(RelaisPrompts.Talk, "Message : question synthétique", default, shown.Add);
+                Require(starts == 1 && final == "Réponse publique." && shown.SequenceEqual([final]),
+                    "With a private preparation, only the complete cleaned answer may reach the callback.");
+            }
+
+            Use("token-limit");
+            const string original = "Le réseau tombe chaque matin.";
+            var readingAtLimit = await RelaisReading.ReadAsync(local.WriteAsync, original, null, default, reads: true);
+            Require(readingAtLimit.Search == original && readingAtLimit.Subject.Length == 0 && starts == 1 && RelaisLocalModel.ResidentStops == 0,
+                "La première lecture coupée reprend la question sans relancer le moteur.");
+            try
+            {
+                await local.WriteAsync(RelaisPrompts.Talk, "Message", default);
+                throw new InvalidOperationException("Une rédaction coupée ne doit pas être acceptée.");
+            }
+            catch (InvalidDataException e) when (e.Message.Contains("génération", StringComparison.Ordinal)) { }
+
+            Use("full");
+            try
+            {
+                await local.WriteAsync(RelaisPrompts.Talk, "Message", default);
+                throw new InvalidOperationException("Une réponse coupée par la limite du contexte a été acceptée.");
+            }
+            catch (InvalidDataException e) when (e.Message.Contains("contexte", StringComparison.Ordinal)) { }
+            Require(starts == 1 && RelaisLocalModel.ResidentStops == 0, "La limite du contexte ne fait pas perdre le moteur.");
+
+            Use("cut");
+            using (RelaisGenerationSettings.Use(RelaisGenerationSettings.Create("high")))
+            {
+                var thinking = new RelaisLocalModel(pack, RelaisModelCatalog.FastId);
+                var fromTwo = RelaisPrompts.Answer(2, true);
+                const string intact = "Utiles : 1, 2\nGardez  les deux.";
+                foreach (var (task, raw, expected, calls) in new[]
+                {
+                    (RelaisPrompts.Talk, "Suite privée</think>", "Réponse directe.", 2),
+                    (RelaisPrompts.Talk, "Suite privée</think>Texte  public.", "Texte  public.", 1),
+                    (fromTwo, "Utiles : 1\nSuite privée</think>Texte.", "Utiles : 1\nRéponse directe.", 2),
+                    (fromTwo, "Suite privée</think>Utiles : ?\nTexte.", "Utiles : 1\nRéponse directe.", 2),
+                    (fromTwo, "Suite privée</think>Utiles : 3\nTexte.", "Utiles : 1\nRéponse directe.", 2),
+                    (fromTwo, "Suite privée</think>" + intact, intact, 1),
+                    (fromTwo, "Utiles : aucun", "Utiles : aucun", 1)
+                })
+                {
+                    int before = RelaisLocalModel.ResidentAnswers;
+                    var shown = new List<string>();
+                    var final = await thinking.WriteAsync(task, raw, default, shown.Add);
+                    Require(final == expected && shown.SequenceEqual([expected]) && RelaisLocalModel.ResidentAnswers == before + calls,
+                        $"Réflexion coupée, seule la réponse complète est affichée : {final}");
+                }
+            }
+
             // The short process: the same text without its mark, the grammar as it is, nothing that grows, no vector.
             Use("refuses");
             grown.Clear();
@@ -529,6 +888,47 @@ internal static class RelaisLlamaChecks
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }
         Require(RelaisLocalModel.Written("\r\n Réponse.\r\n [end of text]\r\n\r\n") == "Réponse." && RelaisLocalModel.Written("<think>\nx\n</think>\n\nOui ‹b>") == "Oui <b>",
             "What the model wrote comes back without the marks of the engine.");
+    }
+
+    private static async Task RankRetriesAsync(string pack, RelaisLocalModel local)
+    {
+        var weights = Path.Combine(pack, "models", "reclassement-essai.gguf");
+        await File.WriteAllBytesAsync(weights, []);
+        int starts = 0;
+        RelaisLocalModel.UseResident((_, ct) => { starts++; return Fake("rank-declines", ct); });
+        int Attempts() => File.Exists(weights + ".attempts") ? File.ReadAllText(weights + ".attempts").Length : 0;
+        Task<float[]?> Rank(string question = "Comment rétablir l’impression ?") => RelaisLocalModel.RankAsync(pack, weights, question, ["Le câble a été remplacé."], default);
+        Require(await Rank() is null && Attempts() == 1, "Le premier échec temporaire laisse la recherche continuer sans reclassement.");
+        await File.WriteAllTextAsync(weights + ".ready", "");
+        Require(await Rank("Comment rétablir la connexion ?") is null && await Rank() is null && Attempts() == 1 && starts == 1,
+            "Un refus temporaire ne doit pas provoquer un nouvel essai à chaque question, même si les ressources sont redevenues disponibles.");
+        Require((await local.WriteAsync(RelaisPrompts.Talk, "Message : contrôle voisin", default)).Contains("Message : contrôle voisin", StringComparison.Ordinal)
+            && await RelaisLocalModel.VectorsAsync(pack, ["deux"], default) is [[4, _, 7]] && starts == 1,
+            "Un reclasseur temporairement indisponible ne doit pas bloquer les réponses ni leurs vecteurs.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is [.75f] && await Rank() is [.75f] && Attempts() == 3 && starts == 2,
+            "Après le déchargement, le reclasseur peut récupérer ; ses succès suivants restent utilisables.");
+        File.Delete(weights + ".ready");
+        Require(await Rank() is null && await Rank() is null && Attempts() == 4, "Un nouvel échec est essayé une fois dans cette résidence.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is null && await Rank() is null && Attempts() == 5 && starts == 3,
+            "Un déchargement autorise exactement un nouvel essai si le problème persiste.");
+        RelaisLocalModel.IdleLimit = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            int idle = RelaisLocalModel.IdleUnloads;
+            await File.WriteAllTextAsync(weights + ".ready", "");
+            await local.WriteAsync(RelaisPrompts.Talk, "Message : fin de contrôle", default);
+            for (int wait = 0; wait < 100 && RelaisLocalModel.ResidentRunning; wait++) await Task.Delay(50);
+            Require(!RelaisLocalModel.ResidentRunning && RelaisLocalModel.IdleUnloads == idle + 1, "L’inactivité décharge aussi un reclasseur en attente.");
+            Require(await Rank() is [.75f] && Attempts() == 6 && starts == 4, "Le déchargement d’inactivité permet de reprendre le reclassement.");
+        }
+        finally { RelaisLocalModel.IdleLimit = TimeSpan.FromMinutes(5); }
+        RelaisLocalModel.UseResident((_, ct) => Fake("rank-refuses", ct));
+        File.Delete(weights + ".attempts");
+        Require(await Rank() is null && Attempts() == 1, "Un modèle incompatible est refusé.");
+        await RelaisLocalModel.UnloadAsync();
+        Require(await Rank() is null && Attempts() == 1, "Le déchargement ne doit pas réessayer une incompatibilité avérée.");
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr Raw(IntPtr result);

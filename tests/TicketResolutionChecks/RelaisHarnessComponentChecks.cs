@@ -76,6 +76,26 @@ internal static class RelaisHarnessComponentChecks
         System.IO.File.WriteAllText(receipt, System.IO.File.ReadAllText(receipt).Replace(File(good).Sha256, RelaisHarnessComponent.Published.Sha256, StringComparison.Ordinal));
         Require(RelaisHarnessComponent.IsInstalled && !RelaisHarnessComponent.Enabled, "installé, éteint");
         Require(await RelaisHarnessComponent.VerifiedAsync(default) == RelaisHarnessComponent.ExecutablePath, "vérifié");
+        // A partial receipt is unavailable, including after this executable was verified and cached.
+        var completeReceipt = System.IO.File.ReadAllText(receipt);
+        foreach (var field in new[] { "Version", "Archive", "Bytes", "Sha256" })
+        {
+            foreach (var missing in new[] { true, false })
+            {
+                var partial = System.Text.Json.Nodes.JsonNode.Parse(completeReceipt)!.AsObject();
+                if (missing) partial.Remove(field); else partial[field] = null;
+                System.IO.File.WriteAllText(receipt, partial.ToJsonString());
+                var reason = "reçu incomplet : " + field + (missing ? " absent" : " nul");
+                Require(!RelaisHarnessComponent.IsInstalled, reason + " ne doit pas annoncer le composant installé");
+                await Refused<InvalidDataException>(() => RelaisHarnessComponent.VerifiedAsync(default), reason + " doit refuser le démarrage");
+                await Refused<InvalidOperationException>(() => { RelaisHarnessComponent.Enable(true); return Task.CompletedTask; }, reason + " doit refuser l’activation");
+            }
+        }
+        // Reinstalling replaces the damaged receipt and restores the normal explicit activation path.
+        using (var repair = Serving(good)) await Install(good, repair);
+        System.IO.File.WriteAllText(receipt, System.IO.File.ReadAllText(receipt).Replace(File(good).Sha256, RelaisHarnessComponent.Published.Sha256, StringComparison.Ordinal));
+        Require(RelaisHarnessComponent.IsInstalled && !RelaisHarnessComponent.Enabled, "reçu réparé : installé, éteint");
+        Require(await RelaisHarnessComponent.VerifiedAsync(default) == RelaisHarnessComponent.ExecutablePath, "reçu réparé et vérifié");
         RelaisHarnessComponent.Enable(true);
         Require(RelaisHarnessComponent.Enabled, "allumé");
         // The person turned that version on, and no other.

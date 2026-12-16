@@ -1,0 +1,117 @@
+{
+  "candidate": "5fcf6b415ca5024a1c72b097b35cbb3f35174186",
+  "packName": "GLPI-Pilot_5.9.0_PROD_Windows-x64.zip",
+  "packSha256": "5e4f75b9698dcc09bc7a54d827ae0d73e3a9f295e1867b598a1fcdfdbdb7a040",
+  "runnerSha256": "848b7c85f6e3e4566206c6cc502b8bc2d431045200daf3c31e89df60cbc2c783",
+  "cpuRuntimeManifestSha256": "dd7bb25f7bd49047ddf9b52fe59b05da51b104ad8525cc3e4fe72e04959f3af5",
+  "cpuFilesVerified": 26,
+  "serverSha256": "8d292a4798c71683e57d6c71ba9fe5e30a2a79e2a277452adf52ba754c77d622",
+  "openCodeVersion": "2.4.2",
+  "openCodeSha256": "b4b4cbf6270d5bfaac54c08933a3a7c6068f9288bdc20cbe435f7621d7d0eda6",
+  "modelName": "qwen3.8-4b-distill-q4_k_m.gguf",
+  "modelSha256": "dec96e8cf2e11b613bb46513dec485377f9ca5a351e71712ee0e244f287c6790",
+  "osVersion": "10.0.26300.0",
+  "cores": 10,
+  "logicalProcessors": 12,
+  "cpuName": "13th Gen Intel(R) Core(TM) i5-1335U",
+  "gpu": [
+    {
+      "name": "Intel(R) UHD Graphics",
+      "driver": "32.0.101.6651"
+    }
+  ],
+  "memoryBytes": 16794292224,
+  "availableDotnet10": [
+    "10.0.15"
+  ],
+  "backend": "CPU",
+  "relay": "tube",
+  "protocol": "acp",
+  "toolsData": "synthetic",
+  "profile": [
+    {
+      "modelId": "qwen3.8-4b-distill",
+      "profile": {
+        "thinking": "off",
+        "temperature": 0.7,
+        "topP": 0.8,
+        "topK": 20,
+        "minP": 0,
+        "presencePenalty": 1.5,
+        "repeatPenalty": 1,
+        "thoughtTokens": 0,
+        "seed": 4294967295,
+        "qwen4": false
+      }
+    }
+  ],
+  "startedUtc": "2026-12-12T11:13:16.5435464Z",
+  "finishedUtc": "2026-12-12T11:14:57.3109649Z",
+  "elapsedSeconds": 100.76741849999999,
+  "processExitCode": 0,
+  "interruptedForNative": "",
+  "results": [
+    {
+      "question": 1,
+      "passed": true,
+      "answered": true,
+      "stop": "",
+      "calls": 0,
+      "retries": 0,
+      "refused": 0,
+      "startMs": 8.4217,
+      "firstWordMs": 1369.3253,
+      "totalMs": 3083.6857
+    },
+    {
+      "question": 2,
+      "passed": true,
+      "answered": true,
+      "stop": "",
+      "calls": 0,
+      "retries": 0,
+      "refused": 0,
+      "startMs": 2.7803,
+      "firstWordMs": 1558.1479,
+      "totalMs": 4134.0339
+    },
+    {
+      "question": 3,
+      "passed": true,
+      "answered": true,
+      "stop": "",
+      "calls": 1,
+      "retries": 0,
+      "refused": 0,
+      "startMs": 2.2732,
+      "firstWordMs": 1585.9681,
+      "totalMs": 15608.8839
+    },
+    {
+      "question": 4,
+      "passed": true,
+      "answered": true,
+      "stop": "",
+      "calls": 0,
+      "retries": 0,
+      "refused": 0,
+      "startMs": 1.888,
+      "firstWordMs": 1528.2025,
+      "totalMs": 5837.557
+    }
+  ],
+  "summary": [
+    {
+      "syntheticOnly": true,
+      "usesFakeEngine": false,
+      "ownTools": true,
+      "questions": 4,
+      "passed": true,
+      "cleanup": true
+    }
+  ],
+  "remainingProcesses": [],
+  "stdoutSha256": "9a2a9f06c985fcd68b951d39d0c6f1109f4807728f9e61055d0097663823f0da",
+  "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "passed": true
+}

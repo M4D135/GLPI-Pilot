@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PlaywrightPlatform>linux</PlaywrightPlatform>
+    <Depot>$(MSBuildThisFileDirectory)../../../../..</Depot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" Version="1.63.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.13" />
+    <PackageReference Include="Npgsql" Version="10.0.3" />
+    <Compile Include="$(Depot)/src/GlpiPilot/Core/*.cs" Exclude="$(Depot)/src/GlpiPilot/Core/ThemeService.cs" Link="Core/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(Depot)/src/GlpiPilot/Resources/fiches-generales.json" Link="Resources/fiches-generales.json" />
+    <Compile Include="$(Depot)/tests/RelaisGenerationChecks/GenerationSweep.cs" Link="GenerationSweep.cs" />
+    <Compile Include="$(Depot)/tests/TicketResolutionChecks/RelaisQualityChecks.cs" Link="RelaisQualityChecks.cs" />
+    <Compile Include="$(Depot)/tests/TicketResolutionChecks/RelaisWritingChecks.cs" Link="RelaisWritingChecks.cs" />
+    <EmbeddedResource Include="$(Depot)/tests/TicketResolutionChecks/fixtures/bibliotheque.json" LogicalName="bibliotheque.json" />
+  </ItemGroup>
+  <Import Project="$(Depot)/tests/Directory.Build.props" />
+  <Import Project="$(Depot)/tests/Directory.Build.targets" />
+</Project>

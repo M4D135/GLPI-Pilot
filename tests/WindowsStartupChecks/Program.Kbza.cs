@@ -10,6 +10,8 @@ internal sealed partial class WindowsWebViewFixture
     private readonly Stopwatch _kbzaElapsed = new();
     private readonly string _kbzaConversation = Guid.NewGuid().ToString("N");
     private readonly List<KbzaMessage> _kbzaMessages = new();
+    private readonly string _secondConversation = Guid.NewGuid().ToString("N");
+    private readonly List<KbzaMessage> _secondMessages = new();
     private bool _kbzaRequired, _kbzaPhase, _kbzaDeadlineReached;
     private string _kbzaScope = "";
 
@@ -82,30 +84,47 @@ internal sealed partial class WindowsWebViewFixture
                     : "The normal profile establishes the private local conversation scope through the production host.");
             if (restarted)
             {
-                var restored = await NativeKbzaReadAsync(page);
+                var restored = await NativeKbzaReadAsync(page, _kbzaConversation);
                 Check(restored.SequenceEqual(_kbzaMessages),
                     "After process restart, all four original conversation messages retain their exact content, identity, date, order and revision.");
                 await CheckNativeKbzaSearchAsync(page);
+                var resumedReply = await NativeKbzaAskAsync(page, _kbzaConversation, "Au revoir", resume: true);
+                var resumed = await NativeKbzaReadAsync(page, _kbzaConversation);
+                Check(resumed.Count == 6 && resumed.Take(4).SequenceEqual(restored)
+                    && resumed[4].Role == "user" && resumed[4].Content == "Au revoir"
+                    && resumed[5].Role == "assistant" && resumed[5].Content == resumedReply,
+                    "After restarting the EXE, continuing an older conversation preserves every previous message and appends the new exchange.");
+                var other = await NativeKbzaReadAsync(page, _secondConversation);
+                Check(other.SequenceEqual(_secondMessages),
+                    "Continuing the older conversation leaves the other conversation's content, identities and revisions intact.");
             }
             else
             {
                 _kbzaScope = scope;
                 var language = await NativeKbzaCallAsync(page, "library.relais.status", new { });
                 Check(KbzaFlag(language, "installed", false), "The native conversation proof has no installed chat model.");
-                var firstReply = await NativeKbzaAskAsync(page, "Bonjour", resume: false);
-                var first = await NativeKbzaReadAsync(page);
+                var firstReply = await NativeKbzaAskAsync(page, _kbzaConversation, "Bonjour", resume: false);
+                var first = await NativeKbzaReadAsync(page, _kbzaConversation);
                 Check(first.Count == 2 && first[0].Role == "user" && first[0].Content == "Bonjour"
                     && first[1].Role == "assistant" && first[1].Content == firstReply,
                     "A real deterministic chat exchange is conserved as its exact user and assistant messages in KBZA.");
                 _kbzaMessages.AddRange(first);
                 await CheckNativeKbzaSearchAsync(page);
-                var secondReply = await NativeKbzaAskAsync(page, "Merci", resume: true);
-                var continued = await NativeKbzaReadAsync(page);
+                var secondReply = await NativeKbzaAskAsync(page, _kbzaConversation, "Merci", resume: true);
+                var continued = await NativeKbzaReadAsync(page, _kbzaConversation);
                 Check(continued.Count == 4 && continued.Take(2).SequenceEqual(first)
                     && continued[2].Role == "user" && continued[2].Content == "Merci"
                     && continued[3].Role == "assistant" && continued[3].Content == secondReply,
                     "Continuing the same stable conversation appends two messages and preserves the original exchange without duplication.");
                 _kbzaMessages.Clear(); _kbzaMessages.AddRange(continued);
+                const string secondQuestion = "Que peux-tu faire ?";
+                var secondAnswer = await NativeKbzaAskAsync(page, _secondConversation, secondQuestion, resume: false);
+                var other = await NativeKbzaReadAsync(page, _secondConversation);
+                Check(other.Count == 2 && other[0].Role == "user" && other[0].Content == secondQuestion
+                    && other[1].Role == "assistant" && other[1].Content == secondAnswer
+                    && !other.Select(message => message.Id).Intersect(continued.Select(message => message.Id)).Any(),
+                    "A separate question about the assistant's capabilities opens a second conversation with its own messages.");
+                _secondMessages.AddRange(other);
             }
             await ReadNativeOperationTimingsAsync(page, restarted ? "KBZA normal restart" : "KBZA normal first launch");
             _deadline.Token.ThrowIfCancellationRequested();
@@ -208,13 +227,13 @@ internal sealed partial class WindowsWebViewFixture
     private Task<JsonElement> NativeKbzaOperationAsync(IPage page, string action, object arguments) =>
         NativeKbzaCallAsync(page, "relais.kbza.operation", new { source = "cache", installation = "poste-local", action, arguments });
 
-    private async Task<string> NativeKbzaAskAsync(IPage page, string question, bool resume)
+    private async Task<string> NativeKbzaAskAsync(IPage page, string conversation, string question, bool resume)
     {
         // An empty cache installation is the ordinary chat's local-only path;
         // its production KBZA wrapper establishes the poste-local scope.
         var answer = await NativeKbzaCallAsync(page, "library.relais.ask", new
         {
-            installation = "", question, conversationId = _kbzaConversation, historyConversationId = resume ? _kbzaConversation : "",
+            installation = "", question, conversationId = conversation, historyConversationId = resume ? conversation : "",
             requestId = Guid.NewGuid().ToString("N"), useModel = false, history = true, memory = false, learn = false,
             sheets = false, documents = false, plain = true
         });
@@ -222,9 +241,9 @@ internal sealed partial class WindowsWebViewFixture
         var components = answer.GetProperty("components");
         var message = KbzaText(answer, "message");
         Check(KbzaText(answer, "mode") == "chat" && message.Length > 0
-            && KbzaText(answer, "historyConversationId") == _kbzaConversation
+            && KbzaText(answer, "historyConversationId") == conversation
             && KbzaText(answer, "historyNotice").Length == 0
-            && KbzaText(learning, "state") == "stored" && KbzaText(learning, "conversation") == _kbzaConversation
+            && KbzaText(learning, "state") == "stored" && KbzaText(learning, "conversation") == conversation
             && learning.GetProperty("events").GetInt32() == 2 && learning.GetProperty("proposals").GetInt32() == 0
             && KbzaText(components.GetProperty("kbza"), "state") == "used"
             && KbzaText(components.GetProperty("opencode"), "state") == "skipped"
@@ -233,10 +252,10 @@ internal sealed partial class WindowsWebViewFixture
         return message;
     }
 
-    private async Task<List<KbzaMessage>> NativeKbzaReadAsync(IPage page)
+    private async Task<List<KbzaMessage>> NativeKbzaReadAsync(IPage page, string conversation)
     {
-        var result = await NativeKbzaOperationAsync(page, "glpi-conversation-read", new { conversation = _kbzaConversation, limit = 40 });
-        Check(KbzaText(result, "id") == _kbzaConversation && KbzaText(result, "state") == "found"
+        var result = await NativeKbzaOperationAsync(page, "glpi-conversation-read", new { conversation, limit = 40 });
+        Check(KbzaText(result, "id") == conversation && KbzaText(result, "state") == "found"
             && KbzaFlag(result, "restorable", true) && KbzaFlag(result, "hasMore", false) && KbzaFlag(result, "hasBefore", false),
             "The native journal returns the requested conversation as a complete, restorable window.");
         var messages = new List<KbzaMessage>();

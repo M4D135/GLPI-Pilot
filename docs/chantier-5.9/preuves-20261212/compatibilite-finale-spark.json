@@ -1,0 +1,34 @@
+{
+  "systeme": "Linux arm64, Spark",
+  "sdk": "10.0.401",
+  "coordination": "abdb5e7045b10bcba07344845f5537cb5207e412",
+  "correctifs": [
+    "071defca89c48f03988ee3bada195afc86c5d74a",
+    "24621c83d0551e5ed0e9068addf392188f4b0fb6",
+    "639746e8d575d17c0eba323c658c7c57649780b8",
+    "f6c3ee204151f2744117a710a165880e5ef7baec",
+    "96aae795ec84c4c9c0baaf70509549ae6969bdb4"
+  ],
+  "arbreGitTemporaire": "038d97549841d7ddbdcf4ff9d8fd4e0be34671c9",
+  "methode": "Copie temporaire détachée de la PR 13. Application des différences Git de chaque PR depuis sa base commune et contrôle git diff --cached --check. Aucun commit de fusion.",
+  "commandes": [
+    "dotnet restore tests/TicketResolutionChecks --source <cache-local> -p:NuGetAudit=false",
+    "dotnet build --no-restore tests/TicketResolutionChecks -p:UseSharedCompilation=false",
+    "dotnet run --no-build --project tests/TicketResolutionChecks",
+    "python3 -B -m unittest discover -s tests/ReleasePackChecks -p 'test_*.py'"
+  ],
+  "compilation": {
+    "avertissements": 0,
+    "erreurs": 0
+  },
+  "TicketResolutionChecks": {
+    "reussis": 79,
+    "total": 79
+  },
+  "ReleasePackChecks": {
+    "reussis": 101,
+    "total": 101
+  },
+  "codeSortie": 0,
+  "journalSha256": "ab67b3f824862db97cf6867eb981c9c130c4b79dcfe7db95ffcef5b87a5c8d54"
+}

@@ -11,8 +11,12 @@ internal static class RelaisEvidenceGate
     internal static bool Accept(string answer, IReadOnlyList<string> numberedSources)
     {
         if (string.IsNullOrWhiteSpace(answer) || numberedSources.Count == 0) return false;
-        bool supported = false;
-        foreach (var paragraph in answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var paragraphs = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        // A single original can span several lines with its reference on the last line.
+        // Check the whole copy before trying independent, separately cited passages.
+        return paragraphs.Length > 0 && (paragraphs.Length > 1 && WholePassage(answer) || paragraphs.All(WholePassage));
+
+        bool WholePassage(string paragraph)
         {
             var cited = Citation.Matches(paragraph).Select(match => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray();
             if (cited.Length == 0 || cited.Any(number => number < 1 || number > numberedSources.Count)) return false;
@@ -20,10 +24,26 @@ internal static class RelaisEvidenceGate
             if (original.Length == 0) return false;
             // Matching a substring or even a whole sentence can drop its condition, its negation or its attribution.
             // Preserve a whole evidence passage. Otherwise the caller displays the original sources directly.
-            if (!cited.Any(number => string.Equals(original, Normalize(numberedSources[number - 1]), StringComparison.Ordinal))) return false;
-            supported = true;
+            return cited.All(number => string.Equals(original, Normalize(numberedSources[number - 1]), StringComparison.Ordinal));
         }
-        return supported;
+    }
+
+    // On rejection, keep only the original passages that a complete paragraph actually reproduced.
+    // The caller quotes those passages again and regenerates the card numbers from the retained list.
+    internal static IReadOnlyList<int> MatchingReferences(string answer, IReadOnlyList<string> numberedSources)
+    {
+        var retained = new List<int>();
+        foreach (var paragraph in answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var original = Normalize(Step.Replace(Citation.Replace(paragraph, ""), ""));
+            foreach (Match match in Citation.Matches(paragraph))
+            {
+                var number = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                if (number >= 1 && number <= numberedSources.Count && !retained.Contains(number) &&
+                    original.Length > 0 && original == Normalize(numberedSources[number - 1])) retained.Add(number);
+            }
+        }
+        return retained;
     }
 
     private static string Normalize(string value) => Regex.Replace(value.Replace('’', '\'').Replace('\u00a0', ' '), @"\s+", " ", RegexOptions.CultureInvariant)

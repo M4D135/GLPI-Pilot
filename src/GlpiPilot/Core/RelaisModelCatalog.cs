@@ -21,6 +21,8 @@ internal sealed record RelaisModelFile(string Id, string Name, string Source, st
     string FileName, long Bytes, string Sha256, string Description, string Generation, RelaisPromptStyle Style, bool Slow = false,
     bool Quotes = false)
 {
+    /// <summary>Measured as a reader of tickets: whether a ticket found is the problem asked about. The search decides without the others.</summary>
+    internal bool Reads { get; init; }
     /// <summary>Elsewhere than on the models hub: a file of a release.</summary>
     internal string? Release { get; init; }
     /// <summary>Companion GGUFs form one model. MetadataOnly distinguishes metadata-only exports from tensor-bearing first files.</summary>
@@ -46,22 +48,34 @@ internal static partial class RelaisModelCatalog
     internal const string BonsaiId = "bonsai-2.5-27b";
     internal const string MeaningId = "bge-m3";
     internal const string RankingId = "bge-reranker-v2-m3";
+    internal const string Qwen4Iq2Id = "qwen4-35b-a3b-iq2-xxs";
+    internal const string Qwen4Iq3Id = "qwen4-35b-a3b-iq3-xxs";
     internal const string Qwen4Id = "qwen4-35b-a3b";
-    internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Id];
+    internal static readonly string[] ChatIds = [DistilledId, MediumId, Qwen4Iq2Id, Qwen4Iq3Id, Qwen4Id];
     internal static bool IsCurrent(string modelId) => ChatIds.Contains(modelId, StringComparer.Ordinal);
     internal static string SelectionNotice(string modelId) => IsCurrent(modelId) ? "" :
-        "Votre ancien modèle est conservé et reste utilisable. Choisissez l’un des trois modèles du catalogue pour le remplacer.";
-    // Three current chat models. Older entries remain readable/installable for compatibility; no user weights are deleted.
+        "Votre ancien modèle est conservé et reste utilisable. Choisissez un modèle du catalogue pour le remplacer.";
+    // Current chat models in the order shown by ChatIds. Older entries remain readable/installable for compatibility; no user weights are deleted.
     // Qwen4 GSQ-RCO keeps its n-gram table beside the tensor-bearing model; its Windows working set remains an estimate.
     private static readonly RelaisModelFile[] Models =
     [
+        new(Qwen4Iq2Id, "Qwen4-35B-A3B · IQ2_XXS", "Qwen/Qwen4-35B-A3B", "OpenferenceLabs/Qwen4-35B-A3B-GGUF", "e197df45894e3c6a0f6bdb76647ea2afbbec8f44",
+            "Qwen4-35B-A3B-IQ2_XXS.gguf", "qwen4-35b-a3b-iq2_xxs.gguf", 21205237280,
+            "9871adc6c7e4ba73565687a7d2b5f1ee14315de34ba6884370459821c5a20c6b",
+            "La plus petite version de Qwen4. La compression peut réduire la précision des réponses. Un seul fichier sur SSD, table n-gram incluse. Qualité et mémoire à confirmer sur Windows.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true) { Reads = true },
+        new(Qwen4Iq3Id, "Qwen4-35B-A3B · IQ3_XXS", "Qwen/Qwen4-35B-A3B", "OpenferenceLabs/Qwen4-35B-A3B-GGUF", "e197df45894e3c6a0f6bdb76647ea2afbbec8f44",
+            "Qwen4-35B-A3B-IQ3_XXS.gguf", "qwen4-35b-a3b-iq3_xxs.gguf", 25363502368,
+            "5cb53ffd955a3abcc7184ce0c0572aee7cd809678f20e67f34c143075c58f92d",
+            "Version intermédiaire de Qwen4, moins compressée que la variante IQ2_XXS. Un seul fichier sur SSD, table n-gram incluse. Qualité et mémoire à confirmer sur Windows.",
+            "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true) { Reads = true },
         new(Qwen4Id, "Qwen4-35B-A3B · GSQ-RCO IQ3_XXS", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5ad37d0645bfce69cab202c1077fad1243e25bed",
             "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", "qwen4-35b-a3b-gsq-rco-iq3_xxs-00001-of-00002.gguf", 15537914144,
             "6c9edd5ee7913f23bb57160408b0f9c7acf9d92354b84dcaba7bdbc0a0e5b033",
             "Gros modèle pour les postes de 32 Go, avec réglage de l’effort de réflexion et mémoire estimée à 16,5 Gio. Ses deux fichiers restent ensemble ; la table n-gram est lue sur le SSD, et les performances Windows restent à mesurer.",
             "Qwen 4", RelaisPromptStyle.Qwen4, Slow: true)
         {
-            MetadataOnly = false,
+            MetadataOnly = false, Reads = true,
             AdditionalFiles =
             [
                 new(Qwen4Id, "Qwen4 · table n-gram", "Qwen/Qwen4-35B-A3B", "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", "5ad37d0645bfce69cab202c1077fad1243e25bed",
@@ -143,10 +157,12 @@ internal static partial class RelaisModelCatalog
     // (7.4 GiB, resident engine). The others are estimates: each 4B is scaled from its weights with the same ratio; the Qwen 3.8
     // 27B counts its weights (10.2 GiB) plus the context and buffers. The distilled 9B borrows the measured need of its
     // Qwen3.5-9B architecture; Qwen4 counts 14.5 GiB of resident weights plus context and buffers, excluding the SSD n-gram table.
+    // The single-file variants carry an 11,520,258,048-byte n-gram table. Allow ~2 GiB beyond the remaining 9.02 / 12.89 GiB.
     private static readonly Dictionary<string, long> MemoryNeeds = new(StringComparer.Ordinal)
     {
         [FastId] = 19 * Gibibyte / 10, [DefaultId] = 37 * Gibibyte / 10, [PortableId] = 41 * Gibibyte / 10, [DistilledId] = 41 * Gibibyte / 10,
         [BalancedId] = 82 * Gibibyte / 10, [MediumId] = 82 * Gibibyte / 10, [Qwen4Id] = 165 * Gibibyte / 10,
+        [Qwen4Iq2Id] = 111 * Gibibyte / 10, [Qwen4Iq3Id] = 15 * Gibibyte,
         [BonsaiId] = 74 * Gibibyte / 10, [ExpertId] = 117 * Gibibyte / 10
     };
     private static readonly HashSet<string> MeasuredNeeds = new([FastId, BalancedId, BonsaiId], StringComparer.Ordinal);
@@ -167,7 +183,7 @@ internal static partial class RelaisModelCatalog
     private const long LargeMemory = 30 * Gibibyte;
     private const long MediumMemory = 15 * Gibibyte;
     // Prefer current models by capacity without overriding a saved installed choice; retain the older fallback order.
-    private static readonly string[] Preferred = [Qwen4Id, MediumId, DistilledId, BalancedId, FastId, PortableId, DefaultId, BonsaiId, ExpertId];
+    private static readonly string[] Preferred = [Qwen4Id, Qwen4Iq3Id, Qwen4Iq2Id, MediumId, DistilledId, BalancedId, FastId, PortableId, DefaultId, BonsaiId, ExpertId];
 
     /// <summary>The most capable model this workstation runs. A tight model is only advised while it fits
     /// in the free memory. An empty id means no model meets the known memory limits.</summary>
