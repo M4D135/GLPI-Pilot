@@ -264,13 +264,13 @@ public sealed partial class PilotApplication
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
-        var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools);
-        if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted; probe.Figures = null; }
+        var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools, turn.Question, chat.Thread, turn.Talk.Recall);
+        if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted && text != RelaisChatPolicy.Unknown; probe.Figures = null; }
         var pieces = used.Select(source => source.Conversation is { } conversation ? new RelaisPiece(conversation.EvidenceText,
                 new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }
             : source.Document is { } document ? RelaisDocumentPiece(document) : tools.Pieces[source.Ticket!.Id]).ToList();
         if (chat.Thread is null || chat.SupportIssue.Length == 0) chat.SupportIssue = turn.Request;
-        KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread);
+        KeepRelaisTurn(chat, turn.Question, text, pieces, "", chat.Thread, turn.KeptQuestion);
         return new
         {
             conversationId = chat.Id, mode = used.Count > 0 ? "written" : "advice", answer = text, points = pieces.Select(piece => new RelaisLocalPoint(piece.Source.Key, "", []) { Document = piece.Source.Document, Conversation = piece.Source.Conversation }).ToList(),
@@ -382,8 +382,8 @@ public sealed partial class PilotApplication
         if (result.Answered)
         {
             ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
-            var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps);
-            if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || answer.Points.Any(point => point.Document is not null) || tools.Counted; probe.Figures = null; }
+            var answer = RelaisHarnessAnswer.Local(result, tools, question, talk.Thread, steps, talk.Recall);
+            if (_relaisProbe is { } probe) { probe.SynthesisVerified = answer.Sources.Count > 0 || answer.Points.Any(point => point.Document is not null) || tools.Counted && answer.Message != RelaisChatPolicy.Unknown; probe.Figures = null; }
             return (answer, "");
         }
         talk.Recall?.Reopen();

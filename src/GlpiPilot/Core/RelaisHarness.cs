@@ -91,7 +91,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly CancellationTokenSource ended = new();
     private CancellationTokenSource? warming;
-    private int waitingQuestions;
+    private int waiting;
     private RelaisHarnessServer? engine;
     private Component? component;
     private System.Threading.Timer? idle;
@@ -135,6 +135,30 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
     }
 
+    // Interrupt optional work, but allow a shared start to finish. Only the owner may release one.
+    private async Task<bool> EnterAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Interlocked.Increment(ref waiting);
+        try
+        {
+            try { Volatile.Read(ref warming)?.Cancel(); } catch (ObjectDisposedException) { }
+            return await one.WaitAsync(timeout, ct).ConfigureAwait(false);
+        }
+        finally { Interlocked.Decrement(ref waiting); }
+    }
+
+    private void Leave()
+    {
+        try
+        {
+            lastUse = Environment.TickCount64;
+            idle ??= new(_ => _ = IdleAsync());
+            idle.Change(limits.Idle, Timeout.InfiniteTimeSpan);
+        }
+        finally { one.Release(); }
+    }
+
     /// <summary>Asks one question. A stop of the person is the only exception thrown for it, with a change of the GLPI session.</summary>
     internal async Task<RelaisHarnessResult> AskAsync(string prompt, string known, RelaisToolbox tools, Action<string> stage, Action<string>? written, CancellationToken ct, string reasoning = "balanced")
     {
@@ -142,15 +166,12 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, ended.Token);
         ct = linked.Token;
         var clock = Stopwatch.StartNew();
-        ct.ThrowIfCancellationRequested();
-        Interlocked.Increment(ref waitingQuestions);
-        try
+        Report("question.wait", clock);
+        if (!await EnterAsync(limits.Engine + limits.Component, ct).ConfigureAwait(false))
         {
-            try { Volatile.Read(ref warming)?.Cancel(); } catch (ObjectDisposedException) { }
-            Report("question.wait", clock);
-            await one.WaitAsync(ct).ConfigureAwait(false);
+            Report("question.stop", clock, stop: RelaisHarnessStop.Time);
+            return RelaisHarnessResult.Failed(RelaisHarnessStop.Time) with { TotalMs = clock.Elapsed.TotalMilliseconds };
         }
-        finally { Interlocked.Decrement(ref waitingQuestions); }
         try
         {
             Report("question.begin", clock);
@@ -188,17 +209,14 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         finally
         {
             if (ct.IsCancellationRequested) Report("question.cancelled", clock);
-            lastUse = Environment.TickCount64;
-            idle ??= new(_ => _ = IdleAsync());
-            idle.Change(limits.Idle, Timeout.InfiniteTimeSpan);
-            one.Release();
+            Leave();
         }
     }
 
     /// <summary>Counts a question that failed before it was asked: a component that is no longer the one that was verified.</summary>
     internal async Task<RelaisHarnessResult> FailAsync(string stop, CancellationToken ct)
     {
-        await one.WaitAsync(ct).ConfigureAwait(false);
+        if (!await EnterAsync(limits.Engine + limits.Component, ct).ConfigureAwait(false)) return RelaisHarnessResult.Failed(stop);
         try { return Note(RelaisHarnessResult.Failed(stop)); }
         finally { one.Release(); }
     }
@@ -216,7 +234,13 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     /// the question itself says what fails.</summary>
     internal async Task WarmAsync(IReadOnlyList<string> names, CancellationToken ct)
     {
-        if (ended.IsCancellationRequested || Suspended || !await one.WaitAsync(0, ct).ConfigureAwait(false)) return;
+        if (ended.IsCancellationRequested || Suspended || Volatile.Read(ref waiting) > 0 || !await one.WaitAsync(0, ct).ConfigureAwait(false)) return;
+        try { await WarmHeldAsync(names, ct).ConfigureAwait(false); }
+        finally { Volatile.Write(ref warming, null); Leave(); }
+    }
+
+    private async Task WarmHeldAsync(IReadOnlyList<string> names, CancellationToken ct)
+    {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, ended.Token);
         ct = linked.Token;
         // A question can arrive while the shared engine is still starting. Publish the cancellation of its optional prefill now,
@@ -224,7 +248,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         using var prefill = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(prefill.Token);
         Volatile.Write(ref warming, prefill);
-        if (Volatile.Read(ref waitingQuestions) > 0) prefill.Cancel();
+        if (Volatile.Read(ref waiting) > 0) return;
         var clock = Stopwatch.StartNew();
         bool open = false;
         try
@@ -234,7 +258,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             open = true;
             Report("warm.component.ready", clock);
             if (prefill.IsCancellationRequested) { Report("warm.interrupted", clock); return; }
-            if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, ct).ConfigureAwait(false)) { Report("warm.failed", clock, stop: RelaisHarnessStop.Tools); return; }
+            if (launch().OwnTools && !await current.Hub.ReadyAsync(limits.Tools, prefill.Token).ConfigureAwait(false)) { Report("warm.failed", clock, stop: RelaisHarnessStop.Tools); return; }
             Report("warm.tools.ready", clock);
             limit.CancelAfter(limits.ForQuestion("balanced").Turn);
             var session = await SessionAsync(current, limit.Token).ConfigureAwait(false);
@@ -268,12 +292,7 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
         }
         finally
         {
-            Volatile.Write(ref warming, null);
             if (component is { } warmed) warmed.Updated = null;
-            lastUse = Environment.TickCount64;
-            idle ??= new(_ => _ = IdleAsync());
-            idle.Change(limits.Idle, Timeout.InfiniteTimeSpan);
-            one.Release();
         }
     }
 
@@ -285,7 +304,10 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
             stage(Preparing);
             StopComponent();
             StopEngine();
-            engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, limits.Engine, ct).ConfigureAwait(false);
+            // The server's health clock starts only after the previous engine has been handed over.
+            using var start = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            start.CancelAfter(limits.Engine);
+            engine = await RelaisHarnessServer.StartAsync(asked.Engine, asked.EngineArguments, asked.Weights, limits.Engine, start.Token).ConfigureAwait(false);
         }
         engineReady();
         var tools = string.Join(',', names);
@@ -584,7 +606,8 @@ internal sealed class RelaisHarness(Func<RelaisHarnessLaunch> launch, RelaisHarn
     /// <summary>Stops everything once no question runs, and deletes what an application that was ended left.</summary>
     internal async Task StopAsync(CancellationToken ct = default)
     {
-        await one.WaitAsync(ct).ConfigureAwait(false);
+        if (!await EnterAsync(limits.Engine + limits.Component + limits.Turn, ct).ConfigureAwait(false))
+            throw new TimeoutException("OpenCode n’a pas pu être arrêté à temps.");
         try { StopComponent(); StopEngine(); RelaisHarnessFolder.Sweep(launch().Folder); }
         finally { one.Release(); }
     }

@@ -130,7 +130,8 @@ internal sealed class RelaisTicketView
     public Dictionary<string, string> TitleForms { get; private init; } = new(StringComparer.Ordinal);
     public List<RelaisSolutionRow> Solutions { get; } = [];
     public HashSet<string> SolutionWords { get; } = new(StringComparer.Ordinal);
-    public DateTimeOffset? Date => Document.Seed.LastModifiedAt ?? Document.ReadAt;
+    public DateTimeOffset? Date => Document.Seed.LastModifiedAt;
+    public DateTimeOffset? RankingDate => Date ?? Document.ReadAt;
     public int Score { get; set; }
     public int Coverage { get; set; }
     public RelaisSolutionRow? Best { get; set; }

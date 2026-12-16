@@ -157,6 +157,7 @@ public sealed partial class PilotApplication
                 if (_relaisInstall is { State: "downloading" })
                     throw new InvalidOperationException("Attendez la fin du téléchargement ou interrompez-le avant de retirer le composant.");
             await StopDocumentJobAsync();
+            using (RelaisIndexForWork().Pause(forPack: true))
             using (await RelaisLocalModel.WritingPackAsync(ct))
             {
                 ct.ThrowIfCancellationRequested();
@@ -171,6 +172,7 @@ public sealed partial class PilotApplication
             var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
             if (path is null) return new { cancelled = true, modelId = "" };
             string modelId;
+            using (RelaisIndexForWork().Pause(forPack: true))
             using (await RelaisLocalModel.WritingPackAsync(ct))
             {
                 modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
@@ -181,8 +183,10 @@ public sealed partial class PilotApplication
         });
         Register("relais.agent.ask", (args, ct) => AskWithChatPolicyAsync(args, live: true, AskRelaisAgentAsync, ct));
         RegisterRelaisBenchOperations();
+        RegisterRelaisJournalOperations();
         RegisterRelaisHarnessOperations();
         RegisterRelaisCudaOperations();
+        RegisterRelaisGraphicsOperations();
         Register("relais.agent.open", async (a,ct) =>
         {
             var chat = FindRelaisConversation(Text(a,"conversationId",64)) ?? throw new InvalidOperationException("La conversation a expiré. Relancez la recherche.");
@@ -237,9 +241,12 @@ public sealed partial class PilotApplication
             : FindRelaisConversation(id) ?? throw new InvalidOperationException("Le contexte GLPI a changé ou la conversation a expiré. Ouvrez une nouvelle conversation.");
         if (_relaisChats.Count >= 12 && !_relaisChats.ContainsKey(chat.Id)) _relaisChats.Remove(_relaisChats.MinBy(p => p.Value.LastUse).Key);
         _relaisChats[chat.Id] = chat;
-        var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue;
+        var firstNew = chat.Sequence; var supportIssue = chat.SupportIssue; var selected = chat.SelectedTicket;
+        var ticketRead = false;
+        bool HasReadTicket() => ticketRead || chat.Citations.Any(s => NumberRelaisSource(s) > firstNew && s.TicketId.Length > 0);
         void ForgetSources()
         {
+            ticketRead = HasReadTicket();
             foreach (var added in chat.Citations.Where(s => NumberRelaisSource(s) > firstNew)) { chat.Objects.Remove(added.Key); chat.Searches.Remove(added.Key); chat.HelpPieces.Remove(added.Key); }
             chat.Citations.RemoveAll(s => NumberRelaisSource(s) > firstNew);
         }
@@ -251,9 +258,11 @@ public sealed partial class PilotApplication
             ct.ThrowIfCancellationRequested();
             if (FindRelaisConversation(chat.Id) is null) throw new InvalidOperationException("La session GLPI de la conversation a changé.");
             chat.LastUse = DateTimeOffset.UtcNow;
+            ticketRead |= tool is "read" or "solutions";
             if (audience == "user" && tool is "read" or "search") label = "Vérification dans le portail d’assistance";
             steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = stage.Length > 0 ? stage : label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
+            RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
         var modelReady = Flag(args, "useModel", true) && (RelaisTestModel is not null || model.Installed);
         using var quiet = QuietRelais();
@@ -294,9 +303,18 @@ public sealed partial class PilotApplication
                 // « C’est bon merci, par contre le wifi rame » closes the subject of the conversation and asks something else.
                 if (modelReady && chat.Thread is not null && RelaisReading.Next(question) is { } next)
                     (question, request, typed, chat.Thread, chat.Cited) = (next, next, next, null, []);
+                if (RelaisIncidentIntent.Clarification(question, chat.Thread is { IsOpen: false } || chat.SelectedTicket.Length > 0) is { } clarification)
+                {
+                    RelaisJournal.Settled(RelaisMessage.Describe);
+                    return DescribeRelais(chat, question, clarification.Message, steps, Trace);
+                }
+                // A follow-up on the ticket named just before stays on it, however it is worded.
+                if (audience != "user" && RelaisReading.ContinuedTicket(question, chat.Thread) is null && RelaisIncidentIntent.Query(question) is { } incidents &&
+                    await FindRelaisIncidentsAsync(chat, RelaisTalkOf(args, "live", model, modelReady ? RelaisLiveWriterOf(model) : null), incidents, question, steps, Trace, ct) is { } records) return records;
                 var plain = RelaisMessage.Read(question,chat.Thread?.Text ?? "",null,live: true);
                 if (!modelReady && audience != "user" && plain.Kind is RelaisMessage.Describe or RelaisMessage.FollowUp
                     && await NamesRelaisDocumentAsync(args, question, ct)) plain = new(RelaisMessage.Search, question);
+                if (!modelReady) RelaisJournal.Settled(plain.Kind, plain.Query);
                 if (plain.Kind == RelaisMessage.Search) question = request = plain.Query;
                 else if (!modelReady) return plain.Kind == RelaisMessage.Describe ? DescribeRelais(chat,plain.Query,RelaisMessage.DescribeText,steps,Trace)
                     : TalkRelais(chat,plain.Kind == RelaisMessage.Social ? RelaisMessage.Greeting : RelaisMessage.Explain,plain.Courtesy,steps,Trace);
@@ -309,9 +327,11 @@ public sealed partial class PilotApplication
             var strategy = new { intent = hint.Intent, confidence = hint.Confidence, backend = hint.Backend };
             if (_relaisProbe is { } routed) { routed.Intent = hint.Intent; routed.Confidence = hint.Confidence; routed.Backend = hint.Backend; }
             // The page that follows a list, and what asks GLPI itself for a list, a module or a ticket by its number, belong to the agent.
-            var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence);
+            var shortcut = audience == "user" ? null : DirectRelaisMove(question,chat,hint.Intent,hint.Confidence,modelReady);
             var listing = audience != "user" && (hint.Intent is "search" or "objects" or "modules" || hint.Intent == "read" && RelaisMessage.NamesTicket(question));
-            var listed = audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
+            var inventory = audience != "user" && Regex.IsMatch(DashboardService.Normalize(question),
+                @"^(?:(?:donne|montre|affiche)(?:[- ]moi)? (?:la )?liste des?|liste (?:les|des)) (?:imprimantes|ordinateurs|moniteurs|peripheriques|telephones|logiciels|equipements)(?: de (?:mon|notre) (?:entite|parc))?[ ?.! ]*$", RegexOptions.CultureInvariant);
+            var listed = inventory || audience != "user" && RelaisAgentProtocol.NamesStatus(question) || listing && hint.Confidence >= RelaisListingConfidence;
             // Once enabled, OpenCode orchestrates supported model answers in every reasoning mode. Deterministic lists and explicit
             // actions keep their own verified path. What the component leaves goes the usual way.
             if (audience != "user" && modelReady && requestedAction.Length == 0
@@ -439,13 +459,13 @@ public sealed partial class PilotApplication
                 catch (Exception e) when (e is JsonException or InvalidDataException or RelaisMalformedOutputException) { return new(null,true); }
                 catch (Exception e) when (e is IOException or TimeoutException) { return new(null,false); }
             }
-            var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync,
+            var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync, HasReadTicket = HasReadTicket,
                 TimeBudget = TimeSpan.FromSeconds(reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 }) };
             string stop;
             try { stop = await harness.RunAsync(ct); }
             finally { if (_relaisProbe is { } probed) { probed.StopReason = harness.StopReason; probed.PlanRetries = harness.PlanRetries; } }
             // Neither the solved tickets nor the agent found anything: the sheets of the application answer, or general advice.
-            if (turn is not null && stop != RelaisStop.Workspace && !(turn.Listing && stop == RelaisStop.Clarify) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
+            if (turn is not null && stop != RelaisStop.Workspace && !(stop == RelaisStop.Clarify && (turn.Listing || HasReadTicket())) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
                 && (s.TicketId.Length > 0 || chat.Objects.TryGetValue(s.Key,out var item) && item.Id.Length > 0)))
             {
                 try { if (await WriteRelaisAsync(turn,[],advise: true,ct) is { } advice) return advice; }
@@ -484,6 +504,8 @@ public sealed partial class PilotApplication
                 if (_relaisProbe is { } written) written.SynthesisTried = true;
                 try { answer = await harness.AnswerAsync(ct); }
                 finally { if (_relaisProbe is { } checkedAnswer) { checkedAnswer.SynthesisVerified = answer is not null; checkedAnswer.AnswerRetries = harness.AnswerRetries; } }
+                if (RelaisChatPolicy.StrictEvidence && answer is not null && evidence.FirstOrDefault(s =>
+                    answer.EndsWith(" [" + s.Key + "]", StringComparison.Ordinal)) is { } supporting) sources = [supporting];
                 if (turn is null && searchedSolutions && answer is null)
                 {
                     answer = "J’ai trouvé des précédents, mais la réponse proposée ne permet pas de confirmer une solution adaptée et sourcée. Vous pouvez transmettre ce brouillon au service informatique.";
@@ -494,12 +516,6 @@ public sealed partial class PilotApplication
                 "Précisez le ticket, le module ou le filtre à vérifier dans GLPI.";
             if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(),chat.Scope,ct);
             object? action = null;
-            if (requestedAction.Length > 0)
-            {
-                Trace("prepare","Préparation de la modification demandée");
-                action = await RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = requestedAction,
-                    installation = chat.Installation, conversationId = chat.Id }), ct);
-            }
             // Every public source shown without a model must keep its original publication receipt too. Public cards themselves
             // contain no native ticket identity. Technical follow-ups retain the existing selected-ticket behavior.
             var keptSources = (audience == "user" ? verified.Select(source => chat.HelpPieces.GetValueOrDefault(source.Key)
@@ -513,7 +529,14 @@ public sealed partial class PilotApplication
                 ticketDraft ??= DraftFromRequest(request, "");
             }
             KeepRelaisTurn(chat,original,answer,keptSources);
+            if (requestedAction.Length > 0)
+            {
+                Trace("prepare","Préparation de la modification demandée");
+                action = await RelaisPrepareActionAsync(JsonSerializer.SerializeToElement(new { question = requestedAction,
+                    installation = chat.Installation, conversationId = chat.Id }), ct);
+            }
             return new { conversationId = chat.Id, answer, steps, sources, strategy, action, workspace, ticketDraft,
+                searchIncomplete = turn?.SearchIncomplete ?? false,
                 stopReason = stop, toolsUsed = harness.Observations.Count, toolBudget = harness.MaxTools, hasMore = audience != "user" && (chat.Module.Length > 0 ? chat.ObjectNext >= 0 : chat.Page?.NextCursor.Length > 0),
                 observedAt = DateTimeOffset.UtcNow };
         }
@@ -523,6 +546,8 @@ public sealed partial class PilotApplication
             // Drop only this turn's observations. Query and Page change together after a
             // successful GLPI read and match the browser cursor, so they stay as they are.
             ForgetSources();
+            // The last answer shown is still the one before: so is its ticket, whatever this turn had started to read.
+            chat.SelectedTicket = selected;
             chat.SupportIssue = supportIssue;
             throw;
         }
@@ -608,6 +633,8 @@ public sealed partial class PilotApplication
         try
         {
             Tell();
+            // Pause before the engine is reserved. Dispose in reverse order, even on cancellation or failure.
+            using var paused = RelaisIndexForWork().Pause(forPack: true);
             using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
             job.Message = "Vérification des fichiers et préparation du téléchargement…";
             Tell();
@@ -628,7 +655,7 @@ public sealed partial class PilotApplication
             job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell();
             if (state == "installed" && job.Next is { } next && !_lifetime.IsCancellationRequested) StartRelaisInstall(next, null);
         }
-        if (state == "installed") WakeRelaisIndex();
+        WakeRelaisIndex();
     }
 
     // Keep the useful transport cause without echoing a redirect URL, proxy credentials or a response body.
@@ -673,13 +700,14 @@ public sealed partial class PilotApplication
 
     private static int NumberRelaisSource(RelaisAgentCitation source) => int.Parse(source.Key.AsSpan(1), CultureInfo.InvariantCulture);
     private static string ClipRelais(string text, int limit) => text.Length <= limit ? text : text[..limit];
-    private static RelaisAgentMove? DirectRelaisMove(string question, RelaisConversation chat,string intent,double confidence)
+    private static RelaisAgentMove? DirectRelaisMove(string question, RelaisConversation chat,string intent,double confidence,bool modelReady)
     {
         var normalized = DashboardService.Normalize(question).Trim(' ','.','?','!');
         if (normalized is "suite" or "page suivante" or "suivant" or "la suite" or "afficher la page suivante") return new("next");
         if (normalized is "modules" or "liste des modules" || intent == "modules" && confidence >= .85 && normalized is "quels modules sont disponibles") return new("modules");
         var explicitId = Regex.Match(question.Trim(),@"\A(?:#|(?:(?:lis|ouvre|affiche|consulte)\s+(?:le\s+)?)?ticket\s*#?)([1-9][0-9]{0,19})[ .?!]*\z",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (explicitId.Success) return new("read",TicketId:explicitId.Groups[1].Value);
+        if (!modelReady && RelaisIncidentIntent.Query(question) is { Text.Length: > 0 } incidents && RelaisIncidentSearches(incidents) is [var search]) return search;
         // The small decision model handles common requests without a language-model
         // process. Use a complete grammar for the fast path so an unrecognized
         // qualifier (such as a technician or an entity) is never silently dropped.

@@ -1,11 +1,13 @@
 using System.Diagnostics;
-using System.Text.Json;
 using GlpiPilot.Core;
 
 // The texts of the assistant and the vectors of the search by meaning, with real weights.
 internal static class RelaisWritingChecks
 {
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    // One word, or the kind, what the message names and a title.
+    private static bool Understood(string line, string message, RelaisThread? thread) => thread is null && line == RelaisReading.Vague || line == RelaisReading.Talk
+        || line.Split(" | ") is [_, _, { } title] && RelaisReading.From(line, message, thread, reads: true).Search == title.Trim();
 
     /// <summary>The resident engine of a pack. Windows hosts it as the application does; elsewhere, for a local trial, a folder where
     /// llama.dll and ggml.dll are links to the libraries of this system is enough.</summary>
@@ -48,14 +50,13 @@ internal static class RelaisWritingChecks
             foreach (var message in new[] { "mon écran est noir", "salut", "jarrive pu a me connecté", "ça marche pas" })
             {
                 var read = await Write("comprendre « " + message + " »", RelaisPrompts.Understand, RelaisPrompts.UnderstandText(null, message));
-                using var json = JsonDocument.Parse(read);
-                Require(json.RootElement.GetProperty("genre").GetString() is "conversation" or "recherche" or "suite" or "vague", "Genre inattendu : " + read);
+                Require(Understood(read, message, null), "Genre inattendu : " + read);
                 Require(measures[^1].ReusedTokens == head && head > 200, $"La tête constante doit être reprise à sa longueur exacte : {measures[^1].ReusedTokens} sur {head}.");
             }
             // A message that continues is read under another grammar, after the same head.
             var thread = RelaisThread.After(null, "Imprimante, traits noirs (tambour)", "traits noirs", "Nettoyez le tambour [1].", ["k1"]);
-            using (var json = JsonDocument.Parse(await Write("comprendre « toujours pareil »", RelaisPrompts.UnderstandThread, RelaisPrompts.UnderstandText(thread, "toujours pareil"))))
-                Require(json.RootElement.GetProperty("genre").GetString() is "conversation" or "recherche" or "suite" && measures[^1].ReusedTokens == head, "Suite illisible ou tête relue.");
+            var resumed = await Write("comprendre « toujours pareil »", RelaisPrompts.UnderstandThread, RelaisPrompts.UnderstandText(thread, "toujours pareil"));
+            Require(Understood(resumed, "toujours pareil", thread) && measures[^1].ReusedTokens == head, "Suite illisible ou tête relue : " + resumed);
             // Pieces make the answer.
             var grown = new List<string>();
             var hello = await Write("conversation", RelaisPrompts.Talk, RelaisPrompts.TalkText(null, "salut"), grown.Add);
@@ -106,7 +107,7 @@ internal static class RelaisWritingChecks
             // The short process writes a text too, without the stream.
             RelaisLocalModel.UseResident(null);
             var read2 = await Write("comprendre, processus court", RelaisPrompts.Understand, RelaisPrompts.UnderstandText(null, "mon écran est noir"));
-            using (var json = JsonDocument.Parse(read2)) Require(json.RootElement.GetProperty("genre").GetString() is { Length: > 0 }, "Compréhension illisible : " + read2);
+            Require(Understood(read2, "mon écran est noir", null), "Compréhension illisible : " + read2);
             Require((await Write("conversation, processus court", RelaisPrompts.Talk, RelaisPrompts.TalkText(null, "salut"))).Length > 0, "Réponse vide du processus court.");
         }
         finally { RelaisLocalModel.UseResident(RelaisLlamaWorker.ForPackAsync); }

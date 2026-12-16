@@ -7,7 +7,7 @@ const keys = {
   thinking: 'glpi-pilot:relais:thinking', temperature: 'glpi-pilot:relais:temperature', rerank: 'glpi-pilot:relais:rerank'
 };
 // The first choice is the default.
-const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'], memory: ['on', 'off'], learning: ['on', 'off'], history: ['on', 'off'], documents: ['on', 'off'], thinking: ['auto', 'off', 'low', 'high', 'xhigh'], rerank: ['off', 'on'] };
+const choices = { reasoning: ['balanced', 'fast', 'deep'], decision: ['auto', 'cpu', 'npu'], source: ['auto', 'live', 'cache'], model: ['on', 'off'], sheets: ['on', 'off'], memory: ['on', 'off'], learning: ['on', 'off'], history: ['on', 'off'], documents: ['on', 'off'], thinking: ['auto', 'off', 'low', 'high', 'xhigh'], rerank: ['on', 'off'] };
 const session = new Map();
 
 export function readPreference(name) {

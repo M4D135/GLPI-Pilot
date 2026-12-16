@@ -26,8 +26,12 @@ public sealed partial class PilotApplication
         var detail = state switch
         {
             "absent" => "Installez BGE pour retrouver les mêmes problèmes formulés avec d’autres mots.",
+            "unavailable" when !option.EngineInstalled => "Le moteur local est absent. Extrayez tout le ZIP en gardant le dossier wad à côté de GLPI-Pilot.exe.",
+            "unavailable" when ready == total && total > 0 => "Les tickets résolus sont prêts. BGE n’a pas pu terminer l’indexation des autres contenus. Les vecteurs déjà calculés sont conservés.",
             "unavailable" => "Le moteur BGE n’a pas pu préparer l’index. La recherche continue par les mots ; les vecteurs déjà préparés restent conservés.",
+            "paused" when index?.PausedForPack == true => "BGE est en pause pendant la mise à jour des modèles. L’indexation reprendra automatiquement.",
             "paused" => "La préparation BGE est en pause pendant la question ou le verrouillage de la session ; elle reprend ensuite.",
+            "indexing" when ready == total && total > 0 => "BGE prépare les autres contenus en arrière-plan. Les tickets résolus sont déjà utilisables.",
             "indexing" => "BGE prépare les tickets résolus de ce poste en arrière-plan. Les tickets déjà prêts sont utilisables immédiatement.",
             "preparing" => "BGE est installé. La préparation des tickets résolus démarrera en arrière-plan.",
             "partial" => "Une partie des tickets résolus est prête pour BGE. La recherche utilise ce qui est prêt et complète avec les mots.",
@@ -98,10 +102,10 @@ public sealed partial class PilotApplication
         {
             try
             {
-                foreach (var head in model.Quotes ? RelaisPrompts.Heads.Take(2) : RelaisPrompts.Heads)
+                foreach (var head in RelaisPrompts.Heads(model.Reads, model.Quotes))
                 {
                     if (SessionLocked) break;
-                    await model.WarmAsync(head, head == RelaisPrompts.Heads[0] ? _lifetime.Token : warming.Token).ConfigureAwait(false);
+                    await model.WarmAsync(head, head == RelaisPrompts.Understand ? _lifetime.Token : warming.Token).ConfigureAwait(false);
                 }
             }
             // Only a head start: the question itself says what fails.
@@ -133,7 +137,7 @@ public sealed partial class PilotApplication
         var talk = new RelaisTalk(RelaisThreadOf(args))
         {
             // A scripted model is not one of the catalog.
-            Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
+            Quotes = RelaisTestModel is null ? model.Quotes : RelaisTestQuotes, Reads = RelaisTestModel is not null || model.Reads, Where = where, Write = write, Written = requestId.Length == 0 ? null : text => Publish("relais.answer.text", new { requestId, text }),
             Early = requestId.Length == 0 ? null : text => Publish("relais.answer.early", new { requestId, text }), Search = Flag(args, "search"),
             Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn ?? new(), Recall = _relaisRecall.Value,
             Sheets = Flag(args, "sheets", true) ? RelaisSheets.All : [], Documents = RelaisDocumentsForTalk(args, where), Conversations = KbzaArchive(args, where),
@@ -151,6 +155,6 @@ public sealed partial class PilotApplication
         List<string> Keys(string name) => thread.TryGetProperty(name, out var keys) && keys.ValueKind == JsonValueKind.Array
             ? keys.EnumerateArray().Take(RelaisThread.Keys).Where(key => key.ValueKind == JsonValueKind.String).Select(key => key.GetString()!).Where(key => key.Length is > 0 and <= 200).ToList() : [];
         return new(Text(thread, "subject", RelaisThread.SubjectCharacters), Text(thread, "question", RelaisThread.QuestionCharacters), Text(thread, "answer", RelaisThread.AnswerCharacters), Keys("cited"), Keys("said"))
-            { Root = Text(thread, "root", RelaisThread.QuestionCharacters) };
+            { Root = Text(thread, "root", RelaisThread.QuestionCharacters), Shown = RelaisThread.ShownKeys(Keys("shown")) };
     }
 }

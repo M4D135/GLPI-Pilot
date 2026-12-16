@@ -108,12 +108,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         "llama_batch_ext_add_token", "llama_batch_ext_set_pos", "llama_batch_ext_set_output_logits", "llama_process", "llama_get_logits_ith",
         "llama_perf_context", "llama_perf_context_reset", "llama_synchronize", "llama_sampler_chain_init", "llama_sampler_chain_add", "llama_sampler_init_top_k",
         "llama_sampler_init_greedy", "llama_sampler_init_top_p", "llama_sampler_init_min_p", "llama_sampler_init_temp", "llama_sampler_init_dist", "llama_sampler_init_penalties", "llama_sampler_init_grammar", "llama_sampler_apply", "llama_sampler_accept", "llama_sampler_free", "llama_set_abort_callback",
-        "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
+        "llama_sampler_clone", "llama_vocab_eos", "llama_memory_seq_pos_max", "llama_state_seq_get_size", "llama_state_seq_get_data", "llama_state_seq_set_data",
         "llama_get_embeddings_seq", "llama_model_n_embd",
         // Bound with the reranker, on its first load only: a llama.dll that predates them must not stop the resident engine.
-        "llama_vocab_bos", "llama_vocab_eos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
+        "llama_vocab_bos", "llama_vocab_sep", "llama_vocab_get_add_bos", "llama_vocab_get_add_eos",
         "llama_vocab_get_add_sep", "llama_model_n_cls_out"];
     internal const string BackendExport = "ggml_backend_load_all_from_path";
+    private const int IntegratedChip = 2, LazyTables = 2; // GGML_BACKEND_DEVICE_TYPE_IGPU, LLAMA_LAZY_MODE_ON
     private const int EncodeProcess = 0, DecodeProcess = 1; // LLAMA_PROCESS_TYPE_ENCODE, LLAMA_PROCESS_TYPE_DECODE
     /// <summary>The tokens of a text that its vector represents: the context of the search by meaning.</summary>
     internal const int VectorTokens = 512;
@@ -135,7 +136,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private static readonly LogCallback Silent = (_, _, _) => { }; // Diagnostics may quote the request: none is written.
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate IntPtr FindDevice([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate void DeviceMemory(IntPtr device, out nuint free, out nuint total);
-    private readonly IntPtr _cudaDevice;
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int DeviceKind(IntPtr device);
+    private readonly IntPtr _cudaDevice, _chip;
+    private readonly bool _sharedMemory;
     private readonly DeviceMemory? _deviceMemory;
     private readonly IntPtr _llama;
     private readonly ModelDefaults _modelDefaults; private readonly ContextDefaults _contextDefaults;
@@ -147,7 +150,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private readonly MemoryClear _clearMemory; private readonly AddToken _addToken; private readonly SetPosition _setPosition; private readonly SetOutput _setOutput;
     private readonly ProcessFn _process; private readonly Logits _logitsOf, _vectorOf; private readonly Perf _perf; private readonly Count _vectorSize;
     private readonly ChainInit _chainInit; private readonly ChainAdd _chainAdd; private readonly TopK _topK; private readonly Grammar _grammarInit;
-    private readonly Apply _apply; private readonly Accept _accept;
+    private readonly Apply _apply; private readonly Accept _accept; private readonly Handle _cloneSampler; private readonly Special _endToken;
+    // One token for each character that a fixed part of a grammar is made of, with a few others as witnesses, and the end of the text.
+    private (int Token, char Text)[] _probes = [];
     private readonly Probability _topP, _minP;
     private readonly Temperature _temperature; private readonly Distribution _distribution; private readonly Penalties _penalties;
     private int _legacyTopK = 40;
@@ -180,7 +185,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     /// <summary>The special tokens of the loaded reranker and what it asks for; read once per load.</summary>
     private readonly record struct RankSpecials(int Bos, int Eos, int Sep, bool AddBos, bool AddEos, bool AddSep);
 
-    internal RelaisLlamaNative(string bin, bool cuda = false)
+    /// <summary>graphics names the folder that holds the Vulkan library alone: the three models then go to the graphics chip, whatever
+    /// it is when anyChip is set.</summary>
+    internal RelaisLlamaNative(string bin, bool cuda = false, string? graphics = null, bool anyChip = false)
     {
         bin = Path.GetFullPath(bin);
         var library = Path.Combine(bin, "llama.dll");
@@ -209,26 +216,40 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _temperature = Function<Temperature>("llama_sampler_init_temp"); _distribution = Function<Distribution>("llama_sampler_init_dist");
         _penalties = Function<Penalties>("llama_sampler_init_penalties");
         _grammarInit = Function<Grammar>("llama_sampler_init_grammar"); _apply = Function<Apply>("llama_sampler_apply"); _accept = Function<Accept>("llama_sampler_accept");
+        _cloneSampler = Function<Handle>("llama_sampler_clone"); _endToken = Function<Special>("llama_vocab_eos");
         _positionMax = Function<PositionMax>("llama_memory_seq_pos_max"); _stateSize = Function<StateSize>("llama_state_seq_get_size");
         _getState = Function<StateCopy>("llama_state_seq_get_data"); _setState = Function<StateCopy>("llama_state_seq_set_data");
         _setAbort = Function<AbortSet>("llama_set_abort_callback");
         _vectorOf = Function<Logits>("llama_get_embeddings_seq"); _vectorSize = Function<Count>("llama_model_n_embd");
         _abortCheck = _ => _cancel.IsCancellationRequested;
-        Function<LogSet>("llama_log_set")(Silent, IntPtr.Zero);
+        var log = Function<LogSet>("llama_log_set");
+        log(Silent, IntPtr.Zero);
         // ggml loads each backend with a plain LoadLibraryW. llama-completion finds libomp.dll beside its executable;
         // this worker runs from the application folder, so the pack folder comes right after it.
         if (OperatingSystem.IsWindows() && !SetDllDirectory(bin)) throw new DllNotFoundException("Le moteur llama.cpp local ne peut pas être chargé.");
         // llama-completion loads the backends of its own folder: the CPU variant chosen for this processor, then the others.
-        Marshal.GetDelegateForFunctionPointer<LoadBackends>(NativeLibrary.GetExport(ggml, BackendExport))(bin);
-        Function<Run>("llama_backend_init")();
-        if (cuda)
+        var loadBackends = Marshal.GetDelegateForFunctionPointer<LoadBackends>(NativeLibrary.GetExport(ggml, BackendExport));
+        loadBackends(bin);
+        var chip = new RelaisGraphicsRuntime.Evidence();
+        if (graphics is not null)
         {
-            _cudaDevice = Marshal.GetDelegateForFunctionPointer<FindDevice>(NativeLibrary.GetExport(ggml, "ggml_backend_dev_by_name"))(RelaisCudaRuntime.Device);
-            if (_cudaDevice == IntPtr.Zero) throw new InvalidOperationException("CUDA0 introuvable.");
-            var ggmlBase = LoadLibraryEx(Path.Combine(bin, "ggml-base.dll"), IntPtr.Zero, 0x1100);
-            if (ggmlBase == IntPtr.Zero) throw new DllNotFoundException("Bibliothèque ggml-base absente.");
-            _deviceMemory = Marshal.GetDelegateForFunctionPointer<DeviceMemory>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_memory"));
+            // The library describes each chip it finds in one fixed line, before any request exists.
+            LogCallback watch = (_, text, _) => { if (text != IntPtr.Zero) chip.Read(Marshal.PtrToStringUTF8(text) ?? ""); };
+            log(watch, IntPtr.Zero);
+            try { loadBackends(Path.GetFullPath(graphics)); }
+            finally { log(Silent, IntPtr.Zero); GC.KeepAlive(watch); }
         }
+        Function<Run>("llama_backend_init")();
+        if (!cuda && graphics is null) return;
+        var device = Marshal.GetDelegateForFunctionPointer<FindDevice>(NativeLibrary.GetExport(ggml, "ggml_backend_dev_by_name"))(cuda ? RelaisCudaRuntime.Device : RelaisGraphicsRuntime.Device);
+        if (device == IntPtr.Zero) throw new InvalidOperationException(cuda ? "CUDA0 introuvable." : "Aucune puce graphique utilisable.");
+        var ggmlBase = LoadLibraryEx(Path.Combine(bin, "ggml-base.dll"), IntPtr.Zero, 0x1100);
+        if (ggmlBase == IntPtr.Zero) throw new DllNotFoundException("Bibliothèque ggml-base absente.");
+        _deviceMemory = Marshal.GetDelegateForFunctionPointer<DeviceMemory>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_memory"));
+        if (cuda) { _cudaDevice = device; return; }
+        if (!anyChip && !chip.MatrixCores) throw new InvalidOperationException("Cette puce graphique n’a pas d’unités de calcul matriciel.");
+        _chip = device;
+        _sharedMemory = Marshal.GetDelegateForFunctionPointer<DeviceKind>(NativeLibrary.GetExport(ggmlBase, "ggml_backend_dev_type"))(device) == IntegratedChip;
     }
 
     private T Function<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_llama, name));
@@ -251,7 +272,7 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
                 return new("declined", []);
             if (request.Texts is { } texts) return Vectors(request, texts);
             if (request.Passages is { } passages) return Rank(request, request.Question ?? "", passages);
-            return Answer(request, piece) with { Cuda = _cudaDevice != IntPtr.Zero };
+            return Answer(request, piece) with { Cuda = _cudaDevice != IntPtr.Zero, Graphics = _chip != IntPtr.Zero };
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return new("cancelled", []); }
         finally { _cancel = default; }
@@ -263,11 +284,19 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         FreeGrammar(); // the grammar of an earlier request never filters this one, even if Clear was skipped
         int leftover = _context == IntPtr.Zero ? 0 : _positionMax(_memoryOf(_context), 0) + 1;
         bool loaded = false, prepared = false;
-        if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal)) { Unload(); LoadModel(request.Weights); loaded = true; }
+        if (!string.Equals(_weights, request.Weights, StringComparison.Ordinal))
+        {
+            Unload();
+            if (!TryLoadModel(request.Weights)) return new("declined", [], AllocationFailed: true);
+            loaded = true;
+        }
         if (_refusal is not null) { Unload(); return new("unsupported", []); }
         ConfigureSampling(request.Sampling);
         var settings = (request.Threads, request.BatchThreads, request.Batch, request.MicroBatch);
         if (_context == IntPtr.Zero || _settings != settings) { CreateContext(settings); prepared = true; }
+        // Publish each model's key only after its chip check has completed.
+        if (loaded && _chip != IntPtr.Zero) VerifyWriting();
+        _weights = request.Weights;
         double loading = loaded || prepared ? clock.Elapsed.TotalMilliseconds : 0;
         _cancel.ThrowIfCancellationRequested();
         var prompt = Prompt(request);
@@ -283,10 +312,15 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _clearMemory(_memoryOf(_context), true);
         _resetPerf(_context);
         var head = Resume(request, prompt, tokens);
-        var (output, first) = Complete(tokens, head.Start, request, clock, piece);
+        var said = Complete(tokens, head.Start, request, clock, piece);
+        if (said.Full) return new("context-full", []);
+        if (said.Limited) return new("token-limit", [], GeneratedTokens: said.Tokens);
         var perf = _perf(_context);
-        return new("ok", request.Plain ? output.ToArray() : Printed(output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
-            Math.Round(perf.EvalMs, 2), Math.Round(first, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1));
+        // What the grammar imposed is read several tokens at a time: the engine would count it with the prompt.
+        if (request.Plain) perf = perf with { PromptTokens = tokens.Length - head.Reused, PromptMs = said.ReadMs, EvalRuns = said.Tokens, EvalMs = said.WriteMs };
+        return new("ok", request.Plain ? said.Output.ToArray() : Printed(said.Output), loaded, Math.Round(loading, 1), perf.PromptTokens, Math.Round(perf.PromptMs, 2), perf.EvalRuns,
+            Math.Round(perf.EvalMs, 2), Math.Round(said.FirstMs, 1), head.Reused, head.Snapshot?.State.LongLength ?? 0, head.Snapshot?.Hash ?? 0, leftover, Math.Round(head.Ms, 1),
+            ThoughtTokens: said.Thought, ThoughtCut: said.Cut, Preference: said.Preference);
     }
 
     /// <summary>Forgets the request: working sequence, grammar state, batch, the logits of its last token and its pending counters.
@@ -369,11 +403,71 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return Tokens(marked![..end], special: true);
     }
 
-    private void LoadModel(string weights)
+    // Room for the weights, the context and the calculation. The chip of a laptop takes its memory from the computer's, for good while
+    // the model is loaded.
+    private bool FitsOnChip(string weights)
+    {
+        _deviceMemory!(_chip, out var free, out _);
+        long size = new FileInfo(weights).Length;
+        return (long)free >= size + (512L << 20)
+            && (!_sharedMemory || RelaisDecisionHardware.HasMemory(RelaisDecisionHardware.Memory(), size + RelaisGraphicsRuntime.HostMargin));
+    }
+
+    // Every layer on the chip. The lookup tables of Qwen4, two thirds of its files, stay on the disk and are read as they are needed.
+    // The processor does so by itself, the chip only when asked: it read them whole first, two minutes instead of twelve seconds.
+    private IntPtr LoadOnChip(string weights)
+    {
+        var parameters = _modelDefaults();
+        var devices = GCHandle.Alloc(new[] { _chip, IntPtr.Zero }, GCHandleType.Pinned);
+        try
+        {
+            parameters.NGpuLayers = -1; parameters.LazyMode = LazyTables;
+            parameters.Devices = devices.AddrOfPinnedObject();
+            return _loadModel(weights, parameters);
+        }
+        finally { devices.Free(); }
+    }
+
+    // The two small models of the search: on the chip where they fit, else on the processor beside it.
+    private IntPtr LoadSearch(string weights, out bool chip)
+    {
+        chip = _chip != IntPtr.Zero && FitsOnChip(weights);
+        if (chip) return LoadOnChip(weights);
+        var parameters = _modelDefaults();
+        parameters.NGpuLayers = 0;
+        return _loadModel(weights, parameters);
+    }
+
+    // A driver that calculates wrongly reports nothing. Each model answers something known first: the next letter here, the closer of
+    // two texts for the search. Any other answer ends this engine, and the processor takes over.
+    private static InvalidOperationException WrongChip() => new("La puce graphique ne calcule pas juste.");
+    private void VerifyWriting()
+    {
+        var memory = _memoryOf(_context);
+        _clearMemory(memory, true);
+        Decode(Tokens("a b c d e f g h i j"u8.ToArray(), special: true), 0);
+        var logits = _logitsOf(_context, -1);
+        if (logits == IntPtr.Zero) throw WrongChip();
+        Marshal.Copy(logits, _logits, 0, _vocabTokens);
+        int best = 0;
+        for (int i = 1; i < _vocabTokens; i++) if (_logits[i] > _logits[best]) best = i;
+        if (Encoding.UTF8.GetString(PieceOf(best, special: false)).Trim() != "k") throw WrongChip();
+        _clearMemory(memory, true);
+    }
+    private const string KnownQuestion = "L’imprimante n’imprime plus", KnownAnswer = "Imprimante bloquée : plus aucune impression ne sort", KnownOther = "Demande de congés pour le mois d’août";
+
+    private bool TryLoadModel(string weights)
     {
         var parameters = _modelDefaults();
         parameters.NGpuLayers = 0;
-        if (_cudaDevice == IntPtr.Zero) _model = _loadModel(weights, parameters);
+        if (_chip != IntPtr.Zero)
+        {
+            // The small models give their place to this one, and come back where there is room left.
+            if (!FitsOnChip(weights)) { UnloadVectors(); UnloadRank(); }
+            if (!FitsOnChip(weights)) return false;
+            _model = LoadOnChip(weights);
+        }
+        else if (_cudaDevice == IntPtr.Zero) _model = _loadModel(weights, parameters);
         else
         {
             _deviceMemory!(_cudaDevice, out var free, out _);
@@ -403,7 +497,6 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             if (!evidence.Confirmed) throw new InvalidOperationException("Le moteur résident n’a confirmé aucune couche sur CUDA0.");
         }
         if (_model == IntPtr.Zero) throw new InvalidOperationException("Le modèle local n’a pas pu être chargé.");
-        _weights = weights;
         _vocab = _vocabOf(_model);
         _vocabTokens = _vocabSize(_vocab);
         if (_vocabTokens <= 0) throw new InvalidDataException("Vocabulaire du modèle local invalide.");
@@ -413,6 +506,9 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         _refusal = Sampling(out _legacyTopK);
         _suppressed(_vocab, out int suppressed);
         if (suppressed > 0) _refusal = "suppress";
+        _probes = Enumerable.Range(32, 95).Select(code => (char)code).Append('\n').Concat("éàç’«…").Select(text => (Tokens: Tokens(Encoding.UTF8.GetBytes(text.ToString()), special: false), Text: text))
+            .Where(probe => probe.Tokens.Length == 1).Select(probe => (probe.Tokens[0], probe.Text)).Append((_endToken(_vocab), '\0')).ToArray();
+        return true;
     }
 
     private void ConfigureSampling(RelaisSamplingProfile? profile)
@@ -521,12 +617,22 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         return buffer[..Math.Max(length, 0)];
     }
 
+    private sealed record Completion(List<byte> Output, double FirstMs, int Tokens, double ReadMs, double WriteMs, int Thought, bool Cut, double? Preference, bool Full, bool Limited);
+
     // The main loop of llama-completion (tools/completion/completion.cpp) for --single-turn without display of the prompt:
     // prompt chunks of -b tokens, then one sampled token per step until -n, an end-of-generation token or the reverse prompt.
-    private (List<byte> Output, double First) Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
+    // A reflection asked for comes before, in the same sequence: the prompt is read once, and the answer follows the closed block.
+    private Completion Complete(int[] prompt, int start, RelaisLlamaRequest request, Stopwatch clock, Action<byte[]> written)
     {
         var output = new List<byte>(4096);
-        double first = 0;
+        double first = 0, began = clock.Elapsed.TotalMilliseconds, read = 0;
+        int count = 0;
+        var close = request.Thought > 0 ? Tokens(Encoding.UTF8.GetBytes(request.Close), special: false) : [];
+        if (request.Thought > 0 && close.Length == 0) throw new InvalidDataException("La réflexion demandée n’a pas de fin.");
+        // The answer keeps its room in the context, whatever the reflection would take.
+        int thinking = close.Length == 0 ? 0 : Math.Max(0, Math.Min(request.Thought, _contextTokens - prompt.Length - request.Tokens - close.Length - 1)), thought = 0;
+        bool reflecting = close.Length > 0, cut = false;
+        double? preference = null;
         var history = new List<int>(prompt.Length + request.Tokens);
         history.AddRange(prompt.AsSpan(0, start)); // already in the working sequence
         // The reused prefix was not decoded in this request, but it belongs to its penalty history too.
@@ -535,39 +641,77 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         int stopToken = stop is null ? -1 : Tokens(stop, special: false) is [var single] ? single : -1;
         var pending = new List<int>();
         int consumed = start, past = start, remaining = request.Tokens;
-        bool reverse = false;
-        while (remaining != 0 && !reverse)
+        bool reverse = false, full = false, grammarEnded = false;
+        void Write(int token)
+        {
+            _accept(_chain, token);
+            if (_grammar != IntPtr.Zero) _accept(_grammar, token);
+            history.Add(token); pending.Add(token); remaining--;
+            // Printed with LOG("%s"): a piece ends at its first NUL byte.
+            var piece = PieceOf(token, special: false);
+            int end = Array.IndexOf(piece, (byte)0);
+            if (end >= 0) piece = piece[..end];
+            output.AddRange(piece); count++;
+            if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
+            if (request.Streamed) written(piece);
+        }
+        // What the grammar leaves no choice about is written without asking the model, and read with the token that follows it.
+        void Forced()
+        {
+            if (!request.Plain || stop is not null || _grammar == IntPtr.Zero) return;
+            var text = Imposed(out bool ended);
+            // The last token stays with the model: it may write it together with what follows, as « [] » in one token. Cut after « [ », it is
+            // led to fill the list.
+            if (text.Length > 0)
+                foreach (var token in Tokens(Encoding.UTF8.GetBytes(text), special: false).SkipLast(ended ? 0 : 1))
+                {
+                    if (remaining == 0) return;
+                    Write(token);
+                }
+            grammarEnded = ended;
+        }
+        while (remaining != 0 && !reverse && !grammarEnded)
         {
             _cancel.ThrowIfCancellationRequested();
             if (pending.Count > 0)
             {
-                if (past + pending.Count >= _contextTokens) break; // context full and no context shift
-                Decode(CollectionsMarshal.AsSpan(pending), past);
+                if (!DecodePending(pending, past, request.Batch)) { full = true; break; }
                 past += pending.Count;
             }
             pending.Clear();
             bool sampled = consumed >= prompt.Length;
+            if (sampled && reflecting)
+            {
+                // The first token of the closing is the mark itself. What follows it is written by the application, not by the model.
+                int token = thought < thinking ? Sample(free: true) : -1;
+                if (read == 0) read = clock.Elapsed.TotalMilliseconds;
+                cut = token < 0;
+                reflecting = token >= 0 && token != close[0] && !_isEog(_vocab, token);
+                foreach (var next in reflecting ? [token] : close) { history.Add(next); pending.Add(next); _accept(_chain, next); }
+                if (reflecting) thought++; else Forced();
+                continue;
+            }
             if (sampled)
             {
                 int token = Sample();
-                _accept(_chain, token);
-                if (_grammar != IntPtr.Zero) _accept(_grammar, token);
-                history.Add(token); pending.Add(token); remaining--;
-                // Printed with LOG("%s"): a piece ends at its first NUL byte.
-                var piece = PieceOf(token, special: false);
-                int end = Array.IndexOf(piece, (byte)0);
-                if (end >= 0) piece = piece[..end];
-                output.AddRange(piece);
-                if (first == 0 && output.Count > 0) first = clock.Elapsed.TotalMilliseconds;
-                if (request.Streamed) written(piece);
+                if (read == 0) read = clock.Elapsed.TotalMilliseconds;
+                if (count == 0 && request.Choices is [var one, var other]
+                    && Tokens(Encoding.UTF8.GetBytes(one), special: false) is [var a]
+                    && Tokens(Encoding.UTF8.GetBytes(other), special: false) is [var b] && a != b && (token == a || token == b))
+                    preference = Math.Round(_logits[a] - _logits[b], 3);
+                Write(token);
+                if (!_isEog(_vocab, token)) Forced();
             }
             else
+            {
                 while (consumed < prompt.Length)
                 {
                     pending.Add(prompt[consumed]); history.Add(prompt[consumed]); _accept(_chain, prompt[consumed]); consumed++;
                     // llama-completion cuts its prompt every -b tokens from the first one: a resumed prompt keeps those cuts.
                     if (consumed % request.Batch == 0) break;
                 }
+                if (consumed >= prompt.Length && !reflecting) Forced();
+            }
             if (consumed >= prompt.Length && stop is not null) reverse = Reverse(history, stop, stopToken);
             if (request.Plain)
             {
@@ -578,7 +722,36 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             else if (pending.Count > 0 && _isEog(_vocab, pending[^1])) { output.AddRange(" [end of text]\n"u8.ToArray()); break; }
         }
         if (!request.Plain) output.AddRange("\n\n"u8.ToArray());
-        return (output, first);
+        double ended = clock.Elapsed.TotalMilliseconds;
+        bool natural = count > 0 && _isEog(_vocab, history[^1]);
+        bool limited = request.Plain && request.Tokens > 0 && remaining == 0 && !natural && !grammarEnded && !reverse;
+        return new(output, first, count - (natural ? 1 : 0), (read == 0 ? ended : read) - began, read == 0 ? 0 : ended - read, thought, cut, preference, full, limited);
+    }
+
+    // One character at a time, the grammar itself tells what may follow: a single possible one is part of the text, two end it.
+    private string Imposed(out bool ended)
+    {
+        ended = false;
+        var text = new StringBuilder();
+        var grammar = _cloneSampler(_grammar);
+        var probes = _probes.Select(probe => new TokenData { Id = probe.Token }).ToArray();
+        var handle = GCHandle.Alloc(probes, GCHandleType.Pinned);
+        try
+        {
+            while (text.Length < 64)
+            {
+                for (int i = 0; i < probes.Length; i++) probes[i].Logit = 1f;
+                var candidates = new TokenArray { Data = handle.AddrOfPinnedObject(), Size = (nuint)probes.Length, Selected = -1 };
+                _apply(grammar, ref candidates);
+                int only = Array.FindIndex(probes, probe => !float.IsNegativeInfinity(probe.Logit));
+                if (only < 0 || Array.FindIndex(probes, only + 1, probe => !float.IsNegativeInfinity(probe.Logit)) >= 0) break;
+                if (_probes[only].Text == '\0') { ended = true; break; }
+                text.Append(_probes[only].Text);
+                _accept(grammar, _probes[only].Token);
+            }
+        }
+        finally { handle.Free(); _freeSampler(grammar); }
+        return text.ToString();
     }
 
     // common_sampler_prev_str over the last 32 tokens, searched near its end, then the single-token form of the reverse prompt.
@@ -606,6 +779,16 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
         }
     }
 
+    internal bool DecodePending(List<int> pending, int past, int batch)
+    {
+        if (past + pending.Count >= _contextTokens) return false;
+        // A forced prefix can follow a full prompt batch.
+        var tokens = CollectionsMarshal.AsSpan(pending);
+        for (int at = 0; at < tokens.Length; at += batch)
+            Decode(tokens.Slice(at, Math.Min(batch, tokens.Length - at)), past + at);
+        return true;
+    }
+
     private void Decode(ReadOnlySpan<int> tokens, int start)
     {
         Fill(_batch, tokens, start, everyOutput: false);
@@ -618,13 +801,13 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
 
     // common_sampler_sample without reasoning budget: the greedy token stays when the grammar accepts it, otherwise the
     // grammar filters every candidate and the chain chooses again.
-    private int Sample()
+    private int Sample(bool free = false)
     {
         var logits = _logitsOf(_context, -1);
         if (logits == IntPtr.Zero) throw new InvalidOperationException("Le moteur local n’a pas rendu de logits.");
         Marshal.Copy(logits, _logits, 0, _vocabTokens);
         int token = Choose(filter: false);
-        if (_grammar == IntPtr.Zero) return token;
+        if (free || _grammar == IntPtr.Zero) return token;
         var single = new[] { new TokenData { Id = token, Logit = 1f } };
         var handle = GCHandle.Alloc(single, GCHandleType.Pinned);
         try
@@ -659,46 +842,63 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private RelaisLlamaReply Vectors(RelaisLlamaRequest request, string[] texts)
     {
         var clock = Stopwatch.StartNew();
-        bool loaded = false;
+        bool loaded = false, chip = false;
         if (!string.Equals(_vectorWeights, request.Weights, StringComparison.Ordinal))
         {
             UnloadVectors();
-            var parameters = _modelDefaults();
-            parameters.NGpuLayers = 0;
-            _vectorModel = _loadModel(request.Weights, parameters);
-            if (_vectorModel == IntPtr.Zero) return new("unsupported", []);
-            _vectorWeights = request.Weights;
+            _vectorModel = LoadSearch(request.Weights, out chip);
+            if (_vectorModel == IntPtr.Zero) return new("declined", [], AllocationFailed: true);
             loaded = true;
         }
-        if ((_vectorContext == IntPtr.Zero || _vectorThreads != request.Threads) && !CreateVectorContext(request.Threads)) { UnloadVectors(); return new("unsupported", []); }
-        double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
+        if ((_vectorContext == IntPtr.Zero || _vectorThreads != request.Threads) && !CreateVectorContext(request.Threads)) { UnloadVectors(); return new("declined", [], AllocationFailed: true); }
         int size = _vectorSize(_vectorModel), read = 0;
+        if (chip)
+        {
+            float[]? question = Vector(KnownQuestion, size, out _), answer = Vector(KnownAnswer, size, out _), other = Vector(KnownOther, size, out _);
+            if (question is null || answer is null || other is null || !(Alike(question, answer) > Alike(question, other))) throw WrongChip();
+        }
+        _vectorWeights = request.Weights;
+        double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
         var output = new byte[checked(texts.Length * size)];
-        var vocab = _vocabOf(_vectorModel);
         for (int i = 0; i < texts.Length; i++)
         {
             _cancel.ThrowIfCancellationRequested();
-            // The text of a ticket names no special token here.
-            var text = Encoding.UTF8.GetBytes(texts[i]);
-            var tokens = new int[text.Length + 2];
-            int count = Math.Min(_tokenize(vocab, text, text.Length, tokens, tokens.Length, true, false), VectorTokens);
+            if (Vector(texts[i], size, out int count) is not { } values) { UnloadVectors(); return new("unsupported", []); }
             if (count <= 0) continue; // a vector of zeros, close to nothing
-            if (_memoryOf(_vectorContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
-            Fill(_vectorBatch, tokens.AsSpan(0, count), 0, everyOutput: true);
-            int status = _process(_vectorContext, EncodeProcess, _vectorBatch);
-            if (status != 0)
-            {
-                _cancel.ThrowIfCancellationRequested();
-                throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
-            }
-            var pointer = _vectorOf(_vectorContext, 0);
-            if (pointer == IntPtr.Zero) { UnloadVectors(); return new("unsupported", []); }
-            var values = new float[size];
-            Marshal.Copy(pointer, values, 0, size);
             RelaisVectors.Pack(values).CopyTo(output, i * size);
             read += count;
         }
         return new("ok", output, loaded, Math.Round(loading, 1), read, Math.Round(clock.Elapsed.TotalMilliseconds - loading, 1));
+    }
+
+    private static double Alike(float[] a, float[] b)
+    {
+        double both = 0, left = 0, right = 0;
+        for (int i = 0; i < a.Length; i++) { both += a[i] * (double)b[i]; left += a[i] * (double)a[i]; right += b[i] * (double)b[i]; }
+        return both / Math.Sqrt(left * right);
+    }
+
+    // Null when these weights give no vector; a text without a token counts none.
+    private float[]? Vector(string source, int size, out int count)
+    {
+        // The text of a ticket names no special token here.
+        var text = Encoding.UTF8.GetBytes(source);
+        var tokens = new int[text.Length + 2];
+        var values = new float[size];
+        count = Math.Min(_tokenize(_vocabOf(_vectorModel), text, text.Length, tokens, tokens.Length, true, false), VectorTokens);
+        if (count <= 0) return values;
+        if (_memoryOf(_vectorContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
+        Fill(_vectorBatch, tokens.AsSpan(0, count), 0, everyOutput: true);
+        int status = _process(_vectorContext, EncodeProcess, _vectorBatch);
+        if (status != 0)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+        }
+        var pointer = _vectorOf(_vectorContext, 0);
+        if (pointer == IntPtr.Zero) return null;
+        Marshal.Copy(pointer, values, 0, size);
+        return values;
     }
 
     private bool CreateVectorContext(int threads)
@@ -736,14 +936,12 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
     private RelaisLlamaReply Rank(RelaisLlamaRequest request, string question, string[] passages)
     {
         var clock = Stopwatch.StartNew();
-        bool loaded = false;
+        bool loaded = false, chip = false;
         if (!string.Equals(_rankWeights, request.Weights, StringComparison.Ordinal))
         {
             UnloadRank();
-            var parameters = _modelDefaults();
-            parameters.NGpuLayers = 0;
-            _rankModel = _loadModel(request.Weights, parameters);
-            if (_rankModel == IntPtr.Zero) return new("unsupported", []);
+            _rankModel = LoadSearch(request.Weights, out chip);
+            if (_rankModel == IntPtr.Zero) return new("declined", [], AllocationFailed: true);
             _rankVocab = _vocabOf(_rankModel);
             // Weights that declare another pooling compute vectors: forced into this slot they would give numbers that are not scores.
             if (DeclaresAnotherPooling(_rankModel)) { UnloadRank(); return new("unsupported", []); }
@@ -758,36 +956,45 @@ internal sealed class RelaisLlamaNative : IRelaisLlamaEngine, IDisposable
             var specials = BindRankSpecials();
             if (specials is null) { UnloadRank(); return new("unsupported", []); }
             _rankSpecials = specials.Value;
-            _rankWeights = request.Weights;
             loaded = true;
         }
-        if ((_rankContext == IntPtr.Zero || _rankThreads != request.Threads) && !CreateRankContext(request.Threads)) { UnloadRank(); return new("unsupported", []); }
+        if ((_rankContext == IntPtr.Zero || _rankThreads != request.Threads) && !CreateRankContext(request.Threads)) { UnloadRank(); return new("declined", [], AllocationFailed: true); }
+        if (chip && !(Score(KnownQuestion, KnownAnswer, out _) > Score(KnownQuestion, KnownOther, out _))) throw WrongChip();
+        _rankWeights = request.Weights;
         double loading = loaded ? clock.Elapsed.TotalMilliseconds : 0;
         int read = 0;
         var scores = new float[passages.Length];
         for (int i = 0; i < passages.Length; i++)
         {
             _cancel.ThrowIfCancellationRequested();
-            var tokens = Pair(question, passages[i]);
-            if (tokens.Length == 0) continue; // an empty pair scores nothing: it keeps the score of zero, close to nothing
-            if (_memoryOf(_rankContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
-            Fill(_rankBatch, tokens, 0, everyOutput: true);
-            int status = _process(_rankContext, EncodeProcess, _rankBatch);
-            if (status != 0)
-            {
-                _cancel.ThrowIfCancellationRequested();
-                throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
-            }
-            var pointer = _vectorOf(_rankContext, 0); // llama_get_embeddings_seq: the score of the sequence
-            if (pointer == IntPtr.Zero) { UnloadRank(); return new("unsupported", []); }
-            var one = new float[1];
-            Marshal.Copy(pointer, one, 0, 1);
-            scores[i] = one[0];
-            read += tokens.Length;
+            if (Score(question, passages[i], out int count) is not { } score) { UnloadRank(); return new("unsupported", []); }
+            scores[i] = score;
+            read += count;
         }
         var output = new byte[checked(scores.Length * ScoreBytes)];
         for (int i = 0; i < scores.Length; i++) BinaryPrimitives.WriteSingleLittleEndian(output.AsSpan(i * ScoreBytes, ScoreBytes), scores[i]);
         return new("ok", output, loaded, Math.Round(loading, 1), read, Math.Round(clock.Elapsed.TotalMilliseconds - loading, 1));
+    }
+
+    // Null when these weights give no score. An empty pair keeps the score of zero, close to nothing.
+    private float? Score(string question, string passage, out int count)
+    {
+        var tokens = Pair(question, passage);
+        count = tokens.Length;
+        if (count == 0) return 0;
+        if (_memoryOf(_rankContext) is var memory && memory != IntPtr.Zero) _clearMemory(memory, true);
+        Fill(_rankBatch, tokens, 0, everyOutput: true);
+        int status = _process(_rankContext, EncodeProcess, _rankBatch);
+        if (status != 0)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            throw new InvalidOperationException($"Le moteur local a échoué pendant le calcul (code {status}).");
+        }
+        var pointer = _vectorOf(_rankContext, 0); // llama_get_embeddings_seq: the score of the sequence
+        if (pointer == IntPtr.Zero) return null;
+        var one = new float[1];
+        Marshal.Copy(pointer, one, 0, 1);
+        return one[0];
     }
 
     // One pair, in the order the server builds without a rerank template: the question and the passage tokenized without any

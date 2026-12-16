@@ -1,30 +1,38 @@
-# GLPI-AIPilot 5.9.0 — version candidate
+# GLPI-AIPilot 5.9.1 — correctif de la 5.9.0
 
-**État au 12 décembre 2026 : fusionnée dans `main` sans release.** Ces notes décrivent la 5.9.0, fusionnée dans `main` le 11 décembre 2026 sans publication. Le 12, des contrôles y ont été ajoutés sans changer l'application. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié.
+**Mise à jour privée pour essai manuel.** Le pack Windows x64 inclut BGE-M3, OpenCode et le composant privé KBZA. La qualification Windows reste à effectuer. Ne pas redistribuer.
+
+BGE suspend l’indexation pendant l’installation, la réparation ou l’import d’un modèle et la reprend quand le moteur est libéré, même après une annulation. Le compteur indique les tickets résolus prêts. L’état distingue les travaux restants sur les autres contenus.
 
 Le détail de chaque lot, ses choix et ses limites sont dans les cahiers de [`docs/chantier-5.9/`](chantier-5.9/).
 
-## Trois modèles de chat
+## Cinq modèles de chat
 
-Le catalogue propose trois modèles, choisis selon la mémoire du poste :
+Le catalogue propose cinq téléchargements au choix.
 
 - le mini, Qwen3.8-4B distillé ;
 - le moyen, Qwen3.8-9B distillé ;
-- le grand, Qwen4-35B-A3B en GSQ-RCO IQ3_XXS.
+- Qwen4-35B-A3B IQ2_XXS, 21,2 Go en un fichier
+- Qwen4-35B-A3B IQ3_XXS, 25,4 Go en un fichier
+- Qwen4-35B-A3B GSQ-RCO IQ3_XXS, 37,3 Go en deux fichiers.
 
-Les anciens modèles, dont les Qwen3.5 2B et 9B, ne sont plus proposés. Ils restent lisibles, installables et utilisables sur les postes qui les ont déjà : aucun poids n'est supprimé. Les trois modes de réflexion gardent leur correspondance : rapide sans réflexion, équilibré en réflexion courte, approfondi en réflexion longue. Voir [Assistant-Modeles-Generation.md](Assistant-Modeles-Generation.md) et le [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md).
+Les anciens modèles, dont les Qwen3.5 2B et 9B, ne sont plus proposés. Ils restent lisibles, installables et utilisables sur les postes qui les ont déjà : aucun poids n'est supprimé. Les trois Qwen4 partagent le réglage de réflexion. Les mesures du GSQ-RCO ne sont pas attribuées aux variantes compactes. Voir [Assistant-Modeles-Generation.md](Assistant-Modeles-Generation.md) et le [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md).
 
-## Reclasseur des sources, désactivé par défaut
+## Reclasseur des sources, activé par défaut
 
-Le reclasseur `bge-reranker-v2-m3`, sous licence Apache 2.0, s'installe à la demande dans Réglages › Assistant. Il demande BGE-M3 et le moteur résident. La case « Reclasser les souvenirs, tickets et documents » est décochée par défaut ; installer les poids ne la coche pas.
+Le reclasseur `bge-reranker-v2-m3`, sous licence Apache 2.0, s'installe à la demande dans Réglages › Assistant. Il demande BGE-M3 et le moteur résident. La case « Reclasser les souvenirs, tickets et documents » est cochée par défaut ; sans les poids, elle reste sans effet.
 
-Une fois activé, il reclasse les dix premiers candidats d'une recherche de tickets ou de documents, et les souvenirs KBZA :
+Il reclasse les dix premiers candidats d'une recherche de tickets ou de documents, et les souvenirs KBZA :
 
 - les tickets qui contiennent exactement ce que le message nomme restent en tête ;
 - au moindre problème (moteur indisponible, délai dépassé, scores inutilisables, poids retirés), la recherche reprend son ordre habituel, sans approximation ;
 - la réponse indique « Reclasseur · Ordre des sources », ou la raison du repli.
 
 **Aucun gain de justesse n'est encore mesuré.** Le banc compare les réponses avec et sans reclassement ; l'activation par défaut attend cette mesure sur un vrai poste. Voir le [cahier du lot R](chantier-5.9/LOT-R-RECLASSEUR.md).
+
+## Puce graphique Intel
+
+Sur un poste Windows dont la puce graphique Intel a des cœurs matriciels, le modèle de chat, BGE-M3 et le reclasseur calculent sur cette puce. Sur un portable de 32 Go, Qwen4 y donne un avis sur un ticket en 1,6 s au lieu de 6,5 s, et les résultats sont les mêmes que sur le processeur. Le processeur reprend la demande si la puce échoue. Le réglage se trouve dans Réglages › Assistant › Puce graphique. Voir le [cahier de la puce graphique](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md).
 
 ## Réponses à preuve stricte
 
@@ -53,7 +61,7 @@ La vérification de signature d'une mise à jour dispose de 120 s par fichier, a
 
 ## KBZA embarqué
 
-Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changements concernent l'hôte Antigravity ; l'application ne change pas de comportement.
+Le noyau embarqué passe du commit `01dd068` au commit `0ea8984` (KBZA 2.36.11, 13 décembre 2026). Ce noyau seul ne change pas le comportement de l'application. La qualification Windows privée reste à rejouer avec lui. Voir [KBZA-INTEGRATION](KBZA-INTEGRATION.md).
 
 ## État de qualification
 
@@ -65,7 +73,7 @@ Le noyau embarqué passe du commit `01dd068` au commit `eb47675`. Les changement
 - **Non vérifié :**
   - les packs 5.9 avec le vrai noyau KBZA sous Windows (qualification privée) ;
   - le grand modèle, trop lourd pour un runner ;
-  - un vrai poste de 32 Go ;
+  - l'application ouverte sur un vrai poste de 32 Go : seuls le moteur, la recherche et les réponses y ont été mesurés, par un banc (voir le [cahier de la puce graphique](chantier-5.9/LOT-PUCE-INTEL-WINDOWS.md)) ;
   - une carte NVIDIA.
 
 ## Essais des vrais modèles sur un runner Windows
@@ -86,7 +94,7 @@ Runner hébergé à 4 processeurs logiques, sans carte graphique. Ces temps donn
 
 Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 48811441803, puis 48825014675 avec la nouvelle limite d'analyse.
 
-## Reste avant publication
+## Reste avant diffusion en production
 
 1. Construire et qualifier les packs 5.9 dans la qualification privée, avec le vrai noyau KBZA. Il faut une machine Windows. La qualification de la 5.8 tournait dans la copie GitHub `M4D135/kbza`, qui n'a pas le commit épinglé : celui-ci est sur le Forgejo de David.
 2. Mesurer sur un PC de 32 Go : le grand modèle (mémoire et délais), le gain du reclasseur, `passagesMs` et BGE.

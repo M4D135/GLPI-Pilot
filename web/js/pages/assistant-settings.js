@@ -2,6 +2,7 @@ import { el, button, card, field, select, toolbar, badge, confirm, formatNumber 
 import { relaisBenchPanel } from './relais-bench.js';
 import { assistantMemoryPanel } from './assistant-memory.js';
 import { relaisCudaCard } from './relais-cuda-settings.js';
+import { relaisGraphicsCard } from './relais-graphics-settings.js';
 import { relaisHarnessCard } from './relais-harness-settings.js';
 import { assistantComponents, selectedAssistantModel } from './relais-components.js';
 import { relaisDocumentsCard } from './relais-documents.js';
@@ -68,7 +69,7 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     rankingSaved.textContent = 'Préférence enregistrée sur ce poste.';
   });
   const rankingCard = mark(card('Reclassement des résultats',
-    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets résolus et les documents locaux déjà trouvés pour les ordonner selon la question. Le gain de qualité n’est pas encore mesuré ; le reclassement est désactivé par défaut.' }),
+    el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets et les documents locaux trouvés pour les ordonner selon la question. Avec la recherche par le sens, il retrouve aussi un incident décrit avec d’autres mots et écarte les tickets sans rapport. Il ajoute quelques secondes à une réponse.' }),
     rankingList,
     field('Reclasser les souvenirs, tickets et documents', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
     rankingSaved, rankingNotice), 'assistant-ranking');
@@ -293,10 +294,12 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
 
   // Loaded once, when the section is first shown. A failure stays readable in the model card.
   const cuda = relaisCudaCard({ api, signal });
+  const graphics = relaisGraphicsCard({ api, signal });
   function load() {
     loading ??= (async () => {
       void harness.load();
       void cuda.load();
+      void graphics.load();
       void chatContexts.load();
       offs.push(harness.dispose, cuda.dispose, api.on('relais.vectors.progress', event => {
         if (!event || !status || signal.aborted) return;
@@ -350,5 +353,5 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     })();
     return loading;
   }
-  return { cards: [chatContexts.node, modelCard, cuda.node, meaningCard, rankingCard, harness.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
+  return { cards: [chatContexts.node, modelCard, meaningCard, rankingCard, harness.node, graphics.node, cuda.node, documents.node, sourceCard, reasoningCard, memoryCard, benchCard], load, dispose: () => { documents.dispose(); offs.forEach(off => off?.()); } };
 }

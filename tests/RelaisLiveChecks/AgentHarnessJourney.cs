@@ -141,7 +141,7 @@ internal static class AgentHarnessJourney
         var joke = await Talk("t’es nul",null,courtesy,RelaisMessage.Greeting,"understand");
         Ensure(Field(joke,"answer") == RelaisChatPolicy.Unknown && Text(0) == RelaisPrompts.UnderstandText(null,"t’es nul"),
             "The reply to « t’es nul » is wrong: " + joke.GetRawText() + " / " + Text(0));
-        var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe","understand");
+        var vague = await Talk("ça marche pas",null,"""{"objet":"rien","genre":"vague","recherche":""}""","describe");
         Ensure(vague.GetProperty("answer").GetString() == RelaisPrompts.Vague,"A message naming nothing must be asked for more: " + vague.GetRawText());
         Pass("« salut » sans modèle, « t’es nul » et « ça marche pas » : réponse de conversation, aucune requête GLPI, aucune source, aucune étape de recherche");
 
@@ -170,10 +170,8 @@ internal static class AgentHarnessJourney
         Ensure(Text(0).StartsWith("Fil :\nSujet : Imprimante, diagnostic vérifié\nQuestion : C’est quoi un diagnostic vérifié ?\nRéponse : " + verified + "\n\n",StringComparison.Ordinal),
             "The exchange must keep the question about the answer and leave courtesy out: " + Text(0));
         Ensure(Field(after,"mode") == "advice" && Field(after,"mark") == "" && Field(after,"answer") == RelaisPrompts.UnknownAgain
-            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand,write"
-            && Text(1).Contains("sans résolution confirmée",StringComparison.Ordinal)
-            && Text(1).EndsWith("\n\nQuestion précédente : C’est quoi un diagnostic vérifié ?\nDéjà proposé : " + verified + "\n\nMessage : Et si ça ne marche pas ?\n(Ce qui a déjà été proposé n'a pas suffi : propose autre chose.)",StringComparison.Ordinal),
-            "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
+            && after.GetProperty("sources").GetArrayLength() == 0 && prompts.Count == 0 && Kinds() == "understand"
+            && !texts.Any(t => t.Kind == "general"), "Nothing else after a failure: " + after.GetRawText() + " / " + Kinds() + " / " + Text(1));
         Pass("Suite d’une réponse : le modèle lit l’échange, ce qui a été cité vient d’abord, sa reformulation est refusée ; après un échec, l’application dit qu’elle n’a rien d’autre, sans conseil général");
 
         // Nothing solves it, in the kept tickets or in GLPI, and the agent finds nothing: the application says that it does not know,
@@ -205,7 +203,7 @@ namespace GlpiPilot.Runtime
 {
     public sealed partial class PilotApplication
     {
-        internal void ScriptRelaisModelFixture(Func<string,string,CancellationToken,Task<string>>? model) => RelaisTestModel = model;
+        internal void ScriptRelaisModelFixture(Func<string,string,CancellationToken,Task<string>>? model) => RelaisTestModel = RelaisReadingFakes.Lines(model);
         internal void QuoteRelaisFixture(bool quotes) => RelaisTestQuotes = quotes;
         internal void ScriptRelaisVectorsFixture(Func<IReadOnlyList<string>,CancellationToken,Task<byte[][]?>>? vectors) => RelaisTestVectors = vectors;
         internal TicketLibraryStore RelaisLibraryFixture => TicketLibrary;

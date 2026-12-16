@@ -16,6 +16,8 @@ public sealed partial class TicketLibraryStore
         CREATE TABLE IF NOT EXISTS ticket_library_relais_vectors (
           source TEXT NOT NULL,published INTEGER NOT NULL,content_hash TEXT NOT NULL,model TEXT NOT NULL,vector BLOB NOT NULL,
           PRIMARY KEY(source,published));
+        CREATE INDEX IF NOT EXISTS ticket_library_relais_vectors_model
+          ON ticket_library_relais_vectors(model,published,source,content_hash);
         CREATE TRIGGER IF NOT EXISTS ticket_library_relais_vectors_ad AFTER DELETE ON ticket_library_tickets BEGIN
           DELETE FROM ticket_library_relais_vectors WHERE source=old.ticket_key; END;
         """;
@@ -86,6 +88,61 @@ public sealed partial class TicketLibraryStore
                 closest.Add((reader.GetString(0), RelaisVectors.Cosine(question, reader.GetFieldValue<byte[]>(1))));
             }
             return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
+        });
+    }, ct);
+
+    // What a ticket describes, solved or not, has a row of its own: the search for a solution never reads it.
+    private const int DescriptionAudience = 2;
+    private const string Described = "t.details_current=1 AND t.detail_complete=1 AND json_extract(t.document_json,'$.confirmedContentHash')=t.content_hash " +
+        "AND length(json_extract(t.document_json,'$.confirmationId'))=32";
+    internal const string RelaisClosestDescriptionsSql = "SELECT t.ticket_key,v.vector FROM ticket_library_relais_vectors v JOIN ticket_library_tickets t ON t.ticket_key=v.source " +
+        "WHERE v.model=$model AND v.published=$audience AND v.content_hash=t.content_hash AND t.installation=$installation AND " + Described +
+        " AND ($statuses=0 OR ($statuses & (1 << t.status_code)) != 0)";
+
+    /// <summary>Every confirmed ticket whose description has no current vector, the most recent first.</summary>
+    internal Task<List<string>> RelaisDescriptionsWantedAsync(string model, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, "SELECT t.ticket_key FROM ticket_library_tickets t WHERE " + Described +
+            " AND NOT EXISTS (SELECT 1 FROM ticket_library_relais_vectors v WHERE v.source=t.ticket_key AND v.published=$audience AND v.content_hash=t.content_hash AND v.model=$model)" +
+            " ORDER BY t.rowid DESC", ("$audience", DescriptionAudience), ("$model", model));
+        return Interruptible(c, ct, () =>
+        {
+            var wanted = new List<string>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) { ct.ThrowIfCancellationRequested(); wanted.Add(reader.GetString(0)); }
+            return wanted;
+        });
+    }, ct);
+
+    internal Task RelaisSaveDescriptionsAsync(string model, IReadOnlyList<RelaisVectorRow> rows, CancellationToken ct) => Run(c =>
+    {
+        using var tx = c.BeginTransaction();
+        foreach (var row in rows)
+            Execute(c, tx, """
+                INSERT INTO ticket_library_relais_vectors(source,published,content_hash,model,vector)
+                SELECT $source,$audience,$hash,$model,$vector
+                WHERE EXISTS (SELECT 1 FROM ticket_library_tickets WHERE ticket_key=$source AND content_hash=$hash)
+                ON CONFLICT(source,published) DO UPDATE SET content_hash=excluded.content_hash,model=excluded.model,vector=excluded.vector
+                """, ("$source", row.Source), ("$audience", DescriptionAudience), ("$hash", row.ContentHash), ("$model", model), ("$vector", row.Vector));
+        tx.Commit();
+        return true;
+    }, ct);
+
+    /// <summary>The tickets of these states, or of any, whose description is the closest to the request, the closest first.</summary>
+    internal Task<List<string>> RelaisClosestDescriptionsAsync(string installation, string model, byte[] request, IReadOnlyList<int> statuses, int limit, CancellationToken ct) => Run(c =>
+    {
+        using var command = Command(c, null, RelaisClosestDescriptionsSql,
+            ("$model", model), ("$audience", DescriptionAudience), ("$installation", installation), ("$statuses", statuses.Aggregate(0, (mask, code) => mask | 1 << code)));
+        return Interruptible(c, ct, () =>
+        {
+            var closest = new List<(string Key, double Closeness)>();
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                closest.Add((reader.GetString(0), RelaisVectors.Cosine(request, reader.GetFieldValue<byte[]>(1))));
+            }
+            return closest.OrderByDescending(x => x.Closeness).ThenBy(x => x.Key, StringComparer.Ordinal).Take(limit).Select(x => x.Key).ToList();
         });
     }, ct);
 

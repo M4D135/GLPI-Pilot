@@ -63,9 +63,10 @@ internal static partial class RelaisCudaRuntime
     {
         if (Interlocked.Exchange(ref last, text) != text) AppPaths.AppendLog("Moteur de génération · " + text);
     }
-    internal static void Used(bool cuda, string path)
+    internal static void Used(bool cuda, string path, bool graphics = false)
     {
-        if (!cuda && Volatile.Read(ref suspended) is { } reason) Notice($"CPU · {path}. {reason}");
+        if (graphics) Notice($"Puce graphique · {path}.");
+        else if (!cuda && Volatile.Read(ref suspended) is { } reason) Notice($"CPU · {path}. {reason}");
         else Notice((cuda ? "CUDA0" : "CPU") + " · " + path + ".");
     }
     internal static void Fallback(string cause)

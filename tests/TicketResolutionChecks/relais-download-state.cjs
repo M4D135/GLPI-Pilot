@@ -40,12 +40,13 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   }
   const components = await readPanel('relais-components.js');
   const cuda = await readPanel('relais-cuda-settings.js');
+  const graphics = await readPanel('relais-graphics-settings.js');
   const preferences = new vm.SourceTextModule(await fs.readFile(path.resolve(__dirname, '../../web/js/assistant-preferences.js'), 'utf8'), { context });
   await preferences.link(() => { throw new Error('Unexpected preference import.'); });
   await preferences.evaluate();
   const imports = { '../ui.js': ui, './relais-bench.js': { relaisBenchPanel: () => el('section', {}) },
     './assistant-memory.js': { assistantMemoryPanel: () => ({ element: el('section', {}), load() {} }) },
-    './relais-components.js': components, './relais-cuda-settings.js': cuda,
+    './relais-components.js': components, './relais-cuda-settings.js': cuda, './relais-graphics-settings.js': graphics,
     './relais-harness-settings.js': { relaisHarnessCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-documents.js': { relaisDocumentsCard: () => ({ node: el('section', {}), load() {}, dispose() {} }) },
     './relais-generation.js': { relaisGenerationControls: () => ({ node: el('div', {}), update() {} }) },
@@ -240,6 +241,22 @@ const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise
   cudaEvent({ available: false });
   assert.equal(cudaPanel.node.hidden, true);
   cudaPanel.dispose();
+  let chip = { available: true, use: 'auto', active: false, cause: '' };
+  const chipCalls = [];
+  const chipPanel = graphics.relaisGraphicsCard({ signal: new AbortController().signal, api: {
+    async call(op, args) { chipCalls.push(op); if (op === 'relais.graphics.use') chip = { ...chip, use: args.use }; return { ...chip }; } } });
+  const chipText = () => nodes(chipPanel.node).find(n => n.attributes?.role === 'status' || n.role === 'status').textContent;
+  await chipPanel.load();
+  assert.equal(chipPanel.node.hidden, false);
+  assert.match(chipText(), /prochaine question/);
+  chip = { ...chip, cause: 'La puce graphique s’est arrêtée.' }; await chipPanel.load();
+  assert.match(chipText(), /processeur a pris le relais/);
+  chip = { ...chip, active: true }; await chipPanel.load();
+  assert.match(chipText(), /en service/);
+  chip = { ...chip, available: false }; await chipPanel.load();
+  assert.equal(chipPanel.node.hidden, true);
+  assert.ok(chipCalls.every(op => op === 'relais.graphics.status'), 'Reading the state changes nothing.');
+  console.log('PASS Graphics settings: hidden without the library, the processor named after a stop, no change on load.');
   console.log('PASS CUDA settings: no automatic download, explicit activation, interruption, repair and CPU selection.');
   console.log('PASS Download state: slow library, events before status, damaged-file repair, installed-model verification, out-of-order reads and preserved legacy selections.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

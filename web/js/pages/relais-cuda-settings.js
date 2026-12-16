@@ -26,7 +26,7 @@ export function relaisCudaCard({ api, signal }) {
     if (node.hidden) return;
     state.textContent = s.downloading ? 'Réception et vérification des fichiers CUDA…' : s.enabled
       ? 'CUDA0 sélectionné pour la génération et OpenCode. BGE et le reclasseur utilisent le processeur.'
-      : 'Le processeur est sélectionné. CUDA 13.5 est facultatif et son gain sur ce poste reste à mesurer.';
+      : 'CUDA 13.5 est facultatif et son gain sur ce poste reste à mesurer.';
     result.textContent = [s.message, s.last].filter(Boolean).join(' ');
     const controls = s.downloading ? [button('Interrompre', () => run('cancel'))] : [
       button(s.removable ? 'Vérifier et réparer' : 'Télécharger (662 Mo)', install),

@@ -77,6 +77,23 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-documents-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .assistant-documents-scope-state { margin-left: auto; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .assistant-documents-modal { width: min(900px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+/* Trial journal: what is recorded must be seen at a glance. */
+.assistant-journal { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
+.assistant-journal[hidden], .assistant-journal-outcome:empty, .assistant-journal-detail[hidden] { display: none; }
+.assistant-journal.is-recording { border-color: var(--danger); }
+.assistant-journal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.assistant-journal-dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--border); }
+.is-recording .assistant-journal-dot { background: var(--danger); }
+.assistant-journal-state { flex: 1 1 260px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.is-recording .assistant-journal-state { color: var(--text); }
+.assistant-journal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-journal-outcome { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.assistant-journal-outcome p { margin: 0; }
+.assistant-journal-findings { margin: 0; padding-left: 18px; font-size: 13px; max-height: 260px; overflow: auto; }
+.assistant-journal-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.assistant-journal-mark:disabled :is(input, textarea, .button[aria-pressed=true]) { opacity: 1; color: var(--text); -webkit-text-fill-color: currentColor; }
+.assistant-journal-mark .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.assistant-journal-detail { flex-basis: 100%; display: grid; gap: 8px; max-width: 520px; }
 .assistant-document-viewer { display: grid; gap: 12px; min-width: 0; }
 .assistant-document-passages { display: grid; gap: 10px; min-width: 0; }
 .assistant-document-viewer h3, .assistant-document-viewer h4, .assistant-document-viewer p { margin: 0; }
@@ -194,6 +211,7 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
 .assistant-similar ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .assistant-similar li { display: flex; justify-content: space-between; gap: 12px; min-width: 0; font-size: 13px; }
 .assistant-similar-date { flex: none; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.assistant-similar-date[title] { max-width: 45%; }
 .assistant-trace { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
 .assistant-trace > summary { cursor: pointer; width: max-content; max-width: 100%; font-weight: 600; }
 .assistant-trace > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
