@@ -179,7 +179,7 @@ internal static partial class RelaisModelCatalog
     }
 
     // Thresholds allow for the memory reserved by hardware on nominal 16 GB and 32 GB workstations.
-    private static readonly string[] Advised = [Qwen4Id, MediumId, DistilledId];
+    private static readonly string[] Advised = [Qwen4Id, Qwen4Iq3Id, Qwen4Iq2Id, MediumId, DistilledId];
     private const long LargeMemory = 30 * Gibibyte;
     private const long MediumMemory = 15 * Gibibyte;
     // Prefer current models by capacity without overriding a saved installed choice; retain the older fallback order.
@@ -194,7 +194,7 @@ internal static partial class RelaisModelCatalog
             if ((id == Qwen4Id && memory.Total < LargeMemory) || (id == MediumId && memory.Total < MediumMemory)) continue;
             long need = MemoryNeeds[id];
             var fit = Fit(need, memory.Total);
-            if (fit == "ok" || (fit == "tight" && memory.Available >= need + Gibibyte)) return id;
+            if (fit is "ok" or "tight" && memory.Available >= need + Gibibyte) return id;
         }
         // Unknown hardware keeps a default suggestion; known shortages must not bypass the tight-model margin.
         return memory.Total <= 0 ? DistilledId : string.Empty;
@@ -264,6 +264,33 @@ internal static partial class RelaisModelCatalog
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllText(temporary, model.Id); File.Move(temporary, path, overwrite: true); }
         finally { File.Delete(temporary); }
+    }
+
+    // Read-only inventory requested by the operator. Installation rechecks the files under its own lease.
+    internal static async Task<object> InstallationPlanAsync(string id, bool includeMeaning, CancellationToken ct)
+    {
+        if (!ChatIds.Contains(id) && id is not (MeaningId or RankingId)) throw new InvalidOperationException("Modèle inconnu.");
+        var models = new List<RelaisModelFile> { Get(id) };
+        if (includeMeaning && ChatIds.Contains(id)) models.Add(Meaning);
+        var files = new List<object>();
+        long required = 0;
+        foreach (var model in models)
+        {
+            var bundled = false;
+            foreach (var folder in BundledWeightsDirectories(PackDirectory, model))
+                if (await CompleteDirectoryAsync(folder, model, ct)) { bundled = true; break; }
+            foreach (var part in model.Files)
+            {
+                ct.ThrowIfCancellationRequested();
+                var path = Path.Combine(ManagedDirectory, part.FileName);
+                bool present = bundled || (File.Exists(path) && await MatchesAsync(path, part, ct));
+                long remaining = present ? 0 : Math.Max(0L, part.Bytes - PartialBytes(path + ".partial", part.Bytes));
+                required += remaining;
+                files.Add(new { name = part.FileName, verified = present, remaining, size = part.Bytes });
+            }
+        }
+        var available = new DriveInfo(Path.GetPathRoot(ManagedDirectory)!).AvailableFreeSpace;
+        return new { files, available, required, enough = available >= required };
     }
 
     internal static Task InstallAsync(string packRoot, string modelId, CancellationToken ct, IProgress<long>? received = null) =>

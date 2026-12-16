@@ -14,6 +14,8 @@ public sealed class AlertRule
     public string Operator { get; set; } = "gt";
     public string EvaluationMode { get; set; } = "value";
     public double Threshold { get; set; }
+    public double? RecoveryThreshold { get; set; }
+    public int ConsecutiveSamples { get; set; } = 1;
     public int MinimumSample { get; set; } = 1;
     public bool RequireComplete { get; set; } = true;
     public AlertRule Copy() => (AlertRule)MemberwiseClone();
@@ -22,8 +24,18 @@ public sealed class AlertRule
         if (!Guid.TryParseExact(Id, "N", out _) || string.IsNullOrWhiteSpace(Name) || Name.Length > 120 || string.IsNullOrWhiteSpace(MetricKey) || MetricKey.Length > 120
             || EvaluationMode is not ("value" or "delta" or "percent") || Operator is not ("gt" or "gte" or "lt" or "lte") || !double.IsFinite(Threshold) || Math.Abs(Threshold) > 1e12 || MinimumSample is < 0 or > 1000000)
             throw new InvalidDataException("Une règle d’alerte possède un nom, une mesure, un seuil ou un échantillon invalide.");
+        if (ConsecutiveSamples is < 1 or > 20 || RecoveryThreshold is double recovery && (!double.IsFinite(recovery)
+            || Math.Abs(recovery) > 1e12 || (Operator is "gt" or "gte" ? recovery >= Threshold : recovery <= Threshold)))
+            throw new InvalidDataException("Choisissez entre 1 et 20 relevés. Le seuil de retour doit être strictement du côté normal du seuil de déclenchement.");
     }
-    public string Fingerprint() => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { MetricKey, Operator, Threshold, MinimumSample, RequireComplete, EvaluationMode }))));
+    public string Fingerprint()
+    {
+        // Keep existing incidents attached to unchanged, single-observation rules.
+        var json = RecoveryThreshold == null && ConsecutiveSamples == 1
+            ? JsonSerializer.Serialize(new { MetricKey, Operator, Threshold, MinimumSample, RequireComplete, EvaluationMode })
+            : JsonSerializer.Serialize(new { MetricKey, Operator, Threshold, MinimumSample, RequireComplete, EvaluationMode, RecoveryThreshold, ConsecutiveSamples });
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+    }
 }
 public sealed class AlertIncident
 {
@@ -58,6 +70,7 @@ public sealed class AlertIncident
 public sealed record AlertLifecycleEvent(DateTimeOffset At, string Action, string Reason);
 public sealed class AlertObservation
 {
+    public int TriggerStreak { get; set; }
     public string RuleId { get; set; } = "";
     public string SourceKey { get; set; } = "";
     public string RunId { get; set; } = "";
@@ -124,7 +137,9 @@ public sealed class AlertService
             var previous = document.Incidents.LastOrDefault(incident => incident.Active && incident.SourceKey == sourceKey && incident.RuleId == rule.Id && incident.RuleFingerprint == fingerprint);
             if (document.Incidents.Any(i => i.SourceKey == sourceKey && i.RuleId == rule.Id && i.RuleFingerprint == fingerprint && i.RunId == source.Provenance.RunId)) continue;
             var metric = snapshot.Metric(rule.MetricKey); var sample = metric?.Sample ?? snapshot.RowCount;
-            var baseline = document.Observations.LastOrDefault(o => o.RuleId == rule.Id && o.SourceKey == sourceKey && o.ComparisonKey == comparisonKey + ":" + fingerprint && o.RunId != source.Provenance.RunId && o.At < source.ExtractedAt);
+            var observationKey = comparisonKey + ":" + fingerprint;
+            var baseline = document.Observations.LastOrDefault(o => o.RuleId == rule.Id && o.SourceKey == sourceKey && o.ComparisonKey == observationKey);
+            if (baseline != null && (baseline.RunId == source.Provenance.RunId || baseline.At >= source.ExtractedAt)) continue;
             var measured = metric?.Value;
             if (rule.EvaluationMode != "value")
             {
@@ -135,17 +150,35 @@ public sealed class AlertService
                 ? "Relevé incomplet ou périmètre non confirmé : état précédent conservé."
                 : metric?.Value is not double value || !double.IsFinite(value) ? "Mesure indisponible : état précédent conservé."
                 : sample < rule.MinimumSample ? "Échantillon inférieur au minimum : état précédent conservé." : null;
-            if (unavailable == null && metric?.Value is double observed && comparisonKey.Length > 0 && !document.Observations.Any(o => o.RuleId == rule.Id && o.SourceKey == sourceKey && o.RunId == source.Provenance.RunId))
-                document.Observations.Add(new() { RuleId = rule.Id, SourceKey = sourceKey, RunId = source.Provenance.RunId, ComparisonKey = comparisonKey + ":" + fingerprint, At = source.ExtractedAt, Value = observed });
+            AlertObservation? observation = null;
+            if (unavailable == null && metric?.Value is double observed && (comparisonKey.Length > 0 || rule.ConsecutiveSamples > 1 && rule.EvaluationMode == "value"))
+            {
+                observation = new() { RuleId = rule.Id, SourceKey = sourceKey, RunId = source.Provenance.RunId, ComparisonKey = observationKey, At = source.ExtractedAt, Value = observed };
+                document.Observations.Add(observation);
+            }
             if (unavailable == null && (measured is not double evaluated || !double.IsFinite(evaluated))) unavailable = "Variation indisponible : aucun relevé antérieur comparable, ou base de pourcentage nulle.";
             if (unavailable != null)
             {
+                if (baseline != null) baseline.TriggerStreak = 0;
                 if (previous != null) { previous.Evaluation = "Indéterminée"; previous.Detail = unavailable; previous.LastObserved = source.ExtractedAt; previous.RunId = source.Provenance.RunId; previous.Rows = Array.Empty<int>(); }
                 continue;
             }
             var triggered = rule.Operator switch { "gt" => measured > rule.Threshold, "gte" => measured >= rule.Threshold, "lt" => measured < rule.Threshold, "lte" => measured <= rule.Threshold, _ => false };
+            if (triggered && previous == null && observation != null)
+            {
+                observation.TriggerStreak = (baseline?.TriggerStreak ?? 0) + 1;
+                if (observation.TriggerStreak < rule.ConsecutiveSamples) continue;
+                observation.TriggerStreak = 0;
+            }
             if (!triggered)
             {
+                if (previous != null && rule.RecoveryThreshold is double recovery && (rule.Operator is "gt" or "gte" ? measured >= recovery : measured <= recovery))
+                {
+                    previous.Value = measured; previous.Evaluation = "En attente de retour à la normale";
+                    previous.RunId = source.Provenance.RunId; previous.LastObserved = source.ExtractedAt; previous.Rows = metric!.Rows;
+                    previous.Detail = $"Alerte maintenue jusqu’au passage strictement {(rule.Operator is "gt" or "gte" ? "sous" : "au-dessus de")} {recovery}.";
+                    continue;
+                }
                 if (previous != null) { previous.Active = false; previous.Evaluation = "Retour sous le seuil"; previous.Value = measured; previous.History.Add(new(source.ExtractedAt, "Résolution automatique", "Le relevé exploitable ne satisfait plus la condition.")); previous.LastObserved = source.ExtractedAt; previous.RunId = source.Provenance.RunId; previous.Rows = metric!.Rows; previous.Detail = "Le dernier relevé exploitable ne satisfait plus la condition d’alerte."; }
                 continue;
             }

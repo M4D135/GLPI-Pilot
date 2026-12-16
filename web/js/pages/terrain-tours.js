@@ -184,6 +184,16 @@ export async function renderTours(ctx) {
       button('Enregistrer la tournée', p.act(async () => { await applyHeader(); state = await p.call('terrain.tours.save', args()); paintSummary(); await paintEditor(); p.message('Tournée enregistrée localement.'); }),{primary:true}),
       button('Carte de la tournée', p.act(async () => { await applyHeader(); await openMap(ctx, args({ kind: 'tour' })); }), { icon: 'map' }),
       button('Matériel',p.act(()=>openField(false)),{icon:'layers',attributes:{'data-tour-action':'materials'}}),
+      button('Contrôle avant départ', p.act(async () => {
+        await applyHeader();
+        const result = await p.call('terrain.tours.departure', args());
+        p.dialog('Depuis le dernier briefing HTML', el('div', {},
+          result.missing ? el('p', { text: 'Aucun briefing repéré. Relevé de préparation du ' + formatDate(result.sourceExtractedAt) }) :
+          el('div', {}, el('p', { text: 'Briefing exporté le ' + formatDate(result.created) + ' · relevé du ' + formatDate(result.source) }),
+            el('p', { text: (result.offline ? 'Données locales · ' : '') + 'Dernier relevé disponible le ' + formatDate(result.checkedAt || result.source) }),
+            el('p', { text: 'Comparaison de la tournée ouverte avec le briefing et du dernier relevé avec les références de préparation.' }),
+            result.changes.length ? el('ul', {}, ...result.changes.map(text => el('li', { text }))) : el('p', { text: 'Aucun changement détecté dans ces données.' }))));
+      })),
       button('Fiches',p.act(()=>openField(true)),{icon:'log',attributes:{'data-tour-action':'reports'}})
     );
     const advancedActions=foldControls('Partager et autres actions',toolbar(
@@ -244,13 +254,30 @@ export async function renderTours(ctx) {
       state = await p.call('terrain.tours.stopEdit', args({ stopId: stop.id, fields })); close(); paintSummary(); await paintEditor();
     }, errors) }]);
   }
+  async function simulateDelay(row) {
+    const delay = input('25', { type: 'number', min: 1, max: 1440, required: true });
+    const result = el('div'), errors = el('div', { role: 'alert' }), snapshot = args();
+    const calculate = () => p.run(async () => {
+      if (!delay.reportValidity()) return;
+      const data = await p.call('terrain.tours.delay', { ...snapshot, stopId: row.stopId, delay: Number(delay.value) });
+      result.replaceChildren(el('p', { text: data.items.filter(i => i.risk).length + ' visite(s) à renégocier. Les étapes précédentes restent inchangées.' }),
+        table(data.items.filter(i => i.shifted), [{ key: 'number', label: '#' }, { key: 'place', label: 'Visite' },
+          { key: 'before', label: 'Prévu', render: i => timeText(i.before) }, { key: 'start', label: 'Simulé', render: i => timeText(i.start) },
+          { key: 'finish', label: 'Fin', render: i => timeText(i.finish) }, { key: 'risk', label: 'Contrôle', render: i => i.risk ? 'À renégocier · ' + (i.warning || 'horaire contraint') : 'Décalée' }], { maxRows: 500 }),
+        ...data.technicians.map(t => el('p', { text: t.technician + ' · fin simulée le ' + formatDate(t.finish) + (t.outsideDay ? ' · hors journée' : '') })),
+        ...data.warnings.map(text => el('p', { text })));
+    }, errors);
+    p.dialog('Retard avant l’étape ' + row.number, el('div', {}, errors, el('p', { text: 'Simulation locale du départ vers cette étape. Les réservations du calendrier ne sont pas modifiées.' }),
+      toolbar(field('Retard en minutes', delay), button('Recalculer', calculate)), result));
+    await calculate();
+  }
   async function loadSchedule() {
     if (!state.draft || !state.loaded) return;
     const data = await p.call('terrain.tours.calculate', args({ offset: scheduleOffset, limit: 50 }));
     schedule.replaceChildren(card('Planning calculé',
       el('div', { class: 'terrain-statbar' }, badge(`${data.totals.interventions} min d’intervention`), badge(`${data.totals.travel} min de trajet`), badge(`${data.totals.waiting} min d’attente`), badge(`${data.totals.unavailable} présences incompatibles`, data.totals.unavailable ? 'warn' : 'ok')),
       data.warnings.length ? details(`Points à vérifier · ${data.warningCount}`, el('ul', {}, ...data.warnings.map(value => el('li', { text: value })))) : el('p', { text: 'Aucun avertissement détecté par le calcul.' }),
-      details('Horaires détaillés',table(data.items, [{ key: 'number', label: '#' }, { key: 'place', label: 'Lieu' }, { key: 'start', label: 'Date', render: row => dayText(row.start) }, { key: 'technician', label: 'Technicien' },
+      details('Horaires détaillés',table(data.items, [{ key: 'number', label: '#' }, { key: 'place', label: 'Lieu' }, { label: 'Départ', render: row => button('Simuler un retard', p.act(() => simulateDelay(row))) }, { key: 'start', label: 'Date', render: row => dayText(row.start) }, { key: 'technician', label: 'Technicien' },
         { key: 'arrival', label: 'Arrivée', render: row => timeText(row.arrival) }, { key: 'start', label: 'Début', render: row => timeText(row.start) }, { key: 'finish', label: 'Fin', render: row => timeText(row.finish) },
         { key: 'waitMinutes', label: 'Attente · min' }, { key: 'travelMinutesUsed', label: 'Trajet · min' }, { key: 'roadKm', label: 'Route · km', render: row => row.roadKm == null ? 'Non calculée' : formatNumber(row.roadKm, { maximumFractionDigits: 1 }) }, { key: 'warning', label: 'Contrôles' }
       ], { maxRows: 50 }), pager(data, next => p.run(async () => { scheduleOffset = next; await applyHeader(); await loadSchedule(); }))),
@@ -297,7 +324,7 @@ export async function renderTours(ctx) {
       state = await p.call('terrain.tours.duplicate', args(editor.read())); close(); paintSummary(); await paintEditor(); p.message('Copie créée en brouillon. Enregistrez-la pour la conserver.');
     }, errors) }]);
   }
-  async function exportTour(format) { await applyHeader(); const result = await p.call('terrain.tours.export', args({ format })); if (!result.cancelled) p.message(`${result.visits} visites exportées : ${result.path}`); }
+  async function exportTour(format) { await applyHeader(); const result = await p.call('terrain.tours.export', args({ format })); if (!result.cancelled) p.message(`${result.visits} visites exportées · ${result.path}` + (format === 'html' && !result.baselineSaved ? ' · Repère de départ non enregistré.' : '')); }
 
   async function allocate() {
     await applyHeader(); const errors = el('div', { role: 'alert' }), selected = [], chips = el('div', { class: 'terrain-chips' }), capacity = el('div'), result = el('div');

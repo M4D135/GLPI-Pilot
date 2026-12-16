@@ -20,6 +20,8 @@ public sealed partial class PilotApplication
 
     private sealed class RelaisDocumentJob(CancellationToken lifetime)
     {
+        internal string Priority = "";
+        internal List<string> Waiting = [];
         internal CancellationTokenSource Cancellation { get; } = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         internal Task Completion = Task.CompletedTask;
         internal string State = "working", Phase = "import", DocumentId = "", Message = "Préparation des documents.";
@@ -29,6 +31,8 @@ public sealed partial class PilotApplication
         internal readonly List<object> Issues = [];
     }
 
+    private sealed record DocumentSelection(string Id, long Revision, DateTimeOffset Expires, string[] Paths);
+    private DocumentSelection? _relaisSelection;
     private void RegisterRelaisDocumentOperations()
     {
         Register("relais.documents.status", async (_, ct) =>
@@ -49,9 +53,86 @@ public sealed partial class PilotApplication
             var paths = await Host.OpenFilesAsync("Ajouter des documents à l’assistant", "Documents (*.pdf;*.docx;*.md;*.txt;*.xlsx)|*.pdf;*.docx;*.md;*.markdown;*.txt;*.xlsx");
             ct.ThrowIfCancellationRequested();
             if (paths.Length == 0) return new { started = false, cancelled = true };
-            if (paths.Length > 40) throw new InvalidDataException("Ajoutez au plus 40 documents à la fois.");
-            StartDocumentJob(paths.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray(), []);
-            return new { started = true, cancelled = false };
+            var existing = await RelaisDocuments.ListAsync(ct);
+            var known = existing.Select(item => item.ContentHash + item.Format).ToHashSet(StringComparer.Ordinal);
+            var remaining = RelaisDocumentLimits.StoredBytes - existing.Sum(item => item.Bytes);
+            var slots = RelaisDocumentLimits.Documents - existing.Count;
+            var files = new List<string>();
+            var failures = new List<string>();
+            foreach (var path in paths.Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(path);
+                try
+                {
+                    var format = Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+                    if (format == "markdown") format = "md";
+                    if (format is not ("pdf" or "md" or "txt" or "xlsx" or "docx")) { failures.Add(name + " · format inconnu"); continue; }
+                    await using var file = File.OpenRead(path);
+                    if (file.Length is 0 or > RelaisDocumentLimits.FileBytes) { failures.Add(name + " · vide ou plus de 50 Mio"); continue; }
+                    if (file.Length > remaining || slots <= 0) { failures.Add(name + " · capacité insuffisante"); continue; }
+                    var digest = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file, ct)).ToLowerInvariant();
+                    if (!known.Add(digest + format)) { failures.Add(name + " · doublon"); continue; }
+                    files.Add(path); slots--; remaining -= file.Length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failures.Add(name + " · fichier illisible"); }
+            }
+            RequireRelaisDocuments();
+            var selection = new DocumentSelection(Guid.NewGuid().ToString("N"), Revision, DateTimeOffset.UtcNow.AddMinutes(5), files.ToArray());
+            lock (_relaisDocumentsGate) _relaisSelection = selection;
+            return new { started = false, cancelled = false, selection = selection.Id, eligible = files.Count, remaining, slots,
+                passages = RelaisDocumentLimits.TotalPassages - existing.Sum(item => item.PassageCount), rejected = failures.Take(12), refused = failures.Count };
+        });
+        Register("relais.documents.commit", (args, ct) =>
+        {
+            RequireRelaisDocuments(); EnsureNoDocumentJob(); ct.ThrowIfCancellationRequested();
+            lock (_relaisDocumentsGate)
+            {
+                if (_relaisSelection is not { } batch || batch.Expires < DateTimeOffset.UtcNow || batch.Revision != Revision
+                    || batch.Id != Text(args, "selection", 32)) throw new InvalidOperationException("Sélection expirée. Choisissez à nouveau les fichiers.");
+                _relaisSelection = null;
+                if (Flag(args, "confirmed") && batch.Paths.Length > 0) StartDocumentJob(batch.Paths, []);
+            }
+            return Task.FromResult<object?>(new { started = Flag(args, "confirmed") });
+        });
+        Register("relais.documents.priority", (args, ct) =>
+        {
+            RequireRelaisDocuments(); ct.ThrowIfCancellationRequested();
+            lock (_relaisDocumentsGate)
+            {
+                var id = Text(args, "id", 32);
+                if (_relaisDocumentsJob is not { } job || !job.Waiting.Contains(id)) throw new InvalidOperationException("Ce guide n’est plus dans la file.");
+                job.Priority = id;
+            }
+            PublishDocumentProgress();
+            return Task.FromResult<object?>(new { queued = true });
+        });
+        Register("relais.documents.describe", async (args, ct) =>
+        {
+            RequireRelaisDocuments();
+            var authority = Text(args, "authority", 40);
+            if (authority is not ("" or "Procédure officielle" or "Pratique locale" or "Brouillon")) throw new InvalidDataException("Origine inconnue.");
+            var date = Text(args, "reviewed", 10);
+            if (date.Length > 0 && !DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _)) throw new InvalidDataException("Date de révision invalide.");
+            var item = await RelaisDocuments.DescribeAsync(Text(args, "id", 32), authority, Text(args, "owner", 80), Text(args, "edition", 40), date, ct);
+            return DocumentView(item);
+        });
+        Register("relais.documents.versions", async (args, ct) =>
+        {
+            RequireRelaisDocuments(); EnsureNoDocumentJob();
+            var old = Text(args, "previous", 32); var id = Text(args, "id", 32);
+            if (Flag(args, "confirmed"))
+            {
+                await RelaisDocuments.ReplaceAsync(old, id, ct);
+                PublishDocumentProgress(); return new { replaced = true };
+            }
+            var before = await RelaisDocuments.PassagesAsync(old, ct);
+            var after = await RelaisDocuments.PassagesAsync(id, ct);
+            RequireRelaisDocuments();
+            var changed = after.ExceptBy(before.Select(p => p.ContentHash), p => p.ContentHash).ToArray();
+            return new { added = changed.Length, removed = before.ExceptBy(after.Select(p => p.ContentHash), p => p.ContentHash).Count(),
+                preview = changed.Take(3).Select(p => p.Location + " · " + RelaisVectors.Cut(p.Text, 240)) };
         });
         Register("relais.documents.process", async (args, ct) =>
         {
@@ -88,6 +169,18 @@ public sealed partial class PilotApplication
             PublishDocumentProgress();
             return new { removed };
         });
+        Register("relais.documents.query", async (args, ct) =>
+        {
+            RequireRelaisDocuments();
+            var words = Text(args, "question", 2000).Trim();
+            if (words.Length == 0) throw new InvalidDataException("Saisissez quelques mots.");
+            var lookup = new RelaisDocumentRecall(RelaisDocuments, () => !ConversationOnly && !SessionLocked && !IsTestMode);
+            var hits = await lookup.SearchAsync(words, null, ct);
+            var sources = hits.Select(h => h.Source).ToArray();
+            RequireRelaisDocuments();
+            if (!await lookup.CurrentAsync(sources, ct)) throw new InvalidOperationException("Documents modifiés. Relancez la recherche.");
+            return new { sources };
+        });
         Register("relais.documents.read", async (args, ct) =>
         {
             RequireRelaisDocuments();
@@ -119,6 +212,7 @@ public sealed partial class PilotApplication
 
     private object DocumentView(RelaisDocumentItem item) => new
     {
+        authority = item.Authority, owner = item.Owner, edition = item.Edition, reviewed = item.Reviewed, supersededBy = item.SupersededBy,
         id = item.Id, name = item.Name, format = item.Format, bytes = item.Bytes, importedAt = item.ImportedAt,
         enabled = item.Enabled, passages = item.PassageCount, indexed = item.EmbeddedPassages, analyzed = item.AnalyzedPassages,
         analysisState = item.AnalysisState, analysisDetail = item.AnalysisDetail,
@@ -132,7 +226,7 @@ public sealed partial class PilotApplication
         lock (_relaisDocumentsGate)
         {
             var job = _relaisDocumentsJob;
-            return new { state = job?.State ?? "idle", phase = job?.Phase ?? "", documentId = job?.DocumentId ?? "",
+            return new { waiting = job?.Waiting.ToArray() ?? [], priority = job?.Priority ?? "", state = job?.State ?? "idle", phase = job?.Phase ?? "", documentId = job?.DocumentId ?? "",
                 completed = job?.Completed ?? 0, total = job?.Total ?? 0, message = job?.Message ?? "", issues = job?.Issues.ToArray() ?? [] };
         }
     }
@@ -192,8 +286,16 @@ public sealed partial class PilotApplication
                     PublishDocumentProgress();
                 }
             }
-            foreach (var id in selected)
+            lock (_relaisDocumentsGate) job.Waiting = selected.ToList();
+            while (true)
             {
+                string id;
+                lock (_relaisDocumentsGate)
+                {
+                    if (job.Waiting.Count == 0) break;
+                    id = job.Waiting.Contains(job.Priority) ? job.Priority : job.Waiting[0];
+                    job.Waiting.Remove(id); job.Priority = "";
+                }
                 ct.ThrowIfCancellationRequested();
                 var item = await RelaisDocuments.GetAsync(id, ct);
                 if (item is null || !item.Enabled) continue;

@@ -103,6 +103,7 @@ public sealed partial class PilotApplication
             var replicas = LibraryReplicas(settings);
             var tickets = await TicketLibrarySyncService.SynchronizeAsync(TicketLibrary, replicas.Tickets,
                 new InlineProgress<TicketLibrarySyncProgress>(progress => LibraryProgress($"Tickets · {progress.Pushed} envoyés, {progress.Pulled} reçus, {progress.Pending} en attente")), ct).ConfigureAwait(false);
+            RecordTicketFreshness(replicas.Tickets.LatestPublication, tickets.Pulled);
             var team = await TeamWorkspaceSyncService.SynchronizeAsync(TeamWorkspace, replicas.Team,
                 new InlineProgress<TeamWorkspaceSyncResult>(progress => LibraryProgress($"Espace d’équipe · {progress.Pushed} envoyés, {progress.Pulled} reçus, {progress.Pending} en attente")), ct).ConfigureAwait(false);
             await ApplySharedBusinessAsync(ct).ConfigureAwait(false);

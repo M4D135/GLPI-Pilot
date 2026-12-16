@@ -122,7 +122,8 @@ public static partial class InterventionCalendarService
     /// <summary>Proposes times only; unknown presence is visible in Warnings and never represented as verified availability.</summary>
     public static IReadOnlyList<CalendarSlotSuggestion> SuggestSlots(CalendarIntervention proposed, IReadOnlyList<CalendarOccurrence> existing,
         IEnumerable<CalendarResource>? resources, DateTimeOffset fromUtc, DateTimeOffset toUtc, int maximum = 8, CancellationToken ct = default,
-        Func<CalendarOccurrence, IReadOnlyList<CalendarConflict>>? additionalConstraints = null)
+        Func<CalendarOccurrence, IReadOnlyList<CalendarConflict>>? additionalConstraints = null,
+        Action<CalendarOccurrence, IReadOnlyList<CalendarConflict>>? rejected = null, bool requireConfirmed = false)
     {
         Validate(proposed); Range(fromUtc, toUtc);
         if ((toUtc - fromUtc).TotalDays > 32 || maximum is < 1 or > 50) throw new InvalidDataException("Les propositions sont limitées à 31 jours et 50 créneaux.");
@@ -147,7 +148,9 @@ public static partial class InterventionCalendarService
             var scope = related.Where(value => value.Key != occurrence.Key && value.EndUtc > occurrence.StartUtc.AddDays(-2) && value.StartUtc < occurrence.EndUtc.AddDays(2)).Append(occurrence).ToArray();
             var conflicts = Conflicts(scope, resourceList, ct).Where(value => value.OccurrenceKeys.Contains(occurrence.Key, Keys))
                 .Concat(additionalConstraints?.Invoke(occurrence) ?? Array.Empty<CalendarConflict>()).ToArray();
-            if (conflicts.Any(value => value.Severity is "warning" or "danger")) continue;
+            var blockers = conflicts.Where(value => value.Severity is "warning" or "danger"
+                || requireConfirmed && value.Kind is "skills" or "unknownAvailability").ToArray();
+            if (blockers.Length != 0) { rejected?.Invoke(occurrence, blockers); continue; }
             var warnings = conflicts.Where(value => value.Severity == "info").Select(value => value.Message).Distinct().ToList();
             if (candidate.ParticipantKeys.Count == 0) warnings.Add("Aucun technicien affecté : les disponibilités restent à vérifier.");
             var reasons = new List<string> { "Aucun chevauchement avec les réservations connues." }; var score = warnings.Count == 0 ? 100 : 60;

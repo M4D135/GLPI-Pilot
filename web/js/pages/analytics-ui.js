@@ -60,6 +60,17 @@ function previewColumnSize(label) {
   if (/priorite|priority|^age\b|^nombre\b|^count\b|progression|ttr/.test(name)) return { width: 136 };
   return { width: 220 };
 }
+export function explainQueryRow(result) {
+  const verdict = { true: 'Retenue', false: 'Exclue', unknown: 'Indéterminée' };
+  dialog(`Décision pour la ligne ${result.row + 1}`, el('div', {}, badge(verdict[result.decision] || result.decision),
+    caption(result.message), caption(result.logic),
+    table(result.conditions, [{ key: 'number', label: 'N°' }, { key: 'field', label: 'Champ' },
+      { key: 'value', label: 'Valeur observée', render: row => row.value?.trim() ? row.value : 'Champ vide' },
+      { key: 'comparison', label: 'Comparaison', render: row => [row.operator, row.comparison].join(' ') },
+      { key: 'decision', label: 'Décision' }, { key: 'explanation', label: 'Explication' }]),
+    el('ol', {}, ...(result.steps || []).map(text => el('li', { text }))),
+    caption('Modifiez le filtre dans le brouillon, puis prévisualisez à nouveau cette ligne pour simuler la nouvelle décision.')));
+}
 export async function rowDialog(ctx, op, args, title = 'Lignes du relevé', explain = null) {
   const body = el('div', { class: 'analytics-row-dialog' }); const modal = dialog(title, body);
   modal.element.classList.add('analytics-rows-modal');
@@ -85,8 +96,7 @@ export async function rowDialog(ctx, op, args, title = 'Lignes du relevé', expl
       () => { modal.close(); ctx.navigate('tickets', { rowIndex: row.index, revision: page.revision }); }) });
     if (explain) columns.push({ key: 'explain', label: 'Décision', width: 124, render: row => command(ctx, 'Pourquoi ?', async () => {
       const result = await call(ctx, 'queries.explain', { ...explain, rowIndex: row.index });
-      dialog('Décision de la requête pour cette ligne', el('div', {}, badge(result.decision), caption(result.logic), caption(result.message),
-        table(result.conditions, [{ key: 'number', label: 'N°' }, { key: 'field', label: 'Champ' }, { key: 'comparison', label: 'Comparaison' }, { key: 'decision', label: 'Décision' }, { key: 'explanation', label: 'Explication' }])));
+      explainQueryRow(result);
     }) });
     const preview = table(page.rows, columns, { key: 'index', maxRows: 50, label: 'Aperçu des résultats · défilement horizontal et vertical' });
     preview.querySelector('table').style.width = `${columns.reduce((sum, column) => sum + column.width, 0)}px`;
@@ -159,7 +169,8 @@ export function svg(tag, attrs = {}, ...children) {
 }
 export function sparkline(series, compact = false) {
   if (!series) return empty('Historique non calculé', 'Lancez le calcul des observations pour ce périmètre.');
-  const points = series.points ?? []; const good = points.filter(p => p.comparable && p.value != null && Number.isFinite(p.value));
+  const points = series.points ?? []; const usable = p => p.comparable && p.complete !== false && Number.isFinite(p.value);
+  const good = points.filter(usable);
   const panel = el('div', { class: `analytics-history ${compact ? 'compact' : ''}`,
     'data-history-state': !points.length ? 'empty' : !good.length ? 'incompatible' : good.length === 1 ? 'single' : 'ready' });
   const observations = () => details('Observations et limites', caption(series.explanation), table(points, [
@@ -171,6 +182,8 @@ export function sparkline(series, compact = false) {
       || 'Aucun relevé archivé pour ce périmètre. Une évolution nécessite au moins deux observations comparables de la même recherche.'));
     return panel;
   }
+  const breaks = points.filter(p => !usable(p));
+  if (breaks.length) panel.append(caption(`Rupture le ${formatDate(breaks.at(-1).capturedAt)} · ${breaks.at(-1).note || 'Contexte, qualité ou mesure non comparable.'}`, 'warning'));
   if (!good.length) {
     const reasons = [...new Set(points.map(point => point.note).filter(Boolean))];
     panel.append(caption('Relevés conservés, comparaison indisponible.', 'warning'));
@@ -194,7 +207,12 @@ export function sparkline(series, compact = false) {
   let segment = [];
   const flush = () => { if (segment.length > 1) drawing.append(svg('polyline', { points: segment.join(' '), fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5 })); segment = []; };
   for (const point of points) {
-    if (!point.comparable || point.value == null || !Number.isFinite(point.value)) { flush(); continue; }
+    if (!usable(point)) {
+      flush();
+      drawing.append(svg('line', { x1: x(point), x2: x(point), y1: 12, y2: 118, stroke: 'currentColor', 'stroke-dasharray': '4 5' },
+        svg('title', {}, `Rupture le ${formatDate(point.capturedAt)} · ${point.note || 'Mesure indisponible'}`)));
+      continue;
+    }
     segment.push(`${x(point)},${y(point)}`);
     drawing.append(svg('circle', { cx: x(point), cy: y(point), r: 3 }, svg('title', {}, `${formatDate(point.capturedAt)} : ${number(point.value, series.unit)} · ${point.note}`)));
   }

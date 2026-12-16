@@ -18,15 +18,17 @@ Les [deux GGUF OpenferenceLabs](https://huggingface.co/OpenferenceLabs/Qwen4-35B
 
 ### Conseil par poste
 
-| RAM installée annoncée au programme | Premier modèle examiné |
-| --- | --- |
-| À partir de 30 Gio, pour les postes de 32 Go | Gros : Qwen4 |
-| À partir de 15 Gio, pour les postes de 16 Go | Moyen : Qwen3.8-9B distillé |
-| En dessous, notamment les postes de 8 Go | Mini : Qwen3.8-4B distillé |
+L’application examine les modèles dans cet ordre. Il s’agit d’une recommandation de capacité. Les résultats des modèles compacts sur le même jeu de questions restent à établir.
 
-Le contrôle de mémoire reste actif : un modèle est `tight` s’il demande plus de 40 % et au plus 70 % de la RAM installée. Il n’est conseillé dans ce cas que si la mémoire libre du moment couvre son besoin avec **1 Gio de marge**. Cela représente au moins 5,1 Gio libres pour le mini sur un poste de 8 Gio, 9,2 Gio pour le moyen sur un poste de 16 Gio et 17,5 Gio pour le gros sur un poste de 32 Gio. Sinon, le conseil examine le modèle suivant. Lorsque la RAM est connue et qu’aucun modèle ne satisfait ces conditions, **aucun modèle n’est marqué conseillé** : par exemple, le mini ne reçoit pas ce badge sur un poste de 8 Gio dont seuls 4 Gio sont libres. Si la RAM ne peut pas être déterminée, le conseil revient au mini.
+| Ordre | Modèle | Condition supplémentaire |
+| --- | --- | --- |
+| 1 | Qwen4 GSQ-RCO IQ3_XXS | Au moins 30 Gio installés |
+| 2 | Qwen4 IQ3_XXS | Selon la mémoire disponible |
+| 3 | Qwen4 IQ2_XXS | Selon la mémoire disponible |
+| 4 | Qwen3.8-9B distillé | Au moins 15 Gio installés |
+| 5 | Qwen3.8-4B distillé | Selon la mémoire disponible |
 
-La sélection conserve son propre repli. Sans choix valide enregistré, l’application privilégie parmi les modèles installés le gros, puis le moyen, puis le mini, puis les entrées historiques. Si aucun modèle n’est installé, le choix proposé reste le mini, même si les conditions de mémoire empêchent de le marquer conseillé. L’avertissement de mémoire éventuel reste affiché. Ni le conseil ni cette sélection par défaut n’installent ou ne remplacent automatiquement des poids.
+Chaque recommandation exige un modèle compatible et une marge libre de 1 Gio. Si la mémoire est inconnue, la suggestion par défaut est le modèle 4B. Un choix installé déjà enregistré est conservé. Sans choix valide, la sélection parmi les fichiers installés suit cet ordre puis les anciens modèles.
 
 ### Compatibilité des installations existantes
 

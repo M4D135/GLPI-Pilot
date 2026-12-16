@@ -47,6 +47,12 @@ export function ticketDraftEditor({ api, signal, installation, conversationId, d
     for (const pair of [{ label: 'Titre', value: preview.title }, { label: 'Description', value: preview.description }, ...(preview.fields || [])])
       details.append(el('dt', { text: pair.label }), el('dd', { text: pair.value }));
     result.replaceChildren(el('h4', { text: 'Aperçu du formulaire GLPI' }), details,
+      el('p', { class: 'help', text: preview.similarityNotice || '' }),
+      ...(preview.similarTicketIds || []).map(id => button('Titre similaire · poursuivre la demande nº ' + id, () => {
+        if (submitted || !token) return;
+        invalidate();
+        result.textContent = 'Création annulée. Dans « Mes demandes » de GLPI, ouvrez le nº ' + id + ' pour consulter ou compléter ce dossier.';
+      })),
       ...(preview.formUrl ? [el('p', { class: 'help', text: 'Formulaire · ' + preview.formUrl })] : []),
       el('p', { class: 'help', text: 'Valable jusqu’au ' + formatDate(preview.expiresAt) }),
       toolbar(commit, button('Annuler l’aperçu', invalidate)));

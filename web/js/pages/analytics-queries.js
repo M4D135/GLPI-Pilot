@@ -1,6 +1,6 @@
 import { navigationVisible } from '../navigation.js';
 import { el, button, card, toolbar, empty, badge, input, select, field, table, dialog, call, command, heading, caption, details, clone, uuid,
-  number, formatNumber, formatDate, rowDialog, pager, checkbox, textArea, getRevision, error } from './analytics-ui.js';
+  number, formatNumber, formatDate, rowDialog, explainQueryRow, pager, checkbox, textArea, getRevision, error } from './analytics-ui.js';
 import { confirm } from '../ui.js';
 
 const aggregateNames = { count: 'Compter les lignes', percent: 'Pourcentage de la population de départ', distinct: 'Valeurs distinctes', sum: 'Somme', average: 'Moyenne', min: 'Minimum', max: 'Maximum', median: 'Médiane', percentile: 'Percentile' };
@@ -20,14 +20,14 @@ export async function renderQueries(ctx) {
   let schema = { fields: [], total: 0, revision: getRevision(ctx) };
   if (ctx.state.session?.loaded) schema = await call(ctx, 'queries.fields');
   if (ctx.signal.aborted) return cleanup;
-  let dirty = false; let query = null; let preview = null; let generation = 0;
+  let dirty = false; let query = null; let preview = null; let generation = 0; let selectedRow = 1;
   const search = input('', { placeholder: 'Nom, description ou catégorie' }); const favorite = checkbox('Favoris');
   const category = select([{ value: '', label: 'Toutes les catégories' }, ...[...new Set(library.queries.map(q => q.category))].sort().map(value => ({ value, label: value }))]);
   const side = el('aside', { class: 'analytics-query-library' }); const editor = el('section', { class: 'analytics-query-editor' });
   const results = el('section', { class: 'analytics-query-results' }); const libraryList = el('div');
   const switchTo = async next => {
     if (dirty && !await confirm('Brouillon modifié', 'Remplacer le brouillon non enregistré par la requête choisie ?', 'Remplacer')) return;
-    query = next; dirty = false; preview = null; generation++; renderEditor();
+    query = next; dirty = false; preview = null; generation++; results.replaceChildren(); renderEditor();
   };
   const listLibrary = () => {
     const term = search.value.toLocaleLowerCase();
@@ -89,7 +89,33 @@ export async function renderQueries(ctx) {
       preview = response; renderResult(response);
     }, { primary: true, disabled: !ctx.state.session?.loaded });
     editor.replaceChildren(toolbar(status, previewButton,
-      command(ctx, 'Enregistrer', async () => { const definition = read(); await call(ctx, 'queries.save', { query: definition }); dirty = false; ctx.navigate('queries', { queryId: definition.id }); }),
+      command(ctx, 'Enregistrer', async () => {
+        const definition = read(); const captured = generation;
+        const save = async (args = {}) => {
+          if (captured !== generation) throw new Error('Brouillon modifié. Recommencez la comparaison.');
+          await call(ctx, 'queries.save', { query: definition, ...args });
+          dirty = false; ctx.navigate('queries', { queryId: definition.id });
+        };
+        if (!library.queries.some(q => q.id === definition.id)) return save();
+        if (!ctx.state.session?.loaded) {
+          if (await confirm('Remplacer sans comparaison ?', 'Aucun relevé chargé pour mesurer les écarts.', 'Remplacer')) await save();
+          return;
+        }
+        const run = await call(ctx, 'queries.preview', { revision: schema.revision, query: definition, compareSaved: true });
+        if (captured !== generation || ctx.signal.aborted) return;
+        preview = run; renderResult(run);
+        const previous = run.comparison; const args = { revision: run.revision, runId: run.runId };
+        const body = el('div', {}, caption(`Même relevé du ${formatDate(run.extractedAt)} · paramètres par défaut · ${previous.linked} widget(s) lié(s) dans les dispositions personnelles et communes.`),
+          caption(`Indicateur hors filtres des widgets · ${number(previous.metric.value, previous.metric.unit)} → ${number(run.metric.value, run.metric.unit)}`));
+        if (previous.available) {
+          const unit = run.grain === 'tickets' ? 'tickets' : 'lignes';
+          body.append(caption(`${previous.rows} → ${run.rows} ${unit} · ${previous.groups} → ${run.groups} groupes`),
+            toolbar(...[['added', 'Ajouts'], ['removed', 'Retraits']].map(([difference, label]) => command(ctx,
+              `${label} (${previous[difference]})`, () => rowDialog(ctx, 'queries.rows', { ...args, difference }, label, args),
+              { disabled: previous[difference] === 0 }))));
+        } else body.append(caption(`Écart indisponible. ${previous.message} ${run.message}`, 'warning'));
+        dialog('Comparer avant de remplacer', body, [{ label: 'Remplacer la requête', primary: true, action: async close => { await save(args); close(); } }]);
+      }),
       command(ctx, 'Dupliquer le brouillon', () => { query = { ...read(), id: uuid(), name: `${name.value} · copie`.slice(0, 120) }; dirty = true; generation++; renderEditor(); }),
       command(ctx, 'Supprimer', async () => {
         if (!library.queries.some(q => q.id === draft.id)) { query = freshQuery(); dirty = false; renderEditor(); return; }
@@ -156,7 +182,7 @@ export async function renderQueries(ctx) {
       caption(`${formatNumber(result.rows)} lignes retenues · ${formatNumber(result.unknownRows)} décisions inconnues · relevé ${formatDate(result.extractedAt)} · calcul ${formatDate(result.calculatedAt)}`));
     results.replaceChildren(header);
     if (!result.available) return;
-    const rowNumber = input(1, { type: 'number', min: 1, max: ctx.state.session.rows });
+    const rowNumber = input(selectedRow, { type: 'number', min: 1, max: ctx.state.session.rows, required: true });
     header.append(toolbar(command(ctx, 'Lignes retenues', () => rowDialog(ctx, 'queries.rows', args, 'Lignes retenues par la requête', args)),
       command(ctx, 'Exporter les résultats', () => {
         const format = select([{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }]); const hierarchy = checkbox('Exporter les sous-totaux plutôt que les lignes source');
@@ -174,9 +200,9 @@ export async function renderQueries(ctx) {
           if (!personal.control.checked) ctx.navigate('dashboard', { boardId: added.boardId });
         } }]);
       }), field('Expliquer la ligne', rowNumber), command(ctx, 'Expliquer cette décision', async () => {
-        const explanation = await call(ctx, 'queries.explain', { ...args, rowIndex: Number(rowNumber.value) - 1 });
-        dialog('Explication ligne par ligne', el('div', {}, badge(explanation.decision), caption(explanation.logic), caption(explanation.message), table(explanation.conditions,
-          [{ key: 'number', label: 'N°' }, { key: 'field', label: 'Champ' }, { key: 'comparison', label: 'Comparaison' }, { key: 'decision', label: 'Décision' }, { key: 'explanation', label: 'Explication' }])));
+        if (!rowNumber.reportValidity()) return;
+        selectedRow = Number(rowNumber.value);
+        explainQueryRow(await call(ctx, 'queries.explain', { ...args, rowIndex: selectedRow - 1 }));
       })));
     if (!result.groups) return;
     const hierarchy = checkbox('Afficher les sous-totaux hiérarchiques', true); const groupHost = el('div'); results.append(card('Regroupements', hierarchy.element, groupHost));

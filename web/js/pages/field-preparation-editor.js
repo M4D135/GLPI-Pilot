@@ -69,6 +69,9 @@ export function renderMaterialEditor(ctx){
    },{icon:'check',disabled:line.preparedQuantity===line.quantity,attributes:{'data-field-ready':line.id}});
    const refreshReady=()=>{if(ready)ready.disabled=Number.isFinite(line.quantity)&&line.preparedQuantity===line.quantity;};
    planned.addEventListener('input',refreshReady);prepared.addEventListener('input',refreshReady);
+   const reusable=el('input',{type:'checkbox',checked:!!line.reusable,disabled:model.readOnly});
+   reusable.onchange=()=>{line.reusable=reusable.checked;touch();};
+   heading.append(el('label',{},reusable,el('span',{text:'Réutilisable entre les visites'})));
    const details=el('details',{class:'field-line-details',open:openLineDetails.has(line.id)},
     el('summary',{text:line.note?'Précisions et compatibilité · renseignées':'Précisions et préparateur'}),
     field('Préparé par',author),field('Précisions et compatibilité',memo),remove);

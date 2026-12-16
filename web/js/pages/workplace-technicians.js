@@ -16,6 +16,7 @@ export async function renderTechnicians(ctx) {
     list.replaceChildren(dataTable(result.rows, [
       { key: 'compare', label: 'Comparer', render: row => { const box = checkbox(comparing.has(row.key), ''); box.control.setAttribute('aria-label', 'Comparer ' + row.name); box.control.addEventListener('change', () => { if (box.control.checked) { if (comparing.size === 8) { box.control.checked = false; ctx.notify('Comparez au maximum huit techniciens.'); return; } comparing.set(row.key, row); } else comparing.delete(row.key); showComparison(); }); return box.element; } },
       { key: 'name', label: 'Technicien', render: row => button((row.favorite ? '★ ' : '') + row.name, run(ctx, () => editTechnician(ctx, row.key, row.name, load))) },
+      { key: 'unavailable', label: 'Absence', render: row => row.unavailable ? button('Proposer un relais', run(ctx, () => showRelief(ctx, row, at.value))) : '—' },
       { key: 'activeCount', label: 'Actifs', render: row => metricLink(row, 'active', row.activeCount) }, { key: 'pendingCount', label: 'En attente', render: row => metricLink(row, 'pending', row.pendingCount) },
       { key: 'highCount', label: 'Priorité élevée', render: row => metricLink(row, 'high', row.highCount) }, { key: 'overdueCount', label: 'Échéance dépassée', render: row => metricLink(row, 'overdue', row.overdueCount) },
       { key: 'unknownStatusCount', label: 'Statuts inconnus' }, { key: 'capacityMinutes', label: 'Capacité déclarée (min)' }, { key: 'loadPercent', label: 'Actifs / objectif', render: row => row.loadPercent == null ? '—' : row.loadPercent.toFixed(0) + ' %' },
@@ -148,4 +149,26 @@ export async function renderPlanning(ctx) {
       }), { primary: true }), button('Ouvrir la fiche pour une action assistée', () => ctx.navigate('tickets', { rowIndex: ticket.sourceIndex, revision: selectedRevision, section: 'actions' }))), el('details', {}, el('summary', { text: 'Comparer les propositions et leurs critères' }), ranking)));
   }
   ctx.root.replaceChildren(heading('Répartition préparée', 'Scénarios datés, capacités déclarées et impact estimé avant toute affectation réelle.'), intro, nav, content); await load();
+}
+
+async function showRelief(ctx, person, day) {
+  const box = el('div');
+  dialog('Urgences de ' + person.name + ' · ' + day, box);
+  let generation = 0;
+  const draw = run(ctx, async (ticketKey = '', skill) => {
+    const current = ++generation;
+    const data = await call(ctx, 'workplace.technicians.relief', { technicianKey: person.key, revision: revision(ctx), date: day, ticketKey, skill });
+    if (generation !== current) return;
+    if (data.empty) { box.replaceChildren(note('Aucune urgence active identifiable sur ce relevé.')); return; }
+    const tickets = select(data.tickets.map(t => ({ value: t.key, label: '#' + t.id + ' · ' + t.category })), data.key);
+    const skills = select(data.skills.map(value => ({ value, label: value || 'Non renseignée' })), data.skill);
+    tickets.onchange = () => draw(tickets.value);
+    skills.onchange = () => draw(tickets.value, skills.value);
+    const first = data.candidates.find(c => c.allowed);
+    box.replaceChildren(toolbar(field('Priorité haute ou échéance dépassée', tickets), field('Compétence à vérifier', skills)),
+      note('Site · ' + (data.territory || 'Inconnu') + ' · ' + (data.complete ? 'Relevé complet' : 'Relevé partiel') + '. Calcul individuel selon les minutes déclarées et la charge observée, sans réservation.'),
+      badge(first ? 'Relais proposé · ' + first.name : 'Aucun relais compatible', first ? 'success' : 'warning'),
+      dataTable(data.candidates, [{ key: 'name', label: 'Technicien' }, { key: 'free', label: 'Minutes libres' }, { key: 'minutes', label: 'Besoin estimé' }, { key: 'reason', label: 'Décision' }]));
+  });
+  await draw();
 }

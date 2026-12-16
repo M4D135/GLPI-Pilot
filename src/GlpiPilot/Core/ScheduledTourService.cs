@@ -174,8 +174,13 @@ public static partial class ScheduledTourService
         return results;
     }
     public static TourSchedule Calculate(ScheduledTour tour, TourPlanningContext context, CancellationToken ct = default)
+        => SimulateDeparture(tour, context, "", 0, ct);
+
+    public static TourSchedule SimulateDeparture(ScheduledTour tour, TourPlanningContext context, string currentStop, int delay, CancellationToken ct)
     {
         tour.Validate(); ct.ThrowIfCancellationRequested(); var copy = tour.Copy(); var changes = Reconcile(copy, context, ct);
+        if (delay is < 0 or > 1440 || delay > 0 && !copy.Stops.Any(s => s.Id == currentStop))
+            throw new InvalidDataException("Choisissez une étape de cette tournée et un retard de 1 à 1 440 minutes.");
         var visits = new List<TourScheduledVisit>(); var technicians = new List<TourTechnicianSchedule>(); var warnings = new List<string>();
         if (!context.Source.Complete) warnings.Add("Le relevé actuel est partiel ou son périmètre complet n’est pas confirmé.");
         var unplaced = copy.Tickets.Count - copy.Stops.Sum(stop => stop.TicketIds.Count); if (unplaced > 0) warnings.Add($"{unplaced} ticket(s) du panier n’ont pas d’étape localisée.");
@@ -190,6 +195,7 @@ public static partial class ScheduledTourService
             var point = copy.Start; var previous = "start"; var intervention = 0; var travel = 0; var waiting = 0; double distanceTotal = 0, roadTotal = 0; var distanceKnown = true; var roadsKnown = true;
             foreach (var (stop, index) in group)
             {
+                if (stop.Id == currentStop) cursor = cursor.AddMinutes(delay);
                 ct.ThrowIfCancellationRequested(); var (place, address, nextPoint, missing) = Location(context, stop); if (missing) warnings.Add("Référence absente : " + place);
                 var road = FindRoad(copy, group.Key.Day, group.Key.Technician, previous, stop.Id, point, nextPoint);
                 var minutes = road == null ? stop.TravelMinutes : (int)Math.Ceiling(road.DurationMinutes);

@@ -191,7 +191,9 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
   function remove(item) {
     const captured = scope(), error = el('p', { class: 'help', role: 'alert' });
     const alternative = el('div');
-    const removal = modal('Supprimer la conversation', el('div', {}, el('p', { text: 'Supprimer « ' + titleOf(item.title) + ' », ses messages et les éléments appris qui en dépendent ? Cette action est définitive.' }), error, alternative), [
+    const removal = modal('Supprimer la conversation', el('div', {}, el('p', { text: 'Supprimer « ' + titleOf(item.title) + ' » et les éléments appris qui en dépendent ? Cette action est définitive.' }),
+      el('p', { text: [Number.isFinite(item.messages) ? item.messages + ' messages concernés' : 'Tous les messages du fil', 'Dernière activité · ' + at(item.updatedAt || item.startedAt)].join(' · ') }),
+      el('p', { class: 'help', text: 'Portée limitée à cet espace. Les tickets GLPI et les documents d’origine sont conservés. Une dépendance bloquante empêche la suppression.' }), error, alternative), [
       { label: 'Annuler', action: close => close() }, { label: 'Supprimer définitivement', danger: true, action: async close => {
         if (key(scope()) !== key(captured)) { close(); return; }
         try {
@@ -216,6 +218,7 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
           }
           if (selected === item.id) { selected = ''; opened = null; previous.hidden = next.hidden = true; }
           onDelete?.(item.id); close(); await load();
+          if (!disposed && key(scope()) === key(captured)) notice.textContent = 'Conversation supprimée dans cet espace · ' + formatDate(new Date().toISOString());
         } catch (failure) { error.textContent = failure?.message || 'La conversation n’a pas pu être supprimée.'; }
       } }
     ]);
@@ -227,6 +230,7 @@ export function relaisConversations({ api, signal, getScope, onOpen, onNew, onDe
   return { node, refresh: () => { clearTimeout(timer); return load(); },
     open: (id, reference = {}) => read(id, { anchor: idOf(reference.anchor) || (idOf(reference.sourceKey).startsWith('conversation:') ? reference.sourceKey.slice('conversation:'.length) : '') }),
     readMore: () => opened?.after ? read(opened.id, { after: opened.after }) : Promise.resolve(),
+    search: text => { clearTimeout(timer); query.value = text.trim().slice(0, 600); query.focus(); return load(); },
     clearSearch: () => { query.value = ''; return load(); }, setSelected(id) {
       selected = idOf(id); if (opened?.id !== selected) { opened = null; previous.hidden = next.hidden = true; }
       if (!query.value.trim()) drawSessions();

@@ -356,3 +356,23 @@ button.assistant-component:focus-visible { outline: 2px solid var(--accent); out
   .assistant-history-panel { position: sticky; top: 0; }
   .assistant-history-panel .assistant-conversations { max-height: calc(100dvh - var(--topbar) - 190px); }
 }
+
+.assistant-evidence, .assistant-status-fold, .assistant-recall-group { margin-block: 8px; min-width: 0; }
+.assistant-evidence summary, .assistant-status-fold summary, .assistant-meta summary { cursor: pointer; font-weight: 600; }
+.assistant-evidence-row, .assistant-recall-group { padding: 10px 12px; border-left: 3px solid var(--border); overflow-wrap: anywhere; }
+.assistant-evidence-row p { margin-block: 5px; white-space: pre-wrap; }
+.assistant-evidence input, .assistant-documents-scope select { max-width: 100%; min-width: 0; }
+.assistant-msg:focus-visible, .assistant-source:focus-visible, .assistant summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.bench-tables > div { max-width: 100%; min-width: 0; overflow-x: auto; }
+.bench-tables td, .bench-tables th { padding: 6px; text-align: left; vertical-align: top; }
+.bench-tables pre { max-height: 16rem; overflow: auto; }
+@media (max-width: 760px) {
+  .assistant-workspace, .assistant-stage, .assistant-bubble, .assistant-row, .assistant-source { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+  .assistant-row, .assistant-documents-scope, .assistant-progress { flex-wrap: wrap; }
+  .assistant-row > *, .assistant-workspace select { max-width: 100%; min-width: 0; }
+  .assistant-bubble pre, .assistant-source pre { white-space: pre-wrap; }
+  .assistant-composer { padding: 4px 0; }
+  .assistant-input { max-height: 24dvh; min-width: 0; }
+  .assistant-send { min-width: 38px; min-height: 38px; }
+  .assistant-status-fold[open] { max-height: 35dvh; overflow-y: auto; }
+}

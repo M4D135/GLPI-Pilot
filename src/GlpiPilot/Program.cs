@@ -6,6 +6,26 @@ namespace GlpiPilot;
 internal static class Program
 {
     private static int _failureReported;
+    private static bool CheckBundle()
+    {
+        var root = AppContext.BaseDirectory;
+        var manifest = System.IO.Path.Combine(root, "wad", "version.json");
+        var expected = AppPaths.ApplicationVersion;
+        string found = "";
+        try
+        {
+            // Unpackaged developer builds carry no production manifest.
+            if (!System.IO.File.Exists(manifest) && !System.IO.File.Exists(System.IO.Path.Combine(root, "wad", "SHA256SUMS.txt"))) return true;
+            using var data = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(manifest));
+            if (data.RootElement.TryGetProperty("version", out var version)) found = version.GetString() ?? "";
+            if (found == expected) return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
+        MessageBox.Show($"GLPI-Pilot {expected} ne correspond pas au dossier wad. Extrayez tout le ZIP dans un nouveau dossier et gardez GLPI-Pilot.exe à côté de wad. Vos préférences restent sur ce poste.",
+            "Installation à réextraire", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return false;
+    }
+
     [STAThread]
     public static int Main()
     {
@@ -18,6 +38,7 @@ internal static class Program
         try
         {
             ApplicationConfiguration.Initialize();
+            if (!CheckBundle()) return 1;
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             using var instance = new SingleInstanceCoordinator();
             if (!instance.IsPrimary)

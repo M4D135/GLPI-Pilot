@@ -19,7 +19,7 @@ export function selectedAssistantModel(agent) {
 export function assistantComponents({ navigate, compact = false } = {}) {
   const node = el('div', { class: 'assistant-components' + (compact ? ' is-compact' : ''), role: 'group', 'aria-label': 'Moteurs de l’assistant' });
   const tiles = {};
-  for (const [id, title, setting] of [['meaning', 'BGE', 'assistant-meaning'], ['opencode', 'OpenCode', 'assistant-harness'], ['kbza', 'KBZA', 'assistant-memory'], ['model', 'Modèle local', 'assistant-model']]) {
+  for (const [id, title, setting] of [['meaning', 'BGE', 'assistant-meaning'], ['opencode', 'OpenCode', 'assistant-harness'], ['kbza', 'KBZA', 'assistant-memory'], ['model', 'Modèle local', 'assistant-model'], ['ranking', 'Reclasseur', 'assistant-ranking']]) {
     const state = el('span', { class: 'assistant-component-state' }), detail = el('span', { class: 'assistant-component-detail' });
     const content = [el('span', { class: 'assistant-component-title', text: title }), state, detail];
     const tile = navigate ? el('button', { type: 'button', class: 'assistant-component' + (compact && id === 'model' ? ' assistant-model-link' : ''), onClick: () => navigate(setting) }, ...content)
@@ -29,7 +29,11 @@ export function assistantComponents({ navigate, compact = false } = {}) {
   function set(id, state, detail, tone = '') {
     const item = tiles[id]; item.state.textContent = state; item.detail.textContent = detail; item.tile.dataset.tone = tone;
   }
-  function update({ agent, library, harness, documents, kbza, source = 'live', useModel = true } = {}) {
+  function update({ agent, library, harness, documents, kbza, source = 'live', useModel = true, rerank = false } = {}) {
+    const ranked = !!agent?.ranking?.installed;
+    set('ranking', !agent ? 'Lecture de l’état…' : !rerank ? 'Désactivé' : !ranked ? 'À installer' : agent.rankingIssue ? 'Installé · à vérifier' : 'Installé · activé',
+      !rerank ? 'Classement habituel des sources.' : agent?.rankingIssue || 'Le tri intervient quand plusieurs sources sont à comparer. Son utilisation est indiquée sous la question.',
+      ranked && rerank && !agent?.rankingIssue ? 'ready' : 'muted');
     const selected = selectedAssistantModel(agent);
     const model = source === 'cache' ? (library?.installed ? library.model : selected?.name) : selected?.name;
     const enabled = useModel;
@@ -42,6 +46,12 @@ export function assistantComponents({ navigate, compact = false } = {}) {
     const documentReady = activeDocuments.reduce((sum, item) => sum + (item.indexed || 0), 0);
     const documentJob = documents?.job, indexingDocuments = documentJob?.phase === 'embedding'
       && activeDocuments.some(item => !documentJob.documentId || item.id === documentJob.documentId);
+    const jobs = [];
+    if (documentJob && ['working', 'paused'].includes(documentJob.state))
+      jobs.push((documentJob.state === 'paused' ? 'Documents en attente de reprise' : 'Préparation des documents') +
+        (documentJob.total ? ' · ' + documentJob.completed + ' / ' + documentJob.total : '') +
+        (documentJob.waiting?.length ? ' · ' + documentJob.waiting.length + ' en file' : ''));
+    if (vectors.state === 'paused') jobs.push('Indexation suspendue pendant la question ou le verrouillage. Reprise automatique.');
     const documentFailures = activeDocuments.filter(item => item.indexState === 'failed');
     const documentError = documentFailures.length
       ? 'Indexation interrompue pour ' + count(documentFailures.length) + ' document' + (documentFailures.length > 1 ? 's' : '') + '. '
@@ -54,9 +64,15 @@ export function assistantComponents({ navigate, compact = false } = {}) {
             : vectors.state === 'paused' || vectors.state === 'preparing' ? indexState[vectors.state]
               : vectors.working ? 'Indexation en cours' : documentReady < passages ? indexState.partial
                 : indexState[vectors.state] || 'Disponible';
-    const indexed = meaningInstalled && vectors.total ? count(vectors.ready) + ' / ' + count(vectors.total) + ' tickets prêts sur ce poste.' : '';
+    const indexed = meaningInstalled && vectors.total ? count(vectors.ready) + ' / ' + count(vectors.total) + ' résolutions locales prêtes.' : '';
+    const coverage = agent?.titleCoverage;
+    const titles = coverage ? (count(coverage.indexed) + (coverage.expected == null ? '' : ' / ' + count(coverage.expected))
+      + ' titres collectés · ' + count(coverage.embedded) + ' vectorisés' + (coverage.complete ? '' : ' · partiel')
+      + (coverage.updatedAt ? ' · ' + new Date(coverage.updatedAt).toLocaleString('fr-FR') : '')
+      + ' · ' + [coverage.status === 'all' ? 'tous statuts' : coverage.status, coverage.group, coverage.entity, coverage.dateFrom, coverage.dateTo].filter(Boolean).join(' · ') + '.') : '';
+
     const documentIndex = meaningInstalled && passages ? count(documentReady) + ' / ' + count(passages) + ' passages de documents prêts.' : '';
-    const meaningDetail = [indexed, documentIndex, vectors.detail || (!meaningInstalled ? 'Retrouve tickets et documents formulés autrement.'
+    const meaningDetail = [indexed, titles, documentIndex, ...jobs, indexed && agent?.available ? "Le total du portail GLPI est indépendant de cet index." : "", vectors.detail || (!meaningInstalled ? 'Retrouve tickets et documents formulés autrement.'
       : indexed || documentIndex ? '' : 'Recherche par le sens ; aucune source indexée sur ce poste.'),
       documentError && documentError.trim() + ' Les tickets et passages déjà prêts restent disponibles.'].filter(Boolean).join(' ');
     set('meaning', meaningState, meaningDetail, meaningInstalled && vectors.state !== 'unavailable' ? 'ready' : 'muted');
@@ -82,6 +98,7 @@ export function replyComponents() {
   let latest = {};
   function update(components, stopped = false) {
     if (components) latest = { ...latest, ...components };
+    if (components && !latest.rerank) latest.rerank = { state: 'skipped', detail: 'Aucun tri de sources signalé pour cette question.' };
     node.replaceChildren(...Object.entries(labels).filter(([id]) => latest[id] && states[latest[id].state]).map(([id, title]) => {
       const entry = latest[id], state = stopped && entry.state === 'working' ? 'stopped' : entry.state;
       const [label, tone] = states[state];

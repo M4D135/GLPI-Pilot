@@ -122,7 +122,7 @@ public sealed partial class TicketLibraryStore
 
     /// <summary>Bounded parameter batches, with no ticket body deserialization or 100,000-ticket ceiling.</summary>
     public Task<LibraryCollectionCoverage> CollectionCoverageAsync(IReadOnlyList<TicketLibrarySeed> seeds,
-        string readerSignature, CancellationToken ct = default)
+        string readerSignature, CancellationToken ct = default, Action<TicketLibrarySeed, string, DateTimeOffset?>? classified = null)
     {
         var candidates = CollectionSeeds(seeds);
         if (string.IsNullOrWhiteSpace(readerSignature) || readerSignature.Length > 200) throw new InvalidDataException("Lecteur de collecte invalide.");
@@ -140,13 +140,32 @@ public sealed partial class TicketLibraryStore
                 while (reader.Read())
                 {
                     ct.ThrowIfCancellationRequested(); var stored = ReadCollectionMetadata(reader);
-                    coverage.Add(LibraryCollectionScopePlanner.Classify(missing[stored.Key], stored, readerSignature)); missing.Remove(stored.Key);
+                    var seed = missing[stored.Key];
+                    var state = LibraryCollectionScopePlanner.Classify(seed, stored, readerSignature);
+                    coverage.Add(state); classified?.Invoke(seed, state, stored.ReadAt); missing.Remove(stored.Key);
                 }
-                foreach (var _ in missing) coverage.Add("missing");
+                foreach (var seed in missing.Values) { coverage.Add("missing"); classified?.Invoke(seed, "missing", null); }
             }
             return coverage;
         }, ct);
     }
+
+    // Restrict previous failures to this local acquisition context. A missing
+    // right or an inaccessible reference is never proposed as a queue retry.
+    internal Task<Dictionary<string, string>> CollectionDeferralsAsync(TicketLibraryCaptureContext context, CancellationToken ct)
+        => Run(c =>
+        {
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            using var query = Command(c, null, """
+                SELECT e.ticket_id,e.category FROM ticket_library_capture_entries e
+                WHERE e.run_id=(SELECT run_id FROM ticket_library_capture_runs
+                    WHERE context_hash=$context AND installation=$installation ORDER BY started_at DESC LIMIT 1)
+                    AND (e.processed=0 OR e.failed>0 OR e.state='unavailable')
+                """, ("$context", context.Fingerprint), ("$installation", context.Installation));
+            using var reader = query.ExecuteReader();
+            while (reader.Read()) { ct.ThrowIfCancellationRequested(); result[reader.GetString(0)] = reader.GetString(1); }
+            return result;
+        }, ct);
 
     public Task<LibraryCollectionCoverage> CollectionPlanCoverageAsync(string runId,
         TicketLibraryCaptureContext context, CancellationToken ct = default)

@@ -137,6 +137,7 @@ export async function renderDashboard(ctx) {
     persist().catch(reason => error(ctx, reason));
   });
   const scopeTools = toolbar(cross.element,
+    command(ctx, 'Vue de réunion', () => meetingView(ctx, model, historyData)),
     command(ctx, 'Voir les lignes du périmètre', () => rowDialog(ctx, 'dashboard.rows', { ...runArgs, kind: 'scope' })),
     command(ctx, 'Effacer les filtres', async () => { if (board.filters.length) { board.filters = []; await call(ctx, 'dashboard.layout.save', { personal, layout }); } go({ crossFilters: [] }); }, { disabled: model.commonFilters.length === 0 }),
     command(ctx, business?.key === 'sites' ? 'Effectifs des sites (facultatif)' : 'Effectifs datés',
@@ -208,7 +209,7 @@ export async function renderDashboard(ctx) {
     const receiptLabel = simulation ? fileRead ? 'Simulation · fichier entièrement lu' : 'Simulation · fichier incomplet' : received ? 'Réception complète' : 'Réception partielle ou non confirmée';
     provenance.replaceChildren(
       el('summary', {}, el('strong', { text: `${board.name}${personal ? ` · ${model.technicianKey}` : ''}` }),
-        el('span', { text: `${formatNumber(snapshot.rowCount)} / ${formatNumber(snapshot.sourceRowCount)} lignes · ${formatDate(snapshot.extractedAt)}` }),
+        el('span', { text: `${formatNumber(snapshot.rowCount)} / ${formatNumber(snapshot.sourceRowCount)} lignes chargées${quality?.sourceRows > snapshot.sourceRowCount ? ` · ${formatNumber(quality.sourceRows)} reçues${snapshot.sourceRowCount === ctx.state.settings?.maxRows ? ' · limite configurée atteinte' : ''}` : ''} · ${formatDate(snapshot.extractedAt)}` }),
         badge(receiptLabel, fileRead ? '' : received ? 'success' : 'warning'),
         model.historical ? badge('Archive') : ctx.state.session?.demo ? badge('Démonstration', 'warning') : null,
         model.commonFilters.length ? badge(`${model.commonFilters.length} filtre(s)`) : null),
@@ -230,8 +231,19 @@ export async function renderDashboard(ctx) {
         quality?.scopeStable === false ? 'Le périmètre de la collecte doit être vérifié.' : '',
         quality?.sampleIdentityVerified === false ? 'Des identifiants de l’échantillon manquent dans le relevé.' : '',
         quality?.finalTotalVerified === false ? 'Le total GLPI a changé pendant la collecte.' : '']).filter(Boolean);
+    const suspended = (model.widgets || []).filter(w => w.available === false);
+    if (suspended.length) issues.push(`${suspended.length} analyse(s) suspendue(s) pour ce relevé.`);
     receptionIssue.hidden = issues.length === 0;
     receptionIssue.replaceChildren(...(issues.length ? [el('strong', { text: simulation ? 'Fichier à vérifier' : 'Collecte à vérifier' }), el('span', { text: issues.join(' ') })] : []));
+    if (suspended.length) {
+      const byCause = new Map();
+      for (const widget of suspended) {
+        const cause = widget.unavailableReason || 'Mesure indisponible';
+        if (!byCause.has(cause)) byCause.set(cause, []);
+        byCause.get(cause).push(widgetTitle(widget, model.catalog));
+      }
+      receptionIssue.append(details('Analyses suspendues', ...[...byCause].map(([cause, names]) => caption(`${cause} · ${names.join(', ')}`))));
+    }
     const elapsedHours = (Date.parse(snapshot.calculatedAt) - Date.parse(snapshot.extractedAt)) / 3600000;
     const stale = !model.historical && board.freshnessWarningHours > 0 && Number.isFinite(elapsedHours) && elapsedHours > board.freshnessWarningHours;
     freshnessIssue.hidden = !stale;
@@ -634,7 +646,7 @@ export async function renderDashboard(ctx) {
         if (c.delta != null) content.append(caption(`Moyennes : ${number(c.before)} → ${number(c.after)} · Δ ${number(c.delta, item.history?.unit)}`));
         if (widget.showDescription) content.append(details('Observations historiques',
           caption(`Deux fenêtres de ${c.periodDays} j · ${c.beforeSamples}/${c.afterSamples} observations · ${c.breaks} rupture(s)`),
-          c.delta == null ? caption('Une fenêtre ne contient pas d’observation exploitable ; la variation reste indisponible.') : null,
+          c.breaks ? caption('Rupture dans la période. Variation suspendue.', 'warning') : c.delta == null ? caption('Une fenêtre ne contient pas d’observation exploitable. Variation indisponible.') : null,
           caption(c.note), caption(item.history?.explanation ?? '')));
       }
       if (host) host.replaceWith(content); else article.append(content);
@@ -664,6 +676,42 @@ export async function renderDashboard(ctx) {
 function newWidget(kind, sourceKey) { return { id: uuid(), kind, sourceKey, title: '', span: kind === 'metric' ? 3 : 6, height: kind === 'metric' ? 220 : 380, autoHeight: true,
   startNewRow: false, stackedMode: 'percent', paretoThresholdPercent: 80, showMiniHistory: true, historyPeriodDays: 7, style: 'surface', accent: 'blue', presentation: 'bars', topCount: 8,
   showDescription: true, hidden: false, locked: false, note: '', targetValue: null, warningValue: null, criticalValue: null, lowerIsBetter: true, section: '', filters: [], participationRoster: [], histogramBreaks: [1, 7, 14, 30, 90] }; }
+// Build a separate, opaque projection using only a fixed vocabulary and numeric aggregates.
+// Never clone a private widget, its title, notes, labels, tooltips or filter values.
+function meetingView(ctx, model, history) {
+  const metrics = [['total', 'Population'], ['active', 'Actifs'], ['pending', 'En attente'], ['overdue', 'Échéance passée'],
+    ['unassigned', 'Sans affectation'], ['resolved', 'Résolus'], ['closed', 'Clos']];
+  const projection = el('dialog', { 'aria-label': 'Vue de réunion', style: {
+    position: 'fixed', inset: '0', margin: '0', width: '100vw', height: '100vh', maxWidth: 'none', maxHeight: 'none',
+    boxSizing: 'border-box', overflow: 'auto', border: '0', borderRadius: '0', background: 'Canvas', color: 'CanvasText', padding: '4vw'
+  } });
+  const quit = button('Retour au bureau', () => projection.close());
+  const screen = button('Plein écran', async () => {
+    try { await projection.firstElementChild.requestFullscreen(); } catch { screen.disabled = true; }
+  }, { disabled: !document.fullscreenEnabled });
+  const board = el('section', { style: { background: 'Canvas', color: 'CanvasText', overflow: 'auto', padding: '2vw' } },
+    toolbar(el('h1', { text: 'Point de service' }), screen, quit),
+    caption(`${formatDate(model.snapshot.extractedAt)} · ${model.snapshot.grain === 'tickets' ? 'Tickets' : 'Lignes'} du périmètre sélectionné · ${model.snapshot.receptionComplete ? 'Réception complète' : 'Couverture à vérifier'}`));
+  const rows = metrics.map(([key, label]) => {
+    const value = model.snapshot.metrics.find(m => m.key === key)?.value;
+    const widget = model.widgets.find(w => w.settings.kind === 'metric' && w.settings.sourceKey === key && !w.settings.filters?.length);
+    const c = widget && history?.widgets?.find(w => w.id === widget.id)?.comparison;
+    const trend = !c || !Number.isFinite(c.delta) || c.breaks ? 'Indisponible'
+      : `${number(c.before)} → ${number(c.after)} sur deux périodes de ${number(c.periodDays)} j`;
+    return { label, value, trend };
+  });
+  board.append(table(rows, [{ label: 'Indicateur', key: 'label' }, { label: 'Volume', render: row => number(row.value) },
+    { label: 'Moyennes successives', key: 'trend' }, { label: 'Décision temporaire', render: row =>
+      select(['À discuter', 'Maintenir', 'Répartir la charge', 'Vérifier les données', 'Revoir au prochain point'].map(value => ({ value, label: value })), 'À discuter', { 'aria-label': row.label }) }]),
+    caption('Les décisions disparaissent au retour au bureau. Les filtres et les commentaires restent privés.'));
+  projection.append(board);
+  projection.addEventListener('close', () => {
+    if (document.fullscreenElement === board) void document.exitFullscreen().catch(() => {});
+    projection.remove();
+  }, { once: true });
+  document.body.append(projection); projection.showModal(); quit.focus();
+  ctx.signal.addEventListener('abort', () => projection.close(), { once: true });
+}
 function qualitySummary(quality) {
   if (!quality) return null;
   const observations = [['Avant le transfert', quality.initialSample], ['Après le transfert', quality.finalSample]].filter(([, sample]) => sample);

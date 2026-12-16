@@ -67,6 +67,7 @@ public sealed partial class PilotApplication
     private static object WorkPersonalView(PersonalTicket p) => new
     {
         p.Key, p.Id, p.Url, p.Title, p.Pinned, p.Offline, p.QueueOrder, p.Notes, p.Checklist, p.ReminderAt,
+        p.ReminderContact, p.ReminderZone,
         p.ReminderAcknowledgedAt, p.SnoozedUntil, p.SnoozeReason, p.LastOpenedAt, p.LastReadAt, p.FollowupDraft,
         p.LastActionReceipt, p.PreferredSection, p.ReadingPosition
     };
@@ -101,7 +102,16 @@ public sealed partial class PilotApplication
         p.Pinned = Flag(a, "pinned", p.Pinned); p.Notes = Text(a, "notes", 8000, p.Notes);
         p.SnoozeReason = Text(a, "snoozeReason", 1200, p.SnoozeReason);
         if (a.TryGetProperty("checklist", out var checklist)) p.Checklist = Read<List<PersonalChecklistItem>>(checklist);
-        if (a.TryGetProperty("reminderAt", out _)) { p.ReminderAt = WorkOffset(a, "reminderAt"); if (p.ReminderAt != old.ReminderAt) p.ReminderAcknowledgedAt = null; }
+        if (a.TryGetProperty("reminderAt", out _))
+        {
+            p.ReminderAt = WorkOffset(a, "reminderAt");
+            if (p.ReminderAt != old.ReminderAt) { p.ReminderAcknowledgedAt = null; p.ReminderContact = p.ReminderZone = ""; }
+            if (p.ReminderAt.HasValue && a.TryGetProperty("reminderContact", out _))
+            {
+                p.ReminderContact = Text(a, "reminderContact", 150);
+                p.ReminderZone = Text(a, "reminderZone", 100);
+            }
+        }
         if (a.TryGetProperty("snoozedUntil", out _)) p.SnoozedUntil = WorkOffset(a, "snoozedUntil");
         if (Flag(a, "acknowledge")) p.ReminderAcknowledgedAt = DateTimeOffset.Now;
         if (a.TryGetProperty("queued", out _)) p.QueueOrder = Flag(a, "queued") ? p.QueueOrder ?? Math.Min(499, doc.Tickets.Where(t => t.QueueOrder.HasValue).Select(t => t.QueueOrder!.Value).DefaultIfEmpty(-1).Max() + 1) : null;

@@ -187,7 +187,7 @@ public static class LibraryCollectionScopePlanner
     }
 
     public static LibraryCollectionPlan Build(ExtractionResult data, AppSettings settings, LibraryCollectionScope scope,
-        LibraryPreferences preferences, CancellationToken ct = default)
+        LibraryPreferences preferences, CancellationToken ct = default, Action<string, int>? selectedRow = null)
     {
         ValidateInventory(data, settings); ArgumentNullException.ThrowIfNull(scope); ArgumentNullException.ThrowIfNull(preferences); ct.ThrowIfCancellationRequested();
         scope = scope.Copy(); scope.Validate();
@@ -281,6 +281,7 @@ public static class LibraryCollectionScopePlanner
                 IndexHeaders = auditHeaders, IndexValues = auditColumns.Select(column => row[column]).ToList()
             };
             plan.Tickets.Add(TicketLibraryRules.ValidateSeed(seed));
+            selectedRow?.Invoke(seed.Ticket.Id, pair.Value);
         }
         plan.Tickets = plan.Tickets.OrderBy(seed => TicketLibraryRules.Key(seed.Ticket), StringComparer.Ordinal).ToList();
         plan.Selected = plan.Tickets.Count;

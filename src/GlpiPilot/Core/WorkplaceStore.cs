@@ -60,6 +60,9 @@ public sealed class PersonalTicket
     public int? QueueOrder { get; set; }
     public string Notes { get; set; } = "";
     public string FollowupDraft { get; set; } = "";
+    public string WaitingFor { get; set; } = "";
+    public string ReminderContact { get; set; } = "";
+    public string ReminderZone { get; set; } = "";
     public string LastActionReceipt { get; set; } = "";
     public List<PersonalChecklistItem> Checklist { get; set; } = new();
     public DateTimeOffset? ReminderAt { get; set; }
@@ -77,6 +80,7 @@ public sealed class PersonalTicket
     public PersonalTicket Copy() => new()
     {
         Key = Key, Id = Id, Url = Url, Title = Title, Pinned = Pinned, Offline = Offline,
+        WaitingFor = WaitingFor, ReminderContact = ReminderContact, ReminderZone = ReminderZone,
         QueueOrder = QueueOrder, Notes = Notes, FollowupDraft = FollowupDraft, LastActionReceipt = LastActionReceipt, ReminderAt = ReminderAt,
         ReminderAcknowledgedAt = ReminderAcknowledgedAt, SnoozedUntil = SnoozedUntil, SnoozeReason = SnoozeReason,
         LastOpenedAt = LastOpenedAt, LastReadAt = LastReadAt, LastReadSource = LastReadSource?.Copy(), PreferredSection = PreferredSection,
@@ -215,6 +219,9 @@ public static class WorkplaceStore
             copy.Url = Clean(ticket.Url, 8192); copy.Title = Clean(ticket.Title, 2000);
             copy.Notes = Clean(ticket.Notes, MaximumNotes, multiline: true);
             copy.FollowupDraft = Clean(ticket.FollowupDraft, 20000, multiline: true);
+            copy.WaitingFor = ticket.WaitingFor is "team" or "requester" or "supplier" or "unknown" ? ticket.WaitingFor : "";
+            copy.ReminderContact = Clean(ticket.ReminderContact, 150);
+            copy.ReminderZone = Clean(ticket.ReminderZone, 100);
             copy.LastActionReceipt = Clean(ticket.LastActionReceipt, 40000, multiline: true);
             copy.SnoozeReason = Clean(ticket.SnoozeReason, 1200, multiline: true);
             copy.PreferredSection = Clean(ticket.PreferredSection, 300);
@@ -243,7 +250,7 @@ public static class WorkplaceStore
             if (document.Tickets.Count >= MaximumTickets)
             {
                 var disposable = document.Tickets.Where(item => !item.Pinned && !item.Offline && !item.QueueOrder.HasValue && item.Notes.Length == 0
-                    && item.Checklist.Count == 0 && item.FollowupDraft.Length == 0 && item.LastActionReceipt.Length == 0 && !item.ReminderAt.HasValue && !document.OpenTicketKeys.Contains(item.Key))
+                    && item.Checklist.Count == 0 && item.WaitingFor.Length == 0 && item.FollowupDraft.Length == 0 && item.LastActionReceipt.Length == 0 && !item.ReminderAt.HasValue && !document.OpenTicketKeys.Contains(item.Key))
                     .OrderBy(item => item.LastOpenedAt).FirstOrDefault();
                 if (disposable == null) throw new InvalidDataException($"L’espace personnel contient déjà {MaximumTickets} tickets conservés. Retirez un dossier avant d’en ajouter un.");
                 document.Tickets.Remove(disposable);
@@ -255,8 +262,17 @@ public static class WorkplaceStore
         if (open)
         {
             ticket.LastOpenedAt = DateTimeOffset.Now;
-            if (!document.OpenTicketKeys.Contains(key)) document.OpenTicketKeys.Add(key);
-            while (document.OpenTicketKeys.Count > MaximumOpenTickets) document.OpenTicketKeys.RemoveAt(0);
+            if (!document.OpenTicketKeys.Contains(key))
+            {
+                if (document.OpenTicketKeys.Count >= MaximumOpenTickets)
+                {
+                    var oldest = document.Tickets.Where(t => document.OpenTicketKeys.Contains(t.Key) && !t.Pinned
+                        && string.IsNullOrWhiteSpace(t.FollowupDraft)).OrderBy(t => t.LastOpenedAt).FirstOrDefault();
+                    if (oldest is null) throw new InvalidOperationException("Les douze onglets sont épinglés ou contiennent un brouillon. Fermez vous-même un onglet.");
+                    document.OpenTicketKeys.Remove(oldest.Key);
+                }
+                document.OpenTicketKeys.Add(key);
+            }
             document.ActiveTicketKey = key;
         }
         return ticket;

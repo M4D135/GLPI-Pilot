@@ -260,11 +260,22 @@ public sealed partial class PilotApplication
             if (label.StartsWith("Je ", StringComparison.Ordinal) && label is not (RelaisHarness.Preparing or RelaisHarness.Thinking)) turn.Trace("harness", label);
         }, turn.Talk.Written, ct);
         turn.Stage("");
-        if (!result.Answered) { turn.Talk.Recall?.Reopen(); turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop)); return null; }
+        if (!result.Answered)
+        {
+            turn.Talk.Recall?.Reopen();
+            turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop));
+            if (!turn.User && result.Stop is RelaisHarnessStop.Time or RelaisHarnessStop.Frozen or RelaisHarnessStop.Silent or RelaisHarnessStop.Empty
+                && result.Refused == 0 && tools.FailedReadings == 0 && tools.Action is null && !result.Claimed
+                && (tools.OnlyContextCalls || tools.OnlyIndexHits)
+                && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } issue)
+                return await FindRelaisLiveEvidenceAsync(turn, issue, result.Calls, ct);
+            return null;
+        }
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
         var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools, turn.Question, chat.Thread, turn.Talk.Recall);
-        if (!turn.User && tools.OnlyContextCalls && result.Refused == 0 && !result.Claimed && tools.Action is null
+        if (!turn.User && (tools.OnlyContextCalls || tools.OnlyIndexHits)
+            && tools.FailedReadings == 0 && result.Refused == 0 && !result.Claimed && tools.Action is null
             && (text == RelaisChatPolicy.Unknown || used.Count > 0 && used.All(source => source.Conversation is not null))
             && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } subject)
             return await FindRelaisLiveEvidenceAsync(turn, subject, result.Calls, ct);
@@ -289,7 +300,7 @@ public sealed partial class PilotApplication
     private async Task<object> FindRelaisLiveEvidenceAsync(RelaisTurn turn, string subject, int calls, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        const string reason = "OpenCode n’a pas consulté les tickets. L’application prend le relais dans GLPI.";
+        const string reason = "Aucun passage de ticket vérifié par OpenCode. Recherche directe dans GLPI.";
         ReportRelaisComponent("opencode", "fallback", reason, calls);
         turn.Trace("harness-failed", reason);
         turn.Stage("Je cherche dans GLPI");
@@ -302,7 +313,7 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested();
         var answer = turn.SearchIncomplete
             ? "La recherche dans GLPI est incomplète. Certaines lectures ont échoué et je n’ai pas pu vérifier de solution. Réessayez la recherche."
-            : "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. Quel message d’erreur s’affiche et à quelle étape ?";
+            : "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. " + RelaisMissingDetail(turn.Question);
         return AnsweredRelais(turn, [], answer, subject, (_, _) => "");
     }
 
@@ -310,11 +321,15 @@ public sealed partial class PilotApplication
     /// the conversation names it; an action is previewed when the person asked for that one.</summary>
     private sealed class RelaisLiveTools(PilotApplication app, RelaisTurn turn, RelaisNamed named) : RelaisToolbox(Recalls(app, turn), named, turn.Talk)
     {
+        private bool _searched, _otherOperation;
+        internal bool OnlyIndexHits => _searched && !_otherOperation && Tickets.Count > 0 && Tickets.All(t => t.IndexOnly)
+            && !Counted && Action is null && OnlyContextOrSearch;
         internal Dictionary<string, RelaisPiece> Pieces { get; } = new(StringComparer.Ordinal);
 
         protected override async Task<IReadOnlyList<RelaisToolTicket>> SearchAsync(string question, CancellationToken ct)
         {
             var asked = turn with { Question = question, Reading = new(RelaisReading.Question, "", question), Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, publicOnly: false, question, question, ct) };
+            _searched = true;
             var indexed = await HeldAsync(() => app.RelaisIndexedTitlesAsync(asked, question, ct), ct);
             if (indexed.Count > 0) return indexed.Select(hit => new RelaisToolTicket(hit.Seed.Ticket.Id, hit.Seed.Ticket.Url, hit.Seed.Title,
                 hit.Seed.Category, hit.Seed.Status) { IndexOnly = true }).ToList();
@@ -327,6 +342,7 @@ public sealed partial class PilotApplication
         protected override async Task<RelaisToolTicket?> ReadAsync(string ticket, CancellationToken ct)
         {
             var chat = turn.Chat;
+            _otherOperation = true;
             var detail = await HeldAsync(() => app.Browser.ReadRelaisLiveTicketAsync(app.Settings.Copy(), ticket, chat.Scope, ct), ct);
             BindRelaisScope(chat, detail.Scope);
             string Of(bool solution) => string.Join(" / ", detail.Evidence.Where(e => e.IsSolution == solution).Select(e => e.Text.Trim()).Where(text => text.Length > 0));
@@ -335,7 +351,7 @@ public sealed partial class PilotApplication
             var problem = detail.Problem.Length > 0 ? detail.Problem + (others.Length > 0 && !others.StartsWith(detail.Problem, StringComparison.Ordinal) ? " Suivis : " + others : "") : others;
             if (!Pieces.ContainsKey(ticket))
                 Pieces[ticket] = new(RelaisAnswer.TicketPiece(title, "", detail.Problem, written, false), CiteRelais(chat, title.Length > 0 ? RelaisTitle(ticket, title) : RelaisTitlePrefix + ticket,
-                    written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url), Unranked: true) { Title = RelaisVectors.Flat(title) };
+                    written.Length > 0 ? written : problem.Length > 0 ? problem : "Fiche accessible, sans texte lisible.", detail.Id, detail.Url, verifiedSolution: written.Length > 0 && !RelaisAdministrativeClosure.Only(written)), Unranked: true) { Title = RelaisVectors.Flat(title) };
             return new(ticket, detail.Url, title.Length > 0 ? title : "Ticket " + ticket, Solution: written, Problem: problem);
         }
 

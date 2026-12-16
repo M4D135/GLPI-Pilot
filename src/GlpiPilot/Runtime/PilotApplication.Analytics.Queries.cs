@@ -7,7 +7,8 @@ namespace GlpiPilot.Runtime;
 public sealed partial class PilotApplication
 {
     private sealed record AnalyticsQueryRun(string Id, long Revision, ExtractionResult Source, AppSettings Settings,
-        DashboardSnapshot Snapshot, SavedQuery Definition, QueryResult Result, Dictionary<string, string> Parameters);
+        DashboardSnapshot Snapshot, SavedQuery Definition, QueryResult Result, Dictionary<string, string> Parameters,
+        SavedQuery? Original, QueryResult? Baseline, int[] Added, int[] Removed);
     private AnalyticsQueryRun? _analyticsQueryRun;
     private (string Id, string Before, QueryPackMerge Merge)? _analyticsPackPreview;
 
@@ -59,16 +60,29 @@ public sealed partial class PilotApplication
         var query = AnalyticsArgument<SavedQuery>(args, "query"); query.Validate();
         var parameters = args.TryGetProperty("parameters", out var p) ? Read<Dictionary<string, string>>(p) : new();
         if (parameters.Count > 12 || parameters.Any(v => v.Key.Length > 40 || v.Value is null || v.Value.Length > 500)) throw new InvalidDataException("Valeurs de paramètres invalides.");
+        var original = Flag(args, "compareSaved") ? AnalyticsSavedQuery(query.Id).Copy() : null;
         var result = await Jobs.RunAsync("analytics-query", true, token =>
         {
             var snapshot = AnalyticsQueryBaseline(source, settings, token);
             var evaluated = QueryService.Evaluate(source, settings.Dashboard, snapshot, query, token, parameters);
-            return new AnalyticsQueryRun(Guid.NewGuid().ToString("N"), revision, source, settings, snapshot, query.Copy(), evaluated, parameters);
+            var baseline = original is null ? null : QueryService.Evaluate(source, settings.Dashboard, snapshot, original, token);
+            var comparable = baseline?.Available == true && evaluated.Available;
+            return new AnalyticsQueryRun(Guid.NewGuid().ToString("N"), revision, source, settings, snapshot, query.Copy(), evaluated, parameters,
+                original, baseline, comparable ? evaluated.Rows.Except(baseline!.Rows).ToArray() : Array.Empty<int>(),
+                comparable ? baseline!.Rows.Except(evaluated.Rows).ToArray() : Array.Empty<int>());
         }, ct);
         AnalyticsCheckRevision(args); ct.ThrowIfCancellationRequested(); _analyticsQueryRun = result;
         return new { runId = result.Id, revision, result.Result.Available, result.Result.Message, metric = AnalyticsMetric(result.Result.Metric), result.Result.UnknownRows,
             rows = result.Result.Rows.Length, groups = result.Result.Groups.Count, hierarchy = result.Result.Hierarchy.Count, result.Snapshot.CalculatedAt, source.ExtractedAt,
-            source.Complete, definition = result.Definition };
+            source.Complete, definition = result.Definition, result.Snapshot.Grain,
+            comparison = result.Baseline is not { } previous ? null : new
+            {
+                available = previous.Available && result.Result.Available, previous.Message,
+                metric = AnalyticsMetric(previous.Metric), groups = previous.Groups.Count, rows = previous.Rows.Length,
+                added = result.Added.Length, removed = result.Removed.Length,
+                linked = AnalyticsLayout(false).Boards.Concat(AnalyticsLayout(true).Boards).SelectMany(b => b.Widgets)
+                    .Count(w => w.SourceKey == QueryService.MetricKey(query.Id) || w.SourceKey == QueryService.DistributionKey(query.Id))
+            } };
     }
     private AnalyticsQueryRun RequireAnalyticsQuery(JsonElement args)
     {
@@ -88,6 +102,11 @@ public sealed partial class PilotApplication
     private object AnalyticsQueryRows(JsonElement args, CancellationToken ct)
     {
         var run = RequireAnalyticsQuery(args); var rows = run.Result.Rows;
+        if (Text(args, "difference", 16) is { Length: > 0 } difference)
+        {
+            if (run.Baseline?.Available != true || !run.Result.Available) throw new InvalidDataException("Comparaison indisponible.");
+            rows = difference switch { "added" => run.Added, "removed" => run.Removed, _ => throw new InvalidDataException("Écart inconnu.") };
+        }
         if (args.TryGetProperty("groupIndex", out var groupJson))
         {
             var groups = Flag(args, "hierarchy") ? run.Result.Hierarchy : run.Result.Groups;
@@ -134,6 +153,13 @@ public sealed partial class PilotApplication
     private Task<object?> AnalyticsSaveQueryAsync(JsonElement args, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested(); var query = AnalyticsArgument<SavedQuery>(args, "query"); query.Validate();
+        if (args.TryGetProperty("runId", out _))
+        {
+            var run = RequireAnalyticsQuery(args);
+            if (run.Original == null || JsonSerializer.Serialize(AnalyticsSavedQuery(query.Id), Json) != JsonSerializer.Serialize(run.Original, Json)
+                || JsonSerializer.Serialize(query, Json) != JsonSerializer.Serialize(run.Definition, Json))
+                throw new InvalidOperationException("La définition a changé. Recommencez la comparaison avant de remplacer la requête.");
+        }
         var library = Settings.Queries.Copy(); var existing = library.Queries.FindIndex(q => q.Id == query.Id);
         if (existing < 0) library.Queries.Add(query.Copy()); else library.Queries[existing] = query.Copy(); library.Validate();
         AnalyticsPersistQueries(library);

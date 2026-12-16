@@ -14,7 +14,20 @@ public sealed partial class BrowserService
         string scope, Action changed, CancellationToken ct)
     {
         var criteria = new List<LiveCriterion>();
-        if (q.Text.Length != 0) criteria.Add(new("1", "contains", q.Text));
+        if (q.Text.Length != 0 && q.Description)
+        {
+            // Require GLPI itself to identify its description field, then verify the applied criterion on return.
+            var description = await initial.EvaluateAsync<bool>("""
+                selector => {
+                  const fields = [...document.querySelectorAll(selector)].flatMap(f => [...f.querySelectorAll('select[name="criteria[0][field]"]')]);
+                  return fields.length === 1 && [...fields[0].options].some(o => o.value === '21' && !o.disabled &&
+                    /^(description|contenu|content)$/i.test(o.label.trim()));
+                }
+                """, LiveFormSelector).WaitAsync(ct);
+            if (!description) throw new InvalidOperationException("Le portail ne confirme pas le champ Description. Recherche limitée aux titres.");
+            criteria.Add(new("21", "contains", q.Text));
+        }
+        else if (q.Text.Length != 0) criteria.Add(new("1", "contains", q.Text));
         if (q.StatusCode != null || q.StatusGroup != "")
             criteria.Add(new("12", "equals", q.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? (q.StatusGroup == "active" ? "notold" : "old")));
         if (q.Priority != null) criteria.Add(new("3", "equals", q.Priority.Value.ToString(CultureInfo.InvariantCulture)));

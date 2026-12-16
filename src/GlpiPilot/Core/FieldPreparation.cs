@@ -28,6 +28,7 @@ public sealed class FieldMaterialLine
     public string Category { get; set; } = "";
     public string Unit { get; set; } = "piece";
     public decimal Quantity { get; set; } = 1;
+    public bool Reusable { get; set; }
     public decimal PreparedQuantity { get; set; }
     public string PreparedBy { get; set; } = "";
     public string Note { get; set; } = "";
@@ -52,7 +53,12 @@ public sealed class FieldPreparationPlan
     public string PreparationNote { get; set; } = "";
 }
 public sealed record FieldPreparationTotal(string ReferenceId, string Label, string Code, string Category,
-    string Unit, decimal Quantity, decimal PreparedQuantity, decimal RemainingQuantity, IReadOnlyList<string> PlanIds);
+    string Unit, decimal Quantity, decimal PreparedQuantity, decimal RemainingQuantity, IReadOnlyList<string> PlanIds)
+{
+    public decimal LoadQuantity { get; init; }
+    public decimal ReusableQuantity { get; init; }
+    public IReadOnlyList<string> SiteNeeds { get; init; } = [];
+}
 public sealed record FieldPreparationSummary(int PlanCount, int UnspecifiedCount, int NoMaterialsCount,
     int ToPrepareCount, int PartlyPreparedCount, int ReadyCount, IReadOnlyList<FieldPreparationTotal> Materials,
     IReadOnlyList<string> Warnings);
@@ -178,11 +184,11 @@ public static class FieldPreparationService
         return plans.Values.Select(value => value.Plan).Where(plan => includeClosed || plan.State == "planned")
             .OrderBy(plan => plan.PlannedStart).ThenBy(plan => plan.Id, StringComparer.Ordinal).ToArray();
     }
-    public static FieldPreparationSummary Summarize(IEnumerable<FieldPreparationPlan> source, bool includeClosed = false)
+    public static FieldPreparationSummary Summarize(IEnumerable<FieldPreparationPlan> source, bool includeClosed = false, string tourId = "")
     {
         var plans = DistinctPlans(source, includeClosed); var states = plans.Select(Readiness).ToArray();
         var warnings = new List<string>();
-        var entries = plans.SelectMany(plan => plan.Lines.Select(line => (PlanId: plan.Id, Line: line))).ToArray();
+        var entries = plans.SelectMany(plan => plan.Lines.Select(line => (PlanId: plan.Id, Plan: plan, Line: line))).ToArray();
         foreach (var reference in entries.GroupBy(value => value.Line.ReferenceId, StringComparer.Ordinal))
             if (reference.Select(value => value.Line.Unit).Distinct(StringComparer.Ordinal).Count() > 1)
                 warnings.Add("Des unités différentes sont conservées pour une même référence ; les quantités sont présentées séparément.");
@@ -190,8 +196,35 @@ public static class FieldPreparationService
         {
             var first = group.OrderBy(value => value.PlanId, StringComparer.Ordinal).ThenBy(value => value.Line.Id, StringComparer.Ordinal).First().Line;
             var total = group.Sum(value => value.Line.Quantity); var prepared = group.Sum(value => value.Line.PreparedQuantity);
+            // Count simultaneous needs at their peak, keeping independent teams, tours
+            // and undated preparations separate. Consumables always accumulate.
+            var consumables = group.Where(x => !x.Line.Reusable).Sum(x => x.Line.Quantity);
+            decimal reusable = 0;
+            foreach (var kit in group.Where(x => x.Line.Reusable).GroupBy(x => (
+                Tour: tourId.Length > 0 ? tourId : x.Plan.TourIds.Count == 1 ? x.Plan.TourIds[0] : x.Plan.Id,
+                Team: string.Join("\n", x.Plan.ParticipantKeys.Order(StringComparer.Ordinal)))))
+            {
+                var events = new List<(DateTimeOffset At, decimal Change)>();
+                foreach (var use in kit)
+                {
+                    if (use.Plan.PlannedStart is not { } start || use.Plan.PlannedEnd is not { } end || end <= start)
+                    { reusable += use.Line.Quantity; continue; }
+                    events.Add((start, use.Line.Quantity)); events.Add((end, -use.Line.Quantity));
+                }
+                decimal live = 0, peak = 0;
+                foreach (var item in events.OrderBy(e => e.At).ThenBy(e => e.Change))
+                { live += item.Change; peak = Math.Max(peak, live); }
+                reusable += peak;
+            }
             return new FieldPreparationTotal(first.ReferenceId, first.Label, first.Code, first.Category, first.Unit, total, prepared, total - prepared,
-                group.Select(value => value.PlanId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+                group.Select(value => value.PlanId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())
+            {
+                LoadQuantity = consumables + reusable, ReusableQuantity = reusable,
+                SiteNeeds = group.GroupBy(x => (Site: x.Plan.SiteId.Length > 0 ? x.Plan.SiteId : x.PlanId, x.Line.Reusable))
+                    .Select(site => (site.First().Plan.SiteName.Length > 0 ? site.First().Plan.SiteName : site.First().Plan.Title)
+                        + " · " + site.Sum(v => v.Line.Quantity).ToString("0.###", CultureInfo.CurrentCulture)
+                        + (site.Key.Reusable ? " réutilisable" : " consommable")).ToArray()
+            };
         }).OrderBy(value => value.Category, StringComparer.CurrentCultureIgnoreCase).ThenBy(value => value.Label, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(value => value.ReferenceId, StringComparer.Ordinal).ThenBy(value => value.Unit, StringComparer.Ordinal).ToArray();
         return new(plans.Count, states.Count(value => value == "unspecified"), states.Count(value => value == "none"),

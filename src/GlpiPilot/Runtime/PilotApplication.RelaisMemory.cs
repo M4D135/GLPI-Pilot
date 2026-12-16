@@ -104,7 +104,7 @@ public sealed partial class PilotApplication
         catch (InvalidOperationException) { return await ask(args, ct).ConfigureAwait(false); }
         if (!Flag(args, "plain") && await ReadableAsync(() => RelaisMemoryReplyAsync(args, live, owner, ct)).ConfigureAwait(false) is { } card) return card;
         var sight = new RelaisSight(Text(args, "conversationId", 64), Text(args, "requestId", 80));
-        var recall = RelaisRecallOf(live, owner, sight, Flag(args, "rerank"));
+        var recall = RelaisRecallOf(live, owner, sight, Flag(args, "rerank"), Text(args, "omitMemory", 200));
         object? result;
         _relaisRecall.Value = recall;
         try { result = await ask(args, ct).ConfigureAwait(false); }
@@ -134,10 +134,11 @@ public sealed partial class PilotApplication
 
     /// <summary>The memory around one question. What is tied to a ticket is served only while it is seen: in the kept tickets, or in GLPI by
     /// this session. An end user sees no ticket of anyone, and nothing kept in that space names one.</summary>
-    private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight, bool rerank = false) => new(RelaisMemory)
+    private RelaisRecall RelaisRecallOf(bool live, string owner, RelaisSight sight, bool rerank = false, string omitted = "") => new(RelaisMemory)
     {
         Vectors = RelaisMeaningVectors, Meaning = RelaisMeaningForTurn, Owner = owner,
         Sees = live ? (item, ct) => SeesRelaisTicketAsync(item, sight, ct) : SeesKeptTicketAsync,
+        Omitted = omitted,
         Episodes = (installation, published, question, ct) => KbzaRecallAsync(installation, published, question, owner, live, sight, ct, rerank)
     };
     private async Task<bool> SeesKeptTicketAsync(RelaisMemoryItem item, CancellationToken ct) =>

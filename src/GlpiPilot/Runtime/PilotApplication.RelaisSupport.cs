@@ -74,13 +74,26 @@ public sealed partial class PilotApplication
             || RelaisMessage.NamesTicket(question) || RelaisReading.ContinuedTicket(question, thread) is not null
             || ParseRelaisCommand(question).Kind != "search") return "";
         var text = DashboardService.Normalize(question);
-        if (Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|documents?|docs?|fiches? conservees?|pdf|archives?|hors ligne|hors connexion|sans glpi|sans (?:les )?tickets?)\b|\b(?:pas|sans)\b.{0,32}\b(?:glpi|tickets?)\b", RegexOptions.CultureInvariant)) return "";
+        if (Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|fiches? conservees?|hors ligne|hors connexion|sans glpi|sans (?:les )?tickets?)\b|\b(?:dans|selon|depuis|d apres|uniquement|seulement|limite a) (?:le |la |les |ma |mes |mon |ce |ces |nos |notre |du |des |un |une )?(?:documents?|docs?|pdf|archives?|guides?|manuels?)\b|\b(?:ne (?:cherche|consulte|lis|regarde) pas|sans (?:interroger|chercher|consulter|utiliser)|ignore|evite)\b.{0,32}\b(?:glpi|tickets?)\b|\b(?:documents?|pdf) (?:seulement|uniquement)\b", RegexOptions.CultureInvariant)) return "";
         var terms = RelaisMessage.Distinctive(question);
-        if (!Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|fonctionne (?:pas|plus)|marche (?:pas|plus)|arrive (?:pas|plus)|connexion|deconnexion|connecter|tickets?)\b", RegexOptions.CultureInvariant)) return "";
+        if (!terms.Any(t => t.Code) && !Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|(?:fonctionne|marche|arrive|synchronise|repond|imprime|demarre|ouvre|connecte) (?:pas|plus|jamais)|connexion|deconnexions?|connecter|tickets?|decroche|instable|deconnecte|tombe|refuse|injoignable|lent|lenteur|fige|indisponible|inaccessible|expire|echoue|perte|ecran noir)\b", RegexOptions.CultureInvariant)) return "";
+        if (!terms.Any(t => t.Subject) && Regex.IsMatch(text, @"\btunnel\b", RegexOptions.CultureInvariant))
+            return ""; // an unqualified tunnel need not be a VPN
         var named = terms.Where(t => t.Subject).ToArray();
         // Keep only searchable title terms. In particular a generic symptom alone is not a query.
         var keywords = string.Join(' ', (named.Length > 0 ? named : terms).Select(t => t.Text));
         return string.Join(' ', DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(keywords)));
+    }
+
+    private static string RelaisMissingDetail(string question)
+    {
+        var normalized = DashboardService.Normalize(question);
+        var code = RelaisMessage.Distinctive(question).Any(t => t.Code)
+            || Regex.IsMatch(normalized, @"\b(?:erreur|code) \d{2,}\b", RegexOptions.CultureInvariant);
+        if (code) return "Quelle version de l’application et quel système utilisez-vous ?";
+        if (normalized.Contains("connexion", StringComparison.Ordinal) || normalized.Contains("connecter", StringComparison.Ordinal))
+            return "Quel message s’affiche pendant la connexion, avant ou après l’identification ?";
+        return "Quel message d’erreur s’affiche et à quelle étape ?";
     }
 
     private static bool IsRecordedSolution(RelaisAgentCitation source) => source.VerifiedSolution;

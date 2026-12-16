@@ -61,7 +61,7 @@ public sealed partial class PilotApplication
         var items = Settings.Cities.Sites.Where(site => TerrainContains(site.Name, term) || site.Aliases.Any(alias => TerrainContains(alias, term))
             || TerrainContains(cities.GetValueOrDefault(site.CityId)?.Name, term))
             .OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(site => new { value = site.Id, label = site.Name, detail = cities.GetValueOrDefault(site.CityId)?.Name ?? "Commune non renseignée" }).ToArray();
+            .Select(site => new { value = site.Id, label = site.Name, detail = (cities.GetValueOrDefault(site.CityId)?.Name ?? "Commune non renseignée") + " · " + site.Address + " · " + site.Id }).ToArray();
         ct.ThrowIfCancellationRequested(); return new { total = items.Length, offset, limit, items = items.Skip(offset).Take(limit).ToArray() };
     }
     private object TerrainApplyCorrection(JsonElement args, CancellationToken ct)
@@ -72,9 +72,9 @@ public sealed partial class PilotApplication
         var site = remove ? null : Settings.Cities.Sites.SingleOrDefault(value => value.Id == siteId)
             ?? throw new InvalidDataException("Choisissez un site enregistré dans le référentiel de travail.");
         return TerrainCommitCorrection(draft, remove ? null : new CityTicketOverride
-            { CityId = site!.CityId, SiteId = site.Id, Reason = reason, Explicit = true }, ct);
+            { CityId = site!.CityId, SiteId = site.Id, Reason = reason, Explicit = true }, ct, Flag(args, "preview"));
     }
-    private object TerrainCommitCorrection(TerrainCorrectionDraft draft, CityTicketOverride? correction, CancellationToken ct)
+    private object TerrainCommitCorrection(TerrainCorrectionDraft draft, CityTicketOverride? correction, CancellationToken ct, bool preview = false)
     {
         if (correction is not null && (string.IsNullOrWhiteSpace(correction.Reason) || correction.Reason.Length > 1000 || correction.Reason.Any(char.IsControl)))
             throw new InvalidDataException("Indiquez un motif lisible pour la correction (1 000 caractères au maximum).");
@@ -95,10 +95,26 @@ public sealed partial class PilotApplication
         }
         else
         {
-            var source = TerrainLocations(ct).Source; context = EffectiveSettings; context.Cities = Settings.Cities.Copy();
+            var source = TerrainLocations(ct).Source; context = EffectiveSettings.Copy(); context.Cities = Settings.Cities.Copy();
             report = CityDetectionService.Enrich(source, context.Cities, context.Dashboard, ct, store.Overrides);
         }
         ct.ThrowIfCancellationRequested();
+        if (preview)
+        {
+            var original = TerrainLocations(ct);
+            var projected = TourPlanningService.Prepare(report, document?.Cities ?? Settings.Cities, EffectiveSettings.Dashboard, ct: ct);
+            object Indicators(TourPlanningContext data)
+            {
+                var plan = TourPlanningService.Create(data, "", false, ct);
+                return new { visits = plan.Stops.Count, missing = plan.UnlocatedRows.Count, ambiguous = plan.AmbiguousRows.Count, km = plan.StraightLineDistanceKm };
+            }
+            var previous = original.Matches.ToDictionary(m => m.RowIndex);
+            var next = report.Matches.ToDictionary(m => m.RowIndex);
+            return new { before = Indicators(TerrainContext(ct)), after = Indicators(projected),
+                tickets = draft.Rows.Select((row, i) => new { id = draft.TicketIds[i],
+                    before = previous.GetValueOrDefault(row)?.SiteName ?? previous.GetValueOrDefault(row)?.CityName,
+                    after = next.GetValueOrDefault(row)?.SiteName ?? next.GetValueOrDefault(row)?.CityName }).ToArray() };
+        }
         // All tickets, IDs, references and derived results are checked before the single atomic store replacement.
         store.Save(path, draft.StoreFingerprint);
         if (document is not null) _cachedDocument = document;

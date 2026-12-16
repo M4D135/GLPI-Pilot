@@ -47,6 +47,8 @@ export async function renderUpdates(ctx) {
     install.disabled = !prepared || !state.windows;
     review.replaceChildren(prepared ? el('div', {}, badge(prepared.isRollback ? 'Retour arrière préparé' : label('Pack vérifié','Pack fictif préparé'), 'ok'),
       facts([['Version', prepared.version], ['Édition', prepared.edition], ['Commit', prepared.commit], ['Fichiers contrôlés', prepared.files], ['Signature', prepared.signature.description], ['Certificat SHA-256', prepared.signature.certificateSha256], ['Sauvegarde prévue', prepared.backup]]),
+      el('p', { text: 'Le pack remplace le programme et son dossier wad. Prévoyez la place pour le pack extrait et la sauvegarde de la version actuelle. Gardez vos poids locaux et vos préférences dans leur emplacement habituel.' }),
+      el('p', { text: 'Le retour arrière restaure les fichiers du programme. Il ne restaure ni les données utilisateur ni les index. Une reprise de l’indexation peut être nécessaire.' }),
       el('p', { text: label('La version en cours reste inchangée jusqu’au clic de fermeture et d’installation.','Appliquez l’installation pour mettre à jour la version de simulation.') })) : el('p', { text: 'Choisissez un pack puis lancez sa vérification pour obtenir le bilan complet avant installation.' }));
   }
   references.element.addEventListener('input', () => { prepared = null; paintPrepared(); });

@@ -12,6 +12,7 @@ internal sealed record TicketLibraryPushReceipt(long Revision, string Outcome, b
 internal sealed record TicketLibraryChange(long Revision, TicketLibraryDocument Document, TicketLibraryDocument? Incoming, string Reason);
 internal interface ITicketLibraryReplica
 {
+    DateTimeOffset? LatestPublication => null;
     Task<string> InitializeAsync(CancellationToken ct = default);
     Task<TicketLibraryPushReceipt> PushAsync(TicketLibraryMutation mutation, CancellationToken ct);
     Task<IReadOnlyList<TicketLibraryChange>> PullAsync(long afterRevision, int limit, CancellationToken ct);
@@ -20,6 +21,7 @@ internal interface ITicketLibraryReplica
 /// <summary>Version 1 of the shared PostgreSQL protocol. Source timestamps, not workstation clocks, choose current content.</summary>
 public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
 {
+    public DateTimeOffset? LatestPublication { get; private set; }
     public const int SchemaVersion = 1;
     public const long PublishLock = 7273459411307858;
     private readonly string _connectionString;
@@ -169,7 +171,11 @@ public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
         if (afterRevision < 0) throw new InvalidDataException("Le curseur central est invalide.");
         var changes = new List<TicketLibraryChange>();
         await using var c = new NpgsqlConnection(_connectionString); await c.OpenAsync(ct);
-        await using var command = Command(c, null, "SELECT revision,document_json,incoming_json,reason FROM glpi_pilot_library_changes WHERE revision>@cursor ORDER BY revision LIMIT @limit", ("cursor", afterRevision), ("limit", Math.Clamp(limit, 1, 100)));
+        await using var command = Command(c, null, """
+            SELECT revision,document_json,incoming_json,reason,
+                (SELECT recorded_at FROM glpi_pilot_library_changes ORDER BY revision DESC LIMIT 1)
+            FROM glpi_pilot_library_changes WHERE revision>@cursor ORDER BY revision LIMIT @limit
+            """, ("cursor", afterRevision), ("limit", Math.Clamp(limit, 1, 100)));
         await using var reader = await command.ExecuteReaderAsync(ct);
         long bytes = 0;
         while (await reader.ReadAsync(ct))
@@ -182,6 +188,7 @@ public sealed class TicketLibraryPostgresStore : ITicketLibraryReplica
             if (document.CentralRevision != reader.GetInt64(0) || incoming is not null && incoming.Key != document.Key)
                 throw new InvalidDataException("Une entrée du flux central est incohérente.");
             changes.Add(new(reader.GetInt64(0), document, incoming, reader.GetString(3)));
+            LatestPublication = reader.GetFieldValue<DateTimeOffset>(4);
         }
         return changes;
     }

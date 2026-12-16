@@ -1,6 +1,18 @@
 import { el, button, card, badge, dialog, field, toolbar, confirm, formatNumber, formatDate } from '../ui.js';
 import { readPreference, savePreference } from '../assistant-preferences.js';
 
+// Counts only for this open session. Do not retain prompts, passages, author names or paths.
+const citedGuides = new Map(), missingProof = new Map();
+export function recordGuideUse(answer) {
+  const sources = [...(answer?.sources || []), ...(answer?.points || [])];
+  const ids = new Set(sources.map(s => s?.document?.documentId).filter(Boolean));
+  for (const id of ids) citedGuides.set(id, (citedGuides.get(id) || 0) + 1);
+  if (!sources.length && !answer?.talk && !['chat','describe','memory'].includes(answer?.mode)) {
+    const group = answer?.searchIncomplete ? 'Lecture incomplète' : answer?.consultation?.searches ? 'Recherche directe' : 'Autres demandes';
+    missingProof.set(group, (missingProof.get(group) || 0) + 1);
+  }
+}
+export function clearGuideUsage() { citedGuides.clear(); missingProof.clear(); }
 const FORMATS = 'PDF, DOCX, Markdown, TXT et XLSX';
 const shownInitially = 12;
 const count = (value, one, many) => formatNumber(value) + ' ' + (value > 1 ? many : one);
@@ -49,6 +61,18 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
     try {
       const result = await call('relais.documents.import');
       if (disposed || signal.aborted || result?.cancelled) return;
+      if (result?.selection) {
+        const plan = [result.eligible + ' documents recevables · ' + result.refused + ' écartés',
+          'Après import · ' + result.slots + ' places et ' + size(result.remaining) + ' libres.',
+          result.passages + ' passages encore disponibles. Le nombre nécessaire sera vérifié à l’extraction.',
+          ...(result.rejected || [])].join('\n');
+        const confirmed = result.eligible > 0 && await confirm('Vérifier le lot avant import', plan, 'Importer ' + result.eligible + ' documents');
+        if (disposed || signal.aborted) return;
+        await call('relais.documents.commit', { selection: result.selection, confirmed });
+        if (!confirmed) { notice.textContent = result.eligible ? 'Import annulé.' : plan; return; }
+        notice.textContent = 'Import en cours. Les documents apparaissent au fil de leur lecture.';
+        await load(); return;
+      }
       notice.textContent = result?.started ? 'Import en cours. Les documents apparaissent au fil de leur lecture.' : 'Import terminé.';
       await load();
     } finally {
@@ -59,6 +83,8 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
   }, { primary: true, icon: 'folder' });
   const refresh = button('Actualiser', load, { icon: 'refresh', attributes: { 'aria-label': 'Actualiser les documents' } });
   const element = el('div', { class: 'assistant-documents' },
+    el('details', {}, el('summary', { text: 'PDF scanné sans texte' }),
+      el('p', { text: 'Pour une page numérisée, utilisez l’outil local Lire-PDF-Scanne.ps1 du dossier wad/support sur Windows. Vérifiez le texte et les nombres face à l’original, puis importez le TXT relu.' })),
     el('p', { class: 'help', text: 'Ajoutez vos procédures, notices et tableaux. Le modèle local analyse leur contenu ; BGE retrouve les passages utiles et OpenCode peut les rechercher et les lire pour répondre avec des citations.' }),
     el('p', { class: 'help', text: FORMATS + ' · plusieurs fichiers à la fois · conservés sur ce poste.' }),
     field('Chercher dans les documents', enabled, 'Seuls les documents activés ci-dessous servent aux prochaines questions. Leur texte reste consultable ici.'),
@@ -89,6 +115,11 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
     summary.textContent = !state ? 'Lecture des documents…' : state.unavailable ? 'Les documents ne sont pas disponibles.'
       : !documents.length ? 'Aucun document importé. Ajoutez un fichier pour commencer.'
         : count(documents.length, 'document', 'documents') + ' · ' + count(usable.length, 'document activé avec du texte', 'documents activés avec du texte') + '.';
+    if (documents.length) {
+      const idle = documents.filter(d => d.enabled && !citedGuides.has(d.id)).length;
+      summary.textContent += ' Session actuelle · ' + idle + ' guides actifs sans citation. ' +
+        [...missingProof].map(([key,n]) => key + ' · ' + n + ' sans source affichée').join(' · ');
+    }
     const setup = [];
     if (state?.modelAvailable === false) setup.push(el('p', { class: 'help' },
       'Modèle local absent : l’analyse et les résumés attendent son installation. ',
@@ -105,6 +136,34 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
     }
     more.hidden = documents.length <= shown;
     drawJob();
+  }
+  function guide(item) {
+    const source = el('select', {}, ...['', 'Procédure officielle', 'Pratique locale', 'Brouillon']
+      .map(value => el('option', { value, text: value || 'Non renseignée' })));
+    source.value = item.authority || '';
+    const owner = el('input', { value: item.owner || '', maxLength: 80 });
+    const edition = el('input', { value: item.edition || '', maxLength: 40 });
+    const date = el('input', { type: 'date', value: item.reviewed || '' });
+    const previous = el('select', {}, el('option', { value: '', text: 'Choisir un guide actif' }),
+      ...state.documents.filter(d => d.id !== item.id && d.enabled).map(d => el('option', { value: d.id, text: d.name + ' · ' + (d.edition || formatDate(d.importedAt)) })));
+    const replaced = state.documents.find(d => d.id === item.supersededBy);
+    return el('details', {}, el('summary', { text: [item.authority || 'Origine et version', item.owner, item.edition, item.reviewed,
+      replaced && 'Remplacé par ' + replaced.name].filter(Boolean).join(' · ') }),
+      field('Origine déclarée', source), field('Service responsable', owner), field('Version', edition), field('Dernière révision', date),
+      button('Enregistrer', async () => {
+        await call('relais.documents.describe', { id: item.id, authority: source.value, owner: owner.value, edition: edition.value, reviewed: date.value });
+        await load();
+      }), field('Remplace', previous),
+      button('Comparer les éditions…', async () => {
+        if (!previous.value) { previous.focus(); return; }
+        const args = { previous: previous.value, id: item.id };
+        const diff = await call('relais.documents.versions', args);
+        const prompt = [diff.added + ' passages nouveaux ou modifiés · ' + diff.removed + ' anciens passages absents',
+          ...diff.preview, 'Activer cette édition et désactiver la précédente ? Les deux fichiers resteront conservés.'].join('\n\n');
+        if (await confirm('Remplacement par ' + item.name, prompt, 'Remplacer') && !signal.aborted) {
+          await call('relais.documents.versions', { ...args, confirmed: true }); await load();
+        }
+      }, { disabled: active(job) }));
   }
   function documentRow(item) {
     const checkbox = el('input', { type: 'checkbox', checked: !!item.enabled, 'aria-label': 'Utiliser ' + item.name });
@@ -134,7 +193,7 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
         el('strong', { text: item.name }), badge(String(item.format || '').toUpperCase()),
         el('label', { class: 'assistant-document-enabled' }, checkbox, 'Utiliser')),
       el('p', { class: 'assistant-meta', text: [size(item.bytes || 0), item.importedAt ? 'Importé le ' + formatDate(item.importedAt) : '',
-        count(item.passages || 0, 'passage', 'passages')].filter(Boolean).join(' · ') }),
+        count(item.passages || 0, 'passage', 'passages'), count(citedGuides.get(item.id) || 0, 'citation cette session', 'citations cette session')].filter(Boolean).join(' · ') }),
       el('div', { class: 'assistant-document-states' },
         el('span', {}, 'Analyse ', badge(statusName(item.analysisState), tone(item.analysisState)),
           Number.isFinite(item.analyzed) ? ' · ' + formatNumber(item.analyzed) + ' / ' + formatNumber(item.passages || 0) + ' passages' : null),
@@ -143,6 +202,10 @@ export function relaisDocumentsPanel({ api, signal, navigate, onChange }) {
       item.indexDetail ? el('p', { class: 'help', text: item.indexDetail }) : null,
       item.detail ? el('p', { class: 'help', text: item.detail }) : null,
       current ? el('p', { class: 'help', text: job.message || 'Préparation en cours…' }) : null,
+      guide(item),
+      working && job.waiting?.includes(item.id) ? button(job.priority === item.id ? 'Prochain guide' : 'Préparer en priorité', async () => {
+        await call('relais.documents.priority', { id: item.id }); await load();
+      }, { disabled: job.priority === item.id }) : null,
       item.warnings?.length ? el('ul', { class: 'assistant-document-warnings' }, ...item.warnings.map(text => el('li', { text }))) : null,
       toolbar(button('Consulter', () => openRelaisDocument({ api, signal }, { documentId: item.id }),
         { icon: 'log', attributes: { 'aria-label': 'Consulter ' + item.name } }), prepare,

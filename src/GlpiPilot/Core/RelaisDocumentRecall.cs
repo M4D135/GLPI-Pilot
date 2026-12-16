@@ -6,6 +6,7 @@ namespace GlpiPilot.Core;
 public sealed record RelaisDocumentSource(string DocumentId, string PassageId, string Name, string Location,
     string DocumentHash, string ContentHash, string Excerpt)
 {
+    public string Provenance { get; init; } = "";
     public string Key => Prefix + PassageId;
     internal const string Prefix = "document:";
     internal string Label => Name + (Location.Length > 0 ? " · " + Location : "");
@@ -74,6 +75,9 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
                 ct.ThrowIfCancellationRequested();
                 var source = sources[key];
                 if (picked.Count(item => item.Source.DocumentId == source.DocumentId) >= 2 || !await CurrentAsync([source], ct).ConfigureAwait(false)) continue;
+                var item = await store.GetAsync(source.DocumentId, ct).ConfigureAwait(false);
+                if (item is null || !item.Enabled) continue;
+                source = source with { Provenance = item.Provenance };
                 picked.Add(new(source, byMeaning.TryGetValue(key, out var close) ? close : null, lexicalIds.Contains(key) && StrongWords(source)));
                 if (picked.Count == keep) break;
             }
@@ -88,11 +92,13 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
             float[]? scores;
             try
             {
+                RelaisTurnFacts.DocumentRanking.Value = true;
                 scores = await rank(RelaisVectors.Cut(words, RelaisSearch.RankedQuestion),
                     pool.Select(match => RelaisVectors.Cut(match.Source.Name + "\n" + match.Source.Excerpt, MaximumPassage)).ToList(), ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { return null; }
+            finally { RelaisTurnFacts.DocumentRanking.Value = false; }
             if (scores is null || scores.Length != pool.Count || scores.Any(score => !float.IsFinite(score))) return null;
             var ordered = pool.Select((match, index) => (Match: match, Score: scores[index], Rank: index))
                 .OrderByDescending(item => item.Score).ThenBy(item => item.Rank).ToList();
@@ -125,7 +131,7 @@ internal sealed class RelaisDocumentRecall(RelaisDocumentStore store, Func<bool>
     }
 
     private static RelaisDocumentSource Source(RelaisDocumentHit hit) => new(hit.Document.Id, hit.Passage.Id, hit.Document.Name,
-        hit.Passage.Location, hit.Document.ContentHash, hit.Passage.ContentHash, RelaisVectors.Cut(hit.Passage.Text, MaximumPassage));
+        hit.Passage.Location, hit.Document.ContentHash, hit.Passage.ContentHash, RelaisVectors.Cut(hit.Passage.Text, MaximumPassage)) { Provenance = hit.Document.Provenance };
 
     internal static string Piece(RelaisDocumentSource source) => "Document local · " + source.Label + "\nPassage original :\n" + source.Excerpt;
     internal static string Told(RelaisDocumentSource source) => "Le document « " + source.Name + " »" + (source.Location.Length > 0 ? " (" + source.Location + ")" : "");

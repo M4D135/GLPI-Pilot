@@ -17,6 +17,9 @@ public sealed partial class PilotApplication
         public string Binding { get; set; } = "";
         public DateTimeOffset? LastAttempt { get; set; }
         public DateTimeOffset? LastSuccess { get; set; }
+        public DateTimeOffset? LastTicketPublication { get; set; }
+        public DateTimeOffset? LastTicketImport { get; set; }
+        public bool ImportDelayGrowing { get; set; }
         public int Pushed { get; set; }
         public int Pulled { get; set; }
         public int Conflicts { get; set; }
@@ -91,6 +94,7 @@ public sealed partial class PilotApplication
             lastError = enabled ? _librarySyncError : "", mode = settings.SyncMode, enabled,
             simulated = IsSimulationInstance, automatic = enabled && settings.AutoSync,
             _librarySyncRecord.LastAttempt, _librarySyncRecord.LastSuccess,
+            _librarySyncRecord.LastTicketPublication, _librarySyncRecord.LastTicketImport, _librarySyncRecord.ImportDelayGrowing,
             nextSync = enabled && settings.AutoSync ? _nextLibrarySync ?? DateTimeOffset.UtcNow : (DateTimeOffset?)null,
             pending = pendingTickets + pendingContributions, pendingTickets, pendingContributions,
             _librarySyncRecord.Pushed, _librarySyncRecord.Pulled, _librarySyncRecord.Conflicts
@@ -102,6 +106,17 @@ public sealed partial class PilotApplication
         LoadLibrarySyncRecord(); _librarySyncRecord.LastAttempt = DateTimeOffset.UtcNow; SaveLibrarySyncRecord();
         _librarySyncState = "running"; _librarySyncLabel = label; _librarySyncError = "";
         Publish("library.changed", new { synchronizing = true, simulated = IsSimulationInstance });
+    }
+
+    private void RecordTicketFreshness(DateTimeOffset? publication, int pulled)
+    {
+        var old = _librarySyncRecord;
+        var now = DateTimeOffset.UtcNow;
+        if (publication.HasValue && pulled > 0 && old.LastTicketImport.HasValue && old.LastTicketPublication.HasValue)
+            old.ImportDelayGrowing = now - publication.Value > old.LastTicketImport.Value - old.LastTicketPublication.Value + TimeSpan.FromMinutes(1);
+        if (publication.HasValue) old.LastTicketPublication = publication;
+        if (pulled > 0) old.LastTicketImport = now;
+        SaveLibrarySyncRecord();
     }
 
     private void LibrarySyncCompleted(int pushed, int pulled, int conflicts)

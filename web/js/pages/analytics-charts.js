@@ -75,6 +75,10 @@ export function widgetContent(ctx, widget, activate, more, options = {}) {
           el('small', { text: `${number(data.value)} sur ${formatNumber(data.sample)} ${share.population}` })));
       } else body.append(caption(data.sample == null ? `${formatNumber(data.count)} lignes contributrices` : `${formatNumber(data.sample)} valeurs dans l’échantillon`, 'analytics-kpi-sample'));
     }
+    const sample = widget.weatherSelection?.evaluation?.unit === 'percent' ? widget.weatherSelection.evaluation.denominator : data.sample;
+    if (!unavailable && Number.isFinite(sample) && (sample < 10 || widget.missingSample > 0) &&
+      (data.unit === '%' || metricShare(data) || widget.weatherSelection?.evaluation?.unit === 'percent'))
+      body.append(caption(`${sample < 10 ? 'Petit effectif, ratio fragile' : 'Base incomplète'} · n = ${formatNumber(sample)}${widget.missingSample == null ? '' : ` · ${formatNumber(widget.missingSample)} valeur(s) absente(s) ou illisible(s)`}`, 'warning'));
     if (setting.presentation === 'gauge' && data.value != null) {
       const maximum = setting.targetValue ?? (data.unit === '%' ? 100 : null);
       if (maximum > 0) body.append(gauge(data.value, maximum, `Objectif ${number(maximum, data.unit)}`));
@@ -90,6 +94,10 @@ export function widgetContent(ctx, widget, activate, more, options = {}) {
       caption(`${formatNumber(widget.rowCount)} lignes · ${options.scopeDescription || widget.scopeLabel}`),
       caption(data.sample == null ? `${formatNumber(data.count)} lignes contributrices` : `Échantillon : ${formatNumber(data.sample)}`)));
   } else if (setting.kind === 'distribution' || setting.kind === 'histogram') {
+    if (setting.kind === 'distribution' && data.shared > 0) {
+      body.append(caption(`Tous groupes · ${formatNumber(data.assignments)} affectations pour ${formatNumber(data.unique)} ${data.grain === 'tickets' ? 'tickets' : 'lignes'} uniques · ${formatNumber(data.assignments - data.unique)} affectations supplémentaires.`),
+        command(ctx, `Voir les éléments communs (${formatNumber(data.shared)})`, () => activate({ kind: 'shared', key: data.key })));
+    }
     body.append(distribution(ctx, data, setting, bucket => activate({ kind: setting.kind, key: data.key, label: bucket.label })));
     if (data.truncated) body.append(command(ctx, `Toutes les catégories (${formatNumber(data.totalBuckets)})`, () => more('distribution', data.key)));
   } else if (setting.kind === 'weather') {
@@ -262,7 +270,10 @@ function distribution(ctx, data, setting, selectBucket) {
       el('span', { class: 'analytics-bar-label', text: bucket.label }),
       el('span', { class: 'analytics-bar-track' }, el('span', { class: 'analytics-bar-fill', style: { width: `${value == null ? 0 : 100 * Math.abs(value) / max}%`, background: palette[index % palette.length] } })),
       el('strong', { text: number(value, bucket.unit) }));
-    if (bucket.sample != null) item.append(el('small', { text: `n=${formatNumber(bucket.sample)}` }));
+    if (bucket.sample != null) {
+      const missing = bucket.isAggregate && bucket.unit !== '%' ? Math.max(0, bucket.count - bucket.sample) : null;
+      item.append(el('small', { class: bucket.sample < 10 ? 'warning' : '', text: `n=${formatNumber(bucket.sample)}${bucket.sample < 10 ? ' · petit effectif' : ''}${missing ? ` · ${missing} sans mesure` : ''}` }));
+    }
     if (['category', 'active-category'].includes(data.key) && !bucket.isAggregate && data.denominator > 0)
       item.append(el('small', { class: 'analytics-category-share', text: `${number(100 * bucket.count / data.denominator, '%')} du périmètre`, title: `Part sur les ${formatNumber(data.denominator)} lignes du périmètre complet` }));
     if (setting.presentation === 'gauge' && positiveTotal > 0 && value != null) item.append(gauge(Math.max(0, value), positiveTotal, 'Part des valeurs positives affichées'));
@@ -316,12 +327,15 @@ function timeline(days) {
   const drawing = svg('svg', { viewBox: '0 0 660 180', role: 'img', 'aria-label': 'Dates d’ouverture, de résolution et de clôture présentes dans le relevé' });
   const maximum = Math.max(1, ...days.flatMap(d => [d.created, d.resolved, d.closed]));
   const width = 600 / days.length;
-  days.forEach((day, index) => ['created', 'resolved', 'closed'].forEach((key, lane) => drawing.append(svg('rect', {
+  const series = { created: 'Ouvertures', resolved: 'Résolutions', closed: 'Clôtures' };
+  for (const [key, label] of Object.entries(series)) if (days[0][key] == null) panel.append(caption(`${label} · colonne de date absente ou ambiguë.`, 'warning'));
+  days.forEach((day, index) => Object.keys(series).forEach((key, lane) => day[key] != null && drawing.append(svg('rect', {
     x: 30 + index * width + lane * width / 3, y: 150 - 130 * day[key] / maximum, width: Math.max(.5, width / 3 - 1), height: 130 * day[key] / maximum,
     fill: palette[lane]
   }, svg('title', {}, `${formatDate(day.date)} · ${key === 'created' ? 'Ouvertures' : key === 'resolved' ? 'Résolutions' : 'Clôtures'} : ${day[key]}`)))));
   panel.append(drawing, caption('Ouvertures · Résolutions · Clôtures. Dates effectivement renseignées dans le relevé ; les tickets absents ne sont pas des résolutions.'),
-    details('Valeurs datées', table(days, [{ key: 'date', label: 'Date', render: d => formatDate(d.date) }, { key: 'created', label: 'Ouvertures' }, { key: 'resolved', label: 'Résolutions' }, { key: 'closed', label: 'Clôtures' }], { maxRows: 366 })));
+    details('Valeurs datées', table(days, [{ key: 'date', label: 'Date', render: d => formatDate(d.date) },
+      ...Object.entries(series).map(([key, label]) => ({ key, label, render: d => number(d[key]) }))], { maxRows: 366 })));
   return panel;
 }
 

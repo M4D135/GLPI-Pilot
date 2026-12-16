@@ -78,14 +78,21 @@ export function relaisMemory({ env, control }) {
 
   // ----- Above an answer -----
   /** What was kept that concerns the question, and that a solution was left out of the search. */
-  function notes(kept) {
+  function notes(kept, exclude) {
     if (!kept?.length) return null;
-    return el('aside', { class: 'assistant-memory-notes', 'aria-label': 'Mémoire' }, ...kept.map(item => {
+    const groups = new Map();
+    for (const item of kept) {
+      const key = item.thread || item.id;
+      if (!groups.has(key)) groups.set(key, el('section', { class: 'assistant-recall-group' }));
+      const row = groups.get(key);
       const line = el('p', {}, icon('log'), el('span', {}, el('strong', { text: (item.kind === 'kbza' ? 'Souvenir KBZA du ' : item.kind === 'correction' ? 'Correction retenue le ' : item.kind === 'solution' ? 'Retour noté le ' : 'Consigne retenue le ')
         + longDate(item.date) + ' : ' }), item.text, ' ', item.kind === 'kbza' ? null : env.user ? control('Oublier…', async () => { if (await forget(env.api, [item.id]) !== null) line.remove(); },
         { attributes: { class: 'assistant-link', 'aria-label': 'Oublier : ' + item.text } }) : settings()));
-      return line;
-    }));
+      if (item.match) line.append(el('small', { text: ' · ' + item.match }));
+      if (exclude && item.id && item.kind !== 'solution') line.append(' ', control('Écarter pour cette question', () => exclude(item.id), { attributes: { class: 'assistant-link' } }));
+      row.append(line);
+    }
+    return el('aside', { class: 'assistant-memory-notes', 'aria-label': 'Mémoire' }, ...groups.values());
   }
 
   // ----- Under an answer -----

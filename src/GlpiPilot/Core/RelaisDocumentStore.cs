@@ -130,7 +130,22 @@ internal sealed class RelaisDocumentStore
         return passages;
     }, ct);
 
-    internal Task<RelaisDocumentItem> EnabledAsync(string id, bool enabled, CancellationToken ct) => Change(id, null, item => item with { Enabled = enabled }, ct);
+    internal Task<RelaisDocumentItem> DescribeAsync(string id, string authority, string owner, string edition, string reviewed, CancellationToken ct)
+        => Change(id, null, item => item with { Authority = authority, Owner = owner, Edition = edition, Reviewed = reviewed }, ct);
+
+    internal Task<bool> ReplaceAsync(string previous, string current, CancellationToken ct) => Run(c =>
+    {
+        if (previous == current) throw new InvalidDataException("Choisissez deux éditions différentes.");
+        using var tx = c.BeginTransaction();
+        var old = Require(c, tx, DocumentId(previous), null);
+        var next = Require(c, tx, DocumentId(current), null);
+        if (!old.Enabled || next.PassageCount == 0) throw new InvalidDataException("Le guide précédent a changé ou la nouvelle édition est vide.");
+        foreach (var item in new[] { old with { Enabled = false, SupersededBy = next.Id }, next with { Enabled = true, SupersededBy = "" } })
+            Execute(c, tx, "UPDATE documents SET item_json=$json,enabled=$enabled WHERE id=$id", ("$json", Serialize(item)), ("$enabled", item.Enabled ? 1 : 0), ("$id", item.Id));
+        ct.ThrowIfCancellationRequested(); tx.Commit(); return true;
+    }, ct);
+
+    internal Task<RelaisDocumentItem> EnabledAsync(string id, bool enabled, CancellationToken ct) => Change(id, null, item => item with { Enabled = enabled, SupersededBy = enabled ? "" : item.SupersededBy }, ct);
 
     internal Task<bool> RemoveAsync(string id, CancellationToken ct) => Run(c =>
     {

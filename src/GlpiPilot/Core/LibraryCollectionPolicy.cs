@@ -39,8 +39,11 @@ public sealed class LibraryCollectionOptions
     }
 }
 
+public sealed record LibraryCollectionTiming(bool Targeted, bool AllTabs, int Tickets, int Reads, int Requests, double WorkSeconds);
+
 public sealed class LibraryCollectionState
 {
+    public List<LibraryCollectionTiming> Timings { get; set; } = new();
     public long Revision { get; set; }
     public LibraryCollectionOptions Options { get; set; } = new();
     public LibraryCollectionScope Scope { get; set; } = new();
@@ -63,13 +66,42 @@ public sealed class LibraryCollectionPacer : IDisposable
     private readonly Action<int, TimeSpan>? _progress;
     private readonly Func<CancellationToken, Task>? _verify;
     private TimeSpan _lastStart;
+    private int _slowReads;
+    private int _extraPause;
     private int _requests;
     private bool _hasStarted;
     private bool _disposed;
+    private TimeSpan _waited;
+    public double WorkSeconds => Math.Max(0, (_clock.Elapsed - _waited).TotalSeconds);
     private LibraryCollectionPacer(LibraryCollectionOptions options, Action<int, TimeSpan>? progress, Func<CancellationToken, Task>? verify)
     { _options = options.Copy(); _options.Validate(); _progress = progress; _verify = verify; _previous = Current.Value; Current.Value = this; }
     public static LibraryCollectionPacer Enter(LibraryCollectionOptions options, Action<int, TimeSpan>? progress = null, Func<CancellationToken, Task>? verify = null) => new(options, progress, verify);
     public static Task BeforeNavigationAsync(CancellationToken ct) => Current.Value?.WaitAsync(ct) ?? Task.CompletedTask;
+    // Measure the last navigation of a detail read. Its settling delay and
+    // scheduled lot pauses have already elapsed at _lastStart.
+    public static async Task<T> ReadDetailAsync<T>(Func<Task<T>> read)
+    {
+        var pacer = Current.Value;
+        if (pacer is null) return await read().ConfigureAwait(false);
+        var started = pacer._clock.Elapsed;
+        try
+        {
+            var detail = await read().ConfigureAwait(false);
+            var latency = pacer._clock.Elapsed - (pacer._lastStart > started ? pacer._lastStart : started);
+            pacer.Adjust(latency.TotalSeconds >= 5, false);
+            return detail;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { pacer.Adjust(true, true); throw; }
+    }
+
+    private void Adjust(bool slow, bool failed)
+    {
+        _slowReads = slow ? _slowReads + 1 : 0;
+        if (failed || _slowReads >= 2)
+            _extraPause = Math.Min(30000, Math.Max(1000, _extraPause * 2));
+        else if (!slow) _extraPause = _extraPause > 500 ? _extraPause / 2 : 0;
+    }
     private async Task WaitAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -78,8 +110,15 @@ public sealed class LibraryCollectionPacer : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this); ct.ThrowIfCancellationRequested();
             var gap = TimeSpan.FromMilliseconds(_options.DelayMilliseconds);
             if (_requests > 0 && _requests % _options.BatchSize == 0) gap += TimeSpan.FromSeconds(_options.BatchPauseSeconds);
-            var delay = _hasStarted ? gap - (_clock.Elapsed - _lastStart) : TimeSpan.Zero;
-            if (delay > TimeSpan.Zero) { _progress?.Invoke(_requests, delay); await Task.Delay(delay, ct).ConfigureAwait(false); }
+            var remaining = _hasStarted ? gap - (_clock.Elapsed - _lastStart) : TimeSpan.Zero;
+            var delay = (remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero) + TimeSpan.FromMilliseconds(_extraPause);
+            if (delay > TimeSpan.Zero)
+            {
+                _progress?.Invoke(_requests, delay);
+                var start = _clock.Elapsed;
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                _waited += _clock.Elapsed - start;
+            }
             if (_verify is not null) await _verify(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested(); _lastStart = _clock.Elapsed; _hasStarted = true; _requests++;
             _progress?.Invoke(_requests, TimeSpan.Zero);

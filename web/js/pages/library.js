@@ -241,6 +241,13 @@ export async function renderLibrary(ctx) {
       el('div', { class: 'library-storage-path', text: syncMode==='folder'?`Partage : ${settings.sharedFolder||'Dossier à choisir'}`:`Copie locale : ${settings.localFolder||'Dossier géré par l’application'}` }),
       el('p', { class: 'help', text: shared?`${count(s.pendingCount)} ticket(s) et ${count(model.team?.pending)} contribution(s) en attente · Dernière synchronisation : ${formatDate(model.sync?.lastSuccess)}`:'Données et interventions disponibles localement.' }),
       ...(shared&&settings.autoSync?[el('p',{class:'help',text:`Synchronisation automatique toutes les ${settings.intervalMinutes||5} minute(s)${model.sync?.nextSync?' · Prochain passage : '+formatDate(model.sync.nextSync):''}`})]:[]));
+    if (shared && !simulation) {
+      const { lastTicketPublication, lastTicketImport, importDelayGrowing } = model.sync || {};
+      const behind = lastTicketPublication && (!lastTicketImport || Date.parse(lastTicketPublication) > Date.parse(lastTicketImport));
+      storageDetails.append(el('p', { class: 'help', text: `Dernière diffusion de tickets connue · ${formatDate(lastTicketPublication)} (${syncMode === 'folder' ? 'horodatage du journal partagé' : 'journal PostgreSQL'}) · Dernier import sur ce poste · ${formatDate(lastTicketImport)}` }));
+      if (behind || importDelayGrowing) storageDetails.append(el('p', { class: 'notice warning',
+        text: (behind ? 'Une diffusion plus récente que le dernier import est connue.' : 'Le délai entre la diffusion et l’import a augmenté de plus d’une minute.') + ' Vérifiez la synchronisation et les horloges. La copie locale reste disponible.' }));
+    }
     syncError.textContent=model.sync?.lastError||'';syncError.hidden=!model.sync?.lastError;
     if (busy) lock(true);
     if (ctx.params?.embedded) { header.hidden = true; statistics.hidden = true; storage.hidden = view !== 'connection'; }

@@ -5,10 +5,14 @@ using Microsoft.Playwright;
 namespace GlpiPilot.Core;
 
 public sealed record RelaisLiveQuery(string Text = "", int? StatusCode = null, string TicketId = "", string DateFrom = "",
-    string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "");
+    string DateTo = "", int? Priority = null, string Technician = "", string Group = "", string Entity = "", string Category = "", string StatusGroup = "", bool Description = false);
 public sealed record RelaisLiveHit(string Id, string Title, string Status, string Url);
 public sealed record RelaisLivePage(int Total, int Start, IReadOnlyList<RelaisLiveHit> Rows, string NextCursor,
-    string Scope, string SourceUrl, DateTimeOffset ObservedAt);
+    string Scope, string SourceUrl, DateTimeOffset ObservedAt)
+{
+    public int? PreviousTotal { get; init; }
+    public int AlreadyShown { get; init; }
+}
 public sealed record RelaisLiveEvidence(string Label, string Text, bool IsSolution = false, bool PublicSolution = false);
 public sealed record RelaisLiveDetail(string Id, string Url, string Scope, IReadOnlyList<RelaisLiveEvidence> Evidence, DateTimeOffset ObservedAt)
 {
@@ -87,7 +91,14 @@ public sealed partial class BrowserService
 
     public async Task<RelaisLivePage> SearchRelaisLiveAsync(AppSettings settings, RelaisLiveQuery query, string? cursor, CancellationToken ct)
     {
-        var page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct);
+        RelaisLivePage page;
+        try { page = await SearchRelaisCoreAsync(settings, query, cursor, null, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
+            throw;
+        }
+        RelaisTurnFacts.Current?.Search(query.TicketId.Length > 0, page.Total);
         RelaisJournal.Note("glpi-recherche", () => new { demande = query, total = page.Total, tickets = page.Rows.Take(RelaisJournal.Listed).Select(hit => new { numero = hit.Id, titre = hit.Title, statut = hit.Status }) });
         return page;
     }
@@ -169,8 +180,10 @@ public sealed partial class BrowserService
                     throw new InvalidOperationException("Les résultats GLPI ont changé entre les deux pages. Relancez la recherche.");
                 data.Rows.AddRange(more.Rows);
             }
-            if (next != null && (data.Total != next.Total || data.Size != next.PageSize || data.Rows.Any(r => next.Seen.Contains(r.Id))))
-                throw new InvalidOperationException("Les résultats GLPI ont changé entre les deux pages. Relancez la recherche.");
+            if (next != null && data.Size != next.PageSize)
+                throw new InvalidOperationException("La taille des pages GLPI a changé. Relancez la recherche.");
+            // The native cursor advances by the raw page size. Never duplicate a ticket after a new arrival.
+            var fresh = next is null ? data.Rows : data.Rows.Where(row => !next.Seen.Contains(row.Id)).ToList();
             var token = "";
             var pageNumber = next?.PageNumber ?? 1;
             if (showScope == null && pageNumber < RelaisMaximumPages && start + data.Rows.Count < data.Total)
@@ -188,7 +201,8 @@ public sealed partial class BrowserService
             {
                 await ShowBrowserAsync(page, ct); presented = true;
             }
-            return new(data.Total, start, data.Rows, token, originalScope, url, DateTimeOffset.UtcNow);
+            return new(data.Total, start, fresh, token, originalScope, url, DateTimeOffset.UtcNow)
+            { PreviousTotal = next?.Total, AlreadyShown = data.Rows.Count - fresh.Count };
         }
         finally
         {
@@ -208,6 +222,16 @@ public sealed partial class BrowserService
     }
 
     public async Task<RelaisLiveDetail> ReadRelaisLiveTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct)
+    {
+        try { return await ReadVerifiedTicketAsync(settings, id, scope, ct); }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            if (RelaisTurnFacts.Current is { } facts) facts.Incomplete = true;
+            throw;
+        }
+    }
+
+    private async Task<RelaisLiveDetail> ReadVerifiedTicketAsync(AppSettings settings, string id, string scope, CancellationToken ct)
     {
         id = TicketReferenceResolver.NormalizeId(id);
         var result = await SearchRelaisLiveAsync(settings, new(TicketId: id), null, ct);
@@ -250,6 +274,13 @@ public sealed partial class BrowserService
             }
             EnsureTicketPageIdentity(loaded.Page, ticket); await CheckLiveScopeAsync(loaded.Page, uri, result.Scope, ct);
             if (evidence.Count == 0) throw new InvalidOperationException("Aucune donnée de fiche visible pour ce ticket GLPI.");
+            // A reopened case is useful context but cannot certify success on its own.
+            var disputed = evidence.Any(e => !e.IsSolution && System.Text.RegularExpressions.Regex.IsMatch(
+                DashboardService.Normalize(e.Text), @"\b(?:ticket rouvert|ticket reouvert|solution refusee|solution rejetee|reouverture du ticket|probleme non resolu)\b"));
+            if (disputed)
+                for (int i = 0; i < evidence.Count; i++)
+                    if (evidence[i].IsSolution) evidence[i] = evidence[i] with { Label = "Solution contestée · issue à vérifier", IsSolution = false, PublicSolution = false };
+            RelaisTurnFacts.Current?.Read(id);
             RelaisJournal.Note("glpi-fiche", () => new { numero = id, rubriques = evidence.Count, solution = evidence.Any(item => item.IsSolution) });
             return new(id, ticket.Url, result.Scope, evidence, DateTimeOffset.UtcNow) { Problem = problem };
         }

@@ -50,6 +50,8 @@ export async function renderLibraryCollection(ctx) {
   const heading = el('h2', { id: 'collection-state-title', role: 'status', 'aria-live': 'polite' });
   const detail = el('p', { class: 'collection-phase' }), counters = el('p', { class: 'collection-counters' }), next = el('p', { class: 'collection-next' });
   const recovery = el('p', { class: 'collection-recovery', hidden: true });
+  const receipt = el('p', { class: 'help', hidden: true });
+  const resumePreview = el('div', { class: 'notice info', hidden: true });
   const qualityHost = el('section', { class: 'collection-quality', 'aria-label': 'Qualité du passage', hidden: true });
   const progress = el('progress', { max: 1, value: 0, 'aria-label': 'Tickets examinés pendant ce passage' });
   const settingsHost = el('div'), transferHost = el('div'), retryHost = el('div');
@@ -100,7 +102,7 @@ export async function renderLibraryCollection(ctx) {
   const statusCard = el('section', { class: 'card collection-status', 'aria-label': 'État de la collecte' },
     el('div', { class: 'collection-status-heading' }, el('span', { class: 'collection-state-mark', 'aria-hidden': 'true' }, icon('layers')),
       el('div', {}, el('p', { class: 'collection-eyebrow', text: 'BIBLIOTHÈQUE DE TICKETS' }), heading)),
-    detail, actions, launchHint, progress, counters, qualityHost, recovery, next, el('p', { class: 'collection-reassurance', text: 'Pause ou arrêt : les contenus déjà enregistrés restent disponibles.' }));
+    detail, receipt, resumePreview, actions, launchHint, progress, counters, qualityHost, recovery, next, el('p', { class: 'collection-reassurance', text: 'Pause ou arrêt : les contenus déjà enregistrés restent disponibles.' }));
   const settings = el('details', { class: 'card collection-disclosure' }, el('summary', { text: 'Rythme et programmation' }), settingsHost);
   scope.element.hidden = offline;
   settings.hidden = offline;
@@ -155,6 +157,34 @@ export async function renderLibraryCollection(ctx) {
       : model?.automaticBlocked ? model.automaticBlockReason || 'Programmation suspendue : lancer une première collecte ciblée pour enregistrer le périmètre.'
         : model?.state?.nextAt ? `Prochain passage au plus tôt : ${formatDate(model.state.nextAt)} · application ouverte et plage autorisée.` : 'Aucune relance automatique programmée.';
     const held = heldStates.has(state), resumable = held && !!resumeId;
+    receipt.hidden = running || !model;
+    if (!receipt.hidden) {
+      const session = ctx.state.session, quality = session?.quality;
+      const known = n => Number.isSafeInteger(n) ? formatNumber(n) : 'non documenté';
+      const limited = quality?.sourceRows > session?.rows && model.maxRows === session?.rows;
+      receipt.textContent = [
+        session?.loaded ? `Relevé · ${known(quality?.sourceRows)} lignes reçues · ${known(session.rows)} chargées${limited ? ` (limite configurée de ${known(model.maxRows)})` : ''}` : 'Relevé non chargé',
+        report ? `Dernier passage de la bibliothèque · ${known(report.read)} fiches relues · fiches confirmées avec solution indexée dans ce périmètre · ${known(readiness?.withIndexedSolution)}` : 'Aucun passage de bibliothèque identifié'
+      ].join(' — ');
+    }
+    resumePreview.hidden = !resumable || newScope || !model || running;
+    if (!resumePreview.hidden) {
+      const inventory = model.inventory;
+      const targeted = model.state?.scope?.enabled === true && inventory?.selected != null;
+      const remaining = targeted ? Math.max(0, inventory.selected - (inventory.nextOrdinal || 0)) : null;
+      const size = model.windowSize || 25;
+      const scope = model.state?.scope;
+      const current = inventory?.contextMatches;
+      const status = !targeted || current == null ? 'Comparaison locale du contexte indisponible'
+        : current ? 'Contexte du relevé inchangé' : 'Contexte du relevé modifié';
+      resumePreview.className = current === false ? 'notice warning' : 'notice info';
+      resumePreview.replaceChildren(el('strong', { text: 'Avant la reprise' }),
+        el('p', { text: `Installation enregistrée · ${inventory?.installation || model.installation || 'non documentée'} · ${status}. Le profil et les entités actives seront contrôlés dans GLPI avant la lecture des fiches.` }),
+        el('p', { text: targeted
+          ? `Sélection enregistrée · ${scope.fields?.map(f => f.column).join(', ') || 'aucune colonne filtrée'} · ${scope.fromDate || 'début libre'} → ${scope.toDate || 'fin libre'} · ${formatNumber(remaining)} références dans ${formatNumber(Math.ceil(remaining / size))} lot(s) restant(s). Les modifications du brouillon restent à part.`
+          : 'Historique complet. L’index sera revalidé avant la reprise des fiches.' }),
+        el('p', { text: `Dernier passage validé sur cette source · ${formatDate(model.state?.lastSuccess)} · dernière vérification du lot · ${formatDate(inventory?.verifiedAt)}` }));
+    }
     const completedHeld = state === 'attention' && report?.status === 'completed';
     recovery.hidden = !held;
     recovery.textContent = completedHeld
@@ -300,6 +330,8 @@ export async function renderLibraryCollection(ctx) {
     const scopeArgs = mode === 'incremental' ? scope.args() : {};
     if (!scopeArgs) return;
     const missingJournal = mode === 'incremental' && model?.state?.state === 'interrupted' && !model.state.runId;
+    if ((mode === 'resume' || mode === 'retry') && model?.inventory?.contextMatches === false &&
+      !await confirm('Le contexte du relevé a changé', 'La sélection enregistrée restera figée. Si les entités actives ou le profil ont changé, la vérification GLPI interrompra la reprise. Continuer avec cette sélection ?', 'Vérifier et reprendre')) return;
     if (missingJournal && !await confirm('Reprendre à partir des contenus conservés ?', 'Le journal ancien n’est plus disponible. Un nouvel index sera lu, sans réaspirer les contenus complets toujours valides.', 'Reprendre depuis la bibliothèque')) return;
     pending = true; errors.replaceChildren(); journalOffset = 0; journal.open = true; paint();
     try {
@@ -383,7 +415,13 @@ export async function renderLibraryCollection(ctx) {
           options: { ...options, largeInventory: large.checked, allTicketTabs: allTabs.checked, ...Object.fromEntries(Object.entries(numbers).map(([key, value]) => [key, Number(value.value)])), automatic: automatic.checked, startMinute: minute(from.value), endMinute: minute(to.value) || 1440, timeZone: zone.value } });
         settingsDirty = false; await reload(); notify('Rythme enregistré. Les réglages restent propres à ce poste et à cette source.');
       }), { primary: true }));
-    form.addEventListener('input', () => { settingsDirty = true; });
+    const estimate = el('p', { class: 'help' });
+    const refreshEstimate = () => {
+      estimate.textContent = scope.estimate({ ...options, ...Object.fromEntries(Object.entries(numbers).map(([key, control]) => [key, Number(control.value)])), allTicketTabs: allTabs.checked });
+    };
+    form.append(el('p', { class: 'help', text: 'Les pauses augmentent après deux lectures lentes ou une erreur, puis diminuent progressivement sans réduire le délai choisi.' }), estimate);
+    form.addEventListener('input', () => { settingsDirty = true; refreshEstimate(); });
+    large.addEventListener('change', refreshEstimate);
     form.addEventListener('submit', event => event.preventDefault()); settingsHost.replaceChildren(form);
   }
   function drawTransfer() {

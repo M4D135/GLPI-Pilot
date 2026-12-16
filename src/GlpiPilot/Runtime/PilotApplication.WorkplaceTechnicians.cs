@@ -22,6 +22,7 @@ public sealed partial class PilotApplication
         });
         Register("workplace.technicians.rows", (a, ct) => Task.FromResult<object?>(WorkTechnicianRows(a, ct)));
         Register("workplace.technicians.coverage", (a, ct) => Task.FromResult<object?>(WorkTechnicianCoverage(a, ct)));
+        Register("workplace.technicians.relief", (a, ct) => Task.FromResult<object?>(WorkRelief(a, ct)));
         Register("workplace.planning.get", (a, ct) => Task.FromResult<object?>(WorkPlanning(a, ct)));
         WorkRegister("workplace.planning.save", WorkSaveScenario);
         Register("workplace.planning.recommend", (a, ct) => Task.FromResult<object?>(WorkRecommend(a, ct)));
@@ -80,6 +81,37 @@ public sealed partial class PilotApplication
         var page = Number(a, "page", 0, 0, 100000); var size = Number(a, "pageSize", 50, 1, 100); var data = RequireResult();
         return new { revision = Revision, total = rows.Length, page, pageSize = size, headers = data.Headers, rows = rows.Skip(page * size).Take(size).Select(i => new { rowIndex = i, values = data.Rows[i].Select(c => WorkClip(c, 4000)).ToArray() }).ToArray() };
     }
+    private object WorkRelief(JsonElement a, CancellationToken ct)
+    {
+        CheckRevision(a);
+        var projection = WorkBuildProjection(ct); var prefs = WorkTechnicianPreferences(); var day = WorkDate(a, "date", DateTime.Today);
+        var workload = projection.Workload ?? throw new InvalidOperationException("Relevé nécessaire.");
+        var absent = workload.Technicians.Single(t => t.Key == Text(a, "technicianKey", 2048));
+        if (!TechnicianPlanningService.IsUnavailable(prefs.Get(absent.Key), day)) throw new InvalidOperationException("Aucune absence déclarée à cette date.");
+        var urgent = absent.Measure("high").Rows.Concat(absent.Measure("overdue").Rows).ToHashSet();
+        var tickets = projection.Dispatch.Where(t => t.ActiveKnown && urgent.Contains(t.SourceIndex) && t.CurrentTechnicians.Contains(absent.Key)).ToArray();
+        var selected = Text(a, "ticketKey", 2048);
+        var ticket = tickets.FirstOrDefault(t => selected.Length == 0 || t.Key == selected);
+        if (ticket is null) return new { empty = true };
+        var skill = Text(a, "skill", 160, ticket.Category);
+        var loads = TechnicianPlanningService.EstimateLoads(workload, prefs, projection.Dispatch, new DispatchScenario { Date = day });
+        var candidates = workload.Technicians.Zip(loads, (t, load) =>
+        {
+            var pref = prefs.Get(t.Key); var reasons = new List<string>();
+            var free = load.CapacityMinutes - load.BeforeMinutes;
+            var minutes = TechnicianPlanningService.Estimate(pref, ticket.Category).Minutes;
+            if (TechnicianPlanningService.IsUnavailable(pref, day)) reasons.Add("indisponible");
+            if (ticket.CurrentTechnicians.Contains(t.Key)) reasons.Add("déjà affecté");
+            if (skill.Length == 0 || !pref.Skills.Contains(skill, StringComparer.OrdinalIgnoreCase)) reasons.Add("compétence non déclarée");
+            if (ticket.Territory.Length == 0 || !pref.PrimaryTerritories.Concat(pref.BackupTerritories).Contains(ticket.Territory, StringComparer.OrdinalIgnoreCase)) reasons.Add("site non couvert");
+            if (!free.HasValue || !minutes.HasValue || t.UnknownStatusCount > 0) reasons.Add("charge ou durée inconnue");
+            else if (free < minutes) reasons.Add("capacité insuffisante");
+            return new { t.Name, free, minutes, allowed = reasons.Count == 0, reason = reasons.Count == 0 ? "Compétence, site et capacité compatibles" : string.Join(", ", reasons) };
+        }).OrderByDescending(t => t.allowed).ThenByDescending(t => t.free).ToArray();
+        return new { tickets = tickets.Select(t => new { t.Id, t.Key, t.Category, t.Territory }), ticket.Key, ticket.Territory, skill, candidates,
+            skills = prefs.Technicians.Values.SelectMany(p => p.Skills).Append(ticket.Category).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), workload.Global.Complete };
+    }
+
     private object WorkTechnicianCoverage(JsonElement a, CancellationToken ct)
     {
         CheckRevision(a); var projection = WorkBuildProjection(ct); var prefs = WorkTechnicianPreferences(); var date = WorkDate(a, "date", DateTime.Today);

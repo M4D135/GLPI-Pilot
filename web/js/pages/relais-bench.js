@@ -1,3 +1,4 @@
+import { benchComparison } from './relais-comparison.js';
 import { el, badge, button, field, select, toolbar, formatNumber, showError } from '../ui.js';
 
 // Test bench of the assistant. The host replays the questions through the live agent or over the kept tickets, judges
@@ -24,6 +25,11 @@ export function relaisBenchPanel({ api, signal, model, reasoning, generation = (
   const problems = el('div');
   const texts = el('input', { type: 'checkbox' });
   const source = select([{ value: 'live', label: 'GLPI en direct' }, { value: 'cache', label: 'Bibliothèque locale' }], 'live');
+  const trial = el('select', {}, ...[['standard','Référence'], ['wide','Jusqu’à 10 candidats'], ['adaptive','Priorité aux codes exacts ou au sens']]
+    .map(([value, text]) => el('option', { value, text })));
+  const comparison = el('details', {}, el('summary', { text: 'Comparer les trois Qwen4' }), benchComparison({ api }));
+  const level = el('select', {}, ...[['inconnu','Non précisé'], ['reglage','Cas de réglage'], ['inedit','Cas inédits'], ['terrain','Terrain']]
+    .map(([value, text]) => el('option', { value, text })));
   const panel = el('div', { class: 'relais-bench' });
   // A trial llama.cpp setting for one run. The host validates it and applies it to that run only.
   const tuningFields = [['threads', 'Fils de calcul de la génération (-t)', 1, 64], ['batchThreads', 'Fils de calcul de la lecture du prompt (-tb)', 1, 64],
@@ -80,7 +86,7 @@ export function relaisBenchPanel({ api, signal, model, reasoning, generation = (
     let started = null;
     try {
       const trial = tuning();
-      started = await call('relais.bench.start', { modelId: model(), reasoning: reasoning(), ...generation(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
+      started = await call('relais.bench.start', { niveau: level.value, varianteRecherche: trial.value, modelId: model(), reasoning: reasoning(), ...generation(), includeTexts: texts.checked, ...(source.value === 'cache' ? { source: 'cache' } : {}),
         ...(sheets() ? {} : { sheets: false }), ...(documents() ? {} : { documents: false }),
         ...(trial ? { tuning: trial } : {}), ...(shortProcess.checked ? { shortProcess: true } : {}), ...(rerank() ? { rerank: true } : {}) });
       for (let done = false; !done && !controller.signal.aborted;) {
@@ -137,7 +143,10 @@ export function relaisBenchPanel({ api, signal, model, reasoning, generation = (
       el('p', { class: 'help', text: 'Générer depuis l’historique : jusqu’à 200 questions tirées des tickets résolus ou clos de la bibliothèque locale qui portent une solution documentée ; un ticket clos par un texte de clôture générique n’en fait pas partie. Chacune attend son ticket parmi les sources. Elles sont confidentielles : ni leur titre ni le ticket attendu ne figurent dans le rapport à transmettre.' }),
       field('Inclure le texte des réponses et des sources dans le rapport à transmettre', texts,
         'Sans cette option, le rapport ne contient aucun texte lu dans GLPI. Avec elle, adresses, liens et numéros de téléphone sont masqués. Les noms propres restent.'),
-      tuningBlock, toolbar(launch), problems, state, rows, outcome);
+      field('Recherche pour cet essai', trial, 'Réservé au banc. Comparez au réglage de référence à questions identiques. Les conversations habituelles ne changent pas.'),
+      field('Nature du jeu', level, 'Les résultats de chaque niveau sont conservés séparément.'),
+      tuningBlock, toolbar(launch), problems, state, rows, outcome, comparison);
+    trial.disabled = level.disabled = !!running;
     texts.disabled = !!running; source.disabled = !!running;
     for (const item of tuningFields) item.input.disabled = !!running;
     shortProcess.disabled = !!running;

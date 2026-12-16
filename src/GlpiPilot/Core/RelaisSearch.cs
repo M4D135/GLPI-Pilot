@@ -35,7 +35,7 @@ internal static class RelaisSearch
 
     /// <summary>Only the rank in each list counts: scores of words and of meaning do not compare. Equal ranks keep the order of the words.
     /// The first keys of what the previous answer was drawn from count for more, and so do those that worked for such a question.</summary>
-    internal static List<string> Fuse(IReadOnlyList<string> words, IReadOnlyList<string> meaning, IReadOnlyList<string>? cited = null, IReadOnlyList<string>? worked = null)
+    internal static List<string> Fuse(IReadOnlyList<string> words, IReadOnlyList<string> meaning, IReadOnlyList<string>? cited = null, IReadOnlyList<string>? worked = null, string query = "")
     {
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -49,7 +49,10 @@ internal static class RelaisSearch
         }
         if (cited is not null) Add(cited.Take(RelaisThresholds.Continued).ToList(), RelaisThresholds.ContinuedWeight);
         if (worked is not null) Add(worked, RelaisMemoryThresholds.WorkedWeight);
-        Add(words, RelaisThresholds.WordsWeight); Add(meaning, RelaisThresholds.MeaningWeight);
+        bool trial = RelaisTurnFacts.Current?.Trial == "adaptive" && query.Length > 0;
+        bool code = trial && RelaisMessage.Distinctive(query).Any(t => t.Code);
+        Add(words, RelaisThresholds.WordsWeight * (code ? 1.5 : 1));
+        Add(meaning, RelaisThresholds.MeaningWeight * (trial && !code ? 1.5 : 1));
         return order.OrderByDescending(key => scores[key]).ToList();
     }
 
@@ -81,7 +84,7 @@ internal static class RelaisSearch
         var lexical = match.Length == 0 ? [] : await store.RelaisCandidateKeysAsync(installation, match, ct, publicOnly, RelaisThresholds.Depth).ConfigureAwait(false);
         var meaning = vector is null ? [] : await store.RelaisClosestAsync(installation, RelaisVectors.Model, vector, ct, publicOnly).ConfigureAwait(false);
         if (vector is not null) meaningRun?.Tickets(meaning.Select(item => item.Key));
-        var keys = Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited, recall?.Worked.Where(RelaisAnswer.IsTicket).ToList());
+        var keys = Fuse(lexical, meaning.Select(m => m.Key).ToList(), cited, recall?.Worked.Where(RelaisAnswer.IsTicket).ToList(), words);
         var precise = new HashSet<string>(StringComparer.Ordinal);
         if (!publicOnly)
         {
@@ -190,8 +193,8 @@ internal static class RelaisSearch
     {
         static IEnumerable<RelaisCase> Tickets(IEnumerable<RelaisCase> groups) => groups.SelectMany(group =>
             group.Also.Select(ticket => new RelaisCase(ticket, [])).Prepend(group with { Also = [] }));
-        var candidates = Tickets(cases).Take(RelaisThresholds.SolutionCandidates).ToList();
-        if (candidates.Count == RelaisThresholds.SolutionCandidates) return candidates;
+        var candidates = Tickets(cases).Take(RelaisTurnFacts.Candidates).ToList();
+        if (candidates.Count == RelaisTurnFacts.Candidates) return candidates;
         var left = (failed?.Where(RelaisAnswer.IsTicket) ?? []).Union(ranking.Left).ToList();
         var extra = ranking.ToConfirm.Except(left).Except(candidates.Select(c => c.Ticket.Document.Key)).ToList();
         var pool = Tickets(discarded).ToDictionary(c => c.Ticket.Document.Key);
@@ -201,7 +204,7 @@ internal static class RelaisSearch
             var more = await CasesAsync(store, installation, left.Concat(missing).ToList(), question, missing.Count, false, ct, left).ConfigureAwait(false);
             foreach (var item in Tickets(more)) pool.Add(item.Ticket.Document.Key, item);
         }
-        candidates.AddRange(extra.Where(pool.ContainsKey).Take(RelaisThresholds.SolutionCandidates - candidates.Count).Select(key => pool[key]));
+        candidates.AddRange(extra.Where(pool.ContainsKey).Take(RelaisTurnFacts.Candidates - candidates.Count).Select(key => pool[key]));
         return candidates;
     }
 

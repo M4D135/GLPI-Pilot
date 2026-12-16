@@ -516,6 +516,7 @@ public sealed class QueryRowExplanation
     public bool WithinBase { get; init; }
     public string Decision { get; init; } = "unknown";
     public string Logic { get; init; } = "";
+    public IReadOnlyList<string> Steps { get; init; } = Array.Empty<string>();
     public string Message { get; init; } = "";
     public IReadOnlyList<QueryConditionExplanation> Conditions { get; init; } = Array.Empty<QueryConditionExplanation>();
 }

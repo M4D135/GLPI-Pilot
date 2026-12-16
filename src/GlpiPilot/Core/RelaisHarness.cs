@@ -35,6 +35,8 @@ internal sealed record RelaisHarnessLimits
     {
         var (calls, seconds) = reasoning switch { "fast" => (2, 60), "deep" => (8, 180), _ => (4, 90) };
         var time = TimeSpan.FromSeconds(seconds);
+        if (RelaisTurnFacts.Current is { } turn && turn.Exploration < time)
+            time = TimeSpan.FromMilliseconds(Math.Max(1, turn.Exploration.TotalMilliseconds));
         return this with { Calls = Math.Min(Calls, calls), Turn = Turn < time ? Turn : time };
     }
 

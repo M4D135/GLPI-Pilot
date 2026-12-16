@@ -143,3 +143,71 @@ internal static class RelaisChatPolicy
         }
     }
 }
+
+// Lifetime of one foreground question. Count completed portal operations, never UI labels or model claims.
+// A scope check by ID is not a discovery query. Only aggregate figures leave this object.
+internal sealed class RelaisTurnFacts : IDisposable
+{
+    private static readonly AsyncLocal<RelaisTurnFacts?> Slot = new();
+    private readonly RelaisTurnFacts? _previous = Slot.Value;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private readonly HashSet<string> _read = new(StringComparer.Ordinal);
+    private int _queries, _empty, _checks, _memoryRanked, _sourcesRanked;
+    private long? _firstRead;
+    private readonly int _limit;
+    internal static RelaisTurnFacts? Current => Slot.Value;
+    internal RelaisTurnFacts(string reasoning)
+    {
+        _limit = reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 };
+        Slot.Value = this;
+    }
+    internal TimeSpan Remaining => TimeSpan.FromMilliseconds(Math.Max(0, _limit * 1000L - _clock.ElapsedMilliseconds));
+    private int _documentsRanked;
+    internal static readonly AsyncLocal<bool> DocumentRanking = new();
+    internal TimeSpan Exploration => TimeSpan.FromMilliseconds(Math.Max(0, (_limit - 12) * 1000L - _clock.ElapsedMilliseconds));
+    internal static bool Exhausted => Current is { } facts && facts.Exploration <= TimeSpan.Zero;
+    // A bench-only override. Live questions keep all shipped search thresholds.
+    internal string Trial { get; init; } = "standard";
+    internal static int Candidates => Current?.Trial == "wide" ? 10 : RelaisThresholds.SolutionCandidates;
+    internal bool HasConsulted { get { lock (_read) return _queries + _checks + _read.Count > 0; } }
+    internal bool Incomplete { get; set; }
+    internal Action<string>? Progress { get; set; }
+    internal Action<string>? FirstFact { get; set; }
+    private int _announced;
+    internal void Search(bool check, int total)
+    {
+        lock (_read)
+        {
+            if (check) _checks++;
+            else { _queries++; if (total == 0) _empty++; }
+        }
+        if (!check && total > 0 && Interlocked.Exchange(ref _announced, 1) == 0)
+            FirstFact?.Invoke($"Première recherche GLPI · {total} résultat(s) pour ce filtre. Pertinence à vérifier.");
+    }
+    internal void Read(string id)
+    {
+        int count;
+        lock (_read)
+        {
+            _read.Add(id); _firstRead ??= _clock.ElapsedMilliseconds; count = _read.Count;
+        }
+        Progress?.Invoke($"Fiche {count} relue dans GLPI");
+    }
+    internal void Ranked(bool memory, int count) { lock (_read) { if (memory) _memoryRanked += count; else if (DocumentRanking.Value) _documentsRanked += count; else _sourcesRanked += count; } }
+    internal string Evaluate(string expected)
+    {
+        lock (_read)
+        {
+            if (_queries + _checks + _read.Count == 0) return Incomplete ? "echec" : expected == "requise" ? "manquante" : "aucune";
+            if (expected == "interdite") return "interdite";
+            return _queries == _empty && _queries > 0 && _read.Count == 0 ? "vide" : "effectuee";
+        }
+    }
+    internal object Summary()
+    {
+        lock (_read) return new { searches = _queries, empty = _empty, lookups = _checks, read = _read.Count,
+            firstReadMs = _firstRead, elapsedMs = _clock.ElapsedMilliseconds, budgetSeconds = _limit,
+            memoryRanked = _memoryRanked, documentsRanked = _documentsRanked, sourcesRanked = _sourcesRanked, incomplete = Incomplete };
+    }
+    public void Dispose() => Slot.Value = _previous;
+}

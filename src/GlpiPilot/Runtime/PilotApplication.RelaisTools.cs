@@ -48,8 +48,10 @@ public sealed partial class PilotApplication
                 BindRelaisScope(chat,page.Scope);
                 chat.Query = query; chat.Page = page; chat.Module = ""; chat.ObjectNext = -1;
                 chat.SelectedTicket = page.Total == 1 && page.Rows.Count == 1 ? page.Rows[0].Id : "";
+                var movement = page.PreviousTotal is int previous && (previous != page.Total || page.AlreadyShown > 0)
+                    ? $" Liste modifiée à {page.ObservedAt.ToLocalTime():HH:mm:ss} · précédent total {previous}, {page.AlreadyShown} doublon(s) masqué(s). Des positions ont pu changer." : "";
                 var summary = CiteRelais(chat,"Recherche GLPI · " + criteria,
-                    $"{page.Total} tickets correspondent. {page.Rows.Count} tickets lus à partir de la position {page.Start + 1}.",url:page.SourceUrl);
+                    $"{page.Total} tickets correspondent. {page.Rows.Count} tickets lus à partir de la position {page.Start + 1}." + movement,url:page.SourceUrl);
                 chat.Searches[summary.Key] = query;
                 foreach (var hit in page.Rows.Where(row => !Left(row.Id,row.Url)))
                     CiteRelais(chat,"Ticket #" + hit.Id, hit.Title + (string.IsNullOrEmpty(hit.Status) ? "" : " · " + hit.Status),hit.Id,hit.Url);
