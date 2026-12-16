@@ -18,9 +18,9 @@ internal sealed class RelaisRankRun
     internal void Ranked(int texts) => Change(() => { _active = Math.Max(0, _active - 1); _ordered++; _texts += texts; });
     internal void Kept(string reason) => Change(() => { _active = Math.Max(0, _active - 1); _kept = reason; });
     /// <summary>Asked for, but not possible for this question. A search already given to the reranker in the same question keeps its account.</summary>
-    internal void Unavailable() => Change(() =>
+    internal void Unavailable(string reason) => Change(() =>
     {
-        if (_calls == 0) _kept = "Le reclasseur n’est pas disponible pour cette question : poids absents, moteur résident indisponible ou poste autre que Windows x64.";
+        if (_calls == 0) _kept = reason;
     });
 
     private RelaisComponent Snapshot()
@@ -31,7 +31,7 @@ internal sealed class RelaisRankRun
             (state, detail) = ("fallback", _kept + (_ordered > 0 ? " L’ordre de la recherche est conservé pour les sources qu’il n’a pas classées." : " L’ordre de la recherche est conservé."));
         else if (_ordered > 0)
             (state, detail) = ("used", "Le reclasseur a ordonné " + _texts.ToString(CultureInfo.InvariantCulture) + " sources trouvées avant le choix de celles qui sont lues.");
-        else (state, detail) = ("skipped", "Cette question n’a pas eu de sources à ordonner.");
+        else (state, detail) = ("skipped", "Aucune source à reclasser pour cette question.");
         return new(state, detail, Calls: _calls, Texts: _texts);
     }
 

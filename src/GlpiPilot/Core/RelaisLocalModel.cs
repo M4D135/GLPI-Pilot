@@ -491,7 +491,7 @@ internal sealed class RelaisLocalModel
         await Inference.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!RetrievalFitsBesideHarness(packRoot)) return null;
+            if (!RetrievalFitsBesideHarness(packRoot, ranking: true)) return null;
             var reply = await AskResidentAsync(packRoot, new(weights, "", "", null, null, null, 0, threads, threads, 0, 0,
                 Question: question, Passages: [.. passages]), RankLimit, ct).ConfigureAwait(false);
             if (reply is null || reply.Output.Length != passages.Count * RelaisLlamaNative.ScoreBytes) return null;
@@ -504,9 +504,10 @@ internal sealed class RelaisLocalModel
 
     // The CUDA harness can keep the chat model on the card while its tools request CPU embeddings and scores.
     // Budget the two installed weight files together, plus the same 1 GiB host margin used for suggested chat models.
-    private static bool RetrievalFitsBesideHarness(string packRoot)
+    private static bool RetrievalFitsBesideHarness(string packRoot, bool ranking = false)
     {
-        if (packRoot != RelaisModelCatalog.PackDirectory || !RelaisHarnessServer.CudaActive) return true;
+        // A preloaded CPU chat model can coexist with ranking under the same memory budget as CUDA.
+        if (packRoot != RelaisModelCatalog.PackDirectory || !(RelaisHarnessServer.CudaActive || ranking && HandedOver)) return true;
         long weights = RelaisModelCatalog.Meaning.Bytes;
         if (RelaisModelCatalog.WeightsPath(packRoot, RelaisModelCatalog.Ranking) is not null) weights += RelaisModelCatalog.Ranking.Bytes;
         return RelaisDecisionHardware.HasMemory(RelaisDecisionHardware.Memory(), weights + (1L << 30));

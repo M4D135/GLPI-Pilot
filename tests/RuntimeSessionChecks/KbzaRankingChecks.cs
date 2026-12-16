@@ -32,7 +32,13 @@ internal static class KbzaRankingChecks
                 Check(!f.App.KbzaRankingEnabledFixture(true), "Ranking must not read weights while the pack is being replaced.");
             Action otherEngine = () => { };
             await RelaisLocalModel.HandOverAsync(otherEngine, default);
-            try { Check(!f.App.KbzaRankingEnabledFixture(true), "A handed-over engine must not announce resident ranking."); }
+            try
+            {
+                var (scores, components) = await f.App.RelaisRankTurnFixture(true, ["VPN", "Courrier"]);
+                Check(f.App.KbzaRankingEnabledFixture(true) && RelaisLocalModel.HandedOver && scores is [4, -2]
+                    && components["rerank"] is { State: "used", Calls: 1, Texts: 2 },
+                    "A warm OpenCode model must not disable or be displaced by ranking.");
+            }
             finally { RelaisLocalModel.TakenBack(otherEngine); }
             Check(f.App.KbzaRankingEnabledFixture(true), "The temporary engine guards did not release ranking.");
         }),
@@ -120,6 +126,9 @@ internal static class KbzaRankingChecks
             string[] two = ["Vider la file du copieur.", "Les congés se posent dans le portail RH."];
             var (quiet, untouched) = await f.App.RelaisRankTurnFixture(false, two);
             Check(quiet is null && !untouched.ContainsKey("rerank"), "A question without the explicit choice reached the reranker or reported it.");
+            var (_, idle) = await f.App.RelaisRankTurnFixture(true, []);
+            Check(idle.GetValueOrDefault("rerank") is { State: "skipped", Calls: 0 },
+                "A list without candidates must not announce a ranking failure.");
             var (missing, unavailable) = await f.App.RelaisRankTurnFixture(true, two);
             Check(missing is null && unavailable.GetValueOrDefault("rerank") is { State: "fallback", Calls: 0 },
                 "A reranker asked for but not installed must say that the search order is kept.");
@@ -168,7 +177,8 @@ namespace GlpiPilot.Runtime
         internal Task<(float[]? Value, IReadOnlyDictionary<string, RelaisComponent> Components)> RelaisRankTurnFixture(bool requested,
             IReadOnlyList<string> passages, CancellationToken ct = default) =>
             RunRelaisComponentsAsync<float[]?>("", async () => RelaisRankerOf(requested) is { } rank
-                ? await rank("Comment débloquer le copieur ?", passages, ct).ConfigureAwait(false) : null);
+                && passages.Count > 0 ? await rank("Comment débloquer le copieur ?", passages, ct).ConfigureAwait(false) : null,
+                rerank: requested);
         internal Task<object?> KbzaRankingCallbackFixture(JsonElement payload, bool enabled = true, bool background = false, CancellationToken ct = default, Action? current = null) =>
             RelaisKbza.InvokeCallbackAsync("rerank", payload, enabled,
                 (_, arguments, step) => KbzaRankAsync(arguments, enabled, background, current ?? (() => { }), step), ct);

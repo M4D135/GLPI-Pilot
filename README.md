@@ -8,7 +8,7 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**5.9.1 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
+**5.9.2 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
 
 **[Télécharger GLPI Pilot pour Windows x64 (.zip)](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot_PROD-LIGHT_Windows-x64.zip)**
 
@@ -81,6 +81,10 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 - **Mise à jour et retour arrière** : vérification du pack, sauvegarde complète et restauration après un échec. Diffusion par dossier réseau possible.
 
 ## L’agent GLPI
+
+**Depuis la 5.9.2**, vous pouvez changer de rubrique pendant une recherche puis revenir dans **Assistant**. Le fil conserve la question et la réponse, en direct et hors connexion. **Arrêter** interrompt la question. Un changement de contexte ou le verrouillage de Windows peut aussi l’interrompre. Certaines opérations attendent que le moteur ait fini.
+
+Le reclasseur peut trier les sources pendant qu’OpenCode garde son modèle chargé. S’il est activé, la réponse indique **Non sollicité** quand aucune source n’a nécessité ce tri, **Utilisé** quand il a rendu des scores ou **Repli** si la recherche a dû conserver son ordre initial.
 
 Depuis la version 5.4.0, l’agent répond dans **Assistant**, un espace du menu principal : une conversation en fil, que l’on poursuit sans rien cocher, que **Arrêter** interrompt et que **Nouvelle conversation** remet à zéro. Chaque réponse cite ses sources sous le texte, avec le passage surligné, **Lire la fiche** et **Ouvrir dans GLPI**. Les réglages sont dans **Réglages › Assistant**. Voir les [notes 5.4.0](docs/RELEASE-5.4.0.md). Depuis la version 5.4.1, une salutation ou un remerciement reçoit une réponse sans recherche et aucun ticket sans rapport avec la question n’est montré. Voir les [notes 5.4.1](docs/RELEASE-5.4.1.md).
 

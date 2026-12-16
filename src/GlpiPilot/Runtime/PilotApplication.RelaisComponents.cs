@@ -52,7 +52,7 @@ public sealed partial class PilotApplication
         _relaisExecution.Value?.Report(component, new(state, detail, calls, ready, total));
 
     private async Task<(T Value, IReadOnlyDictionary<string, RelaisComponent> Components)> RunRelaisComponentsAsync<T>(string requestId, Func<Task<T>> ask,
-        Action<IReadOnlyDictionary<string, RelaisComponent>>? finished = null)
+        Action<IReadOnlyDictionary<string, RelaisComponent>>? finished = null, bool rerank = false)
     {
         var previous = _relaisExecution.Value;
         var execution = new RelaisExecution(components =>
@@ -64,7 +64,8 @@ public sealed partial class PilotApplication
         _relaisExecution.Value = execution;
         try
         {
-            if (requestId.Length > 0) Publish("relais.components", new { requestId, components = execution.Snapshot });
+            if (rerank) execution.Report("rerank", execution.Rank.View);
+            else if (requestId.Length > 0) Publish("relais.components", new { requestId, components = execution.Snapshot });
             var value = await ask().ConfigureAwait(false);
             return (value, execution.Finish());
         }
@@ -83,7 +84,7 @@ public sealed partial class PilotApplication
 
     private async Task<object?> AskWithComponentsAsync(JsonElement args, Func<Task<object?>> ask)
     {
-        var (result, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), ask).ConfigureAwait(false);
+        var (result, components) = await RunRelaisComponentsAsync(Text(args, "requestId", 80), ask, rerank: Flag(args, "rerank")).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(result, RelaisJson) as JsonObject;
         if (answer is null) return result;
         answer["components"] = JsonSerializer.SerializeToNode(components, RelaisJson);
