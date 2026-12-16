@@ -1,6 +1,12 @@
-# GLPI-AIPilot 5.9.2 — correctifs de la 5.9
+# GLPI-AIPilot 5.9.3 — correctifs de la 5.9
 
 **Mise à jour privée pour essai manuel.** Le pack Windows x64 inclut BGE-M3, OpenCode et le composant privé KBZA. La qualification Windows reste à effectuer. Ne pas redistribuer.
+
+## 5.9.3 · Recherche des incidents en direct
+
+Dans le chat technique en direct, si OpenCode termine une demande de dépannage identifiable sans outil ou avec le seul historique, l’application peut rechercher les titres directement dans GLPI. Elle vérifie les tickets avec les droits de la session et cite les passages retenus. Le détail des étapes indique les recherches et les lectures effectuées. Une lecture incomplète et une recherche sans solution vérifiable ont des messages distincts.
+
+Pour les produits, équipements ou codes d’erreur reconnus, le rappel automatique KBZA écarte les extraits sans sujet commun avant de les proposer au modèle. Les références techniques restent internes. Les échanges conservés restent accessibles dans l’historique.
 
 ## 5.9.2 · Navigation et reclassement
 

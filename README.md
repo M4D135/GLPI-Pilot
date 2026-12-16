@@ -8,7 +8,7 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
-**5.9.2 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
+**5.9.3 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
 
 **[Télécharger GLPI Pilot pour Windows x64 (.zip)](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot_PROD-LIGHT_Windows-x64.zip)**
 
@@ -81,6 +81,8 @@ Le profil est choisi pour le compte Windows, dans les limites du profil attribu�
 - **Mise à jour et retour arrière** : vérification du pack, sauvegarde complète et restauration après un échec. Diffusion par dossier réseau possible.
 
 ## L’agent GLPI
+
+**Depuis la 5.9.3**, en chat technique et en direct, si OpenCode termine un diagnostic sans consulter les tickets et sans autre preuve qu’une conversation, l’application recherche elle-même le sujet dans GLPI. Ouvrez **Ce que j’ai fait** pour voir les recherches par titre et les fiches lues. Le reclassement de souvenirs ne prouve pas qu’un ticket a été lu.
 
 **Depuis la 5.9.2**, vous pouvez changer de rubrique pendant une recherche puis revenir dans **Assistant**. Le fil conserve la question et la réponse, en direct et hors connexion. **Arrêter** interrompt la question. Un changement de contexte ou le verrouillage de Windows peut aussi l’interrompre. Certaines opérations attendent que le moteur ait fini.
 

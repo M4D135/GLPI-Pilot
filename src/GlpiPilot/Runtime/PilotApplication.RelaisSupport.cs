@@ -66,5 +66,22 @@ public sealed partial class PilotApplication
     // use single words: codes first, then specific words before broad device names.
     private static string[] DistinctiveSupportTerms(string question) => SupportWords(question).Where(w => w.Length <= 64)
         .OrderByDescending(w => w.Any(char.IsAsciiDigit)).ThenBy(SupportBroad.Contains).ThenByDescending(w => w.Length).ToArray();
+    // A concrete incident in the technical live chat. Never turn a history lookup, an explicit
+    // source restriction or a continuation about a particular ticket into a broad title search.
+    private static string RelaisIncidentSubject(string question, RelaisThread? thread)
+    {
+        if (RelaisMessage.Read(question, thread?.Text ?? "").Kind != RelaisMessage.Search
+            || RelaisMessage.NamesTicket(question) || RelaisReading.ContinuedTicket(question, thread) is not null
+            || ParseRelaisCommand(question).Kind != "search") return "";
+        var text = DashboardService.Normalize(question);
+        if (Regex.IsMatch(text, @"\b(?:combien|historique|conversations?|souvenirs?|memoire|kbza|rappelle|documents?|docs?|fiches? conservees?|pdf|archives?|hors ligne|hors connexion|sans glpi|sans (?:les )?tickets?)\b|\b(?:pas|sans)\b.{0,32}\b(?:glpi|tickets?)\b", RegexOptions.CultureInvariant)) return "";
+        var terms = RelaisMessage.Distinctive(question);
+        if (!Regex.IsMatch(text, @"\b(?:problemes?|impossible|panne|erreur|echec|incident|bloque|plante|coupe|souci|depanner|resoudre|solution|fonctionne (?:pas|plus)|marche (?:pas|plus)|arrive (?:pas|plus)|connexion|deconnexion|connecter|tickets?)\b", RegexOptions.CultureInvariant)) return "";
+        var named = terms.Where(t => t.Subject).ToArray();
+        // Keep only searchable title terms. In particular a generic symptom alone is not a query.
+        var keywords = string.Join(' ', (named.Length > 0 ? named : terms).Select(t => t.Text));
+        return string.Join(' ', DistinctiveSupportTerms(TicketLibraryResolutionService.RelaisTerms(keywords)));
+    }
+
     private static bool IsRecordedSolution(RelaisAgentCitation source) => source.VerifiedSolution;
 }

@@ -263,8 +263,12 @@ public sealed partial class PilotApplication
         if (!result.Answered) { turn.Talk.Recall?.Reopen(); turn.Trace("harness-failed", RelaisHarnessAnswer.Failed(result.Stop)); return null; }
         // Rights that changed while the model wrote end the turn.
         if (chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), chat.Scope, ct);
-        ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         var (text, used, others) = RelaisHarnessAnswer.Sourced(result, tools, turn.Question, chat.Thread, turn.Talk.Recall);
+        if (!turn.User && tools.OnlyContextCalls && result.Refused == 0 && !result.Claimed && tools.Action is null
+            && (text == RelaisChatPolicy.Unknown || used.Count > 0 && used.All(source => source.Conversation is not null))
+            && RelaisIncidentSubject(turn.Question, chat.Thread) is { Length: > 0 } subject)
+            return await FindRelaisLiveEvidenceAsync(turn, subject, result.Calls, ct);
+        ReportRelaisComponent("opencode", "used", RelaisHarnessUseDetail(result.Calls), result.Calls);
         if (_relaisProbe is { } probe) { probe.SynthesisVerified = used.Count > 0 || tools.Counted && text != RelaisChatPolicy.Unknown; probe.Figures = null; }
         var pieces = used.Select(source => source.Conversation is { } conversation ? new RelaisPiece(conversation.EvidenceText,
                 new(conversation.Key, conversation.Label, conversation.EvidenceText, "", "") { Conversation = conversation }) { Title = conversation.Title }
@@ -278,6 +282,28 @@ public sealed partial class PilotApplication
             similar = others.Select(ticket => new RelaisTicketMention(RelaisTicketKey(ticket.Id, ticket.Url), new(ticket.Id, ticket.Url), ticket.Title, null)).ToList(),
             steps = turn.Steps, stopReason = "", hasMore = false, observedAt = DateTimeOffset.UtcNow, action = tools.Action
         };
+    }
+
+    // OpenCode may finish normally without asking GLPI anything. Do not commit its abstention
+    // to the conversation. Search once under the same rights and quote verified passages directly.
+    private async Task<object> FindRelaisLiveEvidenceAsync(RelaisTurn turn, string subject, int calls, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        const string reason = "OpenCode n’a pas consulté les tickets. L’application prend le relais dans GLPI.";
+        ReportRelaisComponent("opencode", "fallback", reason, calls);
+        turn.Trace("harness-failed", reason);
+        turn.Stage("Je cherche dans GLPI");
+        turn = turn with { Talk = turn.Talk with { Quotes = true }, Reading = new(RelaisReading.Question, subject, turn.Question) };
+        turn.Vector = await RelaisRecall.VectorAsync(turn.Talk, turn.Chat.Installation, false, turn.Question, turn.Question, ct);
+        var found = await SearchRelaisPiecesAsync(turn, ct, liveFirst: true);
+        ct.ThrowIfCancellationRequested();
+        if (turn.Chat.Scope.Length > 0) await Browser.VerifyRelaisScopeAsync(Settings.Copy(), turn.Chat.Scope, ct);
+        if (await WriteRelaisAsync(turn, found, advise: false, ct, searched: true) is { } verified) return verified;
+        ct.ThrowIfCancellationRequested();
+        var answer = turn.SearchIncomplete
+            ? "La recherche dans GLPI est incomplète. Certaines lectures ont échoué et je n’ai pas pu vérifier de solution. Réessayez la recherche."
+            : "J’ai recherché les tickets dans GLPI sans trouver de solution vérifiable. Quel message d’erreur s’affiche et à quelle étape ?";
+        return AnsweredRelais(turn, [], answer, subject, (_, _) => "");
     }
 
     /// <summary>The tools over the session of the operator, by the readings of the usual path. A ticket is read when it was shown, or when
