@@ -52,6 +52,8 @@ public sealed partial class PilotApplication
         TerrainRegister("terrain.tours.day", TerrainToursDay);
         TerrainRegister("terrain.tours.point", (a, ct) => ScheduledTourService.PointFor(TerrainContext(ct), Text(a, "place", 50)));
         Register("terrain.tours.export", TerrainExportTourAsync);
+        TerrainRegister("terrain.tours.delay", TerrainSimulateDelay);
+        TerrainRegister("terrain.tours.departure", TerrainDeparture);
         TerrainRegister("terrain.services.get", (a, ct) => TourServiceSettings.Load(DataPath("terrain-services.json")));
         TerrainRegister("terrain.services.save", (a, ct) => { var settings = TerrainRead<TourServiceSettings>(a, "settings", 5000); settings.Validate(); ct.ThrowIfCancellationRequested(); settings.Save(DataPath("terrain-services.json")); return settings; });
         Register("terrain.tours.route", (a, ct) => TerrainProviderAsync(a, true, ct));
@@ -245,6 +247,54 @@ public sealed partial class PilotApplication
             totals = new { interventions = schedule.Technicians.Sum(value => value.InterventionMinutes), travel = schedule.Technicians.Sum(value => value.TravelMinutes), waiting = schedule.Technicians.Sum(value => value.WaitMinutes), late = schedule.Visits.Count(value => value.Late), closed = schedule.Visits.Count(value => value.SiteClosed), unavailable = schedule.Visits.Count(value => value.TechnicianUnavailable) },
             technicians = schedule.Technicians.Take(448).ToArray(), availability = draft.Availability.Take(448).ToArray(), facts = ScheduledTourService.CompareFacts(draft, context) };
     }
+    private object TerrainSimulateDelay(JsonElement args, CancellationToken ct)
+    {
+        var draft = TerrainCheckedTour(args); var context = TerrainContext(ct);
+        var baseline = TerrainCalculate(draft, context, ct).Visits.ToDictionary(v => v.Stop.Id);
+        var id = Text(args, "stopId", 40);
+        var projected = ScheduledTourService.SimulateDeparture(draft, context, id, Number(args, "delay", 0, 1, 1440), ct);
+        var items = projected.Visits.OrderBy(v => v.Number).Select(v =>
+        {
+            var old = baseline[v.Stop.Id]; var shifted = old.Start != v.Start || old.Finish != v.Finish;
+            var risk = shifted && (v.Late || v.SiteClosed || v.TechnicianUnavailable || v.DueExceeded || v.Stop.Locked || old.Finish.Date != v.Finish.Date);
+            return new { v.Number, v.Place, v.Technician, before = old.Start, v.Start, v.Finish, shifted, risk, v.Warning };
+        }).ToArray();
+        return new { items, projected.Warnings, projected.Technicians };
+    }
+
+    private sealed record TourBriefing(DateTimeOffset Created, DateTimeOffset Source, Dictionary<string, string> Fields);
+    private string BriefingPath(ScheduledTour draft) => DataPath("tour-briefing-" + TerrainDigest(new { draft.SourceKey, draft.Id }) + ".json");
+    private static Dictionary<string, string> BriefingFields(ScheduledTour draft)
+    {
+        var values = new Dictionary<string, string> { ["Consignes de la tournée"] = TerrainDigest(draft.Notes),
+            ["État et horaires"] = TerrainDigest(new { draft.State, draft.Date, draft.StartTime, draft.EndTime, draft.TechnicianKey }) };
+        foreach (var stop in draft.Stops)
+        {
+            var suffix = " · tickets " + string.Join(", ", stop.TicketIds.Order(StringComparer.Ordinal));
+            values["Lieu" + suffix] = TerrainDigest(new { stop.CityId, stop.SiteId });
+            values["Consignes" + suffix] = TerrainDigest(new { stop.Contact, stop.Notes });
+            values["Matériel" + suffix] = TerrainDigest(stop.Equipment);
+            values["Horaire et affectation" + suffix] = TerrainDigest(new { stop.Date, stop.Earliest, stop.Latest, stop.TechnicianKey, stop.DurationMinutes, stop.TravelMinutes });
+        }
+        return values;
+    }
+    private object TerrainDeparture(JsonElement args, CancellationToken ct)
+    {
+        var draft = TerrainCheckedTour(args); var path = BriefingPath(draft);
+        if (!File.Exists(path)) return new { missing = true, draft.SourceExtractedAt };
+        if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("Repère de briefing trop volumineux.");
+        var baseline = JsonSerializer.Deserialize<TourBriefing>(File.ReadAllText(path)) ?? throw new InvalidDataException("Repère du briefing illisible.");
+        var now = BriefingFields(draft); var changes = new List<string>();
+        foreach (var key in baseline.Fields.Keys.Union(now.Keys))
+            if (!now.ContainsKey(key)) changes.Add("Étape retirée ou recomposée · " + key);
+            else if (!baseline.Fields.ContainsKey(key)) changes.Add("Nouvelle étape · " + key);
+            else if (now[key] != baseline.Fields[key]) changes.Add("Modification · " + key);
+        if (Result is not null)
+            foreach (var row in ScheduledTourService.Reconcile(draft, TerrainContext(ct), ct).Where(r => r.State != "Inchangé"))
+                changes.Add("Depuis la préparation · nº " + row.TicketId + " · " + row.State);
+        return new { baseline.Created, baseline.Source, changes, checkedAt = Result?.ExtractedAt, offline = Result is null || IsCachedSource || IsHistorical };
+    }
+
     private object TerrainTourReconciliation(JsonElement args, CancellationToken ct)
     {
         var draft = TerrainCheckedTour(args); var (offset, limit) = TerrainPage(args); var rows = ScheduledTourService.Reconcile(draft, TerrainContext(ct), ct);
@@ -353,7 +403,20 @@ public sealed partial class PilotApplication
         var content = format == "ics" ? ScheduledTourService.ToCalendar(schedule) : ScheduledTourService.ToBriefingHtml(schedule, context);
         var path = await Host.SaveFileAsync(format == "ics" ? "Exporter les rendez-vous" : "Exporter le briefing imprimable", format == "ics" ? "Calendrier ICS (*.ics)|*.ics" : "Briefing HTML (*.html)|*.html", "GLPI-Tournee-" + draft.Date + "." + format);
         if (path is null) return new { cancelled = true }; ct.ThrowIfCancellationRequested();
-        await File.WriteAllTextAsync(path, content, new UTF8Encoding(false), ct); return new { path, visits = schedule.Visits.Count, format };
+        await File.WriteAllTextAsync(path, content, new UTF8Encoding(false), ct);
+        var baselineSaved = false;
+        if (format == "html")
+        {
+            try
+            {
+                var baseline = new TourBriefing(DateTimeOffset.Now, context.Source.ExtractedAt, BriefingFields(draft));
+                var file = BriefingPath(draft); var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try { File.WriteAllText(temp, JsonSerializer.Serialize(baseline)); File.Move(temp, file, true); baselineSaved = true; }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log("Le repère de briefing n’a pas pu être enregistré."); }
+        }
+        return new { path, visits = schedule.Visits.Count, format, baselineSaved };
     }
     private async Task<object?> TerrainProviderAsync(JsonElement args, bool routing, CancellationToken ct)
     {

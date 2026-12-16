@@ -42,6 +42,8 @@ internal static class RelaisStop
 internal sealed class RelaisAgentHarness
 {
     internal const string AnswerReminder = "Ta réponse précédente a été refusée : quote doit être un passage recopié mot pour mot, caractère pour caractère, dans le text de la source indiquée par source. Recopie un passage exact ou rends les champs vides.";
+    internal string AlternativeCode { get; init; } = "";
+    private bool _varied;
     internal required string Reasoning { get; init; }
     internal required Func<RelaisPlanContext, CancellationToken, Task<RelaisAgentDecision>> Plan { get; init; }
     // The flag tells whether a recoverable failure may come back as an observation; otherwise it must throw.
@@ -71,8 +73,16 @@ internal sealed class RelaisAgentHarness
     internal async Task<string> RunAsync(CancellationToken ct)
     {
         _started = Clock.GetUtcNow();
+        if (TimeBudget <= TimeSpan.Zero) return StopReason = RelaisStop.Time;
         var seen = new HashSet<RelaisAgentMove>();
-        StopReason = await LoopAsync(seen, ct);
+        using var search = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (RelaisTurnFacts.Current is { } timing) search.CancelAfter(timing.Exploration);
+        try { StopReason = await LoopAsync(seen, search.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && search.IsCancellationRequested)
+        {
+            if (RelaisTurnFacts.Current is { } current) current.Incomplete = true;
+            return StopReason = RelaisStop.Time;
+        }
         // Nothing but recoverable failures: the operator gets the GLPI cause, as with a single move.
         if (StopReason is not (RelaisStop.Clarify or RelaisStop.Workspace) && Observations.Count > 0 && !Observed && Observations[^1].Failure is { } failure)
             ExceptionDispatchInfo.Throw(failure);
@@ -107,7 +117,17 @@ internal sealed class RelaisAgentHarness
             }
             Decisions.Add(decision);
             if (move.Tool is RelaisStop.Workspace or RelaisStop.Clarify or RelaisStop.Finish) return move.Tool;
-            if (!seen.Add(move) && move.Tool != "next") return RelaisStop.Loop;
+            if (!seen.Add(move) && move.Tool != "next")
+            {
+                if (_varied || move.Tool != "search" || move.TicketId.Length > 0 || move.Text.Length == 0 ||
+                    AlternativeCode.Length == 0 || move.Text.Equals(AlternativeCode, StringComparison.OrdinalIgnoreCase)) return RelaisStop.Loop;
+                var alternate = move with { Text = AlternativeCode };
+                if (!seen.Add(alternate)) return RelaisStop.Loop;
+                _varied = true;
+                move = alternate;
+                Decisions[^1] = decision with { Move = move, Final = true };
+                decision = Decisions[^1];
+            }
             // A slow planner may use up the time on its own: what was observed is kept, nothing new starts.
             if (Observations.Count > 0 && TimeUp) return RelaisStop.Time;
             var single = decision.Final || Reasoning == "fast";

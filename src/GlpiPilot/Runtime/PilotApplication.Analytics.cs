@@ -254,7 +254,7 @@ public sealed partial class PilotApplication
         double? previous = before.Length == 0 ? null : before.Average(), current = after.Length == 0 ? null : after.Average();
         return new { id = widget.Id, history = widget.Kind == "metric" ? history with { Points = points } : history,
             comparison = new { periodDays = widget.HistoryPeriodDays, start, middle, end, beforeSamples = before.Length, afterSamples = after.Length,
-                breaks = points.Length - valid.Length, before = previous, after = current, delta = previous.HasValue && current.HasValue ? current - previous : null,
+                breaks = points.Length - valid.Length, before = previous, after = current, delta = valid.Length == points.Length && previous.HasValue && current.HasValue ? current - previous : null,
                 note = "Moyennes des observations disponibles, sans interpolation ni pondération temporelle. Cadence et ruptures influencent la représentativité ; aucune différence d’événements n’est inférée." } };
     }
 
@@ -307,12 +307,25 @@ public sealed partial class PilotApplication
         styles = DashboardWidgetSettings.Styles, accents = DashboardWidgetSettings.Accents
     };
     private static object AnalyticsBucket(DashboardBucket b) => new { b.Label, b.Count, b.Value, b.Unit, b.Sample, b.IsAggregate };
-    private static object AnalyticsDistribution(DashboardDistribution d, int top, string presentation = "")
+    private static (int Unique, int Assignments, HashSet<int> Shared) AnalyticsOverlap(DashboardDistribution distribution)
+    {
+        var seen = new HashSet<int>(); var shared = new HashSet<int>(); var assignments = 0;
+        foreach (var bucket in distribution.Buckets)
+            foreach (var row in bucket.Rows)
+            {
+                assignments++;
+                if (!seen.Add(row)) shared.Add(row);
+            }
+        return (seen.Count, assignments, shared);
+    }
+    private static object AnalyticsDistribution(DashboardDistribution d, int top, string presentation = "", string grain = "lignes")
     {
         static double Value(DashboardBucket b) => b.IsAggregate ? b.Value ?? 0 : b.Count;
         var total = d.Buckets.Sum(b => Math.Max(0, Value(b)));
         var ordered = presentation == "pareto" ? d.Buckets.OrderByDescending(Value) : d.Buckets.AsEnumerable();
+        var overlap = AnalyticsOverlap(d);
         return new { d.Key, d.Title, d.Available, d.Denominator, note = AnalyticsClip(d.Note), positiveTotal = double.IsFinite(total) ? (double?)total : null,
+            overlap.Unique, overlap.Assignments, shared = overlap.Shared.Count, grain,
             buckets = ordered.Take(top).Select(AnalyticsBucket).ToArray(), totalBuckets = d.Buckets.Count, truncated = d.Buckets.Count > top };
     }
     private static object AnalyticsMatrix(DashboardMatrix matrix)
@@ -347,9 +360,12 @@ public sealed partial class PilotApplication
         {
             "metric" => s.Metric(widget.SourceKey) is { } metric ? AnalyticsMetric(metric, widget, AnalyticsVolumeWeatherReliable(run, s, widget), run.IsLocalFileTest,
                 AnalyticsWeatherOverride(run, widget.Id)) : null,
-            "distribution" => s.Distributions.FirstOrDefault(d => d.Key == widget.SourceKey) is { } distribution ? AnalyticsDistribution(distribution, widget.TopCount, widget.Presentation) : null,
+            "distribution" => s.Distributions.FirstOrDefault(d => d.Key == widget.SourceKey) is { } distribution ? AnalyticsDistribution(distribution, widget.TopCount, widget.Presentation, s.Grain) : null,
             "weather" => AnalyticsWeather(s.WeatherProfiles.GetValueOrDefault(widget.SourceKey) ?? s.Weather),
-            "timeline" => s.Timeline.TakeLast(366).Select(d => new { d.Date, created = d.Created.Length, resolved = d.Resolved.Length, closed = d.Closed.Length }).ToArray(),
+            "timeline" => s.Timeline.TakeLast(366).Select(d => new { d.Date,
+                created = s.Column("created")?.Index == null ? (int?)null : d.Created.Length,
+                resolved = s.Column("resolved")?.Index == null ? (int?)null : d.Resolved.Length,
+                closed = s.Column("closed")?.Index == null ? (int?)null : d.Closed.Length }).ToArray(),
             "attention" => new { rows = s.Attention.Take(30).ToArray(), total = s.Attention.Count },
             "oldest" => AnalyticsOldestContent(s, widget),
             "participation" => AnalyticsParticipationContent(s, widget),
@@ -401,7 +417,13 @@ public sealed partial class PilotApplication
             "sites" => s.SiteWorkload.UnavailableReason,
             _ => "Les colonnes ou les valeurs nécessaires à ce widget ne sont pas disponibles dans ce périmètre."
         };
-        return new { id = widget.Id, settings = widget, content, rowCount = s.RowCount, s.ScopeLabel, available, unavailableReason,
+        var missingSample = widget.Kind == "metric" && s.Metric(widget.SourceKey)?.Sample is int sample ? widget.SourceKey switch
+        {
+            "active-share" => s.RowCount - sample,
+            "overdue-share" or "high-share" => s.Metric("active")?.Value - sample,
+            _ => (double?)null
+        } : null;
+        return new { id = widget.Id, settings = widget, content, rowCount = s.RowCount, s.ScopeLabel, available, unavailableReason, missingSample,
             weatherContext = run.StockWeather?.Contexts.GetValueOrDefault(widget.Id), weatherSelection = run.SelectionWeather.GetValueOrDefault(widget.Id) };
     }
 
@@ -506,6 +528,8 @@ public sealed partial class PilotApplication
         var label = Text(args, "label", 1000); int[] rows = kind switch
         {
             "scope" => s.ScopeRows,
+            "shared" => AnalyticsOverlap(s.Distributions.SingleOrDefault(d => d.Key == key)
+                ?? throw new InvalidDataException("Répartition absente.")).Shared.Order().ToArray(),
             "record" => s.ScopeRows.Contains(Number(args, "rowIndex", -1, -1)) ? new[] { Number(args, "rowIndex", -1, -1) }
                 : throw new InvalidDataException("Cette ligne n’appartient pas au périmètre du widget."),
             "metric" => s.Metric(key)?.Rows ?? throw new InvalidDataException("Indicateur absent."),

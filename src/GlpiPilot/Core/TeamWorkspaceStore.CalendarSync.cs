@@ -188,9 +188,9 @@ public sealed partial class TeamWorkspaceStore
         foreach (var member in members) latest.Add(await ReadItem(db, tx, member.ItemId, ct) ?? throw new InvalidDataException("Une identité du lot a disparu du registre local."));
         return new(id, members.Min(value => value.RecordedAt), members, latest, resolved);
     }
-    public async Task<IReadOnlyList<TeamWorkspaceItem>> ResolveCalendarConflictAsync(string id, string choice, IReadOnlyDictionary<string, long> expectedRevisions, CancellationToken ct = default, string actor = "")
+    public async Task<IReadOnlyList<TeamWorkspaceItem>> ResolveCalendarConflictAsync(string id, string choice, IReadOnlyDictionary<string, long> expectedRevisions, CancellationToken ct = default, string actor = "", CalendarIntervention? merged = null)
     {
-        if (choice is not ("current" or "incoming")) throw new InvalidDataException("Choisissez la version actuelle ou la proposition complète.");
+        if (choice is not ("current" or "incoming" or "merge") || (choice == "merge") != (merged is not null)) throw new InvalidDataException("Choisissez la version actuelle ou la proposition complète.");
         await using var db = await Open(ct); using var tx = db.BeginTransaction(); var group = await ReadCalendarConflictGroupAsync(db, tx, id, ct) ?? throw new InvalidDataException("Lot de versions introuvable.");
         if (group.Resolved) throw new InvalidOperationException("Ce lot a déjà été rapproché. Rechargez les versions.");
         if (!group.Latest.Select(value => value.Id).ToHashSet(StringComparer.Ordinal).SetEquals(expectedRevisions.Keys)
@@ -200,11 +200,20 @@ public sealed partial class TeamWorkspaceStore
         foreach (var member in group.Members)
         {
             ct.ThrowIfCancellationRequested(); var old = group.Latest.Single(value => value.Id == member.ItemId); var next = (choice == "incoming" ? member.Incoming : old).Copy();
+            if (merged is not null)
+            {
+                if (group.Members.Count != 1 || merged.Id != old.Id || member.Incoming.Kind != old.Kind || old.Deleted || member.Incoming.Deleted
+                    || old.Kind != CalendarWorkspaceDocuments.InterventionKind || merged.Revision != old.Revision || merged.Recurrence is not null)
+                    throw new InvalidDataException("La fusion doit porter sur une intervention isolée et sa dernière révision.");
+                InterventionCalendarService.Validate(merged);
+                var canonical = CalendarWorkspaceDocuments.ForIntervention(merged, actor);
+                next.Payload = canonical.Payload; next.Title = canonical.Title; next.Body = canonical.Body; next.Status = canonical.Status;
+            }
             if (next.Kind != old.Kind) throw new InvalidDataException("Le type d’un membre du lot a changé.");
             if (next.Kind == CalendarWorkspaceDocuments.InterventionKind)
             {
                 var intervention = CalendarWorkspaceDocuments.ReadIntervention(next);
-                intervention = InterventionCalendarService.AddHistory(intervention, actor, "shared-conflict-resolved", choice == "incoming" ? "La proposition complète du lot a été retenue." : "La version actuelle complète du lot a été conservée.");
+                intervention = InterventionCalendarService.AddHistory(intervention, actor, "shared-conflict-resolved", choice == "merge" ? "Fusion manuelle des champs du rendez-vous." : choice == "incoming" ? "La proposition complète du lot a été retenue." : "La version actuelle complète du lot a été conservée.");
                 next.Payload = System.Text.Json.JsonSerializer.SerializeToElement(intervention, TeamWorkspaceCodec.Json);
             }
             if (actor.Length > 0) next.Author = actor;

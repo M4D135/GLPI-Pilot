@@ -321,11 +321,25 @@ async function navigate(id,nextParams={},options={}){
  catch(error){if(!signal.aborted&&error.name!=='AbortError')showError(pageRoot,error);}
  finally{if(local===revision){rendering=null;content.removeAttribute('aria-busy');}}
 }
+let focusedProof = null;
+function focusAssistant(part) {
+ const last = [...document.querySelectorAll('.assistant-msg.is-assistant')].at(-1);
+ if (!last) return;
+ const cards = [...last.querySelectorAll('.assistant-source')];
+ const target = part === 'answer' ? last : cards[part === 'next' ? (cards.indexOf(focusedProof) + 1) % cards.length : 0];
+ if (!target) return;
+ focusedProof = part === 'answer' ? null : target;
+ target.closest('.assistant-sources-block')?.querySelector('.assistant-more')?.click();
+ for(let n=target.parentElement; n; n=n.parentElement) if(n.tagName==='DETAILS') n.open=true;
+ target.tabIndex = -1; target.focus(); target.scrollIntoView({block:'nearest'});
+}
 const palette=createCommandPalette({api:sessionApi,navigate,getPageSignal:()=>controller?.signal,getState:()=>state,notify,getCommands:()=>({
  ticketLookup:state.session.capabilities?.ticketDetails!==false,
  pages:navigationModel(pages,state.settings?.interface||{},true).map(page=>({id:`page:${page.id}`,label:page.label,keywords:page.description,icon:page.icon,
   active:page.id===current,run:()=>navigate(page.id)})),
  actions:[
+  ...(current === 'relais' ? [['answer','Dernière réponse'],['first','Première source'],['next','Source suivante']].map(([part,label])=>({
+    id:'assistant:'+part,label,icon:'spark',keywords:'assistant preuve citation référence',run:()=>requestAnimationFrame(()=>focusAssistant(part))})) : []),
   {id:'action:identity',label:'Sélectionner une identité',icon:'users',keywords:'moi mon profil nom prénom mes tickets interventions',run:()=>chooseIdentity()},
   {id:'action:fold-navigation',label:navCollapsed?'Déplier le menu':'Replier le menu',icon:'panel',keywords:'menu navigation barre latérale Ctrl B',run:()=>toggleNavigation()},
   {id:'action:navigation',label:'Personnaliser la navigation',icon:'settings',keywords:'menu groupes favoris',run:customizeNavigation},
@@ -380,7 +394,7 @@ async function start(){
   el('option',{value:'simulation',text:'Démonstration'}));
  sourceSelector.addEventListener('change',async()=>{const requested=sourceSelector.value;await selectDataSource(requested);sessionChanged();});
  refreshButton=button('Actualiser',()=>sourceMode()==='live'&&['home','data','pilot','pilot-weather','records','tickets'].includes(current)?collectLive():refreshCurrentPage(),{icon:'refresh',title:'Actualiser cet espace',attributes:{'aria-label':'Actualiser'}});
- const topbar=el('header',{class:'topbar'},el('div',{class:'breadcrumb'},navToggle,el('span',{class:'breadcrumb-home',text:'GLPI-AIPilot'}),el('span',{class:'breadcrumb-separator',text:'/','aria-hidden':'true'}),el('strong',{id:'breadcrumb-page',text:'GLPI-AIPilot'})),el('div',{class:'top-actions'},sourceLabel,sourceSelector,identityTrigger,button('Assistant',()=>navigate('relais'),{icon:'spark',title:'Ouvrir l’assistant : questions sur GLPI et solutions des tickets résolus'}),el('button',{type:'button',class:'search-command',onClick:commandPalette,title:'Rechercher un écran, une action ou un ticket (Ctrl K)','aria-label':'Rechercher un écran, une action ou un ticket'},icon('search'),el('span',{text:'Rechercher'}),el('kbd',{text:'Ctrl K'})),el('div',{class:'segmented theme-switch',role:'group','aria-label':'Thème'},...themes.map(theme=>el('button',{type:'button','data-set':theme.id,'aria-pressed':'false','aria-label':theme.label,title:theme.label,onClick:()=>setTheme(theme.id)},icon(theme.icon))))));
+ const topbar=el('header',{class:'topbar'},el('div',{class:'breadcrumb'},navToggle,el('span',{class:'breadcrumb-home',text:'GLPI-AIPilot'}),el('span',{class:'breadcrumb-separator',text:'/','aria-hidden':'true'}),el('strong',{id:'breadcrumb-page',text:'GLPI-AIPilot'})),el('div',{class:'top-actions'},sourceLabel,sourceSelector,identityTrigger,el('button',{type:'button',class:'btn',onClick:()=>navigate('relais'),title:'Ouvrir l’assistant'},icon('spark'),'Assistant',el('span',{'data-relais-activity':'true',role:'status',hidden:true})),el('button',{type:'button',class:'search-command',onClick:commandPalette,title:'Rechercher un écran, une action ou un ticket (Ctrl K)','aria-label':'Rechercher un écran, une action ou un ticket'},icon('search'),el('span',{text:'Rechercher'}),el('kbd',{text:'Ctrl K'})),el('div',{class:'segmented theme-switch',role:'group','aria-label':'Thème'},...themes.map(theme=>el('button',{type:'button','data-set':theme.id,'aria-pressed':'false','aria-label':theme.label,title:theme.label,onClick:()=>setTheme(theme.id)},icon(theme.icon))))));
  testFileName=el('span',{class:'local-test-file-name'});testFileDetails=el('span',{class:'local-test-details'});testExit=button('Quitter la simulation',exitLocalTest,{icon:'close'});
  testBanner=el('aside',{class:'local-test-banner',hidden:true,'aria-label':'Mode simulation'},icon('folder'),el('div',{class:'local-test-copy'},el('strong',{text:'Simulation'}),testFileName,testFileDetails),testExit);
  root.replaceChildren(el('div',{class:'shell'},sidebar,topbar,el('main',{class:'workspace'},testBanner,el('div',{class:'page-heading'},el('div',{},groupTitle,pageTitle),refreshButton),content),el('footer',{class:'statusbar'},el('span',{class:'local-dot'}),statusLabel,progress,cancel,button('Journal',openLog,{icon:'log'}),button('−',()=>changeZoom(-5),{title:'Réduire le zoom',attributes:{'aria-label':'Réduire le zoom'}}),button(`${state.settings.interfaceZoomPercent} %`,()=>changeZoom(0),{title:'Revenir à 100 %',attributes:{id:'zoom-label','aria-label':'Réinitialiser le zoom'}}),button('+',()=>changeZoom(5),{title:'Augmenter le zoom',attributes:{'aria-label':'Augmenter le zoom'}}))),overlay,railTip);

@@ -177,7 +177,7 @@ public sealed partial class PilotApplication
             .SelectMany(row => row.Document.Tickets).Select(ticket => ticket.Key).ToHashSet(StringComparer.Ordinal);
         bool Overlap(FieldPreparationDocument doc) => doc.Plan.Owner.Kind == "ticket" && visited.Contains(doc.Plan.Owner.Key);
         bool Excluded((TeamWorkspaceItem Item, FieldPreparationDocument Document, FieldObservation Observation) row) => row.Item.Conflicts > 0 || !row.Observation.Verified;
-        var summary = FieldPreparationService.Summarize(selected.Where(row => !Excluded(row)).Select(row => row.Document.Plan));
+        var summary = FieldPreparationService.Summarize(selected.Where(row => !Excluded(row)).Select(row => row.Document.Plan), tourId: tour);
         var warnings = summary.Warnings.ToList();
         if (selected.Any(row => row.Item.Conflicts > 0)) warnings.Add("Les préparations en conflit sont exclues des totaux. Comparez leurs versions pour les réintégrer.");
         if (selected.Any(row => !row.Observation.Verified)) warnings.Add("Les fiches dont la source a disparu ou reste non vérifiée sont conservées mais exclues des besoins de départ vérifiés.");
@@ -300,7 +300,7 @@ public sealed partial class PilotApplication
                 id = group.First().Plan.Id, label = group.First().Plan.Title,
                 reason = "Matériel déjà prévu ensemble dans " + group.Count().ToString(CultureInfo.InvariantCulture) + " préparation(s) récente(s). Vérifiez quantités et compatibilité avant l’ajout.",
                 lines = group.First().Plan.Lines.Select(line => { var reference = references[line.ReferenceId]; return new FieldMaterialLine
-                { ReferenceId = reference.Id, Code = reference.Code, Label = reference.Label, Unit = reference.Unit, Quantity = line.Quantity,
+                { ReferenceId = reference.Id, Code = reference.Code, Label = reference.Label, Unit = reference.Unit, Quantity = line.Quantity, Reusable = line.Reusable,
                   Category = catalogue.Catalogue.Categories.Single(category => category.Id == reference.CategoryId).Name, Note = reference.Note }; }).ToArray()
             }).ToArray();
         return new { suggestions, catalogueRevision = catalogue.Item?.Revision ?? 0, message = "Suggestions locales issues des préparations, sans IA distante, sans ajout automatique ni garantie de compatibilité." };

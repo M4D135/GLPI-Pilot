@@ -5,7 +5,7 @@ import { readPreference, savePreference, readGenerationPreference, saveGeneratio
 import { relaisGenerationControls, generationLabel } from './relais-generation.js';
 import { relaisMemory } from './relais-memory.js';
 import { assistantComponents, replyComponents, selectedAssistantModel } from './relais-components.js';
-import { openRelaisDocuments, openRelaisDocument } from './relais-documents.js';
+import { openRelaisDocuments, openRelaisDocument, recordGuideUse, clearGuideUsage } from './relais-documents.js';
 import { relaisConversations, conversationSourceCard } from './relais-conversations.js';
 import { relaisJournal } from './relais-journal.js';
 
@@ -92,6 +92,10 @@ function resetContext({ keepHistory = false } = {}) {
   chat.readOnly = false; chat.title = ''; if (!keepHistory) env.page?.history?.setSelected('');
   chat.scope.abort(); chat.scope = new AbortController();
 }
+function activity(text = '') {
+  const label = document.querySelector('[data-relais-activity]');
+  if (label) { label.textContent = text ? ' · ' + text : ''; label.hidden = !text; }
+}
 function stopPending(reason) {
   if (!chat.pending) return;
   chat.pending.reason = reason; chat.pending.controller.abort();
@@ -99,7 +103,8 @@ function stopPending(reason) {
 // The page can disappear while a question is running. Only a change of access or data scope retires the thread.
 export function clearRelaisContext() {
   if (!chat.thread) return;
-  stopPending('context'); resetContext(); chat.thread.replaceChildren();
+  clearGuideUsage();
+  activity(); stopPending('context'); resetContext(); chat.thread.replaceChildren();
 }
 function questionScope(session) {
   const profile = session?.profile;
@@ -112,7 +117,9 @@ function watchQuestion(api, pending) {
     if (chat.pending === pending && !pending.controller.signal.aborted && event?.requestId === pending.requestId) fn(event);
   };
   const off = [
-    api.on('relais.agent.progress', receive(event => { if (event.label) pending.step.textContent = event.label; })),
+    api.on('relais.agent.progress', receive(event => { if (event.label && pending.step.textContent !== event.label) {
+      pending.step.textContent = event.label; pending.phaseAt = performance.now();
+    } })),
     api.on('relais.answer.text', receive(event => pending.show(event.text || ''))),
     api.on('relais.answer.early', receive(event => pending.early(event.text || ''))),
     api.on('relais.components', receive(event => pending.components.update(event.components))),
@@ -167,6 +174,9 @@ function send(question, options = {}) {
   const text = String(question ?? '').trim();
   if (!text || chat.pending || chat.sending || !env.page?.ready()) return false;
   if (text.length > LIMITS[chat.source]) { env.page.hint(`La question dépasse ${formatNumber(LIMITS[chat.source])} caractères.`); return false; }
+  if (!env.user && (options.only || options.withoutMemory || options.omitMemory || chat.isolated)) {
+    resetContext(); chat.isolated = !!(options.only || options.withoutMemory || options.omitMemory);
+  }
   if (chat.source === 'live') freshLiveContext();
   invalidatePreview(); retireDraft();
   const reply = assistantMessage();
@@ -196,7 +206,7 @@ async function run(request, reply) {
   reply.bubble.replaceChildren(...componentNodes(true), progress);
   const writing = el('div', { class: 'assistant-written is-writing' });
   // Under strict evidence a model that writes shows nothing while it writes: the passages found are shown first, then the answer replaces them.
-  const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Passages trouvés · le modèle vérifie sa réponse' });
+  const earlyLabel = el('p', { class: 'assistant-early-label', text: 'Premiers éléments · vérification en cours' });
   const earlyBlock = el('div', { class: 'assistant-early' }, earlyLabel);
   const early = text => {
     if (!text) { earlyBlock.remove(); return; }
@@ -214,15 +224,31 @@ async function run(request, reply) {
   const { api, state } = env, signal = controller.signal;
   chat.pending = { controller, requestId, reply, step, clock, show, early, components, started: performance.now(),
     scope: questionScope(state.session), reason: '' };
+  activity('Recherche en cours');
   const unwatch = watchQuestion(api, chat.pending);
   env.page?.paint();
   // A message taken for a word to the memory may be asked as it is.
   const plain = { ...(request.plain ? { plain: true } : {}), ...(request.search ? { search: true } : {}) }, ask = () => send(request.text, { display: request.display, plain: true });
+  const noRecall = !!(request.only || request.withoutMemory);
+  const scopeOptions = noRecall ? { memory: false, learn: false, history: false, plain: true,
+    ...(request.only ? { documents: false, sheets: false } : {}) } : request.omitMemory ? {
+      omitMemory: request.omitMemory, history: false, learn: false, plain: true
+    } : {};
   try {
+    if (!env.user && request.only === 'documents') {
+      const result = await api.call('relais.documents.query', { question: request.text }, { signal });
+      signal.throwIfAborted();
+      recordGuideUse({ sources: result.sources.map(document => ({ document })) });
+      const cards = result.sources.map((item, i) => documentCard(item, i + 1));
+      reply.bubble.replaceChildren(el('p', { class: 'assistant-answer', text: cards.length
+        ? 'Documents de ce poste uniquement · extraits correspondants' : 'Aucun extrait correspondant dans les documents de ce poste.' }));
+      if (cards.length) reply.bubble.append(sourcesBlock(cards));
+      return;
+    }
     if (request.source === 'cache') {
-      const result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
+      let result = await api.call('library.relais.ask', { installation: chat.installation, question: request.text, previous: previousQuestions(),
         thread: chat.exchange, useModel: readPreference('model') === 'on', sheets: readPreference('sheets') === 'on', broad: !!request.broad,
-        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference() }, { signal });
+        memory: remembers(), learn: learns(), history: keepsHistory(), documents: documentsEnabled(), ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...plain, conversationId: chat.id, historyConversationId: chat.id, requestId, ...reasoning(), ...readGenerationPreference(), ...scopeOptions }, { signal });
       if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
       // What speaks to the memory is neither a question nor a part of the exchange.
       if (result.mode === 'memory') { reply.bubble.replaceChildren(...memory.reply(result, { ...place('cache'), answer: chat.exchange?.answer || '' }, ask)); return; }
@@ -230,17 +256,20 @@ async function run(request, reply) {
       // still concerns the previous answer.
       if (result.mode !== 'chat' && result.mode !== 'describe') { chat.asked.push(request.text); if (chat.asked.length > 6) chat.asked.shift(); }
       if (result.thread) chat.exchange = result.thread;
+      if (!env.user && documentsEnabled() && !request.only) recordGuideUse(result);
       components.update(result.components);
+      if (!env.user && !result.sources?.length && !result.points?.length && !result.similar?.length && !['chat', 'describe', 'memory'].includes(result.mode))
+        result = { ...result, notice: [result.notice, 'Recherche locale uniquement. Une absence dans l’index de ce poste ne permet pas de conclure sur GLPI.'].filter(Boolean).join(' ') };
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(result.notice), ...failedNote(result.historyNotice), ...localReply(result, request, reply), ...generationNote(result),
         ...[memory.learning?.(result.learning, place('cache')), judged(result)].filter(Boolean));
     } else {
       const agent = env.agent || {};
-      let action = env.user ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
+      let action = env.user || noRecall || request.omitMemory ? { state: 'search' } : await api.call('library.relais.action.prepare', { question: request.text, installation: agent.installation,
         conversationId: chat.liveId, inspectOpen: !!request.inspectOpen, expectedTicketId: request.expectedTicketId || '', memory: remembers(), ...plain }, { signal });
       signal.throwIfAborted();
       let answer = null;
       if (action.state === 'search') {
-        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...readGenerationPreference(), ...plain, requestId };
+        const args = { question: request.text, audience: audience(), conversationId: chat.liveId, historyConversationId: chat.id, history: keepsHistory(), sheets: readPreference('sheets') === 'on', memory: remembers(), learn: learns(), documents: documentsEnabled(), useModel: readPreference('model') === 'on', ...(readPreference('rerank') === 'on' ? { rerank: true } : {}), ...readGenerationPreference(), ...plain, ...scopeOptions, requestId };
         if (!env.user) Object.assign(args, { modelId: agent.modelId || agent.selectedId || '', reasoning: readPreference('reasoning'), decisionMode: readPreference('decision') });
         answer = await api.call('relais.agent.ask', args, { signal });
         if (signal.aborted) throw new DOMException('Interrompu', 'AbortError');
@@ -248,6 +277,7 @@ async function run(request, reply) {
         chat.liveId = answer.conversationId; chat.liveRevision = state.session?.revision; chat.liveUsed = Date.now();
         action = env.user ? null : answer.action;
       }
+      if (!env.user && answer && documentsEnabled() && !request.only) recordGuideUse(answer);
       components.update(answer?.components);
       reply.bubble.replaceChildren(...componentNodes(), ...failedNote(answer?.steps?.find(item => item.tool === 'harness-failed')?.label), ...failedNote(answer?.historyNotice), ...liveReply(answer, action, request, reply), ...generationNote(answer),
         ...[memory.learning?.(answer?.learning, place('live')), judged(answer ?? action)].filter(Boolean));
@@ -259,17 +289,25 @@ async function run(request, reply) {
       : chat.pending?.reason === 'sources' ? 'Réponse interrompue : les documents inclus dans la recherche ont changé.' : 'Réponse arrêtée.';
     components.update(null, true);
     reply.bubble.replaceChildren(...componentNodes(), el('p', { class: 'assistant-error', text }), suggestions([{ label: 'Réessayer', run: () => retry(request, reply) }]));
+    if (stopped && chat.pending?.reason === 'stop' && earlyBlock.parentNode === null &&
+        earlyBlock.childElementCount > 1 && chat.pending.scope === questionScope(state.session)) {
+      earlyLabel.textContent = 'Recherche interrompue · éléments provisoires uniquement';
+      reply.bubble.append(el('details', {}, el('summary', { text: 'Voir les éléments obtenus avant l’arrêt' }), earlyBlock));
+    }
     if (!stopped && env.user && env.page) void env.page.recheck();
   } finally {
     unwatch();
-    if (chat.pending?.controller === controller) chat.pending = null;
+    if (chat.pending?.controller === controller) {
+      chat.pending = null;
+      activity(!env.page && !signal.aborted ? (reply.node.classList.contains('is-error') ? 'À vérifier' : 'Réponse prête') : '');
+    }
     // A background reply must never leave a newly prepared write ready for a later click.
     if (!env.page) { invalidatePreview(); chat.draft?.pause?.(); }
     reply.node.classList.remove('is-pending'); reply.node.removeAttribute('aria-busy');
     env.page?.paint(); env.page?.settle(reply.node);
     if (!env.user) void env.page?.refreshComponents();
     env.page?.refreshAfterReturn?.();
-    if (!signal.aborted && keepsHistory()) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
+    if (!signal.aborted && !noRecall && keepsHistory()) { env.page?.history?.setSelected(chat.id); void env.page?.history?.refresh(); }
   }
 }
 // Every reasoning mode can use OpenCode. The host chooses the actual path and reports it for this reply.
@@ -423,10 +461,10 @@ function writtenReply(result, text, request, cardOf, open) {
     : point.sheet ? sheetCard(point.sheet, index + 1) : cardOf(point, index + 1, sources));
   // Nothing was found, and the application says so itself.
   const unknown = result.mode === 'advice' && !result.mark;
-  return [memory.notes(result.memory), result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
+  return [result.mark ? markNote(result.mark) : null, el('div', { class: 'assistant-written' }, ...answerBlocks(unknown ? spaced(text) : text, cards, result.unverified)),
     doubtNote(result.unverified), cards.length ? sourcesBlock(cards) : null, result.similar?.length ? similarBlock(result.named ? result.similar.length > 1 ? 'Tickets demandés' : 'Ticket demandé' : 'Tickets proches, non retenus', result.similar, open) : null,
     env.user ? null : trace(result.steps, result.stopReason, result.observedAt),
-    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, points)].filter(Boolean);
+    suggestions(result.mode === 'written' ? unsolved() : elsewhere(request)), memoryRow(result, text, request, points), !result.consultation ? recallNotes(result, request) : null].filter(Boolean);
 }
 // What an answer shows may be told to have worked or not, or kept: the sources it cites, as their cards name them.
 function memoryRow(result, answer, request, points = null) {
@@ -477,6 +515,8 @@ function documentCard(document, number, quote = '') {
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: document.name })),
     el('p', { class: 'assistant-meta' }, badge('Document'), el('span', { text: document.location || 'Passage du document' })),
+    document.provenance ? el('p', { class: 'assistant-meta', text: 'Origine déclarée · ' + document.provenance }) : null,
+    /\.xlsx$/i.test(document.name) ? el('small', { text: 'Valeurs mémorisées lors de l’import. Les formules ne sont pas recalculées.' }) : null,
     passage(document.excerpt || '', quote),
     el('div', { class: 'assistant-row' }, control('Lire le passage', () => openRelaisDocument({ api: env.api, signal: env.signal }, document), { icon: 'log' })));
 }
@@ -498,7 +538,7 @@ function localReply(result, request, reply) {
   const points = (result.points || []).filter(point => !env.user || !point.document), sources = new Map((result.sources || []).map(source => [source.key, source]));
   const cards = points.map((point, index) => point.conversation ? conversationCard(point.conversation, index + 1) : point.document ? documentCard(point.document, index + 1, point.quote)
     : point.sheet ? sheetCard(point.sheet, index + 1) : localCard(point, index + 1, sources));
-  const parts = [memory.notes(result.memory), el('p', { class: 'assistant-lead', text: result.message })];
+  const parts = [el('p', { class: 'assistant-lead', text: result.message }), recallNotes(result, request)];
   if (points.length) parts.push(el('ol', { class: 'assistant-points', 'aria-label': points.some(point => point.document || point.conversation) ? 'Passages des sources' : 'Solutions documentées' }, ...points.map((point, index) => {
     const source = sources.get(point.sourceKey), others = point.also?.length || 0;
     if (point.conversation) return el('li', {}, el('q', { text: point.quote || point.conversation.text }), ' ', refChip(index + 1, cards[index]),
@@ -553,6 +593,75 @@ function similarBlock(label, tickets, open, total = 0) {
 }
 
 // GLPI in real time: the answer, the sources read and, for a technician, the write previews.
+function recallNotes(answer, request) {
+  return answer?.memory?.length ? el('details', { class: 'assistant-meta' }, el('summary', { text: 'Rappels de mémoire · ' + answer.memory.length }), memory.notes(answer.memory,
+    env.user || !request || answer.ticketDraft || answer.action ? null : id => {
+      if (chat.pending || chat.sending || chat.source !== request.source) return;
+      env.page?.prepare(request.text, 'omit', id);
+    })) : null;
+}
+// Bind every fragment to the ticket it was actually read from. Never infer an outcome from an instruction.
+function compareEvidence(answer, question) {
+  const sources = (answer.sources || []).filter(s => s.ticketId && s.text && !s.document && !s.conversation);
+  if (!sources.length) return null;
+  const detail = el('details', { class: 'assistant-evidence' }, el('summary', { text: 'Vérifier les faits par ticket' }));
+  const filter = el('input', { type: 'search', placeholder: 'Site, date ou matériel', 'aria-label': 'Filtrer les extraits affichés' });
+  const result = el('div', {});
+  const triggers = [['activer', 'désactiver'], ['installer', 'désinstaller'], ['autoriser', 'interdire']];
+  const words = s => new Set(s.text.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const differs = triggers.some(([a,b]) => sources.some(s => s.verifiedSolution && words(s).has(a) &&
+    sources.some(t => t.verifiedSolution && t.ticketId !== s.ticketId && words(t).has(b))));
+  if (differs) {
+    detail.open = true;
+    detail.append(el('p', { class: 'assistant-note', text: 'Instructions potentiellement opposées. Quelle version et quel environnement utilisez-vous ? Vérifiez chaque procédure séparément.' }));
+  }
+  function draw() {
+    const term = filter.value.trim().toLowerCase();
+    const rows = sources.filter(s => [s.label, s.text].join(' ').toLowerCase().includes(term));
+    result.replaceChildren(el('small', { text: rows.length + ' extraits affichés sur ' + sources.length }));
+    for (const s of rows) {
+      const row = el('section', { class: 'assistant-evidence-row' }, el('strong', { text: s.label }));
+      const lines = s.text.split(/\n+|(?<=[.!?])\s+/);
+      const fact = (name, line) => row.append(el('p', {}, el('strong',{text:name + ' · '}), line || 'Non établi dans cet extrait'));
+      const find = pattern => lines.find(l => pattern.test(l));
+      if (s.verifiedSolution) {
+        fact('Action documentée', s.text);
+        fact('Résultat explicite', find(/\b(?:incident résolu|problème résolu|ne fonctionne toujours pas|test concluant|aucune amélioration|rétabli|fonctionne à nouveau|échec confirmé)\b/i));
+      } else {
+        fact('Observation', s.text);
+        const common = [...new Set(question.toLowerCase().split(/[^\p{L}\p{N}]+/u))].filter(w => w.length >= 3 && !/^(?:les|des|pour|une|avec|dans|qui|que|est|comment|problème|pas|sur|tickets?)$/.test(w) && words(s).has(w));
+        row.append(el('small', { text: (common.length ? 'En commun · ' + common.slice(0,4).join(', ') : 'Correspondance à confirmer') + '. Vérifiez le symptôme et la résolution sur la fiche.' }));
+      }
+      if (/\bqui\b/i.test(question)) fact('Intervenant', find(/(?:technicien|intervenant|attribué à)\s*[:·–-]\s*\S/i));
+      if (/\bquand\b|\bdate\b/i.test(question)) fact('Date citée', find(/\d{1,4}[-/]\d\d[-/]\d{2,4}/));
+      if (/\bcomment\b/i.test(question) && !s.verifiedSolution) fact('Action confirmée', '');
+      result.append(row);
+    }
+  }
+  filter.addEventListener('input', draw);
+  if (sources.length > 1) detail.append(el('div', { class:'assistant-row' }, filter, control('Effacer le filtre', () => { filter.value = ''; draw(); })));
+  detail.addEventListener('toggle', () => { if (detail.open) draw(); });
+  detail.append(result); if (detail.open) draw();
+  return detail;
+}
+
+function liveReceipt(answer) {
+  const x = answer?.consultation;
+  if (!x || env.user) return null;
+  const solutions = new Set((answer.sources || []).filter(s => s.ticketId && s.verifiedSolution).map(s => s.ticketId)).size;
+  const detail = !x.searches && !x.lookups && !x.read ? (answer.searchIncomplete || x.incomplete ? 'GLPI · aucune lecture aboutie' : 'Tickets GLPI non consultés')
+    : 'GLPI · ' + (x.searches && x.empty === x.searches && !x.read ? '0 résultat · ' : '') +
+      [x.searches + ' recherche' + (x.searches === 1 ? '' : 's'), x.read + (x.read === 1 ? ' fiche relue' : ' fiches relues'),
+        solutions + (solutions === 1 ? ' solution citée' : ' solutions citées')].join(' · ');
+  const info = [x.lookups ? x.lookups + ' vérification(s) par numéro' : '',
+    x.memoryRanked ? x.memoryRanked + ' souvenirs classés' : '', x.documentsRanked ? x.documentsRanked + ' extraits de documents classés' : '', x.sourcesRanked ? x.sourcesRanked + ' tickets classés' : '',
+    x.firstReadMs != null ? 'Première fiche après ' + elapsed(x.firstReadMs) : '', 'Durée ' + elapsed(x.elapsedMs)].filter(Boolean);
+  const coverage = env.agent?.titleCoverage;
+  if (coverage) info.push('Index local ' + (coverage.complete ? 'complet pour ses filtres' : 'partiel') + ' · ' +
+    [shortDate(coverage.updatedAt), coverage.status === 'all' ? 'tous statuts' : coverage.status, coverage.entity, coverage.group, coverage.dateFrom, coverage.dateTo].filter(Boolean).join(' · '));
+  return el('details', { class: 'assistant-meta' }, el('summary', { text: detail }), el('p', { text: info.join(' · ') }));
+}
+
 function liveReply(answer, action, request, reply) {
   const parts = [];
   if (answer?.mode === 'incidents') {
@@ -567,7 +676,6 @@ function liveReply(answer, action, request, reply) {
     const cited = answer.talk ? null : /\n\n« ([\s\S]+) » \[(S\d+)\]$/.exec(answer.answer || '');
     const cards = sources.map((source, index) => liveCard(source, index + 1, conversation, answer.observedAt, cited?.[2] === source.key ? cited[1] : ''));
     const refs = new Map(sources.map((source, index) => [source.key, { number: index + 1, card: cards[index] }]));
-    parts.push(memory.notes(answer.memory));
     if (answer.talk) parts.push(talkReply(answer.answer || ''));
     else parts.push(answerText(cited ? answer.answer.slice(0, cited.index) : answer.answer || '', refs));
     if (cited) {
@@ -586,7 +694,7 @@ function liveReply(answer, action, request, reply) {
     if (!env.user) parts.push(trace(answer.steps, stopNote(answer) || LIVE_STOPS[answer.stopReason] || '', answer.observedAt));
     const next = [];
     // A conversation the host has already forgotten has no next page: the divider says so instead of asking « Suite » afresh.
-    if (answer.hasMore) next.push({ label: 'Voir la suite', run: () => {
+    if (answer.hasMore) next.push({ label: answer.searchIncomplete || answer.consultation?.incomplete || stopNote(answer) ? 'Continuer après la dernière page lue' : 'Voir la suite', run: () => {
       if (chat.pending || chat.sending || reply.node !== chat.thread.lastElementChild) return;
       freshLiveContext();
       if (chat.liveId === conversation) send('Suite', { display: 'Voir la suite' });
@@ -602,6 +710,40 @@ function liveReply(answer, action, request, reply) {
     } });
     parts.push(suggestions(next));
     if (!answer.ticketDraft && (env.user ? cards.length : sources.some(source => source.verifiedSolution))) parts.push(memoryRow(answer, answer.answer || '', request));
+  }
+  if (answer?.consultation) parts.push(liveReceipt(answer));
+  if (!env.user && answer && answer.consultation?.read === 0 && !answer.talk && !answer.ticketDraft && !answer.hasMore &&
+      answer.consultation?.searches && !answer.sources?.length)
+    parts.push(el('p', { class: 'assistant-note', text: 'Aucune fiche relue. Précisez le code d’erreur ou le nom du service pour cibler la prochaine recherche.' }));
+  if (!env.user && (answer?.searchIncomplete || answer?.consultation?.incomplete))
+    parts.push(el('p', { class: 'assistant-note', text: 'Recherche partielle. Certaines lectures n’ont pas abouti. Seuls les passages vérifiés sont à retenir.' }));
+  if (answer?.memory?.length && (answer.consultation || !isWritten(answer))) parts.push(recallNotes(answer, request));
+  if (!env.user && answer && !action && !answer.ticketDraft && !answer.talk && answer.mode !== 'memory') {
+    const evidence = (answer.sources || []).filter(s => s.ticketId && s.verifiedSolution && s.text && !s.document && !s.conversation);
+    const check = compareEvidence(answer, request.text);
+    if (check) parts.push(check);
+    const tools = el('details', { class: 'assistant-meta' }, el('summary', { text: 'Poursuivre ou transmettre' }));
+    const group = el('div', { class: 'assistant-row' });
+    group.append(control('Nouvelle piste sans mémoire', () => {
+      if (chat.pending || chat.sending) return;
+      resetContext();
+      append(el('p', { class: 'assistant-divider', text: 'Nouvelle piste · aucun contexte repris' }));
+      env.page?.prepare(request.text, 'isolated');
+    }));
+    if (answer.memory?.length && !request.withoutMemory) group.append(control('Reposer sans les souvenirs', () =>
+      env.page?.prepare(request.text, 'isolated')));
+    if (evidence.length) {
+      const brief = ['Passation · extraits GLPI à vérifier', answer.observedAt && formatDate(answer.observedAt),
+        ...evidence.map(s => 'Ticket #' + s.ticketId + ' · solution documentée\n' + s.text),
+        'À vérifier sur le poste concerné · même contexte et résultat après intervention.'].filter(Boolean).join('\n\n');
+      const preview = el('details', {}, el('summary', { text: 'Relire la passation' }), el('p', { class: 'assistant-answer', text: brief }));
+      preview.append(control('Copier les extraits GLPI', async () => {
+        await env.api.call('app.copy', { text: brief }, { signal: chat.scope.signal });
+        preview.querySelector('summary').textContent = 'Passation copiée';
+      }));
+      tools.append(preview);
+    }
+    tools.append(group); parts.push(tools);
   }
   if (action) parts.push(actionCard(action, request));
   return parts.filter(Boolean);
@@ -623,13 +765,18 @@ function liveCard(source, number, conversation, observedAt, quote) {
   const card = el('article', { class: 'assistant-source', tabIndex: -1, 'aria-label': 'Source ' + number },
     el('header', { class: 'assistant-source-head' }, el('span', { class: 'assistant-source-n', text: String(number) }),
       el('strong', { class: 'assistant-source-title', text: source.label })),
-    el('p', { class: 'assistant-meta' }, source.verifiedSolution ? badge('Solution vérifiée', 'success') : null,
+    el('p', { class: 'assistant-meta' }, source.verifiedSolution ? badge('Solution documentée', 'success') : source.ticketId ? badge('Piste · résolution à vérifier') : null,
       el('span', { text: 'GLPI en direct' + (observedAt ? ' · ' + formatDate(observedAt) : '') })),
     passage(source.text || '', quote));
   // Tickets, objects and searches open in GLPI; a summary of an observation has nothing to open.
   if (!env.user && (source.ticketId || /#\d/.test(source.label) || source.label.startsWith('Recherche GLPI')))
     card.append(el('div', { class: 'assistant-row' },
-      control('Ouvrir dans GLPI', () => env.api.call('relais.agent.open', { conversationId: conversation, key: source.key }), { icon: 'ticket' })));
+      control('Ouvrir dans GLPI', async () => {
+        const result = await env.api.call('relais.agent.open', { conversationId: conversation, key: source.key,
+          passage: source.verifiedSolution ? (quote || source.text || '').slice(0, 1000) : '' }, { signal: chat.scope.signal });
+        if (result?.matched === false && !card.querySelector('.assistant-changed')) card.append(el('p', {
+          class: 'assistant-note assistant-changed', text: 'Le passage exact n’est plus identifiable sur la page ouverte. Vérifiez la version actuelle de la fiche.' }));
+      }, { icon: 'ticket' })));
   return card;
 }
 // A write is prepared, shown, then confirmed by a separate click on that preview only, once, before it expires.
@@ -754,6 +901,15 @@ export async function renderRelais(ctx) {
         paint();
       } }), { icon: 'folder' }),
     el('label', { class: 'assistant-document-enabled' }, documentSwitch, 'Chercher dans les documents'), documentState);
+  const oneShot = user ? null : el('select', { 'aria-label': 'Sources pour la prochaine demande', title: 'Une seule demande. Les recherches ciblées repartent sans contexte ni mémorisation.' },
+    ...[['', 'Sources habituelles'], ['tickets', 'Tickets seuls'], ['documents', 'Documents seuls'], ['conversations', 'Chercher dans mes conversations'], ['isolated', 'Sans rappel de mémoire']]
+      .map(([value, text]) => el('option', { value, text })));
+  let omit = null;
+  if (oneShot) documentScope.append(oneShot);
+  function clearOmission() {
+    omit = null; oneShot?.querySelector('option[value="omit"]')?.remove();
+  }
+  oneShot?.addEventListener('change', clearOmission);
   documentSwitch?.addEventListener('change', () => {
     savePreference('documents', documentSwitch.checked ? 'on' : 'off');
     // Sources excluded from a later question must not survive in its conversational context.
@@ -776,14 +932,17 @@ export async function renderRelais(ctx) {
     label, el('div', { class: 'assistant-compose-box' }, input, sendButton), hint);
   const journal = user ? null : relaisJournal({ api, signal, thread: chat.thread });
   const page = el('section', { class: 'assistant' + (user ? ' is-user' : ''), 'aria-label': 'Assistant' },
-    bar, components?.node, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
+    bar, components ? el('details', { class: 'assistant-status-fold', open: !window.matchMedia('(max-width: 760px)').matches },
+      el('summary', { text: 'Moteurs, index et reclasseur' }), components.node) : null, preferences, documentScope, journal?.node, el('div', { class: 'assistant-stage' }, intro, log), gate, composer);
   const history = relaisConversations({ api, signal,
     getScope: () => ({ source: chat.source, installation: chat.source === 'live' ? env.agent?.installation || '' : chat.installation }),
     onNew: newConversation,
     onOpen: value => {
       if (chat.pending || chat.sending || signal.aborted) return;
       resetContext({ keepHistory: true }); chat.id = value.id; chat.title = value.title; chat.readOnly = !value.restorable;
-      chat.thread.replaceChildren(el('h2', { class: 'assistant-history-title', text: value.title }));
+      chat.thread.replaceChildren(el('h2', { class: 'assistant-history-title', text: value.title }),
+        el('div', { class: 'assistant-row' }, el('small', { text: 'Sujet repris. Si le service ou l’entité a changé, repartez sans ce contexte.' }),
+          control('Repartir sans ce contexte', newConversation)));
       for (const message of value.messages) {
         const content = message.withheld ? 'Message masqué : ses sources ne sont plus accessibles dans votre session.' : message.content;
         let item;
@@ -822,7 +981,17 @@ export async function renderRelais(ctx) {
   function fit() { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; }
   function submit() {
     if (chat.pending || chat.sending) return;
-    if (send(input.value)) { input.value = ''; fit(); input.focus(); }
+    let mode = oneShot?.value;
+    if (!user && !mode && /\b(?:(?:documents?|guides?|pdf|docs?)\s+(?:seuls?|uniquement|seulement)|(?:uniquement|seulement|limite.toi)\s+(?:aux? |dans |selon |à )?(?:les? |mes |mon |ce |ces )?(?:documents?|pdf|docs?|guides?))\b/i.test(input.value))
+      mode = 'documents';
+    if (mode === 'conversations' && input.value.trim()) {
+      historyPanel.open = true; void history.search(input.value); oneShot.value = ''; return;
+    }
+    if (mode === 'omit' && (!omit || omit.id !== chat.id || input.value.trim() !== omit.question)) {
+      clearOmission(); hintWarning('Question modifiée. Choisissez à nouveau les sources.'); return;
+    }
+    if (send(input.value, mode === 'omit' ? { omitMemory: omit.item } : mode === 'isolated' ? { withoutMemory: true } : mode ? { only: mode } : {})) {
+      clearOmission(); if (oneShot) oneShot.value = ''; input.value = ''; fit(); input.focus(); }
   }
   function ready() { return !chat.readOnly && (chat.source === 'live' ? !!env.agent?.available : !user); }
   function paintHint(text = '') {
@@ -836,6 +1005,7 @@ export async function renderRelais(ctx) {
     generation.update({ disabled: busy || !useModel.checked });
     useModel.disabled = useMemory.disabled = keepHistory.disabled = busy;
     learnMemory.disabled = busy || !keepHistory.checked;
+    if (oneShot) oneShot.disabled = busy;
     history.node.inert = busy; history.node.setAttribute('aria-busy', String(busy));
     if (searchDepth) searchDepth.disabled = busy;
     for (const node of sourceButtons) { node.setAttribute('aria-pressed', String(node.dataset.source === chat.source)); node.disabled = busy; }
@@ -844,7 +1014,7 @@ export async function renderRelais(ctx) {
     stateText.textContent = user ? (available ? 'Connecté à GLPI' : 'Connexion requise')
       : live ? (available ? 'Session GLPI ouverte' : env.agent?.canConnect ? 'Session GLPI à ouvrir' : 'Indisponible avec la source actuelle')
         : chat.installation ? 'Fiches de ' + hostOf(chat.installation) : hasDocuments() ? 'Documents de ce poste' : 'Conversation et mémoire de ce poste';
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
     if (documentSwitch) {
       documentSwitch.checked = documentsEnabled(); documentSwitch.disabled = busy;
       const activeDocuments = (env.documents?.documents || []).filter(item => item.enabled), passages = activeDocuments.reduce((sum, item) => sum + (item.passages || 0), 0);
@@ -870,7 +1040,9 @@ export async function renderRelais(ctx) {
   }
   function tick() {
     if (!chat.pending) return clearInterval(ticker);
-    chat.pending.clock.textContent = elapsed(performance.now() - chat.pending.started);
+    const now = performance.now();
+    chat.pending.clock.textContent = elapsed(now - chat.pending.started) +
+      (chat.pending.phaseAt ? ' · étape ' + elapsed(now - chat.pending.phaseAt) : '');
   }
   // The empty state and the gate are rebuilt only when what they say changes: a refresh of the header keeps the focus
   // where it is, an error beside the connection stays, and the gate is not announced again.
@@ -960,7 +1132,7 @@ export async function renderRelais(ctx) {
     if (signal.aborted || generation !== harnessRead || env.page?.paint !== paint) return;
     env.harness = latest || { unreadable: true };
     env.kbza = kbza;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
   }
   // A reply that fits above the composer is shown whole at the end of the thread; a longer one is read from its question.
   function settle(node) {
@@ -980,12 +1152,21 @@ export async function renderRelais(ctx) {
   }
   function fill(text) { input.value = text; fit(); input.focus(); input.select(); }
   function hintWarning(text) { paintHint(text); hint.classList.add('is-warning'); }
-  env.page = { ready, paint, settle, follow, fill, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
+  activity(chat.pending ? "Recherche en cours" : "");
+  env.page = { ready, paint, settle, follow, fill, prepare(text, mode, item) {
+    clearOmission();
+    if (oneShot && mode === 'omit') {
+      omit = { item, question: text, id: chat.id };
+      oneShot.append(el('option', { value: 'omit', text: 'Un souvenir écarté · envoyer pour relancer' }));
+    }
+    if (oneShot) oneShot.value = mode;
+    fill(text);
+  }, recheck, refreshComponents, history, journal, hint: hintWarning, focus: () => input.focus() };
 
   const offVectors = user ? () => {} : api.on('relais.vectors.progress', event => {
     if (!event || !env.agent || signal.aborted) return;
     env.agent.vectors = event;
-    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, useModel: readPreference('model') === 'on' });
+    components?.update({ agent: env.agent, library: env.library, harness: env.harness, documents: env.documents, kbza: env.kbza, source: chat.source, rerank: readPreference('rerank') === 'on', useModel: readPreference('model') === 'on' });
   });
   // The state shown in the header follows the session and the library while the page is open.
   let refresh = 0;

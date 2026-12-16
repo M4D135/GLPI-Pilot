@@ -95,8 +95,33 @@ public sealed partial class PilotApplication
         ct.ThrowIfCancellationRequested(); _analyticsComparison = result;
         var c = result.Comparison;
         return new { comparisonId = result.Id, c.Compatible, c.Warnings, c.AddedColumns, c.RemovedColumns, c.Added, c.Absent, c.Changed, c.Unchanged,
-            c.ResolutionsObserved, c.ReopeningsObserved, c.ReassignmentsObserved, c.Truncated, c.Summary, count = c.Changes.Count,
+            c.ActiveStock, c.ResolutionsObserved, c.ReopeningsObserved, c.ReassignmentsObserved, c.Truncated, c.Summary, count = c.Changes.Count,
+            columnChanges = AnalyticsColumnChanges(result.Before, result.After),
             before = AnalyticsMetadata(result.Before.Metadata), after = AnalyticsMetadata(result.After.Metadata) };
+    }
+    private static IEnumerable<string> AnalyticsColumnChanges(SnapshotDocument before, SnapshotDocument after)
+    {
+        var current = DashboardService.ResolveColumns(after.Data.Headers, after.Dashboard).ToDictionary(column => column.Role);
+        foreach (var old in DashboardService.ResolveColumns(before.Data.Headers, before.Dashboard))
+        {
+            var next = current[old.Role];
+            var impact = old.Role switch
+            {
+                "resolved" => "délais et calendrier des résolutions",
+                "created" => "âge, ancienneté et délais",
+                "due" => "échéances et retards",
+                "status" => "stock actif et transitions",
+                "group" or "assignee" => "répartitions et réaffectations",
+                "id" => "comparaison des tickets et rapprochements",
+                _ => "filtres et requêtes sur ce champ"
+            };
+            if (next.State == "ambiguous" && old.State != "ambiguous")
+                yield return $"{old.Label} · plusieurs colonnes possibles. À vérifier pour les {impact}.";
+            else if (old.Index.HasValue && !next.Index.HasValue)
+                yield return $"« {old.Header} » manquante · {impact} à vérifier.";
+            else if (old.Index.HasValue && next.Index.HasValue && old.Header != next.Header)
+                yield return $"{old.Label} · nouveau libellé ou correspondance « {old.Header} » → « {next.Header} » · {impact}.";
+        }
     }
     private (string Id, SnapshotDocument Before, SnapshotDocument After, SnapshotComparison Comparison) RequireAnalyticsComparison(JsonElement args)
         => _analyticsComparison is { } value && value.Id == Text(args, "comparisonId", 96) ? value : throw new InvalidOperationException("Comparaison expirée. Relancez-la.");

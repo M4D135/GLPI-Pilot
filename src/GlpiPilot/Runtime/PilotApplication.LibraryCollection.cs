@@ -56,10 +56,12 @@ public sealed partial class PilotApplication
             var state = await TicketLibrary.CollectionStateAsync(context.Fingerprint, ct).ConfigureAwait(false);
             var report = state.RunId.Length == 0 ? null : await TicketLibrary.GetCaptureAsync(state.RunId, ct).ConfigureAwait(false);
             var availability = state.RunId.Length == 0 ? null : await TicketLibrary.CaptureAvailabilityAsync(state.RunId, ct).ConfigureAwait(false);
-            var readiness = state.RunId.Length == 0 ? null : await TicketLibrary.CaptureKnowledgeReadinessAsync(state.RunId, ct).ConfigureAwait(false);
+            var readiness = state.RunId.Length == 0 ? null : await TicketLibrary.CaptureKnowledgeReadinessAsync(state.RunId, ct, countSolutions: true).ConfigureAwait(false);
             var selection = await CollectionScopeModelAsync(state, context, args, ct).ConfigureAwait(false);
             var restorationPending = AutomaticRestorationPending();
             return new { state, report, availability, readiness, preflight = selection.Preflight, installation = context.Installation, activity = ReadCollectionActivity(), applicationMustRemainOpen = true,
+                windowSize = Math.Clamp(state.Options.LargeInventory ? TicketLibraryStore.CollectionWindowSize : Settings.MaxRows, 1, TicketLibraryStore.CollectionWindowSize),
+                maxRows = Settings.MaxRows,
                 selection.Scope, selection.Catalog, selection.Coverage, selection.Inventory, selection.Available, selection.Message, selection.Warnings, selection.Teams,
                 automaticBlocked = state.Options.Automatic && (!state.Scope.Enabled || restorationPending),
                 automaticBlockReason = restorationPending ? AutomaticRestorationMessage : "" };
@@ -235,6 +237,14 @@ public sealed partial class PilotApplication
                     { budget.Cancel(); token.ThrowIfCancellationRequested(); }
                     await lease.VerifyAsync(token).ConfigureAwait(false);
                 });
+            void SaveTiming(TicketLibraryCaptureReport report)
+            {
+                var requests = ReadCollectionActivity().Requests;
+                if (mode != "incremental" || !report.IsSuccessful || requests < 1 || report.Targeted < 1) return;
+                state.Timings ??= new();
+                state.Timings.Add(new(plan != null, allTabs, report.Targeted, report.Read, requests, pacing.WorkSeconds));
+                state.Timings = state.Timings.TakeLast(12).ToList();
+            }
             if (mode == "resume")
             {
                 runId = resumeId;
@@ -261,7 +271,7 @@ public sealed partial class PilotApplication
                 var fullyCovered = ReadCollectionActivity().Coverage is { Selected: > 0, ToRead: 0 };
                 var successful = completedReport.IsSuccessful && fullyCovered && readiness.IsReady;
                 outcome = successful ? "completed" : "attention";
-                if (successful) state.LastSuccess = DateTimeOffset.UtcNow;
+                if (successful) { state.LastSuccess = DateTimeOffset.UtcNow; SaveTiming(completedReport); }
                 var completionMessage = completedReport.Message + " · Périmètre ciblé vérifié par lots."
                     + " " + readiness.Message;
                 CollectionDiagnostic(journal, "completed", "Passage terminé", "collection-completed", completionMessage,
@@ -327,7 +337,8 @@ public sealed partial class PilotApplication
                             else
                             {
                                 await local.RecordCaptureReadingAsync(runId, key, ct).ConfigureAwait(false);
-                                var detail = await Browser.ReadTicketLibraryDetailsAsync(seed.Ticket, settings, Progress(), ct, allTabs || observed.Document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader).ConfigureAwait(false);
+                                var detail = await LibraryCollectionPacer.ReadDetailAsync(() => Browser.ReadTicketLibraryDetailsAsync(
+                                    seed.Ticket, settings, Progress(), ct, allTabs || observed.Document.ReaderSignature == TicketLibraryAcquisition.AllTabsReader)).ConfigureAwait(false);
                                 await local.SaveCaptureDetailAsync(runId, seed, detail, observed.Document.LocalRevision, ct).ConfigureAwait(false);
                                 lastRead = seed.Ticket;
                             }
@@ -393,7 +404,7 @@ public sealed partial class PilotApplication
                 var readiness = await local.CaptureKnowledgeReadinessAsync(runId, ct).ConfigureAwait(false);
                 var successful = completedReport.IsSuccessful && readiness.IsReady;
                 outcome = successful ? "completed" : "attention";
-                if (successful) state.LastSuccess = DateTimeOffset.UtcNow;
+                if (successful) { state.LastSuccess = DateTimeOffset.UtcNow; SaveTiming(completedReport); }
                 var completionMessage = completedReport.Message + (finalVerified ? " · Périmètre final confirmé." : " · Fraîcheur finale à confirmer.")
                     + " " + readiness.Message;
                 CollectionDiagnostic(journal, "completed", "Passage terminé", "collection-completed", completionMessage,

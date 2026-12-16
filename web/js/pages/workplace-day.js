@@ -1,6 +1,76 @@
 import {fileSourceUnavailable} from '../ui.js';
+import { openPersonalTicket } from './workplace-common.js';
 import { el, button, card, toolbar, input, select, field, dialog, confirm, badge, empty } from '../ui.js';
 import { call, run, message, revision, note, pre, date, heading, dataTable, pager, tabs, checkbox, personalEditor, textArea, ticketButton } from './workplace-common.js';
+
+function renderHandover(ctx, body, revision) {
+  const hours = input('12', { type: 'number', min: 1, max: 72, required: true });
+  const rows = el('div'), output = textArea('', 100000, 8), all = checkbox(false, 'Inclure les autres dossiers actifs');
+  output.readOnly = true;
+  const labels = { team: 'Équipe', requester: 'Demandeur', supplier: 'Fournisseur', unknown: 'À qualifier' };
+  const selected = new Set(), confirmed = new Set();
+  let version = 0;
+  const refresh = run(ctx, async () => {
+    if (!hours.reportValidity()) return;
+    const request = ++version;
+    const data = await call(ctx, 'workplace.day.handover', { revision, hours: Number(hours.value) });
+    if (request !== version) return;
+    const items = data.items.filter(i => all.control.checked || i.noNext || i.waiting || i.due || i.waitingFor || i.inferred !== 'unknown');
+    let page = 0;
+    function reason(i) {
+      const owner = i.waitingFor || i.inferred;
+      return [i.noNext && 'Prochaine action à préciser', (i.waiting || owner !== 'unknown') && 'Réponse attendue · ' + labels[owner],
+        i.due && (Date.parse(i.due) < Date.parse(data.now) ? 'En retard · ' : 'Échéance GLPI · ') + date(i.due)].filter(Boolean).join(' — ') || 'Point de situation';
+    }
+    // The exported text is built exclusively from numeric references, dates and fixed labels.
+    function compose() {
+      const chosen = items.filter(i => selected.has(i.ticketKey));
+      output.value = chosen.length ? ['Relève jusqu’au ' + date(data.end) + ' · relevé du ' + date(data.extractedAt),
+        ...[true, false].flatMap(flag => {
+          const lines = chosen.filter(i => confirmed.has(i.ticketKey) === flag).map(i => '• nº ' + i.id + ' — ' + reason(i));
+          return lines.length ? ['', flag ? 'Engagements confirmés par le technicien' : 'Suggestions à examiner', ...lines] : [];
+        })].join('\n') : '';
+    }
+    function drawRows() {
+      rows.replaceChildren(note('Dossiers actifs attribués ou conservés · échéances jusqu’au ' + date(data.end) + '. Les attentes sont déduites des derniers suivis datés disponibles ou corrigées localement.'),
+        ...items.slice(page * 25, page * 25 + 25).map(i => {
+          const key = i.ticketKey, include = checkbox(selected.has(key), 'Transmettre'), commit = checkbox(confirmed.has(key), 'Engagement confirmé');
+          const owner = select([{ value: '', label: 'Automatique · ' + labels[i.inferred] }, ...Object.entries(labels).map(([value, label]) => ({ value, label }))], i.waitingFor);
+          const summary = note(reason(i));
+          include.control.onchange = () => { if (include.control.checked) selected.add(key); else { selected.delete(key); confirmed.delete(key); commit.control.checked = false; } compose(); };
+          commit.control.onchange = () => { if (commit.control.checked) { confirmed.add(key); selected.add(key); include.control.checked = true; } else confirmed.delete(key); compose(); };
+          owner.onchange = run(ctx, async () => {
+            owner.disabled = true;
+            try {
+              await call(ctx, 'workplace.day.handover', { revision, ticketKey: key, waitingFor: owner.value });
+              i.waitingFor = owner.value; summary.textContent = reason(i); confirmed.delete(key); commit.control.checked = false; compose();
+            } finally { owner.value = i.waitingFor; owner.disabled = false; }
+          });
+          return el('article', {}, el('strong', { text: 'Nº ' + i.id + ' · ' + i.title }), summary,
+            toolbar(include.element, commit.element, field('Attente locale', owner)));
+        }), items.length ? pager(page, 25, items.length, n => { page = n; drawRows(); }) : note('Aucun dossier correspondant.'));
+      compose();
+    }
+    drawRows();
+  });
+  hours.onchange = all.control.onchange = refresh;
+  body.replaceChildren(toolbar(field('Durée du service en heures', hours), all.element), rows,
+    field('Texte à transmettre sans titres, notes ni brouillons', output), button('Sélectionner le texte à copier', () => { output.focus(); output.select(); }));
+  void refresh();
+}
+
+async function possibleOutages(ctx, body, revision) {
+  const data = await call(ctx, 'workplace.day.outages', { revision });
+  if (data.message) { body.replaceChildren(note(data.message)); return; }
+  body.replaceChildren(note('Hypothèses du ' + data.day + ' · trois demandes ou plus sur un même service, sur 60 minutes lorsque les heures sont lisibles. Tickets non résolus identifiables du relevé, y compris les statuts inconnus. ' + (data.complete ? '' : 'Couverture partielle.')),
+    ...data.groups.map(group => el('details', {},
+      el('summary', { text: 'Hypothèse · ' + group.service + ' · ' + (group.site || 'Site inconnu') + ' · ' + group.range + ' · ' + group.tickets.length + ' dossiers' }),
+      note(group.terms.length ? 'Mots communs dans au moins trois titres · ' + group.terms.join(', ') : 'Pas de symptôme commun confirmé par les titres. Vérifiez le lien entre ces demandes.'),
+      !group.site || !group.timed ? note('Rapprochement moins précis. Le lieu ou le créneau exact reste à vérifier.') : null,
+      ...group.tickets.map(t => toolbar(ticketButton(t.id, () => ctx.navigate('tickets', { rowIndex: t.rowIndex, revision: data.revision })),
+        el('span', { text: t.time + ' · ' + t.title }))))),
+    ...(data.groups.length ? [] : [note('Aucun groupe identifiable sur la journée du relevé.')]));
+}
 
 export async function renderDay(ctx) {
   const prefs = await call(ctx, 'workplace.get'); let page = 0; let active = ctx.params?.section || 'list'; let selected = null; let currentData; let disposed = false;
@@ -11,7 +81,8 @@ export async function renderDay(ctx) {
   const choose = async row => {
     const selectedRevision = currentData.revision;
     selected = row; await call(ctx, 'workplace.preferences.save', { daySelectedKey: row.ticketKey, daySearch: search.value, dayScope: Number(scope.value) });
-    const ticket = await call(ctx, 'workplace.ticket.open', row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision });
+    const ticket = await openPersonalTicket(ctx, row.saved ? { ticketKey: row.ticketKey } : { rowIndex: row.rowIndex, revision: selectedRevision });
+    if (!ticket) return;
     selectedContent.replaceChildren(card(`#${row.id} · ${row.title}`, toolbar(button('Lire la fiche', () => ctx.navigate('tickets', { ticketKey: ticket.personal.key })), button('↑ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: -1 }); await load(); })), button('↓ Dans la file', run(ctx, async () => { await call(ctx, 'workplace.queue.move', { ticketKey: ticket.personal.key, direction: 1 }); await load(); }))), personalEditor(ctx, ticket.personal, currentData.templates, async () => { await load(); })));
   };
   const saveView = () => call(ctx, 'workplace.preferences.save', { daySearch: search.value, dayScope: Number(scope.value), daySelectedKey: selected?.ticketKey || prefs.daySelectedKey || '' });
@@ -23,11 +94,15 @@ export async function renderDay(ctx) {
   };
   function draw() {
     const body = el('div'); const data = currentData;
-    content.replaceChildren(tabs([{ key: 'list', label: 'À faire' }, { key: 'briefing', label: 'Briefing de session' }, { key: 'tours', label: 'Tournées du jour' }, { key: 'templates', label: 'Modèles de listes' }, { key: 'preferences', label: 'Mes rappels' }], active, value => { active = value; draw(); }), body);
+    content.replaceChildren(tabs([{ key: 'list', label: 'À faire' }, { key: 'briefing', label: 'Briefing de session' }, { key: 'handover', label: 'Relève' }, { key: 'outages', label: 'Pannes possibles' }, { key: 'tours', label: 'Tournées du jour' }, { key: 'templates', label: 'Modèles de listes' }, { key: 'preferences', label: 'Mes rappels' }], active, value => { active = value; draw(); }), body);
     if (active === 'list') {
       body.replaceChildren(toolbar(search, scope, button('Appliquer', run(ctx, async () => { page = 0; await saveView(); await load(); }), { primary: true })),
         dataTable(data.rows, [{ key: 'id', label: 'Ticket', render: row => ticketButton(row.id, run(ctx, () => choose(row))) }, { key: 'title', label: 'Titre' }, { key: 'status', label: 'État observé' }, { key: 'city', label: 'Ville' }, { key: 'due', label: 'Échéance GLPI', render: row => date(row.due) }, { key: 'reminderAt', label: 'Rappel personnel', render: row => el('span', { class: row.reminderDue ? 'work-urgent' : '', text: date(row.reminderAt) }) }, { key: 'snoozedUntil', label: 'Reprise personnelle', render: row => date(row.snoozedUntil) }, { key: 'coverage', label: 'Couverture', render: row => row.inSource ? 'Présent dans le relevé' : 'Absent du relevé · état non vérifié' }], { key: 'ticketKey', selected: selected?.ticketKey, onSelect: run(ctx, choose) }),
         pager(data.page, data.pageSize, data.total, run(ctx, async value => { page = value; await load(); })), selectedContent);
+    } else if (active === 'outages') {
+      void run(ctx, () => possibleOutages(ctx, body, data.revision))();
+    } else if (active === 'handover') {
+      renderHandover(ctx, body, data.revision);
     } else if (active === 'briefing') {
       let briefingPage = 0; const rows = el('div'); const render = () => rows.replaceChildren(dataTable(data.briefing.lines.slice(briefingPage * 50, briefingPage * 50 + 50), [{ key: 'ticketId', label: 'Ticket' }, { key: 'kind', label: 'Événement observé' }, { key: 'message', label: 'Détail' }]), pager(briefingPage, 50, data.briefing.lines.length, value => { briefingPage = value; render(); })); render(); body.replaceChildren(note(data.briefing.summary), rows);
     } else if (active === 'tours') {
@@ -47,7 +122,7 @@ export async function renderDay(ctx) {
   search.addEventListener('keydown', e => { if (e.key === 'Enter') run(ctx, async () => { page = 0; await saveView(); await load(); })(); });
   await load();
   const restored = currentData.rows.find(row => row.ticketKey === prefs.daySelectedKey);
-  if (restored) await choose(restored);
+  if (restored && active === 'list') await choose(restored);
   const unsubscribe = ctx.api.on('tours.changed', () => run(ctx, load)());
   return () => { disposed = true; unsubscribe(); };
 }

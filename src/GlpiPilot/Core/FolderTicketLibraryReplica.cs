@@ -6,6 +6,7 @@ namespace GlpiPilot.Core;
 /// <summary>Immutable shared ticket transactions indexed on the local disk; historic payloads are read only when requested.</summary>
 public sealed class FolderTicketLibraryReplica : ITicketLibraryReplica
 {
+    public DateTimeOffset? LatestPublication { get; private set; }
     private readonly SharedFolderWorkspace _workspace;
     private readonly SharedFolderJournal _journal = new("tickets");
     private readonly LocalFolderReplicaIndex _index;
@@ -37,5 +38,12 @@ public sealed class FolderTicketLibraryReplica : ITicketLibraryReplica
         }, ct);
     Task<IReadOnlyList<TicketLibraryChange>> ITicketLibraryReplica.PullAsync(long afterRevision, int limit, CancellationToken ct) => PullAsync(afterRevision, limit, ct);
     internal Task<IReadOnlyList<TicketLibraryChange>> PullAsync(long afterRevision, int limit, CancellationToken ct)
-        => InFolderAsync((_, index) => LocalFolderReplicaIndex.TicketChangesAsync(index, afterRevision, limit), ct);
+        => InFolderAsync(async (_, index) =>
+        {
+            var changes = await LocalFolderReplicaIndex.TicketChangesAsync(index, afterRevision, limit).ConfigureAwait(false);
+            var last = await index.LastJournalAsync().ConfigureAwait(false);
+            LatestPublication = last != null && last.ModifiedTicks > 0 && last.ModifiedTicks <= DateTimeOffset.MaxValue.Ticks
+                ? new DateTimeOffset(last.ModifiedTicks, TimeSpan.Zero) : null;
+            return changes;
+        }, ct);
 }

@@ -91,8 +91,11 @@ export async function renderFieldPreparation(ctx){
   if(totals.length){
    const body=el('tbody');
    for(const item of totals)body.append(el('tr',{},el('th',{scope:'row'},el('strong',{text:item.label}),item.code?el('small',{text:item.code}):null),
-    el('td',{text:unit[item.unit]||item.unit}),el('td',{text:formatNumber(item.quantity)}),el('td',{text:formatNumber(item.preparedQuantity)}),el('td',{text:formatNumber(item.remainingQuantity)})));
-   materials.append(el('div',{class:'field-table-scroll'},el('table',{},el('thead',{},el('tr',{},...['Référence','Unité','Prévu','Préparé','Restant'].map(text=>el('th',{scope:'col',text})))),body)));
+    el('td',{text:unit[item.unit]||item.unit}),
+    el('td',{},el('strong',{text:formatNumber(item.loadQuantity??item.quantity)}),el('details',{},el('summary',{text:'Dont '+formatNumber(item.reusableQuantity||0)+' réutilisable(s)'}),...(item.siteNeeds||[]).map(text=>el('p',{text})))),
+    el('td',{text:formatNumber(item.quantity)}),el('td',{text:formatNumber(item.preparedQuantity)}),el('td',{text:formatNumber(item.remainingQuantity)})));
+   materials.append(message('Le chargement mutualise les lignes réutilisables de la même équipe sur une tournée, selon les horaires connus. Les besoins non datés et les consommables se cumulent. Les trois dernières colonnes restent les totaux des fiches.'),
+    el('div',{class:'field-table-scroll'},el('table',{},el('thead',{},el('tr',{},...['Référence','Unité','À charger','Prévu','Préparé','Restant'].map(text=>el('th',{scope:'col',text})))),body)));
   }else materials.append(message('Aucune ligne de matériel dans les préparations comptées. Un matériel non renseigné ne signifie pas « aucun matériel nécessaire ».'));
   replaceChildren(pagination,button('Précédent',run(async()=>{offset=Math.max(0,offset-30);await load(false);}),{disabled:offset===0}),
    el('span',{text:`${model.total?offset+1:0}–${Math.min(offset+30,model.total)} sur ${model.total} préparation(s)`}),

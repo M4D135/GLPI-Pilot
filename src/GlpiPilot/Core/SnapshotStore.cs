@@ -125,8 +125,13 @@ public sealed class SnapshotLocationEvidence
 public sealed record SnapshotChange(string Kind, string TicketId, string Field, string Before,
     string After, int? PreviousRow, int? CurrentRow);
 
+public sealed record ObservedStock(int Before, int Entered, int Resolved, int Reopened, int LeftScope, int After, int Unknown)
+{
+    public int Unexplained => After - (Before + Entered - Resolved + Reopened - LeftScope);
+}
 public sealed class SnapshotComparison
 {
+    public ObservedStock? ActiveStock { get; set; }
     public bool Compatible { get; set; }
     public List<string> Warnings { get; } = new();
     public List<string> AddedColumns { get; } = new();
@@ -456,11 +461,24 @@ public sealed partial class SnapshotStore
             else result.Truncated = true;
         }
         var iteration = 0;
+        var statuses = before.Metadata.StatusColumn >= 0 && after.Metadata.StatusColumn >= 0;
+        var initial = 0; var final = 0; var entered = 0; var left = 0; var unknown = 0;
+        static int StatusAt(SnapshotDocument document, int row)
+        {
+            var column = document.Metadata.StatusColumn;
+            return DashboardService.Status(DashboardService.NormalizeValue(Cell(document.Data, row, column), "status", document.Data.Headers[column], document.Dashboard));
+        }
         foreach (var (id, current) in newRows)
         {
             if ((iteration++ & 255) == 0) ct.ThrowIfCancellationRequested();
+            var newStatus = statuses ? StatusAt(after, current) : 0;
+            if (newStatus is >= 1 and <= 4) final++;
+            else if (newStatus is not (5 or 6)) unknown++;
             if (!oldRows.TryGetValue(id, out var previous))
-            { result.Added++; Add(new("Apparu", id, "Présence", "Absent du relevé précédent", "Présent", null, current)); continue; }
+            {
+                if (newStatus is >= 1 and <= 4) entered++;
+                result.Added++; Add(new("Apparu", id, "Présence", "Absent du relevé précédent", "Présent", null, current)); continue;
+            }
             var changed = false;
             for (var column = 0; column < after.Data.Headers.Count; column++)
             {
@@ -469,10 +487,11 @@ public sealed partial class SnapshotStore
                 changed = true; Add(new("Modifié", id, after.Data.Headers[column], oldValue, newValue, previous, current));
             }
             if (changed) result.Changed++; else result.Unchanged++;
-            if (before.Metadata.StatusColumn >= 0 && after.Metadata.StatusColumn >= 0)
+            if (statuses)
             {
-                var oldStatus = DashboardService.Status(DashboardService.NormalizeValue(Cell(before.Data, previous, before.Metadata.StatusColumn), "status", before.Data.Headers[before.Metadata.StatusColumn], before.Dashboard));
-                var newStatus = DashboardService.Status(DashboardService.NormalizeValue(Cell(after.Data, current, after.Metadata.StatusColumn), "status", after.Data.Headers[after.Metadata.StatusColumn], after.Dashboard));
+                var oldStatus = StatusAt(before, previous);
+                if (oldStatus is >= 1 and <= 4) initial++;
+                else if (oldStatus is not (5 or 6)) unknown++;
                 if (oldStatus is >= 1 and <= 4 && newStatus is 5 or 6) result.ResolutionsObserved++;
                 if (oldStatus is 5 or 6 && newStatus is >= 1 and <= 4) result.ReopeningsObserved++;
             }
@@ -482,7 +501,17 @@ public sealed partial class SnapshotStore
         }
         foreach (var (id, previous) in oldRows)
             if (!newRows.ContainsKey(id))
-            { result.Absent++; Add(new("Absent du relevé", id, "Présence", "Présent", "Statut inconnu hors du relevé", previous, null)); }
+            {
+                if (statuses)
+                {
+                    var status = StatusAt(before, previous);
+                    if (status is >= 1 and <= 4) { initial++; left++; }
+                    else if (status is not (5 or 6)) unknown++;
+                }
+                result.Absent++; Add(new("Absent du relevé", id, "Présence", "Présent", "Statut inconnu hors du relevé", previous, null));
+            }
+        if (statuses && (before.Data.Rows.Count == 0 || after.Data.Rows.Count == 0 || unknown < before.Data.Rows.Count + after.Data.Rows.Count))
+            result.ActiveStock = new(initial, entered, result.ResolutionsObserved, result.ReopeningsObserved, left, final, unknown);
         if (result.Truncated) result.Warnings.Add($"L’affichage des différences est limité à {MaximumChanges:N0} cellules ; les compteurs portent sur toutes les lignes.");
         result.Warnings.Add("Une absence ne prouve pas une clôture. Les transitions sont constatées entre les deux relevés, leur heure exacte est inconnue.");
         return result;

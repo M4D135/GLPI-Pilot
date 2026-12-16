@@ -69,7 +69,7 @@ public sealed partial class BrowserService
               if(!new RegExp('^'+c.value+'(?:[ T]00:00(?::00)?)?$').test(value.value))return fail('criteria');
             }else if(value.value!==c.value)return fail('criteria');
             if(c.field==='2'&&(!(value instanceof HTMLInputElement)||!equalId(type.selectedOptions[0])))return fail('criteria');
-            if(c.field==='1'&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
+            if(['1','21'].includes(c.field)&&(!(value instanceof HTMLInputElement)||!['text','search'].includes(value.type)))return fail('criteria');
             if(['3','5','7','8','12','80'].includes(c.field)){
               const choices=opt(value,c.value);if(choices.length!==1||c.label&&norm(choices[0].label)!==norm(c.label))return fail('criteria');
               if(c.field==='12')for(const o of value.options)if(/^[1-6]$/.test(o.value))statuses.set(norm(o.label),o.value);

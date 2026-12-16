@@ -7,6 +7,7 @@ import { mountMap } from './maps.js';
 import { searchForTools, searchToolParams } from '../ticket-search-context.js';
 import { createTicketLiveRead } from './ticket-live-read.js';
 import { ticketCacheIndicator, ticketCacheDates } from './ticket-cache-ui.js';
+import { openPersonalTicket } from './workplace-common.js';
 const personalDrafts = new Map();
 
 export async function renderTickets(ctx) {
@@ -134,7 +135,16 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
     const generation = ++version; openingTicket = true; readSuspended = false;
     cancelLocalLookup(); liveRead.cancel(); showReadStatus('idle');
     await closeTool(); await personal?.dispose(); personal = null;
-    const ticket = await call(ctx, 'workplace.ticket.open', args), next = await call(ctx, 'workplace.get');
+    let ticket;
+    try { ticket = await openPersonalTicket(ctx, args); }
+    finally {
+      if (!ticket && !disposed && generation === version) {
+        openingTicket = false;
+        if (current) { await draw(); resumeLiveRead(); }
+      }
+    }
+    if (!ticket) return;
+    const next = await call(ctx, 'workplace.get');
     if (disposed || ctx.signal?.aborted || generation !== version) return;
     current = ticket; state = next; opened = args; await loadSource(args);
     await draw();
@@ -175,6 +185,34 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
     }, { icon: 'table' }));
     return body;
   }
+  function compareIncidents(ticket) {
+    const choices = state.openTickets.filter(p => p.key !== ticket.personal.key).map(p => ({ value: p.key, label: '#' + p.id + ' · ' + p.title }));
+    if (!choices.length) throw new Error('Ouvrez et lisez un deuxième incident avant de comparer.');
+    const selected = select(choices, choices[0].value), result = el('div');
+    const compare = run(ctx, async () => {
+      result.replaceChildren();
+      const { left, right } = await call(ctx, 'workplace.ticket.compare', { ticketKey: ticket.personal.key, otherKey: selected.value });
+      if (right.id !== state.openTickets.find(t => t.key === selected.value)?.id) return;
+      const labels = { title: 'Incident', product: 'Produit et version', symptoms: 'Symptômes', actions: 'Actions récentes', result: 'Résultat', updated: 'Mise à jour GLPI', documents: 'Pièces observées', readAt: 'Dernière lecture' };
+      result.replaceChildren(dataTable(Object.entries(labels).map(([key, label]) => ({ key, label })), [{ key: 'label', label: 'Champ' },
+        ...[left, right].map(side => ({ label: '#' + side.id, render: row => pre(row.key === 'readAt' ? date(side.readAt) : side[row.key] || 'Non observé') }))]));
+    });
+    dialog('Comparer deux incidents', el('div', {}, field('Autre onglet lu', selected), note('Rubriques disponibles et quatre dernières actions par dossier. Les pièces ne sont pas téléchargées.'), result));
+    selected.onchange = compare; void compare();
+  }
+  function unread(ticket) {
+    const delta = ticket.unread;
+    if (!delta?.count) return null;
+    const jump = row => run(ctx, async () => {
+      await savePosition(ticket, { sectionKey: row.key, rowIndex: row.index, search: '', type: '', author: '', from: null, to: null, scrollOffset: 0 });
+      await openTool('reader');
+    });
+    return el('section', {}, toolbar(badge(delta.count + ' élément(s) nouveaux ou modifiés depuis le ' + date(ticket.changes.previousReadAt), 'info'),
+      button('Premier élément non lu', jump(delta.rows[0]))),
+      el('details', {}, el('summary', { text: 'Suivis, priorités et échéances · ' + delta.rows.length + ' affichés' }),
+        ...delta.rows.map(row => button(row.label + ' · ' + row.text, jump(row)))),
+      !ticket.changes.rowComparisonComplete ? note('Comparaison partielle des rubriques relues.') : null);
+  }
   async function journal(ticket) {
     const section = ticket.sections?.find(value => value.kind === 'timeline');
     const body = el('div', { class: 'tickets-journal' });
@@ -186,6 +224,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
     for (const row of result.rows.slice(0, 4)) body.append(el('article', { class: 'tickets-journal-event' },
       toolbar(badge(row.values[0] || 'Événement'), el('small', { text: row.values[1] || 'Date non renseignée' })),
       el('strong', { text: row.values[2] || 'Auteur non renseigné' }), el('p', { text: (row.values[3] || row.values.join(' · ')).slice(0, 420) }),
+      /suivi|followup/i.test(row.values[0]) ? button('Préparer un rappel local', () => personal?.promise(row)) : null,
       (row.values[3] || '').length > 420 || row.truncatedColumns?.length ? button('Lire le texte complet', run(ctx, async () => {
         const cell = await call(ctx, 'workplace.ticket.cell', { ticketKey: ticket.personal.key, sectionIndex: section.index, rowIndex: row.index, columnIndex: Math.min(3, result.headers.length - 1), readAt: result.readAt });
         dialog(cell.section + ' · ' + cell.header, pre(cell.text));
@@ -223,10 +262,11 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
         readIndicator,
         toolbar(button('Actualiser la fiche', refresh, { icon: 'refresh', disabled: !ticket.canRead }),
           button(simulation ? 'Afficher la fiche simulée' : 'Afficher dans GLPI', run(ctx, async () => { await call(ctx, 'workplace.ticket.browser', { ticketKey: ticket.personal.key }); if (simulation) await refresh(); }), { disabled: !ticket.canRead }))),
-      !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
+      unread(ticket), !ticket.canRead ? note(ticket.readReason) : null, ...(ticket.warnings || []).map(note), facts,
       el('div', { class: 'tickets-actionbar' }, button('Planifier', () => ctx.navigate('interventions', {plan:true,ticketKey:ticket.personal.key}), {icon:'calendar'}), button('Notes et rappels', focusPersonal, { icon: 'log' }),
         button('Brouillon de suivi', () => openTool('draft'), { icon: 'log', attributes: { 'aria-haspopup': 'dialog' } }), button('Actions assistées', () => openTool('actions'), { icon: 'check', primary: true, disabled: !!ctx.state.session?.cachedSource, title: ctx.state.session?.cachedSource ? 'Les actions GLPI nécessitent une connexion ; les brouillons et notes restent disponibles.' : '', attributes: { 'aria-haspopup': 'dialog' } }),
         button('Autres outils', moreTools, { icon: 'settings' }),
+        button('Comparer les incidents', run(ctx, () => compareIncidents(ticket)), { disabled: !ticket.loaded }),
         button('Voir sur la carte', run(ctx, async () => {
           const params=searchToolParams(ctx.state,{tab:'map',ticketMap:true});
           const ticketSearch=params.ticketSearch;if(ticketSearch)delete ticketSearch.selectedRows;
@@ -312,7 +352,7 @@ export async function renderTicketReader(ctx, { onTicketOpened, onTicketCacheCha
       const persist = patch => savePosition(ticket, patch);
       if (kind === 'reader') record.cleanup = await renderSections(ctx, content, ticket, state, persist, async updated => {
         if (current?.personal.key === ticket.personal.key) { current = updated; await closeTool(); await personal?.dispose(); await draw(); if (current?.personal.key === ticket.personal.key) onTicketCacheChanged?.(updated, opened); }
-      });
+      }, row => personal?.promise(row));
       else if (kind === 'draft') record.cleanup = await renderDraft(ctx, content, ticket);
       else if (kind === 'actions') record.cleanup = await renderActions(ctx, content, ticket, async updated => {
         if (disposed || current?.personal.key !== updated.personal.key) return;
@@ -372,20 +412,46 @@ function ticketPersonalEditor(ctx, personal, templates, onSaved, onRemoved) {
     return toolbar(done.element, text, button('Retirer', () => { checklist.splice(index, 1); renderList(); changed(); }));
   })); renderList();
   const template = select(Object.keys(templates || {}).map(name => ({ value: name, label: name })), Object.keys(templates || {})[0] || '');
+  const savedContact = note(personal.reminderContact ? personal.reminderContact + ' · ' + personal.reminderZone : '');
+  reminder.addEventListener('input', () => { savedContact.textContent = ''; });
+  function promise(row) {
+    const text = row.values[3] || '', zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const match = text.toLowerCase().match(/rappell?\w*[^.!?\n]{0,80}?\b(demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b(?:\s+à\s+(\d{1,2})\s*h\s*(\d{2})?)?/);
+    const base = row.occurredAt ? new Date(row.occurredAt) : new Date();
+    if (match) {
+      const day = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'].indexOf(match[1]);
+      base.setDate(base.getDate() + (day < 0 ? 1 : (day - base.getDay() + 7) % 7 || 7));
+      base.setHours(Number(match[2] || 9), Number(match[3] || 0), 0, 0);
+    }
+    const at = input(match ? toLocalInput(base) : '', { type: 'datetime-local', required: true });
+    const contact = input('', { maxLength: 150, required: true });
+    const check = checkbox(false, 'Je confirme la personne, la date et le fuseau local ' + zone);
+    dialog('Rappel privé de ce suivi', el('div', {}, pre(text.slice(0, 600)),
+      note((match ? 'Date proposée depuis ' + (row.occurredAt ? 'la date du suivi' : 'aujourd’hui') + (match[2] ? '.' : ', à 9 h par défaut.') : 'Date à saisir.') + ' Aucune échéance GLPI ne change.'),
+      reminder.value ? note('Ce rappel remplacera celui du ' + date(reminder.value) + '.') : null, field('Personne à rappeler', contact), field('Date et heure locales', at), check.element),
+      [{ label: 'Enregistrer ce rappel', primary: true, action: run(ctx, async close => {
+        if (disposed || !contact.value.trim() || !zone || !check.control.checked || !at.reportValidity() || toLocalInput(at.value) !== at.value || Date.parse(at.value) <= Date.now())
+          throw new Error('Vérifiez la personne, une date future valide et le fuseau du poste.');
+        await saving;
+        const result = await call(ctx, 'workplace.personal.save', { ticketKey: personal.key, reminderAt: toIso(at.value), reminderContact: contact.value.trim(), reminderZone: zone });
+        reminder.value = toLocalInput(result.reminderAt); savedContact.textContent = result.reminderContact + ' · ' + result.reminderZone;
+        remember(); onSaved?.(result); close(); ctx.notify('Rappel personnel enregistré.');
+      }) }]);
+  }
   const advanced = el('details', { class: 'tickets-personal-options' }, el('summary', { text: 'Checklist, rappels et conservation' }), list,
     toolbar(button('Ajouter une action', () => { if (checklist.length >= 40) throw new Error('La liste est limitée à 40 actions.'); checklist.push({ text: '', done: false }); renderList(); }), template,
       button('Reprendre le modèle', () => { checklist.splice(0, checklist.length, ...(templates[template.value] || []).map(text => ({ text, done: false }))); renderList(); changed(); })),
-    field('Rappel personnel', reminder), field('Reporter jusqu’au', snooze), field('Motif du report', reason), offline.element,
+    field('Rappel personnel', reminder), savedContact, field('Reporter jusqu’au', snooze), field('Motif du report', reason), offline.element,
     button('Rappel traité', run(ctx, async () => { await call(ctx, 'workplace.personal.save', { ticketKey: personal.key, acknowledge: true }); ctx.notify('Rappel marqué comme traité.'); })),
     button('Retirer le dossier conservé…', run(ctx, async () => { if (!await confirm('Retirer ce dossier ?', 'Les notes, le brouillon, la liste et la copie hors connexion de ce dossier seront retirés. Les reçus d’actions restent conservés.', 'Retirer le dossier')) return; await saving; await call(ctx, 'workplace.personal.remove', { ticketKey: personal.key, confirmed: true }); dirty = false; personalDrafts.delete(draftKey); onRemoved?.(); await ctx.navigate('records'); }), { danger: true }));
   const element = el('section', { class: 'tickets-personal' }, el('div', { class: 'tickets-panel-section-title' }, el('h3', { text: 'Suivi personnel' }), status),
     toolbar(pinned.element, queued.element), field('Notes personnelles', notes), advanced,
     toolbar(button('Enregistrer', () => save(true), { primary: true, icon: 'check' }), button('Enregistrer et partager la note', run(ctx, async () => { await save(); await publishSharedOperation(ctx, 'workspace.publishPersonalNote', { ticketKey: personal.key }); }), { icon: 'users' }), button('Voir le travail partagé', () => ctx.navigate('library', { view: 'team' }))));
   for (const control of [notes, pinned.control, queued.control, offline.control, reminder, snooze, reason]) { control.addEventListener('input', changed); control.addEventListener('change', changed); }
-  return { element, save, remember, async dispose() { await saving; remember(); disposed = true; } };
+  return { element, save, remember, promise, async dispose() { await saving; remember(); disposed = true; } };
 }
 
-async function renderSections(ctx, root, ticket, state, savePosition, replaceTicket) {
+async function renderSections(ctx, root, ticket, state, savePosition, replaceTicket, promise) {
   const key = ticket.personal.key; const position = ticket.personal.readingPosition || {}; const ordered = [...(ticket.sections || [])].sort((a, b) => {
     const rank = s => { const i = state.sectionOrder.indexOf(s.key); return i < 0 ? 100000 + s.index : i; }; return rank(a) - rank(b);
   });
@@ -410,6 +476,8 @@ async function renderSections(ctx, root, ticket, state, savePosition, replaceTic
       const items = result.rows.map(row => {
         const values = row.values; const item = el('article', { class: 'work-timeline-event' + (row.changed ? ' work-changed' : '') },
           toolbar(badge(values[0] || 'Événement'), el('time', { text: values[1] || 'Date non recueillie' }), el('strong', { text: values[2] || 'Auteur non recueilli' }), row.changed ? badge('Nouveau ou modifié', 'warning') : null), pre(values[3] || values.join('\n')), ...(row.truncatedColumns || []).map(column => fullText(row, column)));
+        if (/suivi|followup/i.test(values[0])) item.append(button('Préparer un rappel local', () => promise(row)));
+        if (selectedRow === row.index) { item.tabIndex = -1; item.dataset.readingTarget = 'true'; }
         item.addEventListener('click', () => { selectedRow = row.index; run(ctx, persist)(); }); return { date: values[1] || 'Date inconnue', occurredAt: row.occurredAt ? Date.parse(row.occurredAt) : null, item };
       });
       if (result.previousReadAt) {
@@ -432,6 +500,7 @@ async function renderSections(ctx, root, ticket, state, savePosition, replaceTic
       result.kind === 'timeline' && mode.value === '0' ? renderTimeline() : grid(),
       pager(result.page, result.pageSize, result.total, run(ctx, async value => { page = value; selectedRow = page * 50; await persist(); await load(); })),
       ...(result.warnings || []).map(w => note(w)), !result.complete ? note('Rubrique partielle ou exhaustivité non confirmée.') : null);
+    list.querySelector('[data-reading-target]')?.focus();
   }
   const apply = run(ctx, async () => { page = 0; selectedRow = -1; await persist(); await load(); });
   sectionList.addEventListener('change', run(ctx, async () => { selected = ordered.find(s => s.key === sectionList.value); page = 0; selectedRow = -1; await persist(); await load(); }));

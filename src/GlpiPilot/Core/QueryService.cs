@@ -576,10 +576,19 @@ public static class QueryService
                     state.HasValue ? "Comparaison évaluée sur la valeur du relevé." : "Valeur absente, illisible, calcul impossible ou intervalle invalide ; aucun zéro n’est inventé."));
             }
             var decision = bound.Logic.Evaluate(states);
+            var steps = new List<string>();
+            void ExplainNode(QueryLogic.Node node)
+            {
+                if (node.Kind == "leaf") return;
+                foreach (var child in node.Children) ExplainNode(child);
+                var verdict = node.Evaluate(states) switch { true => "Vrai", false => "Faux", _ => "Indéterminé" };
+                steps.Add(node.Describe() + " → " + verdict);
+            }
+            ExplainNode(bound.Logic);
             return new()
             {
                 Row = row, WithinBase = within, Decision = !within ? "false" : decision == true ? "true" : decision == false ? "false" : "unknown",
-                Logic = bound.Logic.Describe(), Conditions = trace,
+                Logic = bound.Logic.Describe(), Conditions = trace, Steps = steps,
                 Message = !within ? "Ce ticket est hors du périmètre de départ de la requête. Les conditions ci-dessous sont expliquées à titre de contrôle."
                     : decision == true ? "Ce ticket est retenu : l’expression logique est vraie."
                     : decision == false ? "Ce ticket n’est pas retenu : l’expression logique est fausse."

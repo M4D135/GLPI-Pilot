@@ -4,6 +4,12 @@ namespace GlpiPilot.Core;
 internal sealed record RelaisDocumentItem
 {
     public string Id { get; init; } = "";
+    public string Authority { get; init; } = "";
+    public string Owner { get; init; } = "";
+    public string Edition { get; init; } = "";
+    public string Reviewed { get; init; } = "";
+    public string SupersededBy { get; init; } = "";
+    public string Provenance => string.Join(" · ", new[] { Authority, Owner, Edition, Reviewed }.Where(s => s.Length > 0));
     public string Name { get; init; } = "";
     public string Format { get; init; } = "";
     public string ContentHash { get; init; } = "";

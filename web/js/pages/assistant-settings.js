@@ -71,6 +71,11 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
   const rankingCard = mark(card('Reclassement des résultats',
     el('p', { class: 'help', text: 'Le reclasseur relit les souvenirs de conversation, les tickets et les documents locaux trouvés pour les ordonner selon la question. Avec la recherche par le sens, il retrouve aussi un incident décrit avec d’autres mots et écarte les tickets sans rapport. Il ajoute quelques secondes à une réponse.' }),
     rankingList,
+    button('Essayer le reclasseur sur deux phrases fictives', async () => {
+      rankingNotice.textContent = 'Diagnostic local en cours…';
+      try { rankingNotice.textContent = (await api.call('relais.ranking.check', {}, { signal })).message; }
+      catch (error) { rankingNotice.textContent = error.message || 'Diagnostic interrompu.'; }
+    }),
     field('Reclasser les souvenirs, tickets et documents', rerank, 'Nécessite la recherche par le sens, le reclasseur installé et le moteur résident. Si le reclassement est indisponible, l’ordre habituel est conservé.'),
     rankingSaved, rankingNotice), 'assistant-ranking');
 
@@ -167,6 +172,16 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
       advised && advised.id !== used?.id ? el('p', { class: 'help', text: advised.name + ' est conseillé selon la mémoire de ce poste.'
         + (advised.installed ? ' Il est déjà installé.' : '') }) : null,
       used && meaning && !meaning.installed ? el('p', { class: 'help', text: 'Sans BGE, la recherche dans les tickets et documents se fait avec les mots de la question.' }) : null].filter(Boolean));
+    if (status?.version) {
+      const diagnosis = 'GLPI-Pilot ' + status.version + ' · ' + (status.version.startsWith('5.9.4') ? 'Essai privé Windows x64' : 'Windows x64')
+        + ' · ' + (used?.name || 'Modèle non sélectionné') + ' · BGE ' + (status.meaning?.installed ? 'installé' : 'absent')
+        + ' · Reclasseur ' + (status.ranking?.installed ? 'installé' : 'absent');
+      modelSummary.append(el('div', { class: 'assistant-row' }, el('small', { text: diagnosis }),
+        button('Copier le diagnostic', async () => {
+          try { await api.call('app.copy', { text: diagnosis }, { signal }); notice('Diagnostic copié, sans données personnelles.'); }
+          catch (error) { notice(error.message); }
+        })));
+    }
     modelSummary.hidden = !modelSummary.childElementCount;
     engineNote.textContent = hasEngine() ? 'Les poids viennent de Hugging Face. Leur empreinte SHA-256 est vérifiée, puis ils servent hors connexion sur ce poste.'
       : 'Le pack moteur de l’assistant n’est pas installé : importez le pack LLM pour utiliser un modèle sur ce poste.';
@@ -241,10 +256,22 @@ export function createAssistantSettings({ api, signal, navigate, state }) {
     const caution = model.fit === 'too-large' && model.fitNote ? ' ' + model.fitNote : '';
     const both = !model.installed && !isComponent(model.id) && offersMeaning() && withMeaning.checked;
     const action = model.installed ? 'Vérifier' : model.issue ? 'Réparer' : 'Télécharger';
-    const explanation = model.installed
+    let explanation = model.installed
       ? 'Le fichier présent est vérifié par son empreinte SHA-256. S’il est incomplet ou endommagé, les poids (' + gigabytes(model.downloadBytes || 0) + ') sont téléchargés de nouveau. L’opération se poursuit en arrière-plan.'
       : (model.description || '') + caution + ' Le téléchargement de ' + gigabytes(model.downloadBytes || 0)
         + (both ? ', puis celui de la recherche par le sens (' + gigabytes(status.meaning.downloadBytes || 0) + '), se poursuivent' : ' se poursuit') + ' en arrière-plan. Interrompu, il reprend où il s’est arrêté.';
+    if (status?.version) {
+      try {
+        notice('Vérification locale des fichiers et de la place disponible…', model.id);
+        const plan = await api.call('relais.install.plan', { modelId: model.id, withMeaning: both }, { signal });
+        if (signal.aborted) return;
+        const totals = 'À télécharger au plus ' + gigabytes(plan.required) + ' · ' + gigabytes(plan.available) + ' libres.';
+        const parts = plan.files.map(f => f.name + ' — ' + (f.verified ? 'empreinte vérifiée, conservé' : f.remaining ? gigabytes(f.remaining) + ' à recevoir' : 'fichier à vérifier'));
+        notice(totals, model.id);
+        if (!plan.enough) { notice('Espace insuffisant. ' + totals, model.id); return; }
+        explanation = [model.description, totals, ...parts, 'Les fichiers valides sont conservés. Une empreinte incorrecte peut imposer une nouvelle réception.'].filter(Boolean).join('\n');
+      } catch (error) { notice(error.message || 'Vérification indisponible.', model.id); return; }
+    }
     if (!await confirm(action + ' ' + (isMeaning(model.id) ? 'la recherche par le sens' : model.name) + ' ?', explanation, model.installed ? 'Vérifier / réparer' : action)) return;
     // Shown before the call: the host can report the end of a short download before it answers.
     ++installRevision;

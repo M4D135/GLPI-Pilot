@@ -37,18 +37,81 @@ public sealed partial class PilotApplication
         var token = Guid.NewGuid().ToString("N"); _calendarConflictReviews[token] = new(group.Id, LibrarySettings.DatabasePath, TerrainDigest(group.Members), DateTimeOffset.UtcNow.AddMinutes(20), expected);
         return new { group.Id, group.RecordedAt, reason = "Examinez l’ensemble de cette modification. Le choix s’applique à tous ses éléments dans une seule transaction.", items, token };
     }
+    private static CalendarIntervention CalendarMergeFields(JsonElement a, TeamWorkspaceItem current, TeamWorkspaceItem proposal)
+    {
+        if (current.Deleted || proposal.Deleted || current.Id != proposal.Id || current.Kind != CalendarWorkspaceDocuments.InterventionKind || current.Kind != proposal.Kind)
+            throw new InvalidDataException("La fusion par champ exige deux versions actives du même rendez-vous.");
+        var merged = CalendarWorkspaceDocuments.ReadIntervention(current);
+        var incoming = CalendarWorkspaceDocuments.ReadIntervention(proposal);
+        if (merged.Recurrence is not null || incoming.Recurrence is not null || merged.SeriesId != incoming.SeriesId)
+            throw new InvalidDataException("Une série doit être rapprochée dans son intégralité.");
+        var fields = WorkArgument<Dictionary<string, string>>(a, "fields");
+        bool Take(string name)
+        {
+            if (!fields.TryGetValue(name, out var value) || value is not ("current" or "incoming" or "merge"))
+                throw new InvalidDataException("Arbitrez chaque différence avant de confirmer la fusion.");
+            return value == "incoming";
+        }
+        if (Take("schedule"))
+        {
+            merged.StartLocal = incoming.StartLocal;
+            merged.EndLocal = incoming.EndLocal;
+            merged.TimeZoneId = incoming.TimeZoneId;
+            merged.StartOffsetMinutes = incoming.StartOffsetMinutes;
+            merged.EndOffsetMinutes = incoming.EndOffsetMinutes;
+            merged.AllDay = incoming.AllDay;
+        }
+        if (Take("place"))
+        {
+            merged.SiteId = incoming.SiteId;
+            merged.Location = incoming.Location;
+            merged.Address = incoming.Address;
+            merged.Remote = incoming.Remote;
+        }
+        if (Take("participants"))
+        {
+            merged.ParticipantKeys = incoming.ParticipantKeys;
+        }
+        if (Take("notes"))
+        {
+            merged.Notes = incoming.Notes;
+        }
+        if (Take("details"))
+        {
+            merged.Title = incoming.Title;
+            merged.Kind = incoming.Kind;
+            merged.State = incoming.State;
+            merged.Tickets = incoming.Tickets;
+            merged.Contact = incoming.Contact;
+            merged.Equipment = incoming.Equipment;
+            merged.RequiredSkills = incoming.RequiredSkills;
+            merged.TravelBeforeMinutes = incoming.TravelBeforeMinutes;
+            merged.TravelAfterMinutes = incoming.TravelAfterMinutes;
+            merged.ReminderMinutes = incoming.ReminderMinutes;
+        }
+        InterventionCalendarService.Validate(merged);
+        return merged;
+    }
+
     private async Task<object?> CalendarConflictResolveAsync(JsonElement a, CancellationToken ct)
     {
         var token = Text(a, "token", 32); var review = CalendarConflictReviewFor(token);
-        var choice = Text(a, "choice", 20); if (choice is not ("current" or "incoming")) throw new InvalidDataException("Choisissez la version actuelle ou la proposition conservée.");
+        var choice = Text(a, "choice", 20); if (choice is not ("current" or "incoming" or "merge")) throw new InvalidDataException("Choisissez la version actuelle ou la proposition conservée.");
         var group = await TeamWorkspace.CalendarConflictGroupAsync(review.GroupId, ct).ConfigureAwait(false)
             ?? throw new InvalidDataException("Cette modification n’est plus disponible.");
         if (TerrainDigest(group.Members) != review.GroupHash) throw new InvalidOperationException("Les versions conservées ont changé. Rechargez leur comparaison.");
         var changes = new List<CalendarMutation>();
+        CalendarIntervention? merged = null;
+        if (choice == "merge" && group.Members.Count != 1) throw new InvalidDataException("Les modifications groupées restent indissociables.");
         foreach (var member in group.Members)
         {
             var current = await TeamWorkspace.GetAsync(member.ItemId, ct).ConfigureAwait(false) ?? throw new InvalidDataException("Un élément du planning n’existe plus.");
             if (!review.Expected.TryGetValue(member.ItemId, out var expected) || expected != current.Revision) throw new InvalidOperationException("Le planning a changé depuis la comparaison. Rechargez les versions avant de choisir.");
+            if (choice == "merge")
+            {
+                merged = CalendarMergeFields(a, current, member.Incoming);
+                changes.Add(new(merged, current, expected));
+            }
             if (choice == "incoming" && member.Incoming.Kind == CalendarWorkspaceDocuments.InterventionKind && !member.Incoming.Deleted)
                 changes.Add(new(CalendarWorkspaceDocuments.ReadIntervention(member.Incoming), current, expected));
         }
@@ -60,7 +123,7 @@ public sealed partial class PilotApplication
             if (check.Issues.Any(issue => issue.Severity is "warning" or "danger") && (!Flag(a, "allowConflicts") || Text(a, "conflictFingerprint", 64) != fingerprint))
                 return new { resolved = false, requiresConfirmation = true, issues = check.Issues, conflictFingerprint = fingerprint, token };
         }
-        await TeamWorkspace.ResolveCalendarConflictAsync(review.GroupId, choice, review.Expected, ct: ct, actor: CalendarAuthor).ConfigureAwait(false);
+        await TeamWorkspace.ResolveCalendarConflictAsync(review.GroupId, choice, review.Expected, ct: ct, actor: CalendarAuthor, merged: merged).ConfigureAwait(false);
         _calendarConflictReviews.Remove(token); Publish("calendar.changed", new { conflictsResolved = true }); Publish("library.changed", new { team = true });
         return new { resolved = true, pending = true, message = "Le choix est enregistré pour l’ensemble de la modification ; il sera synchronisé avec l’espace partagé." };
     }

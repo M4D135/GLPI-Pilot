@@ -15,7 +15,7 @@ internal sealed record RelaisBenchExpectation(IReadOnlyList<string> Tools, IRead
     IReadOnlyList<string> AllWords, IReadOnlyList<string> AnyWords, IReadOnlyList<string> ForbiddenWords, IReadOnlyList<string> CitedTickets,
     int? MinSources, bool? VerifiedSolution, bool? Abstention, bool? ModelAnswer, double? MaxSeconds, bool ExactTicketCitations = false);
 
-internal sealed record RelaisBenchQuestion(string Id, string Question, string Category, bool Confidential, bool SameConversation, RelaisBenchExpectation? Expected);
+internal sealed record RelaisBenchQuestion(string Id, string Question, string Category, bool Confidential, bool SameConversation, RelaisBenchExpectation? Expected, string Direct = "facultative");
 
 internal sealed record RelaisBenchStep(string Tool, long Milliseconds);
 internal sealed record RelaisBenchPlan(string Origin, RelaisAgentMove Move);
@@ -84,7 +84,7 @@ internal static class RelaisBench
     internal const int MaxQuestions = 200;
     internal static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     internal static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private static readonly string[] QuestionKeys = ["id", "question", "categorie", "confidentiel", "enchaine", "attendu"];
+    private static readonly string[] QuestionKeys = ["id", "question", "categorie", "confidentiel", "enchaine", "attendu", "lectureGlpi"];
     private static readonly string[] ExpectationKeys = ["outil", "filtres", "tousLesMots", "unDesMots", "motsInterdits", "ticketsCites", "citationsExactes",
         "sourcesMin", "solutionVerifiee", "abstention", "reponseModele", "dureeMaxSecondes"];
     private static readonly string[] FilterKeys = ["text", "ticketId", "statusCode", "statusGroup", "dateFrom", "dateTo", "priority", "technician",
@@ -195,9 +195,11 @@ internal static class RelaisBench
                 var question = Word(item, "question", position, 2000);
                 var enchained = Flag(item, "enchaine", position) ?? false;
                 if (enchained && questions.Count == 0) throw new InvalidDataException(position + " : la première question ne peut pas enchaîner une conversation.");
+                var direct = item.TryGetProperty("lectureGlpi", out _) ? Word(item, "lectureGlpi", position, 16) : "facultative";
+                if (direct is not ("requise" or "facultative" or "interdite")) throw new InvalidDataException(position + " · lectureGlpi inconnue.");
                 questions.Add(new(id, question, item.TryGetProperty("categorie", out _) ? Word(item, "categorie", position, 40) : "",
                     Flag(item, "confidentiel", position) ?? false, enchained,
-                    item.TryGetProperty("attendu", out var expected) ? ParseExpectation(expected, position) : null));
+                    item.TryGetProperty("attendu", out var expected) ? ParseExpectation(expected, position) : null, direct));
             }
             return questions;
         }
@@ -444,7 +446,7 @@ internal static class RelaisBench
             ["generations"] = (seen.Generations ?? []).Select(g => new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 ["moteur"] = RelaisGenerationMeasure.EngineLabel(g.Resident), ["peripherique"] = g.BackendLabel(), ["chargementPaye"] = g.Loaded,
-                ["chargementMs"] = Math.Round(g.LoadMs, 1), ["tokensRepris"] = g.ReusedTokens, ["tokensPrompt"] = g.PromptTokens, ["lecturePromptMs"] = Math.Round(g.PromptMs, 1),
+                ["picMoteurOctets"] = g.PeakMemoryBytes, ["chargementMs"] = Math.Round(g.LoadMs, 1), ["tokensRepris"] = g.ReusedTokens, ["tokensPrompt"] = g.PromptTokens, ["lecturePromptMs"] = Math.Round(g.PromptMs, 1),
                 ["tokensGeneres"] = g.GeneratedTokens, ["generationMs"] = Math.Round(g.GenerationMs, 1), ["premiereSortieMs"] = Math.Round(g.FirstOutputMs, 1),
                 ["totalMs"] = Math.Round(g.TotalMs, 1)
             }).ToArray(),

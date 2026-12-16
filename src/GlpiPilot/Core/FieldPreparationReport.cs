@@ -106,10 +106,11 @@ public static class FieldPreparationReport
     private static void Materials(StringBuilder b, IReadOnlyList<FieldPreparationTotal> rows)
     {
         if (rows.Count == 0) { b.Append("<p>Aucune quantité de matériel renseignée dans les interventions prévues sélectionnées.</p>"); return; }
-        b.Append("<table><thead><tr><th class=\"check-col\">Pris</th><th>Matériel / référence</th><th class=\"num\">Prévu</th><th class=\"num\">Prêt</th><th class=\"num\">À préparer</th></tr></thead><tbody>");
+        b.Append("<p>Le chargement mutualise le matériel réutilisable entre visites successives de la même tournée et de la même équipe. Les totaux des fiches restent distincts.</p><table><thead><tr><th class=\"check-col\">Pris</th><th>Matériel / référence</th><th>À charger</th><th class=\"num\">Prévu</th><th class=\"num\">Prêt</th><th class=\"num\">À préparer</th></tr></thead><tbody>");
         foreach (var row in rows)
             b.Append("<tr><td class=\"check\">☐</td><td>").Append(E(row.Label)).Append("<br><span class=\"muted\">")
                 .Append(E(row.Code)).Append(" · ").Append(E(row.Category)).Append(" · ").Append(row.PlanIds.Count).Append(" intervention(s)</span></td><td>")
+                .Append(N(row.LoadQuantity)).Append(" dont ").Append(N(row.ReusableQuantity)).Append(" réutilisable(s)</td><td>")
                 .Append(N(row.Quantity)).Append(' ').Append(E(FieldPreparationService.UnitLabel(row.Unit))).Append("</td><td>")
                 .Append(N(row.PreparedQuantity)).Append("</td><td>").Append(N(row.RemainingQuantity)).Append("</td></tr>");
         b.Append("</tbody></table>");

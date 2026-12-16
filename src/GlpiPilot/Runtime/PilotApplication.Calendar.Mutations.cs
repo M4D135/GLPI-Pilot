@@ -52,6 +52,14 @@ public sealed partial class PilotApplication
             changed = InterventionCalendarService.AddHistory(changed, CalendarAuthor, "occurrence-updated", "Occurrence modifiée : " + CalendarOriginal(a, old));
             return new[] { new CalendarMutation(changed, previous, expected) };
         }
+        if (old?.Recurrence is not null && scope != "occurrence" && Flag(a, "reviewExceptions"))
+        {
+            // Only explicitly reviewed series edits can remove an existing exception.
+            // Validate against the original series before mapping to the new dates.
+            old = old.Copy();
+            old.Exceptions = incoming.Exceptions.ToList();
+            InterventionCalendarService.Validate(old);
+        }
         if (scope == "following")
         {
             var original = CalendarOriginal(a, old!); var split = InterventionCalendarService.SplitFollowing(old!, original, incoming);
@@ -95,6 +103,8 @@ public sealed partial class PilotApplication
         var conflictFingerprint = CalendarConflictFingerprint(check.Issues);
         if (requiresCorrection && !preview) throw new InvalidDataException("Un horaire de la planification est inexistant ou ambigu. Corrigez-le avant d’enregistrer : " + check.Issues.First(issue => issue.Kind is "invalid-occurrence" or "tour-time-invalid").Message);
         if (preview || confirmation && (!Flag(a, "allowConflicts") || Text(a, "conflictFingerprint", 64) != conflictFingerprint)) return new { saved = false, preview, requiresCorrection, requiresConfirmation = confirmation, conflictFingerprint, issues = check.Issues,
+            exceptions = changes.SelectMany(change => change.Value.Exceptions).Select(e => new { e.OriginalStartLocal, e.Cancelled,
+                start = e.Replacement?.StartLocal, end = e.Replacement?.EndLocal }).ToArray(),
             occurrences = check.Occurrences, checkedFrom = check.Window.FromDate, checkedTo = check.Window.ToDate };
         var result = await CalendarCommitAsync(changes, check.Resources, ct).ConfigureAwait(false);
         return new { saved = true, item = CalendarItemReply(result.Saved.Last()), items = result.Saved.Select(CalendarItemReply), undoToken = result.UndoToken,
@@ -181,15 +191,45 @@ public sealed partial class PilotApplication
         // Suggestions are tentative intervals, not an existing series occurrence. The target was excluded explicitly above.
         value = value.Copy(); value.Id = Guid.NewGuid().ToString("N"); value.SeriesId = ""; value.OccurrenceOffset = 0;
         var extra = CalendarExtraSnapshot(view.Resources, ct); var unresolvedTours = _calendarTourIssues.ToArray();
+        var exclusive = Flag(a, "exclusiveRoom");
+        if (exclusive && (value.Remote || !extra.Sites.ContainsKey(value.SiteId) || value.ParticipantKeys.Count == 0))
+            throw new InvalidDataException("Choisissez une salle du référentiel et les participants sur place.");
+        var alternatives = exclusive ? WorkArgument<string[]>(a, "compatibleRooms").Where(id => !string.IsNullOrEmpty(id)).Distinct().Take(20)
+            .Where(id => id != value.SiteId && extra.Sites.ContainsKey(id)).ToArray() : Array.Empty<string>();
+        var rejected = new List<object>();
+        bool Occupied(string site, CalendarOccurrence candidate) => existing.Any(o => o.State != "cancelled" && !o.Remote
+            && o.SiteId == site && o.StartUtc < candidate.EndUtc && o.EndUtc > candidate.StartUtc);
+        void Rejected(CalendarOccurrence candidate, IReadOnlyList<CalendarConflict> issues)
+        {
+            string? alternative = null;
+            if (exclusive && issues.All(issue => issue.Kind is "room" or "site-closed"))
+            {
+                var previous = candidate.SiteId;
+                foreach (var id in alternatives)
+                {
+                    if (Occupied(id, candidate)) continue;
+                    candidate.SiteId = id;
+                    if (CalendarExtraIssues([candidate], extra, ct).Any(issue => issue.Kind is "site-closed" or "site-missing")) continue;
+                    alternative = id; break;
+                }
+                candidate.SiteId = previous;
+            }
+            rejected.Add(new { candidate.StartLocal, candidate.EndLocal, reasons = issues.Select(i => i.Message).Distinct().ToArray(),
+                alternative, room = alternative is null ? null : extra.Sites[alternative].Name });
+        }
         IReadOnlyList<CalendarConflict> Additional(CalendarOccurrence candidate)
         {
             var nearby = existing.Where(occurrence => occurrence.EndUtc > candidate.StartUtc.AddDays(-2) && occurrence.StartUtc < candidate.EndUtc.AddDays(2)
                 && occurrence.ParticipantKeys.Intersect(candidate.ParticipantKeys, StringComparer.Ordinal).Any()).Append(candidate).ToArray();
-            return CalendarExtraIssues(nearby, extra, ct).Where(issue => issue.OccurrenceKeys.Contains(candidate.Key, StringComparer.Ordinal))
-                .Concat(unresolvedTours.Where(issue => candidate.ParticipantKeys.Contains(issue.ParticipantKey, StringComparer.Ordinal) && candidate.StartUtc < issue.EndUtc && candidate.EndUtc > issue.StartUtc)).ToArray();
+            var issues = CalendarExtraIssues(nearby, extra, ct).Where(issue => issue.OccurrenceKeys.Contains(candidate.Key, StringComparer.Ordinal))
+                .Concat(unresolvedTours.Where(issue => candidate.ParticipantKeys.Contains(issue.ParticipantKey, StringComparer.Ordinal) && candidate.StartUtc < issue.EndUtc && candidate.EndUtc > issue.StartUtc)).ToList();
+            if (exclusive && Occupied(candidate.SiteId, candidate))
+                issues.Add(new("room", "warning", "La salle est occupée.", "", [candidate.Key]));
+            return issues;
         }
-        var suggestions = InterventionCalendarService.SuggestSlots(value, existing, view.Resources, view.Window.From, view.Window.To, Number(a, "limit", 8, 1, 30), ct, Additional);
-        return new { suggestions, from = view.Window.FromDate, to = view.Window.ToDate, scope = "occurrence", note = "Chaque proposition porte sur ce créneau. Une série complète est contrôlée lors de son enregistrement." };
+        var suggestions = InterventionCalendarService.SuggestSlots(value, existing, view.Resources, view.Window.From, view.Window.To, Number(a, "limit", 8, 1, 30), ct,
+            Additional, Rejected, exclusive || value.ParticipantKeys.Count > 1 || value.RequiredSkills.Count > 0);
+        return new { suggestions, rejected, from = view.Window.FromDate, to = view.Window.ToDate, scope = "occurrence", note = "Chaque proposition porte sur ce créneau. Une série complète est contrôlée lors de son enregistrement." };
     }
     private static CalendarIntervention CalendarShiftOccurrence(CalendarIntervention current, string original, int minutes)
     {

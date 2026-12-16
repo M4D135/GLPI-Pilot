@@ -53,7 +53,11 @@ internal sealed record RelaisMemoryItem
 }
 
 /// <summary>A sentence kept that concerns a question, as it is shown above the answer.</summary>
-public sealed record RelaisMemoryNote(string Id, string Kind, string Text, DateTimeOffset Date);
+public sealed record RelaisMemoryNote(string Id, string Kind, string Text, DateTimeOffset Date)
+{
+    public string Thread { get; init; } = "";
+    public string Match { get; init; } = "";
+}
 
 /// <summary>What the memory does not keep, and why, in words for the person who asked.</summary>
 internal class RelaisMemoryRefusedException(string message) : InvalidOperationException(message);

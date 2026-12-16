@@ -18,6 +18,7 @@ public sealed partial class PilotApplication
         WorkRegister("workplace.ticket.position", a => { var doc = WorkDocument().Copy(); var p = doc.Tickets.Single(t => t.Key == WorkPersonal(a).Key); p.ReadingPosition = WorkArgument<TicketReadingPosition>(a, "position"); WorkSave(doc); return new { saved = true }; });
         WorkRegister("workplace.ticket.search", a => TicketReadingService.Search(WorkDetail(WorkPersonal(a).Key), Text(a, "search", 500)).Select(h => new { h.SectionIndex, h.RowIndex, h.Section, h.Kind, text = WorkClip(h.Text, 6000) }).ToArray());
         WorkRegister("workplace.ticket.insights", WorkTicketInsights);
+        WorkRegister("workplace.ticket.compare", WorkCompareTickets);
         WorkRegister("workplace.ticket.links", WorkTicketLinks);
         WorkRegister("workplace.ticket.intelligence", a => { var result = TicketIntelligenceService.Analyze(WorkDetail(WorkPersonal(a).Key), RequireResult(), EffectiveSettings.Dashboard, _workplaceDetails.Values); return new { revision = Revision, result.Available, result.Message, result.Related, result.ComparedRows, result.ExtractedAt, result.SourceUrl }; });
         Register("workplace.ticket.recurrence", WorkRecurrenceAsync);
@@ -49,6 +50,12 @@ public sealed partial class PilotApplication
             p = WorkplaceStore.Remember(doc, reference, titleCol is int col ? data.Rows[index][col] : "Ticket " + reference.Id);
         }
         else { var known = WorkPersonal(a); p = WorkplaceStore.Remember(doc, new(known.Id, known.Url), known.Title); }
+        var displaced = WorkDocument().OpenTicketKeys.Except(doc.OpenTicketKeys).SingleOrDefault();
+        if (displaced is not null && Text(a, "replaceKey", 2048) != displaced)
+        {
+            var old = doc.Tickets.Single(t => t.Key == displaced);
+            return new { replacement = new { old.Key, old.Id, old.Title, old.LastOpenedAt } };
+        }
         await WorkLoadCachedTicketAsync(p, ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested(); WorkSave(doc); return WorkTicketView(p.Key);
     }
@@ -67,6 +74,52 @@ public sealed partial class PilotApplication
         var p = WorkDocument().Tickets.SingleOrDefault(t => t.Key == key) ?? throw new InvalidOperationException("Dossier absent de l’espace personnel.");
         return WorkOptionalDetail(p) ?? throw new InvalidOperationException("Lisez cette fiche pour consulter ses rubriques, ou conservez une copie hors connexion.");
     }
+    private object WorkCompareTickets(JsonElement a)
+    {
+        var doc = WorkDocument();
+        var first = WorkPersonal(a); var other = Text(a, "otherKey", 2048);
+        if (first.Key == other || !doc.OpenTicketKeys.Contains(first.Key) || !doc.OpenTicketKeys.Contains(other))
+            throw new InvalidOperationException("Choisissez deux onglets ouverts.");
+        object Side(PersonalTicket p)
+        {
+            if (!IsSimulationInstance) WorkValidateReference(new(p.Id, p.Url));
+            var detail = WorkDetail(p.Key);
+            var fields = detail.Sections.Where(s => s.Kind == "fields").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 2).ToArray();
+            var timeline = detail.Sections.Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows).Where(r => r.Length >= 4).ToArray();
+            string Fields(params string[] labels) => string.Join("\n", fields.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
+                .Take(8).Select(r => WorkClip(r[0] + " · " + r[1], 500)));
+            string Entries(params string[] labels) => string.Join("\n", timeline.Where(r => labels.Any(label => TicketReadingService.Contains(r[0], label)))
+                .OrderByDescending(r => TicketReadingService.TryDate(r[1], out var d) ? d : DateTime.MinValue).Take(4).Select(r => WorkClip(r[1] + " · " + r[3], 800)));
+            return new { p.Id, detail.Title, detail.ReadAt, product = Fields("produit", "logiciel", "matériel", "version", "catégorie", "product", "software"),
+                symptoms = Fields("description", "symptôme"), actions = Entries("suivi", "tâche", "followup", "task"),
+                result = Entries("solution"), updated = Fields("mise à jour", "modification", "last update"),
+                documents = string.Join("\n", detail.ObservedItems.Where(i => i.Kind == "document").Take(20).Select(i => WorkClip(i.Title + " · " + i.SourceSection, 300))) };
+        }
+        return new { left = Side(first), right = Side(doc.Tickets.Single(p => p.Key == other)) };
+    }
+
+    private static object? WorkUnreadRows(TicketDetailResult? detail, TicketReadChanges? changes)
+    {
+        if (detail is null || changes?.PreviousReadAt is null) return null;
+        var items = new List<(string Key, int Index, string Label, string Text, DateTime At)>();
+        foreach (var section in detail.Sections.Where(s => s.Kind is "timeline" or "fields"))
+        {
+            var key = TicketReadingService.SectionKey(section);
+            if (!changes.NewOrChangedRows.TryGetValue(key, out var hashes) || hashes.Count == 0) continue;
+            for (var index = 0; index < section.Data.Rows.Count; index++)
+            {
+                var row = section.Data.Rows[index];
+                if (row.Length < 2 || !hashes.Contains(TicketReadingService.RowFingerprint(row))) continue;
+                var label = DashboardService.Normalize(row[0]);
+                if (section.Kind == "timeline" && row.Length >= 4 && (label.Contains("suivi") || label.Contains("followup")))
+                    items.Add((key, index, "Suivi", WorkClip(row[1] + " · " + row[3], 200), TicketReadingService.TryDate(row[1], out var d) ? d : DateTime.MinValue));
+                else if (section.Kind == "fields" && (label.Contains("priorit") || label.Contains("echeance") || label.Contains("due date") || label.Contains("temps de resolution")))
+                    items.Add((key, index, WorkClip(row[0], 80), WorkClip(row[1], 120), DateTime.MaxValue));
+            }
+        }
+        return new { count = items.Count, rows = items.OrderBy(i => i.At).Take(20).Select(i => new { i.Key, i.Index, i.Label, i.Text }).ToArray() };
+    }
+
     private object WorkTicketView(string key)
     {
         var p = WorkDocument().Tickets.Single(t => t.Key == key); var detail = WorkOptionalDetail(p); var canRead = true; var reason = "";
@@ -83,6 +136,7 @@ public sealed partial class PilotApplication
         {
             revision = Revision, personal = WorkPersonalView(p), canRead, readReason = reason, loaded = detail is not null,
             cache = WorkTicketCacheStatus(p),
+            unread = WorkUnreadRows(detail, changes),
             readAt = detail?.ReadAt, title = detail?.Title ?? p.Title, warnings = detail?.Warnings.ToArray() ?? Array.Empty<string>(),
             sections = detail?.Sections.Select((s, i) => new { index = i, key = TicketReadingService.SectionKey(s), s.Name, s.Kind, s.TabKey, s.TabName, rows = s.Data.Rows.Count, s.Data.Complete, readAt = s.Data.ExtractedAt }).ToArray(),
             tabs = detail?.Tabs.Select(t => new { t.Key, t.Name, t.Category, t.Loaded, t.IsActive }).ToArray(),

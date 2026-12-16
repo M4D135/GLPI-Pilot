@@ -84,21 +84,49 @@ public sealed partial class PilotApplication
 
     private void RegisterRelaisAgentOperations()
     {
-        Register("relais.agent.status", (_, _) =>
+        Register("relais.install.plan", async (args, ct) =>
+        {
+            RequireRelaisPreferences();
+            return await RelaisModelCatalog.InstallationPlanAsync(Text(args, "modelId", 120), Flag(args, "withMeaning"), ct);
+        });
+        Register("relais.ranking.check", async (_, ct) =>
+        {
+            RequireRelaisPreferences();
+            if (RelaisRankingIssue() is { } problem) return new { ok = false, message = problem };
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var (scores, reason) = await RelaisRankAsync("Papier bloqué dans l’imprimante",
+                ["Retrait de la feuille coincée dans le bac de l’imprimante.", "Ajout d’une salle à un calendrier."], ct);
+            if (scores is null) return new { ok = false, message = reason };
+            return new { ok = true, message = $"Deux passages fictifs classés en {watch.ElapsedMilliseconds} ms. " +
+                (scores[0] > scores[1] ? "Le passage sur le papier arrive en premier." : "Ordre inattendu. Vérifiez le modèle de classement.") };
+        });
+        Register("relais.agent.status", async (_, ct) =>
         {
             var root = RelaisModelCatalog.PackDirectory;
             if (ConversationOnly)
-                return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline,
+                return new { profile = OperatorView(), available = RelaisOnline,
                     installation = RelaisOnline ? ObjectIdentity.InstallationKey(Settings.PortalUrl) : "",
-                    canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl) });
+                    canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl) };
+            object? titleCoverage = null;
+            if (!SessionLocked && !RelaisPublic && RelaisOnline)
+            {
+                try
+                {
+                    var current = await TicketLibrary.ReadSearchIndexStateAsync(TicketSearchIndexSourceKey(), ct);
+                    if (current.RunId.Length > 0 && current.Installation == ObjectIdentity.Installation(Settings.PortalUrl))
+                        titleCoverage = new { current.Indexed, current.Expected, current.Embedded, current.UpdatedAt, current.Complete, current.Filter.Status, current.Filter.Entity, current.Filter.Group, current.Filter.DateFrom, current.Filter.DateTo };
+                }
+                catch (Exception ex) when (RelaisRecall.Unreadable(ex) || ex is Microsoft.Data.Sqlite.SqliteException)
+                { ct.ThrowIfCancellationRequested(); }
+            }
             var models = RelaisModelCatalog.List(root);
             var id = RelaisModelCatalog.SelectedId(root);
             var selected = RelaisModelCatalog.Language(id);
             // A saved legacy model stays usable without joining the three current catalogue cards.
             var selectedModel = new { id, name = selected.Name, installed = RelaisModelCatalog.WeightsPath(root, selected) is not null };
-            return Task.FromResult<object?>(new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
+            return new { profile = OperatorView(), available = RelaisOnline, installation = RelaisOnline ? ObjectIdentity.Installation(Settings.PortalUrl) : "",
                 canConnect = !SessionLocked && !IsTestMode && !IsFileSource && !string.IsNullOrWhiteSpace(Settings.PortalUrl), models, modelId = id, selectedId = id, selectedModel, engineInstalled = models.Any(m => m.EngineInstalled), hardware = RelaisDecision.Status(),
-                meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id) });
+                meaning = RelaisModelCatalog.MeaningOption(root), ranking = RelaisModelCatalog.RankingOption(root), rankingIssue = RelaisRankingIssue(), vectors = RelaisMeaningState(), install = RelaisInstallState(), selectionNotice = RelaisModelCatalog.SelectionNotice(id), titleCoverage, version = AppPaths.ApplicationVersion };
         });
         Register("relais.agent.connect", async (_, ct) =>
         {
@@ -204,6 +232,42 @@ public sealed partial class PilotApplication
                     chat.Scope.Length > 0 && checkedPage.Scope != chat.Scope) throw new InvalidOperationException("Ce ticket a changé de périmètre.");
                 await Browser.ReadTicketDetailsAsync(new(source.TicketId,source.Url),Settings.Copy(),null,ct);
                 await Browser.ShowBrowserAsync(Browser.TicketPage,ct);
+                if (!RelaisPublic && source.VerifiedSolution && Browser.TicketPage is { } page)
+                {
+                    var passage = Text(a, "passage", 1200);
+                    if (passage.Length >= 12 && source.Text.Contains(passage, StringComparison.Ordinal))
+                    {
+                        // Only select the exact citation on the ticket itself, never a similar paragraph or a different page.
+                        var match = false;
+                        foreach (var frame in page.Frames.Where(frame => TargetUrlPolicy.SamePage(frame.Url, source.Url)))
+                        {
+                            try
+                            {
+                                match = await frame.EvaluateAsync<bool>("""
+                                    text => {
+                                      const tree = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                                      let found = null;
+                                      for(let n; n=tree.nextNode();) {
+                                        const i=n.data.indexOf(text);
+                                        if(i<0 || !n.parentElement?.getClientRects().length || n.parentElement.closest('script,style,textarea,input')) continue;
+                                        if(found || n.data.indexOf(text,i+1)>=0) return false;
+                                        found={n,i};
+                                      }
+                                      if (!found) return false;
+                                      const range=document.createRange();
+                                      range.setStart(found.n,found.i); range.setEnd(found.n,found.i+text.length);
+                                      const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+                                      found.n.parentElement.scrollIntoView({block:'center'});
+                                      return true;
+                                    }
+                                    """, passage).WaitAsync(ct);
+                            }
+                            catch (Microsoft.Playwright.PlaywrightException) { }
+                            if (match) break;
+                        }
+                        return new { opened = true, matched = match };
+                    }
+                }
             }
             else if (chat.Searches.TryGetValue(key,out var originalQuery))
             {
@@ -260,7 +324,7 @@ public sealed partial class PilotApplication
             chat.LastUse = DateTimeOffset.UtcNow;
             ticketRead |= tool is "read" or "solutions";
             if (audience == "user" && tool is "read" or "search") label = "Vérification dans le portail d’assistance";
-            steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = stage.Length > 0 ? stage : label });
+            steps.Add(new(tool,label)); Publish("relais.agent.progress",new { requestId,tool,label = audience == "user" && stage.Length > 0 ? stage : label });
             _relaisProbe?.Marks.Add((tool,_relaisProbe.Clock.ElapsedMilliseconds));
             RelaisJournal.Note("glpi", () => new { outil = tool, libelle = label });
         }
@@ -460,13 +524,15 @@ public sealed partial class PilotApplication
                 catch (Exception e) when (e is JsonException or InvalidDataException or RelaisMalformedOutputException) { return new(null,true); }
                 catch (Exception e) when (e is IOException or TimeoutException) { return new(null,false); }
             }
-            var harness = new RelaisAgentHarness { Reasoning = reasoning, Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync, HasReadTicket = HasReadTicket,
-                TimeBudget = TimeSpan.FromSeconds(reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 }) };
+            var harness = new RelaisAgentHarness { Reasoning = reasoning,
+                AlternativeCode = audience == "user" || requestedAction.Length > 0 ? "" : RelaisMessage.Distinctive(question)
+                    .FirstOrDefault(t => t.Code && t.Text.Length <= 64)?.Text ?? "", Plan = PlanAsync, Execute = ExecuteAsync, Synthesize = SynthesizeAsync, HasReadTicket = HasReadTicket,
+                TimeBudget = RelaisTurnFacts.Current?.Exploration ?? TimeSpan.FromSeconds(reasoning switch { "deep" => 300, "balanced" => 180, _ => 120 }) };
             string stop;
             try { stop = await harness.RunAsync(ct); }
             finally { if (_relaisProbe is { } probed) { probed.StopReason = harness.StopReason; probed.PlanRetries = harness.PlanRetries; } }
             // Neither the solved tickets nor the agent found anything: the sheets of the application answer, or general advice.
-            if (turn is not null && stop != RelaisStop.Workspace && !(stop == RelaisStop.Clarify && (turn.Listing || HasReadTicket())) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
+            if (turn is not null && stop is not (RelaisStop.Workspace or RelaisStop.Time) && !(stop == RelaisStop.Clarify && (turn.Listing || HasReadTicket())) && !chat.Citations.Any(s => NumberRelaisSource(s) > firstNew
                 && (s.TicketId.Length > 0 || chat.Objects.TryGetValue(s.Key,out var item) && item.Id.Length > 0)))
             {
                 try { if (await WriteRelaisAsync(turn,[],advise: true,ct) is { } advice) return advice; }
@@ -510,8 +576,15 @@ public sealed partial class PilotApplication
                     .Concat(sources.Where(s => s.TicketId.Length > 0 && s.Label.Contains(" · ")).Take(4))
                     .Concat(sources)).DistinctBy(s => s.Key).Take(reasoning == "fast" ? 5 : 9).ToArray();
                 if (_relaisProbe is { } written) written.SynthesisTried = true;
-                try { answer = await harness.AnswerAsync(ct); }
-                finally { if (_relaisProbe is { } checkedAnswer) { checkedAnswer.SynthesisVerified = answer is not null; checkedAnswer.AnswerRetries = harness.AnswerRetries; } }
+                using var final = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                if (RelaisTurnFacts.Current is { } timing) final.CancelAfter(timing.Remaining);
+                try { answer = await harness.AnswerAsync(final.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested && final.IsCancellationRequested)
+                {
+                    stop = RelaisStop.Time;
+                    answer = string.Join("\n", evidence.Take(4).Select(s => s.Label + " — " + ClipRelais(s.Text, 300) + " [" + s.Key + "]"));
+                }
+                finally { if (_relaisProbe is { } checkedAnswer) { checkedAnswer.SynthesisVerified = answer is not null && !final.IsCancellationRequested; checkedAnswer.AnswerRetries = harness.AnswerRetries; } }
                 if (RelaisChatPolicy.StrictEvidence && answer is not null && evidence.FirstOrDefault(s =>
                     answer.EndsWith(" [" + s.Key + "]", StringComparison.Ordinal)) is { } supporting) sources = [supporting];
                 if (turn is null && searchedSolutions && answer is null)

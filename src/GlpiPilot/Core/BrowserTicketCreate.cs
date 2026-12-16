@@ -5,7 +5,11 @@ namespace GlpiPilot.Core;
 
 public sealed record TicketCreateField(string Label, string Value);
 public sealed record TicketCreatePreview(string Token, string Title, string Description, IReadOnlyList<TicketCreateField> Fields,
-    string FormUrl, DateTimeOffset ExpiresAt);
+    string FormUrl, DateTimeOffset ExpiresAt)
+{
+    public string[] SimilarTicketIds { get; init; } = [];
+    public string SimilarityNotice { get; init; } = "";
+}
 public sealed record TicketCreateResult(string State, string TicketId, string Url, string Message);
 
 public sealed partial class BrowserService
@@ -92,6 +96,73 @@ public sealed partial class BrowserService
         }
     }
 
+    private sealed record OwnIncidentRow(string Id, string Title, string Status);
+
+    private async Task<(string[] Ids, string Notice)> SimilarOwnIncidentsAsync(IPage form, CreateState state,
+        AppSettings settings, string installation, string scope, string supportIdentity, string title, CancellationToken ct)
+    {
+        // Never consult a shared index or match a display name. Restrict the comparison
+        // to the requester's numeric ID, a fresh native listing and the same session.
+        const string unavailable = "Rapprochement indisponible. Vérifiez vos demandes ouvertes dans GLPI.";
+        var requesters = (JsonSerializer.Deserialize<string[][]>(state.Snapshot) ?? [])
+            .Where(p => p.Length == 4 && p[0] is "_users_id_requester" or "_users_id_requester[]")
+            .Select(p => p[3]).Distinct().ToArray();
+        if (requesters.Length != 1 || requesters[0].Length is 0 or > 20 || requesters[0][0] == '0'
+            || !requesters[0].All(char.IsAsciiDigit)) return ([], unavailable);
+        var source = new Uri(installation + "/front/ticket.php");
+        var page = await LiveNewPageAsync(form.Context, ct); OwnTicketPage(page);
+        try
+        {
+            await LiveGotoAsync(page, source.AbsoluteUri, settings, ct);
+            await CheckLiveScopeAsync(page, source, scope, ct);
+            await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+            var rows = await page.EvaluateAsync<OwnIncidentRow[]?>("""
+                ({base, requester}) => {
+                  if (location.origin+location.pathname!==base+'ticket.php') return null;
+                  const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[aria-hidden=true]')&&getComputedStyle(e).visibility!=='hidden';
+                  const tables=[...document.querySelectorAll('table')].filter(t=>visible(t)&&t.tHead?.rows.length===1&&t.tHead.querySelector('[data-searchopt-id="4"]'));
+                  if(tables.length!==1)return null;
+                  const table=tables[0], cols=[...table.tHead.rows[0].cells].map(c=>c.dataset.searchoptId);
+                  if(!['1','4','12'].every(k=>cols.filter(v=>v===k).length===1))return null;
+                  const links=(cell,path)=>[...cell.querySelectorAll('a[href]')].filter(visible).map(a=>[a,new URL(a.href)])
+                    .filter(([,u])=>!u.username&&!u.password&&u.origin+u.pathname===base+path+'.form.php'
+                      &&u.searchParams.getAll('id').length===1&&/^[1-9][0-9]{0,19}$/.test(u.searchParams.get('id')));
+                  const matches=[];
+                  for(const row of table.querySelectorAll(':scope>tbody>tr')) {
+                    if(!visible(row)||row.cells.length!==cols.length||[...row.cells].some(c=>c.colSpan!==1)) continue;
+                    const cell=k=>row.cells[cols.indexOf(k)];
+                    const users=links(cell('4'),'user');
+                    if(users.length!==1||users[0][1].searchParams.get('id')!==requester)continue;
+                    const ticket=links(cell('1'),'ticket');
+                    if(ticket.length!==1)continue;
+                    const status=cell('12').innerText.trim()||cell('12').querySelector('[title]')?.title||'';
+                    matches.push({Id:ticket[0][1].searchParams.get('id'),Title:ticket[0][0].innerText.trim().slice(0,600),Status:status});
+                  }
+                  return matches.slice(0,1000);
+                }
+                """, new { @base = installation + "/front/", requester = requesters[0] }).WaitAsync(ct);
+            if (rows is null) return ([], unavailable);
+            await CheckLiveScopeAsync(page, source, scope, ct);
+            await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+            var normalized = DashboardService.Normalize(title);
+            var terms = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => t.Length >= 4).Distinct().ToArray();
+            bool Similar(string candidate)
+            {
+                var name = DashboardService.Normalize(candidate);
+                if (name.Length == 0) return false;
+                if (name == normalized) return true;
+                var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return terms.Length >= 2 && terms.Intersect(words).Count() >= Math.Max(2, (terms.Length * 2 + 2) / 3);
+            }
+            return (rows.Where(r => DashboardService.Status(r.Status) is >= 1 and <= 4 && Similar(r.Title))
+                .Select(r => r.Id).Distinct().Take(5).ToArray(),
+                "Comparaison limitée aux titres des demandes actives du demandeur vérifié sur la page courante de GLPI.");
+        }
+        catch (Exception ex) when (ex is PlaywrightException or InvalidOperationException or TimeoutException)
+        { return ([], unavailable); }
+        finally { await CloseTicketFamilyAsync(page); }
+    }
+
     public async Task<TicketCreatePreview> PrepareNewTicketAsync(AppSettings settings, string title, string description, string expectedScope, CancellationToken ct, string supportIdentity = "")
     {
         title = CheckCreateText(title,250,false); description = CheckCreateText(description,16000,true);
@@ -111,7 +182,10 @@ public sealed partial class BrowserService
             var fields = form.State.Fields.ToList();
             if (!string.IsNullOrWhiteSpace(form.State.Title)) fields.Add(new("Titre prérempli qui sera remplacé",form.State.Title));
             if (!string.IsNullOrWhiteSpace(form.State.Description)) fields.Add(new("Description préremplie qui sera remplacée",form.State.Description));
-            var preview = new TicketCreatePreview(Guid.NewGuid().ToString("N"),title,description,fields,page.Url,DateTimeOffset.UtcNow.AddMinutes(2));
+            var similar = await SimilarOwnIncidentsAsync(page, form.State, settings, installation, form.Scope, supportIdentity, title, ct);
+            await CheckCreateSupportIdentityAsync(settings, page, installation, supportIdentity, ct);
+            var preview = new TicketCreatePreview(Guid.NewGuid().ToString("N"),title,description,fields,page.Url,DateTimeOffset.UtcNow.AddMinutes(2))
+                { SimilarTicketIds = similar.Ids, SimilarityNotice = similar.Notice };
             var notices = await page.EvaluateAsync<string[]>(CreateReceiptLinkScript,installation+"/front/").WaitAsync(ct);
             _pendingCreate = new(page,installation,form.Scope,form.State,form.Permit,preview,notices,supportIdentity);
             _ = ExpireCreateAsync(preview.Token);

@@ -7,6 +7,32 @@ const emptyScope = () => ({ enabled: false, dateRole: 'created', fromDate: '', t
 const normalizeScope = value => ({ ...emptyScope(), ...clone(value || {}), fields: clone(value?.fields || []), ticketIds: [...(value?.ticketIds || [])] });
 const sourceKey = data => data?.catalog?.sourceFingerprint || data?.inventory?.sourceFingerprint || '';
 
+function durationEstimate(model, preview, options) {
+  const targeted = !!preview?.scope?.enabled;
+  const selected = targeted ? preview?.coverage?.selected : preview?.globalTotal;
+  if (!options || !selected) return '';
+  const reads = targeted ? preview.coverage.toRead ?? selected - preview.coverage.complete : selected;
+  const controls = targeted ? 2 * Math.ceil(selected / (model.windowSize || 25)) : 2;
+  const delay = options.delayMilliseconds / 1000;
+  const batch = options.batchSize;
+  if (!(delay > 0) || !(batch > 0) || !(options.batchPauseSeconds >= 0)) return '';
+  const pause = requests => Math.max(0, requests - 1) * delay + Math.floor(Math.max(0, requests - 1) / batch) * options.batchPauseSeconds;
+  const samples = (model.state?.timings || []).filter(t => t?.targeted === targeted && t.allTabs === (!targeted && !!options.allTicketTabs)
+    && t.tickets > 0 && t.requests > 0 && t.workSeconds > 0 && (!targeted || Math.abs(t.reads / t.tickets - reads / selected) <= .25)).slice(-5);
+  const assumptions = `Délai minimal ${formatNumber(options.delayMilliseconds)} ms, pause de ${options.batchPauseSeconds} s toutes les ${batch} navigations.`;
+  if (!samples.length) return `Pas de passage comparable. Hypothèse de ${formatNumber(reads)} lectures et au moins ${formatNumber(controls)} contrôles d’index. ${assumptions} La durée dépend aussi des onglets et du portail.`;
+  const durations = samples.map(t => {
+    const scale = selected / t.tickets;
+    const requests = Math.max(controls, Math.ceil(t.requests * scale));
+    const work = t.workSeconds * scale;
+    return [Math.max(work, pause(requests)), work + pause(requests)];
+  });
+  const low = Math.floor(Math.min(...durations.map(d => d[0])));
+  const high = Math.ceil(Math.max(...durations.map(d => d[1])));
+  const show = seconds => seconds >= 120 ? `${formatNumber(Math.ceil(seconds / 60))} min` : `${seconds} s`;
+  return `Estimation sur ${samples.length} passage(s) comparable(s) · ${show(low)} à ${show(high)} selon le chevauchement des pauses et des lectures. ${assumptions}${high > options.maximumMinutes * 60 ? ' La fourchette dépasse le budget du passage.' : ''}`;
+}
+
 // A completed attempt and a complete local copy are different facts. Only the
 // confirmed-complete count supplied by the engine may enter this percentage.
 export function collectionCoverage(value) {
@@ -20,6 +46,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
   let data = null, draft = emptyScope(), initialized = false, dirty = false, locked = false, held = false, disposed = false;
   let preview = null, previewRequest = null, revision = 0, liveCoverage = null, liveCoverageVerifiedAt = null, fieldRows = [];
   let preflightKey = '', livePreflight = null;
+  const estimate = el('p', { class: 'help', hidden: true });
   const heading = el('h2', { text: 'Périmètre de collecte' });
   const source = el('p', { class: 'collection-scope-source' });
   const sourceNote = el('p', { class: 'collection-scope-note' });
@@ -101,7 +128,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     filters, toolbar(fieldChoice, addFilter), fieldsNotice, teamsHost);
   controls.append(scopeField, mainFields, toolbar(previewButton, reset));
   const element = el('section', { class: 'card collection-scope', 'aria-label': 'Périmètre de collecte' },
-    heading, source, sourceNote, unavailable, frozen, controls, previewStatus, preflightHost, coverageHost, warnings, limitSettings);
+    heading, source, sourceNote, unavailable, frozen, controls, previewStatus, estimate, preflightHost, coverageHost, warnings, limitSettings);
   dateRole.addEventListener('change', () => change('dateRole', dateRole.value));
   from.addEventListener('input', () => change('fromDate', from.value));
   to.addEventListener('input', () => change('toDate', to.value));
@@ -294,6 +321,8 @@ export function createCollectionScope({ preview: requestPreview, search: request
   }
   function drawCoverage() {
     drawPreflight();
+    estimate.textContent = !dirty && !locked ? durationEstimate(data, preview, data?.state?.options) : '';
+    estimate.hidden = !estimate.textContent;
     const value = liveCoverage || preview?.coverage || (!dirty && initialized ? data?.coverage : null);
     const coverage = collectionCoverage(value);
     const applicable = draft.enabled && (locked || !dirty);
@@ -315,6 +344,24 @@ export function createCollectionScope({ preview: requestPreview, search: request
         ? `Dernière vérification des versions dans GLPI : ${formatDate(verifiedAt)}.`
         : 'Comparaison aux versions du relevé. La date d’une vérification GLPI de ce périmètre n’est pas disponible.' }),
       el('p', { class: 'help', text: 'Les contenus complets dont la version est confirmée sont réutilisés. Les erreurs du passage restent détaillées dans le journal.' }));
+    if (!locked && preview?.queues?.length) {
+      const queues = el('details', {}, el('summary', { text: 'Couverture par équipe, ancienneté et statut' }),
+        el('p', { class: 'help', text: 'Un ticket peut relever de plusieurs équipes. Les propositions excluent les fiches signalées inaccessibles ou non visibles au dernier passage, avec 100 références au maximum par sélection. Prévisualisez à nouveau avant le lancement.' }));
+      for (const queue of preview.queues) {
+        const c = queue.coverage;
+        const select = queue.candidates?.length ? action(`Cibler ${queue.candidates.length} fiche(s)`, () => {
+          if (!editable()) return;
+          draft.ticketIds = [...queue.candidates]; invalidate(); draw();
+        }) : null;
+        queues.append(el('div', {}, el('strong', { text: `${queue.dimension} · ${queue.label} · ${formatNumber(c.percent)} % (${c.complete}/${c.selected})` }),
+          el('p', { class: 'help', text: `${c.missing} sans contenu · ${c.changed} modifiées · ${c.partial} partielles · ${c.unconfirmed} à confirmer · ${queue.excluded} hors proposition` }), select));
+      }
+      if (preview.queuesTruncated) queues.append(el('p', { text: 'Affichage limité aux 200 premières tranches, équipes les moins couvertes en premier.' }));
+      coverageHost.append(el('p', { class: 'help', text: 'Ordre du prochain passage ciblé selon les modifications, résolutions récentes, priorités et fiches différées. À poids égal, les lectures les plus anciennes passent en premier.' }),
+        el('p', { class: preview.shortDescriptions ? 'notice warning' : 'help', text: preview.descriptionAvailable
+          ? `${preview.shortDescriptions} description(s) potentiellement tronquée(s) sur ${coverage.selected} fiches. Le repérage se fonde sur les points de suspension en fin de texte. Une description ne constitue pas une solution.`
+          : 'Description absente ou ambiguë. La troncature ne peut pas être évaluée.' }), queues);
+    }
   }
   function paint() {
     controls.disabled = locked || !initialized;
@@ -366,6 +413,7 @@ export function createCollectionScope({ preview: requestPreview, search: request
     },
     invalidatePreview() { if (disposed) return; invalidate(); previewStatus.textContent = 'Prévisualiser à nouveau ce périmètre avant de relancer la collecte.'; },
     ready,
+    estimate(options) { return !locked && !dirty ? durationEstimate(data, preview, options) : ''; },
     args() { return ready() ? { scope: clone(draft), previewToken: preview.previewToken, confirmedGlobal: !draft.enabled } : null; },
     preflightState() { return currentPreflight()?.state || 'unknown'; },
     dispose() { disposed = true; revision++; previewRequest = null; }

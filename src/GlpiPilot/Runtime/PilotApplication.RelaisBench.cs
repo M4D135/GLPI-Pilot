@@ -16,6 +16,8 @@ public sealed partial class PilotApplication
         public string Id { get; } = Guid.NewGuid().ToString("N");
         public required string Folder { get; init; }
         public required IReadOnlyList<RelaisBenchQuestion> Questions { get; init; }
+        public string Trial { get; init; } = "standard";
+        public string Level { get; init; } = "inconnu";
         public required string SetName { get; init; }
         public required string ModelId { get; init; }
         public required string ModelName { get; init; }
@@ -134,6 +136,8 @@ public sealed partial class PilotApplication
             File.WriteAllText(Path.Combine(folder, "LISEZ-MOI.txt"), RelaisBenchNotice, new UTF8Encoding(false));
             _relaisBench = new()
             {
+                Trial = Text(a, "varianteRecherche", 16) switch { "wide" => "wide", "adaptive" => "adaptive", _ => "standard" },
+                Level = Text(a, "niveau", 16) switch { "inedit" => "inedit", "reglage" => "reglage", "terrain" => "terrain", _ => "inconnu" },
                 Folder = folder, Questions = questions, SetName = _relaisBenchSet, ModelId = modelId,
                 ModelName = model.Installed ? model.Name : "aucun modèle installé", Reasoning = reasoning, Texts = Flag(a, "includeTexts"),
                 Generation = RelaisGenerationOf(a), ChatPolicy = CurrentRelaisChat(),
@@ -148,10 +152,18 @@ public sealed partial class PilotApplication
             var run = RequireRelaisBench(a);
             if (run.Next >= run.Questions.Count) return new { done = true, index = run.Next, total = run.Questions.Count, row = (object?)null };
             var question = run.Questions[run.Next];
+            using var facts = new RelaisTurnFacts(run.Reasoning) { Trial = run.Trial };
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var before = process.WorkingSet64;
             var seen = await RelaisBenchAskAsync(run, question, ct);
             var criteria = RelaisBench.Evaluate(question, seen);
             await File.AppendAllTextAsync(run.Journal, JsonSerializer.Serialize(RelaisBench.PrivateRow(question, seen, criteria), RelaisBench.Compact) + "\n", new UTF8Encoding(false), ct);
             var row = RelaisBench.ShareableRow(question, seen, criteria, run.Texts);
+            process.Refresh();
+            row["lectureGlpi"] = question.Direct;
+            row["bilanGlpi"] = run.Local ? "hors-ligne" : facts.Evaluate(question.Direct);
+            row["consultation"] = facts.Summary();
+            row["memoireApplication"] = new { avant = before, apres = process.WorkingSet64, picProcessus = process.PeakWorkingSet64, picResident = RelaisLocalModel.ResidentPeakMemory };
             run.Rows.Add(row); run.Next++;
             return new { done = run.Next >= run.Questions.Count, index = run.Next, total = run.Questions.Count, row = (object?)row };
         });
@@ -162,10 +174,14 @@ public sealed partial class PilotApplication
             var header = new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["format"] = RelaisBench.ReportFormat, ["application"] = AppPaths.ApplicationVersion, ["commit"] = RelaisBenchCommit(),
+                ["empreinteJeu"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    JsonSerializer.SerializeToUtf8Bytes(run.Questions))).ToLowerInvariant(),
+                ["varianteRecherche"] = run.Trial, ["niveau"] = run.Level, ["nombreQuestions"] = run.Questions.Count, ["documents"] = run.Documents,
+                ["generation"] = run.Generation, ["reglesChat"] = run.ChatPolicy?.Fingerprint,
                 ["jeu"] = run.SetName, ["debut"] = run.Started.ToString("O", CultureInfo.InvariantCulture), ["fin"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture),
                 ["source"] = run.Local ? "Bibliothèque locale" : "GLPI en direct", ["fichesIntegrees"] = run.Sheets, ["rechercheParLeSens"] = RelaisBenchMeaning(),
                 ["reclassement"] = !run.Rerank ? "non demandé" : KbzaRerankEnabled(true) ? "demandé" : "demandé, indisponible sur ce poste",
-                ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
+                ["modeleInstalle"] = run.ModelName != "aucun modèle installé", ["modele"] = run.ModelName, ["modeleId"] = run.ModelId, ["raisonnement"] = run.Reasoning, ["profil"] = OperatorView().Active,
                 ["installation"] = ObjectIdentity.InstallationKey(Settings.PortalUrl), ["poste"] = string.Join(" · ", new[] { hardware.Summary }.Concat(hardware.Devices)),
                 ["reglageMoteur"] = (run.Tuning is null ? "actuel : " : "essai : ") + (run.Tuning ?? RelaisEngineTuning.Current),
                 ["moteurDemande"] = run.ShortProcess ? "processus court (réglage d’essai)" : "résident, processus court en repli",

@@ -24,6 +24,10 @@ export async function renderDataWorkspace(ctx) {
     el('h2', { text: simulation ? demo ? 'Sources de démonstration' : 'Fichier en simulation' : 'Sources de données' }),
     state.session.loaded ? el('div', { class: 'data-current-origin', 'data-current-origin': 'true' }, el('span', { text: 'Relevé affiché :' }), badge(receipt.label, receipt.tone), el('span', { text: `${formatNumber(state.session.rows)} lignes · ${formatDate(state.session.date)}` })) : null),
     el('div', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('download')));
+  if (state.session.loaded && Number.isSafeInteger(state.session.quality?.sourceRows)) {
+    const received = state.session.quality.sourceRows, loaded = state.session.rows;
+    hero.querySelector('.data-current-origin')?.append(el('span', { text: `${formatNumber(received)} lignes reçues · ${formatNumber(loaded)} chargées${received > loaded && loaded === state.settings.maxRows ? ' · limite configurée atteinte' : ''}` }));
+  }
   const current = el('section', { class: 'workspace-data-source' }, el('div', {},
     el('p', { class: 'workspace-eyebrow', text: simulation ? 'SOURCE DE SIMULATION' : 'SOURCE ACTIVE' }),
     el('h3', { text: state.session.loaded ? state.session.title || selectedSource?.name || 'Relevé chargé' : selectedSource?.name || 'Aucune liste chargée' }),

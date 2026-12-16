@@ -413,6 +413,7 @@ internal static class RelaisDocumentTextReader
                         value = Number(value, formatId, formats.GetValueOrDefault(formatId, ""), epoch1904);
                     }
                     else value = Decode(value);
+                    if (cell.Element(Sheet + "f") is not null && !string.IsNullOrWhiteSpace(value)) value += " [valeur enregistrée, formule non recalculée]";
                     if (value.Length > RelaisDocumentLimits.Characters) throw new InvalidDataException("Une cellule du classeur est trop longue.");
                     if ((rowCharacters += value.Length + address.Length + 3) > RelaisDocumentLimits.Characters) throw new InvalidDataException("Une ligne du classeur dépasse les limites de lecture.");
                     if (!string.IsNullOrWhiteSpace(value)) cells.Add((address, address + " : " + value));

@@ -39,6 +39,12 @@ export async function renderHistory(ctx) {
       el('p', { text: currentComparison.summary }), caption(`${currentComparison.resolutionsObserved} résolutions observées · ${currentComparison.reopeningsObserved} réouvertures · ${currentComparison.reassignmentsObserved} réaffectations`),
       ...currentComparison.warnings.map(w => caption(w, 'warning')), caption(`Colonnes ajoutées : ${currentComparison.addedColumns.join(', ') || 'aucune'} · retirées : ${currentComparison.removedColumns.join(', ') || 'aucune'}`),
       ...currentComparison.truncated ? [caption('La liste des changements atteint sa limite ; le détail affiché est tronqué.', 'warning')] : []);
+    const stock = currentComparison.activeStock;
+    if (stock) compareSummary.append(card('Variation du stock actif',
+      el('strong', { text: `${stock.before} au départ + ${stock.entered} entrées − ${stock.resolved} résolutions ou clôtures observées + ${stock.reopened} réouvertures − ${stock.leftScope} sorties du périmètre ${stock.unexplained < 0 ? '−' : '+'} ${Math.abs(stock.unexplained)} inexpliqué = ${stock.after} actifs` }),
+      caption(`Une entrée est un actif nouvellement visible. Un absent sort du périmètre sans preuve de clôture. Les statuts inconnus (${stock.unknown} aux deux dates cumulées) peuvent laisser un solde inexpliqué.`)));
+    else compareSummary.append(caption(`Rupture au ${formatDate(currentComparison.after.capturedAt)} · variation du stock suspendue. Vérifiez le périmètre, la qualité et les statuts.`, 'warning'));
+    for (const change of currentComparison.columnChanges || []) compareSummary.append(caption(change, 'warning'));
     await loadChanges(0); switchTab('compare');
   }, { primary: true }), command(ctx, 'Vérifier les absents dans GLPI', async () => {
     if (!currentComparison) throw new Error('Comparez deux relevés avant de préparer cette vérification.');

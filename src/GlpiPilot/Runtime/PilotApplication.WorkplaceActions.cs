@@ -47,6 +47,7 @@ public sealed partial class PilotApplication
         });
         Register("workplace.actions.confirm", WorkConfirmActionAsync);
         WorkRegister("workplace.actions.review", WorkReviewReceipt);
+        Register("workplace.actions.recheck", WorkRecheckReceiptAsync);
     }
     private async Task<object?> WorkDownloadDocumentAsync(JsonElement a, CancellationToken ct)
     {
@@ -198,6 +199,30 @@ public sealed partial class PilotApplication
         Publish("workplace.actions.stage", new { ticketKey = p.Key, stage = receipt.State, receiptId = token });
         Log("Action GLPI : " + (receipt.State == "verified" ? "résultat vérifié après relecture." : "résultat conservé dans le reçu local ; aucun renvoi automatique."));
         return receipt;
+    }
+    private async Task<object?> WorkRecheckReceiptAsync(JsonElement a, CancellationToken ct)
+    {
+        RequireCurrentResult();
+        if (IsSimulationInstance || IsCachedSource) throw new InvalidOperationException("Une relecture directe de GLPI est nécessaire.");
+        var p = WorkPersonal(a); var id = Text(a, "receiptId", 64);
+        var receipt = WorkReceipts().SingleOrDefault(r => r.TicketKey == p.Key && r.Id == id && r.State is "unknown" or "pending")
+            ?? throw new InvalidOperationException("Reçu incertain introuvable.");
+        if (id.Length < 12) throw new InvalidOperationException("Référence incomplète.");
+        var marker = "[Référence GLPI Pilot : " + id[..12] + "]";
+        if (!receipt.After.EndsWith(marker, StringComparison.Ordinal))
+            return new { message = "Cette action ne porte pas de référence textuelle. Comparez les valeurs du reçu à la fiche dans GLPI." };
+        var ticket = WorkValidateReference(new(p.Id, p.Url));
+        var settings = Settings.Copy(); settings.TicketDetails.AutoReadTreatment = true;
+        var detail = await Browser.ReadTicketDetailsAsync(ticket, settings, null, ct);
+        if (detail.Ticket != ticket) throw new InvalidDataException("La fiche relue ne correspond pas au reçu.");
+        static string Normalize(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\s+", " ").Trim();
+        var intention = Normalize(receipt.After);
+        var found = detail.Sections.Where(s => s.Kind == "timeline").SelectMany(s => s.Data.Rows)
+            .Where(row => row.Length > 3).Select(row => Normalize(row[3])).Where(s => s.Contains(marker, StringComparison.Ordinal)).ToArray();
+        return new { message = found.Length == 1 && found[0] == intention
+            ? "Référence et texte retrouvés ensemble dans le traitement. Vérifiez le suivi avant de décider. Aucun renvoi."
+            : found.Length != 0 ? "Référence repérée, contenu différent ou plusieurs occurrences. Statut incertain."
+            : "Référence absente des suivis lisibles. L’envoi reste incertain, sans nouvelle tentative." };
     }
     private object WorkReviewReceipt(JsonElement a)
     {

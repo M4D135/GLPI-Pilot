@@ -74,6 +74,46 @@ public sealed partial class BrowserService
         && state.FieldName == adapter.FieldName && state.ActionPath == adapter.ActionPath && state.SubmitName == adapter.SubmitName && state.SubmitValue == adapter.SubmitValue
         && TicketActionService.Hash(state.Structure) == adapter.StructureHash;
 
+    private static void CompareActionValues(TicketFormState before, TicketFormState after)
+    {
+        if (before.Snapshot == after.Snapshot) return;
+        static ILookup<string, string> Fields(string snapshot) =>
+            System.Text.Json.JsonSerializer.Deserialize<string[][]>(snapshot)!.ToLookup(pair => pair[0], pair => pair[1]);
+        var old = Fields(before.Snapshot); var current = Fields(after.Snapshot);
+        var differences = old.Select(g => g.Key).Union(current.Select(g => g.Key))
+            .Where(name => !old[name].SequenceEqual(current[name])).Select(name => name switch
+            {
+                "status" or "_status" => "statut", "priority" => "priorité", "name" => "titre",
+                "urgency" => "urgence", "content" => "description", "impact" => "impact",
+                "date_mod" or "_read_date_mod" => "date de modification",
+                "time_to_resolve" or "time_to_own" => "échéance", "locations_id" => "lieu",
+                "users_id" or "groups_id" or "_users_id_assign" or "_groups_id_assign" => "attribution",
+                _ => name
+            }).Distinct().DefaultIfEmpty("ordre des champs");
+        throw new InvalidOperationException("Changements depuis l’aperçu — " + string.Join(", ", differences)
+            + ". Rechargez le formulaire et reconstruisez l’aperçu.");
+    }
+
+    private async Task RevalidateTicketFormAsync(PendingTicketAction pending, AppSettings settings, CancellationToken ct)
+    {
+        // A form already open in the browser need not reflect another technician's edit.
+        if (!pending.State.ActionPath.EndsWith("/ticket.form.php", StringComparison.Ordinal)) return;
+        var check = await LiveNewPageAsync(pending.Page.Context, ct); OwnTicketPage(check);
+        try
+        {
+            await NavigateTicketAsync(check, pending.Ticket.Url, ct);
+            var loaded = await WaitForTicketAsync(check, pending.Ticket, settings, settings.TicketDetails, null, ct);
+            var forms = await InspectActionFormsAsync(loaded.Page, pending.Ticket, ct);
+            var fresh = forms.Where(item => item.State.Kind == pending.State.Kind && item.State.FieldName == pending.State.FieldName
+                && item.State.ActionPath == pending.State.ActionPath).ToArray();
+            if (fresh.Length != 1) throw new InvalidOperationException("Impossible de revalider la fiche dans GLPI. Rechargez le formulaire.");
+            CompareActionValues(pending.State, fresh[0].State);
+            if (fresh[0].State.Structure != pending.State.Structure)
+                throw new InvalidOperationException("Structure modifiée dans GLPI. Rechargez le formulaire.");
+        }
+        finally { await CloseTicketFamilyAsync(check); }
+    }
+
     public async Task<TicketActionOutcome> ConfirmTicketActionAsync(string previewToken, bool explicitlyConfirmed, AppSettings settings, CancellationToken ct)
     {
         if (!explicitlyConfirmed) throw new InvalidOperationException("Une confirmation explicite de l’aperçu est nécessaire pour cette action.");
@@ -86,9 +126,13 @@ public sealed partial class BrowserService
             _ = ValidateTicketReference(pending.Ticket, settings);
             _ = TicketActionService.Validate(pending.Request.Adapter, pending.Ticket);
             if (!ReferenceEquals(TicketPage, pending.Page)) throw new InvalidOperationException("La fiche a changé depuis l’aperçu. Aucune soumission n’a été effectuée.");
+            await RevalidateTicketFormAsync(pending, settings, ct);
+            if (pending.Preview.ExpiresAt < DateTimeOffset.UtcNow || !ReferenceEquals(TicketPage, pending.Page))
+                throw new InvalidOperationException("Aperçu périmé pendant la relecture. Reconstruisez-le.");
             var forms = await InspectActionFormsAsync(pending.Page, pending.Ticket, ct);
             var matches = forms.Where(item => ReferenceEquals(item.Frame, pending.Frame) && MatchesAdapter(item.State, pending.Request.Adapter)).ToArray();
-            if (matches.Length != 1 || matches[0].State.Snapshot != pending.State.Snapshot) throw new InvalidOperationException("Les valeurs ou la structure du formulaire ont changé depuis l’aperçu. Prévisualisez-les à nouveau avant confirmation.");
+            if (matches.Length != 1) throw new InvalidOperationException("La structure du formulaire a changé depuis l’aperçu. Prévisualisez-le à nouveau avant confirmation.");
+            CompareActionValues(pending.State, matches[0].State);
             var state = matches[0].State; var adapter = pending.Request.Adapter;
             var field = pending.Frame.Locator("css=" + state.FieldSelector);
             if (TicketActionService.UsesChoices(adapter.Kind))

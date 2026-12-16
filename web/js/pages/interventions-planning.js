@@ -265,6 +265,11 @@ export async function renderInterventionsWorkspace(ctx){
   const site=control('siteId','select',{options:siteOptions}),location=control('location','text',{maxLength:500}),address=control('address','text',{maxLength:1000}),remote=control('remote','checkbox');remote.checked=!!draft.remote;
   site.addEventListener('change',()=>{const selected=(model?.sites||[]).find(value=>(value.id||value.key)===site.value);if(selected){location.value=selected.label||selected.name||'';address.value=selected.address||'';}mine.dirty=true;});
   body.append(el('fieldset',{class:'calendar-form-section'},el('legend',{text:'Lieu'}),el('label',{class:'calendar-check'},remote,el('span',{text:'Intervention à distance'})),field('Site',site),field('Lieu / bâtiment',location),field('Adresse',address)));
+  const exclusiveRoom=input('',{type:'checkbox'}),roomChoices=el('select',{multiple:true,size:4,'aria-label':'Autres salles compatibles'},
+   ...siteOptions.filter(o=>o.value).map(o=>el('option',{value:o.value,text:o.label})));
+  body.append(el('details',{},el('summary',{text:'Disponibilité commune avec une salle'}),
+   el('label',{class:'calendar-check'},exclusiveRoom,el('span',{text:'Traiter le site choisi comme une salle exclusive pour les propositions'})),
+   field('Autres salles compatibles à examiner (20 maximum)',roomChoices),el('p',{class:'help',text:'Choisissez les locaux adaptés à cette équipe et à son matériel. La recherche vérifie les occupations et les ouvertures déclarées, sans réserver.'})));
   let tickets=copy(draft.tickets||[]);const linked=el('div'),ticketSearch=input('',{type:'search',placeholder:'Identifiant ou titre','aria-label':'Rechercher un ticket à lier',maxLength:200}),ticketResults=el('div',{class:'calendar-ticket-results'});
   const paintLinks=()=>replaceChildren(linked,tickets.length?ticketChips(tickets,true,key=>{tickets=tickets.filter(ticket=>ticket.key!==key);mine.dirty=true;paintLinks();}):el('p',{class:'help',text:'Intervention sans ticket associé. Association ultérieure possible.'}));paintLinks();
   async function findTickets(){const result=await call('calendar.tickets',{...(initial.ticketSearch?{ticketSearch:initial.ticketSearch}:{}),search:ticketSearch.value,offset:0,limit:30});if(editor!==mine)return;replaceChildren(ticketResults,...(result.tickets||[]).filter(ticket=>!tickets.some(link=>link.key===ticket.key)).map(ticket=>button(`#${ticket.id} · ${ticket.title}`,()=>{if(tickets.length>=2000)throw new Error('Une intervention accepte au maximum 2 000 tickets.');tickets.push({key:ticket.key,installation:ticket.installation,id:String(ticket.id||''),url:ticket.url||'',title:ticket.title||''});mine.dirty=true;paintLinks();ticketResults.replaceChildren();},{attributes:{class:'button calendar-search-result'}})),!result.tickets?.length?el('p',{class:'help',text:'Aucun ticket trouvé dans les données disponibles.'}):null);}
@@ -285,11 +290,51 @@ export async function renderInterventionsWorkspace(ctx){
   if(draft.history?.length)body.append(el('details',{class:'calendar-form-section calendar-details'},el('summary',{text:'Historique des modifications'}),el('div',{class:'calendar-history'},...draft.history.slice(-12).reverse().map(change=>el('p',{},el('strong',{text:`${formatDate(change.atUtc)} · ${change.actor||'Utilisateur'}`}),el('span',{text:change.detail||change.action}))))));
   body.append(suggestions);
   function read(){if(!body.reportValidity())throw new Error('Vérifiez les champs du formulaire.');const value=copy(mine.draft);for(const [name,control]of Object.entries(inputs)){if(control.type==='checkbox')value[name]=control.checked;else if(control.type==='number')value[name]=control.value===''?null:Number(control.value);else value[name]=control.value;}value.title=value.title.trim();value.participantKeys=[...chosen];value.tickets=copy(tickets);value.requiredSkills=skills.value.split(/[;\n]/).map(value=>value.trim()).filter(Boolean);value.recurrence=repeat.value?{frequency:repeat.value,interval:Number(interval.value)||1,weekDays:repeat.value==='weekly'?[...weekdays]:[],until:until.value,count:count.value===''?null:Number(count.value)}:null;value.exceptions=copy(exceptionValues);value.travelBeforeMinutes??=0;value.travelAfterMinutes??=0;return value;}
-  function saveArgs(){return{intervention:read(),expectedRevision:mine.original?.revision||0,scope:mine.scope,occurrenceKey:mine.occurrence?.key,originalStartLocal:mine.occurrence?.originalStartLocal};}
+  function saveArgs(){return{intervention:read(),reviewExceptions:mine.scope!=='occurrence',expectedRevision:mine.original?.revision||0,scope:mine.scope,occurrenceKey:mine.occurrence?.key,originalStartLocal:mine.occurrence?.originalStartLocal};}
   function paintIssues(values,requiresConfirmation=false,fingerprint=mine.conflictFingerprint){mine.issues=values;mine.conflictFingerprint=fingerprint;replaceChildren(feedback,...values.map(issue=>el('div',{class:`calendar-message ${severe(issue)?issue.severity:'info'}`},icon(severe(issue)?'shield':'help'),el('span',{text:issue.message}))),requiresConfirmation?button('Enregistrer malgré les conflits',action(()=>save(true)),{danger:true,attributes:{dataset:{calendarAction:'override'}}}):null);feedback.dataset.requiresConfirmation=String(requiresConfirmation);}
-  async function save(allowConflicts=false){if(mutation)return;const args=saveArgs();mutation=true;body.inert=true;panel.setAttribute('aria-busy','true');try{const result=await call('calendar.save',{...args,allowConflicts,conflictFingerprint:allowConflicts?mine.conflictFingerprint:undefined});if(editor!==mine)return;if(!result.saved){paintIssues(result.issues||[],result.requiresConfirmation===true&&!result.requiresCorrection,result.conflictFingerprint);feedback.scrollIntoView({block:'nearest'});return;}rememberUndo(mine.original,result,mine.scope);mine.dirty=false;await closePanel(true);await load();notify('Intervention enregistrée dans le planning.');}finally{mutation=false;body.inert=false;panel.removeAttribute('aria-busy');}}
-  async function preview(){const result=await call('calendar.preview',saveArgs());paintIssues(result.issues||[],false);if(!result.issues?.length)replaceChildren(feedback,el('div',{class:'calendar-message success',text:'Aucune contrainte détectée sur ce créneau.'}));}
-  async function suggest(){const value=read(),result=await call('calendar.suggest',{intervention:value,from:localDay(value.startLocal),to:addDays(localDay(value.startLocal),14),limit:6,expectedRevision:mine.original?.revision||0,scope:mine.scope,originalStartLocal:mine.occurrence?.originalStartLocal,timeZoneId:value.timeZoneId});const slots=result.suggestions||result.slots||[];replaceChildren(suggestions,el('h3',{text:'Créneaux pour cette occurrence'}),value.recurrence&&mine.scope!=='occurrence'?el('p',{class:'help',text:'Le premier créneau est proposé ici. Les autres dates de la série seront contrôlées à l’enregistrement.'}):null,...slots.map(slot=>button('',()=>{start.value=slot.startLocal;end.value=slot.endLocal;mine.dirty=true;suggestions.replaceChildren();feedback.replaceChildren();},{attributes:{class:'button calendar-suggestion'}})).map((node,index)=>{const slot=slots[index];replaceChildren(node,el('strong',{text:`${dateLabel(slot.startLocal)} · ${localTime(slot.startLocal)}–${localTime(slot.endLocal)}`}),el('small',{text:(slot.reasons||[]).join(' · ')}),...(slot.warnings||[]).map(text=>el('small',{class:'calendar-slot-warning',text})));return node;}),!slots.length?el('p',{class:'help',text:'Aucun créneau compatible trouvé sur les 14 prochains jours. Vérifiez les disponibilités ou la durée.'}):null);suggestions.scrollIntoView({block:'nearest'});}
+  async function save(allowConflicts=false){if(mutation)return;const args=saveArgs();
+   if(args.reviewExceptions&&mine.original?.exceptions?.length&&!allowConflicts){
+    const checked=await call('calendar.preview',args);
+    if(editor!==mine||JSON.stringify(saveArgs())!==JSON.stringify(args))return;
+    if(!await confirm('Examiner les dérogations de la série',exceptionImpact(checked),'Valider ces exceptions'))return;
+   }
+   mutation=true;body.inert=true;panel.setAttribute('aria-busy','true');try{const result=await call('calendar.save',{...args,allowConflicts,conflictFingerprint:allowConflicts?mine.conflictFingerprint:undefined});if(editor!==mine)return;if(!result.saved){paintIssues(result.issues||[],result.requiresConfirmation===true&&!result.requiresCorrection,result.conflictFingerprint);feedback.scrollIntoView({block:'nearest'});return;}rememberUndo(mine.original,result,mine.scope);mine.dirty=false;await closePanel(true);await load();notify('Intervention enregistrée dans le planning.');}finally{mutation=false;body.inert=false;panel.removeAttribute('aria-busy');}}
+  function exceptionImpact(result){
+   const initial=mine.original?.exceptions||[], next=result.exceptions||[];
+   const lines=next.map(item=>item.originalStartLocal+' → '+(item.cancelled?'exclue':item.start+' – '+item.end));
+   const removed=initial.filter(item=>!exceptionValues.some(e=>e.originalStartLocal===item.originalStartLocal));
+   return ['Après modification · '+next.length+' dérogation(s) conservée(s) sur '+initial.length+' initiale(s).',
+    ...lines,...removed.map(e=>e.originalStartLocal+' → dérogation retirée'),
+    next.length<exceptionValues.length?'Certaines occurrences ne figurent plus dans la nouvelle période.':'',
+    'Pour changer ce choix, revenez aux exceptions de la série.'].filter(Boolean).join('\n');
+  }
+  async function preview(){
+   const result=await call('calendar.preview',saveArgs());paintIssues(result.issues||[],false);
+   if(!result.issues?.length)replaceChildren(feedback,el('div',{class:'calendar-message success',text:'Aucune contrainte détectée sur ce créneau.'}));
+   if(mine.scope!=='occurrence'&&(exceptionValues.length||mine.original?.exceptions?.length))feedback.append(el('pre',{class:'work-text',text:exceptionImpact(result)}));
+  }
+  async function suggest(){
+   const value=read(),request={intervention:value,from:localDay(value.startLocal),to:addDays(localDay(value.startLocal),14),limit:6,expectedRevision:mine.original?.revision||0,scope:mine.scope,originalStartLocal:mine.occurrence?.originalStartLocal,timeZoneId:value.timeZoneId,exclusiveRoom:exclusiveRoom.checked,compatibleRooms:[...roomChoices.selectedOptions].map(o=>o.value)};
+   const result=await call('calendar.suggest',request);
+   if(editor!==mine||JSON.stringify(read())!==JSON.stringify(value)||exclusiveRoom.checked!==request.exclusiveRoom)return;
+   const slots=result.suggestions||[], rejected=result.rejected||[];
+   function choose(slot){
+    start.value=slot.startLocal;end.value=slot.endLocal;
+    if(slot.alternative){site.value=slot.alternative;site.dispatchEvent(new Event('change'));}
+    mine.dirty=true;mine.conflictFingerprint='';suggestions.replaceChildren();feedback.replaceChildren();editorState();
+   }
+   const label=slot=>dateLabel(slot.startLocal)+' · '+localTime(slot.startLocal)+'–'+localTime(slot.endLocal);
+   const report=el('div'),detail=el('details',{},el('summary',{text:rejected.length+' créneaux écartés · examiner les contraintes'}),report);
+   function page(offset){replaceChildren(report,...rejected.slice(offset,offset+20).map(slot=>el('p',{},el('strong',{text:label(slot)}),el('span',{text:' · '+slot.reasons.join(' · ')}),
+    slot.alternative?button('Essayer '+slot.room+' au même horaire',()=>choose(slot)):null)),
+    toolbar(button('Précédent',()=>page(offset-20),{disabled:offset===0}),button('Suivant',()=>page(offset+20),{disabled:offset+20>=rejected.length})));}page(0);
+   const alternative=rejected.filter(s=>s.alternative).sort((a,b)=>Math.abs(Date.parse(a.startLocal)-Date.parse(value.startLocal))-Math.abs(Date.parse(b.startLocal)-Date.parse(value.startLocal)))[0];
+   replaceChildren(suggestions,el('h3',{text:'Créneaux communs pour cette occurrence'}),el('p',{class:'help',text:result.note}),
+    ...slots.map(slot=>button(label(slot)+' · '+[...slot.reasons,...slot.warnings].join(' · '),()=>choose(slot),{attributes:{class:'button calendar-suggestion'}})),
+    !slots.length?el('p',{class:'help',text:'Aucun créneau compatible trouvé sur 14 jours. Examinez les contraintes ci-dessous.'}):null,
+    alternative?button('Changer uniquement la salle pour le '+label(alternative)+' · '+alternative.room,()=>choose(alternative)):null,
+    rejected.length?detail:null);suggestions.scrollIntoView({block:'nearest'});
+  }
   const actions=[button('Enregistrer',action(()=>save()),{primary:true,icon:'check',attributes:{dataset:{calendarAction:'save'}}}),button('Vérifier',action(preview),{icon:'shield'}),button('Proposer un créneau',action(suggest),{icon:'spark'})];
   if(original){actions.push(button('Dupliquer',action(async()=>{const value=read();value.id=guid();value.revision=0;value.title+=' · copie';value.history=[];value.exceptions=[];await showEditor(value,{original:null});}),{icon:'layers'}),button('Supprimer',action(async()=>{if(!await confirm('Supprimer cette réservation ?',original.recurrence?`La portée choisie est « ${scopeSelect.selectedOptions[0].textContent} ». Les tickets liés restent inchangés.`:'Cette réservation sera retirée du planning.','Supprimer'))return;const result=await call('calendar.remove',{id:original.id,expectedRevision:original.revision,scope:mine.scope,occurrenceKey:occurrence?.key,originalStartLocal:occurrence?.originalStartLocal});rememberUndo(original,result);mine.dirty=false;await closePanel(true);await load();notify('Réservation supprimée.');}),{danger:true}));}
   actions.push(button('Annuler',action(()=>closePanel())));
@@ -392,7 +437,25 @@ export async function renderInterventionsWorkspace(ctx){
    const current=versionFields(item.current),incoming=versionFields(item.incoming),labels=[...new Set([...current,...incoming].map(([label])=>label))];
    return el('section',{class:'calendar-version-item'},el('h3',{text:item.incoming?.intervention?.title||item.current?.intervention?.title||item.incoming?.resource?.label||item.current?.resource?.label||'Réservation'}),el('div',{class:'calendar-version-table',role:'table','aria-label':'Comparaison des deux versions'},el('div',{class:'calendar-version-row heading',role:'row'},el('span',{role:'columnheader',text:'Information'}),el('strong',{role:'columnheader',text:'Version actuelle'}),el('strong',{role:'columnheader',text:'Proposition'})),...labels.map(label=>{const left=current.find(([key])=>key===label)?.[1]||'—',right=incoming.find(([key])=>key===label)?.[1]||'—';return el('div',{class:`calendar-version-row ${left!==right?'is-changed':''}`,role:'row'},el('strong',{role:'rowheader',text:label}),el('span',{role:'cell',text:left}),el('span',{role:'cell',text:right}));})));
   }));
-  async function resolve(choice,force=false,fingerprint=''){body.inert=true;try{const result=await call('calendar.conflicts.resolve',{token:group.token,choice,allowConflicts:force,conflictFingerprint:fingerprint});if(!result.resolved){replaceChildren(feedback,...(result.issues||[]).map(issue=>el('div',{class:`calendar-message ${severe(issue)?'warning':'info'}`,text:issue.message})),result.requiresConfirmation?button('Appliquer toute la proposition malgré les conflits',action(()=>resolve(choice,true,result.conflictFingerprint)),{danger:true}):null);feedback.scrollIntoView({block:'nearest'});return;}await closePanel(true);await load();await showConflictGroups();notify(result.message||'Proposition rapprochée.');}finally{body.inert=false;}}
+  const fields={}, item=group.items.length===1?group.items[0]:null;
+  const left=item?.current?.intervention,right=item?.incoming?.intervention;
+  if(left&&right&&!item.current.deleted&&!item.incoming.deleted&&!left.recurrence&&!right.recurrence&&left.seriesId===right.seriesId){
+   const parts={"schedule": ["startLocal", "endLocal", "timeZoneId", "startOffsetMinutes", "endOffsetMinutes", "allDay"], "place": ["siteId", "location", "address", "remote"], "participants": ["participantKeys"], "notes": ["notes"], "details": ["title", "kind", "state", "tickets", "contact", "equipment", "requiredSkills", "travelBeforeMinutes", "travelAfterMinutes", "reminderMinutes"]};
+   const labels={schedule:'Horaire et fuseau',place:'Lieu et adresse',participants:'Participants',notes:'Consignes',details:'Objet, état, contact, matériel, compétences, tickets et trajets'};
+   const panel=el('section',{class:'calendar-version-item'},el('h3',{text:'Combiner les versions'}),el('p',{class:'help',text:'Pour conserver une note et un horaire modifiés séparément, choisissez leur version respective. Aucun horaire divergent n’est choisi par défaut.'}));
+   for(const [key,properties] of Object.entries(parts)){
+    if(properties.every(name=>JSON.stringify(left[name])===JSON.stringify(right[name]))){fields[key]='current';continue;}
+    fields[key]='';
+    const picker=select([{value:'',label:'À arbitrer'},{value:'current',label:'Version actuelle'},{value:'incoming',label:'Proposition'}],'');
+    picker.onchange=()=>{fields[key]=picker.value;feedback.replaceChildren();};
+    panel.append(field(labels[key],picker));
+   }
+   panel.append(button('Valider la combinaison',action(async()=>{
+    if(Object.values(fields).some(v=>!v))throw new Error('Choisissez une version pour chaque différence.');
+    if(await confirm('Fusionner ces champs ?',Object.entries(fields).map(([k,v])=>labels[k]+' · '+(v==='incoming'?'proposition':'actuelle')).join('\n'),'Enregistrer la fusion'))await resolve('merge');
+   })));body.append(panel);
+  }
+  async function resolve(choice,force=false,fingerprint=''){body.inert=true;try{const result=await call('calendar.conflicts.resolve',{token:group.token,choice,fields:choice==='merge'?fields:undefined,allowConflicts:force,conflictFingerprint:fingerprint});if(!result.resolved){replaceChildren(feedback,...(result.issues||[]).map(issue=>el('div',{class:`calendar-message ${severe(issue)?'warning':'info'}`,text:issue.message})),result.requiresConfirmation?button('Appliquer ce choix malgré les conflits',action(()=>resolve(choice,true,result.conflictFingerprint)),{danger:true}):null);feedback.scrollIntoView({block:'nearest'});return;}await closePanel(true);await load();await showConflictGroups();notify(result.message||'Proposition rapprochée.');}finally{body.inert=false;}}
   openPanel('conflict','Comparer une proposition',body,[button('Conserver la version actuelle',action(()=>resolve('current')),{icon:'check'}),button('Appliquer toute la proposition',action(()=>resolve('incoming')),{primary:true,icon:'layers'}),button('Exporter les deux versions',action(async()=>{const result=await call('calendar.conflicts.export',{token:group.token});if(!result.cancelled)notify('Les deux versions ont été exportées.');}),{icon:'download'}),button('Retour aux propositions',action(()=>showConflictGroups()))]);
  }
 

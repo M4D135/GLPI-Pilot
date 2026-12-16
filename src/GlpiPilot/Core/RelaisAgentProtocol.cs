@@ -102,9 +102,22 @@ internal static class RelaisAgentProtocol
     /// <summary>A request that names the status of tickets asks GLPI for them.</summary>
     internal static bool NamesStatus(string question) => Status(question).Success;
 
-    // A native status query must cover the whole request. Leave every additional filter to the planner.
+    // The shortcut must cover every requested filter. GLPI validates named groups against its native list.
     internal static RelaisAgentMove? StatusList(string question)
     {
+        var suffix = Regex.Match(question.Trim().TrimEnd('?', '.', ' '),
+            @"^(?<base>.+?\btickets\s+(?:(?:sont|encore)\s+)*(?:actifs|ouverts|clos|fermés|fermes|résolus|resolus|nouveaux|en attente))(?<date>\s+(?:hier|aujourd.hui))?(?:\s+du groupe\s+(?<group>[\p{L}\p{N}][\p{L}\p{N} _.-]{0,62}))?$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (suffix.Success && (suffix.Groups["date"].Success || suffix.Groups["group"].Success))
+        {
+            var name = suffix.Groups["group"].Value;
+            if (Regex.IsMatch(DashboardService.Normalize(name), @"\b(?:hier|aujourd hui|depuis|entre|avant|apres|et|ou|pour|sans)\b")) return null;
+            var basis = StatusList(suffix.Groups["base"].Value);
+            if (basis is null) return null;
+            var date = suffix.Groups["date"].Success ? DateTime.Today.AddDays(suffix.Groups["date"].Value.Trim().Equals("hier", StringComparison.OrdinalIgnoreCase) ? -1 : 0)
+                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
+            return basis with { Group = name, DateFrom = date, DateTo = date };
+        }
         var query = Regex.Match(DashboardService.Normalize(question),
             @"^(?:quels(?: sont les)?|combien de|(?:liste|affiche|montre|donne)(?: moi)? (?:les|la liste des)|liste des) tickets (?:sont (?:ils )?)?(?:encore )?(?<state>actifs|ouverts|clos|fermes|resolus|nouveaux|en attente)(?: (?:y a t il|dans glpi))?$",
             RegexOptions.CultureInvariant);

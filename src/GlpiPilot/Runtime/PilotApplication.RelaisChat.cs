@@ -78,6 +78,13 @@ public sealed partial class PilotApplication
         var snapshot = CurrentRelaisChat();
         var choice = RelaisGenerationOf(args);
         var reasoning = RelaisReasoningOf(args);
+        using var facts = new RelaisTurnFacts(reasoning);
+        var requestId = Text(args, "requestId", 80);
+        if (live && requestId.Length > 0 && !RelaisPublic && !ConversationOnly)
+        {
+            facts.Progress = label => { if (!ct.IsCancellationRequested && !SessionLocked) Publish("relais.agent.progress", new { requestId, tool = "read", label }); };
+            facts.FirstFact = text => { if (!ct.IsCancellationRequested && !SessionLocked) Publish("relais.answer.early", new { requestId, text }); };
+        }
         using var policy = RelaisChatPolicy.Use(snapshot);
         using var generation = RelaisGenerationSettings.Use(choice, reasoning);
         // A foreground question cancels and drains the current native index page before it uses GLPI.
@@ -103,6 +110,8 @@ public sealed partial class PilotApplication
         }
         finally { _relaisHistoryThread.Value = previousThread; }
         if (JsonSerializer.SerializeToNode(answer, RelaisJson) is not JsonObject node) return answer;
+        if (live && !RelaisPublic && !ConversationOnly)
+            node["consultation"] = JsonSerializer.SerializeToNode(facts.Summary(), RelaisJson);
         node["chat"] = JsonSerializer.SerializeToNode(new { snapshot.Name, snapshot.Audience, snapshot.Revision }, RelaisJson);
         node["generation"] = JsonSerializer.SerializeToNode(RelaisGenerationSettings.Describe(RelaisChatModelId(args), choice, reasoning), RelaisJson);
         if (historyNotice.Length > 0) node["historyNotice"] = historyNotice;

@@ -367,6 +367,7 @@ public sealed partial class PilotApplication
     }
 
     /// <summary>Check availability when a search has candidates, never when preparing a simple list or count.</summary>
+    private long _rankMillisecondsPerPassage = 2000;
     private Func<string, IReadOnlyList<string>, CancellationToken, Task<float[]?>>? RelaisRankerOf(bool requested)
     {
         if (!requested) return null;
@@ -378,8 +379,23 @@ public sealed partial class PilotApplication
             if (RelaisRankingIssue() is { } issue) { run.Unavailable(issue); return null; }
             run.Starting();
             // A stopping of the caller leaves the component working: the question marks it stopped.
-            var (scores, kept) = await RelaisRankAsync(question, passages, ct).ConfigureAwait(false);
-            if (scores is null) run.Kept(kept); else run.Ranked(passages.Count);
+            // Only reorder the prefix which fits the remaining time. Keep all other passages in search order.
+            var take = RelaisTurnFacts.Current is { } facts ? Math.Min(passages.Count,
+                Math.Max(0, (int)(facts.Exploration.TotalMilliseconds / Math.Max(1L, Interlocked.Read(ref _rankMillisecondsPerPassage))))) : passages.Count;
+            if (take < 2) { run.Kept("Temps de tri insuffisant. Ordre de recherche conservé."); return null; }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var (scores, kept) = await RelaisRankAsync(question, passages.Take(take).ToArray(), ct).ConfigureAwait(false);
+            if (scores is null) run.Kept(kept);
+            else
+            {
+                Interlocked.Exchange(ref _rankMillisecondsPerPassage, Math.Clamp(watch.ElapsedMilliseconds / take, 100L, 30000L));
+                run.Ranked(take); RelaisTurnFacts.Current?.Ranked(false, take);
+                if (take < passages.Count)
+                {
+                    var floor = scores.Min();
+                    scores = [.. scores, .. Enumerable.Repeat(floor, passages.Count - take)];
+                }
+            }
             return scores;
         };
     }
@@ -391,7 +407,9 @@ public sealed partial class PilotApplication
     {
         ct.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(RelaisAnswerRankLimit);
+        var remaining = RelaisTurnFacts.Current?.Exploration ?? RelaisAnswerRankLimit;
+        if (remaining.TotalSeconds < 2) return (null, "Temps réservé à la restitution des sources.");
+        limit.CancelAfter(remaining < RelaisAnswerRankLimit ? remaining : RelaisAnswerRankLimit);
         float[]? scores;
         try
         {
@@ -429,7 +447,8 @@ public sealed partial class PilotApplication
         }
         ct.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(KbzaRankingLimit);
+        var rankingTime = !background && RelaisTurnFacts.Current is { } turn ? Math.Min(8, turn.Exploration.TotalSeconds / 4) : KbzaRankingLimit.TotalSeconds;
+        limit.CancelAfter(TimeSpan.FromSeconds(rankingTime));
         var run = background ? null : RelaisRankForTurn;
         run?.Starting();
         float[]? scores;
@@ -454,6 +473,7 @@ public sealed partial class PilotApplication
             run?.Kept("Le reclasseur n’a pas confirmé les scores des souvenirs.");
             throw;
         }
+        if (!background) RelaisTurnFacts.Current?.Ranked(true, values.Count);
         run?.Ranked(values.Count);
         return new { profile = RelaisKbza.RankingProfile, scores };
     }
@@ -510,18 +530,55 @@ public sealed partial class PilotApplication
         if (!KbzaReadyForUse() || SessionLocked || published != RelaisPublic || IsTestMode && RelaisKbzaTest is null) return [];
         var scope = RelaisKbzaScope.Of(installation, published, owner);
         ReportRelaisComponent("kbza", "working", "Recherche dans les conversations et les propositions citées de cet espace.");
-        var result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, ct, rerank: rerank).ConfigureAwait(false);
+        if (live && !published && RelaisTurnFacts.Current is { HasConsulted: false } && RelaisIncidentSubject(question, null).Length > 0)
+        {
+            ReportRelaisComponent("kbza", "skipped", "Incident en direct. Priorité aux tickets du portail avant les souvenirs.");
+            return [];
+        }
+        using var recallLimit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (live && !published && RelaisIncidentSubject(question, null).Length > 0) recallLimit.CancelAfter(TimeSpan.FromSeconds(3));
+        JsonObject result;
+        try { result = await KbzaCallAsync(scope, "glpi-recall", new { query = question }, live, sight, recallLimit.Token, rerank: rerank).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && recallLimit.IsCancellationRequested)
+        {
+            ReportRelaisComponent("kbza", "fallback", "Le rappel a dépassé trois secondes. La recherche GLPI conserve la priorité.");
+            return [];
+        }
         var notes = new List<RelaisMemoryNote>();
         // Reranking a small history still returns a best item even when all items are unrelated.
         // Match the message itself, before adding IDs, registering dependencies or prompting the model.
-        var subjects = RelaisMessage.Distinctive(question).Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        var terms = RelaisMessage.Distinctive(question);
+        var subjects = terms.Where(term => term.Subject).Select(term => term.Key).ToHashSet(StringComparer.Ordinal);
+        var codes = terms.Where(t => t.Code).Select(t => t.Key).ToArray();
+        var context = terms.Where(t => !t.Subject && t.Key.Length >= 4 && SupportWords(t.Text).Length > 0)
+            .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var uncommon = terms.Where(t => !t.Subject && !t.Code && t.Key.Length >= 7 && !SupportBroad.Contains(t.Key)
+            && !System.Text.RegularExpressions.Regex.IsMatch(t.Key, @"^(?:probleme|incident|connexion|impossible|solution|connecter|fonctionne|demarre|erreur|question)"))
+            .Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var source in result["sources"]?.AsArray() ?? [])
         {
             if (source is not JsonObject row) continue;
             var words = row["text"]?.GetValue<string>() ?? "";
             if (words.Length == 0 || words == "[oublié]") continue;
-            var excerpt = RelaisVectors.Cut(words, 1200);
-            if (subjects.Count > 0 && !TicketLibraryResolutionService.RelaisContentWords(excerpt).Any(subjects.Contains)) continue;
+            var excerpt = words;
+            if (words.Length > 1200)
+            {
+                var positions = TicketLibraryResolutionService.RelaisPositions(words).ToList();
+                var hit = positions.FirstOrDefault(p => codes.Contains(p.Key));
+                if (hit.Key is null) hit = positions.FirstOrDefault(p => context.Contains(p.Key));
+                if (hit.Key is null) hit = positions.FirstOrDefault(p => subjects.Contains(p.Key));
+                var start = Math.Clamp(hit.Start - 450, 0, words.Length - 1200);
+                if (start > 0 && char.IsLowSurrogate(words[start])) start--;
+                excerpt = (start == 0 ? "" : "… ") + RelaisVectors.Cut(words[start..], 1200);
+            }
+            var tokens = TicketLibraryResolutionService.RelaisContentWords(excerpt).ToHashSet(StringComparer.Ordinal);
+            if (subjects.Count > 0 && !tokens.Overlaps(subjects)) continue;
+            if (subjects.Count > 0 && codes.Length == 0 && context.Count == 0 && RelaisIncidentSubject(question, null).Length > 0) continue;
+            if (codes.Length > 0 && !tokens.Overlaps(codes)) continue;
+            if (context.Count > 0 && codes.Length == 0 && !tokens.Overlaps(context)) continue;
+            if (subjects.Count == 0 && codes.Length == 0 && uncommon.Count > 0 && !tokens.Overlaps(uncommon)) continue;
+            if (!seen.Add(DashboardService.Normalize(excerpt))) continue;
             var origin = row["record_type"]?.GetValue<string>() == "learning" ? "Proposition extraite d’un message utilisateur, à vérifier"
                 : row["role"]?.GetValue<string>() == "assistant" ? "Réponse proposée par l’assistant, résultat non établi" : "Message utilisateur conservé";
             var stamp = row["recorded_at"]?.GetValue<string>() ?? row["created_at"]?.GetValue<string>();
@@ -531,8 +588,14 @@ public sealed partial class PilotApplication
             foreach (var reference in row["references"]?.AsArray() ?? [])
                 if (reference is JsonObject dependency)
                     _kbzaObserved.Value?.Add(new(RelaisConversationSource.Prefix + (dependency["id"]?.GetValue<string>() ?? ""), "", "", dependency.ToJsonString()));
-            notes.Add(new("kbza:" + id, "kbza", origin + (correction.Length > 0 ? " · " + correction : "")
-                + " — " + excerpt, date));
+            notes.Add(new RelaisMemoryNote("kbza:" + id, "kbza", origin + (correction.Length > 0 ? " · " + correction : "")
+                + " — " + excerpt + (tokens.Overlaps(subjects) ? " · Sujet commun : " +
+                    string.Join(", ", terms.Where(t => t.Subject && tokens.Contains(t.Key)).Select(t => t.Text).Take(3)) : ""), date)
+            {
+                Thread = row["conversation"]?.GetValue<string>() ?? "",
+                Match = string.Join(" · ", new[] { tokens.Overlaps(subjects) ? "Même produit" : "", tokens.Overlaps(codes) ? "Même code" : "",
+                    tokens.Overlaps(context) ? "Termes du problème en commun" : "" }.Where(s => s.Length > 0))
+            });
             if (notes.Count == 4) break;
         }
         ReportRelaisComponent("kbza", notes.Count > 0 ? "used" : "skipped", notes.Count > 0 ? notes.Count + " souvenirs cités et revérifiés dans KBZA." : "Aucun souvenir correspondant dans cet espace.");

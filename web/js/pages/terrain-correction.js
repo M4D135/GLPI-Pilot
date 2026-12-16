@@ -1,4 +1,4 @@
-import { el, button, toolbar, field, input, formatNumber, showError } from '../ui.js';
+import { el, button, toolbar, field, input, formatNumber, showError, confirm } from '../ui.js';
 import { pager } from './terrain-common.js';
 
 /** A correction targets explicit ticket identities prepared by the C# runtime. */
@@ -59,7 +59,12 @@ export async function editLocationCorrection(p, { revision, rows, onApplied }) {
     const motif = reason.value.trim();
     if (!remove && !motif) throw new Error('Renseignez un motif pour conserver le sens de cette correction.');
     // Keep the chosen site and all fields intact if the prepared revision expires.
-    const result = await p.call('terrain.correction.apply', { token: prepared.token, siteId: choice?.value || '', reason: motif, remove });
+    const args = { token: prepared.token, siteId: choice?.value || '', reason: motif, remove };
+    const preview = await p.call('terrain.correction.apply', { ...args, preview: true });
+    const describe = row => row.visits + ' communes, ' + row.missing + ' hors étapes, ' + row.ambiguous + ' ambigus, ' + (row.km == null ? 'distance inconnue' : formatNumber(row.km, { maximumFractionDigits: 1 }) + ' km à vol d’oiseau');
+    const lines = preview.tickets.map(t => '#' + t.id + ' · ' + (t.before || 'Non identifié') + ' → ' + (t.after || 'Non identifié'));
+    if (!await confirm('Effets sur la tournée des tickets actifs', ['Avant · ' + describe(preview.before), 'Après · ' + describe(preview.after), ...lines].join('\n'), 'Appliquer cette correction')) return;
+    const result = await p.call('terrain.correction.apply', args);
     close();
     try { await onApplied(result); }
     catch (error) {

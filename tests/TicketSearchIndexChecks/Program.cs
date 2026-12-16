@@ -25,7 +25,21 @@ try
         store = new TicketLibraryStore(path); state = await store.ReadSearchIndexStateAsync("source");
         Check(state.Indexed == 70000 && state.NextStart == 70000 && state.Pages == 70 && state.State == "paused", "70000 titles and next offset survive a database reopen");
         state = await store.SetSearchIndexStateAsync(state.RunId, "running", "resume");
-        for (int start = 70000; start < 180000; start += 1000) state = await store.AppendSearchIndexPageAsync(state.RunId, Page(start, 1000, 180000));
+        var timings = new List<double>();
+        var resumedAt = state.Pages;
+        for (int start = 70000; start < 180000; start += 1000)
+        {
+            var append = store.AppendSearchIndexPageAsync(state.RunId, Page(start, 1000, 180000));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var active = await store.SearchTicketIndexAsync(state.RunId, state.Scope, "1001");
+            timings.Add(watch.Elapsed.TotalMilliseconds);
+            Check(active.Total == 1, "an earlier ticket remains searchable during resume");
+            state = await append;
+        }
+        timings.Sort();
+        double Quantile(double q) => Math.Round(timings[(int)Math.Ceiling(q * timings.Count) - 1], 2);
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { titles = state.Indexed, resumedPages = state.Pages - resumedAt,
+            requests = timings.Count, p50Ms = Quantile(.50), p95Ms = Quantile(.95), duplicatePagesRejected = 1 }));
         state = await store.SetSearchIndexStateAsync(state.RunId, "completed", "exact fixture");
         Check(state.Complete && state.Indexed == 180000 && state.Pages == 180 && state.NextStart == 180000, "180000 active/resolved/closed titles completed without a hidden row ceiling");
         var last = await store.SearchTicketIndexAsync(state.RunId, state.Scope, "180000");

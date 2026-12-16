@@ -8,6 +8,7 @@ public sealed class TicketLibraryCaptureReadiness
     public bool Available { get; init; } = true;
     public int Tickets { get; init; }
     public int EligibleTickets { get; init; }
+    public int? WithIndexedSolution { get; init; }
     public int Incomplete { get; init; }
     public int MissingContent { get; init; }
     public int Unconfirmed { get; init; }
@@ -21,7 +22,7 @@ public sealed partial class TicketLibraryStore
 {
     // This is a read-only audit of the public SQL contract. Journal counters alone
     // cannot attest to a selected document after another local read or synchronization.
-    public Task<TicketLibraryCaptureReadiness> CaptureKnowledgeReadinessAsync(string runId, CancellationToken ct = default)
+    public Task<TicketLibraryCaptureReadiness> CaptureKnowledgeReadinessAsync(string runId, CancellationToken ct = default, bool countSolutions = false)
     {
         ValidateRunId(runId);
         return Task.Run(() =>
@@ -36,17 +37,22 @@ public sealed partial class TicketLibraryStore
                     COALESCE(SUM(COALESCE(t.detail_complete,0)<>1),0),
                     COALESCE(SUM(COALESCE(t.has_content,0)<>1),0),
                     COALESCE(SUM(COALESCE(t.content_confirmed,0)<>1 OR COALESCE(t.confirmation_pending,1)<>0),0),
-                    COALESCE(SUM(COALESCE(t.conflict_count,0)>0),0)
+                    COALESCE(SUM(COALESCE(t.conflict_count,0)>0),0),
+                    COALESCE(SUM(CASE WHEN $solutions=1 AND t.detail_complete=1 AND t.content_confirmed=1 AND t.conflict_count=0
+                        AND t.status_code IN (5,6) THEN EXISTS(SELECT 1 FROM ticket_library_chunks k
+                           WHERE k.ticket_key=e.ticket_key AND json_extract(k.citation_json,'$.isSolution')=1)
+                        ELSE 0 END),0)
                 FROM ticket_library_capture_entries e
                 JOIN ticket_library_capture_runs r ON r.run_id=e.run_id
                 LEFT JOIN ticket_library_knowledge_v1_tickets t
                     ON t.ticket_key=e.ticket_key AND t.installation=r.installation
                     AND t.version_kind='selected' AND t.version_id='selected'
                 WHERE e.run_id=$run
-                """, ("$run", runId));
+                """, ("$run", runId), ("$solutions", countSolutions ? 1 : 0));
             using var reader = command.ExecuteReader(); reader.Read();
             var result = new TicketLibraryCaptureReadiness { Tickets = reader.GetInt32(0), EligibleTickets = reader.GetInt32(1),
-                Incomplete = reader.GetInt32(2), MissingContent = reader.GetInt32(3), Unconfirmed = reader.GetInt32(4), Conflicts = reader.GetInt32(5) };
+                Incomplete = reader.GetInt32(2), MissingContent = reader.GetInt32(3), Unconfirmed = reader.GetInt32(4), Conflicts = reader.GetInt32(5),
+                WithIndexedSolution = countSolutions ? reader.GetInt32(6) : null };
             ct.ThrowIfCancellationRequested(); tx.Commit(); return result;
         }, ct);
     }

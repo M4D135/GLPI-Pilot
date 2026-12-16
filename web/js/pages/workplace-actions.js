@@ -81,10 +81,16 @@ export async function renderActions(ctx, root, ticket, onApplied) {
   function showReceipts() {
     receipts.replaceChildren(card('Reçus conservés', ...(state.receipts || []).map(receipt => {
       const review = ['unknown', 'pending'].includes(receipt.state);
+      const evidence = el('div', { 'aria-live': 'polite' });
       return el('details', { class: 'work-receipt', open: review && !receipt.reviewedAt }, el('summary', {},
         badge(simulation ? 'Simulation · ' + (receipt.state === 'verified' ? 'Appliquée' : receipt.state === 'notSent' ? 'Non appliquée' : 'À vérifier') : receipt.state === 'verified' ? 'Vérifié' : receipt.state === 'notSent' ? 'Non envoyé' : 'À vérifier', receipt.state === 'verified' ? 'success' : 'warning'),
         el('span', { text: `${date(receipt.requestedAt)} · ${receipt.operation}` })),
         note(receipt.message), pre(`Référence : ${receipt.id}\nAvant : ${receipt.before}\n\nAprès :\n${receipt.after}\n\nAutres champs :\n${receipt.otherFields}`),
+        review && !simulation && !receipt.reviewedAt ? button('Relire et rapprocher cet envoi', run(ctx, async () => {
+          invalidate(); evidence.replaceChildren();
+          const result = await call(ctx, 'workplace.actions.recheck', { ticketKey, receiptId: receipt.id });
+          if (active()) evidence.replaceChildren(note(result.message));
+        })) : null, evidence,
         receipt.reviewedAt ? note('Vérification manuelle déclarée le ' + date(receipt.reviewedAt)) : review ? button('J’ai vérifié cet envoi dans GLPI…', run(ctx, async () => {
           if (!await confirm('Vérification manuelle', 'Vérifiez la fiche et la référence unique de ce reçu dans GLPI. Cette déclaration ne transforme pas un résultat indéterminé en résultat prouvé.', 'Confirmer ma vérification')) return;
           await call(ctx, 'workplace.actions.review', { ticketKey, receiptId: receipt.id, confirmed: true }); state = await call(ctx, 'workplace.actions.get', { ticketKey }); if (active()) showReceipts();
@@ -125,6 +131,7 @@ export async function renderActions(ctx, root, ticket, onApplied) {
               const receipt = await call(ctx, 'workplace.actions.confirm', { ticketKey, token: result.token, confirmed: true });
               if (!active()) return;
               status.replaceChildren(badge(simulation ? (receipt.state === 'verified' ? 'Modification simulée appliquée' : 'Résultat de la simulation') : receipt.state === 'verified' ? 'Résultat vérifié' : receipt.state === 'notSent' ? 'Aucun envoi' : 'Résultat indéterminé', receipt.state === 'verified' ? 'success' : 'warning'), note(receipt.message));
+              if (!simulation && receipt.state === 'notSent') status.append(button('Relire pour reconstruire le brouillon', run(ctx, () => inspect(true))));
               if (receipt.state === 'verified' && onApplied) await onApplied(await call(ctx, 'workplace.ticket.read', { ticketKey }));
             } finally {
               busy = false; root.inert = false;

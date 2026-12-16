@@ -26,6 +26,76 @@ public sealed partial class PilotApplication
         public string PreviewToken { get; init; } = "";
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
         public IReadOnlyList<object> Teams { get; init; } = Array.Empty<object>();
+        public IReadOnlyList<CollectionQueue> Queues { get; init; } = Array.Empty<CollectionQueue>();
+        public bool QueuesTruncated { get; init; }
+        public bool DescriptionAvailable { get; init; }
+        public int ShortDescriptions { get; init; }
+    }
+
+    private sealed class CollectionQueue
+    {
+        public required string Dimension { get; init; }
+        public required string Label { get; init; }
+        public LibraryCollectionCoverage Coverage { get; } = new();
+        public int Excluded { get; set; }
+        public List<string> Candidates { get; } = new();
+    }
+
+    private sealed class CollectionReview(ExtractionResult source, DashboardSettings dashboard)
+    {
+        private readonly Dictionary<string, DashboardColumn> _columns = DashboardService.ResolveColumns(source.Headers, dashboard).ToDictionary(c => c.Role);
+        private readonly Dictionary<string, int> _rows = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string, string), CollectionQueue> _queues = new();
+        private readonly Dictionary<string, (int Weight, DateTimeOffset Read, DateTimeOffset Modified)> _priority = new(StringComparer.Ordinal);
+        public int ShortDescriptions { get; private set; }
+        public bool DescriptionAvailable => _columns.GetValueOrDefault("description")?.Index != null;
+        public void Select(string id, int row) => _rows[id] = row;
+        public IReadOnlyDictionary<string,string> Deferred { get; set; } = new Dictionary<string,string>();
+
+        public void Inspect(TicketLibrarySeed seed, string state, DateTimeOffset? readAt)
+        {
+            var id = seed.Ticket.Id;
+            var row = source.Rows[_rows[id]];
+            string Value(string role) => _columns.GetValueOrDefault(role)?.Index is int index && index < row.Length ? row[index] : "";
+            var previous = Deferred.GetValueOrDefault(id);
+            var excluded = previous is "no-longer-visible" or "browser-unavailable" or "invalid-content" or "access-denied";
+            var recent = seed.LastModifiedAt is { } modified && modified <= source.ExtractedAt && source.ExtractedAt - modified <= TimeSpan.FromDays(7);
+            var business = DashboardService.Priority(Value("priority")) ?? 0;
+            var weight = state == "complete" ? -1 : (state == "changed" ? 6 : state is "partial" or "missing" ? 3 : 1)
+                + business + (recent ? seed.StatusCode is 5 or 6 ? 5 : 2 : 0) + (previous is "pending" or "interrupted" ? 4 : 0);
+            _priority[id] = (weight, readAt ?? DateTimeOffset.MinValue, seed.LastModifiedAt ?? DateTimeOffset.MinValue);
+            void Include(string dimension, string label, bool check = false)
+            {
+                var key = (dimension, label);
+                if (!_queues.TryGetValue(key, out var queue))
+                    _queues.Add(key, queue = new() { Dimension = dimension, Label = label.Length > 240 ? label[..240] : label });
+                queue.Coverage.Add(state);
+                if (!check && state == "complete") return;
+                if (excluded) queue.Excluded++;
+                else if (queue.Candidates.Count < 100) queue.Candidates.Add(id);
+            }
+            var groups = DashboardService.SplitTechnicianNames(Value("group"), dashboard.MultiValueSeparators);
+            foreach (var group in groups.Distinct(StringComparer.OrdinalIgnoreCase).DefaultIfEmpty("Non renseignée")) Include("Équipe", group);
+            Include("Statut", DashboardService.StatusLabel(DashboardService.Status(seed.Status)));
+            var age = DashboardService.TrySourceDate(Value("created"), dashboard, source.ExtractedAt.Offset, out var created)
+                ? (source.ExtractedAt.Date - created.Date).Days : -1;
+            Include("Ancienneté", age switch { < 0 => "Date à vérifier", < 8 => "0 à 7 jours", < 31 => "8 à 30 jours", < 91 => "31 à 90 jours", _ => "Plus de 90 jours" });
+            var description = Value("description").TrimEnd();
+            if (description.EndsWith('…') || description.EndsWith("...", StringComparison.Ordinal)
+                || description.EndsWith("[…]", StringComparison.Ordinal) || description.EndsWith("[...]", StringComparison.Ordinal))
+            {
+                ShortDescriptions++; Include("Description", "Fin potentiellement tronquée", true);
+            }
+        }
+
+        public CollectionQueue[] Order(LibraryCollectionPlan plan)
+        {
+            plan.Tickets = plan.Tickets.OrderByDescending(s => _priority[s.Ticket.Id].Weight)
+                .ThenBy(s => _priority[s.Ticket.Id].Read).ThenByDescending(s => _priority[s.Ticket.Id].Modified).ToList();
+            plan.Fingerprint = LibraryCollectionScopePlanner.Fingerprint(plan);
+            return _queues.Values.OrderBy(q => q.Dimension == "Équipe" ? 1 : 0).ThenBy(q => q.Coverage.Percent)
+                .ThenByDescending(q => q.Coverage.ToRead).ThenBy(q => q.Label).Take(201).ToArray();
+        }
     }
 
     private object[] CollectionTeams() => BusinessDashboardTemplates.WeatherRules(EffectiveSettings.Dashboard,
@@ -62,14 +132,16 @@ public sealed partial class PilotApplication
         return true;
     }
 
-    private static object CollectionInventory(LibraryCollectionPlan plan) => new
+    private static object CollectionInventory(LibraryCollectionPlan plan, ExtractionResult? current) => new
     {
         sourceUrl = AppPaths.SafeUrl(plan.SourceUrl), observedAt = plan.ObservedAt,
         complete = plan.InventoryComplete, count = plan.InventoryCount, selected = plan.Selected,
         duplicateRows = plan.DuplicateRows, invalidRows = plan.InvalidRows,
         ambiguousRows = plan.AmbiguousRows, unknownDates = plan.UnknownDates,
         scopeFingerprint = plan.Fingerprint, sourceFingerprint = plan.SourceFingerprint,
-        verifiedAt = plan.VerifiedAt
+        verifiedAt = plan.VerifiedAt, plan.NextOrdinal, plan.Installation,
+        contextMatches = current is null || plan.SourceScopeFingerprint.Length == 0 || current.Provenance.ScopeFingerprint.Length == 0
+            ? (bool?)null : plan.SourceScopeFingerprint == current.Provenance.ScopeFingerprint
     };
 
     private async Task<CollectionScopeModel> CollectionScopeModelAsync(LibraryCollectionState state,
@@ -84,7 +156,7 @@ public sealed partial class PilotApplication
         {
             Scope = plan?.Scope ?? state.Scope,
             Catalog = catalog, Coverage = coverage, Preflight = LibraryCollectionPreflight.Preview(plan?.Tickets, LibrarySettings),
-            Inventory = plan is not null ? CollectionInventory(plan) : catalog is null ? null : new
+            Inventory = plan is not null ? CollectionInventory(plan, available ? Result : null) : catalog is null ? null : new
             {
                 sourceUrl = AppPaths.SafeUrl(catalog.SourceUrl), observedAt = catalog.ObservedAt,
                 complete = catalog.InventoryComplete, count = catalog.InventoryCount, selected = (int?)null,
@@ -134,14 +206,19 @@ public sealed partial class PilotApplication
         }
         if (!HasCollectionInventory(out var message)) throw new InvalidOperationException(message);
         var source = RequireResult(); var revision = Revision; var settings = EffectiveSettings.Copy(); var preferences = LibrarySettings.Copy();
-        var plan = await Task.Run(() => LibraryCollectionScopePlanner.Build(source, settings, scope, preferences, ct), ct).ConfigureAwait(false);
-        var coverage = await TicketLibrary.CollectionCoverageAsync(plan.Tickets, TicketLibraryAcquisition.ReaderSignature, ct).ConfigureAwait(false);
+        var review = new CollectionReview(source, settings.Dashboard);
+        var plan = await Task.Run(() => LibraryCollectionScopePlanner.Build(source, settings, scope, preferences, ct, review.Select), ct).ConfigureAwait(false);
+        review.Deferred = await TicketLibrary.CollectionDeferralsAsync(context, ct).ConfigureAwait(false);
+        var coverage = await TicketLibrary.CollectionCoverageAsync(plan.Tickets, TicketLibraryAcquisition.ReaderSignature, ct, review.Inspect).ConfigureAwait(false);
+        var queues = await Task.Run(() => review.Order(plan), ct).ConfigureAwait(false);
         var catalog = await Task.Run(() => LibraryCollectionScopePlanner.Catalog(source, settings, ct: ct), ct).ConfigureAwait(false);
         if (revision != Revision || !ReferenceEquals(source, Result) || CurrentCollectionContext()?.Fingerprint != context.Fingerprint)
             throw new InvalidOperationException("Le relevé ou la source a changé. Prévisualiser de nouveau le périmètre.");
         var previewToken = Guid.NewGuid().ToString("N");
         _collectionScopePreview = new(previewToken, revision, context.Fingerprint, source, TicketLibraryRules.Copy(scope), plan);
-        return new CollectionScopeModel { Scope = plan.Scope, Catalog = catalog, Coverage = coverage, Inventory = CollectionInventory(plan),
+        return new CollectionScopeModel { Scope = plan.Scope, Catalog = catalog, Coverage = coverage, Inventory = CollectionInventory(plan, source),
+            Queues = queues.Take(200).ToArray(), QueuesTruncated = queues.Length > 200,
+            DescriptionAvailable = review.DescriptionAvailable, ShortDescriptions = review.ShortDescriptions,
             Available = true, Message = message, PreviewToken = previewToken, Warnings = plan.Warnings, Teams = CollectionTeams(),
             Preflight = LibraryCollectionPreflight.Preview(plan.Tickets, preferences) };
     }
