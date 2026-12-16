@@ -26,8 +26,12 @@ public sealed partial class PilotApplication
         var detail = state switch
         {
             "absent" => "Installez BGE pour retrouver les mêmes problèmes formulés avec d’autres mots.",
+            "unavailable" when !option.EngineInstalled => "Le moteur local est absent. Extrayez tout le ZIP en gardant le dossier wad à côté de GLPI-Pilot.exe.",
+            "unavailable" when ready == total && total > 0 => "Les tickets résolus sont prêts. BGE n’a pas pu terminer l’indexation des autres contenus. Les vecteurs déjà calculés sont conservés.",
             "unavailable" => "Le moteur BGE n’a pas pu préparer l’index. La recherche continue par les mots ; les vecteurs déjà préparés restent conservés.",
+            "paused" when index?.PausedForPack == true => "BGE est en pause pendant la mise à jour des modèles. L’indexation reprendra automatiquement.",
             "paused" => "La préparation BGE est en pause pendant la question ou le verrouillage de la session ; elle reprend ensuite.",
+            "indexing" when ready == total && total > 0 => "BGE prépare les autres contenus en arrière-plan. Les tickets résolus sont déjà utilisables.",
             "indexing" => "BGE prépare les tickets résolus de ce poste en arrière-plan. Les tickets déjà prêts sont utilisables immédiatement.",
             "preparing" => "BGE est installé. La préparation des tickets résolus démarrera en arrière-plan.",
             "partial" => "Une partie des tickets résolus est prête pour BGE. La recherche utilise ce qui est prêt et complète avec les mots.",

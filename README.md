@@ -8,9 +8,11 @@ Un seul programme, `GLPI-Pilot.exe`, propose trois profils : Utilisateur, Techni
 
 ## Télécharger le pack
 
+**5.9.1 privée pour essai manuel.** Le ZIP contient le composant privé KBZA. Utiliser un dossier neuf sur un poste d’essai, hors production. La qualification Windows de cet assemblage reste à faire. Ne pas redistribuer.
+
 **[Télécharger GLPI Pilot pour Windows x64 (.zip)](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot_PROD-LIGHT_Windows-x64.zip)**
 
-Ce lien télécharge le pack PROD-LIGHT de la dernière version publiée. Pour vérifier le téléchargement, comparez son SHA-256 à celui du ZIP versionné. [Empreinte SHA-256](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/SHA256SUMS.txt) · [Version et notes de publication](https://github.com/M4D135/GLPI-Pilot/releases/latest).
+Ce lien télécharge le pack PROD-LIGHT de la dernière version publiée. Pour vérifier le téléchargement, comparez son SHA-256 à celui indiqué dans le fichier d’empreintes. [Empreinte SHA-256](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/SHA256SUMS.txt) · [Version et notes de publication](https://github.com/M4D135/GLPI-Pilot/releases/latest).
 
 | Pack | Pour qui | Contenu à la racine |
 | --- | --- | --- |
@@ -30,14 +32,14 @@ Extraire **tout le ZIP** dans un dossier local puis ouvrir **GLPI-Pilot.exe**. G
 | `wad/docs/`, `wad/support/`, `wad/licenses/` | Guides, diagnostics et licences des composants |
 | `wad/version.json`, `wad/SHA256SUMS.txt` | Version, provenance, dépendances et inventaire d’intégrité |
 
-Le modèle de langue n’est pas inclus dans ce pack. Le [pack LLM facultatif Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip) est publié dans la même release. L’application fonctionne aussi sans modèle de langue.
+Le ZIP inclut BGE-M3 et OpenCode. Les modèles de conversation se téléchargent séparément. L’application fonctionne aussi sans modèle de langue.
 
 ## Démarrer en cinq minutes
 
 1. Extraire intégralement le ZIP **PROD-LIGHT** dans un nouveau dossier local. Garder `wad` à côté de `GLPI-Pilot.exe`. Le profil et le cache des versions précédentes restent au même emplacement.
 2. Ouvrir `GLPI-Pilot.exe`. Si le runtime WebView2 Evergreen manque, l’application propose de choisir le ZIP WebView2 du [Socle Windows](https://github.com/M4D135/socle-windows/releases). Le profil **Utilisateur** ouvre directement la conversation d’assistance. Le profil **Technicien** donne accès aux recherches en direct, à la bibliothèque, à la collecte et aux interventions ; le profil **Administrateur** y ajoute les opérations de maintenance.
 3. Se connecter à GLPI. En profil Technicien, renseigner dans **Données** l’adresse complète de la recherche GLPI, filtres compris, et choisir Edge ou Chrome. Dans **Assistant**, espace du menu principal, **GLPI en direct** puis **Se connecter à GLPI** ouvrent la session configurée. En profil Utilisateur, le bouton **Se connecter à GLPI** ouvre le portail d’assistance et attend le retour du SSO. La personne actionne elle-même les formulaires et le bouton de connexion.
-4. Ajouter un modèle de langue. Dans **Réglages › Assistant**, le modèle marqué **Conseillé pour ce poste** se télécharge en un clic, avec la recherche par le sens. Sans accès à Hugging Face, **Importer le pack LLM…** prend le [pack LLM Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/latest/download/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip) de la release, ou un ZIP qui ne contient que les poids d’un modèle du catalogue. Chaque import vérifie l’empreinte des poids et les installe dans les données locales (voir [Modèles locaux](#modèles-locaux)).
+4. Ajouter un modèle de langue. Dans **Réglages › Assistant**, le modèle marqué **Conseillé pour ce poste** se télécharge en un clic, avec la recherche par le sens. Sans accès à Hugging Face, **Importer le pack LLM…** prend le [pack LLM Qwen3.5-2B](https://github.com/M4D135/GLPI-Pilot/releases/download/v5.7.0/GLPI-Pilot-Relais-Qwen3.5-2B-Q4_K_M.zip) de la 5.7.0, ou un ZIP qui ne contient que les poids d’un modèle du catalogue. Chaque import vérifie l’empreinte des poids et les installe dans les données locales (voir [Modèles locaux](#modèles-locaux)).
 5. Poser une question dans **Assistant**, comme à un collègue : « jarrive pu a me connecté au vpn ». La réponse s’écrit à partir des tickets résolus et chaque pastille mène au passage exact de sa source. « Recherche les tickets clos dont le titre contient Imprimante. » reste une demande à GLPI. **Ce que j’ai fait** montre les étapes et leurs filtres.
 
 Le [guide de la v5](docs/RELEASE-5.0.0.md) détaille ces étapes. La collecte des fiches et la configuration d’équipe sont décrites plus bas dans [Premier réglage, puis un clic](#premier-réglage-puis-un-clic).
@@ -106,25 +108,23 @@ L’agent sait également préparer tâches, solutions, changements de priorité
 
 ### Modèles locaux
 
-Dans **Réglages › Assistant**, profils Technicien et Administrateur, la carte **Modèle local** liste chaque modèle du catalogue avec sa taille, sa mémoire vive approximative et un avis pour le poste. Jusqu’à la version 5.3.0, ce panneau se trouvait dans l’agent.
+Dans **Réglages › Assistant › Assistant local › Choisir ou gérer les modèles**, choisissez un seul modèle. Le choix enregistré reste prioritaire tant que ses fichiers sont disponibles.
 
-| Modèle | Génération | Téléchargement | Mémoire vive approximative | Usage |
-| --- | --- | --- | --- | --- |
-| Qwen3.5-2B · Q4_K_M | Qwen 3.5 | 1,3 Go | 1,9 Gio | Rapide : comprend la question, cite les étapes des sources sans rédiger |
-| Qwen3-4B-Instruct-2507 · Q4_K_M | Qwen 3 | 2,5 Go | 3,7 Gio (estimation) | Réutilise les poids de l’ancien pack |
-| Qwen3.5-4B · Q4_K_M | Qwen 3.5 | 2,7 Go | 4,1 Gio (estimation) | Portable : le mieux noté des 4B pour suivre une conversation |
-| Qwen3.8-4B distillé · Q4_K_M | Distillé de Qwen 3.8 | 2,8 Go | 4,1 Gio (estimation) | Français plus fluide, invente plus souvent un détail |
-| Qwen3.5-9B · Q4_K_M | Qwen 3.5 | 5,7 Go | 8,2 Gio | Équilibré : questions complexes, calcul plus coûteux |
-| Ternary-Bonsai-2.5-27B · Q2_0 | Qwen 3.8 | 7,7 Go | 7,4 Gio | À titre d’essai, trop lent pour converser : plusieurs minutes par réponse, pour un poste de 16 Go |
-| Qwen3.8-27B · UD-IQ3_XXS | Qwen 3.8 | 10,9 Go | 11,7 Gio (estimation) | Expert pour un poste de 32 Go : le plus lent |
+| Modèle | Téléchargement | RAM estimée | Fichiers |
+| --- | ---: | ---: | --- |
+| Qwen3.8-4B distillé · Q4_K_M | 2,8 Go | 4,1 Gio | Un GGUF |
+| Qwen3.8-9B distillé · Q4_K_M | 5,8 Go | 8,2 Gio | Un GGUF |
+| Qwen4-35B-A3B · IQ2_XXS | 21,2 Go | 11,1 Gio | Un GGUF, compression maximale parmi les trois Qwen4 |
+| Qwen4-35B-A3B · IQ3_XXS | 25,4 Go | 15 Gio | Un GGUF, compression intermédiaire |
+| Qwen4-35B-A3B · GSQ-RCO IQ3_XXS | 37,3 Go | 16,5 Gio | Deux GGUF téléchargés ensemble |
 
-L’avis compare la mémoire nécessaire à la mémoire vive du poste. **Trop lourd pour ce poste** signale un modèle qui demande plus de 70 % de la mémoire installée. **Mémoire juste** signale un modèle qui en demande plus de 40 %. **Conseillé pour ce poste** désigne le Qwen3.5-9B à partir de 24 Go de mémoire installée, sinon le Qwen3.5-4B, sinon le 2B. Le modèle conseillé demande au plus 40 % de la mémoire installée, ou davantage si la mémoire libre du moment le couvre avec 1 Gio de marge. Un modèle déjà choisi le reste. Les Qwen 3.5 forment la gamme rapide. Les deux modèles Qwen 3.8 portent la mention **Lent** et restent des choix explicites : sur un processeur, ils demandent plusieurs minutes par réponse. La mémoire du 2B et du 9B vient d’un banc, celle du Bonsai du runner Windows de la CI. Une mémoire marquée « estimation » n’a pas encore été mesurée.
+Les trois Qwen4 utilisent le même modèle de base avec des compressions différentes. Les deux nouveaux formats restent à évaluer sur Windows. Les mesures du GSQ-RCO ne permettent pas de prédire leur précision. Prévoyez un SSD. Le conseil automatique reste limité au 4B, au 9B et au GSQ-RCO, selon la mémoire du poste. [Détails du catalogue](docs/Assistant-Modeles-Generation.md).
 
 Chaque modèle se télécharge depuis sa ligne. Les poids viennent de Hugging Face, à une révision fixée dans le catalogue, et leur empreinte SHA-256 est vérifiée avant usage. Le téléchargement se poursuit en arrière-plan pendant que l’on travaille, avec progression, bouton **Interrompre** et reprise à l’endroit où il s’est arrêté. Une connexion sans nouvelles données pendant 90 s s’arrête et reste reprenable. À la fin, le modèle est sélectionné pour les demandes suivantes. On peut donc commencer avec le 2B et passer ensuite à un modèle plus gros.
 
 Depuis la 5.6.1, **Vérifier / réparer** reste disponible même pour le modèle utilisé : il contrôle toute son empreinte et ne retélécharge les poids que si nécessaire. Un fichier incomplet ou dont l’en-tête GGUF est invalide est signalé avec **Réparer**. La nouvelle copie doit être intégralement vérifiée avant le remplacement ; l’ancienne copie utilisateur est conservée à côté sous un nom terminé par `.invalid.<identifiant>`. Le contrôle rapide de l’inventaire porte sur la taille et l’en-tête ; **Vérifier / réparer** permet de vérifier tout le contenu. Les boutons suivent le dernier événement reçu, y compris si un téléchargement s’arrête pendant l’ouverture des réglages. [Notes 5.6.1](docs/RELEASE-5.6.1.md).
 
-La **recherche par le sens** (bge-m3, 0,4 Go) se télécharge avec le modèle ou depuis sa propre ligne. Elle retrouve les tickets qui parlent de la même chose avec d’autres mots. L’application lit les tickets résolus en arrière-plan, s’interrompt dès qu’une question arrive et affiche l’avancement ; la recherche se sert de ce qui est prêt. Ses vecteurs restent dans la base locale du poste.
+La **recherche par le sens** (BGE-M3) prépare les tickets résolus, les fiches et les autres contenus en arrière-plan. Le compteur concerne les tickets résolus. Pendant une mise à jour des modèles, l’indexation se met en pause puis reprend automatiquement, y compris si le téléchargement est interrompu. Les vecteurs déjà calculés restent conservés.
 
 Correctif par rapport à la 5.0.0 : dès qu’un modèle était installé, le bouton de téléchargement n’apparaissait pas pour un autre modèle.
 

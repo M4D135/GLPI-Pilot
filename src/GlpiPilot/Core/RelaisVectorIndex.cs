@@ -7,7 +7,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     internal const int Batch = 8;
     private readonly object _gate = new();
     private CancellationTokenSource? _work;
-    private int _pauses;
+    private int _pauses, _packPauses;
     private bool _wanted, _closed;
     private bool _observed;
     private string _problem = "";
@@ -17,6 +17,7 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     internal int Total { get; private set; }
     internal bool Working { get { lock (_gate) return _work is not null; } }
     internal bool Paused { get { lock (_gate) return _pauses > 0; } }
+    internal bool PausedForPack { get { lock (_gate) return _packPauses > 0; } }
     internal bool Observed { get { lock (_gate) return _observed; } }
     /// <summary>A bounded, non-sensitive reason why indexing stopped. The next wake retries it.</summary>
     internal string Problem { get { lock (_gate) return _problem; } }
@@ -40,11 +41,16 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
     }
 
     /// <summary>Stops until the returned object is disposed.</summary>
-    internal IDisposable Pause()
+    internal IDisposable Pause(bool forPack = false)
     {
-        var held = new Held(this);
+        var held = new Held(this, forPack);
         CancellationTokenSource? work;
-        lock (_gate) { _pauses++; work = _work; }
+        lock (_gate)
+        {
+            _pauses++;
+            if (forPack) _packPauses++;
+            work = _work;
+        }
         try
         {
             work?.Cancel();
@@ -62,14 +68,18 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         work?.Cancel();
     }
 
-    private sealed class Held(RelaisVectorIndex index) : IDisposable
+    private sealed class Held(RelaisVectorIndex index, bool forPack) : IDisposable
     {
         private int _released;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 1) return;
             bool wake;
-            lock (index._gate) wake = --index._pauses == 0 && index._wanted;
+            lock (index._gate)
+            {
+                if (forPack) index._packPauses--;
+                wake = --index._pauses == 0 && index._wanted;
+            }
             index.Tell();
             if (wake) index.Wake();
         }
@@ -137,6 +147,8 @@ internal sealed class RelaisVectorIndex(Func<TicketLibraryStore> store, Func<IRe
         ct.ThrowIfCancellationRequested();
         if (await vectors(texts, ct).ConfigureAwait(false) is { } made && made.Length == texts.Count
             && made.All(vector => vector is { Length: > 0 } && vector.Length == made[0].Length)) return made;
+        // The engine can return no vectors when interrupted. RunAsync must queue the interrupted pass again.
+        ct.ThrowIfCancellationRequested();
         lock (_gate) _problem = "unavailable";
         return null;
     }

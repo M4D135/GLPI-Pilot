@@ -14,7 +14,7 @@ internal static class RelaisDownloadChecks
                 "Removing the extractive 2B from current choices must not disable OpenCode for the shipped pack.");
             Require(RelaisModelCatalog.ChatIds.All(id => PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(id)))
                 && PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.BalancedId)),
-                "The current trio and the compatible legacy 9B must remain eligible for the harness.");
+                "The current models and the compatible legacy 9B must remain eligible for the harness.");
             Require(!PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.BonsaiId))
                 && !PilotApplication.RelaisHarnessFits(RelaisModelCatalog.Language(RelaisModelCatalog.ExpertId)),
                 "Catalogue migration must not admit the formerly excluded slow legacy models to the harness.");
@@ -31,13 +31,17 @@ internal static class RelaisDownloadChecks
             });
             await f.Call("relais.agent.install", new { modelId = RelaisModelCatalog.DistilledId });
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            var current = (await f.Call("relais.agent.status")).GetProperty("install");
+            var status = await f.Call("relais.agent.status");
+            Require(status.GetProperty("vectors").GetProperty("paused").GetBoolean(), "Indexing must pause while the installer owns the engine.");
+            var current = status.GetProperty("install");
             Require(current.GetProperty("state").GetString() == "downloading" && current.GetProperty("received").GetInt64() == 0
                 && current.GetProperty("message").GetString()!.Contains("Vérification", StringComparison.Ordinal),
                 "Checking an existing model must leave a visible explanation before the first byte.");
             await f.Call("relais.agent.install.cancel");
             await LastAsync(f, "cancelled");
             Require(RelaisLocalModel.PackWrites == 0, "Cancelling preparation must release the engine.");
+            Require(!(await f.Call("relais.agent.status")).GetProperty("vectors").GetProperty("paused").GetBoolean(),
+                "Cancelling preparation must also release the index.");
         }),
         ("Relais downloads: HTTP, proxy, DNS and TLS failures stay readable and never expose response details", async () =>
         {

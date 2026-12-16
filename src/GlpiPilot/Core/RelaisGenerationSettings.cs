@@ -63,7 +63,7 @@ internal static class RelaisGenerationSettings
     /// <summary>For measurements only: another rule than the one of the chosen level.</summary>
     internal static (string Effort, double Doubt)? TicketTrial { get; set; }
     internal static (string Effort, double Doubt) Tickets(RelaisModelFile model, RelaisGenerationChoice? choice = null) =>
-        TicketTrial ?? (model.Id != RelaisModelCatalog.Qwen4Id ? ("off", 0) : TicketRule(choice));
+        TicketTrial ?? (model.Style != RelaisPromptStyle.Qwen4 ? ("off", 0) : TicketRule(choice));
 
     internal static (string Effort, double Doubt) TicketRule(RelaisGenerationChoice? choice = null) =>
         TicketTrial ?? ((choice ?? Current.Value?.Choice)?.Thinking switch
@@ -117,7 +117,7 @@ internal static class RelaisGenerationSettings
         // Both use the measured off profile by default. A private draft cost about four times as much without a better score.
         var measured = model.Id is RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId;
         // Qwen4 wrote the same answers with a reflection as without one, later: it answers at once, and thinks about tickets only.
-        var requested = settings.Thinking == "auto" && (measured || model.Id == RelaisModelCatalog.Qwen4Id) ? settings with { Thinking = "off" } : settings;
+        var requested = settings.Thinking == "auto" && (measured || model.Style == RelaisPromptStyle.Qwen4) ? settings with { Thinking = "off" } : settings;
         var profile = Published(model, requested, reasoning);
         return measured && profile.Thinking == "off"
             ? profile with { Temperature = settings.Temperature ?? .3, TopP = .9, PresencePenalty = 0 } : profile;
@@ -129,7 +129,7 @@ internal static class RelaisGenerationSettings
         settings = Create(settings.Thinking, settings.Temperature);
         var thinking = settings.Thinking == "auto" ? Reasoning(reasoning) switch { "fast" => "off", "deep" => "high", _ => "low" } : settings.Thinking;
         if (model.Style is RelaisPromptStyle.Gguf or RelaisPromptStyle.Direct) thinking = "off";
-        bool on = thinking != "off", qwen4 = model.Id == RelaisModelCatalog.Qwen4Id;
+        bool on = thinking != "off", qwen4 = model.Style == RelaisPromptStyle.Qwen4;
         // Catalogue visibility must not change the published profiles of already installed Qwen3.5 models.
         if (!RelaisModelCatalog.IsCurrent(model.Id) && model.Id is not (RelaisModelCatalog.FastId or RelaisModelCatalog.BalancedId))
             return new(thinking, settings.Temperature ?? 0, 1, 40, 0, 0, 1, thinking switch { "low" => 80, "high" => 256, "xhigh" => 512, _ => 0 });

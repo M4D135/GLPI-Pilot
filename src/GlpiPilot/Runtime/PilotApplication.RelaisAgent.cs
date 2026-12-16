@@ -157,6 +157,7 @@ public sealed partial class PilotApplication
                 if (_relaisInstall is { State: "downloading" })
                     throw new InvalidOperationException("Attendez la fin du téléchargement ou interrompez-le avant de retirer le composant.");
             await StopDocumentJobAsync();
+            using (RelaisIndexForWork().Pause(forPack: true))
             using (await RelaisLocalModel.WritingPackAsync(ct))
             {
                 ct.ThrowIfCancellationRequested();
@@ -171,6 +172,7 @@ public sealed partial class PilotApplication
             var path = await Host.OpenFileAsync("Importer un pack LLM Relais", "Pack LLM (*.zip)|*.zip");
             if (path is null) return new { cancelled = true, modelId = "" };
             string modelId;
+            using (RelaisIndexForWork().Pause(forPack: true))
             using (await RelaisLocalModel.WritingPackAsync(ct))
             {
                 modelId = await RelaisModelCatalog.ImportPackAsync(RelaisModelCatalog.PackDirectory,path,ct);
@@ -631,6 +633,8 @@ public sealed partial class PilotApplication
         try
         {
             Tell();
+            // Pause before the engine is reserved. Dispose in reverse order, even on cancellation or failure.
+            using var paused = RelaisIndexForWork().Pause(forPack: true);
             using var writing = await RelaisLocalModel.WritingPackAsync(job.Cancellation.Token).ConfigureAwait(false);
             job.Message = "Vérification des fichiers et préparation du téléchargement…";
             Tell();
@@ -651,7 +655,7 @@ public sealed partial class PilotApplication
             job.State = state; job.Message = message; job.Cancellation.Dispose(); Tell();
             if (state == "installed" && job.Next is { } next && !_lifetime.IsCancellationRequested) StartRelaisInstall(next, null);
         }
-        if (state == "installed") WakeRelaisIndex();
+        WakeRelaisIndex();
     }
 
     // Keep the useful transport cause without echoing a redirect URL, proxy credentials or a response body.

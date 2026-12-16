@@ -2,15 +2,19 @@
 
 ## Catalogue de chat de la 5.9
 
-Le catalogue visible contient exactement trois modèles, dans l’ordre mini, moyen, gros. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Les packs privés PROD et PROD-LIGHT 5.9.0 embarquent OpenCode, KBZA et les poids BGE. Sur un profil neuf, l’opérateur choisit et installe séparément son modèle de chat. [Qualification Windows des deux éditions](chantier-5.9/COORDINATION-QUALIFICATION-20261212.md).
+Le catalogue visible contient cinq modèles par taille de téléchargement croissante. BGE-M3 reste un composant d’indexation et de recherche distinct ; BGE reranker v2 M3 est un composant optionnel de reclassement, également exclu des modèles de chat. Les packs privés PROD et PROD-LIGHT 5.9.0 embarquent OpenCode, KBZA et les poids BGE. Sur un profil neuf, l’opérateur choisit et installe séparément son modèle de chat. [Qualification Windows des deux éditions](chantier-5.9/COORDINATION-QUALIFICATION-20261212.md).
 
 | Taille | Modèle et identifiant | Fichiers | Téléchargement | Mémoire estimée |
 | --- | --- | --- | ---: | ---: |
 | Mini | Qwen3.8-4B distillé, `qwen3.8-4b-distill` | GGUF Q4_K_M existant | 2 783 446 304 octets | 4,1 Gio |
 | Moyen | Qwen3.8-9B distillé, `qwen3.8-9b-distill` | GGUF Q4_K_M | 5 780 090 176 octets | 8,2 Gio |
+| Compact | Qwen4-35B-A3B, `qwen4-35b-a3b-iq2-xxs` | IQ2_XXS, un GGUF | 21 205 237 280 octets | 11,1 Gio |
+| Intermédiaire | Qwen4-35B-A3B, `qwen4-35b-a3b-iq3-xxs` | IQ3_XXS, un GGUF | 25 363 502 368 octets | 15 Gio |
 | Gros | Qwen4-35B-A3B, `qwen4-35b-a3b` | GSQ-RCO IQ3_XXS et table n-gram Q8_0 | 37 298 401 760 octets | 16,5 Gio |
 
-La qualité de réponse est prioritaire dans cet ordre de choix par poste. Aucune mesure de qualité, de mémoire ni de vitesse sous Windows n’existe encore pour le moyen et le gros. Le besoin du moyen reprend **comme estimation** les 8,2 Gio mesurés pour Qwen3.5-9B Q4_K_M, dont il partage l’architecture. Le besoin du gros estime 14,5 Gio pour les poids en mémoire, plus le contexte et les tampons. Le mini conserve ses fichiers et son estimation antérieure de 4,1 Gio. Ces trois besoins restent hors de la liste des besoins mesurés.
+La qualité de réponse est prioritaire dans cet ordre de choix par poste. Les deux variantes compactes se choisissent manuellement. Le besoin du moyen reprend **comme estimation** les 8,2 Gio mesurés pour Qwen3.5-9B Q4_K_M, dont il partage l’architecture. Le besoin du gros estime 14,5 Gio pour les poids en mémoire, plus le contexte et les tampons. Le mini conserve ses fichiers et son estimation antérieure de 4,1 Gio. Ces cinq besoins restent hors de la liste des besoins mesurés.
+
+Les [deux GGUF OpenferenceLabs](https://huggingface.co/OpenferenceLabs/Qwen4-35B-A3B-GGUF/tree/e197df45894e3c6a0f6bdb76647ea2afbbec8f44) intègrent chacun une table n-gram de 11 520 258 048 octets. L’estimation suppose une lecture sur SSD et ajoute environ 2 Gio aux autres poids pour le contexte et les tampons. Le pic réel et la qualité sur Windows restent à mesurer pour ces deux fichiers. Seul le GSQ-RCO bénéficie des mesures antérieures de Qwen4.
 
 ### Conseil par poste
 
@@ -26,7 +30,7 @@ La sélection conserve son propre repli. Sans choix valide enregistré, l’appl
 
 ### Compatibilité des installations existantes
 
-Qwen3.5-2B et Qwen3.5-9B quittent la liste proposée mais leurs entrées restent lisibles et installables. Une sélection enregistrée de ces modèles est conservée lorsque les poids sont présents ; elle reste utilisable avec une invitation à choisir l’un des trois modèles actuels. Son nom et son état installé restent affichés dans les composants, les préférences et le résumé des réglages, sans ajouter de quatrième carte au catalogue. Leurs profils mesurés et les protections du 2B sont conservés. Les autres anciens identifiants restent également dans l’inventaire de compatibilité. Aucun poids d’utilisateur n’est supprimé.
+Qwen3.5-2B et Qwen3.5-9B quittent la liste proposée mais leurs entrées restent lisibles et installables. Une sélection enregistrée de ces modèles est conservée lorsque les poids sont présents ; elle reste utilisable avec une invitation à choisir l’un des cinq modèles actuels. Son nom et son état installé restent affichés dans les composants, les préférences et le résumé des réglages, sans ajouter de carte supplémentaire au catalogue. Leurs profils mesurés et les protections du 2B sont conservés. Les autres anciens identifiants restent également dans l’inventaire de compatibilité. Aucun poids d’utilisateur n’est supprimé.
 
 L’identifiant `qwen4-35b-a3b` désigne désormais la variante GSQ-RCO IQ3_XXS. Les anciens fichiers Q2_K ne satisfont pas l’installation de cette nouvelle variante et ne sont pas effacés par le changement de catalogue.
 
@@ -141,7 +145,7 @@ L’en-tête officiel de Qwen4, `Reasoning effort is set to …`, et ses suffixe
 
 ## Température et valeurs initiales
 
-La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les trois modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
+La température personnalisée accepte toute valeur finie de 0 à 2 et reste prioritaire sur la température recommandée. Les cinq modèles du catalogue 5.9 sont décrits avec le statut **`official-provisional`**, sauf Qwen4 sans réflexion et à température recommandée, marqué **`measured-private`** : c’est le profil des séries privées et des mesures sur le portable de production. Ce statut regroupe la recommandation publiée et les valeurs provisoires conservées de l’architecture ; il ne signifie pas que chaque paramètre a été publié ou testé par Empero.
 
 | Modèle actuel et mode | Température | Top-p | Top-k | Présence | Origine du choix |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -151,7 +155,7 @@ La température personnalisée accepte toute valeur finie de 0 à 2 et reste pri
 | Gros Qwen4, sans réflexion | 0,7 | 0,8 | 20 | 1,5 | Référence Qwen4 déjà appliquée. |
 | Gros Qwen4, avec réflexion | 1,0 | 0,95 | 20 | 0 | Référence Qwen4 déjà appliquée. |
 
-Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les trois modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
+Ces valeurs n’extrapolent aucun score du 9B historique au 9B distillé. Pour les cinq modèles, la mémoire affichée reste une estimation et aucun réglage n’est présenté comme optimal sous Windows. Les budgets de réflexion restent de 128, 512 et 1 024 tokens pour les modes `low`, `high` et `xhigh`, et nuls pour `off`.
 
 ### Mesures historiques conservées
 

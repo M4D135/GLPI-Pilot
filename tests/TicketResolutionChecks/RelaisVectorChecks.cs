@@ -310,7 +310,7 @@ internal static class RelaisVectorChecks
             {
                 held.SetResult();
                 try { await Task.Delay(Timeout.Infinite, ct); }
-                catch (OperationCanceledException) { stopped++; throw; }
+                catch (OperationCanceledException) { stopped++; return null; }
             }
             return texts.Select(Embed).ToArray();
         }) { Sheets = () => [] };
@@ -325,7 +325,12 @@ internal static class RelaisVectorChecks
         {
             await Settled(index);
             Require(stopped == 1 && index.Paused && index.Observed && index.Problem.Length == 0 && index.Ready == RelaisVectorIndex.Batch, $"Lecture interrompue inattendue : {index.Ready}.");
-            using (index.Pause()) index.Wake();
+            using (index.Pause(forPack: true))
+            {
+                Require(index.PausedForPack, "La pause du moteur doit être visible pendant une installation.");
+                index.Wake();
+            }
+            Require(!index.PausedForPack && index.Paused, "La question doit garder sa pause après l’installation.");
             await Task.Delay(200);
             Require(!index.Working && calls == 2, "La lecture ne reprend pas pendant une question.");
         }

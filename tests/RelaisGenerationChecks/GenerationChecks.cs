@@ -30,12 +30,12 @@ internal static class GenerationChecks
             else
                 Require(on.Thinking == "high" && on.Temperature == (id == RelaisModelCatalog.MediumId ? .6 : 1)
                     && on.TopP == .95 && on.TopK == 20 && on.ThoughtTokens == 512, "Current thinking profiles must use their own published temperature and bounded budget.");
-            Require(on.PresencePenalty == (id == RelaisModelCatalog.Qwen4Id ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
+            Require(on.PresencePenalty == (model.Style == RelaisPromptStyle.Qwen4 ? 0 : 1.5), "Qwen4 must not inherit Qwen3.5's thinking presence penalty.");
             foreach (var (search, expected) in new[] { ("fast", "off"), ("balanced", "low"), ("deep", "high") })
             {
                 var automatic = RelaisGenerationSettings.Resolve(model, RelaisGenerationSettings.Create(), search);
-                if (id == RelaisModelCatalog.Qwen4Id)
-                    Require(automatic == off, "Qwen4 must answer at once at every search depth: that is how it was measured.");
+                if (model.Style == RelaisPromptStyle.Qwen4)
+                    Require(automatic == off, "Qwen4 must answer at once at every search depth.");
                 else
                     Require(automatic.Thinking == (id == RelaisModelCatalog.DistilledId ? "off" : expected)
                         && automatic == RelaisGenerationSettings.Published(model, RelaisGenerationSettings.Create(), search),
@@ -46,7 +46,7 @@ internal static class GenerationChecks
                 var described = RelaisGenerationSettings.Describe(id, RelaisGenerationSettings.Create(thinking));
                 var measured = id == RelaisModelCatalog.Qwen4Id && thinking is ("auto" or "off");
                 Require(described.DefaultStatus == (measured ? "measured-private" : "official-provisional"), "Only the profile that was measured may be presented as such: " + id + " " + thinking);
-                Require(described.Tickets == (id != RelaisModelCatalog.Qwen4Id || thinking == "off" ? "none" : thinking is "high" or "xhigh" ? "all" : "doubt"),
+                Require(described.Tickets == (model.Style != RelaisPromptStyle.Qwen4 || thinking == "off" ? "none" : thinking is "high" or "xhigh" ? "all" : "doubt"),
                     "The tickets thought over must be told for each level: " + id + " " + thinking + " " + described.Tickets);
             }
             foreach (var thinking in new[] { "off", "low", "high", "xhigh" })
@@ -156,10 +156,18 @@ internal static class GenerationChecks
         }
         Require(qwen4.Files.Count == 2 && qwen4.DownloadBytes == 37_298_401_760 && !qwen4.MetadataOnly
             && qwen4.Files.All(file => file.Sha256.Length == 64 && file.DownloadUrl.Contains("5ad37d0645bfce69cab202c1077fad1243e25bed", StringComparison.Ordinal)), "GSQ-RCO Qwen4 parts must stay pinned as a complete model with tensors in its first file.");
-        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Id })
-            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 3
+        Require(RelaisModelCatalog.ChatIds.SequenceEqual(new[] { RelaisModelCatalog.DistilledId, RelaisModelCatalog.MediumId, RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id, RelaisModelCatalog.Qwen4Id })
+            && RelaisModelCatalog.ChatIds.Distinct(StringComparer.Ordinal).Count() == 5
             && new[] { RelaisModelCatalog.FastId, RelaisModelCatalog.BalancedId, RelaisModelCatalog.PortableId }.All(id => RelaisModelCatalog.SelectionNotice(id).Length > 0),
-            "Exactly three distinct current chat models; all legacy choices require an explicit migration notice.");
+            "Exactly five distinct current chat models; all legacy choices require an explicit migration notice.");
+        foreach (var id in new[] { RelaisModelCatalog.Qwen4Iq2Id, RelaisModelCatalog.Qwen4Iq3Id })
+        {
+            var compact = RelaisModelCatalog.Language(id);
+            Require(compact.Files.Count == 1 && compact.DownloadBytes == compact.Bytes && !compact.MetadataOnly
+                && compact.Style == RelaisPromptStyle.Qwen4 && compact.Reads && compact.Slow
+                && RelaisModelCatalog.MemoryNeed(id) < RelaisModelCatalog.MemoryNeed(qwen4.Id),
+                "Each compact Qwen4 must work as one self-contained GGUF with the Qwen4 ticket profile.");
+        }
         await SplitWeightsAsync(qwen4);
         Require(RelaisGenerationOutput.Visible("Réponse <thi") == "Réponse " && RelaisGenerationOutput.Visible("Réponse <think>privé") == "Réponse "
             && RelaisGenerationOutput.Visible("<think>privé</think>Réponse") == "Réponse" && RelaisLocalModel.Written("<think>privé") == "", "Neither complete nor split private thoughts may appear in a streamed or final response.");

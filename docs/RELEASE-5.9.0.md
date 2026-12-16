@@ -1,18 +1,22 @@
-# GLPI-AIPilot 5.9.0 — version candidate
+# GLPI-AIPilot 5.9.1 — correctif de la 5.9.0
 
-**État au 12 décembre 2026 : fusionnée dans `main` sans release.** Ces notes décrivent la 5.9.0, fusionnée dans `main` le 11 décembre 2026 sans publication. Le 12, des contrôles y ont été ajoutés sans changer l'application. Elles ne signifient pas qu'un pack 5.9 a été construit, qualifié avec le vrai noyau KBZA ou publié.
+**Mise à jour privée pour essai manuel.** Le pack Windows x64 inclut BGE-M3, OpenCode et le composant privé KBZA. La qualification Windows reste à effectuer. Ne pas redistribuer.
+
+BGE suspend l’indexation pendant l’installation, la réparation ou l’import d’un modèle et la reprend quand le moteur est libéré, même après une annulation. Le compteur indique les tickets résolus prêts. L’état distingue les travaux restants sur les autres contenus.
 
 Le détail de chaque lot, ses choix et ses limites sont dans les cahiers de [`docs/chantier-5.9/`](chantier-5.9/).
 
-## Trois modèles de chat
+## Cinq modèles de chat
 
-Le catalogue propose trois modèles, choisis selon la mémoire du poste :
+Le catalogue propose cinq téléchargements au choix.
 
 - le mini, Qwen3.8-4B distillé ;
 - le moyen, Qwen3.8-9B distillé ;
-- le grand, Qwen4-35B-A3B en GSQ-RCO IQ3_XXS.
+- Qwen4-35B-A3B IQ2_XXS, 21,2 Go en un fichier
+- Qwen4-35B-A3B IQ3_XXS, 25,4 Go en un fichier
+- Qwen4-35B-A3B GSQ-RCO IQ3_XXS, 37,3 Go en deux fichiers.
 
-Les anciens modèles, dont les Qwen3.5 2B et 9B, ne sont plus proposés. Ils restent lisibles, installables et utilisables sur les postes qui les ont déjà : aucun poids n'est supprimé. Les trois modes de réflexion gardent leur correspondance : rapide sans réflexion, équilibré en réflexion courte, approfondi en réflexion longue. Voir [Assistant-Modeles-Generation.md](Assistant-Modeles-Generation.md) et le [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md).
+Les anciens modèles, dont les Qwen3.5 2B et 9B, ne sont plus proposés. Ils restent lisibles, installables et utilisables sur les postes qui les ont déjà : aucun poids n'est supprimé. Les trois Qwen4 partagent le réglage de réflexion. Les mesures du GSQ-RCO ne sont pas attribuées aux variantes compactes. Voir [Assistant-Modeles-Generation.md](Assistant-Modeles-Generation.md) et le [cahier du lot A](chantier-5.9/LOT-A-CATALOGUE.md).
 
 ## Reclasseur des sources, activé par défaut
 
@@ -90,7 +94,7 @@ Runner hébergé à 4 processeurs logiques, sans carte graphique. Ces temps donn
 
 Runs : mini 48812403428 (qualification complète) et 48811425801 ; moyen 48811441803, puis 48825014675 avec la nouvelle limite d'analyse.
 
-## Reste avant publication
+## Reste avant diffusion en production
 
 1. Construire et qualifier les packs 5.9 dans la qualification privée, avec le vrai noyau KBZA. Il faut une machine Windows. La qualification de la 5.8 tournait dans la copie GitHub `M4D135/kbza`, qui n'a pas le commit épinglé : celui-ci est sur le Forgejo de David.
 2. Mesurer sur un PC de 32 Go : le grand modèle (mémoire et délais), le gain du reclasseur, `passagesMs` et BGE.
